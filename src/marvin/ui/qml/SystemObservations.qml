@@ -11,6 +11,7 @@ ColumnLayout {
     readonly property var h: panel.hardware
     readonly property var labels: ({physical:"Физические накопители", reliability:"Показатели надёжности", volumes:"Логические разделы",
         lhm:"Датчики Marvin · LibreHardwareMonitorLib", nvtemp:"Датчик NVIDIA", iphelper:"Таблица подключений Windows", adapter:"Сетевые адаптеры",
+        board:"Материнская плата",bios:"BIOS",dimm:"Модули памяти",monitor:"Активные мониторы",pnp:"Устройства PnP",
         os:"Windows",computer:"Система",processor:"Процессор",display:"Видеоадаптеры",dxgi:"Видеопамять",service:"Службы",
         scheduled:"Планировщик",event:"Системный журнал",startup:"Автозагрузка",ping:"Проверка связи",tcp:"TCP",udp:"UDP"})
     readonly property var states: ({up:"Подключён",down:"Отключён",disconnected:"Отключён",notpresent:"Отсутствует",disabled:"Выключен",
@@ -102,6 +103,86 @@ ColumnLayout {
             }
         }
     }
+    function value(v, unit = "") { return v == null || v === "" ? "Не указано" : v + unit }
+    function properties(r) {
+        const d = r.dimm, p = r.pnp
+        const vendor = ["Производитель", r.manufacturer]
+        switch (r.source) {
+        case "computer": return [vendor]
+        case "os": return [["Версия", r.version]]
+        case "board": return [vendor, ["Ревизия", r.version]]
+        case "bios": return [vendor, ["Версия", r.version], ["Дата выпуска", r.bios_date]]
+        case "processor": return [vendor, ["Сокет", r.socket]]
+        case "monitor": return [["Код производителя", r.manufacturer], ["Код модели", r.monitor?.product_code],
+                                ["Год выпуска", r.monitor?.manufacture_year]]
+        case "dimm": return [vendor, ["Банк", d.bank], ["Форм-фактор", d.form_factor],
+            ["Тип", d.memory_type], ["Ширина данных", d.data_width_bits, " бит"],
+            ["Скорость модуля", d.speed_mt_s, " МТ/с"], ["Настроено", d.configured_mt_s, " МТ/с"]]
+        case "pnp": return [["Класс", p.device_class], ["Состояние Windows", p.status], ["Код проблемы", p.problem_code], vendor]
+        case "display": return [vendor, ["Драйвер", r.version]]
+        case "physical": return [["Производитель", r.physical?.manufacturer], ["Тип", r.physical?.media_type],
+                                 ["Шина", r.physical?.bus_type], ["Прошивка", r.physical?.firmware]]
+        case "adapter": return [["Модель", r.adapter?.model], ["Драйвер", r.adapter?.driver_version],
+                                ["Поставщик", r.adapter?.driver_provider]]
+        default: return []
+        }
+    }
+    component Fields: GridLayout {
+        required property var fields
+        Layout.fillWidth: true
+        columns: width < 300 ? 1 : width < 540 ? 2 : width < 680 ? 3 : 4
+        uniformCellWidths: true; columnSpacing: 14; rowSpacing: 8
+        Repeater {
+            model: parent.fields
+            ColumnLayout {
+                required property var modelData
+                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; spacing: 2
+                Txt { Layout.fillWidth:true; text:modelData[0]; size:13; color:Theme.muted }
+                Txt { Layout.fillWidth:true; text:page.value(modelData[1],modelData[2] || "")
+                    color:modelData[1] == null ? Theme.muted : Theme.text }
+            }
+        }
+    }
+    Repeater {
+        model: page.category === "hardware" ? [...new Set(page.rows.map(r=>r.source))] : []
+        Card {
+            id: groupCard
+            required property string modelData
+            readonly property var records: page.rows.filter(r => r.source === modelData)
+            Layout.fillWidth: true; pad: 16
+            SectionTitle {
+                Layout.fillWidth: true
+                title: page.labels[groupCard.modelData] || groupCard.modelData
+                glyph: ({processor:"cpu",monitor:"monitor",dimm:"memory",bios:"gear-six",pnp:"plugs-connected",
+                         board:"stack",computer:"desktop",os:"desktop"})[groupCard.modelData] || "info"
+            }
+            Repeater {
+                model: groupCard.records
+                ColumnLayout {
+                    required property var modelData
+                    required property int index
+                    readonly property var r: modelData
+                    readonly property var driver: r.pnp
+                    Layout.fillWidth: true; spacing: 8
+                    Rectangle { visible:index > 0; Layout.fillWidth:true; implicitHeight:1; color:Theme.border }
+                    Txt { visible:r.source !== "bios"; Layout.fillWidth:true; strong:true
+                        text:(r.dimm ? (r.dimm.slot ? "Слот " + r.dimm.slot : "Слот неизвестен") + "   ·   " : "") + (r.name || "Модель не указана") }
+                    Txt { visible:!!text; Layout.fillWidth:true; color:Theme.blue; strong:true
+                        text:(r.metrics || []).map(m => r.source === "processor" && m.name === "clock"
+                            ? "Макс. частота · " + page.value(m.value," МГц") : inspection.measurement(m)).join("    ") }
+                    Fields { fields: page.properties(r) }
+                    Txt { visible:!!driver?.driver_reason; Layout.fillWidth:true; color:Theme.muted
+                        text:visible ? "Драйвер · " + inspection.reason(driver.driver_reason) : "" }
+                    Fields {
+                        visible:!!driver && !driver.driver_reason
+                        fields:visible ? [["Драйвер", r.version], ["Поставщик",driver.driver_provider],
+                            ["Дата драйвера",driver.driver_date], ["Подпись по данным Windows",
+                            driver.signed == null ? null : driver.signed ? "Есть" : "Нет"]] : []
+                    }
+                }
+            }
+        }
+    }
     component Partition: RowLayout {
         required property var volume
         Layout.fillWidth:true
@@ -119,13 +200,19 @@ ColumnLayout {
         Card {
             id:device
             required property var modelData
-            readonly property var extended:page.rows.find(r=>r.source==="reliability" && r.device_id && r.device_id===modelData.device_id)
+            readonly property var extended: {
+                const key = modelData.device_id
+                if (!key || page.devices.filter(r=>r.device_id===key).length !== 1) return null
+                const matches = page.rows.filter(r=>r.source==="reliability" && r.device_id===key)
+                return matches.length === 1 ? matches[0] : null
+            }
             Layout.fillWidth:true
             RowLayout {
                 Layout.fillWidth:true
                 Tile { glyph:"hard-drives"; ink:Theme.blue }
-                SectionTitle { Layout.fillWidth:true;title:device.modelData.name;subtitle:inspection.bytes(page.metric(device.modelData,"capacity")) }
+                SectionTitle { Layout.fillWidth:true;title:device.modelData.name || "Модель не указана";subtitle:inspection.bytes(page.metric(device.modelData,"capacity")) }
             }
+            Fields { fields:page.properties(device.modelData) }
             StatusLabel { label:"Состояние по Windows · "+({Healthy:"Исправен",Warning:"Предупреждение",Unhealthy:"Неисправен"})[device.modelData.health]
                 visible:!!device.modelData.health && device.modelData.health!=="Unknown";ink:device.modelData.health==="Healthy"?Theme.green:Theme.amber;glyph:"shield-check" }
             Txt { visible:!device.modelData.health || device.modelData.health==="Unknown"; text:"Windows не сообщила состояние";color:Theme.muted }
@@ -145,7 +232,7 @@ ColumnLayout {
             Txt {text:"Физический накопитель не сопоставлен";color:Theme.muted} }
     }
     Repeater {
-        model:!page.disk && !page.thermal ? page.rows : []
+        model:!page.disk && !page.thermal && page.category !== "hardware" ? page.rows : []
         Card {
             id:entry
             required property var modelData
@@ -165,15 +252,16 @@ ColumnLayout {
                 ColumnLayout {
                     Layout.fillWidth:true;spacing:2
                     Txt { Layout.fillWidth:true;strong:true;wrapMode:Text.WrapAnywhere;text:entry.conn?page.endpoint(entry.r.local_address,entry.r.local_port):
-                        entry.r.kind==="scheduled_task"?entry.r.name.split("\\").pop():entry.r.display_name||entry.r.name }
+                        entry.r.kind==="scheduled_task"?entry.r.name.split("\\").pop():entry.r.display_name||entry.r.name||"Модель не указана" }
                     Txt { Layout.fillWidth:true;visible:!!text;color:Theme.muted;size:13;wrapMode:Text.WrapAnywhere
-                        text:entry.adapter?entry.kindName:entry.conn ? entry.r.name+"   ·   PID "+(entry.r.pid??"—") :
+                        text:entry.adapter?entry.kindName:entry.r.source==="display"?"Видеокарта":entry.conn ? entry.r.name+"   ·   PID "+(entry.r.pid??"—") :
                             entry.event?"Событие "+entry.r.event_id+"   ·   "+Theme.observationTime(entry.r.event_time):
                             entry.r.kind==="startup"?page.startupOrigin(entry.r.location):entry.r.kind==="ping"?(entry.r.name==="127.0.0.1"?"Локальный компьютер":"Шлюз по умолчанию"):
                             [entry.r.manufacturer,entry.r.version,entry.r.publisher,page.status(entry.r.start_mode)].filter(Boolean).join(" · ") }
                 }
                 Badge {visible:!!entry.badge && page.width>450;text:entry.badge;ink:entry.ink}
             }
+            Fields { visible:entry.adapter || entry.r.source==="display"; fields:visible?page.properties(entry.r):[] }
             StatusLabel { visible:!!entry.badge && page.width<=450;label:entry.badge;ink:entry.ink }
             Txt { visible:entry.conn && !!entry.r.remote_address;Layout.fillWidth:true;text:"Назначение   "+page.endpoint(entry.r.remote_address,entry.r.remote_port);color:Theme.muted }
             Txt {visible:entry.adapter && entry.r.state==="Up";Layout.fillWidth:true;text:"Скорость линии   "+(page.metric(entry.r,"link_speed")==null?"—":page.metric(entry.r,"link_speed")+" Мбит/с")}
@@ -181,7 +269,14 @@ ColumnLayout {
             Repeater {model:entry.adapter?[]:entry.r.metrics||[]; Txt { required property var modelData; Layout.fillWidth:true;text:inspection.measurement(modelData);color:Theme.muted } }
         }
     }
-    Txt { visible:!!page.snapshot.completed_at && !page.rows.length && !page.thermal;Layout.fillWidth:true;color:Theme.muted
+    Repeater {
+        model: page.category==="hardware" ? page.sources.filter(s=>!s.rows && (!inspection.query || s.source===inspection.group)) : []
+        Txt { required property var modelData; Layout.fillWidth:true; color:Theme.muted
+            text:(page.labels[modelData.source] || modelData.source) + " · " +
+                (modelData.issues.map(inspection.reason).join(", ") || "нет записей") }
+    }
+    Txt { visible:!!page.snapshot.completed_at && !page.rows.length && !page.thermal
+            && !page.sources.some(s=>s.source===inspection.group && !s.rows);Layout.fillWidth:true;color:Theme.muted
         text:page.snapshot.status==="unavailable"?"Не удалось получить показания. Причина указана в диагностике.":inspection.query?"По выбранным условиям записей нет.":"Источник не вернул записей." }
     Disclosure {
         Layout.fillWidth:true;visible:page.sources.length>0;title:"Диагностика источников"

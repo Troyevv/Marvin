@@ -6,15 +6,48 @@ function Emit($row) {
     $row.observed_at = [DateTime]::UtcNow.ToString('o')
     [Console]::WriteLine((ConvertTo-Json -Compress -Depth 5 -InputObject $row))
 }
-function Issue($code) { [Console]::WriteLine((ConvertTo-Json -Compress @{issue=$code})) }
+$reportedIssues = @{}
+function Issue($code) {
+    if (!$reportedIssues.ContainsKey($code)) {
+        $reportedIssues[$code] = $true
+        [Console]::WriteLine((ConvertTo-Json -Compress @{issue=$code}))
+    }
+}
 function Metric($name, $value, $unit) {
     $reason = if ($null -eq $value) {'not_reported'} else {$null}
     return @{name=$name; value=$value; unit=$unit; reason=$reason}
 }
+# Drop SMBIOS placeholders, empty identifiers and reserved zero readings.
+function Reported($value) {
+    $text = ([string]$value).Trim([char]0).Trim()
+    if (!$text -or $text -match '^(unknown|none|n/a|not (specified|available)|unspecified|default string|to be filled by o[.]?e[.]?m[.]?|system (manufacturer|product name|version)|base board (manufacturer|product name|version)|0+|f{4,})$') {
+        Issue 'not_reported'
+        return $null
+    }
+    if ($text.Length -gt 512) { Issue 'invalid_source_data'; return $null }
+    return $text
+}
+function Positive($value) {
+    if ($value -gt 0) { return $value }
+    # An empty pipeline can become {} inside a hashtable in Windows PowerShell 5.1.
+    return $null
+}
+function InventoryDate($value) {
+    if ($value -is [datetime]) { return $value.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) }
+    Issue 'not_reported'
+    return $null
+}
+function EdidText($bytes) {
+    $text = foreach ($b in $bytes) {
+        if (!$b -or $b -eq 10) { break }
+        if ($b -ge 32 -and $b -le 126) { [char]$b }
+    }
+    return Reported (-join $text)
+}
 function Stamp($value) {
     if ($null -ne $value) { return $value.ToUniversalTime().ToString('o') }
 }
-function ReportFailure($record) {
+function ReportFailure($record, [switch]$ReturnReason) {
     $code = '0x{0:X8}' -f $record.Exception.HResult
     $status = [string]$record.Exception.StatusCode
     if ($code -in '0x8004100E','0x80041010','0x80041003','0x80070005') {
@@ -29,6 +62,7 @@ function ReportFailure($record) {
         default { Failure $record }
     }
     [Console]::WriteLine((ConvertTo-Json -Compress @{issue=$reason; native_code=$code}))
+    if ($ReturnReason) { return $reason }
 }
 function Failure($record) {
     if ($record.CategoryInfo.Category -in 'PermissionDenied','SecurityError' -or
@@ -69,20 +103,119 @@ try {
         }
         '^computer$' {
             Get-CimInstance Win32_ComputerSystem -Property Manufacturer,Model | ForEach-Object {
-                Emit @{kind='computer';name=$_.Model;manufacturer=$_.Manufacturer}
+                $model = Reported $_.Model
+                Emit @{kind='computer';name=[string]$model;manufacturer=(Reported $_.Manufacturer)}
             }
         }
         '^processor$' {
-            Get-CimInstance Win32_Processor -Property Name,Manufacturer,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed | ForEach-Object {
-                Emit @{kind='cpu';name=$_.Name;manufacturer=$_.Manufacturer;metrics=@(
-                    (Metric cores $_.NumberOfCores count)
-                    (Metric logical_processors $_.NumberOfLogicalProcessors count)
-                    (Metric clock $_.MaxClockSpeed MHz))}
+            Get-CimInstance Win32_Processor -Property Name,Manufacturer,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed,SocketDesignation | ForEach-Object {
+                Emit @{kind='cpu';socket=(Reported $_.SocketDesignation);name=[string](Reported $_.Name);manufacturer=(Reported $_.Manufacturer);metrics=@(
+                    (Metric cores (Positive $_.NumberOfCores) count)
+                    (Metric logical_processors (Positive $_.NumberOfLogicalProcessors) count)
+                    (Metric clock (Positive $_.MaxClockSpeed) MHz))}
+            }
+        }
+        '^board$' {
+            $boards = @(Get-CimInstance Win32_BaseBoard -Property Product,Manufacturer,Version)
+            if (!$boards.Count) { Issue 'not_reported' }
+            foreach ($board in $boards) {
+                Emit @{kind='computer';name=[string](Reported $board.Product)
+                    manufacturer=(Reported $board.Manufacturer);version=(Reported $board.Version)}
+            }
+        }
+        '^bios$' {
+            $firmware = @(Get-CimInstance Win32_BIOS -Property SMBIOSBIOSVersion,Manufacturer,ReleaseDate)
+            if (!$firmware.Count) { Issue 'not_reported' }
+            foreach ($bios in $firmware) {
+                Emit @{kind='computer';name='BIOS';bios_date=(InventoryDate $bios.ReleaseDate);manufacturer=(Reported $bios.Manufacturer)
+                    version=(Reported $bios.SMBIOSBIOSVersion)}
+            }
+        }
+        '^dimm$' {
+            $types = @{18='DDR';19='DDR2';20='DDR2 FB-DIMM';24='DDR3';26='DDR4';27='LPDDR'
+                       28='LPDDR2';29='LPDDR3';30='LPDDR4';34='DDR5';35='LPDDR5'}
+            $forms = @{7='SIMM';8='DIMM';9='TSOP';12='SO-DIMM';13='SRIMM';14='SMD';15='SSMP'
+                       16='QFP';17='TQFP';18='SOIC';19='LCC';20='PLCC';21='BGA';22='FPBGA';23='LGA'}
+            $modules = @(Get-CimInstance Win32_PhysicalMemory -Property DeviceLocator,BankLabel,PartNumber,Manufacturer,Capacity,SMBIOSMemoryType,FormFactor,Speed,ConfiguredClockSpeed,DataWidth)
+            if (!$modules.Count) { Issue 'not_reported' }
+            foreach ($module in $modules) {
+                $speed = Positive $module.Speed
+                $configured = Positive $module.ConfiguredClockSpeed
+                $width = Positive $module.DataWidth
+                if ($speed -in 65535,4294967295) { $speed = $null }
+                if ($configured -in 65535,4294967295) { $configured = $null }
+                if ($width -eq 65535) { $width = $null }
+                if (!$speed -or !$configured -or !$width) { Issue 'not_reported' }
+                Emit @{kind='memory';name=[string](Reported $module.PartNumber)
+                    manufacturer=(Reported $module.Manufacturer)
+                    metrics=@((Metric capacity (Positive $module.Capacity) bytes))
+                    dimm=@{slot=(Reported $module.DeviceLocator);bank=(Reported $module.BankLabel)
+                        memory_type=(Reported $types[[int]$module.SMBIOSMemoryType])
+                        form_factor=(Reported $forms[[int]$module.FormFactor])
+                        speed_mt_s=$speed;configured_mt_s=$configured;data_width_bits=$width}}
+            }
+        }
+        '^monitor$' {
+            $screens = @(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorID -Filter 'Active = TRUE' -Property UserFriendlyName,ManufacturerName,ProductCodeID,YearOfManufacture)
+            if (!$screens.Count) { Issue 'not_reported' }
+            foreach ($screen in $screens) {
+                $model = EdidText $screen.UserFriendlyName
+                $vendor = EdidText $screen.ManufacturerName
+                $product = EdidText $screen.ProductCodeID
+                $year = if ($screen.YearOfManufacture -ge 1990 -and $screen.YearOfManufacture -le [datetime]::UtcNow.Year) {
+                    $screen.YearOfManufacture
+                } else { Issue 'not_reported'; $null }
+                Emit @{kind='graphics';name=[string]$model;manufacturer=$vendor
+                    monitor=@{product_code=$product;manufacture_year=$year}}
+            }
+        }
+        '^pnp$' {
+            # Join only in this process. Neither the device path nor the machine name is emitted.
+            $devices = @(Get-CimInstance Win32_PnPEntity -Filter "Present = TRUE AND (PNPClass IS NULL OR PNPClass <> 'Net')" -Property DeviceID,Description,Manufacturer,PNPClass,ClassGuid,Status,ConfigManagerErrorCode)
+            if (!$devices.Count) { Issue 'not_reported'; break }
+            $drivers = @{}
+            $present = @{}
+            foreach ($device in $devices) { if ($device.DeviceID) { $present[$device.DeviceID] = $true } }
+            $driverIssue = $null
+            try {
+                Get-CimInstance Win32_PnPSignedDriver -OperationTimeoutSec 8 -Property DeviceID,DriverProviderName,DriverVersion,DriverDate,IsSigned | ForEach-Object {
+                    if ($_.DeviceID -and $present.ContainsKey($_.DeviceID)) {
+                        if ($drivers.ContainsKey($_.DeviceID)) { $drivers[$_.DeviceID] = $null }
+                        else { $drivers[$_.DeviceID] = $_ }
+                    }
+                }
+            } catch {
+                $driverIssue = ReportFailure $_ -ReturnReason
+            }
+            foreach ($device in ($devices | Sort-Object PNPClass,Description,DeviceID)) {
+                if ($device.PNPClass -eq 'Net' -or $device.ClassGuid -eq '{4d36e972-e325-11ce-bfc1-08002be10318}') { continue }
+                $driver = $null
+                $reason = $null
+                $provider = $null
+                $version = $null
+                $date = $null
+                $signed = $null
+                if ($device.DeviceID) { $driver = $drivers[$device.DeviceID] }
+                if ($driver) {
+                    $provider = Reported $driver.DriverProviderName
+                    $version = Reported $driver.DriverVersion
+                    $date = InventoryDate $driver.DriverDate
+                    $signed = $driver.IsSigned
+                } else {
+                    $reason = if ($driverIssue) { $driverIssue } else { 'not_reported' }
+                    Issue $reason
+                }
+                if ($null -eq $device.ConfigManagerErrorCode -or ($driver -and $null -eq $driver.IsSigned)) { Issue 'not_reported' }
+                Emit @{kind='computer';name=[string](Reported $device.Description)
+                    manufacturer=(Reported $device.Manufacturer);version=$version
+                    pnp=@{device_class=(Reported $device.PNPClass);status=(Reported $device.Status)
+                        problem_code=$device.ConfigManagerErrorCode;driver_provider=$provider
+                        driver_date=$date;signed=$signed;driver_reason=$reason}}
             }
         }
         '^display$' {
-            Get-CimInstance Win32_VideoController -Property Name,DriverVersion | ForEach-Object {
-                Emit @{kind='graphics';name=$_.Name;version=$_.DriverVersion}
+            Get-CimInstance Win32_VideoController -Property Name,AdapterCompatibility,DriverVersion | ForEach-Object {
+                Emit @{kind='graphics';name=[string](Reported $_.Name);manufacturer=(Reported $_.AdapterCompatibility);version=(Reported $_.DriverVersion)}
             }
         }
         '^gpu_engine$' {
@@ -110,8 +243,12 @@ try {
                 $health = [string]$_.HealthStatus
                 $reason = $null
                 if ($health -notin 'Healthy','Warning','Unhealthy') { $health=$null; $reason='not_reported' }
-                $number = if ($_.UniqueId -and $numbers.ContainsKey($_.UniqueId) -and $numbers[$_.UniqueId].Count -eq 1) { $numbers[$_.UniqueId][0] }
-                Emit @{kind='disk';disk_number=$number;device_id=$_.UniqueId;name=$_.FriendlyName;health=$health;health_reason=$reason;metrics=@((Metric capacity $_.Size bytes))}
+                $number = $null
+                if ($_.UniqueId -and $numbers.ContainsKey($_.UniqueId) -and $numbers[$_.UniqueId].Count -eq 1) { $number = $numbers[$_.UniqueId][0] }
+                Emit @{kind='disk';disk_number=$number;device_id=$_.UniqueId;name=[string](Reported $_.FriendlyName)
+                    physical=@{manufacturer=(Reported $_.Manufacturer);media_type=(Reported $_.MediaType)
+                        bus_type=(Reported $_.BusType);firmware=(Reported $_.FirmwareVersion)}
+                    health=$health;health_reason=$reason;metrics=@((Metric capacity (Positive $_.Size) bytes))}
             }
         }
         '^reliability$' {
@@ -201,7 +338,10 @@ try {
                 $medium = switch ([int]$_.NdisPhysicalMedium) { 1 {'wifi'} 9 {'wifi'} 10 {'bluetooth'} 14 {'ethernet'} default {'other'} }
                 $metrics = @()
                 if ($_.Status -eq 'Up') { $metrics = @((Metric link_speed $speed Mbps)) }
-                Emit @{kind='adapter';name=$_.Name;virtual=$_.Virtual;medium=$medium;state=[string]$_.Status;metrics=$metrics}
+                Emit @{kind='adapter';name=$_.Name
+                    adapter=@{model=(Reported $_.InterfaceDescription);driver_provider=(Reported $_.DriverProvider)
+                        driver_version=(Reported $_.DriverVersion)}
+                    virtual=$_.Virtual;medium=$medium;state=[string]$_.Status;metrics=$metrics}
             }
         }
         '^tcp$' {

@@ -279,6 +279,8 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
 
 
     async def test_update_and_rollback_preserve_expired_consent_and_live_leases(self):
+        from marvin.updates.service import Updates
+        from marvin.updates import transaction as tx
         from marvin.updates.transaction import duplicate_profile, migrate
 
         self.channels[0].expire_lease(self.channels[0].sub.expires)
@@ -299,6 +301,20 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
             await self.registry.change("dot", self.registry.settings()["dot"])
             self.access.restore_policy()
             self.assertEqual([c.describe()["subscribed"] for c in self.channels], [False, True, True])
+            # Exercise the actual owner descriptions, including a parked lease after migration.
+            self.runtime.tunnel = SimpleNamespace(user_disconnected=False)
+            self.runtime.jobs.stores = self.stores
+            updates = Updates(self.runtime, 0)
+            updates.view["current"] = "v1.1.0"
+            updates.operation = dict(outcome="installed", phase="commit", target="v1.1.0", previous="v1.0.0",
+                                     running=["dot"], stores=["core", "dot"], channel="Stable")
+            with patch.object(tx, "PROFILE", location):
+                result = updates.snapshot(True, True, [self.runtime.module_status(self.module)], dict(configured=False))["result"]
+            self.assertEqual(result["status"], "partial")
+            self.assertIn("Dot · Запросы: Подписка истекла", result["diagnostic"])
+            self.assertEqual(result["diagnostic"].count(": Подключено"), 2)
+            for forbidden in ("example.org", "https:", "whsec_", str(location)):
+                self.assertNotIn(forbidden, result["diagnostic"])
             self.assertEqual([c.consent for c in self.channels], expected)
             self.assertEqual([c.file.load() for c in self.channels], saved)
             await self.module.stop()

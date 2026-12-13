@@ -22,6 +22,7 @@ from PySide6.QtCore import QCoreApplication, QLockFile
 from marvin.core.config import prepare_profile
 from marvin.core.storage import SCHEMAS, Store, invalidate_restored_jobs, snapshot
 from marvin.ui import startup_trace
+from .result import diagnostic, error_code
 from .feed import MANIFEST, UpdateError, check_space, digest, signed_release
 
 LOCAL = Path(os.environ.get("LOCALAPPDATA", Path.home()))
@@ -625,6 +626,12 @@ def current_version():
     return (CURRENT / "VERSION.txt").read_text().strip()
 
 
+def operation(txn, state, phase, outcome):
+    return dict(id=txn.name, previous=state["old"]["version"], target=state["new"].get("version"),
+                channel=state["new"].get("channel"), phase=phase, outcome=outcome, time=time.time(),
+                stores=state.get("stores", []), running=state.get("running", []), code=state.get("failure_code", ""))
+
+
 def rollback(txn, state):
     # Re-entry from any pre-commit phase converges on the original directories.
     if read(JOURNAL)["phase"] == "commit":
@@ -673,9 +680,12 @@ def rollback(txn, state):
     if not cached.exists():
         os.link(txn / "previous.nupkg", cached)
     write(WORK / "installed.json", old)
-    switched = read(JOURNAL)["phase"] in {"apply", "switch", "probe"}
+    phase = read(JOURNAL)["phase"]
+    switched = phase in {"apply", "switch", "probe"}
     write(WORK / "result.json", dict(message="Предыдущая версия восстановлена" if switched else "Обновление отложено",
-                                     failed=state["new"]["sha256"] if switched else ""))
+                                     failed=state["new"]["sha256"] if switched else "",
+                                     operation=operation(txn, state, state.get("failure_phase", phase),
+                                                         "restored" if switched else "deferred")))
     (txn / "rolled-back").touch()
     JOURNAL.unlink()
     shutil.rmtree(txn / "rejected-profile", ignore_errors=True)
@@ -805,7 +815,8 @@ def execute(txn, state):
 def finish_commit(txn, state):
     new = state["new"]
     write(WORK / "installed.json", {k: new[k] for k in ("version", "filename", "sha256")})
-    write(WORK / "result.json", dict(message="Обновление установлено", failed=""))
+    write(WORK / "result.json", dict(message="Обновление установлено", failed="",
+                                     operation=operation(txn, state, "commit", "installed")))
     rotate(txn)
     old_cache = ROOT / "packages" / state["old"]["filename"]
     if old_cache.name != new["filename"]:
@@ -854,6 +865,9 @@ def worker():
                 return
         except Exception as error:
             startup_trace.mark("worker.install_failed", error=type(error).__name__)
+            state["failure_code"] = error_code(error)
+            if _stage[0] == "migrate":
+                state["failure_phase"] = "migrate"
             write(WORK / "error.json", dict(message=str(error)))
             if read(JOURNAL)["phase"] == "commit":
                 raise
@@ -893,7 +907,15 @@ if __name__ == "__main__":
         except Exception as error:
             write(WORK / "error.json", dict(message=str(error)))
             from marvin._windows_launcher import show_error
-            show_error(f"Не удалось восстановить Marvin. Данные сохранены.\n{error}\n{WORK}")
+            try:
+                journal = read(JOURNAL)
+                op = operation(WORK / journal["id"], journal, journal["phase"], "unknown")
+            except (OSError, KeyError, TypeError, ValueError):
+                op = dict(outcome="unknown", time=time.time())
+            op["code"] = error_code(error)
+            report = diagnostic(op, "Откройте «Восстановление Marvin» из меню «Пуск».")
+            show_error("Не удалось завершить восстановление Marvin.\n"
+                       "Нажмите Ctrl+C, чтобы скопировать диагностику.\n\n" + report)
             raise
     else:
         raise SystemExit(2)

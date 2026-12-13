@@ -1163,14 +1163,16 @@
                 "type": "null"
               },
               "elevation": {
-                "const": false,
                 "default": false,
                 "title": "Elevation",
                 "type": "boolean"
               },
               "risk": {
-                "const": "user_command",
                 "default": "user_command",
+                "enum": [
+                  "user_command",
+                  "admin_command"
+                ],
                 "title": "Risk",
                 "type": "string"
               }
@@ -2171,14 +2173,16 @@
                 "type": "null"
               },
               "elevation": {
-                "const": false,
                 "default": false,
                 "title": "Elevation",
                 "type": "boolean"
               },
               "risk": {
-                "const": "user_command",
                 "default": "user_command",
+                "enum": [
+                  "user_command",
+                  "admin_command"
+                ],
                 "title": "Risk",
                 "type": "string"
               }
@@ -3598,14 +3602,16 @@
                 "type": "null"
               },
               "elevation": {
-                "const": false,
                 "default": false,
                 "title": "Elevation",
                 "type": "boolean"
               },
               "risk": {
-                "const": "user_command",
                 "default": "user_command",
+                "enum": [
+                  "user_command",
+                  "admin_command"
+                ],
                 "title": "Risk",
                 "type": "string"
               }
@@ -4563,14 +4569,16 @@
                 "type": "null"
               },
               "elevation": {
-                "const": false,
                 "default": false,
                 "title": "Elevation",
                 "type": "boolean"
               },
               "risk": {
-                "const": "user_command",
                 "default": "user_command",
+                "enum": [
+                  "user_command",
+                  "admin_command"
+                ],
                 "title": "Risk",
                 "type": "string"
               }
@@ -5557,14 +5565,16 @@
                 "type": "null"
               },
               "elevation": {
-                "const": false,
                 "default": false,
                 "title": "Elevation",
                 "type": "boolean"
               },
               "risk": {
-                "const": "user_command",
                 "default": "user_command",
+                "enum": [
+                  "user_command",
+                  "admin_command"
+                ],
                 "title": "Risk",
                 "type": "string"
               }
@@ -6518,14 +6528,16 @@
                 "type": "null"
               },
               "elevation": {
-                "const": false,
                 "default": false,
                 "title": "Elevation",
                 "type": "boolean"
               },
               "risk": {
-                "const": "user_command",
                 "default": "user_command",
+                "enum": [
+                  "user_command",
+                  "admin_command"
+                ],
                 "title": "Risk",
                 "type": "string"
               }
@@ -7509,14 +7521,16 @@
                 "type": "null"
               },
               "elevation": {
-                "const": false,
                 "default": false,
                 "title": "Elevation",
                 "type": "boolean"
               },
               "risk": {
-                "const": "user_command",
                 "default": "user_command",
+                "enum": [
+                  "user_command",
+                  "admin_command"
+                ],
                 "title": "Risk",
                 "type": "string"
               }

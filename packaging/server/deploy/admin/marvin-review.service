@@ -1,0 +1,26 @@
+[Unit]
+Description=Independent Marvin owner signature page
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=marvin-review
+Group=marvin-review
+LoadCredential=review.json:/etc/marvin-server/review.json
+LoadCredential=review.key:/etc/marvin-server/review.key
+LoadCredential=review.crt:/etc/marvin-server/review.crt
+ExecStart=/opt/marvin-server/current/python/bin/python3.12 -IB -m marvin.server.root_review
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=/var/lib/marvin-server /etc/marvin-server -/run/marvin-shell.sock -/run/marvin-root.sock
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

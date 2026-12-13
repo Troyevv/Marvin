@@ -61,6 +61,8 @@ def register(mcp, system):
         Requires system_inventory and jobs, plus system_network for network data or
         system_event_metadata for events. Persisted locally, bounded to 1024 rows/2 MiB per
         source. Repeat the same key and request in the same grant session to reuse the task.
+        Use hardware for board, BIOS, CPU, DIMMs, active monitors and present non-Net PnP
+        devices with drivers. Use gpu, storage and adapters for their respective inventories.
         Native sources have 15 s, the initial Windows OS query 45 s, and the six CPU intervals 48 s. Event filters apply only
         to System log headers. Reachability sends at most two local ICMP echoes, no user target.
         Errors include permission_denied, invalid_argument, queue_full and conflict."""
@@ -82,7 +84,12 @@ def register(mcp, system):
         """Read immutable diagnostic rows and per-source coverage/errors. Use the category
         and ID from collection/history. Reuse name_contains (case-insensitive literal) and
         next_offset to page. Items include measurement units, null reasons and original UTC
-        observation times. No command lines or event message payloads. Requires the same
+        observation times. For hardware use [board], [bios], [processor], [dimm], [monitor]
+        or [pnp] in name_contains, or search a slot, model, class or driver provider. DIMM
+        rates are in MT/s. PnP version is the driver version. Missing characteristics mean
+        not_reported unless a more specific reason is given. Match storage physical and
+        reliability only on a unique non-empty opaque device_id.
+        No command lines or event message payloads. Requires the same
         data grants as collection. Expired or mismatched ID returns source_unavailable."""
         data = await system.read(
             category, history.page, snapshot_id, category, offset, limit, name_contains

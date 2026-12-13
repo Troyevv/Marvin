@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 _GRANTS = {
     "get_info": "server_read",
     "run_command": "server_command",
+    "prepare_root_script": "server_command",
     "get_operation": "server_command",
     "list_operations": "server_operations",
     "cancel_operation": "server_command",

@@ -538,24 +538,23 @@ class Management:
                 center = await asyncio.to_thread(self.jobs.operations.center, True)
                 counts = await asyncio.to_thread(self.jobs.dashboard_counts)
                 last_diagnostic = getattr(self.registry.modules.get("system"), "dashboard_snapshot", None)
+                modules = [self.module_status(m) for m in self.registry.modules.values()]
+                ui_pid = self.windows.current.process.pid if self.windows.is_alive() else None
+                listening = self.server.started and not self.server.should_exit
                 return {
-                    "updates": self.updates.view.copy(),
+                    "updates": self.updates.snapshot(listening, bool(ui_pid), modules, tunnel),
                     "retention": await asyncio.to_thread(history.settings),
                     "storage": sizes,
                     "onboarding": self.setup.view(),
                     "connection_check": self.trial_status,
                     "pid": os.getpid(),
-                    "ui_pid": self.windows.current.process.pid
-                    if self.windows.is_alive()
-                    else None,
+                    "ui_pid": ui_pid,
                     "settings": self.settings.model_dump(),
                     "sqlite": pysqlite3.sqlite_version,
                     "last_call": getattr(self.windows, "last_call", None),
-                    "mcp": "listening"
-                    if self.server.started and not self.server.should_exit
-                    else "starting",
+                    "mcp": "listening" if listening else "starting",
                     "tunnel": tunnel,
-                    "modules": [self.module_status(m) for m in self.registry.modules.values()],
+                    "modules": modules,
                     "counts": dict(counts, pending=center["pending"]),
                     "system_snapshot": await asyncio.to_thread(last_diagnostic) if last_diagnostic else None,
                     "jobs": await asyncio.to_thread(self.jobs.recent),

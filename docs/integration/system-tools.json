@@ -2,7 +2,7 @@
   "tools": {
     "system_collect_snapshot": {
       "name": "system_collect_snapshot",
-      "description": "Queue a read-only Windows diagnostic. Poll marvin_get_task(task_id), cancel with\n        marvin_cancel_task. On success read system_get_snapshot using result.snapshot_id.\n        Requires system_inventory and jobs, plus system_network for network data or\n        system_event_metadata for events. Persisted locally, bounded to 1024 rows/2 MiB per\n        source. Repeat the same key and request in the same grant session to reuse the task.\n        Native sources have 15 s, the initial Windows OS query 45 s, and the six CPU intervals 48 s. Event filters apply only\n        to System log headers. Reachability sends at most two local ICMP echoes, no user target.\n        Errors include permission_denied, invalid_argument, queue_full and conflict.",
+      "description": "Queue a read-only Windows diagnostic. Poll marvin_get_task(task_id), cancel with\n        marvin_cancel_task. On success read system_get_snapshot using result.snapshot_id.\n        Requires system_inventory and jobs, plus system_network for network data or\n        system_event_metadata for events. Persisted locally, bounded to 1024 rows/2 MiB per\n        source. Repeat the same key and request in the same grant session to reuse the task.\n        Use hardware for board, BIOS, CPU, DIMMs, active monitors and present non-Net PnP\n        devices with drivers. Use gpu, storage and adapters for their respective inventories.\n        Native sources have 15 s, the initial Windows OS query 45 s, and the six CPU intervals 48 s. Event filters apply only\n        to System log headers. Reachability sends at most two local ICMP echoes, no user target.\n        Errors include permission_denied, invalid_argument, queue_full and conflict.",
       "inputSchema": {
         "properties": {
           "category": {
@@ -247,7 +247,7 @@
     },
     "system_get_snapshot": {
       "name": "system_get_snapshot",
-      "description": "Read immutable diagnostic rows and per-source coverage/errors. Use the category\n        and ID from collection/history. Reuse name_contains (case-insensitive literal) and\n        next_offset to page. Items include measurement units, null reasons and original UTC\n        observation times. No command lines or event message payloads. Requires the same\n        data grants as collection. Expired or mismatched ID returns source_unavailable.",
+      "description": "Read immutable diagnostic rows and per-source coverage/errors. Use the category\n        and ID from collection/history. Reuse name_contains (case-insensitive literal) and\n        next_offset to page. Items include measurement units, null reasons and original UTC\n        observation times. For hardware use [board], [bios], [processor], [dimm], [monitor]\n        or [pnp] in name_contains, or search a slot, model, class or driver provider. DIMM\n        rates are in MT/s. PnP version is the driver version. Missing characteristics mean\n        not_reported unless a more specific reason is given. Match storage physical and\n        reliability only on a unique non-empty opaque device_id.\n        No command lines or event message payloads. Requires the same\n        data grants as collection. Expired or mismatched ID returns source_unavailable.",
       "inputSchema": {
         "properties": {
           "category": {
@@ -409,6 +409,17 @@
                 "maxItems": 20,
                 "title": "Metrics",
                 "type": "array"
+              },
+              "physical": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PhysicalDrive"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               },
               "disk_number": {
                 "anyOf": [
@@ -599,6 +610,7 @@
           },
           "Hardware": {
             "additionalProperties": false,
+            "description": "Use source for component identity. Missing inventory values mean not_reported unless a specific issue is supplied.",
             "properties": {
               "name": {
                 "maxLength": 512,
@@ -621,6 +633,65 @@
                 "maxItems": 20,
                 "title": "Metrics",
                 "type": "array"
+              },
+              "dimm": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MemoryModule"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "monitor": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MonitorIdentity"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "pnp": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PlugAndPlay"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "bios_date": {
+                "anyOf": [
+                  {
+                    "format": "date",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Bios Date"
+              },
+              "socket": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Socket"
               },
               "sensor_group": {
                 "anyOf": [
@@ -681,6 +752,107 @@
               "kind"
             ],
             "title": "Hardware",
+            "type": "object"
+          },
+          "MemoryModule": {
+            "additionalProperties": false,
+            "description": "One populated SMBIOS entry. Rates in MT/s, data width in bits, capacity in metrics.",
+            "properties": {
+              "slot": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Slot"
+              },
+              "bank": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Bank"
+              },
+              "memory_type": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Memory Type"
+              },
+              "form_factor": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Form Factor"
+              },
+              "speed_mt_s": {
+                "anyOf": [
+                  {
+                    "exclusiveMinimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Speed Mt S"
+              },
+              "configured_mt_s": {
+                "anyOf": [
+                  {
+                    "exclusiveMinimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Configured Mt S"
+              },
+              "data_width_bits": {
+                "anyOf": [
+                  {
+                    "exclusiveMinimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data Width Bits"
+              }
+            },
+            "required": [
+              "slot",
+              "bank",
+              "memory_type",
+              "form_factor",
+              "speed_mt_s",
+              "configured_mt_s",
+              "data_width_bits"
+            ],
+            "title": "MemoryModule",
             "type": "object"
           },
           "Metadata": {
@@ -859,6 +1031,43 @@
             "title": "Metric",
             "type": "object"
           },
+          "MonitorIdentity": {
+            "additionalProperties": false,
+            "description": "Active EDID display. Manufacturer is the EDID code. No serial or instance path.",
+            "properties": {
+              "product_code": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Product Code"
+              },
+              "manufacture_year": {
+                "anyOf": [
+                  {
+                    "maximum": 2245,
+                    "minimum": 1990,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Manufacture Year"
+              }
+            },
+            "required": [
+              "product_code",
+              "manufacture_year"
+            ],
+            "title": "MonitorIdentity",
+            "type": "object"
+          },
           "Network": {
             "additionalProperties": false,
             "properties": {
@@ -883,6 +1092,17 @@
                 "maxItems": 20,
                 "title": "Metrics",
                 "type": "array"
+              },
+              "adapter": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NetworkCard"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               },
               "medium": {
                 "anyOf": [
@@ -1009,6 +1229,54 @@
             "title": "Network",
             "type": "object"
           },
+          "NetworkCard": {
+            "additionalProperties": false,
+            "properties": {
+              "model": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Model"
+              },
+              "driver_provider": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Driver Provider"
+              },
+              "driver_version": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Driver Version"
+              }
+            },
+            "required": [
+              "model",
+              "driver_provider",
+              "driver_version"
+            ],
+            "title": "NetworkCard",
+            "type": "object"
+          },
           "Page": {
             "additionalProperties": false,
             "properties": {
@@ -1085,6 +1353,181 @@
               "next_offset"
             ],
             "title": "Page",
+            "type": "object"
+          },
+          "PhysicalDrive": {
+            "additionalProperties": false,
+            "properties": {
+              "manufacturer": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Manufacturer"
+              },
+              "media_type": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Media Type"
+              },
+              "bus_type": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Bus Type"
+              },
+              "firmware": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Firmware"
+              }
+            },
+            "required": [
+              "manufacturer",
+              "media_type",
+              "bus_type",
+              "firmware"
+            ],
+            "title": "PhysicalDrive",
+            "type": "object"
+          },
+          "PlugAndPlay": {
+            "additionalProperties": false,
+            "description": "Present device. Hardware.version holds driver version. Signed is the Windows report.",
+            "properties": {
+              "device_class": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Device Class"
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Status"
+              },
+              "problem_code": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Problem Code"
+              },
+              "driver_provider": {
+                "anyOf": [
+                  {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Driver Provider"
+              },
+              "driver_date": {
+                "anyOf": [
+                  {
+                    "format": "date",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Driver Date"
+              },
+              "signed": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Signed"
+              },
+              "driver_reason": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "not_reported",
+                      "access_denied",
+                      "source_unavailable",
+                      "unsupported",
+                      "timeout",
+                      "size_limit",
+                      "invalid_source_data",
+                      "no_sensor",
+                      "namespace_missing",
+                      "class_missing",
+                      "component_missing",
+                      "component_incompatible",
+                      "driver_unavailable"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Driver Reason"
+              }
+            },
+            "required": [
+              "device_class",
+              "status",
+              "problem_code",
+              "driver_provider",
+              "driver_date",
+              "signed",
+              "driver_reason"
+            ],
+            "title": "PlugAndPlay",
             "type": "object"
           },
           "Process": {
@@ -3867,19 +4310,17 @@
   },
   "examples": {
     "system_collect_snapshot": {
-      "category": "events",
-      "idempotency_key": "system-events-1",
-      "event_filter": {
-        "level": 2
-      }
+      "category": "hardware",
+      "idempotency_key": "system-hardware-1"
     },
     "system_get_snapshot": {
-      "category": "events",
+      "category": "hardware",
       "snapshot_id": "00000000000000000000000000000000",
-      "limit": 5
+      "limit": 5,
+      "name_contains": "[dimm]"
     },
     "system_list_snapshots": {
-      "category": "events",
+      "category": "hardware",
       "limit": 5
     },
     "system_get_observations": {

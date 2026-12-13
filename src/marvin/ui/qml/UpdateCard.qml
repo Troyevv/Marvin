@@ -35,6 +35,13 @@ Card {
         text: "Новая версия  " + (card.update.target || "")
         strong: true
     }
+    MarvinButton {
+        objectName: "openUpdateResult"
+        visible: !!card.update.result
+        text: "Результат установки"
+        onClicked: shell.showUpdateResult()
+    }
+    UpdateDiagnostic { visible: !!card.update.diagnostic; report: card.update.diagnostic || "" }
     function showHistory(scope) {
         panel.updateAction("history", scope + "|||0|0")
         shell.go("releaseHistory", scope)

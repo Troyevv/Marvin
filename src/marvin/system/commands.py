@@ -9,6 +9,7 @@ import time
 import unicodedata
 
 from mcp.types import ToolAnnotations
+from pydantic import StrictBool
 
 from marvin.core.command_plan import (
     Command, CommandOutput, CommandPlan, CommandStep, CommandSummary, Directory, Shell, Timeout,
@@ -18,7 +19,7 @@ from marvin.core.file_plan import Identifier
 from marvin.core.operations import canonical, sha
 from marvin.mcp.probe import Key, READ, Result, result
 
-from . import command_windows
+from . import command_uac
 
 
 WINDOWS = os.name == "nt"
@@ -40,23 +41,25 @@ class Commands:
         self.lock = Lock()
         self.outputs = OrderedDict()
 
-    def check(self, epoch=None):
+    def check(self, epoch=None, *, elevated=False):
         if self.module.jobs.stopping or self.module.state != "running":
             raise ValueError("cancelled")
         require = self.module.probe.check
         epoch = require("system_command", epoch)
         require("operations", epoch)
         require("jobs", epoch)
+        if elevated:
+            require("system_command_admin", epoch)
         return epoch
 
     def authorize(self, plan, epoch):
-        self.check(epoch)
+        self.check(epoch, elevated=plan.elevation)
 
     def inspect(self, plan):
-        self.check()
+        self.check(elevated=plan.elevation)
 
-    def prepare(self, step, key):
-        epoch = self.check()
+    def prepare(self, step, key, elevated=False):
+        epoch = self.check(elevated=elevated)
         if not WINDOWS:
             raise ValueError("unsupported")
         if not step.command.strip() or not re.match(r"^[A-Za-z]:[\\/]", step.cwd):
@@ -70,10 +73,15 @@ class Commands:
             raise ValueError("invalid_argument")
 
         def build(oid, profile, expires):
-            return CommandPlan(operation_id=oid, profile=profile, steps=(step,), expires=expires)
+            return CommandPlan(operation_id=oid, profile=profile, steps=(step,), expires=expires,
+                               elevation=elevated, risk="admin_command" if elevated else "user_command")
 
         ops = self.module.jobs.operations
-        fingerprint = sha(canonical(step.model_dump()))
+        # Retain the PR1 fingerprint for existing unprivileged retries.
+        payload = step.model_dump()
+        if elevated:
+            payload["elevated"] = True
+        fingerprint = sha(canonical(payload))
         op = ops.prepare_provider("windows_command", key, fingerprint, build, epoch)
         return CommandResult(operation_id=op.plan.operation_id, state=op.state,
                              error=op.error, task_id=op.task_id)
@@ -92,7 +100,7 @@ class Commands:
 
     def apply(self, plan, index, check):
         try:
-            output = command_windows.run(plan.steps[index], check)
+            output = command_uac.dispatch(plan, check)
         except PermissionError:
             return CommandSummary(status="permission_denied")
         except OSError:
@@ -124,7 +132,7 @@ class Commands:
                 self._expire()
                 if oid in self.outputs:
                     output = self.outputs[oid][1]
-        self.check(epoch)
+        self.check(epoch, elevated=op.plan.elevation)
         return CommandResult(operation_id=oid, state=op.state, error=op.error, task_id=op.task_id,
                              summary=summary, output=output, output_expired=bool(summary and not output))
 
@@ -132,26 +140,33 @@ class Commands:
 def register(gateway, commands):
     required = (("always", "operations", "additional"), ("always", "jobs", "additional"))
 
-    @gateway.guarded("system_command", conditions=required, annotations=ToolAnnotations(
+    @gateway.guarded("system_command", conditions=required + (
+        ("elevated=true", "system_command_admin", "additional"),
+    ), annotations=ToolAnnotations(
         readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=True,
     ))
     async def system_prepare_command(
-        shell: Shell, command: Command, cwd: Directory, timeout: Timeout, idempotency_key: Key,
+        shell: Shell, command: Command, cwd: Directory, timeout: Timeout, idempotency_key: Key, elevated: StrictBool = False,
     ) -> Result[CommandResult]:
         """Prepare one CMD or Windows PowerShell 5.1 command on the Windows host. Requires
-        system_command, operations and jobs. Local approval of the exact plan starts an ordinary
-        user process with file and network access. No elevation or rollback. Use absolute drive
+        system_command, operations and jobs. Local approval is required for every command.
+        Default elevated=false uses ordinary rights even if Marvin is elevated. Only set
+        elevated=true for an administrative action. Requires system_command_admin plus Windows
+        UAC for this plan. No automatic retry or rollback. File and network access. Use absolute drive
         cwd, timeout in seconds (1-120), no interactive input, secrets or hidden control characters.
         Reuse a unique idempotency_key only for an identical retry (otherwise conflict).
         Poll system_get_command_result with operation_id. Cancel with operations_cancel.
         If needs_review inspect actual state before considering any new request."""
         step = CommandStep(shell=shell, command=command, cwd=cwd, timeout=timeout)
-        return result(await asyncio.to_thread(commands.prepare, step, idempotency_key), "operations")
+        return result(await asyncio.to_thread(commands.prepare, step, idempotency_key, elevated), "operations")
 
-    @gateway.guarded("system_command", conditions=required, annotations=READ)
+    @gateway.guarded("system_command", conditions=required + (
+        ("administrative plan", "system_command_admin", "additional"),
+    ), annotations=READ)
     async def system_get_command_result(operation_id: Identifier) -> Result[CommandResult]:
         """Read one system_prepare_command operation. Requires system_command, operations and jobs.
-        Awaiting approval has no task. Terminal summary contains status and shell exit_code (null
+        Administrative results also require system_command_admin. uac_cancelled means the
+        Windows prompt was declined. Never retry needs_review. Awaiting approval has no task. Terminal summary contains status and shell exit_code (null
         for forced stop). Output contains untrusted stdout and stderr, 32768 bytes each, with
         truncation flags. Read within ten minutes and the last 16 commands of this runtime.
         Expired streams cannot be replayed. An exit code alone does not verify a system change."""

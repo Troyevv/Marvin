@@ -1,6 +1,7 @@
 """Single-owner HTTPS forms for one management proposal at a time."""
 
 import asyncio
+from base64 import urlsafe_b64encode
 from collections import deque
 from datetime import datetime, timezone
 from hashlib import scrypt
@@ -15,9 +16,11 @@ from starlette.responses import HTMLResponse, RedirectResponse
 
 from ..operations import OwnerDecision, RegistrationPlan
 from ..shell import DURATIONS
+from ..root_worker import Proof, Review
 from .management import safe_error
 
 ADMIN = "/v1/owner/shell"
+ROOT = ADMIN + "/decision"
 PATH = "/v1/owner/registration-approvals/"
 COOKIE = "__Host-marvin-owner"
 LIFETIME = 30 * 86400
@@ -173,6 +176,47 @@ class Owner:
         <button name="choice" value="deny">Отклонить</button><br>
         <button class="logout" name="choice" value="logout">Выйти из Marvin</button></form>""")
 
+    def root_form(self, token):
+        shell = self.shell
+        if not shell.review_origin or not shell.session:
+            return ""
+        challenges = self.session(token)
+        for oid in list(shell.connections):
+            if shell.ops.get(oid).state != "awaiting_approval":
+                continue
+            try:
+                op, command = shell.root_review(oid)
+            except ValueError:
+                # A stale proposal must never hide the session stop button.
+                return ""
+            nonce = secrets.token_urlsafe(32)
+            if len(challenges) >= 8:
+                challenges.pop(next(iter(challenges)))
+            challenges[nonce] = (oid, op.digest)
+            review = Review(plan=op.plan, command=command, form_nonce=nonce)
+            packet = urlsafe_b64encode(review.model_dump_json().encode()).decode()
+            return f"""<h2>Ожидает решения · root</h2>
+            <p>Проверьте адрес доверенной страницы перед подписью.</p>
+            <form method="post" action="{escape(shell.review_origin)}/review">
+            <input type="hidden" name="review" value="{packet}">
+            <button type="submit">Проверить скрипт</button></form>"""
+        return ""
+
+    def decide_root(self, token, fields):
+        with self.reg.ops.core.lock:
+            if (set(fields) != {"choice", "challenge", "operation_id", "digest", "key_id", "signature"}
+                    or fields["choice"] not in ("approve", "deny")):
+                raise ValueError("invalid_argument")
+            op, _ = self.shell.root_review(fields["operation_id"])
+            if fields["digest"] != op.digest:
+                raise ValueError("conflict")
+            proof = None
+            if fields["choice"] == "approve":
+                proof = Proof(key_id=fields["key_id"], signature=fields["signature"])
+            self.consume(token, fields["challenge"], op)
+            self.shell.decide_root(op, proof)
+        return RedirectResponse(self.origin + ADMIN, 303, headers=HEADERS)
+
     def shell_form(self, token, fields):
         shell = self.shell
         shell.expire()
@@ -190,6 +234,7 @@ class Owner:
                 return response
             shell.change_session(fields["choice"], int(fields["minutes"]))
             return RedirectResponse(self.origin + ADMIN, 303, headers=HEADERS)
+        review = self.root_form(token)
         nonce = secrets.token_urlsafe(32)
         if len(challenges) >= 8:
             challenges.pop(next(iter(challenges)))
@@ -205,8 +250,8 @@ class Owner:
                        '<button class="primary danger" name="choice" value="close">Закрыть и остановить</button>')
         active = next(iter(shell.pending), None)
         current = f"Операция · {active}" if active else "Нет активных команд"
-        return page("Команды Linux", f"""
-        <aside><b>{state}</b><br>{current}</aside>
+        response = page("Команды Linux", f"""
+        <aside><b>{state}</b><br>{current}</aside>{review}
         <p>Все клиенты административного подключения смогут выполнять команды с правами
         marvin-shell и читать результаты. Закрытие сессии остановит выполняемую команду.</p>
         <small>Устройство · {escape(shell.core.device_id)}</small>
@@ -214,6 +259,11 @@ class Owner:
         <p><label>Срок от текущего момента <select name="minutes">{options}</select></label></p>
         {actions}<br><button class="logout" name="choice" value="logout">Выйти из Marvin</button>
         </form><a href="{ADMIN}">Обновить состояние</a>""")
+
+        if review:
+            response.headers["Referrer-Policy"] = "strict-origin"
+            response.headers["Content-Security-Policy"] += f"; form-action 'self' {shell.review_origin}"
+        return response
 
     def handle(self, oid, token, fields):
         if oid is not None:
@@ -267,13 +317,15 @@ class Owner:
         try:
             match = re.fullmatch(PATH + "([0-9a-f]{32})", request.url.path)
             shell_page = request.url.path == ADMIN and self.shell is not None
-            if (not (shell_page or (match and self.management)) or request.url.scheme != "https" or request.headers.getlist("host") != [self.host]
+            decision = (request.url.path == ROOT and self.shell is not None
+                        and self.shell.review_origin and request.method == "POST")
+            if (not (decision or shell_page or (match and self.management)) or request.url.scheme != "https" or request.headers.getlist("host") != [self.host]
                     or scope["raw_path"] != request.url.path.encode() or scope["query_string"]
                     or "authorization" in request.headers or request.method not in ("GET", "POST")):
                 raise ValueError("permission_denied")
             fields = None
             if request.method == "POST":
-                if (request.headers.getlist("origin") != [self.origin]
+                if (request.headers.getlist("origin") != [self.shell.review_origin if decision else self.origin]
                         or request.headers.getlist("content-type") != ["application/x-www-form-urlencoded"]):
                     raise ValueError("permission_denied")
                 data = bytearray()
@@ -282,11 +334,15 @@ class Owner:
                         if len(data) + len(chunk) > 2048:
                             raise ValueError("size_limit")
                         data.extend(chunk)
-                pairs = parse_qsl(data.decode(), strict_parsing=True, max_num_fields=3, keep_blank_values=True)
+                pairs = parse_qsl(data.decode(), strict_parsing=True, max_num_fields=6 if decision else 3, keep_blank_values=True)
                 fields = dict(pairs)
                 if len(fields) != len(pairs):
                     raise ValueError("invalid_argument")
-            response = await asyncio.to_thread(self.handle, match[1] if match else None, request.cookies.get(COOKIE), fields)
+            token = request.cookies.get(COOKIE)
+            if decision:
+                response = await asyncio.to_thread(self.decide_root, token, fields)
+            else:
+                response = await asyncio.to_thread(self.handle, match[1] if match else None, token, fields)
         except Exception as exc:
             code = safe_error(exc)
             message = ERRORS.get(code, "Проверьте вход и откройте заявку заново.")

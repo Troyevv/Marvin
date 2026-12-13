@@ -191,6 +191,11 @@ def capture(profile, dest):
             panel.set_dialog(dict(op, plan=plan, kind="result", state="failed", error="nonzero_exit",
                                   command_result={"exit_code": 7}))
             shot(panel.consent, "command-result")
+            panel.set_dialog({})
+            panel.set_dialog(dict(op, plan=dict(plan, elevation=True, risk="admin_command")))
+            shot(panel.consent, "command-uac")
+            assert visual_item(panel.consent, "commandPreview").property("text") == command
+            assert visual_item(panel.consent, "approveDecision").property("text") == "Запросить UAC"
         finally:
             panel.close()
             app.processEvents()
