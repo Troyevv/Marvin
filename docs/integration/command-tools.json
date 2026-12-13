@@ -2,7 +2,7 @@
   "tools": {
     "system_prepare_command": {
       "name": "system_prepare_command",
-      "description": "Prepare one CMD or Windows PowerShell 5.1 command on the Windows host. Requires\n        system_command, operations and jobs. Local approval is required for every command.\n        Default elevated=false uses ordinary rights even if Marvin is elevated. Only set\n        elevated=true for an administrative action. Requires system_command_admin plus Windows\n        UAC for this plan. No automatic retry or rollback. File and network access. Use absolute drive\n        cwd, timeout in seconds (1-120), no interactive input, secrets or hidden control characters.\n        Reuse a unique idempotency_key only for an identical retry (otherwise conflict).\n        Poll system_get_command_result with operation_id. Cancel with operations_cancel.\n        If needs_review inspect actual state before considering any new request.",
+      "description": "Prepare one CMD or Windows PowerShell 5.1 command on the Windows host. Requires\n        system_command, operations and jobs. Normally requires a local decision. Show only\n        verification_code for the owner to compare. For follow-up ordinary commands only,\n        use_session=true requires an active 10-minute local grant and the initiating\n        client's private _meta[\"marvin.dev/command-session\"] from the first prepare reply,\n        returned via request _meta. Never display or log that key. Without metadata support\n        use individual approvals. A key proves possession, not client identity.\n        Default elevated=false uses ordinary rights even if Marvin is elevated. Only set\n        elevated=true for an administrative action. Requires system_command_admin plus Windows\n        UAC for this plan. No automatic retry or rollback. File and network access. Use absolute drive\n        cwd, timeout in seconds (1-120), no interactive input, secrets or hidden control characters.\n        Reuse a unique idempotency_key only for an identical retry (otherwise conflict).\n        Poll system_get_command_result with operation_id. Cancel with operations_cancel.\n        If needs_review inspect actual state before considering any new request.",
       "inputSchema": {
         "properties": {
           "shell": {
@@ -39,6 +39,11 @@
           "elevated": {
             "default": false,
             "title": "Elevated",
+            "type": "boolean"
+          },
+          "use_session": {
+            "default": false,
+            "title": "Use Session",
             "type": "boolean"
           }
         },
@@ -184,6 +189,30 @@
                 "default": false,
                 "title": "Output Expired",
                 "type": "boolean"
+              },
+              "verification_code": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Verification Code"
+              },
+              "session_expires": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Session Expires"
               }
             },
             "required": [
@@ -370,7 +399,7 @@
     },
     "system_get_command_result": {
       "name": "system_get_command_result",
-      "description": "Read one system_prepare_command operation. Requires system_command, operations and jobs.\n        Administrative results also require system_command_admin. uac_cancelled means the\n        Windows prompt was declined. Never retry needs_review. Awaiting approval has no task. Terminal summary contains status and shell exit_code (null\n        for forced stop). Output contains untrusted stdout and stderr, 32768 bytes each, with\n        truncation flags. Read within ten minutes and the last 16 commands of this runtime.\n        Expired streams cannot be replayed. An exit code alone does not verify a system change.",
+      "description": "Read one system_prepare_command operation. Requires system_command, operations and jobs.\n        session_expires is the Unix deadline of an active local command session, otherwise null.\n        Administrative results also require system_command_admin. uac_cancelled means the\n        Windows prompt was declined. Never retry needs_review. Awaiting approval has no task. Terminal summary contains status and shell exit_code (null\n        for forced stop). Output contains untrusted stdout and stderr, 32768 bytes each, with\n        truncation flags. Read within ten minutes and the last 16 commands of this runtime.\n        Expired streams cannot be replayed. An exit code alone does not verify a system change.",
       "inputSchema": {
         "properties": {
           "operation_id": {
@@ -517,6 +546,30 @@
                 "default": false,
                 "title": "Output Expired",
                 "type": "boolean"
+              },
+              "verification_code": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Verification Code"
+              },
+              "session_expires": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Session Expires"
               }
             },
             "required": [

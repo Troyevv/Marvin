@@ -100,6 +100,7 @@ class RuntimePanel(QObject):
     busyChanged = Signal()
     dialogChanged = Signal()
     consentPainted = Signal()
+    commandSessionChanged = Signal()
     messageChanged = Signal()
     inspectionReady = Signal(str, "QVariantMap")
     inspectionPulse = Signal()
@@ -129,6 +130,7 @@ class RuntimePanel(QObject):
         self.export_worker = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="panel-export"
         )
+        self.command_session = {}
         self.desktop_info = {"phase": "idle", "history": []}
         self.desktop_targets = []
         self.desktop_inventory_state = "unloaded"
@@ -395,6 +397,7 @@ class RuntimePanel(QObject):
     )
     action = Property(str, lambda s: s.busy, notify=busyChanged)
     decision = Property("QVariantMap", lambda s: s.dialog, notify=dialogChanged)
+    commandSession = Property("QVariantMap", lambda s: s.command_session, notify=commandSessionChanged)
     presentedDecision = Property(str, lambda s: s.presented, notify=consentPainted)
     answer = Property("QVariantMap", lambda s: s.message, notify=messageChanged)
     latest = Property("QVariantList", lambda s: s.recent, notify=recentChanged)
@@ -1134,7 +1137,18 @@ class RuntimePanel(QObject):
                 trusted=True,
             )
 
+    @Slot()
+    def stopCommandSession(self):
+        if self.command_session:
+            self.request("command_session_stop", {"id": self.command_session["id"]},
+                         key="command-stop", trusted=True)
+            self.last_events = 0
+
     def events(self, data):
+        session = data.get("command_session", {})
+        if self.command_session != session:
+            self.command_session = session
+            self.commandSessionChanged.emit()
         proposals = data.get("dot_proposals", {})
         if proposals != self.dot_proposals:
             added = any(self.dot_proposals.get(name) != until for name, until in proposals.items())
@@ -1293,8 +1307,12 @@ class RuntimePanel(QObject):
         elif not data and window is not None:
             window.hide()
 
+    @Slot(str, str)
+    def startCommandSession(self, oid, digest):
+        self.decide(oid, digest, True, start_session=True)
+
     @Slot(str, str, bool)
-    def decide(self, oid, digest, allow):
+    def decide(self, oid, digest, allow, *, start_session=False):
         op = self.current_plan
         if (
             not op
@@ -1310,7 +1328,7 @@ class RuntimePanel(QObject):
         self.set_dialog({})
         self.request(
             "operation_decide",
-            dict(id=oid, digest=digest, allow=allow),
+            dict(id=oid, digest=digest, allow=allow, start_session=start_session),
             lambda _: self.operationDetails(oid),
             key="decision",
             trusted=True,

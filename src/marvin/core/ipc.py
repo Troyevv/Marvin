@@ -319,7 +319,7 @@ class TaskList(RetryComponent):
 class HistoryPage(RetryComponent):
     op: Literal["history"]
     before: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0
-    kind: Literal["", "message", "action", "audit"] = ""
+    kind: Literal["", "message", "action", "audit", "command"] = ""
     module: Annotated[str, Field(max_length=80)] = ""
     query: Annotated[str, Field(max_length=200)] = ""
 
@@ -341,6 +341,13 @@ class Decision(Model):
     digest: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
     panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
     allow: bool
+    start_session: bool = False
+
+
+class StopCommandSession(Model):
+    op: Literal["command_session_stop"]
+    id: Id
+    panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
 Command = Annotated[
@@ -353,6 +360,7 @@ Command = Annotated[
     | ModuleRequest
     | ModulePause
     | Decision
+    | StopCommandSession
     | Retention
     | SetupStep
     | CheckConnection

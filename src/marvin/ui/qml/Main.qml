@@ -242,6 +242,7 @@ ApplicationWindow {
     }
     onVisibleChanged: firstSetup()
     Connections { target: panel; function onChanged() { shell.firstSetup() } }
+    property bool commandHistory: false
     property string page: "overview"
     property string moduleId: ""
     property int settingsTab: 0
@@ -276,6 +277,7 @@ ApplicationWindow {
         moduleId = module || "";
         if (dest === "settings")
             settingsTab = tab || 0;
+        commandHistory = dest === "history" && tab === 1;
         page = dest;
         categoryScroll.stop();
         briefingTail = 0;
@@ -364,6 +366,52 @@ ApplicationWindow {
                                                                                            ? shell.showNormal() :
                                                                                              shell.showMaximized()
                         }
+                    }
+                }
+            }
+            Rectangle {
+                id: commandBar
+                objectName: "commandSessionBar"
+                readonly property var session: panel.commandSession
+                readonly property int seconds: session.seconds || 0
+                readonly property string remaining: Math.floor(seconds/60) + ":" + String(seconds % 60).padStart(2, "0")
+                visible: !!session.id
+                Layout.fillWidth: true
+                Layout.preferredHeight: sessionActions.implicitHeight + 14
+                color: Theme.surface
+                RowLayout {
+                    id: sessionActions
+                    anchors.fill: parent
+                    anchors.margins: 7
+                    spacing: 8
+                    Glyph {
+                        visible: frame.width > 550
+                        symbol: "shield-check"
+                        color: Theme.amber
+                        implicitWidth: 22
+                        implicitHeight: 22
+                    }
+                    Txt {
+                        Layout.fillWidth: true
+                        strong: true
+                        color: Theme.amber
+                        text: (frame.width >= 660 ? "Автономная сессия · " + (commandBar.session.code || "") :
+                               "Сессия команд") + " · " + commandBar.remaining
+                    }
+                    MarvinButton {
+                        objectName: "commandSessionHistory"
+                        glyph: "clock-counter-clockwise"
+                        text: frame.width >= 600 ? "История команд" : ""
+                        hint: "История команд"
+                        onClicked: shell.go("history", "", 1)
+                    }
+                    MarvinButton {
+                        objectName: "stopCommandSession"
+                        variant: "danger"
+                        glyph: "stop-circle"
+                        text: frame.width >= 500 ? "Отозвать доступ к командам" : "Стоп"
+                        hint: "Остановить команды сессии и отозвать её ключ"
+                        onClicked: panel.stopCommandSession()
                     }
                 }
             }
