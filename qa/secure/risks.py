@@ -1,7 +1,8 @@
-"""Negative control. Reproduce the missing object boundary only on synthetic names."""
+"""Security and fault tests for the controlled NTFS lab only."""
 import json
 import os
-from broker import Probe
+from fixture_policy import Guarded
+import packet_tests
 from cases import allow
 
 
@@ -21,17 +22,107 @@ def marker(directory):
         (directory/name).touch()
 
 
+def refuse(b):
+    for kind in ('summary','D','F','C'):
+        out=[]
+        try:
+            b.publish('lab',b.sid,kind,out.append)
+        except ValueError:
+            assert not out
+        else:
+            raise AssertionError('stale envelope')
+
+
 def run(root):
     initial(root)
-    with Probe(root) as b:
+    profile=root/'policy'
+    phase=root/'phase'
+    ordinary=root/'open'/'public'
+    with Guarded(root) as b:
         b.start()
         allow(b)
         out=[]
-        b.publish('lab',b.sid,'F',out.append)
-        page=json.loads(out[0])
-        leak=any(size==10007 for name,size in page['rows'])
-        marker(root/'phase')
-        b.publish('lab',b.sid,'summary',out.append)
-        stale=json.loads(out[1])['logical']!=71
-        print('negative-control protected link and stale total',leak,stale)
-        assert not leak and not stale
+        for kind in ('F','D','C','summary'):
+            b.publish('lab',b.sid,kind,out.append)
+        response=[json.loads(item) for item in out]
+        assert all(r['historical'] and r['partial'] and r['logical']==102 and r['files']==2 for r in response)
+        assert all(sum(n for _,n in r['rows'])==102 for r in response[:3])
+        assert not any('alternate' in item or 'canary' in item for item in out)
+        assert len(b.candidates('F'))==2
+        marker(phase)
+        refuse(b)
+    print('PASS preexisting private alias excluded before aggregation and post-scan marker blocks envelopes')
+    with Guarded(root) as b:
+        os.link(phase/'visible',root/'open'/'second')
+        b.start()
+        allow(b)
+        assert b.stats['logical']==71 and b.stats['files']==1
+        (root/'open'/'second').unlink()
+    for name in ('settings.json','core.sqlite'):
+        (phase/name).unlink()
+    for mode in (1,2):
+        with Guarded(root) as b:
+            try:
+                b.start(lambda _:marker(phase),fixture=mode)
+            except ValueError:
+                assert b.stale and not b.live and b.permit is None
+                if mode==1:
+                    assert b.stats['logical']==71
+            else:
+                raise AssertionError('marker appeared mid-scan')
+        for name in ('settings.json','core.sqlite'):
+            (phase/name).unlink()
+    print('PASS marked alias, marker before opening child and after directory EOF before ready')
+    with Guarded(root) as b:
+        b.start()
+        allow(b)
+        os.link(ordinary,profile/'later')
+        refuse(b)
+        (profile/'later').unlink()
+        refuse(b)
+    with Guarded(root) as b:
+        b.start()
+        allow(b)
+        profile.rename(root/'moved')
+        profile.mkdir()
+        refuse(b)
+        profile.rmdir()
+        (root/'moved').rename(profile)
+    with Guarded(root) as b:
+        b.start()
+        allow(b)
+        b.scope.private_roots.add(root/'open')
+        refuse(b)
+        b.scope.private_roots.remove(root/'open')
+        refuse(b)
+    with Guarded(root) as b:
+        b.start()
+        allow(b)
+        b.policy_change(lambda:b.scope.private_roots.add(root/'open'))
+        b.policy_change(lambda:b.scope.private_roots.remove(root/'open'))
+        refuse(b)
+    print('PASS post-scan private link, profile move with replacement, scope policy, restored policy generation')
+    fault=root/'fault'
+    fault.mkdir()
+    for i in range(1100):
+        (fault/f'entry{i}').write_bytes(b'x')
+    with Guarded(root) as b:
+        b.start(fixture=3)
+        assert b.partial and b.stats['errors']==1 and b.stats['files']==2
+        assert b.stats['logical']==102
+        allow(b)
+        sent=[]
+        b.publish('lab',b.sid,'summary',sent.append)
+        assert json.loads(sent[0])['partial'] and json.loads(sent[0])['logical']==102
+    with Guarded(root) as b:
+        try:
+            b.start(fixture=4)
+        except ValueError:
+            assert not b.live and b.p.wait(3)==7
+        else:
+            raise AssertionError('broken root accepted')
+    for entry in fault.iterdir():
+        entry.unlink()
+    fault.rmdir()
+    print('PASS refill failure discards incomplete child and refuses incomplete root')
+    packet_tests.run(root)

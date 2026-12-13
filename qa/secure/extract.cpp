@@ -95,7 +95,13 @@ static std::shared_ptr<Pin> enter(const Task& task) {
     return result;
 }
 static BlockingQueue<Task> jobs;
-static bool ratchet=false;
+// Only the bounded synthetic policy manifest is accepted on this test channel.
+static std::vector<Id> excluded;
+static char fixture='0';
+static bool excludedId(const Id& value) {
+    return std::binary_search(excluded.begin(),excluded.end(),value,
+        [](const Id& a,const Id& b){return cmp(a,b)<0;});
+}
 static void consume(Task task) {
     Node& dir=*task.node;
     auto handle=dir.parent ? enter(task) : task.parent;
@@ -105,6 +111,9 @@ static void consume(Task task) {
     bool core=false, settings=false;
     while (reader.FindNextFile()) {
         if (reader.IsDots()) continue;
+        // Force a real NT failure on the next refill, after a successful page.
+        if ((fixture=='3' && dir.parent && dir.name==L"fault") ||
+            (fixture=='4' && !dir.parent)) reader.attach(INVALID_HANDLE_VALUE);
         auto name=reader.GetFileName();
         core |= equal(name,L"core.sqlite");
         settings |= equal(name,L"settings.json") || equal(name,L"instance.json") || equal(name,L"system.sqlite");
@@ -112,6 +121,7 @@ static void consume(Task task) {
         if (!valid(name) || (!dir.parent && equal(name,L"policy"))) { ++policy; continue; }
         if (reader.GetAttributes() & FILE_ATTRIBUTE_REPARSE_POINT) { ++reparse; continue; }
         if (!cmp(reader.identity(),Id{}) || task.depth>=128) { ++errors; continue; }
+        if (!excluded.empty() && excludedId(reader.identity())) { ++policy; continue; }
         auto node=std::make_unique<Node>();
         node->id=reader.identity(); node->parent=&dir;
         node->name=std::move(name);
@@ -130,7 +140,8 @@ static void consume(Task task) {
         dir.children.clear();
         return;
     }
-    if (ratchet && !dir.parent) {
+    if ((fixture=='1' && !dir.parent) ||
+        (fixture=='2' && dir.parent && !dir.parent->parent && dir.name==L"phase")) {
         puts("PAUSED"); fflush(stdout);
         if (getchar()!='+') std::abort();
     }
@@ -244,7 +255,8 @@ int wmain(int argc,wchar_t** argv) {
     auto sid=msg.substr(0,32);
     if (sid.find_first_not_of("0123456789abcdef")!=std::string::npos) return 5;
     volume=_strtoui64(msg.c_str()+33,nullptr,10);
-    ratchet=msg.back()=='1';
+    fixture=msg.back();
+    if (fixture<'0' || fixture>'4') return 5;
     std::set_new_handler([]{ ExitProcess(71); });
     Node root;
     U start=tick();
@@ -252,7 +264,19 @@ int wmain(int argc,wchar_t** argv) {
     anchor->handle=CreateFileW(argv[1],FILE_LIST_DIRECTORY|FILE_READ_ATTRIBUTES,3,nullptr,OPEN_EXISTING,
                               FILE_FLAG_BACKUP_SEMANTICS|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
     if (!volume || !checked(anchor->handle,root.id) ||
-        msg!=sid+" "+std::to_string(volume)+" "+idstr(root.id)+(ratchet?" 1":" 0")) return 6;
+        msg!=sid+" "+std::to_string(volume)+" "+idstr(root.id)+" "+fixture) return 6;
+    for (;;) {
+        if (!line(msg)) return 5;
+        if (msg=="END") break;
+        if (excluded.size()>=64 || msg.size()!=32 ||
+            msg.find_first_not_of("0123456789abcdef")!=std::string::npos) return 5;
+        Id id{};
+        for(int i=0;i<16;++i)
+            id.Identifier[i]=BYTE(strtoul(msg.substr(i*2,2).c_str(),nullptr,16));
+        if (!cmp(id,Id{})) return 5;
+        excluded.push_back(id);
+    }
+    std::sort(excluded.begin(),excluded.end(),[](const Id& a,const Id& b){return cmp(a,b)<0;});
     jobs.Push({&root,anchor,0});
     jobs.StartThreads(4,[]{
         for (;;) {

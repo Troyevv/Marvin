@@ -108,7 +108,10 @@ class Probe:
             raise ValueError(("closed", self.p.poll()))
         return line.decode('ascii').strip().split()
 
-    def start(self, pause=None, *, limit=256, observe=None):
+    def exclusions(self):
+        return ()
+
+    def start(self, pause=None, *, limit=256, observe=None, fixture=0):
         check(self.p is None)
         self.binding0 = self.binding()
         check({p for p in self.binding0.policy if p.is_relative_to(self.root)} == {self.root/'policy'})
@@ -134,7 +137,12 @@ class Probe:
             self.timeout.start()
             if observe:
                 observe(self.p)
-            self.send(f"{self.sid} {volume} {wire_id(identity)} {int(pause is not None)}")
+            case = fixture or int(pause is not None)
+            check(case in range(5) and bool(pause) == (case in (1,2)))
+            self.send(f"{self.sid} {volume} {wire_id(identity)} {case}")
+            for excluded in self.exclusions():
+                self.send(wire_id(excluded))
+            self.send('END')
             if pause:
                 check(self.read() == ["PAUSED"])
                 pause(self)
@@ -188,19 +196,26 @@ class Probe:
         except (ValueError, OSError, pywintypes.error):
             return False
 
-    def publish(self, recipient, sid, kind, deliver, hook=None):
+    def publish(self, recipient, sid, kind, deliver, hook=None, *, admitted=None, before_commit=None):
         # The local test sink represents the last synchronous handoff to transport.
         with self.access.lock:
             grant = self.permit
+            check(admitted is None or (grant and grant[2] is admitted))
             check(self.live and grant and grant[:2] == (sid, recipient))
             check(self.access.generation(*RIGHTS) == self.binding0.permission)
         check(self.binding() == self.binding0)
         candidates = self.candidates(kind) if kind != 'summary' else []
         if hook:
             hook()
-        rows = [[n, size] for n, size, d, ids in candidates if self.current(n, d, ids)]
+        visible = [r for r in candidates if self.current(r[0],r[2],r[3])]
+        rows = [[r[0],r[1]] for r in visible]
         payload = json.dumps(dict(historical=True, partial=self.partial, rows=rows,
                                   **{k:self.stats[k] for k in ('files','dirs','logical','unique')}))
+        if before_commit:
+            before_commit()
+        # Recheck the selected rows after preparation on the queued transport path.
+        if admitted is not None:
+            check(all(self.current(n,d,ids) for n,_,d,ids in visible))
         with self.access.lock, self.scope.lock:
             check(self.live and self.permit is grant and self.p.poll() is None)
             check(self.binding() == self.binding0)
