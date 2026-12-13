@@ -70,6 +70,8 @@ class Acceptance(QObject):
 
     @Slot(str)
     def failure(self, text):
+        if self.loading:
+            self.rows = []
         self.loading = False
         self.display(text)
 
@@ -95,15 +97,20 @@ class Acceptance(QObject):
 
     @Slot(int)
     def accept(self, index):
-        if self.loading or self.ended or not 0 <= index < len(self.rows) or not self.rows[index]["build"]:
+        if self.loading or self.ended or not 0 <= index < len(self.rows):
             return
-        build = artifacts.Build.model_validate(self.rows[index]["build"])
+        row = self.rows[index]
+        if not row.get("canLaunch"):
+            return
+        build = artifacts.Build.model_validate(row["build"])
         self.loading = True
         self.sequence += 1
         directory = self.workspace / str(self.sequence)
         self.display("Подготовка выбранной ревизии")
         def stage():
-            artifacts.prepare(build, session.ROOT, directory, self.message.emit)
+            if row["ready"]:
+                artifacts.recheck(build)
+            artifacts.prepare(build, session.ROOT, directory, self.message.emit, cached_only=not row["ready"])
             offline = session.local_only(directory)
             self.prepared.emit((build, directory, offline))
         self.background(stage)
