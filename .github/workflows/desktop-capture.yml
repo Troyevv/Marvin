@@ -24,6 +24,7 @@ jobs:
           $setup=$setup.Replace('$env:TEMP = $PSScriptRoot', '$env:MARVIN_QA_SPLIT_NTFS=1;$env:RUNNER_ENVIRONMENT="github-hosted";$env:TEMP = $PSScriptRoot')
           $setup=$setup.Replace('icacls $work /grant', 'icacls C:/MarvinQA /grant ("${sid}:(OI)(CI)M") | Out-Null;icacls $work /grant')
           $setup=$setup.Replace('$env:TEMP = $PSScriptRoot', '$env:QT_QUICK_BACKEND="software";$env:TEMP = $PSScriptRoot')
+          $setup=$setup.Replace("'offscreen'","'windows'")
           $setup|Set-Content ci/qa-account.ps1
           ./ci/qa-account.ps1 -Python "$pwd/driver/python/python.exe" -Suite "$pwd/tests/qa_launch.py" -Selection "$pwd/tests/qa_launch.py"
 
