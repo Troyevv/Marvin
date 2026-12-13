@@ -46,12 +46,6 @@ try {
             throw "Portable smoke test changed the build environment variable $name"
         }
     }
-    if (Test-Path "$profile/Marvin/launcher.log") {
-        Get-Content -LiteralPath "$profile/Marvin/launcher.log" -Tail 50
-    }
-    if (Test-Path "$profile/Marvin/user/runtime.log") {
-        Get-Content -LiteralPath "$profile/Marvin/user/runtime.log" -Tail 50
-    }
 }
 
 Copy-Item "$extract/REVISION.txt" $OutputDirectory
