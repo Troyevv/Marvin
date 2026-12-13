@@ -124,6 +124,7 @@ def _start_viewer(state):
                    animations=prefs.get("animations") is not False,
                    current=state.get("old", {}).get("version", ""),
                    target=release.get("version", ""), channel=release.get("channel", ""),
+                   interrupted=state["phase"] if state["phase"] != "waiting" else "",
                    receipt=str(WORK / "panel-return.json"))
     child = _launch_viewer(options)
     if child:

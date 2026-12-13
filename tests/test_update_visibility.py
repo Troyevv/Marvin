@@ -175,3 +175,19 @@ progress.main()
             tx.restart_pending()
             restore.assert_called_once_with(self.root / ("a" * 32))
             spawn.assert_not_called()
+
+    def test_background_stop_reply_does_not_erase_handoff(self):
+        from concurrent.futures import Future
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from marvin.ui.panel import RuntimePanel
+
+        for phase in ("ready", "install"):
+            panel = SimpleNamespace(pending={"events": None}, busy="", closed=False,
+                                    snapshot={"updates": {"phase": phase}}, dialog={},
+                                    changed=Mock(), error=Mock())
+            reply = Future()
+            reply.set_exception(ValueError("runtime_stopping"))
+            RuntimePanel.finish(panel, "events", reply, None)
+            self.assertEqual(panel.snapshot, {"updates": {"phase": phase}})
+            panel.error.assert_not_called()

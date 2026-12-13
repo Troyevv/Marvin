@@ -488,6 +488,13 @@ class RuntimePanel(QObject):
                 return
             if key == "codex_refresh":
                 self.codexCheckReady.emit({})
+            # During installation the runtime still serves status, but closes
+            # admission to background commands. An in-flight events reply may
+            # arrive before or after the first install snapshot.
+            if (key in {"events", "gameplay", "recent", "metrics", "status"}
+                    and str(exc) == "runtime_stopping"
+                    and self.snapshot.get("updates", {}).get("phase") in {"ready", "install"}):
+                return
             if key in {"status", "events", "gameplay"} and str(exc) == "runtime_busy":
                 return
             if key in {"status", "events"}:
@@ -553,6 +560,15 @@ class RuntimePanel(QObject):
                 self.opened.set()
             self.window.firstOpen()
         t = time.monotonic()
+        phase = self.snapshot.get("updates", {}).get("phase")
+        if t - self.last_status >= (
+            .65 if self.window.isVisible() and phase in {"preflight", "download", "verify", "prepare", "install"} else
+            3 if self.window.isVisible() or self.follow_id else 12
+        ):
+            self.last_status = t
+            self.request("status", callback=self.display)
+        if phase == "install":
+            return
         self.check_pending_consent()
         self.dispatch_capture()
         if (
@@ -570,13 +586,6 @@ class RuntimePanel(QObject):
             self.request(
                 "panel_events", dict(watch_id=watch, review_id=self.review_id, revision=stream.get("revision", 0), state=stream.get("state", ""), resume=self.resume_stream and not self.prefs.dnd), callback=self.events, key="events", trusted=True
             )
-        if t - self.last_status >= (
-            .65 if self.window.isVisible() and self.snapshot.get("updates", {}).get("phase") in
-                  {"preflight", "download", "verify", "prepare", "install"} else
-            3 if self.window.isVisible() or self.follow_id else 12
-        ):
-            self.last_status = t
-            self.request("status", callback=self.display)
         if self.window.isVisible() and t - self.last_recent >= 6:
             self.last_recent = t
             self.request(
@@ -618,6 +627,8 @@ class RuntimePanel(QObject):
         if "nonce" in data and "modules" not in data:
             return
         update = data.get("updates", {})
+        if update.get("phase") == "install" and self.snapshot.get("updates", {}).get("phase") != "install":
+            startup_trace.mark("panel.handoff")
         if getattr(self, "return_after_update", False) and self.window and "modules" in data:
             playing = any(m.get("game_running") for m in data["modules"] if m.get("name") == "edgpt")
             blocked = self.prefs.dnd or playing or defer_update_panel()

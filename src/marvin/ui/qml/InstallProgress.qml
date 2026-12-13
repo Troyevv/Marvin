@@ -18,6 +18,10 @@ ApplicationWindow {
     readonly property int group: ["waiting", "copy"].includes(phase) ? 0 :
         ["apply", "migrate", "switch"].includes(phase) ? 1 : 2
     readonly property color accent: rollback ? Theme.amber : Theme.blue
+    readonly property string interrupted: ({
+        copy: "подготовка профиля", apply: "установка пакета",
+        switch: "переключение профиля", probe: "проверка запуска", commit: "завершение установки"
+    })[panel.release.interrupted] || ""
     readonly property var description: ({
         waiting: ["Завершаем рабочий Marvin", "Ждём подтверждения завершения текущих задач и закрытия программы.", "Затем сохраним рабочую копию профиля."],
         copy: ["Сохраняем профиль", "Готовим копию для переноса данных и локального возврата.", "Затем установим проверенный пакет."],
@@ -27,7 +31,9 @@ ApplicationWindow {
         probe: ["Проверяем запуск", "Ждём подтверждения от новой версии и проверяем хранилища.", "Затем проверим модули и подключения."],
         commit: ["Завершаем установку", "Запуск проверен. Сохраняем результат обновления.", "Затем откроем обновлённый Marvin."],
         returning: ["Пакет установлен", "Запускаем основные функции Marvin.", "Затем откроется панель с результатом обновления."],
-        recovery: ["Восстанавливаем предыдущую версию", "Проверяем файлы установки и возвращаем исходный профиль.", "Затем проверим открытие предыдущей версии."],
+        recovery: ["Восстанавливаем предыдущую версию", panel.previousStage === "probe"
+            ? "Кандидат не подтвердил запуск. Возвращаем файлы и исходный профиль."
+            : "Проверяем файлы установки и возвращаем исходный профиль.", "Затем проверим открытие предыдущей версии."],
         restored: ["Открываем предыдущую версию", "Возврат файлов завершён. Запускаем Marvin с исходным профилем.", "Результат появится в центре управления."]
     })[phase] || ["Проверяем состояние после перезапуска", "Сверяем установленные файлы и профиль.", "Дождитесь проверки перед повторным запуском."]
     onClosing: function(event) {
@@ -135,6 +141,10 @@ ApplicationWindow {
                             }
                             Connections { target: panel; function onChanged() { elapsed.seconds = panel.elapsed() } }
                         }
+                    }
+                    Txt {
+                        Layout.fillWidth: true; visible: !!progress.interrupted && ["recovery", "commit"].includes(progress.phase)
+                        text: "Проверяем состояние после перезапуска. Последний этап по журналу — " + progress.interrupted + "."
                     }
                     Txt { Layout.fillWidth: true; size: 16; text: progress.description[1] }
                     Rectangle {

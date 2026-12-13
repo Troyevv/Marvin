@@ -30,6 +30,7 @@ class Progress(QObject):
         super().__init__()
         self.theme = theme
         self.phase = phase
+        self.before_recovery = ""
         self.options = options or {}
         self.since = since or time.monotonic()
         self.exiting = False
@@ -47,6 +48,8 @@ class Progress(QObject):
     @Slot(str)
     def display(self, phase):
         if phase != self.phase:
+            if phase == "recovery":
+                self.before_recovery = self.phase
             self.since = time.monotonic()
             self.phase = phase
         trace_phase("viewer.received", phase)
@@ -90,11 +93,12 @@ class Progress(QObject):
     def elapsed(self):
         return max(0, int(time.monotonic() - self.since))
 
+    previousStage = Property(str, lambda s: s.before_recovery, notify=changed)
     stage = Property(str, lambda s: s.phase, notify=changed)
     preferences = Property("QVariantMap", lambda s: {
         "assistant": s.theme, "animations": s.options.get("animations", True)}, constant=True)
     release = Property("QVariantMap", lambda s: {
-        key: s.options.get(key, "") for key in ("current", "target", "channel")}, constant=True)
+        key: s.options.get(key, "") for key in ("current", "target", "channel", "interrupted")}, constant=True)
 
 
 def main():
