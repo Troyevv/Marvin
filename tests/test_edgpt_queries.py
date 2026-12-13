@@ -761,6 +761,9 @@ class QueryWire(WireHarness):
                 self.assertEqual(data["source"], "Spansh" if mode == "mcp" else "Journal")
                 self.assertEqual(len(calls), int(mode == "mcp"))
             self.assertEqual(data["items"][0]["trader"], "raw")
+            # E1 declares additionalProperties=false, including for nullable keys.
+            self.assertNotIn("matched_module", data["items"][0])
+            self.assertNotIn("outfitting_updated_at", data["items"][0])
             self.assertNotIn(scope, json.dumps(calls))
             self.access.configure(set())
             denied = await session.call_tool(name, args)
@@ -773,7 +776,8 @@ class QueryWire(WireHarness):
 
     async def test_guidance_wire_requires_live_result_and_both_grants(self):
         import httpx
-        from test_edgpt_stations import response, ipc
+        from datetime import UTC, datetime
+        from test_edgpt_stations import OFFER, SCO, response, ipc
 
         module = self.registry.modules["edgpt"]
         load(module, self.profile / "game")
@@ -781,7 +785,8 @@ class QueryWire(WireHarness):
         self.access.module("edgpt", True)
         self.access.configure({"edgpt_game"})
         module.galaxy.configure("mcp")
-        payload = response()
+        stamp = datetime.now(UTC).isoformat()
+        payload = response(modules=[OFFER], outfitting_updated_at=stamp)
         payload["results"].append(dict(payload["results"][0], market_id=222, name="Second Port"))
         module.galaxy.spansh.transport = httpx.MockTransport(lambda _: httpx.Response(200, json=payload))
         async with self.connect() as session:
@@ -800,7 +805,11 @@ class QueryWire(WireHarness):
 
             self.assertTrue(catalog["edgpt_get_guidance"].annotations.readOnlyHint)
             self.assertFalse(catalog["edgpt_set_guidance"].annotations.readOnlyHint)
-            found = await call("search_galaxy", kind="station", origin="Sol", station={"trader":"raw"})
+            query = dict(kind="station", origin="Sol", station={"trader":"raw","module":SCO})
+            Draft202012Validator(catalog["edgpt_search_galaxy"].inputSchema).validate(query)
+            found = await call("search_galaxy", **query)
+            self.assertEqual(found["items"][0]["matched_module"], dict(SCO, ed_symbol=OFFER["ed_symbol"]))
+            self.assertEqual(found["items"][0]["outfitting_updated_at"], stamp)
             args = dict(search_revision=found["revision"], **{k:found["items"][0][k] for k in ("system_address","market_id")})
             await call("set_guidance", "permission_denied", **args)
             self.access.set_policy("edgpt_guidance", "session")
@@ -822,7 +831,7 @@ class QueryWire(WireHarness):
             await module.galaxy.command(ipc("release", target_id=new["target"]["target_id"]))
             self.assertIsNone((await call("get_guidance"))["target"])
             await call("set_guidance", "stale_target", **other)
-            refreshed = await call("search_galaxy", kind="station", origin="Sol", station={"trader":"raw"})
+            refreshed = await call("search_galaxy", **query)
             current = await call("set_guidance", **dict(args, search_revision=refreshed["revision"]))
             key = current["target"]["target_id"]
             replacement = dict(other, search_revision=refreshed["revision"], expected_target_id=key)

@@ -16,6 +16,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 from .file_plan import Hash, Identifier
 from .lifecycle_plan import Kind, Method
+from .station_search import ModuleFilter
 from .catalog import CATALOG
 from .config import CodexRoute, Model, Settings, atomic_write
 
@@ -135,6 +136,7 @@ class StationSearch(RetryComponent):
     origin: str | None = Field(None, min_length=1, max_length=96, pattern=r"^[^\x00-\x1f]+$")
     services: list[Annotated[str, Field(max_length=32)]] = Field(default_factory=list, max_length=10)
     trader: Literal["raw", "manufactured", "encoded"] | None = None
+    module: ModuleFilter | None = None
     pad: Literal["auto", "S", "M", "L"] = "auto"
     max_ly: float | None = Field(None, ge=0, le=100000, allow_inf_nan=False)
     max_ls: float | None = Field(None, ge=0, le=1e9, allow_inf_nan=False)

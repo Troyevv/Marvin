@@ -9,6 +9,7 @@ from email.utils import parsedate_to_datetime
 
 import httpx
 
+from .module_search import ModuleOffer, journal_offer
 from .stations import PORTS, SERVICES, Station, number, service_codes, text, trader_type, uid
 
 URL = "https://spansh.co.uk/api/stations/search"
@@ -25,6 +26,10 @@ class Unavailable(Exception):
 
 def payload(page, query):
     filters = {"type": {"value": list(TYPES)}}
+    if query.module:
+        item = query.module
+        filters["modules"] = [{"name": {"value": [item.full_name]}, "class": {"value": [item.size]},
+                               "rating": {"value": [item.rating]}}]
     if query.trader:
         filters["material_trader"] = {"value": [query.trader.title()]}
     if query.services:
@@ -45,7 +50,29 @@ def payload(page, query):
                 sort=[{key: {"direction": "asc"}} for key in order])
 
 
-def parse(body, origin, address, require_trader=False):
+def matching_offer(modules, wanted):
+    # Spansh can ignore a combined filter. Never join fields across offers.
+    if not isinstance(modules, list):
+        raise Unavailable("schema_changed", 60)
+    for item in modules:
+        if not isinstance(item, dict):
+            raise Unavailable("schema_changed", 60)
+        # Spansh also returns mercgear with names and symbols overlapping ship modules.
+        if item.get("category") not in ("standard", "internal", "utility", "hardpoint"):
+            continue
+        if (text(item.get("name")) or "").casefold() != wanted.full_name.casefold():
+            continue
+        if (type(item.get("class")) is not int or item["class"] != wanted.size
+                or item.get("rating") != wanted.rating):
+            continue
+        symbol = text(item.get("ed_symbol"))
+        known = journal_offer(symbol)
+        if known and not wanted.matches(known):
+            continue
+        return ModuleOffer(**wanted.model_dump(), ed_symbol=symbol)
+
+
+def parse(body, origin, address, require_trader=False, module=None):
     try:
         data = json.loads(body)
     except (ValueError, RecursionError):
@@ -63,7 +90,10 @@ def parse(body, origin, address, require_trader=False):
     rows = {}
     for r in results:
         kind = text(r["type"])
-        if kind not in TYPES or r.get("name") == "System Colonisation Ship":
+        if kind not in TYPES or r.get("name") in ("System Colonisation Ship", "Stronghold Carrier"):
+            continue
+        offer = matching_offer(r.get("modules"), module) if module else None
+        if module and not offer:
             continue
         market, system = uid(r["market_id"]), uid(r["system_id64"])
         name, system_name = text(r["name"]), text(r["system_name"])
@@ -83,8 +113,9 @@ def parse(body, origin, address, require_trader=False):
         rows[market] = Station(market_id=market, system_address=system, name=name, system=system_name,
             port_type=TYPES[kind], services=service_codes(r["services"]), trader=trader, pads=pads,
             distance_ly=number(r["distance"]), arrival_ls=number(r.get("distance_to_arrival")),
+            matched_module=offer, outfitting_updated_at=text(r.get("outfitting_updated_at")) if offer else None,
             source="Spansh", source_time=stamp, trader_time=stamp if trader else None, fetched_at=now)
-    if results and not rows:
+    if results and not rows and not module:
         raise Unavailable("schema_changed")
     return list(rows.values()), count > len(rows)
 
@@ -111,7 +142,7 @@ class Spansh:
         self.blocked_until = self.next_call = 0
         self.failure = "rate_limited"
 
-    async def fetch(self, request, address, check):
+    async def fetch(self, request, address, check, module=None):
         try:
             async with asyncio.timeout(7):
                 async with httpx.AsyncClient(transport=self.transport, timeout=5, follow_redirects=False,
@@ -130,7 +161,7 @@ class Spansh:
                                 raise Unavailable("response_too_large", 60)
                             body.extend(chunk)
                 return await asyncio.to_thread(parse, body, request["reference_system"], address,
-                                               "material_trader" in request["filters"])
+                                               "material_trader" in request["filters"], module)
         except (httpx.TimeoutException, TimeoutError):
             raise Unavailable("timeout", 15) from None
         except httpx.HTTPError:
@@ -138,7 +169,7 @@ class Spansh:
         except (KeyError, TypeError, AttributeError, UnicodeError, json.JSONDecodeError, RecursionError):
             raise Unavailable("schema_changed", 60) from None
 
-    async def search(self, key, request, address, check, before_send=None):
+    async def search(self, key, request, address, check, before_send=None, module=None):
         # One in flight. Equal requests reuse its normalized answer, including an empty result.
         try:
             await asyncio.wait_for(self.lock.acquire(), timeout=2)
@@ -163,7 +194,7 @@ class Spansh:
                     await before_send()
                 check()
                 self.next_call = time.monotonic() + 1
-                result = await self.fetch(request, address, check)
+                result = await self.fetch(request, address, check, module)
                 check()
                 self.cache[key] = time.monotonic(), result
                 if len(self.cache) > self.CAPACITY:

@@ -2291,7 +2291,7 @@
     },
     "edgpt_search_galaxy": {
       "name": "edgpt_search_galaxy",
-      "description": "Find stationary Elite Dangerous ports. Requires edgpt_game. Example {\"kind\":\"station\",\"station\":{\"trader\":\"raw\",\"pad\":\"auto\",\"max_ly\":70}}. Omit origin for the current system or pass an exact system name. Pad auto uses the active ship. All services AND trader must match one port. Sort by straight-line distance_ly or arrival_ls from arrival star, verified matches first. Returns items, origin mode, ship, source times, eligibility, provider state and coverage limits. Empty/partial samples do not prove absence. Check permits in game. Repeat identical filters with next_cursor, restart on stale_cursor. Use data.revision and an eligible item’s string system_address and market_id for edgpt_set_guidance only on explicit user request. No route edits. Local Journal only unless the player explicitly enables Spansh for MCP in Command. Then sends only reference system and filters on demand. Errors/429 may return dated cache or local records.",
+      "description": "Find stationary Elite Dangerous ports. Requires edgpt_game. Example {\"kind\":\"station\",\"station\":{\"trader\":\"raw\",\"pad\":\"auto\",\"max_ly\":70}}. Omit origin for the current system or pass an exact system name. Pad auto uses the active ship. All services, trader and module must match one port. For a specific module use station.module={\"name\":\"Frame Shift Drive\",\"class\":6,\"rating\":\"A\",\"variant\":\"SCO\"}. Omit variant for standard FSD. Only matched_module with its own outfitting_updated_at indicates an observed offer, never guaranteed stock. The outfitting service alone does not confirm equipment. Pad compatibility does not check ship slots. Sort by straight-line distance_ly or arrival_ls from arrival star, verified matches first. Returns items, origin mode, ship, source times, eligibility, provider state and coverage limits. Empty/partial samples do not prove absence. Check permits in game. Repeat identical filters with next_cursor, restart on stale_cursor. Use data.revision and an eligible item’s string system_address and market_id for edgpt_set_guidance only on explicit user request. No route edits. Local Journal only unless the player explicitly enables Spansh for MCP in Command. Then sends only reference system and filters on demand. Errors/429 may return dated cache or local records.",
       "inputSchema": {
         "properties": {
           "kind": {
@@ -2302,6 +2302,63 @@
           "station": {
             "additionalProperties": false,
             "properties": {
+              "module": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "description": "Exact English base name, e.g. Frame Shift Drive or Fuel Scoop.",
+                        "maxLength": 80,
+                        "minLength": 1,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9 ./'&+()-]*$",
+                        "title": "Name",
+                        "type": "string"
+                      },
+                      "class": {
+                        "description": "Equipment class, unrelated to landing pad size.",
+                        "maximum": 8,
+                        "minimum": 0,
+                        "title": "Class",
+                        "type": "integer"
+                      },
+                      "rating": {
+                        "description": "One uppercase rating letter, e.g. A.",
+                        "pattern": "^[A-Z]$",
+                        "title": "Rating",
+                        "type": "string"
+                      },
+                      "variant": {
+                        "anyOf": [
+                          {
+                            "maxLength": 80,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ./'&+()-]*$",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "description": "Exact variant, e.g. SCO. Omit for the base model.",
+                        "title": "Variant"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "class",
+                      "rating"
+                    ],
+                    "title": "ModuleFilter",
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "services": {
                 "description": "All requested services must match the same stationary port.",
                 "items": {
@@ -2521,6 +2578,67 @@
             "title": "Metadata",
             "type": "object"
           },
+          "ModuleOffer": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "description": "Exact English base name, e.g. Frame Shift Drive or Fuel Scoop.",
+                "maxLength": 80,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9 ./'&+()-]*$",
+                "title": "Name",
+                "type": "string"
+              },
+              "class": {
+                "description": "Equipment class, unrelated to landing pad size.",
+                "maximum": 8,
+                "minimum": 0,
+                "title": "Class",
+                "type": "integer"
+              },
+              "rating": {
+                "description": "One uppercase rating letter, e.g. A.",
+                "pattern": "^[A-Z]$",
+                "title": "Rating",
+                "type": "string"
+              },
+              "variant": {
+                "anyOf": [
+                  {
+                    "maxLength": 80,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9 ./'&+()-]*$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Exact variant, e.g. SCO. Omit for the base model.",
+                "title": "Variant"
+              },
+              "ed_symbol": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Ed Symbol"
+              }
+            },
+            "required": [
+              "name",
+              "class",
+              "rating"
+            ],
+            "title": "ModuleOffer",
+            "type": "object"
+          },
           "Station": {
             "additionalProperties": false,
             "properties": {
@@ -2637,6 +2755,29 @@
                   }
                 ],
                 "title": "Trader Time"
+              },
+              "matched_module": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ModuleOffer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "outfitting_updated_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Outfitting Updated At"
               },
               "fetched_at": {
                 "anyOf": [
@@ -4550,7 +4691,12 @@
     "edgpt_search_galaxy": {
       "kind": "station",
       "station": {
-        "trader": "raw",
+        "module": {
+          "name": "Frame Shift Drive",
+          "class": 6,
+          "rating": "A",
+          "variant": "SCO"
+        },
         "pad": "auto",
         "max_ly": 70,
         "max_ls": 1200

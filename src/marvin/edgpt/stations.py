@@ -5,8 +5,10 @@ import os
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, model_serializer
 from marvin.core.config import Model
+from marvin.core.station_search import ModuleFilter
+from .module_search import ModuleOffer, journal_offer
 from .tracking import coordinate
 from .values import identifier
 
@@ -43,6 +45,7 @@ PADS = {model: pad for pad, models in HULLS.items() for model in models.split()}
 
 
 class StationFilter(Model):
+    module: ModuleFilter | None = None
     services: list[Service] = Field(default_factory=list, max_length=10,
                                    description="All requested services must match the same stationary port.")
     trader: Trader | None = None
@@ -65,10 +68,21 @@ class Station(Model):
     source: Literal["Journal", "Spansh"]
     source_time: str | None
     trader_time: str | None
+    matched_module: ModuleOffer | None = None
+    outfitting_updated_at: str | None = None
     fetched_at: str | None = None
     freshness: Literal["recent", "stale", "unknown"] = "unknown"
     eligibility: Literal["eligible", "unverified"] = "unverified"
     reasons: list[str] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def station_fields(self, serialize):
+        # E1 clients reject additional properties. Keep a null date for undated E2 offers.
+        fields = serialize(self)
+        if self.matched_module is None:
+            fields.pop("matched_module", None)
+            fields.pop("outfitting_updated_at", None)
+        return fields
 
 
 class StationPage(Model):
@@ -132,6 +146,8 @@ def select_ports(records, query, page, *, now=None, expired=False):
     now = now or datetime.now(UTC)
     ordered = []
     for row in records:
+        if query.module and not query.module.matches(row.matched_module):
+            continue
         if (query.trader and query.trader != row.trader) or not set(query.services) <= set(row.services):
             continue
         if any(limit is not None and (value is None or value > limit)
@@ -154,6 +170,11 @@ def select_ports(records, query, page, *, now=None, expired=False):
         if row.arrival_ls is None:
             reasons.append("arrival_unknown")
         stamps = [row.source_time] + ([row.trader_time] if query.trader else [])
+        if query.module:
+            stamps.append(row.outfitting_updated_at)
+            observed = age(row.outfitting_updated_at, now)
+            if observed is None or observed > 7 * 86400:
+                reasons.append("outfitting_unknown" if observed is None else "outfitting_stale")
         ages = [age(t, now) for t in stamps]
         freshness = ("unknown" if None in ages else
                      "stale" if expired or max(ages) > 7 * 86400 else "recent")
@@ -212,7 +233,7 @@ def context(module, db, c, scope, origin, query, sort):
     return page, base, session, loc
 
 
-def journal_ports(db, base, page, loc):
+def journal_ports(db, base, page, loc, module=None):
     """Only committed, scope-bound observations, ordered by Journal, including late imports."""
     visits, trades, systems = {}, {}, {}
     if not base[1] or not page.origin:
@@ -245,17 +266,39 @@ def journal_ports(db, base, page, loc):
         origin = next(iter(matches.values()))
     else:
         origin = coordinate(loc) or matches.get(uid(loc.get("SystemAddress")))
+    offers = {}
+    if module:
+        for row in db.execute("""SELECT e.owner, e.data, o.source_time FROM entities e
+                JOIN observations o ON o.seq=e.seq WHERE e.edition=? AND e.scope=?
+                AND e.section='services' AND e.object='Outfitting'""", base):
+            market = row["owner"]
+            if market not in visits:
+                continue
+            snapshot = json.loads(row["data"])
+            address, system, _, _ = visits[market]
+            if (uid(snapshot.get("MarketID")) != market
+                    or ("SystemAddress" in snapshot and uid(snapshot["SystemAddress"]) != address)
+                    or ("StarSystem" in snapshot and snapshot["StarSystem"] != system)):
+                continue
+            for item in snapshot["items"]:
+                offer = journal_offer(item.get("Name"))
+                if module.matches(offer):
+                    offers[market] = offer, row["source_time"]
+                    break
     ports = []
     for market, (address, system, data, stamp) in visits.items():
         kind = text(data.get("StationType"))
         name = text(data.get("StationName"))
-        if kind not in PORTS or not name or name == "System Colonisation Ship":
+        if kind not in PORTS or not name or name in ("System Colonisation Ship", "Stronghold Carrier"):
             continue
         pads = data.get("LandingPads")
         pads = {k[0]: v for k,v in pads.items() if k in ("Small","Medium","Large")
                 and type(v) is int and 0 <= v <= 1000} if isinstance(pads, dict) else {}
         xyz = systems.get(address)
         distance = math.dist(origin, xyz[1]) if origin and xyz else None
+        offer, outfitting_time = offers.get(market, (None, None))
+        if module and not offer:
+            continue
         trader, trade_time = trades.get(market, (None, None))
         services = service_codes(data.get("StationServices"))
         if trader and "material_trader" not in services:
@@ -263,5 +306,5 @@ def journal_ports(db, base, page, loc):
         ports.append(Station(market_id=market, system_address=address, system=system, name=name,
             port_type=kind, pads=pads, trader=trader, services=services, distance_ly=distance,
             arrival_ls=number(data.get("DistFromStarLS")), source="Journal", source_time=stamp,
-            trader_time=trade_time))
+            trader_time=trade_time, matched_module=offer, outfitting_updated_at=outfitting_time))
     return ports

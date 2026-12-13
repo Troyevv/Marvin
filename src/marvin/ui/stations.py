@@ -32,6 +32,12 @@ class StationPanel(QObject):
                      access=s.access, filters=s.filters, external=s.external,
                      continuation=s.continuation, guideError=s.guide_error), notify=changed)
 
+    @Slot(result="QVariantList")
+    def equipment(self):
+        # The optional game package is only needed when opening its module picker.
+        from marvin.edgpt.module_search import suggestions
+        return suggestions()
+
     def expire(self):
         if self.phase == "done":
             self.page, self.phase = {}, "expired"
@@ -111,6 +117,12 @@ class StationPanel(QObject):
         self.cancel()
         self.external, self.continuation = external, bool(cursor)
         self.guide_error = ""
+        # Qt may represent a JS integer inside a QVariantMap as a double.
+        equipment = filters.get("module")
+        if equipment:
+            size = equipment.get("class")
+            if type(size) is float and size.is_integer():
+                equipment["class"] = int(size)
         self.filters = filters
         self.page, self.phase, self.intent = {}, "loading", uuid4().hex
         self.elapsed = 0

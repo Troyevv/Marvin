@@ -53,9 +53,9 @@ class GalaxySearch:
             page.revision = signature([base, c["replay_revision"], str(self.module.source.parent),
                 session and session["id"], session and session["ship"], page.ship,
                 page.origin, page.origin_mode, address, "last_known" in page.limitations])
-            rows = journal_ports(db, base, page, loc) if local else []
+            rows = journal_ports(db, base, page, loc, station.module) if local else []
             if with_flight:
-                return page, base[1], self.guidance.snapshot(db, c)
+                return page, base[1], self.guidance.snapshot(db, c), rows
             return page, base[1], address, rows
 
     async def search(self, station, *, origin=None, scope="", sort="distance_ly", limit=10,
@@ -97,7 +97,7 @@ class GalaxySearch:
         expired = False
         if page.provider == "ready":
             request = payload(page, station)
-            key = signature([resolved, grant, epoch, request, address])
+            key = signature([resolved, grant, epoch, request, address, station.module.model_dump() if station.module else None])
             async def before_send():
                 current, *_ = await asyncio.to_thread(self.read, *args)
                 check()
@@ -105,7 +105,8 @@ class GalaxySearch:
                     raise ValueError("stale_cursor")
 
             try:
-                rows, more, page.cached, issue = await self.spansh.search(key, request, address, check, before_send)
+                rows, more, page.cached, issue = await self.spansh.search(
+                    key, request, address, check, before_send, station.module)
                 page.source = "Spansh"
                 if more:
                     page.limitations.append("limited_sample")
@@ -126,6 +127,8 @@ class GalaxySearch:
             page.limitations = [*fresh.limitations, "visited_only"]
         if page.provider != "ready":
             page.limitations.append(page.provider)
+        if station.module:
+            page.limitations.append("outfitting_snapshot_only")
         page.limitations.append("verify_docking_access")
         items = await asyncio.to_thread(select_ports, rows, station, page, expired=expired)
         check()
@@ -167,7 +170,7 @@ class GalaxySearch:
         elif cmd.action == "start":
             self.cancel()
             self.intent = cmd.intent
-            station = StationFilter(services=cmd.services, trader=cmd.trader, pad=cmd.pad,
+            station = StationFilter(module=cmd.module, services=cmd.services, trader=cmd.trader, pad=cmd.pad,
                                     max_ly=cmd.max_ly, max_ls=cmd.max_ls)
             self.task = asyncio.create_task(self.search(station, origin=cmd.origin, sort=cmd.sort,
                                                        cursor=cmd.cursor, external=cmd.external))
