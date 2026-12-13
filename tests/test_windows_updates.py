@@ -22,6 +22,80 @@ from marvin.updates.transaction import duplicate_profile, migrate
 
 
 class InstalledCycleHarness(unittest.TestCase):
+    def test_qa_timing_preserves_result_and_failure_without_logging_arguments(self):
+        import runpy
+        hook = runpy.run_path(str(Path(__file__).resolve().parents[1] / "packaging/update-qa-hook.py"))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with patch.dict(os.environ, MARVIN_QA_EVIDENCE=str(root)):
+            self.assertEqual(hook["timed"]("copy_runner", str, "private"), "private")
+            with self.assertRaisesRegex(ValueError, "private"):
+                hook["timed"]("prepare", int, "private")
+        evidence, = root.glob("timing-*.jsonl")
+        raw = evidence.read_text(encoding="utf-8")
+        self.assertNotIn("private", raw)
+        rows = [json.loads(line) for line in raw.splitlines()]
+        self.assertEqual([(r["phase"], r["ok"]) for r in rows], [("copy_runner", True), ("prepare", False)])
+        self.assertTrue(all(r["seconds"] >= 0 and r["end"] > 0 for r in rows))
+
+    def test_installed_offer_waits_for_its_signed_release_and_fails_closed(self):
+        import runpy
+        cycle = runpy.run_path(str(Path(__file__).resolve().parents[1] / "packaging/update-cycle.py"))
+        publish = cycle["publish_offer"]
+        packages = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        control = packages / "control"
+        control.mkdir()
+        initial, stable = "v0.1.0-preview.31", "v0.1.0"
+        (packages / (initial + ".ready")).touch()
+        offer = control / "offer"
+
+        def produce_stable(_, ready):
+            self.assertFalse(ready())
+            self.assertEqual(offer.read_text(), initial)
+            (packages / (stable + ".ready")).touch()
+            self.assertTrue(ready())
+
+        with patch.dict(os.environ, MARVIN_QA_PREPARING_FIXTURES="1"):
+            publish(packages, initial)
+            with patch.dict(publish.__globals__, wait=produce_stable):
+                publish(packages, stable)
+            self.assertEqual(offer.read_text(), stable)
+            (packages / "fixtures-failed.txt").write_text("producer failed")
+            with self.assertRaisesRegex(ChildProcessError, "producer failed"):
+                publish(packages, "v0.1.1-preview.1")
+            self.assertEqual(offer.read_text(), stable)
+
+    def test_copy_benchmark_detects_corruption_and_shared_file_identity(self):
+        import runpy
+        bench = runpy.run_path(str(Path(__file__).resolve().parents[1] / "packaging/update-copy-benchmark.py"))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        source = root / "source"
+        source.mkdir()
+        (source / "__pycache__").mkdir()
+        (source / "__pycache__" / "skip.pyc").touch()
+        (source / "empty").mkdir()
+        file = source / "файл тест.dll"
+        file.write_bytes(b"original")
+        folders, files = bench["inventory"](source)
+        self.assertEqual(files, [Path(file.name)])
+        reference = {files[0]: bench["fingerprint"](file)}
+        for method in ("copytree", "copy2-4"):
+            target = root / method
+            bench["copy"](method, source, target)
+            self.assertFalse((target / "__pycache__").exists())
+            def verify():
+                return bench["verify"](source, target, reference, folders)
+            self.assertEqual(verify()["mtime"], 0)
+            new = target / file.name
+            new.write_bytes(b"modified")
+            with self.assertRaises(AssertionError):
+                verify()
+            new.unlink()
+            with self.assertRaises(AssertionError):
+                verify()
+            os.link(file, new)
+            with self.assertRaises(AssertionError):
+                verify()
+
     def analysis_fixture(self, action):
         import runpy
         from types import SimpleNamespace

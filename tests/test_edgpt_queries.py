@@ -761,6 +761,9 @@ class QueryWire(WireHarness):
                 self.assertEqual(data["source"], "Spansh" if mode == "mcp" else "Journal")
                 self.assertEqual(len(calls), int(mode == "mcp"))
             self.assertEqual(data["items"][0]["trader"], "raw")
+            # E1 declares additionalProperties=false, including for nullable keys.
+            self.assertNotIn("matched_module", data["items"][0])
+            self.assertNotIn("outfitting_updated_at", data["items"][0])
             self.assertNotIn(scope, json.dumps(calls))
             self.access.configure(set())
             denied = await session.call_tool(name, args)
@@ -771,9 +774,57 @@ class QueryWire(WireHarness):
             self.assertEqual(restored.structuredContent["data"]["provider"], "disabled")
             self.assertEqual(len(calls), 1)
 
+    async def test_atlas_and_shipyard_wire(self):
+        import httpx
+        from test_edgpt_stations import response, SOL
+        module = self.registry.modules["edgpt"]
+        scope = load(module,self.profile/"game")["scope"]
+        self.access.module("edgpt",True)
+        self.access.configure({"edgpt_game"})
+        name = "edgpt_search_galaxy"
+        calls = []
+        def serve(req):
+            calls.append(req)
+            module.galaxy.spansh.next_call = 0
+            if req.url.path.endswith("/"+str(SOL)):
+                data = {"record":dict(id64=SOL,name="Sol",body_count=1)}
+            elif req.url.path.endswith("/bodies/search"):
+                data = dict(count=1,results=[dict(id64=SOL,body_id=0,name="Sol",type="Star",system_id64=SOL)])
+            else:
+                data = response(ships=[dict(name="Python MkII",symbol="Python_NX")])
+            return httpx.Response(200,json=data)
+        module.galaxy.spansh.transport = httpx.MockTransport(serve)
+        chart = dict(kind="system",scope=scope,system=dict(system_address=str(SOL),body_type="star",body_id="0"))
+        yard = dict(kind="station",scope=scope,origin="Sol",station=dict(ship="Python Mk II"))
+        async with self.connect() as client:
+            tool = next(t for t in (await client.list_tools()).tools if t.name==name)
+            for consent in ("command","mcp"):
+                module.galaxy.configure(consent)
+                for query in (chart,yard):
+                    Draft202012Validator(tool.inputSchema).validate(query)
+                    answer = await client.call_tool(name,query)
+                    self.assertFalse(answer.isError,answer.content)
+                    Draft202012Validator(tool.outputSchema).validate(answer.structuredContent)
+                    page=answer.structuredContent["data"]
+                    if consent=="command":
+                        self.assertEqual(page["source"],"Journal")
+                        self.assertFalse(calls)
+                    elif query==chart:
+                        self.assertEqual(page["items"][0]["body_id"],"0")
+                    else:
+                        self.assertEqual(page["items"][0]["matched_ship"]["ed_symbol"],"Python_NX")
+                        self.assertEqual(page["items"][0]["eligibility"],"unverified")
+            self.assertEqual(len(calls),3)
+            self.assertTrue((await client.call_tool(name,dict(chart,station=yard["station"]))).isError)
+            self.access.configure(set())
+            for query in (chart,yard):
+                self.assertTrue((await client.call_tool(name,query)).isError)
+            self.assertEqual(len(calls),3)
+
     async def test_guidance_wire_requires_live_result_and_both_grants(self):
         import httpx
-        from test_edgpt_stations import response, ipc
+        from datetime import UTC, datetime
+        from test_edgpt_stations import OFFER, SCO, response, ipc
 
         module = self.registry.modules["edgpt"]
         load(module, self.profile / "game")
@@ -781,7 +832,8 @@ class QueryWire(WireHarness):
         self.access.module("edgpt", True)
         self.access.configure({"edgpt_game"})
         module.galaxy.configure("mcp")
-        payload = response()
+        stamp = datetime.now(UTC).isoformat()
+        payload = response(modules=[OFFER], outfitting_updated_at=stamp)
         payload["results"].append(dict(payload["results"][0], market_id=222, name="Second Port"))
         module.galaxy.spansh.transport = httpx.MockTransport(lambda _: httpx.Response(200, json=payload))
         async with self.connect() as session:
@@ -800,7 +852,11 @@ class QueryWire(WireHarness):
 
             self.assertTrue(catalog["edgpt_get_guidance"].annotations.readOnlyHint)
             self.assertFalse(catalog["edgpt_set_guidance"].annotations.readOnlyHint)
-            found = await call("search_galaxy", kind="station", origin="Sol", station={"trader":"raw"})
+            query = dict(kind="station", origin="Sol", station={"trader":"raw","module":SCO})
+            Draft202012Validator(catalog["edgpt_search_galaxy"].inputSchema).validate(query)
+            found = await call("search_galaxy", **query)
+            self.assertEqual(found["items"][0]["matched_module"], dict(SCO, ed_symbol=OFFER["ed_symbol"]))
+            self.assertEqual(found["items"][0]["outfitting_updated_at"], stamp)
             args = dict(search_revision=found["revision"], **{k:found["items"][0][k] for k in ("system_address","market_id")})
             await call("set_guidance", "permission_denied", **args)
             self.access.set_policy("edgpt_guidance", "session")
@@ -822,7 +878,7 @@ class QueryWire(WireHarness):
             await module.galaxy.command(ipc("release", target_id=new["target"]["target_id"]))
             self.assertIsNone((await call("get_guidance"))["target"])
             await call("set_guidance", "stale_target", **other)
-            refreshed = await call("search_galaxy", kind="station", origin="Sol", station={"trader":"raw"})
+            refreshed = await call("search_galaxy", **query)
             current = await call("set_guidance", **dict(args, search_revision=refreshed["revision"]))
             key = current["target"]["target_id"]
             replacement = dict(other, search_revision=refreshed["revision"], expected_target_id=key)

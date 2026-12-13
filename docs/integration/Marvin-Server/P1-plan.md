@@ -202,12 +202,12 @@ sha256sum "$backup"
 
 Без `--systemd` действует автономный режим из части 5. Даже при заданном `CREDENTIALS_DIRECTORY` он использует только собственный файл `mcp-route.key` с правами 0600. Параметр `--port 8766` сам по себе режим не переключает.
 
-Режим `--systemd` использует только `127.0.0.1:8766` и только credential с именем `marvin-route`. Пример параметров будущей службы приведён для проверки на отдельном хосте. Установщика и unit-файла в этом изменении нет.
+Режим `--systemd` использует только `127.0.0.1:8766` и только credential с именем `marvin-route`. См. [установку на Debian 13, обновление и восстановление](Deployment.md).
 
 ```ini
 [Service]
 LoadCredential=marvin-route:/etc/marvin-server/marvin-route
-ExecStart=/opt/marvin-server/venv/bin/python -I -m marvin.server --systemd --profile /var/lib/marvin-server/state
+ExecStart=/opt/marvin-server/current/python/bin/python3.12 -IB -m marvin.server --systemd --profile /var/lib/marvin-server/state
 ```
 
 Системный менеджер передаёт путь к каталогу через `CREDENTIALS_DIRECTORY`. Источник хранит оператор вне профилей, под root с правами 0600. Ни значение, ни заголовок с ним не передавать через аргументы, переменные окружения или журнал. Для двух непривилегированных UID нужны отдельные копии от менеджера без доступа к профилю другой службы.

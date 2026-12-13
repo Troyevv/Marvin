@@ -113,18 +113,25 @@ class Guidance:
 
     async def set(self, revision, address, market, expected=None, *, grant=None, check=None):
         view = self.search.views.lookup(revision)
-        if view is None or view.context["grant"] != grant:
+        if view is None or view.context["grant"] != grant or not view.context["shown"]:
             raise ValueError("stale_target")
         data = view.context
         port = next((row for row in data["rows"] if row.system_address == address and row.market_id == market), None)
         if not port or market not in data["shown"] or port.eligibility != "eligible":
             raise ValueError("stale_target")
-        page, scope, flight = await asyncio.to_thread(self.search.read, *data["args"], with_flight=True)
+        # A newer local inventory can supersede a shown offer within the five-minute window.
+        recheck = port.source == "Journal" and (port.matched_module is not None or port.matched_ship is not None)
+        page, scope, flight, rows = await asyncio.to_thread(
+            self.search.read, *data["args"], local=recheck, with_flight=True)
         ticket = check() if check else None
         if (not flight.get("active") or scope != flight.get("scope") or "last_known" in page.limitations
                 or page.revision != data["page"].revision or self.search.views.lookup(revision) is not view
                 or time.monotonic() >= data["expires"]):
             raise ValueError("stale_target")
+        if recheck:
+            port = next((r for r in rows if r.market_id == market and r.system_address == address), None)
+            if not port:
+                raise ValueError("stale_target")
         matches = select_ports([port], data["args"][2], page)
         if not matches or matches[0].eligibility != "eligible":
             raise ValueError("stale_target")

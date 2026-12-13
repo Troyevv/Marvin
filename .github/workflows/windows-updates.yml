@@ -1,6 +1,15 @@
 name: Windows installed update and rollback
 on:
   workflow_dispatch:
+    inputs:
+      copy_benchmark:
+        description: Compare coordinator copies after successful installed acceptance
+        type: boolean
+        default: false
+      ipc_benchmark:
+        description: Compare blocking and event-driven IPC in disposable peers after installed acceptance
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       revision:
@@ -22,6 +31,15 @@ jobs:
         with:
           ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
+      - name: Load the pre-#150 listener only for manual IPC comparisons
+        if: github.event_name == 'workflow_dispatch' && inputs.ipc_benchmark
+        uses: actions/checkout@v6
+        with:
+          ref: 63a7c01c1631fcbf565fadf9c1a17a60473349f7
+          path: .ipc-reference
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /src/marvin/core/ipc.py
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -36,6 +54,9 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Install, update, fail startup and recover on Windows
         shell: pwsh
+        env:
+          COPY_BENCHMARK: ${{ github.event_name == 'workflow_dispatch' && inputs.copy_benchmark || false }}
+          IPC_BENCHMARK: ${{ github.event_name == 'workflow_dispatch' && inputs.ipc_benchmark || false }}
         run: ./packaging/windows-update-test.ps1
       - uses: actions/upload-artifact@v4
         if: always()

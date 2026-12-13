@@ -24,6 +24,17 @@ Item {
         server_error:"Сбой Spansh",provider_rejected:"Запрос отклонён Spansh",schema_changed:"Формат ответа Spansh изменился",
         response_too_large:"Слишком большой ответ Spansh",confirm_origin:"Уточните исходную систему вручную",
         world_unsupported:"Spansh доступен только в Live",ambiguous_origin:"Неоднозначная система",unknown_origin:"Система не найдена"})
+    property string shipFilter:""
+    property bool atlasOpen:false
+    property var atlasQuery:({})
+    readonly property bool atlasBusy:atlasOpen && panel.stations.atlasState.phase==="loading"
+    function showAtlas(query) {
+        if(busy || atlasBusy) panel.stations.cancel()
+        atlasQuery=query
+        atlasOpen=true
+        panel.stations.lookup(query,online)
+    }
+    property var equipmentFilter:null
     property string origin:""
     property string trader:"raw"
     property var wanted:[]
@@ -48,6 +59,8 @@ Item {
     readonly property bool canGuide:!!flight.active && !!selected.market_id && selected.eligibility==="eligible"
     function restore(){
         const f=saved
+        shipFilter=f.ship||""
+        equipmentFilter=f.module||null
         trader=f.trader || (f.services?"":"raw");wanted=f.services||[]
         origin=f.origin||"";pad=f.pad||"auto";sort=f.sort||"distance_ly"
         ly=f.max_ly===undefined?"70":f.max_ly===null?"":String(f.max_ly)
@@ -59,35 +72,40 @@ Item {
     }
     onStateChanged:{
         if (!ready) return
-        if(state.phase==="idle" && visible) {
+        if(state.phase==="idle" && visible && !atlasOpen) {
             restore()
-            Qt.callLater(function(){if(root.visible && root.state.phase==="idle") root.run(false)})
+            Qt.callLater(function(){if(!root.atlasOpen && root.visible && root.state.phase==="idle") root.run(false)})
         }
-        if(state.phase==="expired"){form="";return}
+        if(!atlasOpen && state.phase==="expired"){form="";return}
         if(state.phase==="loading"){choice=0;compare=-1;form="";notice=""}
     }
     onVisibleChanged:{
         if(!ready)return
-        if(visible && state.phase==="idle")run(false)
-        if(!visible && busy)panel.stations.cancel()
+        if(!atlasOpen && visible && state.phase==="idle")run(false)
+        if(!visible && (busy||atlasBusy))panel.stations.cancel()
     }
-    Component.onDestruction:if(busy && panel)panel.stations.cancel()
+    Component.onDestruction:if((busy||atlasBusy) && panel)panel.stations.cancel()
     function run(remote,cursor){
         form="";notice="";choice=0;compare=-1
         const q={origin:origin.trim()||null,services:wanted,trader:trader||null,pad:pad,
             max_ly:ly===""?null:Number(ly),max_ls:ls===""?null:Number(ls),sort:sort}
+        if(shipFilter)q.ship=shipFilter
+        if(equipmentFilter)q.module=equipmentFilter
         panel.stations.search(q,remote,cursor||"")
     }
     function preset(code){
+        equipmentFilter=null;shipFilter=""
         trader=code==="maintenance"?"":code
         wanted=code==="maintenance"?["repair","refuel"]:[]
         run(online)
     }
     function openForm(name){
-        if(busy)panel.stations.cancel()
+        if(busy||atlasBusy)panel.stations.cancel()
         restore()
         manual.text=origin;radius.text=ly;arrival.text=ls;form=name;notice=""
         if(name==="origin") manual.forceActiveFocus()
+        if(name==="ship"){shipName.text=shipFilter;shipName.forceActiveFocus();shipName.selectAll()}
+        if(name==="equipment") equipment.begin()
     }
     function pick(i){ choice=i;form="";notice="";compare=-1 }
     function copy(i,k){panel.stations.act(i,k);notice=k==="name"?"Станция скопирована":"Система скопирована";clear.restart()}
@@ -99,13 +117,24 @@ Item {
         const p=r.pads||{}
         return p.L?p.L+" L":p.M?p.M+" M":p.S?p.S+" S":"Размер неизвестен"
     }
+    function moduleTitle(m){
+        if(!m)return ""
+        const name=m.name==="Frame Shift Drive"?"FSD":m.name
+        return m["class"]+m.rating+" "+name+(m.variant?" ("+m.variant+")":"")
+    }
     function match(r){
+        if(r.matched_ship)return r.matched_ship.name+" · "+pads(r)
+        if(r.matched_module)return moduleTitle(r.matched_module)+" · "+pads(r)
         return (traders[r.trader]||wanted.map(k=>services[k]).join(" + ")||"Станция")+" · "+pads(r)
     }
     function freshness(r){return r.freshness==="stale"?"Давний снимок":r.freshness==="recent"?"В снимке":"Дата неизвестна"}
     function stamp(t){return t && Number.isFinite(Date.parse(t))?new Date(t).toISOString().slice(0,16).replace("T"," ")+" UTC":"Дата неизвестна"}
     function why(r){
         const a=r.reasons||[]
+        if(a.includes("shipyard_unknown"))return "Дата верфи неизвестна. Проверьте в игре"
+        if(a.includes("shipyard_stale"))return "Снимок верфи старше 7 суток. Проверьте в игре"
+        if(a.includes("outfitting_unknown"))return "Дата оснащения неизвестна. Проверьте в игре"
+        if(a.includes("outfitting_stale"))return "Снимок оснащения старше 7 суток. Проверьте в игре"
         if(a.includes("pad_unknown"))return "Размер площадки требует проверки"
         if(a.includes("ship_unknown"))return "Укажите размер площадки"
         if(a.includes("check_ship"))return "Проверьте совместимость с кораблём"
@@ -124,6 +153,8 @@ Item {
         if(reasons.includes("missing_origin"))return "Нет текущей системы. Укажите опору вручную."
         if(reasons.includes("ambiguous_origin"))return "Найдено несколько систем с таким названием"
         if(reasons.includes("unknown_origin"))return "Нет координат этой системы в журнале"
+        if(shipFilter)return "Нет совпадений для "+shipFilter+" в снимках верфей"
+        if(equipmentFilter)return "Нет подтверждённых совпадений для "+moduleTitle(equipmentFilter)+" в "+(page.source==="Journal"?"журнале":"выборке Spansh")
         return page.source==="Journal"?"Среди посещённых станций нет подтверждённых совпадений":"В выборке нет подходящих станций"
     }
     Timer { id:clear;interval:2300;onTriggered:root.notice="" }
@@ -181,7 +212,12 @@ Item {
         anchors.fill:parent;spacing:root.small?5:9;enabled:!root.form
         RowLayout {
             Layout.fillWidth:true;spacing:7
-            SmallButton {text:"Поиск";selected:!root.form;onClicked:{root.restore();root.form=""}}
+            SmallButton {objectName:"stationSearchTab";text:"Поиск";selected:!root.atlasOpen;onClicked:{
+                if(root.atlasBusy)panel.stations.cancel()
+                root.atlasOpen=false;root.restore();root.form=""
+                if(root.state.phase==="idle")root.run(false)
+            }}
+            SmallButton {objectName:"atlasTab";text:"Атлас";selected:root.atlasOpen;onClicked:if(!root.atlasOpen)root.showAtlas({})}
             SmallButton {objectName:"stationProvider";text:root.online?(root.state.access==="mcp"?"Spansh + MCP":"Spansh"):"Только журнал";glyph:"database";onClicked:root.openForm("access")}
             LabelLine { Layout.fillWidth:true;color:FlightTheme.good;text:root.notice }
             LabelLine {
@@ -189,13 +225,19 @@ Item {
                 strong:true
             }
             LabelLine { objectName:"stationHull";Layout.maximumWidth:root.width*.18; text:(root.page.ship||"Корабль неизвестен")+" · "+(root.page.ship_pad||"?");color:FlightTheme.muted }
-            SmallButton {objectName:"stationOrigin";text:"Сменить опору";onClicked:root.openForm("origin")}
+            SmallButton {visible:!root.atlasOpen;objectName:"stationOrigin";text:"Сменить опору";onClicked:root.openForm("origin")}
+        }
+        Loader {
+            active:root.atlasOpen;visible:active;Layout.fillWidth:true;Layout.fillHeight:true
+            sourceComponent:Component { FlightAtlas { host:root } }
         }
         RowLayout {
+            visible:!root.atlasOpen
             spacing:9;Layout.fillWidth:true;Layout.fillHeight:true
             ColumnLayout {
                 Layout.fillWidth:true;Layout.fillHeight:true;spacing:7
                 FlightFrame {
+                    objectName:"stationSearchFrame"
                     Layout.fillWidth:true;Layout.fillHeight:true
                     ColumnLayout {
                         anchors.fill:parent;anchors.margins:root.small?9:14;spacing:root.small?5:9
@@ -204,19 +246,41 @@ Item {
                             LabelLine { text:"ПОИСК ПУНКТА НАЗНАЧЕНИЯ";font.letterSpacing:1.1;color:FlightTheme.bright;Layout.fillWidth:true }
                             LabelLine { text:root.page.source==="Spansh"?"SPANSH":"JOURNAL";size:12;color:FlightTheme.muted }
                         }
-                        RowLayout {
-                            spacing:5;Layout.fillWidth:true
+                        FontMetrics {
+                            id:presetFont;font.family:Theme.family;font.pixelSize:root.small?13:14;font.weight:Font.DemiBold
+                        }
+                        GridLayout {
+                            id:presets;columnSpacing:5;rowSpacing:4;Layout.fillWidth:true
+                            // Fallback fonts can be much wider than Segoe UI, even on a wide screen.
+                            readonly property real available:parent.width
+                            readonly property bool compact:root.width<1250 || requiredWidth(false)>available
+                            readonly property bool wrap:compact && requiredWidth(true)>available
+                            readonly property var shortNames:({raw:"Сырьё",manufactured:"Пром.",encoded:"Данные",maintenance:"Сервис"})
+                            function title(code,shorten){
+                                if(shorten)return shortNames[code]
+                                if(code==="maintenance")return root.width<1320?"Сервис":"Ремонт и заправка"
+                                return root.traders[code]+(code==="raw" && root.width>=1320?" торговец":"")
+                            }
+                            function requiredWidth(shorten){
+                                const labels=Object.keys(shortNames).map(k=>title(k,shorten))
+                                labels.push(shorten?"Модули":"Оборудование","Корабль","Фильтры")
+                                return labels.reduce((w,t)=>w+Math.ceil(presetFont.advanceWidth(t))+16,35)
+                            }
+                            columns:wrap?4:8
                             Repeater {
                                 model:["raw","manufactured","encoded","maintenance"]
                                 SmallButton {
                                     required property string modelData
                                     objectName:"preset_"+modelData
-                                    text:modelData==="maintenance"?(root.small?"Сервис":"Ремонт и заправка"):root.traders[modelData]+(modelData==="raw"&&!root.small?" торговец":"")
+                                    hint:root.traders[modelData]||"Ремонт и заправка"
+                                    text:presets.title(modelData,presets.compact)
                                     selected:root.trader===modelData || (modelData==="maintenance" && !root.trader && root.wanted.join()==="repair,refuel")
                                     onClicked:root.preset(modelData)
                                 }
                             }
-                            Item { Layout.fillWidth:true }
+                            SmallButton {objectName:"preset_equipment";text:presets.compact?"Модули":"Оборудование";hint:"Корабельное оборудование";selected:!!root.equipmentFilter;onClicked:root.openForm("equipment")}
+                            SmallButton {objectName:"preset_ship";text:"Корабль";hint:"Найти верфь по модели корабля";selected:!!root.shipFilter;onClicked:root.openForm("ship")}
+                            Item { visible:!presets.wrap;Layout.fillWidth:true }
                             SmallButton { objectName:"stationFilters";text:"Фильтры";onClicked:root.openForm("filters") }
                         }
                         Rectangle {Layout.fillWidth:true;height:1;color:FlightTheme.edge}
@@ -321,16 +385,27 @@ Item {
                             Txt {id:note;x:10;y:7;width:parent.width-19;color:FlightTheme.bright;size:root.small?13:15
                                 text:root.items.length?root.why(root.selected)+" · "+root.match(root.selected):"Световые годы — по прямой от опоры. Световые секунды — от звезды прибытия."}
                         }
+                        Txt {
+                            visible:!!root.selected.matched_module;objectName:"moduleObservation";Layout.fillWidth:true;size:root.small?13:15
+                            color:root.selected.eligibility==="eligible"?FlightTheme.good:FlightTheme.caution
+                            text:"Оснащение · "+root.stamp(root.selected.outfitting_updated_at)+"\nНаличие при покупке уточните в игре."
+                        }
+                        Txt {
+                            objectName:"shipObservation";visible:!!root.selected.matched_ship;Layout.fillWidth:true;size:root.small?13:15
+                            color:root.selected.eligibility==="eligible"?FlightTheme.good:FlightTheme.caution
+                            text:"Верфь · "+root.stamp(root.selected.shipyard_updated_at)+"\nНаличие и доступ уточните в игре."
+                        }
                         Flow {
                             visible:root.items.length>0;Layout.fillWidth:true;spacing:4;Layout.preferredHeight:implicitHeight
                             SmallButton {objectName:"copySystem";text:root.small?"Система":"Копировать систему";glyph:"copy";hint:"Копировать систему";onClicked:root.copy(root.choice,"system")}
+                            SmallButton {objectName:"openSystem";text:"Атлас";hint:"Открыть систему станции";onClicked:root.showAtlas({name:root.selected.system,system_address:root.selected.system_address})}
                             SmallButton {objectName:"copyStation";text:"Станция";glyph:"copy";hint:"Копировать станцию";onClicked:root.copy(root.choice,"name")}
                         }
                         Repeater {
                             model:root.items.length?[
                                 ["Услуги",(root.selected.services||[]).map(k=>root.services[k]).join(", ")||"Нет сведений"],
                                 ["Стыковка",root.pads(root.selected)+" · допуск сверить в игре"],
-                                ["Снимок "+root.page.source,root.stamp(root.selected.source_time)],
+                                [root.selected.matched_module||root.selected.matched_ship?"Станция":"Снимок "+root.page.source,root.stamp(root.selected.source_time)],
                                 ["Обмен",root.selected.trader && root.page.source==="Journal"?root.stamp(root.selected.trader_time):""],
                                 ["Получено",root.selected.fetched_at?root.stamp(root.selected.fetched_at):""]]:[]
                             ColumnLayout {
@@ -341,8 +416,8 @@ Item {
                             }
                         }
                         Txt {Layout.fillWidth:true;color:FlightTheme.bright;size:13;text:root.page.source==="Spansh"?
-                             (root.page.cached?"Кэш · ":"")+"Spansh · "+((root.page.limitations||[]).includes("limited_sample")?"частичная выборка, до 12 портов":"выборка по фильтрам")+". Дата относится к станции.":
-                             "Journal · только известные порты. Тип торговца подтверждается обменом материалов."}
+                             (root.page.cached?"Кэш · ":"")+"Spansh · "+((root.page.limitations||[]).includes("limited_sample")?"частичная выборка, до 12 портов":"выборка по фильтрам")+(root.shipFilter?". Данные верфи указаны отдельно.":root.equipmentFilter?". Совместимость со слотами не проверена.":". Дата относится к станции."):
+                             root.equipmentFilter?"Journal · только посещённые порты со снимком оснащения. Совместимость слотов не проверена.":"Journal · только известные порты. Тип торговца подтверждается обменом материалов."}
                         Txt {visible:root.page.origin_mode==="last_known";Layout.fillWidth:true;color:FlightTheme.caution;size:13;text:"Последняя позиция · "+root.stamp(root.page.origin_time)}
                     }
                 }
@@ -367,7 +442,7 @@ Item {
                     RowLayout {
                         Layout.fillWidth:true
                         LabelLine {Layout.fillWidth:true;size:19;strong:true;color:FlightTheme.bright
-                            text:({access:"Источник данных",origin:"Исходная система",filters:"Условия поиска",compare:"Сравнение станций",guide:"Цель сопровождения"})[root.form]||""}
+                            text:({ship:"Корабль на верфи",equipment:"Корабельное оборудование",access:"Источник данных",origin:"Исходная система",filters:"Условия поиска",compare:"Сравнение станций",guide:"Цель сопровождения"})[root.form]||""}
                         SmallButton {glyph:"x";hint:"Закрыть";onClicked:{root.restore();root.form=""}}
                     }
                     ColumnLayout {
@@ -381,7 +456,7 @@ Item {
                     }
                     ColumnLayout {
                         visible:root.form==="access";Layout.fillWidth:true;spacing:12
-                        Txt {Layout.fillWidth:true;color:FlightTheme.paper;text:"Личный режим Spansh. При поиске Marvin отправит название опорной системы, в том числе текущей, и фильтры, включая требуемую площадку. Имя командира и журнал остаются на ПК."}
+                        Txt {Layout.fillWidth:true;color:FlightTheme.paper;text:"Личный режим Spansh. При поиске Marvin отправит название или ID выбранной либо текущей системы и фильтры, включая площадку, модуль или модель корабля. Имя командира и журнал остаются на ПК."}
                         Txt {Layout.fillWidth:true;color:FlightTheme.muted;text:"Вариант с MCP также разрешает клиентам с доступом к EDGPT отправлять такие запросы. Ответы хранятся в памяти до часа. Разрешение действует до отключения или остановки EDGPT. Интерфейс поиска Spansh может измениться."}
                         RowLayout {
                             Repeater {
@@ -390,11 +465,124 @@ Item {
                                     required property string modelData
                                     objectName:"provider_"+modelData;selected:root.state.access===modelData
                                     text:({off:"Только журнал",command:"Разрешить в Command",mcp:"Разрешить в Command и MCP"})[modelData]
-                                    onClicked:{root.form="";panel.stations.configure(modelData)}
+                                    onClicked:{root.form="";root.atlasOpen=false;panel.stations.configure(modelData)}
                                 }
                             }
                         }
                         Txt {Layout.fillWidth:true;color:FlightTheme.bright;text:"Выберите пресет или повторите поиск для запроса. Отключение очищает кэш Spansh."}
+                    }
+                    ColumnLayout {
+                        visible:root.form==="ship";Layout.fillWidth:true;spacing:8
+                        Txt {Layout.fillWidth:true;color:FlightTheme.muted;text:"Выберите точную модель. Площадка проверяется для вашего текущего корабля."}
+                        Input {id:shipName;objectName:"shipName";Layout.fillWidth:true;maximumLength:64;placeholderText:"Модель или игровой символ"}
+                        ListView {
+                            id:hulls;Layout.fillWidth:true;Layout.preferredHeight:root.small?165:260;clip:true
+                            objectName:"shipOptions"
+                            model:root.form==="ship"?panel.stations.ships(shipName.text):[]
+                            onModelChanged:if(visible)positionViewAtBeginning()
+                            ScrollBar.vertical:ScrollBar {}
+                            delegate:SmallButton {
+                                required property var modelData
+                                width:hulls.width-12;height:38;text:modelData.name
+                                objectName:"shipOption_"+modelData.code
+                                onClicked:{
+                                    root.shipFilter=modelData.name;root.equipmentFilter=null;root.trader="";root.wanted=[]
+                                    root.run(root.online)
+                                }
+                            }
+                            LabelLine {visible:hulls.count===0;text:"Нет такой модели в справочнике EDGPT"}
+                        }
+                    }
+                    ColumnLayout {
+                        id:equipment
+                        visible:root.form==="equipment";Layout.fillWidth:true;spacing:root.small?6:10
+                        property var catalog:[]
+                        property int grade:6
+                        property string rating:"A"
+                        readonly property string term:typeName.text.trim().toLowerCase()
+                        readonly property var matches:catalog.filter(function(row){
+                            const aliases=row.name==="Frame Shift Drive"?" fsd фсд рсд рамочно-сместительный двигатель":""
+                            return (row.name+" "+row.label+" "+(row.variant||"")+aliases).toLowerCase().includes(term)
+                        })
+                        function begin(){
+                            catalog=panel.stations.equipment()
+                            const m=root.equipmentFilter
+                            typeName.text=m?.name||""
+                            variant.text=m?.variant||""
+                            grade=m?m["class"]:6
+                            rating=m?.rating||"A"
+                            options.positionViewAtBeginning()
+                            typeName.forceActiveFocus()
+                            typeName.selectAll()
+                        }
+                        function choose(row){
+                            typeName.text=row.name
+                            variant.text=row.variant||""
+                            options.positionViewAtBeginning()
+                        }
+                        readonly property string englishName:term==="fsd"?"Frame Shift Drive":typeName.text.trim()
+                        function valid(value){return /^[A-Za-z0-9][A-Za-z0-9 ./'&+()-]*$/.test(value.trim())}
+                        RowLayout {
+                            Layout.fillWidth:true
+                            Input {
+                                id:typeName;objectName:"moduleName";Layout.fillWidth:true;maximumLength:80
+                                placeholderText:"Тип модуля · название на русском или английском"
+                                onTextEdited:{variant.text="";options.positionViewAtBeginning()}
+                                onAccepted:if(equipment.matches.length===1)equipment.choose(equipment.matches[0])
+                            }
+                            Input {id:variant;objectName:"moduleVariant";Layout.preferredWidth:180;maximumLength:80;placeholderText:"Вариант · SCO"}
+                        }
+                        ListView {
+                            id:options;Layout.fillWidth:true;Layout.preferredHeight:root.small?93:111
+                            model:equipment.matches;clip:true;boundsBehavior:Flickable.StopAtBounds
+                            ScrollBar.vertical:MarvinScrollBar {}
+                            delegate:ItemDelegate {
+                                required property var modelData
+                                objectName:"moduleOption_"+modelData.name+"_"+(modelData.variant||"")
+                                width:options.width-12;height:root.small?31:37;hoverEnabled:true
+                                readonly property bool chosen:typeName.text===modelData.name && variant.text===(modelData.variant||"")
+                                background:Rectangle {color:Qt.alpha(FlightTheme.ink,parent.chosen ? .20 : parent.hovered ? .13 : .045)}
+                                contentItem:RowLayout {
+                                    LabelLine {Layout.fillWidth:true;strong:true;text:modelData.name+(modelData.variant?" ("+modelData.variant+")":"");color:FlightTheme.bright}
+                                    LabelLine {Layout.maximumWidth:options.width*.57;text:modelData.label;color:FlightTheme.muted}
+                                }
+                                onClicked:equipment.choose(modelData)
+                            }
+                            Txt {visible:!options.count;anchors.centerIn:parent;width:parent.width;color:FlightTheme.muted
+                                text:"Такой подсказки нет. Для Spansh укажите точное английское название."}
+                        }
+                        RowLayout {
+                            LabelLine {text:"Класс";Layout.preferredWidth:88}
+                            Repeater {
+                                model:9
+                                SmallButton {required property int index;objectName:"moduleClass"+index;text:String(index)
+                                    Layout.preferredWidth:root.small?42:48;selected:equipment.grade===index;onClicked:equipment.grade=index}
+                            }
+                        }
+                        RowLayout {
+                            LabelLine {text:"Рейтинг";Layout.preferredWidth:88}
+                            Repeater {
+                                model:["A","B","C","D","E","F","G","H","I"]
+                                SmallButton {required property string modelData;objectName:"moduleRating"+modelData;text:modelData
+                                    Layout.preferredWidth:root.small?42:48;selected:equipment.rating===modelData;onClicked:equipment.rating=modelData}
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth:true
+                            Txt { Layout.fillWidth:true;size:13;color:FlightTheme.muted
+                                text:"Выберите подсказку или введите английское название. Базовая модель — без варианта." }
+                            SmallButton {
+                                objectName:"applyModule";text:"Найти "+equipment.grade+equipment.rating;glyph:"magnifying-glass"
+                                enabled:equipment.valid(typeName.text) && (!variant.text.trim() || equipment.valid(variant.text))
+                                onClicked:{
+                                    root.equipmentFilter={name:equipment.englishName,"class":equipment.grade,
+                                        rating:equipment.rating,variant:variant.text.trim()||null}
+                                    root.shipFilter=""
+                                    if(!root.saved.module){root.trader="";root.wanted=[]}
+                                    root.run(root.online)
+                                }
+                            }
+                        }
                     }
                     ColumnLayout {
                         visible:root.form==="filters";Layout.fillWidth:true;spacing:root.small?5:10
@@ -417,6 +605,8 @@ Item {
                                 SmallButton {required property string modelData;text:root.traders[modelData]||"Любой";selected:root.trader===modelData;onClicked:root.trader=modelData}
                             }
                         }
+                        LabelLine {visible:!!root.shipFilter;text:"Корабль · "+root.shipFilter;Layout.fillWidth:true;color:FlightTheme.bright}
+                        LabelLine {visible:!!root.equipmentFilter;text:"Модуль · "+root.moduleTitle(root.equipmentFilter);Layout.fillWidth:true;color:FlightTheme.bright}
                         LabelLine {text:"Все отмеченные услуги на одной станции";color:FlightTheme.bright}
                         Flow {
                             Layout.fillWidth:true;Layout.preferredHeight:implicitHeight;spacing:4
@@ -432,7 +622,7 @@ Item {
                             SmallButton {objectName:"applyFilters";text:"Найти станции";glyph:"magnifying-glass"
                                 enabled:(!radius.text || radius.acceptableInput && Number.isFinite(Number(radius.text))) && (!arrival.text || arrival.acceptableInput && Number.isFinite(Number(arrival.text)))
                                 onClicked:{root.ly=radius.text;root.ls=arrival.text;root.run(root.online)}}
-                            SmallButton {text:"Сбросить";onClicked:{root.pad="auto";root.wanted=[];root.trader="";radius.text="";arrival.text=""}}
+                            SmallButton {text:"Сбросить";onClicked:{root.pad="auto";root.wanted=[];root.trader="";root.equipmentFilter=null;radius.text="";arrival.text=""}}
                         }
                     }
                     RowLayout {
@@ -447,7 +637,7 @@ Item {
                                 Txt {Layout.fillWidth:true;text:parent.port.system||"";color:FlightTheme.bright}
                                 Readout {port:parent.port;big:!root.small}
                                 Txt {Layout.fillWidth:true;text:root.match(parent.port);color:FlightTheme.paper}
-                                Txt {Layout.fillWidth:true;text:root.stamp(parent.port.source_time);color:FlightTheme.muted}
+                                Txt {Layout.fillWidth:true;text:parent.port.matched_ship?"Верфь · "+root.stamp(parent.port.shipyard_updated_at):parent.port.matched_module?"Оснащение · "+root.stamp(parent.port.outfitting_updated_at):root.stamp(parent.port.source_time);color:FlightTheme.muted}
                                 SmallButton {text:"Выбрать";onClicked:root.pick(parent.modelData)}
                             }
                         }

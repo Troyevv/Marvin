@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "id": "echo_report",
+  "revision": 1,
+  "title": "Проверка отчёта",
+  "description": "Возвращает переданную короткую метку и число записей. Без изменений.",
+  "effect": "read",
+  "n8n_workflow_id": "example_echo_report",
+  "n8n_published_version_id": "example_version_echo_report",
+  "webhook_path": "marvin/echo_report/v1",
+  "credential_ref": "echo_report",
+  "timeout_ms": 10000,
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "label": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80,
+        "description": "Метка отчёта"
+      }
+    },
+    "required": [
+      "label"
+    ]
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "label": {
+        "type": "string",
+        "maxLength": 80
+      },
+      "count": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "label",
+      "count"
+    ]
+  }
+}

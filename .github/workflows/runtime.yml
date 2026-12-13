@@ -60,6 +60,7 @@ jobs:
           sparse-checkout: ci
           persist-credentials: false
       - name: Validate release notes on the tested tree
+        id: notes
         if: ${{ !inputs.revision }}
         env:
           TESTED_MERGE: ${{ github.sha }}
@@ -70,9 +71,12 @@ jobs:
           PR_SHADOW_FILE: ${{ github.event_name == 'pull_request' && format('{0}/shadow-plan.json', runner.temp) || '' }}
           LEGACY_REVISION: ${{ inputs.legacy_revision || false }}
           DIFF_HEAD: ${{ inputs.comparison_head }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || inputs.comparison_base }}
+          BASE_SHA: ${{ steps.notes.outputs.tested_base || github.event.merge_group.base_sha || inputs.comparison_base }}
         run: |
-          if [[ -n "$DIFF_HEAD" && -z "$BASE_SHA" ]]; then exit 1; fi
+          if [[ -z "$BASE_SHA" && ( "$GITHUB_EVENT_NAME" == pull_request || -n "$DIFF_HEAD" ) ]]; then
+            echo "::error::Missing verified comparison base"
+            exit 1
+          fi
           for commit in "$BASE_SHA" "$DIFF_HEAD"; do
             if [[ -z "$commit" ]]; then continue; fi
             [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
@@ -112,6 +116,12 @@ jobs:
           uv pip install --python "$python" -c "$RUNNER_TEMP/constraints.txt" "$RUNNER_TEMP"/wheel/marvin_server-*.whl
           uv pip check --python "$python"
           "$python" -I -m unittest discover -s tests/server -v
+
+      - name: Check the Linux bundle, unit syntax and official client on loopback
+        if: fromJSON(needs.scope.outputs.plan).full && hashFiles('packaging/server/deploy/verify.sh') != ''
+        run: |
+          bash packaging/server/deploy/build.sh "$RUNNER_TEMP/bundle"
+          bash packaging/server/deploy/verify.sh "$RUNNER_TEMP/bundle"
 
   policy-compatibility:
     needs: scope

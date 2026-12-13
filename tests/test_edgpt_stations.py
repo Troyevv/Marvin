@@ -1,9 +1,9 @@
-"""E1 through real Collector/projections, in-process IPC and an offline provider."""
+"""E1 and E2 through real Collector/projections, in-process IPC and an offline provider."""
 import asyncio
 import json
 import time
 import unittest
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import httpx
@@ -16,6 +16,10 @@ from marvin.edgpt.projections import rebuild
 from marvin.edgpt.spansh import Spansh, URL
 from marvin.edgpt.stations import StationFilter
 
+SCO = {"name":"Frame Shift Drive", "class":6, "rating":"A", "variant":"SCO"}
+STANDARD = "Int_Hyperdrive_Size6_Class5"
+OFFER = {"category":"standard", "name":"Frame Shift Drive (SCO)", "class":6, "rating":"A",
+         "ed_symbol":"Int_Hyperdrive_Overcharge_Size6_Class5"}
 SOL = 10477373803
 BIG = 2**63 + 95
 TRADERS = ["raw", "manufactured", "encoded"]
@@ -62,6 +66,114 @@ class Stations(unittest.IsolatedAsyncioTestCase):
             return self.result
         self.g.spansh = Spansh(httpx.MockTransport(serve))
         self.q = StationFilter(trader="raw")
+
+    async def test_module_is_one_offer_and_has_its_own_clock(self):
+        self.g.configure("mcp")
+        query = StationFilter(module=SCO, services=["repair"])
+        stamp = datetime.now(UTC).isoformat()
+        old = (datetime.now(UTC) - timedelta(days=8)).isoformat()
+        port = response(outfitting_updated_at=stamp, modules=[OFFER])["results"][0]
+        ports = [
+            port, dict(port, modules=[dict(OFFER, **{"class": 5}), dict(OFFER, rating="C"),
+                                      dict(OFFER, name="Frame Shift Drive", ed_symbol=STANDARD)]),
+            dict(port, modules=[], has_outfitting=True),
+            dict(port, modules=[dict(OFFER, ed_symbol=STANDARD)]),
+            dict(port, modules=[dict(OFFER, category="mercgear")]),
+            dict(port, large_pads=0), dict(port, type="Fleet Carrier"),
+            dict(port, outfitting_updated_at=old, distance=1),
+            dict(port, outfitting_updated_at=None), dict(port, large_pads=None),
+            dict(port, services=[{"name":"Outfitting"}]), dict(port, name="Stronghold Carrier"),
+        ]
+        self.result = httpx.Response(200, json=dict(response(), count=len(ports),
+            results=[dict(row, market_id=BIG+i) for i, row in enumerate(ports)]))
+        page = await self.g.search(query, limit=1)
+        self.assertEqual(page.total, 4)
+        first, = page.items
+        self.assertEqual(first.eligibility, "eligible")
+        self.assertEqual(first.matched_module.model_dump(), dict(SCO, ed_symbol=OFFER["ed_symbol"]))
+        self.assertEqual(first.outfitting_updated_at, stamp)
+        filters = json.loads(self.calls[0].content)["filters"]
+        self.assertEqual(filters["modules"], [{"name":{"value":[OFFER["name"]]},
+                       "class":{"value":[6]}, "rating":{"value":["A"]}}])
+        normal = StationFilter(module=dict(SCO, variant=None), services=["repair"])
+        with self.assertRaisesRegex(ValueError, "stale_cursor"):
+            await self.g.search(normal, cursor=page.next_cursor)
+        tail = await self.g.search(query, cursor=page.next_cursor)
+        self.assertEqual([x.freshness for x in tail.items], ["stale", "unknown", "recent"])
+        self.assertIsNone(tail.items[1].model_dump()["outfitting_updated_at"])
+        for row in tail.items:
+            self.assertEqual(row.eligibility, "unverified")
+            with self.assertRaisesRegex(ValueError, "stale_target"):
+                await self.g.guidance.set(page.revision, row.system_address, row.market_id)
+        self.assertTrue((await self.g.search(query)).cached)
+        self.g.spansh.next_call = 0
+        base = await self.g.search(normal)
+        self.assertEqual([row.market_id for row in base.items], [str(BIG+1)])
+        self.assertEqual(len(self.calls), 2)
+        self.assertFalse(base.cached)
+
+    async def test_fuel_scoop_cache_failure_never_refreshes_equipment(self):
+        self.g.configure("command")
+        query = StationFilter(module={"name":"Fuel Scoop","class":6,"rating":"A"})
+        stamp = datetime.now(UTC).isoformat()
+        offer = dict(query.module.model_dump(exclude_none=True), category="internal",
+                     ed_symbol="Int_FuelScoop_Size6_Class5")
+        self.result = httpx.Response(200, json=response(modules=[offer], outfitting_updated_at=stamp))
+        fresh = await self.g.search(query)
+        self.assertEqual(fresh.items[0].eligibility, "eligible")
+        adapter = self.g.spansh
+        key, = adapter.cache
+        _, result = adapter.cache[key]
+        adapter.cache[key] = time.monotonic() - adapter.TTL, result
+        adapter.next_call = 0
+        self.result = httpx.Response(429, headers={"Retry-After":"45"})
+        stale = await self.g.search(query)
+        self.assertTrue(stale.cached)
+        self.assertEqual(stale.retry_after_s, 45)
+        port, = stale.items
+        self.assertEqual((port.outfitting_updated_at, port.eligibility), (stamp, "unverified"))
+        with self.assertRaisesRegex(ValueError, "stale_target"):
+            await self.g.guidance.set(stale.revision, port.system_address, port.market_id)
+        adapter.cache[key] = time.monotonic() - adapter.MAX_AGE, result
+        self.assertFalse((await self.g.search(query)).items)
+        self.assertEqual(len(self.calls), 2)
+
+    async def test_outfitting_projection_latest_only_and_station_ipc(self):
+        cmd = ipc("start", module=SCO)
+        query = StationFilter(module=SCO)
+        self.assertFalse((await self.g.search(query)).items)
+        event = dict(MarketID=BIG, StationName="Station 0", StarSystem="Star 0",
+                     Items=[{"id":42, "Name":OFFER["ed_symbol"]}])
+        self.f.append(("Outfitting", event))
+        await self.g.command(cmd)
+        await self.g.task
+        page = (await self.g.command(ipc("read")))["page"]
+        self.assertEqual(page["source"], "Journal")
+        item, = page["items"]
+        self.assertEqual(item["matched_module"]["class"], 6)
+        self.assertEqual(item["matched_module"]["variant"], "SCO")
+        self.assertEqual(item["eligibility"], "eligible")
+        self.assertTrue(item["outfitting_updated_at"])
+        self.assertFalse((await self.g.search(StationFilter(module=dict(SCO,variant=None)))).items)
+        self.f.append(("Outfitting", dict(event, Items=[])))
+        with self.assertRaisesRegex(ValueError, "stale_target"):
+            await self.g.guidance.set(page["revision"], item["system_address"], item["market_id"])
+        self.assertFalse((await self.g.search(query)).items)
+        self.assertFalse(self.calls)
+
+    async def test_module_only_service_and_network_errors_cannot_create_offers(self):
+        for bad in ({"class":True}, {"class":9}, {"class":-1}, {"name":" "},
+                    {"rating":"AA"}, {"variant":"\n"}, {"extra":1}):
+            with self.assertRaises(ValidationError):
+                StationFilter(module=dict(SCO, **bad))
+        self.g.configure("command")
+        q = StationFilter(module=SCO)
+        for response_code, reason in [(200,"schema_changed"),(429,"rate_limited"),(503,"server_error")]:
+            self.g.spansh.next_call = self.g.spansh.blocked_until = 0
+            self.result = httpx.Response(response_code, json=response(services=[{"name":"Outfitting"}]))
+            page = await self.g.search(q)
+            self.assertEqual(page.provider, reason)
+            self.assertFalse(page.items)
 
     async def test_journal_filter_sort_ship_and_replay(self):
         for i, trader in enumerate(TRADERS):

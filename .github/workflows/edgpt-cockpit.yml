@@ -47,6 +47,13 @@ jobs:
           git fetch --no-tags origin 6ad4d5742400c19168b223732a490ed04cd449ae
           git worktree add --detach "$env:RUNNER_TEMP/covas-baseline" 6ad4d5742400c19168b223732a490ed04cd449ae
           uv run --no-sync python tests/covas_performance.py --root "$env:GITHUB_WORKSPACE" --output "$env:RUNNER_TEMP/cockpit/performance" --baseline "$env:RUNNER_TEMP/covas-baseline"
+      - name: Measure E3 search and atlas with synthetic observations
+        shell: pwsh
+        run: |
+          foreach ($mode in @("backend","ui")) {
+            uv run --no-sync --with pillow python tests/encyclopedia_perf.py $mode --e3 > "$env:RUNNER_TEMP/cockpit/performance/e3-$mode.json"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
       - if: always()
         uses: actions/upload-artifact@v4
         with:

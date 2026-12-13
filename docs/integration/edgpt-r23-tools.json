@@ -2291,100 +2291,276 @@
     },
     "edgpt_search_galaxy": {
       "name": "edgpt_search_galaxy",
-      "description": "Find stationary Elite Dangerous ports. Requires edgpt_game. Example {\"kind\":\"station\",\"station\":{\"trader\":\"raw\",\"pad\":\"auto\",\"max_ly\":70}}. Omit origin for the current system or pass an exact system name. Pad auto uses the active ship. All services AND trader must match one port. Sort by straight-line distance_ly or arrival_ls from arrival star, verified matches first. Returns items, origin mode, ship, source times, eligibility, provider state and coverage limits. Empty/partial samples do not prove absence. Check permits in game. Repeat identical filters with next_cursor, restart on stale_cursor. Use data.revision and an eligible item’s string system_address and market_id for edgpt_set_guidance only on explicit user request. No route edits. Local Journal only unless the player explicitly enables Spansh for MCP in Command. Then sends only reference system and filters on demand. Errors/429 may return dated cache or local records.",
+      "description": "Search Elite Dangerous ports or a system atlas. Requires edgpt_game. kind=system defaults to current system. For example {\"kind\":\"system\",\"system\":{\"name\":\"Sol\",\"body_type\":\"moon\"}}. Omit station and origin for atlas. Use an exact system_address from candidates if ambiguous. items contain bodies with local body_id, parent_id, source, source_time, temperature_k, gravity_g, arrival_ls and observed composition. Null means unknown. Ports in the atlas are informational. Check limitations and known_bodies; never assume full coverage. With local consent, Spansh receives system name or ID. For stations use kind=station with station filters. station.ship takes an exact sale model e.g. Python Mk II or Python_NX. Verify matched_ship and shipyard_updated_at. Shipyard service alone does not establish availability. Example {\"kind\":\"station\",\"station\":{\"trader\":\"raw\",\"pad\":\"auto\",\"max_ly\":70}}. Omit origin for the current system or pass an exact system name. Pad auto uses the active ship. All services, trader and module must match one port. For a specific module use station.module={\"name\":\"Frame Shift Drive\",\"class\":6,\"rating\":\"A\",\"variant\":\"SCO\"}. Omit variant for standard FSD. Only matched_module with its own outfitting_updated_at indicates an observed offer, never guaranteed stock. The outfitting service alone does not confirm equipment. Pad compatibility does not check ship slots. Sort by straight-line distance_ly or arrival_ls from arrival star, verified matches first. Returns items, origin mode, ship, source times, eligibility, provider state and coverage limits. Empty/partial samples do not prove absence. Check permits in game. Repeat identical filters with next_cursor, restart on stale_cursor. Use data.revision and an eligible item’s string system_address and market_id for edgpt_set_guidance only on explicit user request. No route edits. Local Journal only unless the player explicitly enables Spansh for MCP in Command. Then sends only reference system and filters on demand. Errors/429 may return dated cache or local records.",
       "inputSchema": {
         "properties": {
           "kind": {
-            "const": "station",
+            "enum": [
+              "station",
+              "system"
+            ],
             "title": "Kind",
             "type": "string"
           },
           "station": {
-            "additionalProperties": false,
-            "properties": {
-              "services": {
-                "description": "All requested services must match the same stationary port.",
-                "items": {
-                  "enum": [
-                    "repair",
-                    "refuel",
-                    "restock",
-                    "outfitting",
-                    "shipyard",
-                    "market",
-                    "material_trader",
-                    "technology_broker",
-                    "interstellar_factors",
-                    "cartographics"
-                  ],
-                  "type": "string"
-                },
-                "maxItems": 10,
-                "title": "Services",
-                "type": "array"
-              },
-              "trader": {
-                "anyOf": [
-                  {
-                    "enum": [
-                      "raw",
-                      "manufactured",
-                      "encoded"
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "ship": {
+                    "anyOf": [
+                      {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]*$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
                     ],
+                    "default": null,
+                    "description": "Exact ship for sale, e.g. Python Mk II or Python_NX. Pad uses the active hull.",
+                    "title": "Ship"
+                  },
+                  "module": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "name": {
+                            "description": "Exact English base name, e.g. Frame Shift Drive or Fuel Scoop.",
+                            "maxLength": 80,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9 ./'&+()-]*$",
+                            "title": "Name",
+                            "type": "string"
+                          },
+                          "class": {
+                            "description": "Equipment class, unrelated to landing pad size.",
+                            "maximum": 8,
+                            "minimum": 0,
+                            "title": "Class",
+                            "type": "integer"
+                          },
+                          "rating": {
+                            "description": "One uppercase rating letter, e.g. A.",
+                            "pattern": "^[A-Z]$",
+                            "title": "Rating",
+                            "type": "string"
+                          },
+                          "variant": {
+                            "anyOf": [
+                              {
+                                "maxLength": 80,
+                                "minLength": 1,
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9 ./'&+()-]*$",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "description": "Exact variant, e.g. SCO. Omit for the base model.",
+                            "title": "Variant"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "class",
+                          "rating"
+                        ],
+                        "title": "ModuleFilter",
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "services": {
+                    "description": "All requested services must match the same stationary port.",
+                    "items": {
+                      "enum": [
+                        "repair",
+                        "refuel",
+                        "restock",
+                        "outfitting",
+                        "shipyard",
+                        "market",
+                        "material_trader",
+                        "technology_broker",
+                        "interstellar_factors",
+                        "cartographics"
+                      ],
+                      "type": "string"
+                    },
+                    "maxItems": 10,
+                    "title": "Services",
+                    "type": "array"
+                  },
+                  "trader": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "raw",
+                          "manufactured",
+                          "encoded"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Trader"
+                  },
+                  "pad": {
+                    "default": "auto",
+                    "description": "Minimum pad. Auto uses the active hull.",
+                    "enum": [
+                      "auto",
+                      "S",
+                      "M",
+                      "L"
+                    ],
+                    "title": "Pad",
                     "type": "string"
                   },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Trader"
-              },
-              "pad": {
-                "default": "auto",
-                "description": "Minimum pad. Auto uses the active hull.",
-                "enum": [
-                  "auto",
-                  "S",
-                  "M",
-                  "L"
-                ],
-                "title": "Pad",
-                "type": "string"
-              },
-              "max_ly": {
-                "anyOf": [
-                  {
-                    "maximum": 100000,
-                    "minimum": 0,
-                    "type": "number"
+                  "max_ly": {
+                    "anyOf": [
+                      {
+                        "maximum": 100000,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Straight-line light years.",
+                    "title": "Max Ly"
                   },
-                  {
-                    "type": "null"
+                  "max_ls": {
+                    "anyOf": [
+                      {
+                        "maximum": 1000000000.0,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Light seconds from arrival.",
+                    "title": "Max Ls"
                   }
-                ],
-                "default": null,
-                "description": "Straight-line light years.",
-                "title": "Max Ly"
+                },
+                "title": "StationFilter",
+                "type": "object"
               },
-              "max_ls": {
-                "anyOf": [
-                  {
-                    "maximum": 1000000000.0,
-                    "minimum": 0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Light seconds from arrival.",
-                "title": "Max Ls"
+              {
+                "type": "null"
               }
-            },
-            "title": "StationFilter",
-            "type": "object"
+            ],
+            "default": null
+          },
+          "system": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "maxLength": 96,
+                        "minLength": 1,
+                        "pattern": "^[^\\x00-\\x1f]+$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "System name. A non-exact search returns candidates.",
+                    "title": "Name"
+                  },
+                  "system_address": {
+                    "anyOf": [
+                      {
+                        "pattern": "^[1-9][0-9]{0,19}$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Exact decimal SystemAddress.",
+                    "title": "System Address"
+                  },
+                  "body_id": {
+                    "anyOf": [
+                      {
+                        "pattern": "^(0|[1-9][0-9]{0,9})$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "BodyID within this system, including 0.",
+                    "title": "Body Id"
+                  },
+                  "body_type": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "star",
+                          "planet",
+                          "moon"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Body Type"
+                  },
+                  "body_name": {
+                    "anyOf": [
+                      {
+                        "maxLength": 96,
+                        "minLength": 1,
+                        "pattern": "^[^\\x00-\\x1f]+$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "Case-insensitive substring within the selected system.",
+                    "title": "Body Name"
+                  }
+                },
+                "title": "SystemFilter",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "scope": {
             "default": "",
@@ -2441,8 +2617,7 @@
           }
         },
         "required": [
-          "kind",
-          "station"
+          "kind"
         ],
         "title": "edgpt_search_galaxyArguments",
         "type": "object",
@@ -2450,6 +2625,398 @@
       },
       "outputSchema": {
         "$defs": {
+          "AtlasPage": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "system",
+                "default": "system",
+                "title": "Kind",
+                "type": "string"
+              },
+              "system": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/SystemCard"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "candidates": {
+                "items": {
+                  "$ref": "#/$defs/SystemCard"
+                },
+                "title": "Candidates",
+                "type": "array"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/Body"
+                },
+                "title": "Items",
+                "type": "array"
+              },
+              "ports": {
+                "items": {
+                  "$ref": "#/$defs/AtlasPort"
+                },
+                "title": "Ports",
+                "type": "array"
+              },
+              "origin": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Origin"
+              },
+              "origin_mode": {
+                "title": "Origin Mode",
+                "type": "string"
+              },
+              "ship": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Ship"
+              },
+              "ship_pad": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Ship Pad"
+              },
+              "total": {
+                "default": 0,
+                "title": "Total",
+                "type": "integer"
+              },
+              "known_bodies": {
+                "default": 0,
+                "title": "Known Bodies",
+                "type": "integer"
+              },
+              "next_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Next Cursor"
+              },
+              "source": {
+                "default": "Journal",
+                "enum": [
+                  "Journal",
+                  "Spansh",
+                  "Journal+Spansh"
+                ],
+                "title": "Source",
+                "type": "string"
+              },
+              "provider": {
+                "default": "disabled",
+                "title": "Provider",
+                "type": "string"
+              },
+              "cached": {
+                "default": false,
+                "title": "Cached",
+                "type": "boolean"
+              },
+              "fetched_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Fetched At"
+              },
+              "retry_after_s": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Retry After S"
+              },
+              "revision": {
+                "default": "",
+                "title": "Revision",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "origin_mode"
+            ],
+            "title": "AtlasPage",
+            "type": "object"
+          },
+          "AtlasPort": {
+            "additionalProperties": false,
+            "properties": {
+              "market_id": {
+                "title": "Market Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "port_type": {
+                "title": "Port Type",
+                "type": "string"
+              },
+              "arrival_ls": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Arrival Ls"
+              },
+              "source": {
+                "enum": [
+                  "Journal",
+                  "Spansh"
+                ],
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              }
+            },
+            "required": [
+              "market_id",
+              "name",
+              "port_type",
+              "arrival_ls",
+              "source",
+              "source_time"
+            ],
+            "title": "AtlasPort",
+            "type": "object"
+          },
+          "Body": {
+            "additionalProperties": false,
+            "properties": {
+              "body_id": {
+                "title": "Body Id",
+                "type": "string"
+              },
+              "external_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "External Id"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "star",
+                  "planet",
+                  "moon",
+                  "unknown"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "subtype": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Subtype"
+              },
+              "parent_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Parent Id"
+              },
+              "source": {
+                "enum": [
+                  "Journal",
+                  "Spansh"
+                ],
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "arrival_ls": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Arrival Ls"
+              },
+              "temperature_k": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Temperature K"
+              },
+              "gravity_g": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Gravity G"
+              },
+              "landable": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Landable"
+              },
+              "atmosphere": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Atmosphere"
+              },
+              "composition_pct": {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "description": "Atmospheric constituents by percentage.",
+                "title": "Composition Pct",
+                "type": "object"
+              },
+              "materials_pct": {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "title": "Materials Pct",
+                "type": "object"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "body_id",
+              "name",
+              "kind",
+              "source",
+              "source_time"
+            ],
+            "title": "Body",
+            "type": "object"
+          },
           "Metadata": {
             "properties": {
               "source": {
@@ -2519,6 +3086,86 @@
               "limitations"
             ],
             "title": "Metadata",
+            "type": "object"
+          },
+          "ModuleOffer": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "description": "Exact English base name, e.g. Frame Shift Drive or Fuel Scoop.",
+                "maxLength": 80,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9 ./'&+()-]*$",
+                "title": "Name",
+                "type": "string"
+              },
+              "class": {
+                "description": "Equipment class, unrelated to landing pad size.",
+                "maximum": 8,
+                "minimum": 0,
+                "title": "Class",
+                "type": "integer"
+              },
+              "rating": {
+                "description": "One uppercase rating letter, e.g. A.",
+                "pattern": "^[A-Z]$",
+                "title": "Rating",
+                "type": "string"
+              },
+              "variant": {
+                "anyOf": [
+                  {
+                    "maxLength": 80,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9 ./'&+()-]*$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Exact variant, e.g. SCO. Omit for the base model.",
+                "title": "Variant"
+              },
+              "ed_symbol": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Ed Symbol"
+              }
+            },
+            "required": [
+              "name",
+              "class",
+              "rating"
+            ],
+            "title": "ModuleOffer",
+            "type": "object"
+          },
+          "ShipOffer": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "ed_symbol": {
+                "title": "Ed Symbol",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "ed_symbol"
+            ],
+            "title": "ShipOffer",
             "type": "object"
           },
           "Station": {
@@ -2637,6 +3284,52 @@
                   }
                 ],
                 "title": "Trader Time"
+              },
+              "matched_ship": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ShipOffer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "shipyard_updated_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Shipyard Updated At"
+              },
+              "matched_module": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ModuleOffer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "outfitting_updated_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Outfitting Updated At"
               },
               "fetched_at": {
                 "anyOf": [
@@ -2860,6 +3553,109 @@
             ],
             "title": "StationPage",
             "type": "object"
+          },
+          "SystemCard": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "system_address": {
+                "title": "System Address",
+                "type": "string"
+              },
+              "source": {
+                "enum": [
+                  "Journal",
+                  "Spansh"
+                ],
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Source Time"
+              },
+              "coordinates_ly": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "number"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Coordinates Ly"
+              },
+              "region": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Region"
+              },
+              "population": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Population"
+              },
+              "needs_permit": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Needs Permit"
+              },
+              "expected_bodies": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Expected Bodies"
+              }
+            },
+            "required": [
+              "name",
+              "system_address",
+              "source"
+            ],
+            "title": "SystemCard",
+            "type": "object"
           }
         },
         "properties": {
@@ -2880,7 +3676,15 @@
             "type": "string"
           },
           "data": {
-            "$ref": "#/$defs/StationPage"
+            "anyOf": [
+              {
+                "$ref": "#/$defs/StationPage"
+              },
+              {
+                "$ref": "#/$defs/AtlasPage"
+              }
+            ],
+            "title": "Data"
           },
           "meta": {
             "$ref": "#/$defs/Metadata"
@@ -2895,7 +3699,7 @@
           "data",
           "meta"
         ],
-        "title": "Result[StationPage]",
+        "title": "Result[Union[StationPage, AtlasPage]]",
         "type": "object"
       },
       "annotations": {
@@ -4550,7 +5354,12 @@
     "edgpt_search_galaxy": {
       "kind": "station",
       "station": {
-        "trader": "raw",
+        "module": {
+          "name": "Frame Shift Drive",
+          "class": 6,
+          "rating": "A",
+          "variant": "SCO"
+        },
         "pad": "auto",
         "max_ly": 70,
         "max_ls": 1200

@@ -53,7 +53,7 @@ Window {
             else exposure=1;
         } else {
             opening.stop();exposure=1
-            if(section==="encyclopedia" && page.item && page.item.busy)panel.stations.cancel()
+            if(section==="encyclopedia" && page.item && (page.item.busy || page.item.atlasBusy))panel.stations.cancel()
             if(!flight.active) loaded=false
         }
     }
@@ -174,7 +174,7 @@ Window {
                     visible:command.sourceExpanded
                     Layout.fillWidth:true;spacing:5
                     Txt { text:"Игра → локальная телеметрия EDGPT. Время наблюдения: "+Theme.observationTime(command.flight.source_time);size:14;color:FlightTheme.muted;Layout.fillWidth:true }
-                    Txt { visible:command.section==="encyclopedia";text:"Journal содержит только посещённые порты. Spansh доступен по запросу с локального разрешения. Даты и ограничения приведены в досье.";size:14;color:FlightTheme.bright;Layout.fillWidth:true }
+                    Txt { visible:command.section==="encyclopedia";text:"Journal содержит только локальные наблюдения. Spansh доступен по запросу с локального разрешения. Даты и ограничения приведены в досье.";size:14;color:FlightTheme.bright;Layout.fillWidth:true }
                     Txt { visible:command.section==="navigation";text:"Маршрут: "+Theme.observationTime((command.flight.route || {}).source_time)+"  ·  Подтверждённый переход: "+Theme.observationTime((command.flight.route || {}).progress_time);size:14;color:FlightTheme.muted;Layout.fillWidth:true }
                     Txt { visible:command.section==="navigation";text:"Выбор системы и масштаб меняют только просмотр. Маршрут в игре остаётся под вашим управлением.";size:14;color:FlightTheme.bright;Layout.fillWidth:true }
                 }
