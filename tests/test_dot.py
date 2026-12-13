@@ -27,6 +27,18 @@ from marvin.mcp.dot_events import install_events
 from marvin.mcp.probe import Probe, create_server
 
 
+async def approve_rotation(channel, rpc, params, **kwargs):
+    operation = asyncio.create_task(rpc("events/subscribe", params, **kwargs))
+    async with asyncio.timeout(4):
+        while not channel.pending_url and not operation.done():
+            await asyncio.sleep(.005)
+    if not operation.done():
+        view = channel.describe()
+        assert view["approval_reason"] == "key_changed"
+        channel.approve(channel.pending_url, view.get("indefinite_token") or view["proposal_token"])
+    return await operation
+
+
 class DotTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -525,12 +537,19 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                 self.assertRaisesRegex(ValueError, "approval_required"),
             ):
                 await self.requests.rpc("events/subscribe", params)
+            stale = self.requests.describe()["proposal_token"]
             await self.requests.rpc("events/unsubscribe", params)
+            with self.assertRaisesRegex(ValueError, "stale_target"):
+                self.requests.approve(url, stale)
+            with patch.object(self.requests, "approval_seconds", .03), self.assertRaisesRegex(ValueError, "approval_required"):
+                await self.requests.rpc("events/subscribe", params)
             self.assertEqual(self.requests.describe()["state"], "waiting_approval")
             self.access.set_grant("dot_events", False)
             with self.assertRaisesRegex(ValueError, "permission_denied"):
                 self.requests.approve(url, self.requests.describe().get("proposal_token"))
             self.access.set_grant("dot_events", True)
+            with patch.object(self.requests, "approval_seconds", .03), self.assertRaisesRegex(ValueError, "approval_required"):
+                await self.requests.rpc("events/subscribe", params)
             self.requests.approve(url, self.requests.describe().get("proposal_token"))
             self.assertEqual(self.requests.describe()["state"], "approved")
             self.requests.sender = lambda *a: (302, b"private-response")
@@ -745,7 +764,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                 "secret": "whsec_" + base64.b64encode(os.urandom(32)).decode(),
             },
         }
-        await self.requests.rpc("events/subscribe", rotated)
+        await approve_rotation(channel, self.requests.rpc, rotated)
         channel.sender = verify
         self.assertEqual(channel.snapshot()["state"], "retry")
         self.store.run(lambda db: db.execute("UPDATE briefing_requests SET retry_at=0"))
@@ -1077,7 +1096,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                 with patch("time.time", side_effect=lambda: clock[0]), patch.object(
                     channel.file, "save", side_effect=change_during_write
                 ), self.assertRaisesRegex(ValueError, error):
-                    await channel.rpc("events/subscribe", refresh)
+                    await approve_rotation(channel, channel.rpc, refresh)
                 self.assertEqual(channel.file.path.read_bytes(), previous)
                 self.access.module("dot", True)
 
@@ -1117,7 +1136,7 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(channel.sub.grant_id, identity)
         self.assertEqual((await self.call("dot_acknowledge_briefing", correlation=correlation))["state"], "running")
         channel.sender = challenge
-        await channel.rpc("events/subscribe", {"name": channel.name, "delivery": {
+        await approve_rotation(channel, channel.rpc, {"name": channel.name, "delivery": {
             "url": url, "mode": "webhook", "secret": "whsec_" + base64.b64encode(b"r" * 32).decode(),
         }})
         channel = await restart()
