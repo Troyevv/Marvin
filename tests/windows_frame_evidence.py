@@ -18,12 +18,10 @@ recorder_lib = Path(__file__).resolve().with_name("recorder_lib")
 if recorder_lib.is_dir():
     sys.path.insert(0, str(recorder_lib))
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import imageio_ffmpeg
 import psutil
 import pywintypes
 import win32process
-from desktop_cursor import position as position_cursor
 from PIL import ImageGrab
 import win32api
 import win32con as wc
@@ -48,7 +46,7 @@ def until(predicate, seconds=10):
 
 
 def click(point):
-    position_cursor(point)
+    win32api.SetCursorPos(point)
     win32api.mouse_event(wc.MOUSEEVENTF_LEFTDOWN, 0, 0)
     win32api.mouse_event(wc.MOUSEEVENTF_LEFTUP, 0, 0)
 
@@ -229,9 +227,16 @@ def record(profile, output, assistant, peer_hwnd):
         command = [sys.executable, "-I", "-m", "marvin"]
     trace_dir = (output / f"{assistant}-startup").resolve()
     trace_dir.mkdir(exist_ok=True)
-    process = subprocess.Popen([*command, "--profile", str(profile), "--port", str(port)],
-                               env={**os.environ, "MARVIN_QA_PANEL_TRACE": str(trace_dir)},
-                               creationflags=subprocess.CREATE_NO_WINDOW)
+    hosted = os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    if hosted:
+        # Keep UI Automation in Explorer's logon. Only the ordinary child owns
+        # the profile and can issue the two fixed lifecycle commands.
+        process = subprocess.Popen([sys.executable, "-I", "ci/ordinary.py", "ci/frame_owner.py",
+                                    str(trace_dir), assistant, str(port)], creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        process = subprocess.Popen([*command, "--profile", str(profile), "--port", str(port)],
+                                   env={**os.environ, "MARVIN_QA_PANEL_TRACE": str(trace_dir)},
+                                   creationflags=subprocess.CREATE_NO_WINDOW)
     stop, ready = threading.Event(), threading.Event()
     camera = threading.Thread(target=film, args=(output / f"{assistant}.mp4", stop, ready))
     info = {"os": platform.platform(), "monitors": [r[2] for r in win32api.EnumDisplayMonitors()],
@@ -240,6 +245,10 @@ def record(profile, output, assistant, peer_hwnd):
     try:
         def panel_pid():
             try:
+                if hosted:
+                    if process.poll() is not None:
+                        raise RuntimeError("The ordinary app owner exited early")
+                    return int((trace_dir / "started").read_text())
                 return ipc.request(profile, "status").get("ui_pid")
             except (FileNotFoundError, ConnectionError):
                 return None
@@ -383,7 +392,7 @@ def record(profile, output, assistant, peer_hwnd):
         click(button(1))
         until(lambda: win32gui.GetWindowRect(hwnd) == original)
         info["restored_rect"] = original
-        position_cursor((original[0] + 20, original[1] + 100))
+        win32api.SetCursorPos((original[0] + 20, original[1] + 100))
         time.sleep(.8)
         # Explorer reuses a cloaked XAML host. Inspect the UI that actually
         # occupies a point inside the flyout rather than enumerating new HWNDs.
@@ -409,16 +418,16 @@ def record(profile, output, assistant, peer_hwnd):
                 "shellexperiencehostbridge.exe"} else {}
         # Only a stable observation of a non-shell window confirms the popup is absent.
         until(lambda: shell_at(layout_point) == {})
-        position_cursor(maximize)
+        win32api.SetCursorPos(maximize)
         info["hover_layout"] = until(lambda: shell_at(layout_point))
         time.sleep(1.1)
-        position_cursor((original[0] + 25, original[1] + 90))
+        win32api.SetCursorPos((original[0] + 25, original[1] + 90))
         click((original[0] + 150, original[1] + 25))
         until(lambda: shell_at(layout_point) == {})
         chord(wc.VK_LWIN, ord("Z"))
         info["keyboard_layout"] = until(lambda: shell_at(layout_point))
         time.sleep(1.1)
-        position_cursor(layout_point)
+        win32api.SetCursorPos(layout_point)
         info["shell_at_selection"] = until(lambda: shell_at(layout_point))
         click(layout_point)
         until(lambda: win32gui.GetWindowRect(hwnd) != original)
@@ -461,8 +470,13 @@ def record(profile, output, assistant, peer_hwnd):
         click(button(0))
         until(lambda: not win32gui.IsWindowVisible(hwnd))
         assert not win32gui.IsIconic(hwnd)
-        assert ipc.request(profile, "status")["ui_pid"] == pid
-        ipc.request(profile, "open_ui")
+        if hosted:
+            (trace_dir / "reopen").touch()
+            until(lambda: (trace_dir / "hidden").exists())
+            assert int((trace_dir / "hidden").read_text()) == pid
+        else:
+            assert ipc.request(profile, "status")["ui_pid"] == pid
+            ipc.request(profile, "open_ui")
         until(lambda: win32gui.IsWindowVisible(hwnd) and not win32gui.IsIconic(hwnd))
         info["hide_and_reopen"] = True
         if os.environ.get("GITHUB_ACTIONS") == "true":
@@ -505,8 +519,13 @@ def record(profile, output, assistant, peer_hwnd):
         print(json.dumps(info, ensure_ascii=True), flush=True)
         (output / f"{assistant}.json").write_text(json.dumps(info, indent=2))
         try:
-            ipc.request(profile, "shutdown")
-            process.wait(20)
+            if hosted:
+                (trace_dir / "stop").touch()
+                if process.wait(30) and sys.exc_info()[0] is None:
+                    raise RuntimeError("Ordinary app owner failed")
+            else:
+                ipc.request(profile, "shutdown")
+                process.wait(20)
         finally:
             if process.poll() is None:
                 # The packaged EXE owns a bootstrap child and a separate UI.

@@ -134,7 +134,7 @@ jobs:
             throw 'Unexpected acceptance bundle revision'
           }
           $python = Join-Path $app 'python/python.exe'
-          ./ci/analysis-test-account.ps1 -Python $python -Arguments @('-I',"$app/recording/windows_frame_evidence.py","$env:RUNNER_TEMP/window-evidence") -Writable @("$env:RUNNER_TEMP/window-evidence")
+          & $python -I "$app/recording/windows_frame_evidence.py" "$env:RUNNER_TEMP/window-evidence"
       - if: always()
         uses: actions/upload-artifact@v4
         with:

@@ -16,7 +16,7 @@ if errorlevel 1 pause
 '@ | Set-Content (Join-Path $root 'Marvin.cmd') -Encoding ascii
 $recorder = Join-Path $root 'recording'
 New-Item -ItemType Directory -Path $recorder
-Copy-Item 'tests/windows_frame_evidence.py','tests/desktop_cursor.py' $recorder
+Copy-Item 'tests/windows_frame_evidence.py' $recorder
 uv pip install --python $python --target "$recorder/recorder_lib" --no-deps pillow==13.0.0 imageio-ffmpeg==0.8.2 pywinauto==0.6.9 comtypes==1.5.0 six==1.17.0
 @'
 @echo off
