@@ -13,7 +13,7 @@ from marvin.core import ipc
 from marvin.pr_testing import session
 from PySide6.QtCore import QCoreApplication
 def mark(pid,ent):
-    with (base/f'{pid}.log').open('a') as f: print('QA',ent,file=f,flush=True)
+    with (base/f'{pid}.log').open('a',encoding='utf-8') as f: print('QA',ent,file=f,flush=True)
 def facts(pid):
     with closing(win32api.OpenProcess(4096,False,pid)) as h, closing(s.OpenProcessToken(h,8)) as t:
         info=s.GetTokenInformation
@@ -39,13 +39,65 @@ def instrument():
     import threading
     runtime.Updates.start=lambda self:None
     _windows_launcher.show_error=lambda message:mark(os.getpid(),'error '+message)
+    mark(os.getpid(),('launch',facts(os.getpid()),admin.elevated()))
     admin.choose_test=lambda:(base/'choose-admin').exists()
     orig=runtime.PanelHost.open
     def opened(host):
         orig(host)
-        (base/'panel').write_text(host.panel_token)
+        if getattr(host,'measured',False): return
+        host.measured=True
         threading.Thread(target=probe,args=(host.profile,),daemon=True).start()
     runtime.PanelHost.open=opened
+def watch_panel(panel):
+    from PySide6.QtCore import QTimer
+    if not tx.installed(): return
+    timer=panel.qa_timer=QTimer(panel)
+    def watch():
+        if (base/'start').exists() and panel.snapshot.get('updates',{}).get('enabled'):
+            (base/'start').unlink()
+            mark(os.getpid(),('panel',facts(os.getpid())))
+            panel.openPrTesting()
+    timer.timeout.connect(watch)
+    timer.start(300)
+def cycle(panel):
+    from PySide6.QtCore import QTimer
+    panel.running=True
+    def work():
+        pid=os.getpid()
+        bundle=base/'test'
+        build=SimpleNamespace(pr=208,head='2e5afa23ee566e45765ecd9edc62b07d0f881ac9',revision=(bundle/'REVISION.txt').read_text().strip(),artifact=16689242946,version='acceptance.705')
+        def progress(msg):
+            mark(pid,('phase',msg,facts(pid)))
+            if msg.startswith('Тестовый режим'):
+                (base/'testing').touch()
+        try:
+            mark(pid,('coord',facts(pid)))
+            from marvin.core.ordinary import OrdinaryChild
+            import shutil
+            gh=shutil.which("gh.exe")
+            if gh:
+                r=OrdinaryChild([gh,'--version'],os.environ.copy(),Path(gh).parent).capture(10)
+                mark(pid,('download child gh --version',r.returncode,facts(pid)))
+            orig=session.launch_test
+            def observe(*args):
+                child=orig(*args)
+                mark(pid,('child',child.pid,facts(child.pid)))
+                return child
+            session.launch_test=observe
+            session.run_session((build,bundle),panel.incoming,panel.token,progress)
+        except Exception: mark(pid,traceback.format_exc())
+        finally: (base/'returned').touch()
+    panel.background(work)
+    def check():
+        if (base/'returned').exists():
+            panel.running=False
+            QCoreApplication.quit()
+        elif (base/'finish').exists():
+            (base/'finish').unlink()
+            panel.restore()
+    timer=panel.qa_timer=QTimer(panel)
+    timer.timeout.connect(check)
+    timer.start(200)
 def run():
     from marvin.core.storage import SCHEMAS,Store
     from marvin.core.component import MSI_SHA256
@@ -79,30 +131,42 @@ def run():
         path=Path(psutil.Process(pid).exe())
         revision=(path.parents[1]/'REVISION.txt').read_text().strip()
         print('QA STAGE',label,pid,network,path.relative_to(base),profile.relative_to(base),revision,facts(pid),flush=True)
+        print('QA panel',status['ui_pid'],facts(status['ui_pid']),flush=True)
+        if profile==tx.PROFILE:
+            assert facts(pid)==facts(os.getpid()) and facts(pid)['integrity']==12288
         assert [pid]==network and pid not in seen
         seen.append(pid)
         for i in range(200):
             if (base/f'{pid}.done').exists(): break
             time.sleep(.2)
         print((base/f'{pid}.log').read_text(),flush=True)
-    def progress(msg):
-        print('QA phase',msg,flush=True)
-        if msg.startswith('Тестовый режим'):
-            stage(next(session.ROOT.glob('session-*/profile')),'test')
-            incoming.put(None)
-    bundle=base/'test'
-    build=SimpleNamespace(pr=208,head='2e5afa23ee566e45765ecd9edc62b07d0f881ac9',revision=(bundle/'REVISION.txt').read_text().strip(),artifact=16689242946,version='acceptance.705')
     try:
         subprocess.Popen([str(tx.CURRENT/'Marvin.exe'),'--port',str(port)])
         stage(tx.PROFILE,'clean')
-        with tx.exclusive(session.ROOT/'session.lock'):
-            try: session.run_session((build,bundle),incoming,(base/'panel').read_text(),progress)
-            finally: stage(tx.PROFILE,'return')
+        for i in range(1 if (base/'choose-admin').exists() else 3):
+            (base/'start').touch()
+            for n in range(640):
+                if (base/'testing').exists() or (base/'returned').exists(): break
+                time.sleep(.25)
+            ran=(base/'testing').exists()
+            if ran:
+                (base/'testing').unlink()
+                stage(next(session.ROOT.glob('session-*/profile')),f'test-{i+1}')
+                (base/'finish').touch()
+            for n in range(460):
+                if (base/'returned').exists() and not (session.ROOT/'session.lock').exists(): break
+                time.sleep(.25)
+            assert (base/'returned').exists()
+            (base/'returned').unlink()
+            stage(tx.PROFILE,f'return-{i+1}')
+            if not ran:
+                assert (base/'choose-admin').exists()
+                break
     finally:
         try: ipc.request(tx.PROFILE,'shutdown')
         except Exception: pass
         for f in [tx.DATA/'launcher.log',*base.glob('*.log')]:
-            if f.exists(): print('QA log',f.name,f.read_text(encoding='utf8',errors='replace')[-1300:],flush=True)
+            if f.exists(): print('QA log',f.name,f.read_text(encoding='utf8',errors='replace')[-2400:],flush=True)
 if __name__=='__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     run()

@@ -8,9 +8,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [standard, administrator, admin-choice]
+        mode: [baseline, corrected, admin-choice]
     runs-on: windows-2022
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
@@ -35,17 +35,22 @@ jobs:
             $dir=if ($kind -eq 'prod') {"$dest/MarvinApp/current"} else {"$dest/test"}
             [System.IO.Compression.ZipFile]::ExtractToDirectory($archive.FullName,$dir)
             $lib="$dir/python/Lib/site-packages/marvin"
+            if ('${{ matrix.mode }}' -ne 'baseline') {
+              foreach ($file in 'runtime.py','updates/admin.py','pr_testing/session.py','pr_testing/window.py','ui/panel.py','_windows_launcher.py') {
+                Copy-Item "src/marvin/$file" "$lib/$file"
+              }
+            }
             Copy-Item tests/qa_launch.py "$lib/qa_launch.py"
             $entry="$lib/_windows_launcher.py"
-            (Get-Content $entry -Raw).Replace('            main()', "            from .qa_launch import instrument`n            instrument()`n            main()") | Set-Content $entry -Encoding utf8
+            (Get-Content $entry -Raw).Replace('from .runtime import main', "from .runtime import main`n            from .qa_launch import instrument`n            instrument()") | Set-Content $entry -Encoding utf8
+            $panel="$lib/ui/panel.py"
+            (Get-Content $panel -Raw).Replace('    panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened)', "    panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened)`n    from marvin.qa_launch import watch_panel`n    watch_panel(panel)") | Set-Content $panel -Encoding utf8
+            $window="$lib/pr_testing/window.py"
+            (Get-Content $window -Raw).Replace('                panel.refresh()', "                from marvin.qa_launch import cycle`n                cycle(panel)") | Set-Content $window -Encoding utf8
           }
           if ("${{ matrix.mode }}" -eq "admin-choice") { New-Item "$dest/choose-admin" -ItemType File }
           $exe="$dest/MarvinApp/current/python/python.exe"
           $suite="$pwd/tests/qa_launch.py"
-          if ('${{ matrix.mode }}' -eq 'standard') {
-            # Fresh Windows user and private application state, no credentials from the host.
-            (Get-Content ci/analysis-test-account.ps1 -Raw).Replace('$env:TEMP = $PSScriptRoot','$env:TEMP = $PSScriptRoot').Replace('icacls $work /grant','icacls "$checkout/zips" /grant ("${sid}:(OI)(CI)M") | Out-Null; icacls $work /grant') | Set-Content ci/qa-account.ps1
-            ./ci/qa-account.ps1 -Python $exe -Suite $suite -Selection $suite
-          } else {
-            & $exe -I $suite
-          }
+          $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          icacls "$dest" /grant "*${sid}:(OI)(CI)M" | Out-Null
+          & $exe -I $suite

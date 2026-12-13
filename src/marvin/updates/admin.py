@@ -10,6 +10,10 @@ from . import transaction as tx
 from .feed import UpdateError
 
 
+class LaunchDenied(UpdateError):
+    """Expected UAC refusal. Never continue in the rejected process."""
+
+
 def elevated():
     return os.name == "nt" and bool(ctypes.windll.shell32.IsUserAnAdmin())
 
@@ -69,8 +73,11 @@ def handoff(args, profile, installed):
     if args.test_parent is not None and (not args.admin_owner or installed or args.test_parent <= 0):
         raise UpdateError("Неизвестный сеанс приёмки")
     if args.admin_owner:
-        if not elevated() or owner() != args.admin_owner:
-            raise UpdateError("Для запуска Marvin подтвердите UAC в той же учётной записи Windows.")
+        if owner() != args.admin_owner:
+            raise LaunchDenied("Windows выбрала другую учётную запись. Подтвердите UAC в исходной учётной записи Marvin.")
+        if not elevated():
+            raise LaunchDenied("Windows не предоставила права администратора. "
+                               "Откройте Marvin обычным способом и повторите запуск с подтверждением UAC.")
         return False
     if (os.name != "nt" or args.dev or args.headless or args.restore or args.module or args.stop
             or args.status or args.audit is not None or os.environ.get("MARVIN_UPDATE_PROBE")
@@ -79,6 +86,10 @@ def handoff(args, profile, installed):
     testing = (not installed and profile.parent.parent == tx.DATA / "pr-testing"
                and profile.match("session-*/profile") and (profile / ".pr-testing").is_file())
     if installed:
+        # The coordinator inherited the original panel's token. Do not retry
+        # a saved UAC preference that the owner declined for this session.
+        if getattr(args, "pr_return", False):
+            return False
         if (tx.JOURNAL.exists() or (tx.DATA / "pr-testing" / "active.json").exists()
                 or not requested()):
             return False

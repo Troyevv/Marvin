@@ -2400,6 +2400,8 @@ def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=Non
             raise ValueError("Неверный сеанс обновления")
         panel.window.contentItem().setEnabled(False)
         panel.timer.stop()
+        # The panel is a separate process. Its children must never inherit the probe.
+        os.environ.pop("MARVIN_UPDATE_PROBE")
         (tx.WORK / state["id"] / "panel-ready").touch()
         def await_commit():
             if not tx.JOURNAL.exists() and focus.is_set():
