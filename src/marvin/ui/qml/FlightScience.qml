@@ -117,7 +117,8 @@ ColumnLayout {
                         readonly property var b:modelData
                         readonly property bool active:b.body_id===root.body.body_id
                         objectName:"scienceTarget"+index
-                        width:targets.width;height:root.compact?71:77;padding:9
+                        width:targets.width;padding:9
+                        height:Math.max(root.compact?71:77,implicitContentHeight+topPadding+bottomPadding)
                         Accessible.name:b.name||root.shortName(b)
                         onClicked:{root.selected=b.body_id;root.species=0;root.details=false}
                         background:FlightFrame {cut:9;selected:tile.active;focused:tile.visualFocus;lit:tile.hovered}
@@ -137,7 +138,7 @@ ColumnLayout {
                                 Layout.fillWidth:true;spacing:2
                                 Line { text:root.shortName(tile.b);strong:true;size:18;Layout.fillWidth:true }
                                 Line { text:root.status(tile.b);color:FlightTheme.muted;size:13;Layout.fillWidth:true }
-                                Line { text:root.num(tile.b.arrival_ls," св. с.");size:12;color:FlightTheme.muted;Layout.fillWidth:true }
+                                Line { objectName:"targetDistance"+tile.index;text:root.num(tile.b.arrival_ls," св. с.");size:12;color:FlightTheme.muted;Layout.fillWidth:true }
                             }
                             ColumnLayout {
                                 spacing:6
