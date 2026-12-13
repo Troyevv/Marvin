@@ -1,0 +1,176 @@
+"""Disposable local harness. The trusted caller substitutes for the UI and authenticated transport."""
+import json
+import secrets
+import subprocess
+import threading
+from pathlib import Path
+
+import pywintypes
+import win32job
+from marvin.mcp.access import LocalAccess
+from marvin.system.file_scope import FileScope
+from marvin.system.snapshot_visibility import _capture_binding, _current_metadata, _relative
+
+RIGHTS = ("system_file_metadata", "system_file_analysis")
+FIELDS = ("files dirs logical allocated unique aliases denied reparse policy changed errors "
+          "opens pages start end ready").split()
+WARNING = ("Разрешить передачу исторических итогов этого снимка через MCP? "
+           "Размеры и количества включают сведения из перечисления каталогов, даже если "
+           "сам файл недоступен или доступ к нему уже отозван. По суммам иногда можно "
+           "вывести размер отдельного файла. Имена и пути проверяются перед выдачей. "
+           "Отзыв останавливает новые ответы, но уже отправленные данные останутся у получателя.")
+
+
+def check(condition):
+    if not condition:
+        raise ValueError("unavailable")
+
+
+def wire_id(value):
+    return value.to_bytes(16, 'little').hex()
+
+
+class Probe:
+    def __init__(self, root):
+        self.root = root
+        self.scope = FileScope(root/'policy', persist=False)
+        self.token = self.scope.select(root)
+        self.access = LocalAccess()
+        self.access.module("system", True)
+        self.access.configure(set(RIGHTS))
+        self.pipe_lock = threading.Lock()
+        self.sid = secrets.token_hex(16)
+        self.permit = self.job = self.p = self.timeout = None
+        self.live = False
+
+    def binding(self):
+        return _capture_binding(self.scope, self.token, '.', lambda: self.access.generation(*RIGHTS))
+
+    def send(self, text):
+        self.p.stdin.write((text+'\n').encode("ascii"))
+        self.p.stdin.flush()
+
+    def read(self):
+        line = self.p.stdout.readline(150000)
+        if not line.endswith(b'\n'):
+            raise ValueError(("closed", self.p.poll()))
+        return line.decode('ascii').strip().split()
+
+    def start(self, pause=None):
+        check(self.p is None)
+        self.binding0 = self.binding()
+        check({p for p in self.binding0.policy if p.is_relative_to(self.root)} == {self.root/'policy'})
+        volume, identity = self.binding0.root_identity
+        with self.scope.metadata_listing('.', self.token):
+            self.job = win32job.CreateJobObject(None, None)
+            info = win32job.QueryInformationJobObject(self.job, win32job.JobObjectExtendedLimitInformation)
+            info['BasicLimitInformation']['LimitFlags'] |= (win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE |
+                                                            win32job.JOB_OBJECT_LIMIT_PROCESS_MEMORY)
+            info['ProcessMemoryLimit'] = 256 << 20
+            win32job.SetInformationJobObject(self.job, win32job.JobObjectExtendedLimitInformation, info)
+            exe = Path(__file__).with_name('extract.exe')
+            self.p = subprocess.Popen([str(exe), str(self.root)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL, close_fds=True)
+            win32job.AssignProcessToJobObject(self.job, int(self.p._handle))
+            self.timeout = threading.Timer(90, self.p.kill)
+            self.timeout.start()
+            self.send(f"{self.sid} {volume} {wire_id(identity)} {int(pause is not None)}")
+            if pause:
+                check(self.read() == ["PAUSED"])
+                pause(self)
+                self.p.stdin.write(b'+')
+                self.p.stdin.flush()
+            resp = self.read()
+            check(resp[:2] == ['READY', self.sid])
+            self.stats = dict(zip(FIELDS, map(int, resp[2:]), strict=True))
+            self.partial = any(self.stats[k] for k in ('denied','reparse','policy','changed','errors'))
+            check(self.binding() == self.binding0)
+            self.live = True
+
+    def candidates(self, kind):
+        check(self.live and kind in ('C','D','F'))
+        with self.pipe_lock:
+            self.send(self.sid+' '+kind)
+            tag, count, total = self.read()
+            check(tag == 'ROWS' and int(total) == self.stats['logical'] and 0 <= int(count) <= 20)
+            result = []
+            for _ in range(int(count)):
+                category, size, raw, ids = self.read()
+                path = _relative(bytes.fromhex(raw).decode('utf-16le'))
+                check(category in ('D','F') and path != '.' and 0 <= int(size) <= self.stats['logical'])
+                result.append((path, int(size), category == 'D', ids.split(',')))
+            return result
+
+    def local_prompt(self, recipient):
+        return self.root, self.sid, recipient, WARNING
+
+    def local_consent(self, recipient, prompt, accepted=False):
+        with self.access.lock, self.scope.lock:
+            check(self.live and accepted is True and prompt == self.local_prompt(recipient))
+            check(self.binding() == self.binding0)
+            self.permit = (self.sid, recipient, object())
+
+    def revoke(self):
+        with self.access.lock:
+            self.permit = None
+
+    def current(self, name, directory, ids):
+        try:
+            with self.scope.metadata_pinned(name, self.token, directory=directory) as leaf:
+                path = self.root
+                parts = leaf.relative_to(path).parts
+                check(len(parts) == len(ids))
+                for i, part in enumerate(parts):
+                    path /= part
+                    (volume, identity), _, _ = _current_metadata(path, directory or path != leaf)
+                    check(volume == self.binding0.root_identity[0] and wire_id(identity) == ids[i])
+                return True
+        except (ValueError, OSError, pywintypes.error):
+            return False
+
+    def publish(self, recipient, sid, kind, deliver, hook=None):
+        # The local test sink represents the last synchronous handoff to transport.
+        with self.access.lock:
+            grant = self.permit
+            check(self.live and grant and grant[:2] == (sid, recipient))
+            check(self.access.generation(*RIGHTS) == self.binding0.permission)
+        check(self.binding() == self.binding0)
+        candidates = self.candidates(kind) if kind != 'summary' else []
+        if hook:
+            hook()
+        rows = [[n, size] for n, size, d, ids in candidates if self.current(n, d, ids)]
+        payload = json.dumps(dict(historical=True, partial=self.partial, rows=rows,
+                                  **{k:self.stats[k] for k in ('files','dirs','logical','unique')}))
+        with self.access.lock, self.scope.lock:
+            check(self.live and self.permit is grant and self.p.poll() is None)
+            check(self.binding() == self.binding0)
+            deliver(payload)
+
+    def close(self):
+        with self.access.lock:
+            self.live = False
+            self.permit = None
+        try:
+            if self.p and self.p.poll() is None:
+                try:
+                    self.send(self.sid+' X')
+                    self.p.wait(2)
+                except (OSError, subprocess.TimeoutExpired):
+                    self.p.kill()
+        finally:
+            if self.job:
+                self.job.Close()
+            if self.timeout:
+                self.timeout.cancel()
+            if self.p:
+                if self.p.poll() is None:
+                    self.p.kill()
+                self.p.wait(5)
+                self.p.stdin.close()
+                self.p.stdout.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
