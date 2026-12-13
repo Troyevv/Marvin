@@ -112,7 +112,10 @@ class Devices:
         if (method not in ("events/subscribe", "events/unsubscribe") or name not in EVENTS
                 or not isinstance(args, dict) or set(args) != {"device_id"} or not isinstance(args["device_id"], str)):
             raise ValueError("invalid_argument")
-        device = canonical(args["device_id"])
+        try:
+            device = canonical(args["device_id"])
+        except ValueError:
+            raise ValueError("invalid_argument") from None
         live = self.sessions.get(device)
         if not live or not live.active or not live.fresh() or not self.valid(live.row):
             raise ValueError("source_unavailable")

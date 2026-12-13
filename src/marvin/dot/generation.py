@@ -14,11 +14,11 @@ import pysqlite3
 from pydantic import Field
 from typing import Annotated
 
+from marvin.core.event_schema import BRIEFING, BRIEFING_EVENT
 from .contracts import Contract, Key
 from .events import EventSubscription, Response
 from .service import RETENTION, get, prefs, visible_briefing
 
-from marvin.core.event_schema import BRIEFING, BRIEFING_EVENT
 
 ACTIVE = ("waiting", "sending", "retry", "delivered", "running")
 

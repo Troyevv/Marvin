@@ -706,3 +706,66 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(tuple(status[k] for k in ("registered_at", "last_renewed_at", "lease_expires_at")), dates)
             self.assertFalse(status["subscribed"])
             self.assertEqual([x.describe()["subscribed"] for x in self.channels[1:]], [True, True])
+
+    async def test_server_pair_isolates_three_leases_and_correlated_reply(self):
+        from uuid import uuid4, UUID
+        from marvin.core.link import revision
+        from marvin.desktop.link import Link
+        from marvin.mcp.gateway import Gateway
+        from marvin.mcp.dot_tools import register
+
+        requests = self.module.requests
+        direct = [c.sub.id for c in self.channels]
+        probe = Probe(None, SimpleNamespace(process=SimpleNamespace(is_alive=lambda: True)), self.access)
+        gateway = Gateway("Desktop", probe=probe)
+        gateway.requests, gateway.dot = requests, self.module.service
+        register(gateway, gateway.dot, requests, probe)
+        device = str(UUID(requests.device))
+        invite = SimpleNamespace(device_id=str(uuid4()), client=SimpleNamespace(device_id=device), link_token=uuid4().hex)
+        link = Link(None, invite, None, str(uuid4()), gateway)
+        link.session = str(uuid4())
+        requests.server_mode(True, link.binding)
+        link.revision = revision(await link.catalogue(), link.session)
+        self.assertTrue(all(not c.describe()["subscribed"] for c in self.channels))
+        self.assertTrue(all(not c.consent for c in self.channels))
+        calls = []
+        for c in self.channels:
+            params = dict(name=c.name, ttlMs=60000, arguments={}, delivery=dict(
+                mode="webhook", url="https://example.org/" + c.name,
+                secret="whsec_" + base64.b64encode(b"Z" * 32).decode()))
+            call = dict(event_method="events/subscribe", device_id=device, request_id=uuid4().hex,
+                        params=params, revision=link.revision)
+            calls.append(call)
+            task = asyncio.create_task(link.execute(call, lambda: True))
+            async with asyncio.timeout(4):
+                while not c.pending_url and not task.done():
+                    await asyncio.sleep(.01)
+            self.assertTrue(c.pending_url)
+            c.approve(c.pending_url, c.proposal_token)
+            self.assertEqual((await task)["receipt"]["id"], c.sub.id)
+            self.assertNotIn(c.sub.id, direct)
+        key = await requests.submit("Addressed question")
+        await asyncio.gather(*requests.jobs)
+        payload = self.delivered[-1]["data"]
+        arguments = dict(request_id=key, device_id=payload["device_id"], reply_token=payload["reply_token"],
+                         answer="OK")
+        command = dict(name="dot_answer_request", device_id=device, request_id=uuid4().hex,
+                       arguments=arguments, revision=link.revision)
+        wrong = dict(command, arguments=dict(arguments, device_id=uuid4().hex))
+        self.assertEqual((await link.execute(wrong, lambda: True))["error"], "permission_denied")
+        answer = await link.execute(command, lambda: True)
+        self.assertFalse(answer["reply"]["isError"])
+        self.assertEqual(answer["reply"]["structuredContent"]["state"], "answered")
+        requests.server_mode(True)
+        self.assertTrue(all(c.sub is None for c in self.channels))
+        requests.server_mode(True, uuid4().hex)
+        self.assertTrue(all(not c.describe()["subscribed"] for c in self.channels))
+        requests.server_mode(True, link.binding)
+        self.assertTrue(all(c.describe()["subscribed"] for c in self.channels))
+        for call, channel in zip(calls, self.channels, strict=True):
+            unsub = dict(call, event_method="events/unsubscribe")
+            self.assertEqual((await link.execute(unsub, lambda: True))["receipt"], {})
+            self.assertIsNone(channel.sub)
+        requests.server_mode(False)
+        self.assertTrue(all(c.describe()["subscribed"] for c in self.channels))
+        self.assertEqual([c.sub.id for c in self.channels], direct)

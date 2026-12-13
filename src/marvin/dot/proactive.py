@@ -14,6 +14,7 @@ from uuid import uuid4
 from pydantic import Field, model_validator
 
 from marvin.core.discoveries import RepositoryName
+from marvin.core.event_schema import Category, EnvelopeData, SIGNIFICANT as DEFINITION, SIGNIFICANT_NAME as NAME
 from marvin.core.notification import InitiativeCorrelation as Correlation
 from marvin.core.observations import Observation, Receipt, advance
 from marvin.system.analysis_events import requested_completion
@@ -22,7 +23,6 @@ from .contracts import Contract
 from .events import EventSubscription
 from .service import get, put
 
-from marvin.core.event_schema import Category, EnvelopeData, SIGNIFICANT as DEFINITION, SIGNIFICANT_NAME as NAME
 
 CONNECTION_PROMPT = (
     "Проверь существующую событийную задачу Dot для marvin.context.significant_event. "

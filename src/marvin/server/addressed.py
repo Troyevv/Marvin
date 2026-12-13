@@ -70,6 +70,8 @@ def result(device, request_id, *, reply=None, error=None, **data):
                     content.pop(0)
             except ValueError:
                 pass
+    if data.get("request_id") and data["request_id"] != request_id:
+        data["source_request_id"] = data["request_id"]
     data.update(device_id=device, request_id=request_id)
     if error:
         data.update(code=error, status="error")
