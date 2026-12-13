@@ -1,59 +1,28 @@
-name: Marvin desktop control
+name: Marvin elevated 104 migration
 on: workflow_dispatch
 permissions:
   contents: read
   actions: read
 jobs:
-  frame:
+  migration:
     runs-on: windows-11-arm
-    timeout-minutes: 13
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v5
         with:
+          name: isolated-migration
           github-token: ${{ github.token }}
-          run-id: 49167679401
-          name: Marvin-acceptance-1
-      - name: Prepare the hosted Windows 11 desktop for interactive shell tests
-        timeout-minutes: 5
+          run-id: 49169307701
+          path: C:/MarvinQA
+      - name: Install .104 and run upgraded Marvin
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          # The hosted compute agent probes WSL throughout the job. The inbox stub can
-          # open a Terminal update prompt on top of Explorer during a real UI gesture.
-          $binary = Get-Item "$env:ProgramFiles/WSL/wsl.exe" -ErrorAction SilentlyContinue
-          if (!$binary -or $binary.VersionInfo.FileVersionRaw -lt [version]'3.0.5.0') {
-              $msi = Join-Path $env:RUNNER_TEMP 'wsl.3.0.5.0.arm64.msi'
-              Invoke-WebRequest 'https://github.com/microsoft/WSL/releases/download/3.0.5/wsl.3.0.5.0.arm64.msi' -OutFile $msi
-              if ((Get-FileHash $msi -Algorithm SHA256).Hash -ne '0596d4e3f4df1d7c78eed39ac83576863a9fd663c90fac35f76ba7d2c8d79157' -or
-                  (Get-AuthenticodeSignature $msi).Status -ne 'Valid') {
-                  throw 'The hosted desktop WSL installer failed integrity verification'
-              }
-              $setup = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -PassThru -Wait
-              if ($setup.ExitCode -notin @(0, 3010)) { throw "WSL setup exited with $($setup.ExitCode)" }
-          }
-          & "$env:SystemRoot/System32/wsl.exe" --version
-      - name: Record the x64 app
-        run: |
-          $app = Join-Path $env:RUNNER_TEMP 'acceptance-x64'
-          New-Item -ItemType Directory -Path $app
-          tar.exe -xf Marvin-R1.8-Windows-x64.zip -C $app
-          Copy-Item tests/windows_frame_evidence.py "$app/recording/windows_frame_evidence.py" -Force
-          & "$app/python/python.exe" -I "$app/recording/windows_frame_evidence.py" "$env:RUNNER_TEMP/window-evidence"
-  cockpit:
-    runs-on: windows-latest
-    timeout-minutes: 10
-    env:
-      PYTHONUTF8: '1'
-      QT_QPA_PLATFORM: windows
-      MARVIN_NO_PAUSE: '1'
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@v7
-      - run: uv sync --locked --python 3.12
-      - run: uv run --no-sync --with pillow python tests/cockpit_windows.py "$env:RUNNER_TEMP/cockpit"
+          gh release download v0.1.0-preview.104 -p '*Windows-x64.zip' -D zips
+          [System.IO.Compression.ZipFile]::ExtractToDirectory((Get-Item zips/*.zip).FullName,"$pwd/driver")
+          New-Item -ItemType Directory C:/MarvinQA/control
+          ./ci/analysis-test-account.ps1 -Python "$pwd/driver/python/python.exe" -Arguments @("$pwd/tests/qa_launch.py") -Split -Writable @('C:/MarvinQA/control')
