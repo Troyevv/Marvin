@@ -5,6 +5,8 @@ from contextlib import asynccontextmanager
 import os
 from pathlib import Path
 import socket
+import subprocess
+import sys
 import tempfile
 import time
 from types import SimpleNamespace
@@ -338,6 +340,27 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
 
 @unittest.skipUnless(os.name == "nt" and os.getenv("MARVIN_REQUIRE_STANDARD_DIAGNOSTICS"), "ordinary Windows CI")
 class NativeCommandFailures(unittest.TestCase):
+    @unittest.skipUnless(sys.prefix == sys.base_prefix, "packaged interpreter")
+    def test_ordinary_worker_on_disposable_account(self):
+        import win32process
+        from marvin.core.command_plan import CommandPlan
+
+        # Under the CI standard user we already hold the desired token. Exercise
+        # the real worker, reverse pipe direction and ordinary token check.
+        def spawn(exe, args):
+            proc, thread, _, _ = win32process.CreateProcess(
+                str(exe), subprocess.list2cmdline([str(exe), *args]), None, None,
+                False, subprocess.CREATE_NO_WINDOW, None, str(exe.parent), win32process.STARTUPINFO())
+            thread.Close()
+            return proc
+
+        step = CommandStep(shell="cmd", command="echo limited", cwd=tempfile.gettempdir(), timeout=10)
+        plan = CommandPlan(operation_id="d"*32, profile="f"*64, steps=(step,), expires=int(time.time())+60)
+        with patch.object(command_uac, "_ordinary", spawn):
+            result = command_uac._exchange(plan, lambda: None, "ordinary")
+        self.assertEqual(result.status, "exited", result)
+        self.assertEqual(result.stdout.strip(), "limited")
+
     def test_resume_boundary_and_tree_cleanup(self):
         import gc
         import psutil

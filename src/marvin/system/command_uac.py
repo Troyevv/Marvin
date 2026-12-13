@@ -54,7 +54,7 @@ def require_admin():
 def dispatch(plan, check):
     check()
     if _admin():
-        # #175 may elevate the UI. Never inherit that elevation for a command.
+        # The UI may be elevated (#175). Never inherit that elevation for a command.
         return _exchange(plan, check, "ordinary")
     if plan.elevation:
         return _exchange(plan, check, "admin")
@@ -208,7 +208,7 @@ def _exchange(plan, check, mode):
     exe = Path(sys.executable).with_name("pythonw.exe")
     args = ["-I", "-m", "marvin.system.command_uac", mode, name, str(os.getpid()),
             sid, str(session), sha256(wire).hexdigest()]
-    sent = False
+    received = False
     try:
         if mode == "admin":
             process = wait_for_launch(lambda: _runas(exe, args), check)
@@ -218,10 +218,10 @@ def _exchange(plan, check, mode):
             check()
             with _channel(name, win32process.GetProcessId(process), server=mode == "admin", check=check) as pipe:
                 result = _serve(pipe, wire, check, plan.expires)
-                sent = True
+                received = True
                 return result
     except Exception as exc:
-        if sent:
+        if received:
             return CommandOutput(status="needs_review")
         if isinstance(exc, ValueError):
             if str(exc) == "uac_cancelled":
