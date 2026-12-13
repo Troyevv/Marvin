@@ -1,75 +1,62 @@
-name: Marvin elevated 104 migration
+name: Marvin secondary desktop
 on: workflow_dispatch
 permissions:
   contents: read
-  actions: read
 jobs:
-  package:
-    runs-on: windows-2022
+  visual:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      MARVIN_NO_PAUSE: '1'
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v7
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '10.0.x'
       - run: uv sync --locked --python 3.12
-      - name: Build signed disposable releases
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference='Stop'
-          $PSNativeCommandUseErrorActionPreference=$true
-          $python=(Resolve-Path .venv/Scripts/python.exe).Path
-          $lab='C:/MarvinQA'
-          New-Item -ItemType Directory $lab
-          gh release download v0.1.0-preview.104 -p '*Windows-x64.zip' -D zips
-          $archive=Get-Item zips/*.zip
-          $env:MARVIN_SIGNING_KEY = & $python -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
-          $key = & $python -c "import os,base64;from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as K;print(base64.b64encode(K.from_private_bytes(base64.b64decode(os.environ['MARVIN_SIGNING_KEY'])).public_key().public_bytes_raw()).decode())"
-          (Get-Content tests/release_history_fixture.py -Raw).Replace('v0.1.0-preview.31','v0.1.0-preview.104')|Set-Content tests/release_history_fixture.py
-          foreach ($version in 'v0.1.0-preview.104','v0.1.0') {
-            $bundle="$env:RUNNER_TEMP/$version"
-            if ($version -match '104') {
-              [System.IO.Compression.ZipFile]::ExtractToDirectory($archive.FullName,$bundle)
-            } else {
-              & ./packaging/windows-bundle.ps1 -Version $version -Revision (git rev-parse HEAD) -Destination $bundle
-            }
-            $revision=(Get-Content "$bundle/REVISION.txt" -Raw).Trim()
-            $site="$bundle/python/Lib/site-packages"
-            Copy-Item packaging/update-qa-hook.py "$site/marvin_update_qa.py"
-            @{release=$lab;evidence="$lab/control"} | ConvertTo-Json | Set-Content "$site/marvin-qa-paths.json" -Encoding utf8NoBOM
-            'import marvin_update_qa' | Set-Content "$site/update_qa.pth" -Encoding ascii
-            & ./packaging/windows-installer.ps1 -Bundle $bundle -Version $version -Destination "$lab/$version" -PublicKey $key
-            & $python tests/release_history_fixture.py $lab $version $revision
-            & $python packaging/update-manifest.py "$lab/$version" $version $revision "$lab/$version/release-notes-v1.json"
-          }
+      - name: Record tray on disposable desktop
+        run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python ci/ordinary.py tests/first_open_windows.py "$env:RUNNER_TEMP/desktop"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: isolated-migration
-          path: C:/MarvinQA
-          retention-days: 1
-          compression-level: 0
-  migration:
-    runs-on: windows-11-arm
-    needs: package
-    timeout-minutes: 14
+          name: desktop-${{ matrix.os }}
+          path: ${{ runner.temp }}/desktop/*.png
+  ownership:
+    strategy:
+      matrix:
+        os: [windows-2022, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v5
-        with:
-          name: isolated-migration
-          path: C:/MarvinQA
-      - name: Install .104 and run upgraded Marvin
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: pwsh
+      - name: Confirm shell integrity
         run: |
-          gh release download v0.1.0-preview.104 -p '*Windows-x64.zip' -D zips
-          [System.IO.Compression.ZipFile]::ExtractToDirectory((Get-Item zips/*.zip).FullName,"$pwd/driver")
-          New-Item -ItemType Directory C:/MarvinQA/control
-          ./ci/analysis-test-account.ps1 -Python "$pwd/driver/python/python.exe" -Arguments @("$pwd/tests/qa_launch.py") -Split -Writable @('C:/MarvinQA/control')
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class ShellInfo {
+              [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
+              [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr handle, out int pid);
+              [DllImport("advapi32.dll", SetLastError=true)] public static extern bool OpenProcessToken(IntPtr process, int access, out IntPtr h);
+              [DllImport("advapi32.dll", SetLastError=true)] public static extern bool GetTokenInformation(IntPtr t, int c, out int v, int n, out int len);
+              [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+          }
+          "@
+          $shell=0
+          [ShellInfo]::GetWindowThreadProcessId([ShellInfo]::GetShellWindow(),[ref]$shell)
+          foreach ($n in $shell,$PID) {
+            $p=Get-Process -Id $n
+            $h=[IntPtr]::Zero
+            $t=0
+            $l=0
+            if (![ShellInfo]::OpenProcessToken($p.Handle,8,[ref]$h)) {throw 'cannot query'}
+            foreach ($c in 18,20) {
+              if (![ShellInfo]::GetTokenInformation($h,$c,[ref]$t,4,[ref]$l)) {throw 'cannot read'}
+              Write-Host QA $p.Name $c $t
+            }
+            [ShellInfo]::CloseHandle($h)
+          }
