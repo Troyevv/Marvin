@@ -104,10 +104,11 @@ def run():
     from marvin.mcp.policy import PolicyFiles
     from marvin.core.catalog import CATALOG
     app=QCoreApplication([])
+    print('QA ACCOUNT',facts(os.getpid()),flush=True)
     assert tx.installed() and base.name=='zips' and not tx.PROFILE.exists()
     for path in (tx.PROFILE,tx.WORK,session.ROOT): path.mkdir(parents=True)
     tx.write(tx.PROFILE.parent/'initialized.json',dict(profile='user'))
-    tx.write(tx.WORK/'preferences.json',dict(channel='Preview'))
+    tx.write(tx.WORK/'preferences.json',dict(channel='Preview',admin=facts(os.getpid())['type']==3))
     (tx.PROFILE/'helper-install-declined').write_text(MSI_SHA256)
     tx.write(tx.PROFILE/'settings.json',dict(tunnel_id='tunnel_fixture',connect_at_start=False))
     PolicyFiles(tx.PROFILE/'access-policy.json',CATALOG.bindings).save({'read'})
@@ -133,13 +134,17 @@ def run():
         print('QA STAGE',label,pid,network,path.relative_to(base),profile.relative_to(base),revision,facts(pid),flush=True)
         print('QA panel',status['ui_pid'],facts(status['ui_pid']),flush=True)
         if profile==tx.PROFILE:
-            assert facts(pid)==facts(os.getpid()) and facts(pid)['integrity']==12288
+            assert facts(pid)['same_owner']
         assert [pid]==network and pid not in seen
         seen.append(pid)
         for i in range(200):
             if (base/f'{pid}.done').exists(): break
             time.sleep(.2)
-        print((base/f'{pid}.log').read_text(),flush=True)
+        log=(base/f'{pid}.log').read_text()
+        print(log,flush=True)
+        if label=='clean':
+            assert log.count("'ok': True")==2, "Both commands must work before handoff"
+            assert facts(pid)['integrity']==12288, "Elevated product required" 
     try:
         subprocess.Popen([str(tx.CURRENT/'Marvin.exe'),'--port',str(port)])
         stage(tx.PROFILE,'clean')
