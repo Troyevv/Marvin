@@ -14,7 +14,7 @@ from pydantic import Field
 from marvin.core.config import Model
 
 from .manifest import OUTPUT_BYTES, PublishedManifest
-from .publication import CHANGED, UNVERIFIED, _decode, check_publication
+from .publication import CHANGED, UNVERIFIED, _decode, check_publication, deployment
 
 HOST = "127.0.0.1"
 PUBLICATION_BYTES = 1024 * 1024
@@ -188,10 +188,16 @@ class Webhook:
     def _post(self, call: Invocation, deadline, guard):
         manifest = call.manifest
         effect = "change" if call.idempotency_key else "read"
-        if manifest.effect != effect or manifest.webhook_path != f"marvin/{manifest.id}/v{manifest.revision}":
+        if manifest.effect != effect or manifest.webhook_path != f"marvin/{manifest.id}/v{manifest.path_revision}":
             raise ValueError("permission_denied")
         headers = {"Content-Type": "application/json", "X-Marvin-Workflow-Key": self._keys[manifest.credential_ref]}
+        # Keep the protected checks outside Core.lock. The send guard still checks the current
+        # row and grants. Loss of the proof after dispatch leaves the outcome unresolved.
+        if manifest.deployment:
+            deployment(self._port, self._headers.get(manifest.credential_ref), manifest.deployment)
         data = _exchange(self._port, "/webhook/" + manifest.webhook_path, headers, deadline, guard, call.body())
+        if manifest.deployment:
+            deployment(self._port, self._headers.get(manifest.credential_ref), manifest.deployment)
         result = _reply(call, data)
         if isinstance(result, dict):
             # Check decoded strings, including keys reflected through JSON escapes.

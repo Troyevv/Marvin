@@ -13,15 +13,15 @@ from pydantic import Field, model_validator
 from marvin.core.config import Model
 from marvin.core.operations import canonical, sha
 from ..operations import RegistrationPlan, RegistrationStep
-from .catalogue import Change, Revision
+from .catalogue import Action, Change, Pause, Revision
 from .history import MAX_BYTES, read_file
 from .manifest import Identifier, Manifest, Parameter, Slug, Text
-from .publication import CHANGED, UNVERIFIED, WEBHOOK, _decode, candidates, check_publication, matches_template
+from .publication import CHANGED, UNVERIFIED, WEBHOOK, _decode, candidates, check_publication, deployment, matches_template
 from .webhook import _exchange
 
 
 class Proposal(Model, frozen=True):
-    action: Literal["create", "update", "disable", "enable", "remove"]
+    action: Action
     idempotency_key: str = Field(min_length=1, max_length=128)
     expected_catalogue_revision: int = Field(ge=0)
     registration_id: Slug | None = None
@@ -142,7 +142,22 @@ class Publications:
         # Home targets were selected by template. Every later GET must match the pinned graph.
         return frozenset({manifest.n8n_workflow_id}) if self.home_template else self.allowed
 
+    def refresh(self, row):
+        old = row.manifest
+        body = self._get(old.n8n_workflow_id)
+        values = old.normalized()
+        del values["publication_fingerprint"]
+        values.update(revision=old.revision + 1, deployment=row.pause.deployment,
+                      n8n_published_version_id=_decode(body).get("activeVersionId"))
+        try:
+            target = Manifest(**values)
+        except ValueError:
+            raise ValueError(UNVERIFIED) from None
+        return check_publication(target, body, allowed_ids=self._admitted(target), header_ids=self.headers)
+
     def verify(self, manifest):
+        if manifest.deployment:
+            deployment(self.port, self.headers.get(manifest.credential_ref), manifest.deployment)
         return check_publication(manifest, self._get(manifest.n8n_workflow_id),
                                  allowed_ids=self._admitted(manifest), header_ids=self.headers)
 
@@ -239,15 +254,33 @@ class RegistrationProvider:
                 elif error == CHANGED:
                     self.ops.core.run(self.invalidate, manifest)
 
+    def paused(self, row):
+        if row is None or not row.pause or row.enabled:
+            return False
+        op = self.ops.get(row.pause.operation_id)
+        if op.state != "succeeded" or not isinstance(op.plan, RegistrationPlan):
+            return False
+        change = op.plan.steps[0].change
+        return (change.action == "pause" and change.pause == row.pause
+                and change.registration_id == row.manifest.id and change.expected_revision == row.manifest.revision)
+
     def _check_target(self, change, snapshot, *, bound=False):
         # Disabling must remain possible even during an n8n outage.
-        if change.action in ("remove", "update"):
-            row = snapshot.get(change.registration_id)
-            if row.enabled:
+        row = snapshot.get(change.registration_id)
+        if change.action != "create" and (not row or row.manifest.revision != change.expected_revision):
+            raise ValueError("stale_revision")
+        if change.action == "pause":
+            old = row.manifest
+            self.verify(old)
+            if not old.deployment:
+                deployment(self.source.port, self.source.headers.get(old.credential_ref), change.pause.deployment)
+        if change.action in ("remove", "update", "refresh"):
+            if row.enabled or (change.action == "refresh" and not self.paused(row)):
                 raise ValueError("conflict")
             if self.book.execution.drain(row.manifest.id, row.manifest.revision).state != "drained":
                 raise ValueError("busy")
-            if change.action == "remove" or change.manifest.revision != row.manifest.revision:
+            if change.action == "remove" or (change.action == "update"
+                                             and change.manifest.revision != row.manifest.revision):
                 self.source.require_unpublished(row.manifest)
         if change.manifest and not bound:
             self.verify(change.manifest)
@@ -258,7 +291,7 @@ class RegistrationProvider:
             snapshot = self.book.snapshot
         self._check_target(plan.steps[0].change, snapshot)
 
-    def plan(self, proposal):
+    def plan(self, proposal, operation_id=None):
         with self.ops.core.lock:
             book = self.book
             before = book.snapshot
@@ -266,16 +299,27 @@ class RegistrationProvider:
                 raise ValueError("stale_revision")
             head = book._head
         slug = proposal.registration_id
-        target = None
+        target = pause = None
         if proposal.action in ("create", "update"):
             target = self.source.bind(proposal, before)
             slug = slug or target.id
-        elif proposal.action == "enable":
+        elif proposal.action in ("enable", "pause", "refresh"):
             row = before.get(slug)
             if row is None:
                 raise ValueError("workflow_not_found")
-            target = row.manifest
-        change = Change(action=proposal.action, registration_id=slug, manifest=target,
+            old = row.manifest
+            if proposal.action == "enable":
+                target = old
+            elif old.effect != "read" or not book.execution.read_enabled:
+                raise ValueError("permission_denied")
+            elif proposal.action == "pause":
+                digest = deployment(self.source.port, self.source.headers.get(old.credential_ref), old.deployment)
+                pause = Pause(operation_id=operation_id, deployment=digest)
+            elif self.paused(row):
+                target = self.source.refresh(row)
+            else:
+                raise ValueError("conflict")
+        change = Change(action=proposal.action, pause=pause, registration_id=slug, manifest=target,
                         expected_catalogue_revision=before.revision, expected_revision=proposal.expected_revision)
         # Operations persists sorted JSON. Preview the same property order that
         # the worker will read back, without rewriting existing catalogue rows.
@@ -298,7 +342,7 @@ class RegistrationProvider:
         payload = sha(canonical(proposal.model_dump(mode="json", exclude_none=True)))
 
         def build(oid, profile, expires):
-            step = self.plan(proposal)
+            step = self.plan(proposal, oid)
             return RegistrationPlan(operation_id=oid, profile=profile, expires=expires,
                                     policy_epoch=epoch, instance_id=self.ops.provider.instance_id,
                                     device_id=self.ops.provider.device_id, source=source,
@@ -308,9 +352,23 @@ class RegistrationProvider:
 
     def apply(self, plan, index, authorize):
         step, = plan.steps
-        self._check_target(step.change, self.book.snapshot)
+        before = self.book.snapshot
+        self._check_target(step.change, before)
         self.book._commit(step, plan.operation_id, authorize)
-        if step.change.action in ("update", "remove"):
+        if step.change.action == "pause":
+            # The writer has closed admission. Never hold Core.lock while waiting for a running read.
+            old = before.get(step.change.registration_id).manifest
+            try:
+                if self.book.execution.drain(old.id, old.revision, timeout=30).state != "drained":
+                    return "partial"
+                snapshot = self.book.snapshot
+                row = snapshot.get(old.id)
+                if not row or row.pause != step.change.pause:
+                    return "partial"
+                self._check_target(step.change, snapshot)
+            except ValueError:
+                return "partial"
+        if step.change.action in ("update", "remove", "refresh"):
             with self.ops.core.lock:
                 self.checks.pop(step.change.registration_id, None)
         return "applied"

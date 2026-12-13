@@ -113,7 +113,9 @@ class Execution:
 
     def transition_error(self, action, slug, revision):
         # Called by the catalogue writer under the same Core lock as dispatch.
-        if action == "disable":
+        if action in ("pause", "refresh") and self._changed.get(slug) == revision:
+            return CHANGED
+        if action in ("disable", "pause"):
             return None
         if self._inflight(slug):
             return "busy"
