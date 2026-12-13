@@ -82,7 +82,7 @@ try {
         return $child.ExitCode
     }
     if ($SnapshotProbe) {
-        $compareReference = if ($CompareWinDirStat -or $env:GITHUB_HEAD_REF -eq 'codex/120-mit-block-snapshot') { '1' } else { '' }
+        $compareReference = if ($CompareWinDirStat) { '1' } else { '' }
         $snapshotScript = Join-Path $work 'snapshot.ps1'
         $snapshotLog = Join-Path $work 'snapshot.log'
         $snapshotResult = Join-Path $work 'native-snapshot.json'
