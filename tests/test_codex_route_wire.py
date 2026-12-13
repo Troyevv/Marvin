@@ -24,6 +24,66 @@ from marvin.codex.proxy import SocksTunnel, proxy_environment
 from marvin.core.config import Route
 
 
+class WireOutput:
+    """One child, one outstanding RPC and one turn. Notifications can precede replies."""
+
+    def __init__(self, stdout):
+        self.stdout = stdout
+        self.waiting = None
+        self.seen = set()
+
+    async def reply(self, seq, method, params):
+        self.waiting = f"{method}#{seq}"
+        reply = completed = None
+        while raw := await self.stdout.readline():
+            msg = json.loads(raw)
+            event = msg.get("method")
+            if event in ("turn/started", "error", "turn/completed"):
+                self.seen.add(event)
+            if msg.get("id") == seq:
+                if method != "turn/start" or "error" in msg:
+                    return msg
+                reply = msg
+                self.waiting = "turn/completed"
+            elif method == "turn/start" and event == "turn/completed":
+                data = msg["params"]
+                completed = data["threadId"], data["turn"]["id"]
+            if reply is not None and completed is not None:
+                if completed != (params["threadId"], reply["result"]["turn"]["id"]):
+                    raise AssertionError("completion for unexpected thread or turn")
+                return reply
+        raise AssertionError(f"native stdout closed while waiting for {self.waiting}")
+
+
+class WireOutputTests(unittest.IsolatedAsyncioTestCase):
+    async def test_turn_requires_both_messages_in_either_order(self):
+        reply = {"id": 3, "result": {"turn": {"id": "t"}}}
+        completed = {
+            "method": "turn/completed",
+            "params": {"threadId": "s", "turn": {"id": "t"}},
+        }
+        wrong_turn = {"id": 3, "result": {"turn": {"id": "other"}}}
+        for messages, error in (
+            ((completed, reply), None),
+            ((reply, completed), None),
+            ((reply,), "native stdout closed"),
+            ((completed,), "native stdout closed"),
+            ((completed, wrong_turn), "unexpected thread or turn"),
+        ):
+            with self.subTest(messages=messages):
+                stdout = asyncio.StreamReader()
+                for msg in messages:
+                    stdout.feed_data(json.dumps(msg).encode() + b"\n")
+                stdout.feed_eof()
+                output = WireOutput(stdout)
+                pending = output.reply(3, "turn/start", {"threadId": "s"})
+                if error is None:
+                    self.assertEqual(await pending, reply)
+                else:
+                    with self.assertRaisesRegex(AssertionError, error):
+                        await pending
+
+
 @unittest.skipUnless(
     os.getenv("MARVIN_TEST_CODEX_RELEASE") and shutil.which("openssl"),
     "official Codex and OpenSSL",
@@ -253,20 +313,19 @@ class RouteWire(unittest.IsolatedAsyncioTestCase):
             stderr=asyncio.subprocess.DEVNULL,
         )
 
+        output = WireOutput(proc.stdout)
+
         async def rpc(seq, method, params, *, expected_error=None):
             proc.stdin.write(
                 json.dumps({"id": seq, "method": method, "params": params}).encode()
                 + b"\n"
             )
-            while raw := await proc.stdout.readline():
-                msg = json.loads(raw)
-                if msg.get("id") == seq:
-                    if expected_error is not None:
-                        self.assertEqual(msg["error"]["code"], expected_error)
-                        return
-                    self.assertNotIn("error", msg)
-                    return msg["result"]
-            self.fail("native process exited")
+            msg = await output.reply(seq, method, params)
+            if expected_error is not None:
+                self.assertEqual(msg["error"]["code"], expected_error)
+                return
+            self.assertNotIn("error", msg)
+            return msg["result"]
 
         self.attempted = 0
         self.connections.clear()
@@ -296,9 +355,6 @@ class RouteWire(unittest.IsolatedAsyncioTestCase):
                         "input": [{"type": "text", "text": "local transport test"}],
                     },
                 )
-                while raw := await proc.stdout.readline():
-                    if json.loads(raw).get("method") == "turn/completed":
-                        break
             protocol = "wss" if websocket else "https"
             if self.denied:
                 self.assertGreater(self.attempted, 0)
@@ -315,6 +371,13 @@ class RouteWire(unittest.IsolatedAsyncioTestCase):
                         for _, port in self.connections
                     )
                 )
+        except TimeoutError as exc:
+            exc.add_note(
+                f"waiting={output.waiting} seen={sorted(output.seen)} "
+                f"returncode={proc.returncode} attempts={self.attempted} "
+                f"tunnels={len(self.tunnels)} responses={len(self.connections)}"
+            )
+            raise
         finally:
             with suppress(ProcessLookupError):
                 proc.kill()
