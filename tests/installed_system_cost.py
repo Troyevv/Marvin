@@ -263,15 +263,33 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
                         if category == "connections" and theme == "marvin":
                             revision = result["snapshot_id"]
                             until(lambda: variant(inspection,"result").get("snapshot_id") not in {None, revision}, "live connections")
-                for width,height,suffix in ((1920,1080,""), (470,350,"-compact")):
-                    w.resize(width,height)
-                    wait_ms(250)
-                    scroll = visual_item(w, "pageScroll")
-                    pos = scroll.property("contentY") + view.mapToScene(QPointF()).y() - scroll.mapToScene(QPointF()).y() - 10
-                    scroll.setProperty("contentY",max(0,min(pos,scroll.property("contentHeight")-scroll.height())))
-                    wait_ms(250)
-                    assert w.grabWindow().save(str(out/f"{theme}-{category}{suffix}.png"))
-                w.resize(1920,1080)
+                def capture(label):
+                    for width,height,suffix in ((1920,1080,""), (470,350,"-compact")):
+                        w.resize(width,height)
+                        wait_ms(250)
+                        scroll = visual_item(w, "pageScroll")
+                        pos = scroll.property("contentY") + view.mapToScene(QPointF()).y() - scroll.mapToScene(QPointF()).y() - 10
+                        scroll.setProperty("contentY",max(0,min(pos,scroll.property("contentHeight")-scroll.height())))
+                        wait_ms(250)
+                        assert w.grabWindow().save(str(out/f"{theme}-{label}{suffix}.png"))
+                    w.resize(1920,1080)
+
+                capture(category)
+                if category == "hardware":
+                    wait_ms(300)
+                    for seconds, duration in ((0, "00:00:00"), (3599.9, "00:59:59"), (93784, "1 д 02:03:04")):
+                        assert inspection.measurement(dict(name="uptime", value=seconds, unit="seconds")) == "Время работы · " + duration
+                    counts = {src["source"]: src["rows"] for src in result["snapshot"]["sources"]}
+                    proof["inventory_rows"] = counts
+                    for source in ("board", "dimm", "monitor", "pnp"):
+                        click(w, "hardware-filter-" + source)
+                        until(lambda: inspection.property("group") == source and not inspection.property("ticket"),
+                              "Hardware filter " + source, 15)
+                        selected = variant(inspection, "result")
+                        assert "snapshot" in selected and len(selected["items"]) == min(15, counts[source]), source
+                        assert all(r["source"] == source for r in selected["items"]), source
+                        capture(source)
+                        wait_ms(300)
         (out / "verified.json").write_text(json.dumps(proof, indent=2))
     except Exception:
         (out / "failure.txt").write_text(traceback.format_exc(), encoding="utf-8")
