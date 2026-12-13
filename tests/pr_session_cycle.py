@@ -185,9 +185,28 @@ def exercise(root, crash):
                 proc.wait()
 
 
+def window_probe():
+    from marvin.pr_testing import window
+    from marvin.updates import transaction as tx
+    tx.installed = lambda: True
+    window.artifacts.catalog = lambda root: []
+    display = window.Acceptance.display
+
+    def observe(panel, text):
+        display(panel, text)
+        if not panel.loading:
+            tx.write(tx.DATA / "probe.json", dict(note=text))
+            QCoreApplication.quit()
+
+    window.Acceptance.display = observe
+    window.main()
+
+
 if __name__ == '__main__':
     if sys.argv[1:] and sys.argv[1] == 'product':
         product()
+    elif sys.argv[1:] == ['marvin']:
+        window_probe()
     else:
         crash = '--crash' in sys.argv
         with tempfile.TemporaryDirectory(prefix='marvin-pr-cycle-') as directory:

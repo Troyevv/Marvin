@@ -240,6 +240,41 @@ class AcceptanceTest(unittest.TestCase):
                     session.cleanup(path)
                     self.assertTrue((path / "1").exists())
 
+    def test_real_pr_window_survives_stale_session_and_reopens(self):
+        import subprocess
+        import sys
+
+        root = self.root / "Marvin/pr-testing"
+        root.mkdir(parents=True)
+        old = root / "session-ya0qzn47"
+        (old / "2/python").mkdir(parents=True)
+        binary = old / "2/Marvin.exe"
+        binary.write_bytes(b"synthetic")
+        env = dict(os.environ, LOCALAPPDATA=str(self.root), QT_QPA_PLATFORM="offscreen",
+                   QT_QUICK_BACKEND="software")
+        script = Path(__file__).with_name("pr_session_cycle.py")
+        def run():
+            proc = subprocess.Popen([sys.executable, str(script), "marvin"], env=env,
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            try:
+                with proc.stdin:
+                    proc.stdin.write(b"0"*64)
+                with proc.stdout:
+                    session._startup(proc)
+                self.assertEqual(proc.wait(timeout=20), 0)
+                self.assertFalse((root / "session.lock").exists())
+                return tx.read(self.root / "Marvin/probe.json")["note"]
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+        with binary.open("rb"):
+            status = run()
+            if os.name == "nt":
+                self.assertIn("cleanup/", status)
+        self.assertNotIn("cleanup/", run())
+        self.assertFalse(old.exists())
+
     def test_ready_pipe_does_not_wait_for_supervisor_exit(self):
         import subprocess
         import sys
