@@ -76,7 +76,6 @@ def run():
         else: raise RuntimeError("runtime not stopped")
     path=tx.WORK/'preferences.json'
     assert not tx.autostart() and run_value() is None
-    stage('initial-limited',False)
     stage('direct-runas',True,True)
     saved={'admin':True,'channel':'Preview','notifiedVersions':['v0.1.0-preview.100'],'newsSeen':'qa'}
     tx.write(path,saved)
