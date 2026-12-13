@@ -20,6 +20,13 @@ class UpdateVisibilityTest(unittest.TestCase):
         self.env = dict(os.environ, MARVIN_QA_PANEL_TRACE=temp.name,
                         QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
 
+    def viewer_pid(self, child):
+        # Windows venv launchers can delegate to another process. Ask the
+        # interpreter independently of the trace whose PID we are testing.
+        pid = int(child.stdout.readline())
+        print(f"Launcher PID {child.pid}, viewer PID {pid}", flush=True)
+        return pid
+
     def events(self, pid):
         path = self.root / f"{pid}.jsonl"
         if not path.exists():
@@ -28,15 +35,18 @@ class UpdateVisibilityTest(unittest.TestCase):
                 if line.endswith(b"\n")]
 
     def test_viewer_exposes_window_and_receives_transient_phases(self):
+        script = ("import os, runpy; print(os.getpid(), flush=True); "
+                  "runpy.run_module('marvin.updates.progress', run_name='__main__')")
         for theme in ("marvin", "covas"):
             with self.subTest(theme=theme), subprocess.Popen(
-                [sys.executable, "-I", "-m", "marvin.updates.progress", theme, "waiting"],
-                stdin=subprocess.PIPE, env=self.env,
+                [sys.executable, "-I", "-c", script, theme, "waiting"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=self.env,
             ) as child:
                 try:
+                    pid = self.viewer_pid(child)
                     deadline = time.monotonic() + 15
                     while child.poll() is None and time.monotonic() < deadline:
-                        if any(e["stage"] == "window.first_frame" for e in self.events(child.pid)):
+                        if any(e["stage"] == "window.first_frame" for e in self.events(pid)):
                             break
                         time.sleep(.05)
                     child.communicate(b"copy\napply\nmigrate\nswitch\nprobe\nrecovery\n", timeout=10)
@@ -44,25 +54,28 @@ class UpdateVisibilityTest(unittest.TestCase):
                     if child.poll() is None:
                         child.kill()
                 self.assertEqual(child.returncode, 0)
-                events = self.events(child.pid)
+                events = self.events(pid)
                 stages = [e["stage"] for e in events]
                 for stage in ("viewer.root", "window.exposed", "window.first_frame", "viewer.eof"):
                     self.assertIn(stage, stages)
                 self.assertEqual([e["phase"] for e in events if e["stage"] == "viewer.received"],
                                  ["copy", "apply", "migrate", "switch", "probe", "recovery"])
-                self.assertTrue(all(e["pid"] == child.pid and e["monotonic_ns"] > 0 for e in events))
+                self.assertTrue(all(e["pid"] == pid and e["monotonic_ns"] > 0 for e in events))
                 self.assertNotIn(str(self.root), str(events))
 
     def test_missing_qml_is_observable(self):
         script = """
+import os
+print(os.getpid(), flush=True)
 from marvin.updates import progress
 progress.__file__ = 'missing/viewer/progress.py'
 progress.main()
 """
         with subprocess.Popen([sys.executable, "-I", "-c", script, "marvin", "waiting"],
-                              env=self.env, cwd=self.root, stdin=subprocess.DEVNULL) as child:
+                              env=self.env, cwd=self.root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as child:
+            pid = self.viewer_pid(child)
             self.assertEqual(child.wait(timeout=15), 0)
-        stages = [e["stage"] for e in self.events(child.pid)]
+        stages = [e["stage"] for e in self.events(pid)]
         self.assertIn("viewer.no_root", stages)
         self.assertNotIn("window.first_frame", stages)
 
