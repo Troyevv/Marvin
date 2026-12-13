@@ -1,0 +1,251 @@
+import QtQuick
+import QtQuick.Layouts
+import "."
+
+GridLayout {
+    id: tools
+    required property var bridge
+    readonly property var view: bridge.catalogue
+    readonly property bool connected: view.state === "connected"
+    readonly property bool blocked: ["host", "device", "access", "profile"].includes(view.reason)
+    readonly property string notice: {
+        switch (view.reason) {
+        case "host": return "Ключ хоста изменился. Проверьте сервер и повторите сопряжение."
+        case "device": return "ID сервера изменился. Проверьте сервер и повторите сопряжение."
+        case "access": return "Сервер отклонил доступ. Проверьте регистрацию компьютера и часы обеих машин. Повторите сопряжение."
+        case "profile": return "Не удалось открыть сохранённое подключение в этом профиле Windows."
+        case "openssh": return "Установите компонент Windows «Клиент OpenSSH». Повторная попытка произойдёт автоматически."
+        }
+        if (connected) return ""
+        if (view.state === "connecting") return "Проверяем соединение и получаем каталог…"
+        if (view.state === "reconnecting") return "Восстанавливаем подключение…"
+        return (view.state === "degraded" ? "Сервер пока не может предоставить каталог. " : "") +
+            "Автоматическое переподключение · интервал " + view.retry + " с. Локальные модули работают."
+    }
+    property bool removing: false
+    columns: bridge.compact ? 1 : 2
+    columnSpacing: 18
+    rowSpacing: 16
+
+    Card {
+        Layout.fillWidth: true
+        Layout.preferredWidth: 350
+        Layout.alignment: Qt.AlignTop
+        spacing: 15
+        RowLayout {
+            Layout.fillWidth: true
+            Glyph { symbol: "stack"; color: Theme.blue; Layout.preferredWidth: 34; Layout.preferredHeight: 34 }
+            ColumnLayout {
+                Layout.fillWidth: true
+                Txt { Layout.fillWidth: true; text: "Marvin Server"; size: 14; color: Theme.muted }
+                Txt {
+                    Layout.fillWidth: true
+                    text: tools.view.label === "Marvin Server" ? "Каталог сервера" : (tools.view.label || "")
+                    strong: true
+                    size: 19
+                }
+            }
+        }
+        Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
+        RowLayout {
+            Layout.fillWidth: true
+            Txt { Layout.fillWidth: true; text: "Состояние" }
+            Badge {
+                objectName: "server-state"
+                text: ({connected: "Подключён", connecting: "Подключение", offline: "Нет связи",
+                        degraded: "Ограничено", reconnecting: "Повторная попытка"})[tools.view.state] || "Нет связи"
+                ink: tools.connected ? Theme.green : tools.blocked ? Theme.danger : Theme.amber
+            }
+        }
+        Txt {
+            Layout.fillWidth: true
+            text: tools.view.observed_at ? "Обновлено · " + Theme.observationTime(tools.view.observed_at) : "Снимка пока нет"
+            size: 14
+            color: Theme.muted
+        }
+        Txt {
+            Layout.fillWidth: true
+            text: "Доступен только просмотр. Управление правами остаётся на сервере."
+            color: Theme.muted
+            size: 14
+        }
+        Disclosure {
+            Layout.fillWidth: true
+            title: "Технические сведения"
+            objectName: "server-details"
+            Txt { Layout.fillWidth: true; text: "ID сервера"; size: 14; color: Theme.muted }
+            Txt { Layout.fillWidth: true; text: tools.view.server_id || "—"; size: 14 }
+            Txt { Layout.fillWidth: true; text: "Этот компьютер · " + (tools.view.client || "—"); size: 14; color: Theme.muted }
+            Txt { Layout.fillWidth: true; text: tools.view.client_id || "—"; size: 14 }
+        }
+        Disclosure {
+            Layout.fillWidth: true
+            title: "Настройки связи"
+            objectName: "server-settings"
+            expanded: tools.blocked
+            onExpandedChanged: tools.removing = false
+            Txt {
+                Layout.fillWidth: true
+                text: "Чтобы отозвать доступ, выберите этот компьютер в консоли Marvin Server. Для нового сопряжения сначала отзовите прежнюю запись."
+                size: 14
+                color: Theme.muted
+            }
+            MarvinButton {
+                text: "Повторить сопряжение"
+                visible: !tools.removing
+                enabled: !bridge.busy
+                onClicked: bridge.wizard(true)
+            }
+            MarvinButton {
+                objectName: "server-remove"
+                visible: !tools.removing
+                text: "Удалить локальную связь"
+                variant: "danger"
+                onClicked: tools.removing = true
+            }
+            Txt {
+                visible: tools.removing
+                Layout.fillWidth: true
+                color: Theme.amber
+                text: "Удалить подключение и снимок только на этом ПК? Доступ на сервере останется действующим."
+            }
+            RowLayout {
+                visible: tools.removing
+                MarvinButton {
+                    objectName: "server-forget"
+                    enabled: !bridge.busy
+                    text: "Удалить"
+                    variant: "danger"
+                    onClicked: bridge.request("server_forget")
+                }
+                MarvinButton { text: "Отмена"; onClicked: tools.removing = false }
+            }
+        }
+    }
+
+    Card {
+        Layout.fillWidth: true
+        Layout.preferredWidth: 700
+        Layout.alignment: Qt.AlignTop
+        spacing: 14
+        RowLayout {
+            Layout.fillWidth: true
+            SectionTitle {
+                Layout.fillWidth: true
+                title: "Инструменты сервера"
+                subtitle: "Источник · " + (tools.view.label || "Marvin Server")
+            }
+            MarvinButton {
+                objectName: "server-refresh"
+                glyph: "arrows-clockwise"
+                spinning: !!tools.view.refreshing || ["connecting", "reconnecting"].includes(tools.view.state)
+                enabled: !spinning && !tools.blocked && !bridge.busy
+                text: spinning ? "Обновление" : "Обновить"
+                onClicked: bridge.read(true)
+            }
+        }
+        Rectangle {
+            visible: !tools.connected
+            Layout.fillWidth: true
+            implicitHeight: message.implicitHeight + 24
+            radius: 8
+            color: Qt.rgba(message.color.r, message.color.g, message.color.b, .06)
+            border.color: Qt.rgba(message.color.r, message.color.g, message.color.b, .28)
+            Txt {
+                id: message
+                anchors.fill: parent
+                anchors.margins: 12
+                objectName: "server-notice"
+                color: tools.blocked ? Theme.danger : Theme.amber
+                text: (tools.view.observed_at ? "Показан устаревший снимок. " : "") + tools.notice
+            }
+        }
+        Entry {
+            id: search
+            visible: !!tools.view.total
+            objectName: "server-search"
+            Layout.fillWidth: true
+            maximumLength: 100
+            placeholderText: "Поиск по названию, описанию или имени инструмента"
+            Accessible.name: "Поиск по каталогу"
+            onTextChanged: debounce.restart()
+            Timer {
+                id: debounce
+                interval: 180
+                onTriggered: {
+                    if (bridge.busy) { restart(); return }
+                    bridge.query = search.text
+                    bridge.page = 0
+                    bridge.read(false)
+                }
+            }
+        }
+        Txt {
+            Layout.fillWidth: true
+            visible: !tools.view.count && !!tools.view.observed_at
+            text: tools.view.total ? "Ничего не найдено. Измените запрос." : "В каталоге пока нет доступных инструментов."
+            color: Theme.muted
+        }
+        Repeater {
+            model: tools.view.items || []
+            delegate: ColumnLayout {
+                id: row
+                required property var modelData
+                property bool opened: false
+                Layout.fillWidth: true
+                spacing: 9
+                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Txt { Layout.fillWidth: true; text: row.modelData.title; strong: true; size: 16 }
+                        Txt {
+                            Layout.fillWidth: true
+                            size: 14
+                            color: Theme.muted
+                            text: row.modelData.description
+                            maximumLineCount: row.opened ? 100 : 2
+                            elide: Text.ElideRight
+                        }
+                    }
+                    Badge {
+                        text: row.modelData.effect === "read" ? "Чтение" : "Изменение"
+                        ink: row.modelData.effect === "read" ? Theme.green : Theme.amber
+                    }
+                    MarvinButton {
+                        variant: "link"
+                        hint: (row.opened ? "Свернуть " : "Подробнее · ") + row.modelData.title
+                        glyph: row.opened ? "caret-down" : "caret-right"
+                        onClicked: row.opened = !row.opened
+                    }
+                }
+                Txt {
+                    Layout.fillWidth: true
+                    visible: row.opened
+                    size: 14
+                    text: row.modelData.name + "\nПрава · " + row.modelData.permissions.join(", ") +
+                          "\nПараметры · " + (row.modelData.inputs.join(", ") || "нет")
+                }
+            }
+        }
+        RowLayout {
+            visible: bridge.page > 0 || !!tools.view.more
+            Layout.fillWidth: true
+            MarvinButton {
+                enabled: !bridge.busy && bridge.page > 0
+                glyph: "caret-left"
+                hint: "Предыдущая страница"
+                onClicked: { bridge.page--; bridge.read(false) }
+            }
+            Txt { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: "Страница " + (bridge.page + 1) + " · всего " + tools.view.count }
+            MarvinButton {
+                enabled: !bridge.busy && !!tools.view.more
+                glyph: "caret-right"
+                hint: "Следующая страница"
+                onClicked: { bridge.page++; bridge.read(false) }
+            }
+        }
+    }
+}
