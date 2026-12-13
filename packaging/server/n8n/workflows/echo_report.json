@@ -1,0 +1,62 @@
+{
+  "name": "Marvin · Проверка отчёта v1",
+  "active": false,
+  "nodes": [
+    {
+      "id": "c840de26-f15d-4316-b378-5e90745bb304",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "8bf1d1fe-acee-4d1d-858c-e8d05ee47c48",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "marvin/echo_report/v1",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "d4e99e6e-71ce-4bd0-844a-0fcbc3a4f7f8",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        340,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ (() => {\n  const b = $json.body;\n  const id = b && typeof b.request_id === 'string' ? b.request_id : '';\n  const reply = { schema_version: 1, request_id: id };\n  const valid = id.length > 0 && Object.keys(b).length === 6\n    && b.schema_version === 1 && b.workflow_id === 'echo_report' && b.revision === 1\n    && typeof b.device_id === 'string' && b.device_id.length > 0\n    && b.input && typeof b.input === 'object' && !Array.isArray(b.input)\n    && Object.keys(b.input).length === 1 && typeof b.input.label === 'string'\n    && Array.from(b.input.label).length >= 1 && Array.from(b.input.label).length <= 80;\n  return valid\n    ? { ...reply, status: 'ok', data: { label: b.input.label, count: 1 } }\n    : { ...reply, status: 'error', error: { code: 'invalid_domain_input' } };\n})() }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Etc/UTC",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  }
+}

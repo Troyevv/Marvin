@@ -1,0 +1,62 @@
+{
+  "name": "Marvin · Подсчёт предупреждений v1",
+  "active": false,
+  "nodes": [
+    {
+      "id": "bbd1069b-50a5-46ae-86f5-675e48aec0e5",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "a3b2460f-9e4c-4190-ba96-fbb61b29c03d",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "marvin/count_warnings/v1",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "74577bd2-5c1f-4154-bfed-e2702712b80e",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        340,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ (() => {\n  const b = $json.body;\n  const id = b && typeof b.request_id === 'string' ? b.request_id : '';\n  const reply = { schema_version: 1, request_id: id };\n  const valid = id.length > 0 && Object.keys(b).length === 6\n    && b.schema_version === 1 && b.workflow_id === 'count_warnings' && b.revision === 1\n    && typeof b.device_id === 'string' && b.device_id.length > 0\n    && b.input && typeof b.input === 'object' && !Array.isArray(b.input)\n    && Object.keys(b.input).length === 1 && Array.isArray(b.input.statuses)\n    && b.input.statuses.length >= 1 && b.input.statuses.length <= 32\n    && b.input.statuses.every(s => s === 'ok' || s === 'warning');\n  return valid\n    ? { ...reply, status: 'ok', data: { warnings: b.input.statuses.filter(s => s === 'warning').length } }\n    : { ...reply, status: 'error', error: { code: 'invalid_domain_input' } };\n})() }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Etc/UTC",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  }
+}
