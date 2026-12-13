@@ -507,6 +507,16 @@ def spawn_worker(txn):
                             cwd=WORK, creationflags=CREATE_FLAGS)
 
 
+def _is_viewer_process(process, txn):
+    actual = Path(process.exe())
+    expected = txn / "runner/python/python.exe"
+    if actual.name.lower() != "python.exe" or process.cmdline()[1:4] != ["-I", "-m", "marvin.updates.progress"]:
+        return False
+    # Windows can preserve an 8.3 spelling in the process image path.
+    # Compare canonical paths, not file IDs shared by different hardlinks.
+    return actual == expected or actual.resolve(strict=True) == expected.resolve(strict=True)
+
+
 def viewer_window(txn):
     """Match the native top-level window of this exact runner, never a title alone."""
     if os.name != "nt":
@@ -521,10 +531,9 @@ def viewer_window(txn):
             if not win32gui.IsWindowVisible(hwnd) or win32gui.GetWindowText(hwnd) != "Обновление Marvin":
                 return True
             process = psutil.Process(win32process.GetWindowThreadProcessId(hwnd)[1])
-            if (Path(process.exe()) == txn / "runner/python/python.exe"
-                    and "marvin.updates.progress" in process.cmdline()):
+            if _is_viewer_process(process, txn):
                 found.append(hwnd)
-        except (OSError, psutil.Error, pywintypes.error):
+        except (OSError, RuntimeError, psutil.Error, pywintypes.error):
             pass
         return True
 

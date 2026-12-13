@@ -166,6 +166,32 @@ progress.main()
             viewer.check_return()
             self.assertEqual(viewer.mayClose(), state == "deferred")
 
+    def test_viewer_identity_survives_path_aliases_but_not_other_runners(self):
+        from unittest.mock import Mock
+
+        txn = self.root / "Марвин QA"
+        exe = txn / "runner/python/python.exe"
+        exe.parent.mkdir(parents=True)
+        exe.touch()
+        process = Mock()
+        process.exe.return_value = str(exe)
+        process.cmdline.return_value = [str(exe), "-I", "-m", "marvin.updates.progress", "covas", "apply"]
+        self.assertTrue(tx._is_viewer_process(process, txn / "runner" / ".."))
+        if os.name == "nt":
+            import win32api
+            short = Path(win32api.GetShortPathName(str(txn)))
+            process.exe.return_value = str(short / exe.relative_to(txn))
+            self.assertTrue(tx._is_viewer_process(process, txn))
+            process.exe.return_value = str(exe)
+        decoy = self.root / "other" / exe.relative_to(txn)
+        decoy.parent.mkdir(parents=True)
+        os.link(exe, decoy)
+        process.exe.return_value = str(decoy)
+        self.assertFalse(tx._is_viewer_process(process, txn))
+        process.exe.return_value = str(exe)
+        process.cmdline.return_value = [str(exe), "-I", "-c", "pass", "marvin.updates.progress"]
+        self.assertFalse(tx._is_viewer_process(process, txn))
+
     def test_busy_reentry_never_dispatches_a_second_worker(self):
         journal = self.root / "transaction.json"
         tx.write(journal, dict(id="a" * 32))
