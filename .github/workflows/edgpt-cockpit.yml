@@ -28,7 +28,7 @@ jobs:
           enable-cache: ${{ !inputs.cold_uv }}
       - run: uv sync --locked --python 3.12
       - name: Record windowed and borderless background delivery with Dot and Codex disabled
-        run: uv run --no-sync --with pillow python tests/cockpit_windows.py "$env:RUNNER_TEMP/cockpit"
+        run: uv run --no-sync --with pillow python ci/ordinary.py tests/cockpit_windows.py "$env:RUNNER_TEMP/cockpit"
       - name: Capture route instruments and EDGPT tracker in both profiles
         run: |
           foreach ($name in @("marvin","covas")) {

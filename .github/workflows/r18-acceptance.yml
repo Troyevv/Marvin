@@ -58,7 +58,10 @@ jobs:
         env:
           MARVIN_TEST_MACHINE_MARKER: '1'
           PYTHONUTF8: '1'
-        run: '& "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe" -I -m unittest discover -s tests -p test_native_approval.py -v'
+        run: |
+          $python = "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe"
+          ./ci/analysis-test-account.ps1 -Python $python -Arguments @('-I','-m','unittest','discover','-s','tests','-p','test_native_approval.py','-k','NativeApprovalTest','-v')
+          & $python -I -m unittest discover -s tests -p test_native_approval.py -k ElevatedCommandTest -k LocalConsentRoutingTest -k FileDecisionViewTest -v
       - name: Measure a full read-only Windows system volume scan
         if: inputs.scan_system_volume
         shell: pwsh
@@ -131,7 +134,7 @@ jobs:
             throw 'Unexpected acceptance bundle revision'
           }
           $python = Join-Path $app 'python/python.exe'
-          & $python -I "$app/recording/windows_frame_evidence.py" "$env:RUNNER_TEMP/window-evidence"
+          ./ci/analysis-test-account.ps1 -Python $python -Arguments @('-I',"$app/recording/windows_frame_evidence.py","$env:RUNNER_TEMP/window-evidence") -Writable @("$env:RUNNER_TEMP/window-evidence")
       - if: always()
         uses: actions/upload-artifact@v4
         with:

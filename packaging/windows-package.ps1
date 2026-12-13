@@ -22,7 +22,7 @@ if ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -cne $Version) {
 }
 
 # Neither the launcher nor the test may use the checkout or another Python via PATH.
-$test = Join-Path $env:RUNNER_TEMP 'windows-package-smoke.py'
+$test = Join-Path $extract 'windows-package-smoke.py'
 Copy-Item "$PSScriptRoot/windows-smoke.py" $test
 $smokeEnvironment = @{
     PATH = "$env:SystemRoot\System32;$env:SystemRoot"
@@ -37,22 +37,10 @@ $buildEnvironment = @{}
 foreach ($name in $smokeEnvironment.Keys) {
     $buildEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
 }
-$start = [Diagnostics.ProcessStartInfo]::new()
-$start.FileName = Join-Path $extract 'python/python.exe'
-$start.WorkingDirectory = $env:RUNNER_TEMP
-$start.UseShellExecute = $false
-foreach ($argument in '-I', '-X', 'utf8', $test, $extract, $Version, $Revision) {
-    $start.ArgumentList.Add($argument)
-}
-foreach ($name in $smokeEnvironment.Keys) {
-    $start.Environment[$name] = $smokeEnvironment[$name]
-}
 try {
-    $process = [Diagnostics.Process]::Start($start)
-    $process.WaitForExit()
-    if ($process.ExitCode -ne 0) { throw "Portable smoke test exited with code $($process.ExitCode)" }
+    & "$PSScriptRoot/../ci/analysis-test-account.ps1" -Python "$extract/python/python.exe" `
+        -Arguments @('-I','-X','utf8',$test,$extract,$Version,$Revision) -Writable @($profile) -Environment $smokeEnvironment
 } finally {
-    if ($process) { $process.Dispose() }
     foreach ($name in $smokeEnvironment.Keys) {
         if ([Environment]::GetEnvironmentVariable($name) -cne $buildEnvironment[$name]) {
             throw "Portable smoke test changed the build environment variable $name"
