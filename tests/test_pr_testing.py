@@ -153,6 +153,51 @@ class AcceptanceTest(unittest.TestCase):
         legacy_tunnel(package / "core/tunnel.py")
         return bundle
 
+    def test_leftover_bundle_cannot_block_next_window(self):
+        from marvin.pr_testing import window
+        import shutil
+
+        old = self.root / "session-ya0qzn47"
+        (old / "2/python").mkdir(parents=True)
+        exe = old / "2/Marvin.exe"
+        exe.write_bytes(b"fixture")
+        (self.root / "cache").mkdir()
+        tx.write(self.root / "acceptance.json", {"product_ready": True})
+        remove = shutil.rmtree
+        def busy(path, *args, **kwargs):
+            if Path(path) == old:
+                raise PermissionError(13, "sharing violation", str(exe))
+            return remove(path, *args, **kwargs)
+
+        with (patch.multiple(session, ROOT=self.root, RETURN=self.root/"return"),
+              patch.object(tx, "installed", return_value=True),
+              patch.object(window, "QApplication") as app,
+              patch.object(window, "QTimer"), patch.object(window, "QQmlApplicationEngine") as engine,
+              patch.object(window.sys, "stdin", buffer=io.BytesIO(b"0"*64)),
+              patch.object(window.sys, "argv", ["window", "marvin"]),
+              patch.object(window.sys, "stdout", buffer=io.BytesIO()),
+              patch.object(shutil, "rmtree", side_effect=busy)):
+            for _ in range(2):
+                window.main()
+                self.assertFalse((self.root / "session.lock").exists())
+            self.assertEqual(engine.return_value.load.call_count, 2)
+            self.assertEqual(app.return_value.exec.call_count, 2)
+        self.assertTrue(exe.exists())
+        self.assertTrue((self.root / "cache").is_dir())
+        self.assertTrue(tx.read(self.root / "acceptance.json")["product_ready"])
+
+    def test_child_exit_before_window_is_visible_to_panel(self):
+        with (patch.object(tx, "installed", return_value=True),
+              patch.object(session, "ROOT", self.root),
+              patch.object(session.subprocess, "Popen") as start):
+            child = start.return_value
+            child.stdin = io.BytesIO()
+            child.stdout = io.BytesIO()
+            child.poll.return_value = 67
+            with self.assertRaisesRegex(ValueError, "67"):
+                session.open_window("marvin", "a"*64)
+            self.assertNotIn("a"*64, str(start.call_args))
+
     def test_legacy_warning_can_cancel_before_switching_or_queueing(self):
         from marvin.pr_testing.window import Acceptance, QMessageBox
         window = Acceptance("token", "marvin", self.root)

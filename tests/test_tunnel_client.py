@@ -91,6 +91,33 @@ class ClientTest(unittest.TestCase):
             ):
                 tc.inspect_client(Path(self.name), "http", self.env, "EDGPT")
 
+    def test_cached_launch_denial_reports_stage_without_secrets_or_download(self):
+        from marvin.core import tunnel
+        client = self.profile / "clients" / tc.RELEASE / self.name
+        client.parent.mkdir(parents=True)
+        client.touch()
+        settings = Settings(client_path="@marvin", tunnel_id="tunnel_" + "1"*32,
+                            connect_at_start=True, route=Route(mode="socks5", port=9090))
+        service = Tunnel(self.profile, 8765, "")
+        failure = PermissionError("permission_denied")
+        cause = OSError("private path")
+        cause.winerror = 1314
+        failure.__cause__ = cause
+        with (patch.object(tunnel, "read_key", return_value="secret") as read,
+              patch.object(tc, "digest", return_value=tc.DIGESTS[self.system][1]),
+              patch.object(tc, "cli", side_effect=failure) as probe,
+              patch.object(tc, "install") as install,
+              patch.object(tunnel, "init_client_profile") as init):
+            service.start(settings)
+        read.assert_called_once()
+        install.assert_not_called()
+        init.assert_not_called()
+        self.assertEqual(probe.call_args.args[1], ["--version"])
+        self.assertNotIn("private path", service.error)
+        self.assertNotIn("secret", service.error)
+        self.assertIn("1314", service.error)
+        self.assertIn("--version", service.error)
+
     def test_slow_help_preserves_selected_client(self):
         path = self.profile / self.name
         path.touch()
