@@ -8,6 +8,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import threading
 from zipfile import BadZipFile, ZipFile
 
 from pydantic import Field, PositiveInt
@@ -41,12 +42,55 @@ class Build(Model):
     expires: str | None = Field(default=None, exclude=True)
 
     @property
+    def version(self):
+        return self.name.split("-")[2]
+
+    @property
     def attempt(self):
         return int(self.name.rsplit("-", 1)[1])
 
     @property
     def identity(self):
         return self.pr, self.head, self.revision, self.name.rsplit("-attempt-", 1)[0], self.checksum
+
+
+class SelectionChanged(ValueError):
+    pass
+
+
+class Cancelled(Exception):
+    pass
+
+
+class Transfer:
+    """One explicit preparation. Only report bytes written to the temporary ZIP."""
+    def __init__(self, total, progress):
+        self.total, self.progress = total, progress
+        self.received = 0
+        self.cancelled = threading.Event()
+        self.process = None
+
+    def cancel(self):
+        self.cancelled.set()
+        process = self.process
+        if process:
+            try:
+                process.kill()
+            except OSError:
+                pass
+
+    def check(self):
+        if self.cancelled.is_set():
+            raise Cancelled()
+
+    def write(self, block):
+        self.check()
+        if self.received + len(block) > self.total:
+            raise ValueError("Размер ZIP превышает заявленный в Actions.")
+        size = self.file.write(block)
+        self.received += size
+        self.progress(self.received, self.total)
+        return size
 
 
 def github(path, output=None):
@@ -56,7 +100,34 @@ def github(path, output=None):
     from marvin.core.ordinary import OrdinaryChild, elevated
     args = [gh, "api", "--hostname", "github.com", f"repos/{REPO}/{path}"]
     timeout = 600 if output else 30
-    if elevated():
+    if isinstance(output, Transfer):
+        output.check()
+        # OrdinaryChild streams via capture. Popen needs a pipe because passing
+        # a file descriptor to run would bypass byte counting and cancellation.
+        if elevated():
+            child = OrdinaryChild(args, None, Path(gh).parent)
+            output.process = child
+            try:
+                result = child.capture(timeout, output)
+            finally:
+                output.process = None
+        else:
+            with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as child:
+                output.process = child
+                deadline = threading.Timer(timeout, child.kill)
+                deadline.start()
+                try:
+                    output.check()
+                    shutil.copyfileobj(child.stdout, output, 256 * 1024)
+                    result = subprocess.CompletedProcess(args, child.wait(), None, b"")
+                finally:
+                    output.process = None
+                    deadline.cancel()
+                    if child.poll() is None:
+                        child.kill()
+        output.check()
+    elif elevated():
         result = OrdinaryChild(args, None, Path(gh).parent).capture(timeout, output)
     else:
         result = subprocess.run(
@@ -298,10 +369,10 @@ def catalog(root):
 def recheck(build):
     pr = github(f"pulls/{build.pr}")
     if pr["number"] != build.pr or not official(pr):
-        raise ValueError("Не удалось подтвердить источник PR. Обновите список.")
+        raise SelectionChanged("Не удалось подтвердить источник PR. Обновите список.")
     current = selection(pr)
     if not current["ready"] or Build.model_validate(current["build"]) != build:
-        raise ValueError("Сборка изменилась или её готовность не подтверждена. Обновите список.")
+        raise SelectionChanged("Сборка изменилась или её готовность не подтверждена. Обновите список.")
 
 
 def safe_members(archive):
@@ -319,7 +390,14 @@ def safe_members(archive):
     return entries
 
 
-def unpack(build, cached, target):
+def copy_stream(source, destination, transfer):
+    while block := source.read(1024**2):
+        if transfer:
+            transfer.check()
+        destination.write(block)
+
+
+def unpack(build, cached, target, transfer=None):
     """Extract only into a new private directory. Verify both nested archives."""
     if cached.stat().st_size != build.size or "sha256:" + digest(cached) != build.checksum:
         raise ValueError("SHA-256 артефакта не совпадает с GitHub Actions")
@@ -334,7 +412,7 @@ def unpack(build, cached, target):
             raise ValueError("Собранная ревизия не совпадает с выбранной")
         check_space(target.parent, outer.getinfo(filename).file_size)
         with tempfile.TemporaryFile(dir=target.parent) as nested, outer.open(filename) as source:
-            shutil.copyfileobj(source, nested, 1024**2)
+            copy_stream(source, nested, transfer)
             nested.seek(0)
             expected = [f"{hashlib.file_digest(nested, 'sha256').hexdigest()}  {filename}",
                         f"{hashlib.sha256(revision).hexdigest()}  REVISION.txt"]
@@ -347,10 +425,19 @@ def unpack(build, cached, target):
                     raise ValueError("Неверная ревизия или отсутствует Marvin.exe")
                 check_space(target.parent, sum(e.file_size for e in entries))
                 target.mkdir()
-                bundle.extractall(target, entries)
+                for entry in entries:
+                    if transfer:
+                        transfer.check()
+                    dest = target / entry.filename
+                    if entry.is_dir():
+                        dest.mkdir(parents=True, exist_ok=True)
+                    else:
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        with bundle.open(entry) as source, dest.open("xb") as out:
+                            copy_stream(source, out, transfer)
 
 
-def prepare(build, root, target, notify, *, cached_only=False):
+def prepare(build, root, target, notify, *, cached_only=False, transfer=None):
     directory = root / "cache" / build.revision
     directory.mkdir(parents=True, exist_ok=True)
     cached = directory / (build.checksum[7:] + ".zip")
@@ -363,15 +450,24 @@ def prepare(build, root, target, notify, *, cached_only=False):
             temp = Path(out.name)
         try:
             with temp.open("wb") as out:
-                github(f"actions/artifacts/{build.artifact}/zip", out)
+                if transfer:
+                    transfer.file = out
+                github(f"actions/artifacts/{build.artifact}/zip", transfer or out)
+            if transfer:
+                transfer.check()
+            notify("Проверка SHA-256 архива")
             if temp.stat().st_size != build.size or "sha256:" + digest(temp) != build.checksum:
                 raise ValueError("Скачанный артефакт не прошёл проверку SHA-256")
+            if transfer:
+                transfer.check()
             os.replace(temp, cached)
         finally:
             temp.unlink(missing_ok=True)
-    notify("Проверка и распаковка Portable ZIP")
+    if transfer:
+        transfer.check()
+    notify("Проверка ревизии и распаковка Portable ZIP")
     try:
-        unpack(build, cached, target)
+        unpack(build, cached, target, transfer)
     except (BadZipFile, KeyError, UnicodeDecodeError) as exc:
         raise ValueError("Portable ZIP повреждён или не содержит файлов выбранной сборки") from exc
     atomic_write(cached.with_suffix(".json"), build.model_dump_json().encode())

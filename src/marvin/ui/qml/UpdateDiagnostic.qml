@@ -5,6 +5,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: details
     required property string report
+    property string accessibleTitle: "Диагностика обновления"
     property bool expanded: false
     property string feedback: ""
     onReportChanged: feedback = ""
@@ -34,7 +35,7 @@ ColumnLayout {
         visible: details.expanded
         Layout.fillWidth: true
         text: details.report
-        Accessible.name: "Диагностика обновления"
+        Accessible.name: details.accessibleTitle
         textFormat: TextEdit.PlainText
         readOnly: true
         selectByMouse: true
