@@ -1,43 +1,79 @@
-name: Check PR 207 through PR Testing
+name: One-off PR 207 checks
 on: workflow_dispatch
 permissions:
   contents: read
-  actions: read
-  pull-requests: read
 jobs:
   verify:
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [command]
+    defaults:
+      run:
+        working-directory: Marvin исходники
     env:
       PYTHONUTF8: '1'
+      QT_QUICK_BACKEND: software
+      QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v6
+        # Same checkout path as CI
         with:
-          ref: 139fe1c0af85fd654c598473f7b609efaf22e7eb
           persist-credentials: false
+          ref: 139fe1c0af85fd654c598473f7b609efaf22e7eb
+          path: Marvin исходники
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --python 3.12
-      - name: Catalog, recheck, download, verify and unpack
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Monitor cancellation on ordinary Windows account
+        if: matrix.test == 'command'
         run: |
           @'
-          import json, os, time, tempfile
           from pathlib import Path
+          import tempfile,ctypes,time,os,sys
+          from contextlib import ExitStack
+          import win32api,win32con,win32event,win32process,win32job,psutil
+          from marvin.system import command_windows as cmd
+          from marvin.core.command_plan import CommandStep
+          assert not ctypes.windll.shell32.IsUserAnAdmin()
+          original=cmd._stop_tree
           with tempfile.TemporaryDirectory() as work:
-              root=Path(work)
-              os.environ['LOCALAPPDATA']=str(root)
-              from marvin.pr_testing import artifacts as a
-              row=a.selection(a.github('pulls/207'))
-              print("QA_SELECTION",json.dumps({k:row[k] for k in ('pr','head','currentMerge','merge','ci','package','freshness','ready','canLaunch','reason')},ensure_ascii=False),flush=True)
-              assert row['ready'] and row['canLaunch']
-              build=a.Build.model_validate(row['build'])
-              assert build.head=='6279d7da910f055f99dc54019a492b1f8606039d' and build.revision=='139fe1c0af85fd654c598473f7b609efaf22e7eb' and build.run==49150395168
-              a.recheck(build)
-              target=root/"verified"
-              started=time.monotonic()
-              a.prepare(build, root, target, print)
-              assert (target/"REVISION.txt").read_text().strip()==build.revision and (target/"Marvin.exe").is_file()
-              a.recheck(build)
-              print("QA_PREPARED",build.name,build.artifact,build.checksum,build.size,round(time.monotonic()-started,3),flush=True)
-          '@ | .venv/Scripts/python.exe -
+              marker=Path(work)/"ready.txt"
+              command=('powershell.exe -NoProfile -NonInteractive -Command "'
+                  "$c=Start-Process -FilePath ping.exe -ArgumentList '-n 30 127.0.0.1' -NoNewWindow -PassThru; "
+                  "[IO.File]::WriteAllText((Join-Path $pwd ready.txt),[string]$PID + ' ' + [string]$c.Id); Start-Sleep 30"+'"')
+              step=CommandStep(shell="cmd",command=command,cwd=work,timeout=15)
+              def cancel():
+                  if marker.is_file() and len(marker.read_text().split())==2:
+                      raise ValueError("cancelled")
+              def observed(job,process,until):
+                  pids=[win32process.GetProcessId(process),*map(int,marker.read_text().split())]
+                  assert len(set(pids))==3
+                  assert set(pids)<=set(win32job.QueryInformationJobObject(job,win32job.JobObjectBasicProcessIdList))
+                  with ExitStack() as stack:
+                      handles=[]
+                      for pid in pids:
+                          h=win32api.OpenProcess(0x101000,False,pid)
+                          stack.callback(h.Close)
+                          assert win32job.IsProcessInJob(h,job)
+                          handles.append(h)
+                      before=[win32event.WaitForSingleObject(h,0) for h in handles]
+                      start=time.monotonic()
+                      ok=original(job,process,until)
+                      ms=round(1000*(time.monotonic()-start),3)
+                      after=[win32event.WaitForSingleObject(h,0) for h in handles]
+                      codes=[win32process.GetExitCodeProcess(h) for h in handles]
+                      active=win32job.QueryInformationJobObject(job,win32job.JobObjectBasicAccountingInformation)["ActiveProcesses"]
+                      print("QA_TREE",i,ms,ok,before,after,codes,active,flush=True)
+                      assert ok and before==[258]*3 and after==[0]*3 and codes==[1]*3 and active==0
+                      return ok
+              cmd._stop_tree=observed
+              for i in range(12):
+                  marker.unlink(missing_ok=True)
+                  result=cmd.run(step,cancel)
+                  assert result.status=="cancelled" and result.exit_code is None,result.status
+              print("QA_RESULT ordinary tree 12 0")
+          '@ | Set-Content -Encoding utf8 ./probe.py
+          New-Item -ItemType File -Path "$env:RUNNER_TEMP/cases.txt" | Out-Null
+          ./ci/analysis-test-account.ps1 -Python (Resolve-Path .venv/Scripts/python.exe) -Suite (Resolve-Path probe.py) -Selection "$env:RUNNER_TEMP/cases.txt"
