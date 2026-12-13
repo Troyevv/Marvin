@@ -31,7 +31,7 @@ from marvin.updates.feed import digest
 clock = time.monotonic_ns
 case = sys.argv[1]
 arm = "baseline" if case.startswith("base") else "instrumented"
-mode = case.removesuffix("Free").removesuffix("return")
+mode = case.removesuffix("Free").removesuffix("switch")
 trace = not case.startswith("off")
 theme = "marvin" if mode in {"keyboard","migratekill","on02","on04","on06","on08","on10","min","kill","rollback","auto","off2"} else "covas"
 reenter = mode in {"close","min","kill","missing","probe","early","restore","main","cover","copy","migrate","killonly","keyboard","migratekill","killretry"}
@@ -408,11 +408,19 @@ def observe(old, env):
             event("inspect_cover")
             clear_console()
             manual=True
-        if (case.endswith("returnFree") and visible_since and not last.get("opened_panel") and "new" not in seen
+        if (case.endswith("switchFree") and visible_since and not last.get("opened_panel") and "new" not in seen
                 and tick-visible_since>5_000_000_000 and committed):
             last["opened_panel"]=clock()
-            event("manual_reopen",foreground=gui.GetForegroundWindow())
-            manual = subprocess.Popen([str(tx.CURRENT/"Marvin.exe")],env=env)
+            other=manual if mode=="background" else h
+            assert gui.GetForegroundWindow()==other
+            event("switch_task",foreground=other,method="Alt+Tab")
+            win32api.keybd_event(wc.VK_MENU,0,0,0)
+            try:
+                win32api.keybd_event(wc.VK_TAB,0,0,0)
+                win32api.keybd_event(wc.VK_TAB,0,wc.KEYEVENTF_KEYUP,0)
+                time.sleep(.4)
+            finally:
+                win32api.keybd_event(wc.VK_MENU,0,wc.KEYEVENTF_KEYUP,0)
         if mode=="background" and phase=="apply" and "viewer" not in seen and not retry:
             if tick-last.setdefault("buried",tick)>3_000_000_000:
                 from win32com.shell import shell, shellcon
@@ -601,8 +609,10 @@ def main():
         assert (reopened["pid"]!=action["pid"])==(mode in ("kill","killonly","migratekill","killretry"))
         if mode not in ("kill","killonly","cover","migratekill","killretry"):
             assert last.get("iconic")
-    if case.endswith("returnFree"):
+    if case.endswith("switchFree"):
         assert "new" in seen and "viewer" in seen
+        assert win32process.GetWindowThreadProcessId(gui.GetForegroundWindow())[1]==state["ui_pid"]
+        event("foreground_verified",pid=state["ui_pid"])
     if mode=="dnd":
         assert last.get("return")=="deferred" and "new" not in seen
     ipc.request(tx.PROFILE,"shutdown")
