@@ -351,6 +351,30 @@ class ServiceFixture:
 
 @unittest.skipUnless(os.name == "nt" and os.getenv("MARVIN_TEST_NTFS_ROOT"), "Disposable ordinary NTFS integration")
 class ScanCost(unittest.IsolatedAsyncioTestCase):
+    async def test_console_and_file_provider_keep_ordinary_authority(self):
+        import ctypes
+        import sys
+        from marvin.core import ordinary
+        from marvin.core.tunnel_client import cli
+
+        high = os.getenv("MARVIN_QA_ELEVATED") == "1"
+        self.assertEqual(ordinary.elevated(), high)
+        with self.assertRaisesRegex(ValueError, "test"):
+            with ordinary.ordinary_access():
+                self.assertFalse(ctypes.windll.shell32.IsUserAnAdmin())
+                raise ValueError("test")
+        self.assertEqual(bool(ctypes.windll.shell32.IsUserAnAdmin()), high)
+        program = ("import ctypes,win32api,win32security as s;"
+                   "t=s.OpenProcessToken(win32api.GetCurrentProcess(),8);"
+                   "sid=s.GetTokenInformation(t,s.TokenIntegrityLevel)[0];"
+                   "print(ctypes.windll.shell32.IsUserAnAdmin(),sid.GetSubAuthority(sid.GetSubAuthorityCount()-1))")
+        code, data = await asyncio.to_thread(cli, sys.executable, ["-I", "-c", program], os.environ.copy())
+        self.assertEqual(code, 0, data[:160])
+        admin, level = map(int, data.split())
+        self.assertEqual(admin, 0)
+        self.assertLessEqual(level, 0x2000)
+        print("ORDINARY_CHILD " + json.dumps(dict(parent_admin=high, child_admin=admin, integrity=level)), flush=True)
+
     async def test_block_publication_private_ids_live_access_and_revocation(self):
         from native_snapshot_windows import denied
         from marvin.mcp.gateway import Gateway

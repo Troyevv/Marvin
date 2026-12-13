@@ -16,6 +16,16 @@ from PySide6.QtCore import QCoreApplication
 HERE = str(Path(__file__).resolve())
 
 
+def legacy_tunnel(target):
+    # Restore the byte-exact pre-UAC launcher for the pinned legacy fixture.
+    # Production still accepts only the original audited digest.
+    from marvin.core import tunnel
+    source = Path(tunnel.__file__).read_text(encoding="utf8")
+    source = source.replace("        from .ordinary import create_process\n", "")
+    target.write_text(source.replace("self.pid, _ = create_process(", "self.pid, _ = win32process.CreateProcess("),
+                      encoding="utf8")
+
+
 def product():
     from marvin import runtime
     from marvin.updates import transaction as tx
@@ -101,11 +111,10 @@ def exercise(root, crash):
     package = root / "python/Lib/site-packages/marvin/pr_testing"
     package.mkdir(parents=True)
     shutil.copyfile(isolation.__file__, package / "isolation.py")
-    from marvin.core import tunnel
     legacy = root / "legacy"
     core = legacy / "python/Lib/site-packages/marvin/core"
     core.mkdir(parents=True)
-    shutil.copyfile(tunnel.__file__, core / "tunnel.py")
+    legacy_tunnel(core / "tunnel.py")
     selections = [(SimpleNamespace(pr=n, head=s*40, revision=s*40, artifact=i), legacy if i == 2 else root)
                   for i,(n,s) in enumerate([(11,'a'),(11,'b'),(12,'c')],1)]
     incoming = queue.Queue()

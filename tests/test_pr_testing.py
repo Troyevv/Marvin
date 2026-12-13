@@ -3,7 +3,6 @@ import io
 import os
 from pathlib import Path
 import queue
-import shutil
 import tempfile
 import unittest
 from contextlib import closing
@@ -147,11 +146,11 @@ class AcceptanceTest(unittest.TestCase):
             self.assertFalse(session.ACTIVE.exists())
 
     def legacy_package(self):
-        from marvin.core import tunnel
+        from pr_session_cycle import legacy_tunnel
         bundle = self.root / "bundle"
         package = bundle / "python/Lib/site-packages/marvin"
         (package / "core").mkdir(parents=True)
-        shutil.copyfile(tunnel.__file__, package / "core/tunnel.py")
+        legacy_tunnel(package / "core/tunnel.py")
         return bundle
 
     def test_legacy_warning_can_cancel_before_switching_or_queueing(self):

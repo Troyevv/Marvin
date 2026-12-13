@@ -44,11 +44,16 @@ def github(path, output=None):
     gh = shutil.which("gh.exe" if os.name == "nt" else "gh")
     if not gh:
         raise ValueError("Для доступа к Actions artifacts требуется GitHub CLI (gh).")
-    result = subprocess.run(
-        [gh, "api", "--hostname", "github.com", f"repos/{REPO}/{path}"],
-        stdin=subprocess.DEVNULL, stdout=output or subprocess.PIPE, stderr=subprocess.PIPE,
-        timeout=600 if output else 30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
+    from marvin.core.ordinary import OrdinaryChild, elevated
+    args = [gh, "api", "--hostname", "github.com", f"repos/{REPO}/{path}"]
+    timeout = 600 if output else 30
+    if elevated():
+        result = OrdinaryChild(args, None, Path(gh).parent).capture(timeout, output)
+    else:
+        result = subprocess.run(
+            args, stdin=subprocess.DEVNULL, stdout=output or subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
     if result.returncode:
         # gh diagnostics may include authenticated download URLs.
         status = re.search(rb"HTTP (\d{3})", result.stderr)

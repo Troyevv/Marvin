@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
+from marvin.core.ordinary import ordinary_access
 from marvin.core.config import Model
 from marvin.core.file_plan import (
     DirectoryIdentity,
@@ -192,6 +193,7 @@ class FileOperations:
                 bytes=len(data) if writes else before.size,
             ), data
 
+    @ordinary_access()
     def prepare(
         self, ops, key, changes, epoch, *, scan=None, empty=False, bin_paths=(), scope_id=None
     ):
@@ -379,6 +381,7 @@ class FileOperations:
         remove_empty_directory(path, step.before, effect)
         return None
 
+    @ordinary_access()
     def apply(self, plan, index, authorize):
         if plan.steps[index].method == "cleanup_batch":
             return cleanup_batch.execute(self, plan, authorize)
@@ -633,6 +636,7 @@ class FileOperations:
             raise ValueError("needs_review")
         return outcome
 
+    @ordinary_access()
     def reconcile(self, plan, index):
         # A recovered plan retains its original grant, including beneath overlapping roots.
 
@@ -720,6 +724,7 @@ class FileOperations:
         except (ValueError, OSError):
             return "unknown"
 
+    @ordinary_access()
     def rollback(self, ops, op, key, epoch):
         if op.plan.rollback_of or op.state not in (
             "succeeded",

@@ -50,15 +50,20 @@ def check_cancelled(cancel):
 
 
 def cli(binary, args, env):
-    reply = subprocess.run(
-        [str(binary), *args],
-        env=env,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        timeout=4,
-        check=False,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
+    from .ordinary import elevated, OrdinaryChild
+    if elevated():
+        child = OrdinaryChild([str(binary), *args], env, Path(binary).resolve().parent, stderr=True)
+        reply = child.capture(4)
+    else:
+        reply = subprocess.run(
+            [str(binary), *args],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=4,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
     return reply.returncode, (reply.stdout + b"\n" + reply.stderr).decode(
         "utf8", errors="replace"
     )

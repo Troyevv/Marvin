@@ -75,7 +75,7 @@ $secret = ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aA1!') -AsP
 $account = New-LocalUser -Name $user -Password $secret
 $localImage = $null
 try {
-    # Run the same packaged DLL and three System regressions on the disposable
+    # Run the same packaged DLL and System regressions on the disposable
     # VHDX before granting the standard test account access to the scripts.
     if (!$SnapshotProbe -and !$VolumeScan) {
         New-Item -ItemType Directory -Path $evidence -Force | Out-Null

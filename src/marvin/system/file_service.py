@@ -5,6 +5,7 @@ import base64
 import time
 from uuid import uuid4
 
+from marvin.core.ordinary import ordinary_access
 from marvin.core.storage import audit
 from .file_analytics import FileAnalytics, KIND as SCAN
 from .file_operations import FileOperations
@@ -91,6 +92,7 @@ class Files:
         epoch = self.check("system_file_read")
         _, token = self.scope.current(scope_id)
 
+        @ordinary_access()
         def inspect():
             with self.scope.pinned(relative, token) as path:
                 return str(path), file_info(path)
@@ -125,6 +127,7 @@ class Files:
                 if time.monotonic() >= deadline:
                     raise ValueError("permission_denied")
 
+            @ordinary_access()
             def fetch():
                 authorize()
                 with self.scope.pinned(relative, token) as p, open_file(p) as stream:

@@ -116,7 +116,8 @@ class WindowsChild:
         win32job.SetInformationJobObject(
             self.job, win32job.JobObjectExtendedLimitInformation, info
         )
-        process, thread, self.pid, _ = win32process.CreateProcess(
+        from .ordinary import create_process
+        process, thread, self.pid, _ = create_process(
             args[0],
             subprocess.list2cmdline(args),
             None,
