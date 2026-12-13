@@ -25,7 +25,7 @@ ColumnLayout {
             if(!c.observed)items.push(c)
         }
         for(const g of body.genera||[]){
-            if(!items.some(c=>c.genus===g.token))items.push({genus:g.token,name:g.localized||g.name||"Род неизвестен",has_article:g.has_article,genusOnly:true})
+            if(!items.some(c=>c.genus===g.token))items.push({genus:g.token,name:g.localized||g.name||"Род неизвестен",genusOnly:true})
         }
         return items
     }
@@ -42,6 +42,15 @@ ColumnLayout {
     readonly property var estimate:body.estimate || ({})
     readonly property var candidates:surface?fieldItems():(estimate.candidates || [])
     readonly property var candidate:candidates[species] || candidates[0] || ({})
+    // A Status refresh with the same taxon must preserve the frame and zoom.
+    readonly property string photoGenus:surface ? candidate.genus||"" : ""
+    readonly property string speciesId:surface ? candidate.id||"" : ""
+    readonly property string variant:surface ? candidate.variant||"" : ""
+    readonly property var photos:speciesId ? panel.stations.organismPhotos(photoGenus,speciesId,variant) : []
+    property int frameIndex:0
+    property bool enlarged:false
+    readonly property var frame:photos[frameIndex] || photos[0] || ({})
+    onPhotosChanged:{frameIndex=0;enlarged=false}
     readonly property var genera:body.genera || []
     readonly property bool has:!!body.body_id
     readonly property string empty:({empty:"FSS завершён · биосигналов нет",partial:"Обзор ещё не завершён",
@@ -156,7 +165,19 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth:true
                     Caption { text:"НАУЧНЫЙ СКАНЕР";Layout.fillWidth:true }
-                    Line { text:root.surface?"ПОЛЕВОЙ АНАЛИЗ":root.body.dss?"DSS":"FSS";color:FlightTheme.muted;size:12 }
+                    FlightButton {
+                        objectName:"photoNext";visible:root.photos.length>1
+                        text:"Кадр "+(root.frameIndex+1)+" / "+root.photos.length+"  ›"
+                        hint:"Следующий снимок этого вида";typeSize:12;implicitHeight:28
+                        onClicked:{root.enlarged=false;root.frameIndex=(root.frameIndex+1)%root.photos.length}
+                    }
+                    FlightButton {
+                        objectName:"photoZoom";visible:!!root.frame.file;enabled:photo.ready
+                        text:root.enlarged?"Весь кадр":"Увеличить"
+                        hint:"Перемещайте увеличенный кадр мышью";typeSize:12;implicitHeight:28
+                        selected:root.enlarged;onClicked:root.enlarged=!root.enlarged
+                    }
+                    Line { visible:!root.photos.length;text:root.surface?"ПОЛЕВОЙ АНАЛИЗ":root.body.dss?"DSS":"FSS";color:FlightTheme.muted;size:12 }
                 }
                 Item {
                     id:scene
@@ -194,7 +215,35 @@ ColumnLayout {
                             for(let j=0;j<4;j++){c.beginPath();c.arc(0,0,r*.78,.16,1.42);c.stroke();c.rotate(Math.PI/2)}
                         }
                     }
+                    Flickable {
+                        id:viewport
+                        visible:photo.ready;anchors.fill:parent;clip:true
+                        interactive:root.enlarged;boundsBehavior:Flickable.StopAtBounds
+                        contentWidth:root.enlarged?width*2:width
+                        contentHeight:root.enlarged?height*2:height
+                        onContentWidthChanged:contentX=(contentWidth-width)/2
+                        onContentHeightChanged:contentY=(contentHeight-height)/2
+                        Image {
+                            id:photo;objectName:"organismPhoto"
+                            readonly property bool ready:status===Image.Ready
+                            width:viewport.contentWidth;height:viewport.contentHeight
+                            fillMode:Image.PreserveAspectFit;asynchronous:true;cache:false
+                            sourceSize.width:root.enlarged?1600:864
+                            source:root.frame.file||""
+                        }
+                        TapHandler {onDoubleTapped:root.enlarged=!root.enlarged}
+                    }
+                    Rectangle {
+                        visible:photo.ready && !root.enlarged;anchors.fill:parent
+                        gradient:Gradient {
+                            GradientStop {position:0;color:"#f0050a11"}
+                            GradientStop {position:.28;color:"#00050a11"}
+                            GradientStop {position:.70;color:"#00050a11"}
+                            GradientStop {position:1;color:"#fc050a11"}
+                        }
+                    }
                     Column {
+                        visible:!root.enlarged || !photo.ready
                         width:parent.width-24;x:12;y:root.compact?6:14;spacing:3
                         Line { text:root.has?(root.body.name||root.shortName(root.body)):root.dataSet.system||"Journal";width:parent.width;color:FlightTheme.muted;size:13 }
                         RowLayout {
@@ -210,22 +259,15 @@ ColumnLayout {
                         Line { text:root.has?root.num(root.body.signals):root.num(root.dataSet.scanned);size:Math.min(68,scene.height*.125);strong:true;font.family:FlightTheme.digits;anchors.horizontalCenter:parent.horizontalCenter }
                         Caption { text:root.has?"БИОСИГНАЛЫ":"ТЕЛА";size:root.compact?10:13;anchors.horizontalCenter:parent.horizontalCenter }
                     }
-                    Image {
-                        id:photo
-                        visible:root.surface && status===Image.Ready
-                        anchors.centerIn:parent;width:parent.width*.86;height:parent.height*.55
-                        fillMode:Image.PreserveAspectFit;asynchronous:true;sourceSize.width:900
-                        source:root.surface && root.candidate.photo?root.candidate.photo.file:""
-                    }
                     Column {
-                        visible:root.surface && !photo.visible
+                        visible:root.surface && !photo.ready
                         anchors.centerIn:parent;spacing:root.compact?4:10;width:parent.width*.86
-                        Caption {anchors.horizontalCenter:parent.horizontalCenter;text:"ВНЕШНИЕ ПРИЗНАКИ";size:root.compact?11:13}
-                        Txt {text:root.candidate.appearance||"Вид ещё не определён";width:parent.width;strong:true;size:root.compact?16:22;color:FlightTheme.paper;horizontalAlignment:Text.AlignHCenter}
-                        FlightButton {objectName:"samplePhoto";anchors.horizontalCenter:parent.horizontalCenter;visible:!!root.candidate.has_article;text:"Фото рода · Canonn ↗";hint:"Открыть статью о роде в браузере";onClicked:panel.stations.openOrganism(root.candidate.genus)}
+                        Caption {anchors.horizontalCenter:parent.horizontalCenter;text:photo.status===Image.Loading?"ЗАГРУЗКА СНИМКА":photo.status===Image.Error?"СНИМОК НЕДОСТУПЕН":"НЕТ СНИМКА ЭТОГО ВИДА";size:root.compact?11:13}
+                        Txt {text:root.candidate.appearance||"Вид ещё не определён";width:parent.width;strong:true;size:root.compact?15:21;color:FlightTheme.paper;horizontalAlignment:Text.AlignHCenter}
                     }
                     RowLayout {
-                        anchors.left:parent.left;anchors.right:parent.right;anchors.bottom:parent.bottom;anchors.margins:10;anchors.bottomMargin:root.compact?29:55
+                        anchors.left:parent.left;anchors.right:parent.right;anchors.bottom:parent.bottom;anchors.margins:10;anchors.bottomMargin:photo.ready?30:10
+                        visible:!root.enlarged
                         ColumnLayout {
                             Layout.fillWidth:true;spacing:1
                             Caption {text:"СРЕДА";size:11}
@@ -237,13 +279,28 @@ ColumnLayout {
                             Line {text:root.num(root.candidate.distance_m," м");size:13;strong:true;Layout.alignment:Qt.AlignRight}
                         }
                     }
-                    Line {anchors.left:parent.left;anchors.bottom:parent.bottom;anchors.margins:9;width:parent.width-18;text:photo.visible?"© "+root.candidate.photo.author+" · "+root.candidate.photo.source_url:"Снимок организма недоступен";size:12;color:FlightTheme.muted}
+                    Rectangle {
+                        visible:photo.ready
+                        color:"#dc050a11";height:25;anchors.bottom:parent.bottom;width:parent.width
+                        Line {
+                            anchors.fill:parent;anchors.leftMargin:9;anchors.rightMargin:9
+                            objectName:"photoCredit";size:root.compact?11:12;color:FlightTheme.paper;minimumPixelSize:10;fontSizeMode:Text.HorizontalFit
+                            text:(root.frame.colour?(root.frame.exact?"":"Пример · ")+root.frame.colour+"  /  ":"")+
+                                 (root.frame.author||"")+" · EDAstro · "+(root.frame.permission||"")+" · © Frontier Developments plc"
+                        }
+                        HoverHandler {id:creditHover}
+                        ToolTip.visible:creditHover.hovered;ToolTip.delay:200
+                        ToolTip.text:(root.frame.title||"")+" · "+(root.frame.author||"")+"\n"+(root.frame.source||"")+
+                            "\n"+(root.frame.permission||"")+" · https://creativecommons.org/licenses/by-nc-sa/3.0/"+
+                            "\nAssets borrowed from Elite Dangerous, with permission of Frontier Developments plc"
+                    }
                 }
+                Note {visible:!!root.frame.file && !!root.candidate.appearance;text:"Признаки  ·  "+(root.candidate.appearance||"");size:root.compact?12:14}
                 Note {visible:root.surface && !!root.candidate.habitat;text:"Среда вида  ·  "+(root.candidate.habitat||"");size:root.compact?12:14}
                 RowLayout {
                     Layout.fillWidth:true
                     Line {text:root.surface?(root.candidate.state==="complete"?"Собрано":(root.body.skipped_genera||[]).includes(root.candidate.genus)?"Пропущено":root.candidate.current?"Текущий образец":"Поиск на поверхности"):root.has?(root.genusText()||"Роды уточнит DSS"):root.counter;color:FlightTheme.muted;Layout.fillWidth:true}
-                    FlightButton { visible:root.candidates.length>1;text:(root.species+1)+" / "+root.candidates.length+"  ›";hint:"Следующий возможный вид";onClicked:root.species=(root.species+1)%root.candidates.length }
+                    FlightButton { objectName:"nextSpecies";visible:root.candidates.length>1;text:(root.species+1)+" / "+root.candidates.length+"  ›";hint:"Следующий возможный вид";onClicked:root.species=(root.species+1)%root.candidates.length }
                     FlightButton { objectName:"scienceAtlas";glyph:"planet";text:"В атлас";enabled:!!root.address;onClicked:{
                         const query={system_address:root.address}
                         if(root.has)query.body_id=root.body.body_id

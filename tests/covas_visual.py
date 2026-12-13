@@ -51,6 +51,11 @@ class SearchFixture(QObject):
     def refine(self, query):
         self.panel.actions.append(("refine",query))
 
+    @Slot(str, str, str, result="QVariantList")
+    def organismPhotos(self, genus, species_id, variant):
+        from marvin.ui.stations import StationPanel
+        return StationPanel.organismPhotos(self, genus, species_id, variant)
+
     surfaceMarked = Signal(bool)
     @Slot(str,str,str,bool)
     def markSurface(self,address,body,genus,skipped):
@@ -425,6 +430,56 @@ def capture(profile, output):
     hud.show()
     snap(hud, "surface-hud")
     hud.hide()
+    assert item(command, "organismPhoto").property("source").isEmpty()
+    taxon = dict(Genus="$Codex_Ent_Electricae_Genus_Name;",Species="$Codex_Ent_Electricae_01_Name;",
+                 Variant="$Codex_Ent_Electricae_01_Tellurium_Name;",Variant_Localised="Electricae pluma · Red",
+                 Species_Localised="Electricae pluma")
+    fixture = cockpit.Flight()
+    try:
+        fixture.setUp()
+        events = example()
+        for kind, fields in events:
+            if kind == "Scan" and fields.get("BodyID")==2:
+                fields.update(Atmosphere="thin argon atmosphere",AtmosphereType="Argon")
+            if kind == "SAASignalsFound":
+                fields["Genuses"][0] = dict(Genus=taxon["Genus"])
+                fields["Genuses"] = fields["Genuses"][:2]
+        fixture.append(*events)
+        fixture.page()
+        for metres, stage in [(0, "Log"), (600, "Sample")]:
+            fix(fixture, metres, stage, taxon=taxon)
+            fixture.page()
+        fix(fixture, 1026.5)
+        panel.view = fixture.page()["flight"]
+    finally:
+        fixture.doCleanups()
+    panel.flightChanged.emit()
+    def photo_frame(name, file):
+        picture = item(command, "organismPhoto")
+        for _ in range(150):
+            QTest.qWait(20)
+            if picture.property("source").fileName()==file and picture.property("ready"):
+                break
+        assert picture.isVisible() and picture.property("ready"), messages
+        assert picture.property("source").isLocalFile() and picture.property("source").fileName()==file
+        assert item(command, "scienceSpecies").property("text")=="Electricae pluma"
+        snap(command, name)
+        assert not item(command, "photoCredit").property("truncated")
+        assert item(command, "sampleRange").property("text")=="426 м"
+    photo_frame("photo","gec-74-059.jpg")
+    command.setProperty("availableWidth", 914)
+    command.setProperty("availableHeight", 600)
+    photo_frame("photo-minimum","gec-74-059.jpg")
+    click(command,"photoNext")
+    photo_frame("photo-next","gec-201-241.jpg")
+    click(command,"photoZoom")
+    panel.flightChanged.emit()
+    photo_frame("photo-zoom","gec-201-241.jpg")
+    assert item(command,"photoZoom").property("selected")
+    click(command,"nextSpecies")
+    assert item(command,"scienceSpecies").property("text")!="Electricae pluma"
+    assert not item(command,"photoZoom").property("selected")
+    assert item(command,"organismPhoto").property("source").fileName()!="gec-201-241.jpg"
     panel.view, panel.ui = before
     panel.flightChanged.emit()
     panel.flightUiChanged.emit()
@@ -778,7 +833,7 @@ def capture(profile, output):
     assert frame_swaps == hidden, "Hidden flight views keep requesting frames"
     failures = [message for message in messages if any(word in message for word in ("Error", "Unable", "Binding loop", "Cannot assign", "ReferenceError", "TypeError"))]
     result = {"profile": profile, "qml": "real Qt Quick", "facts": "synthetic fixture only", "timings": timings,
-              "checks": ["create", "HUD-A readings at 557 and 320", "P0 during transition", "route viewport excludes toolbar at zoom 1/3 and normal/minimum size", "zoom", "stable selection", "section round trip", "minimum", "short window", "150% scroll", "source disclosure", "unknown", "arrived", "passive instrument and registered-hotkey hint", "escape", "finite motion", "no hidden frame swaps"],
+              "checks": ["create", "local species, next frame, zoom, refresh and reset", "HUD-A readings at 557 and 320", "P0 during transition", "route viewport excludes toolbar at zoom 1/3 and normal/minimum size", "zoom", "stable selection", "section round trip", "minimum", "short window", "150% scroll", "source disclosure", "unknown", "arrived", "passive instrument and registered-hotkey hint", "escape", "finite motion", "no hidden frame swaps"],
               "animation": {"samples": motion, "settled_frame_swaps": settled_swaps,
                             "hidden_frame_swaps": {name: frame_swaps[name] - hidden[name] for name in windows},
                             "measurement": "observed Qt frameSwapped callbacks; grabWindow snapshots can request frames; not compositor or game FPS"},

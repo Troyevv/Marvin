@@ -84,7 +84,7 @@ def event(stage, **fields):
     ) | fields
 
 
-def fix(f, metres, stage=None, **extra):
+def fix(f, metres, stage=None, *, taxon=None, **extra):
     stamp = (f.clock + timedelta(seconds=1)).isoformat()
     data = (
         dict(
@@ -100,7 +100,7 @@ def fix(f, metres, stage=None, **extra):
         | extra
     )
     f.module.source.write_text(json.dumps(data))
-    f.append(*([event(stage)] if stage else []))
+    f.append(*([event(stage, **(taxon or {}))] if stage else []))
 
 
 class Surface(unittest.IsolatedAsyncioTestCase):
@@ -259,7 +259,7 @@ class Surface(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(render()["instrument"]["value"], "3 / 3")
 
     def test_reference_catalogue_and_article_allowlist(self):
-        from marvin.edgpt.edexo import article, identify, photograph
+        from marvin.edgpt.edexo import article, identify, photographs
 
         for genus, g in catalogue()["genera"].items():
             for species in g["species"]:
@@ -273,7 +273,65 @@ class Surface(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(article(FONT), "https://canonn.science/codex/fonticulua/")
         self.assertIsNone(article("https://example.invalid"))
-        self.assertIsNone(photograph(FONT, "fonticulua_fonticulua_digitos", None))
+        self.assertFalse(photographs(FONT, "fonticulua_fonticulua_digitos", ""))
+        self.assertFalse(photographs(FONT, "electricae_electricae_pluma", ""))
+        self.assertFalse(photographs(FONT, "", ""))
+        self.assertFalse(photographs(FONT, "../photos/gec-74-059.jpg", ""))
+
+    def test_exact_species_and_colour(self):
+        from marvin.edgpt.edexo import photographs
+
+        genus = "$Codex_Ent_Fungoids_Genus_Name;"
+        species = "fungoida_fungoida_gelata"
+        mulberry = "$Codex_Ent_Fungoids_04_Molybdenum_Name;"
+        direct, example = photographs(genus.lower(), species, mulberry)
+        self.assertTrue(direct["exact"])
+        self.assertEqual(direct["colour"], "Mulberry")
+        self.assertFalse(example["exact"])
+        self.assertFalse(any(p["exact"] for p in photographs(genus, species, "unknown")))
+        self.f.append(event("Log", Genus=genus, Species="$Codex_Ent_Fungoids_04_Name;", Variant=mulberry))
+        cycle = self.body()["cycles"][0]
+        self.assertEqual(cycle["id"], species)
+        self.assertEqual(photographs(cycle["genus"], cycle["id"], cycle["variant"])[0], direct)
+        mcp = Queries(self.f.module.game).page("exploration", "", None, 10, view="science")
+        for value in (self.body(), mcp):
+            self.assertNotIn("file:", json.dumps(value))
+            self.assertNotIn("gec-", json.dumps(value))
+
+    def test_bundled_photographs(self):
+        from hashlib import sha256
+        from pathlib import Path
+
+        from PySide6.QtGui import QImageReader
+
+        from marvin.edgpt import edexo
+
+        directory = Path(edexo.__file__).with_name("photos")
+        sources = catalogue()["photos"]
+        self.assertGreaterEqual(len({p["species_id"] for p in sources}), 28)
+        self.assertEqual(len({p["sha256"] for p in sources}), len(sources))
+        self.assertEqual({p.name for p in directory.iterdir()}, {p["file"] for p in sources})
+        for row in sources:
+            name = row["file"]
+            with self.subTest(name=name):
+                genus = row["genus_token"]
+                species = next(
+                    s for s in catalogue()["genera"][genus]["species"] if s["id"] == row["species_id"]
+                )
+                variant = row["variant_token"]
+                if variant:
+                    self.assertTrue(
+                        any(variant.startswith(t.removesuffix("name;")) for t in species["tokens"])
+                    )
+                files = edexo.photographs(genus, species["id"], variant or "")
+                path = directory / name
+                self.assertIn(path.as_uri(), [p["file"] for p in files])
+                self.assertEqual(sha256(path.read_bytes()).hexdigest(), row["sha256"])
+                self.assertTrue(row["source_url"].startswith("https://edastro.com/gec/view/"))
+                self.assertTrue(row["original"].startswith("https://edastro.com/"))
+                self.assertEqual(row["permission"], "CC BY-NC-SA 3.0")
+                self.assertTrue(row["author"] and row["title"])
+                self.assertFalse(QImageReader(str(path)).read().isNull())
 
     def test_partial_log_and_scan_only_body_zero(self):
         self.f.append(event("Analyse", Body=0, SystemAddress=23))

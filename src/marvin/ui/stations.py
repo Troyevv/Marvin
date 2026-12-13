@@ -259,14 +259,10 @@ class StationPanel(QObject):
                            system_address=address, body_id=body, genus=genus, skipped=skipped),
                            receive, key="station-" + token, trusted=True)
 
-    @Slot(str)
-    def openOrganism(self, genus):
-        from PySide6.QtCore import QUrl
-        from PySide6.QtGui import QDesktopServices
-        from marvin.edgpt.edexo import article
-        url = article(genus)
-        if url:
-            QDesktopServices.openUrl(QUrl(url))
+    @Slot(str, str, str, result="QVariantList")
+    def organismPhotos(self, genus, species_id, variant):
+        from marvin.edgpt.edexo import photographs
+        return photographs(genus, species_id, variant)
 
     @Slot(int)
     def favorite(self, index):

@@ -18,7 +18,8 @@ FlightFrame {
     readonly property bool canMark:!!sample.genus && ((body.genera||[]).some(g=>g.token===sample.genus)||!!sample.stage)
     readonly property var count:sample.stage ? sample.progress : 0
     property string feedback:""
-    onSampleChanged:if(!sample.name)feedback=""
+    readonly property string selection:[body.system_address,body.body_id,sample.genus,sample.id].join("/")
+    onSelectionChanged:feedback=""
     Connections {
         target:panel.stations
         function onSurfaceMarked(ok){root.feedback=ok?"Отметка сохранена":"Контекст изменился · повторите выбор"}

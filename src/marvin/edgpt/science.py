@@ -5,7 +5,7 @@ from collections import defaultdict
 
 from . import surface
 from .atlas import body_id, local_body, truth
-from .edexo import article, catalogue, estimate, photograph
+from .edexo import article, catalogue, estimate
 from .stations import number, text, uid
 
 
@@ -44,7 +44,7 @@ def read_system(db, base, session):
         source_time=None,
         source="Journal",
         reference="EDEXO 571ee1a · CC BY-NC-SA 3.0",
-        limitations=["partial_species_rules", "estimated_base_only", "no_licensed_photo"],
+        limitations=["partial_species_rules", "estimated_base_only", "partial_species_photos"],
     )
     if not address:
         return summary, [], {}, None
@@ -264,19 +264,6 @@ def cockpit(summary, bodies):
         size += len(json.dumps(row, ensure_ascii=False).encode())
         if size > 60000:
             break
-        if catalogue()["photos"]:
-            # Local paths stay inside Command, never publish file URLs via MCP.
-            def local(item):
-                return dict(item, photo=photograph(item["genus"], item.get("id"), item.get("variant")))
-
-            values = row["estimate"]
-            row = dict(
-                row,
-                cycles=[local(c) for c in row["cycles"]],
-                estimate=dict(values, candidates=[local(c) for c in values["candidates"]])
-                if values
-                else None,
-            )
         visible.append(row)
     return dict(summary, bodies=visible, truncated=len(visible) < len(bodies))
 

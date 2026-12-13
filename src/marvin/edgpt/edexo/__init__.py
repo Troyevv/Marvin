@@ -13,7 +13,11 @@ from typing import TypedDict
 
 class Photograph(TypedDict):
     genus_token: str
-    species_id: str | None
+    species_id: str
+    title: str
+    colour: str | None
+    sha256: str
+    original: str
     variant_token: str | None
     file: str
     author: str
@@ -183,6 +187,13 @@ def habitat(c):
         "Sulphur Dioxide": "SO₂",
         "Oxygen": "O₂",
         "Argon": "Ar",
+        "Helium": "He",
+        "Silicate Vapour": "пары силикатов",
+        "Argon-rich": "много Ar",
+        "Neon-rich": "много Ne",
+        "Methane-rich": "много CH₄",
+        "Carbon dioxide-rich": "много CO₂",
+        "Water-rich": "много H₂O",
         "Neon": "Ne",
         "None": "без атмосферы",
         "Any thin atmosphere": "разреженная атмосфера",
@@ -191,7 +202,14 @@ def habitat(c):
         parts.append(", ".join(planets.get(p, p) for p in c["planet_types"]))
     air = c.get("atmosphere", [])
     if air:
-        parts.append(" / ".join(gases.get(a, a) for a in ([air] if isinstance(air, str) else air)))
+
+        def label(value):
+            if value.endswith(" (thin)"):
+                gas = value.removesuffix(" (thin)")
+                return gases.get(gas, gas) + " (разр.)"
+            return gases.get(value, value)
+
+        parts.append(" / ".join(label(a) for a in ([air] if isinstance(air, str) else air)))
     if "required_atmosphere_type" in c:
         a = c["required_atmosphere_type"]
         parts.append("нужен " + gases.get(a, a))
@@ -266,20 +284,37 @@ def article(genus):
     return f"https://canonn.science/codex/{slug}/" if slug else None
 
 
-def photograph(genus, species_id, variant):
-    """Only bundled, rights-reviewed files. Never substitute a different colour."""
-    for photo in sorted(catalogue()["photos"], key=lambda p: not p.get("variant_token")):
-        if photo.get("genus_token") != genus or not species_id or photo.get("species_id") != species_id:
+def photographs(genus: str, species_id: str, variant: str):
+    """Match only a reviewed species. A colour example isn't a variant identification."""
+    if not species_id or not genus:
+        return []
+    base = Path(__file__).with_name("photos")
+    result = []
+    for photo in catalogue()["photos"]:
+        if photo["genus_token"].casefold() != genus.casefold() or photo["species_id"] != species_id:
             continue
-        if photo.get("variant_token") and photo["variant_token"] != variant:
+        if not all(photo.get(k) for k in ("author", "source_url", "permission", "title", "sha256", "file")):
             continue
-        if not all(photo.get(k) for k in ("file", "author", "source_url", "permission")):
-            continue
-        base = Path(__file__).with_name("photos")
-        path = (base / photo["file"]).resolve()
+        name = photo["file"]
         if (
-            path.parent == base.resolve()
-            and path.suffix.lower() in (".png", ".jpg", ".webp")
-            and path.is_file()
+            Path(name).name != name
+            or ":" in name
+            or "\\" in name
+            or Path(name).suffix not in (".png", ".jpg", ".webp")
         ):
-            return dict(photo, file=path.as_uri())
+            continue
+        # The filename comes only from the packaged index. Let Qt load the chosen file asynchronously.
+        token = photo["variant_token"]
+        exact = bool(token and variant and token.casefold() == variant.casefold())
+        result.append(
+            dict(
+                file=(base / name).as_uri(),
+                author=photo["author"],
+                source=photo["source_url"],
+                title=photo["title"],
+                permission=photo["permission"],
+                colour=photo["colour"],
+                exact=exact,
+            )
+        )
+    return sorted(result, key=lambda p: not p["exact"])
