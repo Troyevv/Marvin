@@ -158,7 +158,11 @@ def protected():
     out['release_ms']=(tick()-mark)*1000/hz
     return out
 
-if mode=='bounds':
+if mode=='risks':
+    import risks
+    risks.run(root)
+    root.rename(base/'completed')
+elif mode=='bounds':
     import cases
     cases.run(root)
 elif mode=='create':

@@ -57,7 +57,7 @@ exit $LASTEXITCODE
         Get-Content "$work/last.log"
         if ($p.ExitCode) { throw "$mode $trial failed" }
     }
-    if ($env:BOUNDS -eq 'true') { Invoke-Probe bounds seed; return }
+    if ($env:BOUNDS -eq 'true') { Invoke-Probe risks seed; Invoke-Probe bounds seed; return }
     if ($stress) {
         Invoke-Probe populate $env:STRESS
         Dismount-DiskImage -ImagePath $image | Out-Null
