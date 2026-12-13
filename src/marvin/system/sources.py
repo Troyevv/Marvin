@@ -13,7 +13,12 @@ SOURCES = {
     "hardware": (
         Source("os", "Win32_OperatingSystem: local Windows installation"),
         Source("computer", "Win32_ComputerSystem: manufacturer and model"),
-        Source("processor", "Win32_Processor: installed processor packages"),
+        Source("processor", "Win32_Processor: installed processor packages, nominal maximum MHz"),
+        Source("board", "Win32_BaseBoard: products and revisions reported by firmware"),
+        Source("bios", "Win32_BIOS: SMBIOS firmware version and release date"),
+        Source("dimm", "Win32_PhysicalMemory: one row per reported module, capacity in bytes"),
+        Source("monitor", "WmiMonitorID: active displays with EDID identification"),
+        Source("pnp", "Present Win32_PnPEntity devices except Net, matched locally to Win32_PnPSignedDriver"),
     ),
     "resources": (
         Source(

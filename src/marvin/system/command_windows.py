@@ -1,4 +1,4 @@
-"""One ordinary Windows process, attached to its private kill-on-close job."""
+"""One approved Windows process, attached to its private kill-on-close job."""
 
 import base64
 from contextlib import ExitStack
@@ -92,7 +92,7 @@ def _monitor(job, process, pipes, timeout, encoding, check):
     )
 
 
-def run(step, check):
+def run(step, check, *, elevated=False):
     import _winapi
     import pywintypes
     import win32job
@@ -101,7 +101,7 @@ def run(step, check):
     resumed = False
     try:
         with ExitStack() as handles, ExitStack() as child:
-            job, process, thread, pipes, encoding = _suspended(step, check, handles, child)
+            job, process, thread, pipes, encoding = _suspended(step, check, handles, child, elevated)
             try:
                 win32job.AssignProcessToJobObject(job, process)
                 check()
@@ -128,13 +128,17 @@ def run(step, check):
         raise
 
 
-def _suspended(step, check, handles, child):
+def _suspended(step, check, handles, child, elevated):
     import _winapi
     import msvcrt
     import win32api
     import win32job
 
-    require_ordinary_token()
+    if elevated:
+        from .command_uac import require_admin
+        require_admin()
+    else:
+        require_ordinary_token()
     exe, line, encoding = _invocation(step, win32api.GetSystemDirectory())
     # pywin32 requires a string name. Use the Unicode API directly for
     # a private, unnamed, non-inheritable job and keep its sole handle.
