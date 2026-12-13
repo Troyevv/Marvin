@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         vm: [windows-11-arm]
-        case: [onFree, baseFree, offFree]
+        case: [baseRetryDesk, baseRepeatDesk]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -57,6 +57,8 @@ jobs:
           tar.exe -xf "$p/observer.zip" -C $p
           uv pip install --python "$p/python/python.exe" --target "$p/tools" --no-deps pywinauto comtypes six imageio-ffmpeg
           & "$p/python/python.exe" -I -c "import sys;sys.path[:0]=[sys.argv[1],sys.argv[2],sys.argv[3]];import windows_frame_evidence as w;w.prepare_hosted_desktop();w.wait_for_hosted_wsl_prompt()" "$p/tools" "$p/observer" (Resolve-Path tests).Path
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          Start-Sleep -Seconds 2
           & "$p/python/python.exe" -I -u packaging/pro01-measure.py '${{ matrix.case }}'
       - uses: actions/upload-artifact@v4
         if: always()

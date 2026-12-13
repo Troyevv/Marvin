@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import socket
 import subprocess
@@ -291,6 +292,14 @@ def observe(old, env):
         elif has_journal and not committed and (tx.WORK / "result.json").is_file():
             committed = clock()
             event("journal_gone", timestamp=committed)
+        if "error_kind" not in last and (tx.WORK/"error.json").exists():
+            with suppress(OSError,ValueError,pywintypes.error):
+                detail=snapshot(tx.WORK/"error.json").get("message","")
+                code=re.search(r"(WinError|Errno|exit status) (\d+)",detail)
+                known=["Старая версия", "Установлена неожиданная", "Новая версия", "Координатор", "Истекло время"]
+                category=next((prefix for prefix in known if detail.startswith(prefix)), "unclassified")
+                last["error_kind"]=code.group(0) if code else category
+                event("error_kind",code=last["error_kind"],phase=phase,profile_exists=tx.PROFILE.is_dir())
         if receipt.exists():
             with suppress(OSError, ValueError, pywintypes.error):
                 got = snapshot(receipt)
