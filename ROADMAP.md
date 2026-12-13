@@ -37,7 +37,7 @@
 | Порядок | Продуктовый пакет | Существующая задача |
 |---|---|---|
 | 1 | **HUD-A.** Локальные уведомления, содержательность карточек, рабочий контекстный арбитраж с сохранённым приоритетом критических предупреждений. Spansh и EDExo не требуются. [Первая постановка для Astra High](docs/design/edgpt-flight/implementation/ASTRA-HIGH.md#hud-a) | Локальная часть [#90](https://github.com/Troyevv/Marvin/issues/90), основа #62/#115, регрессия #105 |
-| 2 | **E1–E4.** Станции, торговцы и временная цель в Command, HUD и MCP → [оснащение](docs/integration/EDGPT-E2.md) → [атлас и верфь](docs/integration/EDGPT-E3.md) → история, избранное, сохранение целей и расширенные чтения MCP | [#122](https://github.com/Troyevv/Marvin/issues/122) и [#91](https://github.com/Troyevv/Marvin/issues/91) |
+| 2 | **E1–E4.** Станции, торговцы и временная цель в Command, HUD и MCP → [оснащение](docs/integration/EDGPT-E2.md) → [атлас и верфь](docs/integration/EDGPT-E3.md) → [история, избранное и последняя цель](docs/integration/EDGPT-E4.md) в Command. E3 принят, E4 на проверке. Остальные сценарии #122 открыты | [#122](https://github.com/Troyevv/Marvin/issues/122) и [#91](https://github.com/Troyevv/Marvin/issues/91) |
 | 3 | **X1–X3.** Полевой обзор → проверяемый каталог и прогноз → пробы, продажи и экспедиции | [#123](https://github.com/Troyevv/Marvin/issues/123) |
 
 Порядок задаёт очерёдность новых продуктовых пакетов EDGPT. Действующие условия Stabilization, регрессия входной сводки #105 и отдельное разрешение на начало реализации сохраняются. Выпуск локального HUD-A независим от готовности внешних провайдеров. [Постановки, зависимости и приёмка](docs/design/edgpt-flight/implementation/ASTRA-HIGH.md)

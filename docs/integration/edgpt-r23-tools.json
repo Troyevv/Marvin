@@ -3724,7 +3724,7 @@
     },
     "edgpt_set_guidance": {
       "name": "edgpt_set_guidance",
-      "description": "Select one eligible station from edgpt_search_galaxy for the live session. Requires edgpt_game and edgpt_guidance. Use data.revision (search_revision) and both decimal string IDs from one item within five minutes. For replacement pass current target.target_id from edgpt_get_guidance or conflict. On stale_target search again. On success shows the target in Command/HUD and requests one automatic clipboard overwrite with the system name. Repeating the same current target does not copy again. Check clipboard status with edgpt_get_guidance. No game input, route edits or external queries.",
+      "description": "Select one eligible station from edgpt_search_galaxy for the live session. Requires edgpt_game and edgpt_guidance. Use data.revision (search_revision) and both decimal string IDs from one item within five minutes. For replacement pass current target.target_id from edgpt_get_guidance or conflict. On stale_target search again. On success shows the target in Command/HUD and requests one automatic clipboard overwrite with the system name. Command keeps a private last-destination link across restarts without automatic guidance. Repeating the same current target does not copy again. Check clipboard status with edgpt_get_guidance. No game input, route edits or external queries.",
       "inputSchema": {
         "properties": {
           "search_revision": {
@@ -3777,7 +3777,7 @@
     },
     "edgpt_cancel_guidance": {
       "name": "edgpt_cancel_guidance",
-      "description": "Clear the current session's EDGPT station target by target.target_id from edgpt_get_guidance. Requires edgpt_game and edgpt_guidance. Returns none if already clear, conflict for a different target. No change to clipboard, game or NavRoute.",
+      "description": "Clear the current session's EDGPT station target by target.target_id from edgpt_get_guidance. Requires edgpt_game and edgpt_guidance. Returns none if already clear, conflict for a different target. Keeps Command's local last-destination link. No change to clipboard, game or NavRoute.",
       "inputSchema": {
         "properties": {
           "target_id": {

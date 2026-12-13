@@ -120,7 +120,7 @@ class Guidance:
         if not port or market not in data["shown"] or port.eligibility != "eligible":
             raise ValueError("stale_target")
         # A newer local inventory can supersede a shown offer within the five-minute window.
-        recheck = port.source == "Journal" and (port.matched_module is not None or port.matched_ship is not None)
+        recheck = port.source == "Journal" and (data.get("saved") or port.matched_module is not None or port.matched_ship is not None)
         page, scope, flight, rows = await asyncio.to_thread(
             self.search.read, *data["args"], local=recheck, with_flight=True)
         ticket = check() if check else None
@@ -128,9 +128,12 @@ class Guidance:
                 or page.revision != data["page"].revision or self.search.views.lookup(revision) is not view
                 or time.monotonic() >= data["expires"]):
             raise ValueError("stale_target")
+        if data.get("saved") and not page.ship_pad:
+            raise ValueError("stale_target")
         if recheck:
+            original = port
             port = next((r for r in rows if r.market_id == market and r.system_address == address), None)
-            if not port:
+            if not port or (port.name, port.system) != (original.name, original.system):
                 raise ValueError("stale_target")
         matches = select_ports([port], data["args"][2], page)
         if not matches or matches[0].eligibility != "eligible":
@@ -143,6 +146,20 @@ class Guidance:
         # A delayed retry after cancellation must not resurrect a consumed choice.
         if check and market in data["used"]:
             raise ValueError("stale_target")
+        # No clipboard/HUD publication until the private link is committed. A
+        # competing selection, revoke or expiry invalidates a waiting writer.
+        version = self.version
+
+        def current_selection():
+            if check:
+                check()
+            if self.version != version:
+                raise ValueError("conflict")
+            if self.search.views.lookup(revision) is not view or time.monotonic() >= data["expires"]:
+                raise ValueError("stale_target")
+
+        await asyncio.to_thread(self.search.save_port, view, port, flight["context"], "last", current_selection)
+        current_selection()
         data["used"].add(market)
         self.context, self.floor = flight["context"], flight["data_revision"]
         self.ticket, self.created = ticket, time.monotonic()

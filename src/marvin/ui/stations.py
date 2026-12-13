@@ -8,6 +8,8 @@ from PySide6.QtGui import QGuiApplication
 class StationPanel(QObject):
     changed = Signal()
     atlasChanged = Signal()
+    libraryChanged = Signal()
+    saved = Signal(bool)
 
     def __init__(self, panel):
         super().__init__(panel)
@@ -17,6 +19,9 @@ class StationPanel(QObject):
         self.delivered = None
         self.guide_error = ""
         self.anchor = None
+        self.library_intent = ""
+        self.library = {}
+        self.verifying = False
         self.filters = {}
         self.page = {}
         self.phase = "idle"
@@ -36,7 +41,7 @@ class StationPanel(QObject):
 
     state = Property("QVariantMap", lambda s: dict(page=s.page, phase=s.phase,
                      access=s.access, filters=s.filters, external=s.external,
-                     continuation=s.continuation, guideError=s.guide_error), notify=changed)
+                     continuation=s.continuation, guideError=s.guide_error, verifying=s.verifying), notify=changed)
 
     @Slot(result="QVariantList")
     def equipment(self):
@@ -58,15 +63,48 @@ class StationPanel(QObject):
         self.chart, self.atlas_phase = {}, phase
         self.atlasChanged.emit()
 
+    libraryState = Property("QVariantMap", lambda s: s.library, notify=libraryChanged)
+
+    @Slot(str, int, str)
+    def browse(self, shelf, offset, remove):
+        self.context_changed()
+        intent = self.library_intent = uuid4().hex
+        self.library = dict(phase="loading")
+        self.libraryChanged.emit()
+
+        def receive(reply):
+            if self.library_intent != intent:
+                return
+            if "items" in reply:
+                if offset and not reply["items"]:
+                    self.browse(shelf, 0, "")
+                    return
+                self.library = dict(reply, phase="done")
+            else:
+                self.library = dict(phase="error")
+            self.libraryChanged.emit()
+
+        self.panel.request("edgpt_station_search", dict(action="forget" if remove else "library",
+                           pilot=self.identity or None, entry=remove or None, intent=intent,
+                           shelf=shelf, offset=offset), receive, key="station-" + intent, trusted=True)
+
     @Slot("QVariantMap", bool)
-    def lookup(self, filters, external):
+    @Slot("QVariantMap", bool, bool)
+    def lookup(self, filters, external, remember=False):
         self.context_changed()
         self.cancel()
         self.reading_atlas = True
-        self.lookup_args = dict(system=filters, external=external)
+        self.lookup_args = dict(system=filters, external=external, pilot=self.identity or None, remember=remember)
         self.elapsed, self.intent = 0, uuid4().hex
         self.clear_atlas("loading")
         self.send("start", **self.lookup_args)
+
+    @Slot("QVariantMap")
+    def refine(self, system):
+        if self.identity and self.atlas_phase == "done":
+            token = uuid4().hex
+            self.panel.request("edgpt_station_search", dict(action="refine", system=system,
+                               pilot=self.identity, intent=token), key="station-" + token, trusted=True)
 
     def expire(self):
         if self.phase == "done":
@@ -81,9 +119,15 @@ class StationPanel(QObject):
         if self.identity != identity:
             self.filters = {}
             self.guide_error = ""
+            self.library_intent = ""
+            self.library = {}
         elif self.anchor == anchor:
             return
+        changed = self.identity != identity
         self.identity, self.anchor = identity, anchor
+        if changed:
+            self.libraryChanged.emit()
+        self.verifying = False
         self.cancel()
         self.page, self.phase = {}, "idle"
         self.clear_atlas()
@@ -97,9 +141,10 @@ class StationPanel(QObject):
             state = reply.get("status")
             self.access = reply.get("access", self.access)
             if state == "loading":
-                # One short probe per atlas page (usually a frozen cursor). Slow
-                # providers retain the existing polling cadence after that probe.
-                self.refresh.start(48 if self.reading_atlas and action == "start" else 160)
+                # Probe once for a fast local/cache hit. A frozen atlas continuation
+                # only checks its binding. Slow requests retain the 160 ms cadence.
+                first = 16 if self.reading_atlas and fields.get("cursor") else 48
+                self.refresh.start(first if action in ("start", "verify") else 160)
                 return
             if self.reading_atlas:
                 self.intent = ""
@@ -173,7 +218,8 @@ class StationPanel(QObject):
         self.send("access", access=access)
 
     @Slot("QVariantMap", bool, str)
-    def search(self, filters, external, cursor):
+    @Slot("QVariantMap", bool, str, bool)
+    def search(self, filters, external, cursor, remember=True, entry=None):
         self.context_changed()
         self.cancel()
         self.reading_atlas = False
@@ -186,10 +232,34 @@ class StationPanel(QObject):
             if type(size) is float and size.is_integer():
                 equipment["class"] = int(size)
         self.filters = filters
+        self.verifying = bool(entry)
         self.page, self.phase, self.intent = {}, "loading", uuid4().hex
         self.elapsed = 0
         self.changed.emit()
-        self.send("start", **filters, external=external, cursor=cursor or None)
+        if entry:
+            self.send("verify", pilot=self.identity, entry=entry)
+        else:
+            self.send("start", **filters, external=external, cursor=cursor or None,
+                      pilot=self.identity or None, remember=remember)
+
+    @Slot("QVariantMap", str)
+    def reopen(self, filters, entry):
+        self.search(filters, False, "", False, entry)
+
+    @Slot(int)
+    def favorite(self, index):
+        items = self.page.get("items", [])
+        if not 0 <= index < len(items):
+            return
+        port = items[index]
+        intent, pilot = uuid4().hex, self.identity
+
+        def receive(reply):
+            if self.identity == pilot:
+                self.saved.emit(reply.get("status") == "saved")
+        self.panel.request("edgpt_station_search", dict(action="favorite", intent=intent, pilot=pilot,
+                           search_revision=self.page["revision"], market_id=port["market_id"],
+                           system_address=port["system_address"]), receive, key="station-" + intent, trusted=True)
 
     @Slot(int, str)
     def act(self, index, action):
