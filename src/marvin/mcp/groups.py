@@ -24,6 +24,8 @@ class ProviderTool[Input: BaseModel, Output: BaseModel]:
     revision: int = 1
     requires: tuple[str, ...] = ()
     annotations: ToolAnnotations | None = None
+    # A synchronous snapshot check under LocalAccess.lock. No I/O or schema generation.
+    check_current: Callable[[], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -59,23 +61,27 @@ class Binding:
             raise ValueError("source_unavailable") from None
 
 
-def check_schema(schema):
+def check_schema(schema, *, dynamic_field=None, parameter_map=False, bounded=False):
     """Require closed, typed objects throughout the public provider contract."""
-    for definition in schema.get("$defs", {}).values():
-        check_schema(definition)
+    for name, definition in schema.get("$defs", {}).items():
+        check_schema(definition, dynamic_field="properties" if parameter_map and name == "Parameter" else None)
     if "$ref" in schema:
         if not schema["$ref"].startswith("#/$defs/"):
             raise ValueError("invalid_tool_schema")
     elif schema.get("type") == "object":
-        if schema.get("additionalProperties") is not False:
-            raise ValueError("invalid_tool_schema")
-        for field in schema.get("properties", {}).values():
-            check_schema(field)
+        extra = schema.get("additionalProperties")
+        if extra is not False:
+            if (not bounded or not isinstance(extra, dict)
+                    or type(schema.get("maxProperties")) is not int or not 0 <= schema["maxProperties"] <= 32):
+                raise ValueError("invalid_tool_schema")
+            check_schema(extra, bounded=True)
+        for name, field in schema.get("properties", {}).items():
+            check_schema(field, bounded=name == dynamic_field)
     elif schema.get("type") == "array":
-        check_schema(schema.get("items", {}))
+        check_schema(schema.get("items", {}), bounded=bounded)
     elif "anyOf" in schema or "oneOf" in schema:
         for option in schema.get("anyOf", schema.get("oneOf")):
-            check_schema(option)
+            check_schema(option, bounded=bounded)
     elif schema.get("type") not in {"string", "boolean", "integer", "number", "null"}:
         raise ValueError("invalid_tool_schema")
 
@@ -95,8 +101,11 @@ def compile_tool(owner, epoch, spec):
                 or model.model_config.get("extra") != "forbid"):
             raise ValueError("invalid_tool_schema")
     schema = inputs.model_json_schema()
-    check_schema(schema)
-    check_schema(outputs.model_json_schema(mode="serialization"))
+    stable_run = owner == "n8n" and spec.name == "marvin_server_run_workflow"
+    describe = owner == "n8n" and spec.name == "marvin_server_get_workflow_schema"
+    check_schema(schema, dynamic_field="input" if stable_run else None)
+    check_schema(outputs.model_json_schema(mode="serialization"),
+                 dynamic_field="result" if stable_run else None, parameter_map=describe)
     public = Tool(
         name=spec.name, description=spec.description,
         inputSchema=schema,

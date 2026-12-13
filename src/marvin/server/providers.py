@@ -58,6 +58,16 @@ class ServerRegistry(Registry):
                     self._gateway = gateway
         return self._gateway
 
+    @property
+    def workflow_provider(self):
+        module = self.modules.get("n8n")
+        if module is not None and module.state == "running":
+            from .n8n.provider import WorkflowProvider
+
+            if isinstance(module, WorkflowProvider):
+                return module
+        return None
+
     def check(self, grant, epoch=None):
         return self.access.require(grant, epoch)
 
@@ -96,6 +106,11 @@ class ServerRegistry(Registry):
                 or type(module.manifest.version) is not int):
             raise ValueError("invalid_provider")
         name = module.manifest.name
+        if name == "n8n":
+            from .n8n.provider import WorkflowProvider
+
+            if isinstance(module, WorkflowProvider) and module.registry is not self:
+                raise ValueError("invalid_provider")
         async with self.lifecycle:
             self.register(module)
         try:
