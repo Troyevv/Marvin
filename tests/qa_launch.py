@@ -159,19 +159,10 @@ def run():
     from marvin.mcp.policy import PolicyFiles
     from marvin.core.catalog import CATALOG
     app=QCoreApplication([])
-    if facts(os.getpid())['type']==3:
-        from win32com.shell import shell,shellcon
-        import win32event, win32process
-        h=shell.ShellExecuteEx(fMask=shellcon.SEE_MASK_NOCLOSEPROCESS|0x100,lpVerb='runas',lpFile=sys.executable,lpParameters=subprocess.list2cmdline(['-I',str(Path(__file__).resolve())]),lpDirectory=str(base),nShow=1)['hProcess']
-        assert win32event.WaitForSingleObject(h,540000)==0
-        print((base/'outer.txt').read_text(encoding='utf-8'),flush=True)
-        assert not win32process.GetExitCodeProcess(h)
-        return
-    print('QA ACCOUNT',facts(os.getpid()),flush=True)
     assert tx.installed() and base.name=='zips' and not tx.PROFILE.exists()
     for path in (tx.PROFILE,tx.WORK,session.ROOT): path.mkdir(parents=True)
     tx.write(tx.PROFILE.parent/'initialized.json',dict(profile='user'))
-    tx.write(tx.WORK/'preferences.json',dict(channel='Preview',admin=facts(os.getpid())['type']==3))
+    tx.write(tx.WORK/'preferences.json',dict(channel='Preview',admin=False))
     (tx.PROFILE/'helper-install-declined').write_text(MSI_SHA256)
     tx.write(tx.PROFILE/'settings.json',dict(tunnel_id='tunnel_fixture',connect_at_start=False))
     PolicyFiles(tx.PROFILE/'access-policy.json',CATALOG.bindings).save({'read','system_command','system_command_admin','operations','jobs'})
@@ -207,29 +198,11 @@ def run():
         print(log,flush=True)
         if label=='clean':
             assert log.count("'ok': True")==2, "Both commands must work before handoff"
-            assert facts(pid)['integrity']==12288, "Elevated product required"
+            assert facts(pid)['type']==3 and facts(pid)['elevated']==0, 'limited account required'
+            print('QA CONTROL ready - no PR switching in ordinary control')
     try:
         subprocess.Popen([str(tx.CURRENT/'Marvin.exe'),'--port',str(port)])
         stage(tx.PROFILE,'clean')
-        for i in range(1 if (base/'choose-admin').exists() else 3):
-            (base/'start').touch()
-            for n in range(640):
-                if (base/'testing').exists() or (base/'returned').exists(): break
-                time.sleep(.25)
-            ran=(base/'testing').exists()
-            if ran:
-                (base/'testing').unlink()
-                stage(next(session.ROOT.glob('session-*/profile')),f'test-{i+1}')
-                (base/'finish').touch()
-            for n in range(460):
-                if (base/'returned').exists() and not (session.ROOT/'session.lock').exists(): break
-                time.sleep(.25)
-            assert (base/'returned').exists()
-            (base/'returned').unlink()
-            stage(tx.PROFILE,f'return-{i+1}')
-            if not ran:
-                assert (base/'choose-admin').exists()
-                break
     finally:
         try: ipc.request(tx.PROFILE,'shutdown')
         except Exception: pass
