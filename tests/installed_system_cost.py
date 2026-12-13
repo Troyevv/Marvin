@@ -1,6 +1,7 @@
 """Measure the installed runtime and Qt client on a disposable Windows host."""
 
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -27,8 +28,12 @@ def wait_ms(ms):
     timer.setTimerType(Qt.TimerType.PreciseTimer)
     timer.setSingleShot(True)
     timer.timeout.connect(loop.quit)
-    timer.start(ms)
-    loop.exec()
+    # QTimer can wake a little ahead of the performance counter on Windows.
+    # Complete the remaining interval on the same clock used by phase().
+    end = time.perf_counter() + ms / 1000
+    while (remaining := end - time.perf_counter()) > 0:
+        timer.start(math.ceil(remaining * 1000))
+        loop.exec()
 
 
 def until(check, description, timeout=90):
