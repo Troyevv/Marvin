@@ -65,7 +65,7 @@ class Link:
             items.append(dict(name=tool.name, grant=grant,
                               read=bool(tool.annotations and tool.annotations.readOnlyHint),
                               schema=tool.inputSchema, description=tool.description or ""))
-        return items
+        return sorted(items, key=lambda item: item["name"])
 
     async def announce(self, action):
         tools = await self.catalogue()

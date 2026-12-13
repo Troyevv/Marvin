@@ -447,6 +447,18 @@ class Catalogue:
         self.seal("snapshot", snapshot)
         self.snapshot = snapshot
 
+    async def refresh_snapshot(self, http):
+        # A failed catalogue read leaves the last snapshot usable. Authentication
+        # failures (Mismatch) still stop the session and block automatic retries.
+        try:
+            async with asyncio.timeout(25):
+                snapshot = await fetch(http, self.connection.invitation, self.key, self.snapshot)
+            self.save_snapshot(snapshot)
+            self.problem = ""
+        except (Degraded, OSError, ValueError, httpx.HTTPError, tunnel.NativeError):
+            self.problem = "catalogue"
+        self.generation += 1
+
     async def link_session(self, link, child, http):
         self.refresh.clear()
         hello = await link.exchange("open")
@@ -456,6 +468,7 @@ class Catalogue:
             self.action = ""
             self.clear_pair()
             return
+        reading = None
         try:
             if self.action == "check" or self.connected_mode:
                 if not await link.check():
@@ -479,20 +492,24 @@ class Catalogue:
                     self.generation += 1
                 if not self.connected_mode:
                     break
+                if self.refresh.is_set() and not self.action:
+                    self.refresh.clear()
+                    if reading is None:
+                        # One UI request, scoped to this session. Keep the receiver
+                        # available even while metadata pages are still arriving.
+                        reading = asyncio.create_task(self.refresh_snapshot(http))
                 reply = await link.announce("poll")
+                if reading and reading.done():
+                    reading.result()
+                    reading = None
                 if call := reply.get("call"):
                     await link.respond(call, lambda: self.connected_mode and self.state == "connected")
                 else:
                     self.roster(reply)
-                if self.refresh.is_set():
-                    self.refresh.clear()
-                    if not self.action and self.connected_mode:
-                        # Opening settings must not rotate the live session or invalidate a pending reply.
-                        async with asyncio.timeout(8):
-                            snapshot = await fetch(http, self.connection.invitation, self.key, self.snapshot)
-                        self.save_snapshot(snapshot)
-                        self.generation += 1
         finally:
+            if reading:
+                reading.cancel()
+                await asyncio.gather(reading, return_exceptions=True)
             if child.poll() is None:
                 try:
                     async with asyncio.timeout(1):
