@@ -189,6 +189,13 @@ class Hardware(Observation):
     version: Name | None = None
     manufacturer: Name | None = None
 
+    @model_validator(mode="after")
+    def check_monitor_year(self):
+        # Older snapshots accepted the entire EDID byte range, including 1990 + 0xff.
+        if self.monitor and self.monitor.manufacture_year and self.monitor.manufacture_year > self.observed_at.year:
+            self.monitor = self.monitor.model_copy(update={"manufacture_year": None})
+        return self
+
 
 VolumeRole = Literal["user", "system", "service", "recovery", "unknown"]
 DriveLetter = Annotated[str, Field(pattern=r"^[A-Z]:$")]

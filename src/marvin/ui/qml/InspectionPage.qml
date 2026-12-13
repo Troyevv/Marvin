@@ -128,6 +128,13 @@ ColumnLayout {
     function measurement(m) {
         const labels={fan_speed:"Скорость вентилятора",voltage:"Напряжение",power:"Мощность",free:"Свободно",capacity:"Ёмкость",working_set:"Рабочая память",temperature:"Температура",clock:"Частота",cores:"Ядра",logical_processors:"Логические процессоры",gpu_load:"Загрузка GPU",cpu_load:"Загрузка CPU",cpu_min_interval_load:"Минимальная загрузка",cpu_sample_duration:"Интервал",ram_total:"Всего ОЗУ",ram_available:"Доступно ОЗУ",vram_total:"Видеопамять",vram_used:"Занято видеопамяти",latency:"Задержка",link_speed:"Скорость",uptime:"Время работы",wear:"Износ",power_on:"Наработка",read_uncorrected:"Ошибки чтения",write_uncorrected:"Ошибки записи",kernel_cpu_time:"Время ядра",user_cpu_time:"Время пользователя"}
         const units={rpm:" об/мин",volts:" В",watts:" Вт",percent:" %",celsius:" °C",seconds:" с",ms:" мс",MHz:" МГц",Mbps:" Мбит/с",hours:" ч",count:""}
+        if (m.name === "uptime" && m.unit === "seconds" && m.value != null) {
+            const total = Math.floor(m.value)
+            const days = Math.floor(total / 86400)
+            const clock = [Math.floor(total / 3600) % 24, Math.floor(total / 60) % 60, total % 60]
+                .map(n => String(n).padStart(2, "0")).join(":")
+            return labels.uptime + " · " + (days ? days + " д " : "") + clock
+        }
         return (labels[m.name]||m.name)+" · "+(m.value==null?reason(m.reason): m.unit==="bytes"?bytes(m.value):Number(m.value.toFixed(2))+(units[m.unit]||""))
     }
     function details(r) {

@@ -277,6 +277,8 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
                 capture(category)
                 if category == "hardware":
                     wait_ms(300)
+                    for seconds, duration in ((0, "00:00:00"), (3599.9, "00:59:59"), (93784, "1 д 02:03:04")):
+                        assert inspection.measurement(dict(name="uptime", value=seconds, unit="seconds")) == "Время работы · " + duration
                     counts = {src["source"]: src["rows"] for src in result["snapshot"]["sources"]}
                     proof["inventory_rows"] = counts
                     for source in ("board", "dimm", "monitor", "pnp"):

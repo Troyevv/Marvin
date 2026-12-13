@@ -767,6 +767,14 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(physical.physical.bus_type, "NVMe")
         self.assertEqual(readings.metrics[0].reason, "access_denied")
 
+    def test_monitor_year_in_saved_snapshots(self):
+        for year, expected in ((2024, 2024), (2025, None), (2245, None), (None, None)):
+            raw = dict(source="monitor", kind="graphics", name="Odyssey G60SD",
+                       observed_at="2024-12-31T23:59:59Z", monitor=dict(product_code="ABC", manufacture_year=year))
+            row = history.ROW.validate_json(json.dumps(raw))
+            self.assertEqual(row.monitor.manufacture_year, expected)
+            self.assertEqual(row.monitor.product_code, "ABC")
+
     def test_inventory_sources_are_bounded_and_separate(self):
         from marvin.system.module import grant_for
         keys = [s.key for s in SOURCES["hardware"]]
@@ -865,6 +873,9 @@ function Get-CimInstance($ClassName, $Property, $Filter, $Namespace, $OperationT
         'WmiMonitorID' {
             if ($Filter -ne 'Active = TRUE') { throw 'Active displays only' }
             [pscustomobject]@{UserFriendlyName=@(76,67,68,0,65); ManufacturerName=@(65,66,67); ProductCodeID=@(52,50); YearOfManufacture=2024}
+            foreach ($year in 2245, ([datetime]::UtcNow.Year + 1), 0) {
+                [pscustomobject]@{UserFriendlyName=@(76,67,68); ManufacturerName=@(65,66,67); ProductCodeID=@(52,50); YearOfManufacture=$year}
+            }
         }
         'Win32_PnPEntity' {
             if ($Filter -notmatch 'Present = TRUE') { throw 'Present devices only' }
@@ -901,6 +912,8 @@ foreach ($key in 'board','bios','dimm','monitor','pnp','denied') {
             else:
                 data = json.loads(line)
                 if "issue" not in data:
+                    if source == "monitor":
+                        self.assertIn(data["monitor"]["manufacture_year"], (2024, None))
                     records[source].append(provider.ROW.validate_python(dict(data, source=source)))
         self.assertIsNone(records["board"][0].version)
         self.assertEqual(str(records["bios"][0].bios_date), "2026-01-02")
@@ -915,6 +928,7 @@ foreach ($key in 'board','bios','dimm','monitor','pnp','denied') {
         self.assertIsNone(second.dimm.speed_mt_s)
         self.assertEqual(first.dimm.speed_mt_s, 6000)
         self.assertEqual(second.metrics[0].reason, "not_reported")
+        self.assertEqual([r.monitor.manufacture_year for r in records["monitor"]], [2024, None, None, None])
         self.assertEqual(records["monitor"][0].name, "LCD")
         self.assertEqual(records["monitor"][0].monitor.product_code, "42")
         valid, ambiguous = records["pnp"]

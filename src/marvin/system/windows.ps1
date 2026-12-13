@@ -162,7 +162,7 @@ try {
                 $model = EdidText $screen.UserFriendlyName
                 $vendor = EdidText $screen.ManufacturerName
                 $product = EdidText $screen.ProductCodeID
-                $year = if ($screen.YearOfManufacture -ge 1990 -and $screen.YearOfManufacture -le 2245) {
+                $year = if ($screen.YearOfManufacture -ge 1990 -and $screen.YearOfManufacture -le [datetime]::UtcNow.Year) {
                     $screen.YearOfManufacture
                 } else { Issue 'not_reported'; $null }
                 Emit @{kind='graphics';name=[string]$model;manufacturer=$vendor
