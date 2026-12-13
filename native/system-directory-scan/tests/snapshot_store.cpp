@@ -406,6 +406,19 @@ void budget_during_commit() {
     store.fill(s, false);
     assert(!s.entries && !s.files && !s.directories && !s.logical_bytes && !s.allocated_unique_bytes && s.memory_bytes);
 }
+void unlink_preserves_independent_partial() {
+    Store store({1, 0}, 8ULL << 20, 1ULL << 20, Reader::blocks);
+    assert(store.claim() == 0);
+    auto pending = store.pending();
+    store.stage(pending, {u"kept", {2, 1}, 7, 4096, 0, 0, MARVIN_SNAPSHOT_PARTIAL});
+    store.stage(pending, {u"removed", {2, 1}, 7, 8192});
+    store.commit_block(0, pending);
+    store.finish(0);
+    assert(store.node(1).flags & MARVIN_SNAPSHOT_PARTIAL);
+    assert(!store.hide(2, store.revision()));
+    assert(store.node(1).flags & MARVIN_SNAPSHOT_PARTIAL);
+    assert(!(store.node(1).flags & MARVIN_SNAPSHOT_COMPLETE));
+}
 void aliases_permuted() {
     std::array<Index, 4> order{0, 1, 2, 3};
     const Identity key{3, 4};
@@ -639,6 +652,7 @@ int main(int argc, char** argv) {
 #ifdef MARVIN_STORE_FAULTS
     rollback_across_pages();
 #endif
+    unlink_preserves_independent_partial();
     failed_block(); budget_during_commit(); aliases_permuted(); directory_transaction(); contradictory_links(); aliases_across_finished_branches(); unfinished_directory_limit();
     topology_and_pagination(); hardlinks_and_replay(); bounded_failure_keeps_accepted_rows(); overflow_has_no_phantom_entry();
     visibility_during_scan_and_hardlinks(); direct_node_boundaries(); atomic_bounded_view();
