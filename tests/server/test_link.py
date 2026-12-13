@@ -140,6 +140,18 @@ class Devices(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.structuredContent["device_id"], args["device_id"])
                 self.assertEqual(response.content[-1], reply.content[0])
 
+    async def test_server_only_before_first_desktop_pairing(self):
+        from marvin.server.pairing import devices
+
+        missing = Path(self.enterContext(tempfile.TemporaryDirectory())) / "marvin-desktops.json"
+        self.app.gateway.devices.clients = lambda: devices(missing)
+        response = await self.route("list_devices")
+        self.assertFalse(response.isError, response.structuredContent)
+        rows = response.structuredContent["devices"]
+        self.assertEqual([row["device_id"] for row in rows], [self.core.device_id])
+        missing.write_text("invalid")
+        self.assertTrue((await self.route("list_devices")).isError)
+
     async def test_between_polls_waits_only_for_same_session_and_revision(self):
         import asyncio
 

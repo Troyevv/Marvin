@@ -148,7 +148,12 @@ class Devices:
 
     def roster(self):
         result = []
-        for row in self.clients():
+        try:
+            rows = self.clients()
+        except FileNotFoundError:
+            # The installer creates the Desktop registry on the first pairing.
+            return result
+        for row in rows:
             if not row.link_digest:
                 continue
             try:
