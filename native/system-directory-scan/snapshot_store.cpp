@@ -15,6 +15,11 @@ namespace marvin_snapshot {
 namespace {
 constexpr U64 overhead = 32;
 constexpr Index hidden = 1u << 31;
+LinkConflict compare_sizes(const Node& a, const Node& b) noexcept {
+    if (a.allocated != b.allocated || a.unknown_allocations != b.unknown_allocations)
+        return LinkConflict::allocation;
+    return a.logical == b.logical ? LinkConflict::none : LinkConflict::logical;
+}
 U64 add_checked(U64 a, U64 b) {
     if (b > UINT64_MAX - a) throw StoreError{534};
     return a + b;
@@ -75,15 +80,17 @@ Index Store::find_name(Index parent, std::u16string_view name, U64 hash) const {
     }
     return none;
 }
-Index Store::find_identity(Identity identity) const {
-    if (by_identity_.empty()) return none;
+std::size_t Store::identity_slot(Identity identity) const {
     auto slot = static_cast<std::size_t>(identity_hash(identity)) & (by_identity_.size() - 1);
     while (by_identity_[slot] != none) {
         auto id = by_identity_[slot];
-        if (nodes_[id].identity == identity) return id;
+        if (nodes_[id].identity == identity) break;
         slot = (slot + 1) & (by_identity_.size() - 1);
     }
-    return none;
+    return slot;
+}
+Index Store::find_identity(Identity identity) const {
+    return by_identity_.empty() ? none : by_identity_[identity_slot(identity)];
 }
 void Store::index_name(Index id) {
     auto slot = static_cast<std::size_t>(nodes_[id].name_hash) & (by_name_.size() - 1);
@@ -172,7 +179,7 @@ Index Store::rank_next(Index id, unsigned which) const {
     }
     return parent;
 }
-Store::Store(Identity root, U64 limit, U64 reserve) : budget_(limit, reserve), nodes_(&budget_),
+Store::Store(Identity root, U64 limit, U64 reserve, Reader reader) : reader_(reader), budget_(limit, reserve), nodes_(&budget_),
     names_(&budget_), categories_(&budget_), by_name_(&budget_), by_identity_(&budget_) {
     nodes_.ensure(1);
     categories_.ensure(1); categories_.append({});
@@ -189,7 +196,14 @@ bool Store::visible(Index id) const { return id < nodes_.size() && !(nodes_[id].
 void Store::enqueue(Index id) {
     auto& node = nodes_[id];
     if (node.enqueued || node.enumeration_done || !visible(id)) return;
-    node.next_pending = none; node.enqueued = true;
+    node.enqueued = true;
+    if (reader_ == Reader::lifo || reader_ == Reader::blocks) {
+        node.next_pending = pending_head_;
+        pending_head_ = id;
+        ++status_.queue_depth;
+        return;
+    }
+    node.next_pending = none;
     if (pending_tail_ == none) pending_head_ = id;
     else nodes_[pending_tail_].next_pending = id;
     pending_tail_ = id; ++status_.queue_depth;
@@ -206,7 +220,76 @@ Index Store::claim() {
     return none;
 }
 void Store::requeue(Index id) { enqueue(id); }
+void Store::stage(Pending& pending, const Entry& entry) {
+    if (entry.name.empty() || entry.name.size() > 255) throw StoreError{13};
+    if (pending.empty() || pending.back().count == std::size(pending.back().rows) ||
+        entry.name.size() > std::size(pending.back().names) - pending.back().units)
+        pending.emplace_back();
+    auto& block = pending.back();
+    auto* text = block.names + block.units;
+    std::copy(entry.name.begin(), entry.name.end(), text);
+    auto& row = block.rows[block.count++];
+    row = entry;
+    row.name = {text, entry.name.size()};
+    block.units += Index(entry.name.size());
+}
+void Store::rollback_tail(std::size_t first) noexcept {
+    // The name table cannot grow during staging. Reverse insertion order
+    // therefore leaves no holes in any surviving linear-probe chain.
+    while (nodes_.size() > first) {
+        const Index id = Index(nodes_.size() - 1);
+        auto& n = nodes_[id];
+        const bool directory = (n.flags & MARVIN_SNAPSHOT_DIRECTORY) != 0;
+        auto& global = directory ? directories_rank_ : files_rank_;
+        if (global == id || n.rank[1].parent != none) rank_remove(global, id, 1);
+        rank_remove(nodes_[n.parent].children, id, 0);
+        auto slot = std::size_t(n.name_hash) & (by_name_.size() - 1);
+        while (by_name_[slot] != id) slot = (slot + 1) & (by_name_.size() - 1);
+        by_name_[slot] = none;
+        names_.truncate(n.name_offset);
+        if (directory) categories_.truncate(n.category);
+        nodes_.truncate(id);
+    }
+}
+void Store::commit_block(Index parent, Pending& pending) {
+    if (pending.empty() || !visible(parent)) throw StoreError{13};
+    const auto& block = pending.front();
+    if (!block.count || block.count > std::size(block.rows)) throw StoreError{13};
+    const auto first = nodes_.size();
+    prepare_table(by_name_, first - 1 + block.count, false);
+    Delta delta;
+    Index changes = 0;
+    try {
+        // Only the tail, name slots and ranks change under the owner lock.
+        // No alias, ancestor, queue or status write until every row fits.
+        Index files = 0;
+        for (Index i = 0; i < block.count; ++i) {
+            const auto& e = block.rows[i];
+            if (insert(parent, e, delta, &changes) && !(e.flags & MARVIN_SNAPSHOT_DIRECTORY)) ++files;
+        }
+        prepare_table(by_identity_, identities_ + files, true);
+    } catch (...) {
+        rollback_tail(first);
+        throw;
+    }
+    if (changes) {
+        status_.changed_entries += changes;
+        mark_partial(parent);
+        ++status_.revision;
+    }
+    // No allocation below. insert checked both root sums against the whole
+    // delta, which also bounds every descendant, category and unique sum.
+    for (auto i = first; i < nodes_.size(); ++i) {
+        const auto& n = nodes_[i];
+        account(Index(i), n.flags & MARVIN_SNAPSHOT_DIRECTORY ? none : find_identity(n.identity), delta);
+    }
+    apply(parent, delta);
+    pending.pop_front();
+}
 bool Store::add(Index parent, const Entry& e, Delta& delta) {
+    return insert(parent, e, delta, nullptr);
+}
+bool Store::insert(Index parent, const Entry& e, Delta& delta, Index* deferred_changes) {
     if (e.name.empty() || e.name.size() > 255 || e.logical < 0 || e.allocated < -1 ||
         e.identity == Identity{} || e.category >= MARVIN_SNAPSHOT_CATEGORIES || parent >= nodes_.size()) throw StoreError{13};
     auto& p = nodes_[parent];
@@ -219,6 +302,7 @@ bool Store::add(Index parent, const Entry& e, Delta& delta) {
         const auto& previous = nodes_[old];
         if (!(previous.identity == e.identity) || bool(previous.flags & MARVIN_SNAPSHOT_DIRECTORY) != directory ||
             (!directory && (previous.logical != U64(e.logical) || previous.allocated != U64((std::max)(e.allocated, std::int64_t(0)))))) {
+            if (deferred_changes) { ++*deferred_changes; return false; }
             ++status_.changed_entries;
             for (auto n = parent; n != none; n = nodes_[n].parent) nodes_[n].flags |= MARVIN_SNAPSHOT_PARTIAL;
             ++status_.revision;
@@ -226,10 +310,10 @@ bool Store::add(Index parent, const Entry& e, Delta& delta) {
         return false; // Replay of a paused directory never contributes twice.
     }
     if (nodes_.size() >= none) throw MemoryLimit{};
-    Index same = directory ? none : find_identity(e.identity);
+    Index same = directory || deferred_changes ? none : find_identity(e.identity);
     // Every possible allocation occurs before the new node becomes observable.
     prepare_table(by_name_, nodes_.size(), false);
-    if (!directory && same == none) prepare_table(by_identity_, identities_ + 1, true);
+    if (!deferred_changes && !directory && same == none) prepare_table(by_identity_, identities_ + 1, true);
     nodes_.ensure(nodes_.size() + 1);
     names_.ensure(names_.size() + e.name.size());
     if (directory) categories_.ensure(categories_.size() + 1);
@@ -241,7 +325,7 @@ bool Store::add(Index parent, const Entry& e, Delta& delta) {
     // arithmetic failure must not leave an uninserted contribution to apply().
     add_checked(nodes_[0].logical, next_logical);
     add_checked(nodes_[0].allocated, next_allocated);
-    if (!directory) {
+    if (!directory && !deferred_changes) {
         add_checked(status_.logical_bytes, logical);
         add_checked(status_.category_bytes[e.category], logical);
         if (same == none || !nodes_[same].next_pending) add_checked(status_.allocated_unique_bytes, allocated);
@@ -254,6 +338,7 @@ bool Store::add(Index parent, const Entry& e, Delta& delta) {
     if (!directory) {
         n.flags |= MARVIN_SNAPSHOT_COMPLETE; n.enumeration_done = n.subtree_done = true;
         n.next_pending = same == none ? 1 : 0;
+        if (historical(reader_)) n.next_alias = none;
     }
     const Index id = Index(nodes_.size());
     for (auto ch : e.name) names_.append(ch);
@@ -261,38 +346,85 @@ bool Store::add(Index parent, const Entry& e, Delta& delta) {
     nodes_.append(n); index_name(id);
     delta.logical = next_logical; delta.allocated = next_allocated;
     rank_insert(nodes_[parent].children, id, 0);
+#ifdef MARVIN_STORE_FAULTS
+    if (deferred_changes && fail_rank_after && !--fail_rank_after) throw StoreError{13};
+#endif
     rank_insert(directory ? directories_rank_ : files_rank_, id, 1);
+#ifdef MARVIN_STORE_FAULTS
+    if (deferred_changes && fail_rank_after && !--fail_rank_after) throw StoreError{13};
+#endif
+    if (!deferred_changes) account(id, same, delta);
+    return true;
+}
+void Store::account(Index id, Index same, Delta& delta) noexcept {
+    auto& n = nodes_[id];
+    const Index parent = n.parent;
+    const bool directory = (n.flags & MARVIN_SNAPSHOT_DIRECTORY) != 0;
+    const U64 logical = n.logical, allocated = n.allocated;
+    // Only propagate input coverage after the whole block has succeeded.
+    if (historical(reader_) && (n.flags & MARVIN_SNAPSHOT_PARTIAL)) mark_partial(id);
     ++status_.entries;
     if (directory) {
         ++delta.directories; ++nodes_[parent].open_children; ++status_.directories; enqueue(id);
     } else {
         ++delta.files; delta.unknown += n.unknown_allocations; ++status_.files;
         status_.logical_bytes += logical;
-        status_.category_bytes[e.category] += logical;
-        ++status_.category_files[e.category];
-        delta.categories.bytes[e.category] += logical; ++delta.categories.files[e.category];
+        status_.category_bytes[n.category] += logical;
+        ++status_.category_files[n.category];
+        delta.categories.bytes[n.category] += logical; ++delta.categories.files[n.category];
         if (same == none || !nodes_[same].next_pending) {
             if (same == none) index_identity(id);
-            else {
+            else if (historical(reader_)) {
+                by_identity_[identity_slot(n.identity)] = id;
+                n.next_pending = 1;
+            } else {
                 // Its former aliases were all withheld. The identity index is
                 // retained, but a newly observed allowed alias is a fresh size
                 // observation and the sole contributor to unique allocation.
                 nodes_[same].next_pending = 1;
+                nodes_[same].logical = logical;
+                nodes_[same].link_conflict = LinkConflict::none;
                 nodes_[same].allocated = allocated;
                 nodes_[same].unknown_allocations = n.unknown_allocations;
             }
             status_.allocated_unique_bytes += allocated;
             status_.allocated_unknown_files += n.unknown_allocations;
         } else {
-            ++nodes_[same].next_pending;
+            n.next_pending = 0;
+            auto& first = nodes_[same];
+            ++first.next_pending;
             ++status_.hardlink_names;
-            if (nodes_[same].allocated != allocated || nodes_[same].unknown_allocations != n.unknown_allocations) {
+            if (historical(reader_)) reconcile_link(same, id);
+            else if (first.allocated != allocated || first.unknown_allocations != n.unknown_allocations) {
                 ++status_.changed_entries;
                 for (auto ancestor = parent; ancestor != none; ancestor = nodes_[ancestor].parent) nodes_[ancestor].flags |= MARVIN_SNAPSHOT_PARTIAL;
             }
         }
     }
-    return true;
+}
+void Store::mark_partial(Index id) noexcept {
+    for (auto at = id; at != none; at = nodes_[at].parent)
+        nodes_[at].flags = (nodes_[at].flags | MARVIN_SNAPSHOT_PARTIAL) & ~MARVIN_SNAPSHOT_COMPLETE;
+}
+void Store::reconcile_link(Index primary, Index alias) {
+    auto& first = nodes_[primary];
+    auto& current = nodes_[alias];
+    current.next_alias = first.next_alias;
+    first.next_alias = alias;
+    const auto previous = first.link_conflict;
+    first.link_conflict = (std::max)(previous, compare_sizes(first, current));
+    if (first.link_conflict == LinkConflict::none) return;
+    if (first.link_conflict == LinkConflict::allocation && previous != LinkConflict::allocation) {
+        status_.allocated_unique_bytes -= first.allocated;
+        if (!first.unknown_allocations) ++status_.allocated_unknown_files;
+    }
+    if (previous == LinkConflict::none) {
+        ++status_.changed_entries;
+        // A pre-existing PARTIAL says nothing about the other aliases.
+        for (auto link = primary; link != none; link = nodes_[link].next_alias) mark_partial(link);
+    } else {
+        mark_partial(alias);
+    }
 }
 void Store::apply(Index parent, const Delta& delta) {
     if (!(delta.logical || delta.allocated || delta.files || delta.directories || delta.unknown)) return;
@@ -324,9 +456,12 @@ void Store::finish(Index id, const Coverage& c, Index error) {
     auto& n = nodes_[id];
     if (n.enumeration_done || !visible(id)) return;
     n.enumeration_done = true; n.error = error; ++status_.directories_done;
-    status_.policy_excluded += c.policy; status_.reparse_excluded += c.reparse;
-    status_.inaccessible_files += c.denied_files; status_.inaccessible_directories += c.denied_directories;
-    status_.changed_entries += c.changed; status_.io_errors += c.errors;
+    status_.policy_excluded = add_checked(status_.policy_excluded, c.policy);
+    status_.reparse_excluded = add_checked(status_.reparse_excluded, c.reparse);
+    status_.inaccessible_files = add_checked(status_.inaccessible_files, c.denied_files);
+    status_.inaccessible_directories = add_checked(status_.inaccessible_directories, c.denied_directories);
+    status_.changed_entries = add_checked(status_.changed_entries, c.changed);
+    status_.io_errors = add_checked(status_.io_errors, c.errors);
     if (error || c.policy || c.reparse || c.denied_files || c.denied_directories || c.changed || c.errors) {
         for (auto ancestor = id; ancestor != none; ancestor = nodes_[ancestor].parent) nodes_[ancestor].flags |= MARVIN_SNAPSHOT_PARTIAL;
     }
@@ -360,10 +495,10 @@ std::u16string Store::relative(Index id) const {
     std::u16string result(path_units(id), u'\0');
     copy_path(id, reinterpret_cast<unsigned char*>(result.data()), Index(result.size())); return result;
 }
-void Store::fill(MarvinSnapshotStatus& status) const {
-    status = status_;
+void Store::fill(MarvinSnapshotStatus& status, bool include_tree) const {
+    status = include_tree ? status_ : MarvinSnapshotStatus{};
     status.size = sizeof(status); status.abi = MARVIN_SNAPSHOT_ABI;
-    status.directories_pending = directories_pending();
+    status.directories_pending = include_tree ? directories_pending() : 0;
     status.memory_bytes = budget_.current(); status.memory_peak_bytes = budget_.peak();
     status.memory_limit_bytes = budget_.limit(); status.worker_reserve_bytes = budget_.reserve();
 }
@@ -413,6 +548,31 @@ std::uint32_t Store::summary(U64 value, U64 expected, MarvinSnapshotSummary* res
     }
     return 0;
 }
+void Store::unlink_alias(Index id) noexcept {
+    auto& slot = by_identity_[identity_slot(nodes_[id].identity)];
+    auto& old = nodes_[slot];
+    const Index remaining = --old.next_pending;
+    if (old.link_conflict == LinkConflict::allocation) --status_.allocated_unknown_files;
+    else {
+        status_.allocated_unique_bytes -= old.allocated;
+        status_.allocated_unknown_files -= old.unknown_allocations;
+    }
+    if (!remaining) return; // Keep the occupied hash slot for a later observation.
+    --status_.hardlink_names;
+    Index* link = &slot;
+    while (*link != id) link = &nodes_[*link].next_alias;
+    *link = nodes_[id].next_alias;
+    auto& first = nodes_[slot];
+    first.next_pending = remaining;
+    // Removal can prove agreement among surviving sizes. It cannot prove
+    // coverage or undo a contradictory observation in this historical scan.
+    first.link_conflict = LinkConflict::none;
+    for (auto at = first.next_alias; at != none; at = nodes_[at].next_alias)
+        first.link_conflict = (std::max)(first.link_conflict, compare_sizes(first, nodes_[at]));
+    if (first.link_conflict == LinkConflict::allocation || first.unknown_allocations)
+        ++status_.allocated_unknown_files;
+    else status_.allocated_unique_bytes += first.allocated;
+}
 void Store::hide_tree(Index first) {
     // Sibling treaps stay intact inside a withheld subtree. Their stable parent
     // links provide allocation-free DFS, while its nodes leave global ranks.
@@ -430,12 +590,16 @@ void Store::hide_tree(Index first) {
             rank_remove(files_rank_, id, 1);
             --status_.files; status_.logical_bytes -= n.logical;
             status_.category_bytes[n.category] -= n.logical; --status_.category_files[n.category];
-            const Index primary = find_identity(n.identity); assert(primary != none);
-            auto& identity = nodes_[primary]; assert(identity.next_pending);
-            if (--identity.next_pending) --status_.hardlink_names;
+            if (historical(reader_)) unlink_alias(id);
             else {
-                status_.allocated_unique_bytes -= identity.allocated;
-                status_.allocated_unknown_files -= identity.unknown_allocations;
+                const Index primary = find_identity(n.identity); assert(primary != none);
+                auto& identity = nodes_[primary]; assert(identity.next_pending);
+                if (--identity.next_pending) --status_.hardlink_names;
+                else if (identity.link_conflict == LinkConflict::allocation) --status_.allocated_unknown_files;
+                else {
+                    status_.allocated_unique_bytes -= identity.allocated;
+                    status_.allocated_unknown_files -= identity.unknown_allocations;
+                }
             }
         }
         if (n.children != none) { id = rank_select(n.children, 0, 0); continue; }

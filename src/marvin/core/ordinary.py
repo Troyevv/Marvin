@@ -23,25 +23,21 @@ def elevated():
 
 
 def _filtered(process):
-    """UAC linked token, or Windows' normal-user restriction on non-split accounts."""
-    import win32security as security
+    """Compute a restricted primary token for both kinds of administrator.
+
+    TokenLinkedToken is not a guarantee of an assignable primary token.
+    Use the same Windows NormalUser policy as for non-split accounts.
+    """
     api = c.WinDLL("advapi32", use_last_error=True, winmode=0x800)
     result = w.HANDLE()
-    if security.GetTokenInformation(process, security.TokenElevationType) == 2:
-        count = w.DWORD()
-        if not api.GetTokenInformation(w.HANDLE(int(process)), 19, c.byref(result), c.sizeof(result), c.byref(count)):
-            raise PermissionError("permission_denied")
-    else:
-        # No split token (e.g. Windows Server CI). Never fall back to the
-        # parent token. SAFER_LEVELID_NORMALUSER removes admin SIDs/privileges.
-        level = w.HANDLE()
-        if not api.SaferCreateLevel(1, 0x20000, 1, c.byref(level), None):
-            raise PermissionError("permission_denied")
-        try:
-            if not api.SaferComputeTokenFromLevel(level, w.HANDLE(int(process)), c.byref(result), 0, None):
-                raise PermissionError("permission_denied")
-        finally:
-            api.SaferCloseLevel(level)
+    level = w.HANDLE()
+    if not api.SaferCreateLevel(1, 0x20000, 1, c.byref(level), None):
+        raise PermissionError("permission_denied") from c.WinError(c.get_last_error())
+    try:
+        if not api.SaferComputeTokenFromLevel(level, w.HANDLE(int(process)), c.byref(result), 0, None):
+            raise PermissionError("permission_denied") from c.WinError(c.get_last_error())
+    finally:
+        api.SaferCloseLevel(level)
     return result.value
 
 
@@ -60,6 +56,8 @@ def primary():
             raise PermissionError("permission_denied") from exc
         handles.callback(win32api.CloseHandle, token)
         info = security.GetTokenInformation
+        if info(token, security.TokenType) != security.TokenPrimary:
+            raise PermissionError("permission_denied")
         sid, _ = info(token, security.TokenIntegrityLevel)
         if sid.GetSubAuthority(sid.GetSubAuthorityCount()-1) > 0x2000:
             # Windows can retain High integrity on a SAFER token.
@@ -67,8 +65,9 @@ def primary():
                 _fields_ = [("sid", w.LPVOID), ("attributes", w.DWORD)]
             medium = c.create_string_buffer(b"\x01\x01" + (16).to_bytes(6, "big") + (8192).to_bytes(4, "little"))
             label = Label(c.addressof(medium), 0x20)
-            if not c.windll.advapi32.SetTokenInformation(w.HANDLE(token), 25, c.byref(label), c.sizeof(label) + 12):
-                raise PermissionError("permission_denied")
+            api = c.WinDLL("advapi32", use_last_error=True, winmode=0x800)
+            if not api.SetTokenInformation(w.HANDLE(token), 25, c.byref(label), c.sizeof(label) + 12):
+                raise PermissionError("permission_denied") from c.WinError(c.get_last_error())
         sid, _ = info(token, security.TokenIntegrityLevel)
         if (sid.GetSubAuthority(sid.GetSubAuthorityCount()-1) > 0x2000
                 or info(token, security.TokenUser)[0] != info(process, security.TokenUser)[0]

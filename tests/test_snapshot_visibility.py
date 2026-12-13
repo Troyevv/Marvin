@@ -284,6 +284,59 @@ class SnapshotVisibilityTests(unittest.TestCase):
                 self.guard.revalidate_rows(None)
             opened.assert_not_called()
 
+    def test_empty_directory_added_during_historical_scan_only_marks_stale(self):
+        self.guard.prepare_historical()
+        (self.root / "new").mkdir()
+        self.names.notices = [(1, "new")]
+        result = self.guard.check()
+        self.assertFalse(result["fresh"])
+        self.assertEqual(result["visibility"], "verified", result)
+        (self.root / "new" / "unverified").mkdir()
+        self.names.notices = [(5, "new")]
+        self.assertEqual(self.guard.check()["visibility"], "unverified")
+
+    def test_historical_acl_event_after_prior_staleness_rejects_ticket_without_hiding_totals(self):
+        self.guard.prepare_historical()
+        self.data.changed = True
+        self.security.rearm = lambda: setattr(self.security, "changed", False)
+        for _ in range(2):
+            ticket = self.guard.begin()
+            self.assertIsNotNone(ticket)
+            self.security.changed = True
+            self.assertIsNone(self.guard.publication_state(ticket))
+            self.assertEqual(self.guard.check()["visibility"], "verified")
+        self.assertTrue(self.guard.end(self.guard.begin()))
+
+    def test_private_create_then_replace_coalesces_before_identity_check(self):
+        from unittest.mock import Mock
+
+        path = self.root.parent / "profile"
+        # A second change has already happened while the first notification
+        # was latched. FindNext can therefore signal immediately on rearm.
+        old, new = Signal(), Signal()
+        old.changed = True
+        old.rearm = lambda: None
+        self.guard.private_watches = [old]
+        self.guard.private = {path: (7, 50)}
+        self.guard.policy_generation = self.scope.private_roots.generation
+        self.guard.private_reader = Mock()
+        self.guard.private_reader.status.return_value = {"state": "completed"}
+        with patch.object(self.guard, "_private_binding", return_value=self.guard.private), \
+                patch.object(visibility, "_Signal", return_value=new):
+            self.assertFalse(self.guard._policy_changed())
+            self.assertTrue(old.closed)
+            self.assertFalse(new.closed)
+            self.guard.private_reader.verify_private.assert_called_once_with(path)
+
+    def test_restored_private_policy_does_not_resurrect_generation(self):
+        self.guard.prepare_historical()
+        ticket = self.guard.begin()
+        outside = self.root.parent / "private"
+        self.scope.private_roots.add(outside)
+        self.scope.private_roots.discard(outside)
+        self.assertFalse(self.guard.end(ticket))
+        self.assertIsNone(self.guard.begin())
+
     def test_closed_guard_cannot_publish_and_releases_all_handles(self):
         ticket = self.guard.begin()
         self.guard.close()
