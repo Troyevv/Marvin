@@ -169,8 +169,12 @@ class LocalMCP:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        headers = Headers(scope=scope)
         path = scope["path"]
+        if path == "/mcp":
+            # Official tunnel discovery carries this ingress metadata. Never trust
+            # or forward it. The route credential below is still mandatory.
+            scope = dict(scope, headers=[h for h in scope["headers"] if h[0] != b"x-forwarded-client-cert"])
+        headers = Headers(scope=scope)
         if (headers.getlist("host") != [self.host]
                 or headers.getlist("origin") not in ([], ["http://" + self.host])
                 or any(name in ("x-marvin-transport", "forwarded", "x-real-ip")
