@@ -141,9 +141,10 @@ class StationPanel(QObject):
             state = reply.get("status")
             self.access = reply.get("access", self.access)
             if state == "loading":
-                # One short probe per atlas page (usually a frozen cursor). Slow
-                # providers retain the existing polling cadence after that probe.
-                self.refresh.start(48 if self.reading_atlas and action == "start" else 160)
+                # Probe once for a fast local/cache hit. A frozen atlas continuation
+                # only checks its binding. Slow requests retain the 160 ms cadence.
+                first = 16 if self.reading_atlas and fields.get("cursor") else 48
+                self.refresh.start(first if action in ("start", "verify") else 160)
                 return
             if self.reading_atlas:
                 self.intent = ""
