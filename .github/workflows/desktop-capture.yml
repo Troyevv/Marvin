@@ -21,42 +21,9 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --python 3.12
       - name: Record tray on disposable desktop
-        run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python ci/ordinary.py tests/first_open_windows.py "$env:RUNNER_TEMP/desktop"
+        run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python tests/first_open_windows.py --drive tests/first_open_windows.py "$env:RUNNER_TEMP/desktop"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: desktop-${{ matrix.os }}
           path: ${{ runner.temp }}/desktop/*.png
-  ownership:
-    strategy:
-      matrix:
-        os: [windows-2022, windows-latest, windows-11-arm]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - name: Confirm shell integrity
-        run: |
-          Add-Type -TypeDefinition @"
-          using System;
-          using System.Runtime.InteropServices;
-          public class ShellInfo {
-              [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
-              [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr handle, out int pid);
-              [DllImport("advapi32.dll", SetLastError=true)] public static extern bool OpenProcessToken(IntPtr process, int access, out IntPtr h);
-              [DllImport("advapi32.dll", SetLastError=true)] public static extern bool GetTokenInformation(IntPtr t, int c, out int v, int n, out int len);
-              [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
-          }
-          "@
-          $shell=0
-          [ShellInfo]::GetWindowThreadProcessId([ShellInfo]::GetShellWindow(),[ref]$shell)
-          foreach ($n in $shell,$PID) {
-            $p=Get-Process -Id $n
-            $h=[IntPtr]::Zero
-            $t=0
-            $l=0
-            if (![ShellInfo]::OpenProcessToken($p.Handle,8,[ref]$h)) {throw 'cannot query'}
-            foreach ($c in 18,20) {
-              if (![ShellInfo]::GetTokenInformation($h,$c,[ref]$t,4,[ref]$l)) {throw 'cannot read'}
-              Write-Host QA $p.Name $c $t
-            }
-            [ShellInfo]::CloseHandle($h)
-          }

@@ -35,6 +35,7 @@ def click_registered_icon(windows):
         ident = NotificationId(ctypes.sizeof(NotificationId), hwnd, 0)
         rect = wintypes.RECT()
         hr = ctypes.windll.shell32.Shell_NotifyIconGetRect(ctypes.byref(ident), ctypes.byref(rect))
+        print("QA tray", hwnd,hr,(rect.left,rect.top,rect.right,rect.bottom), flush=True)
         if hr < 0 or rect.right <= rect.left or rect.bottom <= rect.top:
             continue
         point = ((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
@@ -44,7 +45,7 @@ def click_registered_icon(windows):
             continue
         klass = win32gui.GetClassName(root)
         in_overflow = klass in ("NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland")
-        if in_overflow:
+        if in_overflow or (klass == "Shell_TrayWnd" and hr == 0):
             mouse.double_click(coords=point)
             return True
     return False
@@ -81,6 +82,27 @@ def open_from_notification_area(assistant, windows):
                     return True
             break
     return False
+
+
+def drive_explorer():
+    # Explorer belongs to the hosted desktop account. Keep the application
+    # and its IPC client under the separate ordinary test account. The only
+    # two signals accepted here mean "click this known tray icon".
+    def icons():
+        result=[]
+        win32gui.EnumWindows(lambda h,_: result.append((h,win32gui.GetWindowText(h),False)), None)
+        return [r for r in result if r[1]=="QTrayIconMessageWindow"]
+    dest = Path(sys.argv[3])
+    with subprocess.Popen([sys.executable, "ci/ordinary.py", *sys.argv[2:]]) as child:
+        while child.poll() is None:
+            for name in ("marvin", "covas"):
+                request = dest / (name + ".open")
+                if request.exists():
+                    clicked = open_from_notification_area(name, icons)
+                    print("Explorer notification click", name, clicked, flush=True)
+                    request.unlink(missing_ok=True)
+            time.sleep(.05)
+        return child.returncode
 
 
 def record(profile, target, assistant, on_open=None):
@@ -141,7 +163,15 @@ def record(profile, target, assistant, on_open=None):
 
     def open_and_wait():
         for attempt in range(3):
-            open_from_notification_area(assistant, windows)
+            if os.environ.get("MARVIN_CI_TRAY_DRIVER"):
+                signal = target / (assistant + ".open")
+                signal.touch()
+                until = time.monotonic() + 5
+                while signal.exists() and time.monotonic() < until:
+                    time.sleep(.05)
+                assert not signal.exists(), "Desktop driver failed to acknowledge the tray click"
+            else:
+                open_from_notification_area(assistant, windows)
             deadline = time.monotonic() + 1.3
             while time.monotonic() < deadline:
                 if visible():
@@ -213,6 +243,9 @@ if __name__ == "__main__":
         return True
     win32gui.EnumWindows(minimize_console, None)
     app = QCoreApplication([])
+    if sys.argv[1] == "--drive":
+        os.environ["MARVIN_CI_TRAY_DRIVER"] = "1"
+        raise SystemExit(drive_explorer())
     dest = Path(sys.argv[1])
     dest.mkdir(parents=True, exist_ok=True)
     for assistant in ("marvin", "covas"):

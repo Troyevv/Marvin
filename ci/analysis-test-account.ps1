@@ -65,25 +65,13 @@ $argv = $plan.argv
 $log = Join-Path $PSScriptRoot 'result.log'
 & $Python -I -c 'import ctypes; assert not ctypes.windll.shell32.IsUserAnAdmin()' *> $log
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-if ($argv[0] -eq 'tests/first_open_windows.py') {
-    Start-Process "$env:SystemRoot\explorer.exe"
-    Start-Sleep 5
-    $ErrorActionPreference = "Continue"
-    & $Python ci/desktop_test.py *>> $log
-    if ($LASTEXITCODE) {exit 2}
-}
-$ErrorActionPreference = 'Continue' 
+$ErrorActionPreference = 'Continue'
 & $Python @argv *>> $log
 exit $LASTEXITCODE
 '@ | Set-Content -LiteralPath $script -Encoding utf8BOM
     Start-Service seclogon
     $credential = [pscredential]::new("$env:COMPUTERNAME\$user", $password)
     $shell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-    if ($Arguments[0] -eq 'tests/first_open_windows.py') {
-        # Ask only the shell of this disposable desktop to exit gracefully.
-        & $Python -c 'import win32gui as g,win32process as w,psutil as p; g.EnumWindows(lambda h,_: g.ShowWindow(h,6) or True if g.GetClassName(h) in ("CASCADIA_HOSTING_WINDOW_CLASS","ConsoleWindowClass") else True,None); h=g.FindWindow("Shell_TrayWnd",None); e=p.Process(w.GetWindowThreadProcessId(h)[1]); assert e.name().lower()=="explorer.exe" and e.username()==p.Process().username(); g.PostMessage(h,0x400+436,0,0); print("QA shell exit",e.wait(10))'
-        if ($LASTEXITCODE) {throw 'Cannot release the disposable desktop'}
-    }
     $child = Start-Process $shell -Credential $credential -LoadUserProfile -WorkingDirectory $checkout -PassThru -ArgumentList "-NoProfile -NonInteractive -File `"$script`" `"$Python`""
     if (!$child.WaitForExit(600000)) {
         $child.Kill($true)
