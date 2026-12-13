@@ -71,6 +71,7 @@ ERRORS = {
 class Gateway(FastMCP):
     def __init__(self, *args, probe, device_id=None, **kwargs):
         self.device_id = device_id
+        self.devices = None
         self._groups = {}
         self.probe = probe
         self.errors = ERRORS.copy()
@@ -239,7 +240,8 @@ class Gateway(FastMCP):
         if self.device_id is not None:
             if provider := self.probe.workflow_provider:
                 await asyncio.to_thread(provider.refresh_tools)
-            return [item.public.model_copy(deep=True) for item in self._visible()]
+            ordinary = [item.public.model_copy(deep=True) for item in self._visible()]
+            return ordinary + (self.devices.public_tools() if self.devices else [])
         return [
             tool.model_copy(
                 update={
@@ -251,8 +253,10 @@ class Gateway(FastMCP):
             and self.probe.access.enabled(self.probe.access.catalog.owners[self.grants[tool.name]])
         ]
 
-    async def call_tool(self, name, arguments):
-        request_id = uuid4().hex
+    async def call_tool(self, name, arguments, *, request_id=None):
+        if self.devices and name in self.devices.methods:
+            return await self.devices.handle(name, arguments)
+        request_id = request_id or uuid4().hex
         window = getattr(self.probe, "window", None)
         tunnel = getattr(window, "tunnel", None)
         tag = None

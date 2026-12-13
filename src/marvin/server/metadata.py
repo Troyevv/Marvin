@@ -82,6 +82,9 @@ class Metadata:
             if row.device_id == client and secrets.compare_digest(row.digest, digest):
                 key = load_ssh_public_key(row.key.encode())
                 key.verify(signature, proof(self.server, client, token, target, stamp))
+                if row.link_digest:
+                    from .link import record
+                    self.app.core.registry.core.run(record, row)
                 return row
 
     async def __call__(self, scope, receive, send):

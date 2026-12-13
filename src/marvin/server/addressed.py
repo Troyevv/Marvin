@@ -1,0 +1,174 @@
+"""Stable ordinary Gateway tools. Never derive a destination from a display name."""
+
+import asyncio
+import json
+from hashlib import sha256
+from uuid import uuid4
+
+from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
+from pydantic import Field, field_validator
+
+from marvin.core.config import Model
+from marvin.core.link import canonical, encode
+from marvin.core.metadata import Digest
+from marvin.core.storage import audit
+from .shell import admin_session
+
+
+class Empty(Model):
+    pass
+
+
+class Target(Model):
+    device_id: str = Field(pattern=r"^(?:[0-9a-f]{32}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$")
+    normalize = field_validator("device_id")(canonical)
+
+
+class Page(Target):
+    cursor: Digest | None = None
+
+
+class Schema(Target):
+    tool_name: str = Field(min_length=1, max_length=128)
+
+
+class Call(Schema):
+    expected_revision: Digest
+    arguments: dict
+
+
+METHODS = {
+    "marvin_list_devices": (Empty, "Discover paired devices and availability. Ask which device if ambiguous. Never substitute another device."),
+    "marvin_list_device_tools": (Page, "List one selected device's tools and current catalogue_revision. Follow next_cursor."),
+    "marvin_get_device_tool_schema": (Schema, "Read the input schema, effect and example for a selected device tool before calling."),
+    "marvin_call_device_tool": (Call, "Call a tool on the explicitly selected device. Use its current catalogue_revision as expected_revision. "
+                                  "Pass arguments matching the discovered schema. Respect local approvals. Never retry a lost effect. "
+                                  "Use the same device for operations and jobs."),
+}
+
+
+def visible(devices):
+    if admin_session.get() is not None:
+        return []
+    try:
+        devices.app.core.registry.check("server_read")
+    except ValueError:
+        return []
+    return [Tool(name=name, description=description, inputSchema=model.model_json_schema(),
+                 annotations=ToolAnnotations(readOnlyHint=model is not Call, openWorldHint=model is Call))
+            for name, (model, description) in METHODS.items()]
+
+
+def result(device, request_id, *, reply=None, error=None, **data):
+    content = []
+    if reply is not None:
+        data = dict(reply.structuredContent or {})
+        content = list(reply.content)
+        if content and content[0].type == "text" and reply.structuredContent:
+            try:
+                if json.loads(content[0].text) == data:
+                    content.pop(0)
+            except ValueError:
+                pass
+    if data.get("request_id") and data["request_id"] != request_id:
+        data["source_request_id"] = data["request_id"]
+    data.update(device_id=device, request_id=request_id)
+    if error:
+        data.update(code=error, status="error")
+    content.insert(0, TextContent(type="text", text=encode(data).decode()))
+    return CallToolResult(content=content, structuredContent=data, isError=bool(error or reply and reply.isError))
+
+
+def example(schema):
+    if "examples" in schema and schema["examples"]:
+        return schema["examples"][0]
+    if "const" in schema:
+        return schema["const"]
+    if schema.get("enum"):
+        return schema["enum"][0]
+    if schema.get("anyOf"):
+        return example(schema["anyOf"][0])
+    if schema.get("type") == "object":
+        return {key: example(value) for key, value in schema.get("properties", {}).items()
+                if key in schema.get("required", [])}
+    if schema.get("type") == "array":
+        return [example(schema.get("items", {}))]
+    return {"integer": schema.get("minimum", 1), "number": schema.get("minimum", 1),
+            "boolean": False}.get(schema.get("type"), "<value>")
+
+
+async def catalogue(devices, device):
+    if device == devices.server:
+        rev, tools = await asyncio.to_thread(devices.app.gateway.catalogue_snapshot)
+        return rev, {item.spec.name: dict(name=item.spec.name, description=item.spec.description,
+                                        schema=item.public.inputSchema, grant=item.spec.grant,
+                                        read=bool(item.spec.annotations and item.spec.annotations.readOnlyHint))
+                     for item in tools}
+    live = devices.sessions.get(device)
+    if not live or not live.active or not live.fresh() or not devices.valid(live.row):
+        raise ValueError("source_unavailable")
+    return live.revision, live.tools
+
+
+def page(device, rev, tools, cursor):
+    def tag(i):
+        return sha256(f"{device}:{rev}:{i}".encode()).hexdigest()
+
+    names = sorted(tools)
+    start = 0 if cursor is None else next((i for i in range(20, len(names), 20) if tag(i) == cursor), None)
+    if start is None:
+        raise ValueError("stale_revision")
+    return dict(tools=names[start:start+20], catalogue_revision=rev,
+                next_cursor=tag(start+20) if start+20 < len(names) else None)
+
+
+async def handle(devices, method, arguments):
+    gateway = devices.app.gateway
+    request_id = uuid4().hex
+    target = devices.server
+    label = "Marvin Server"
+    try:
+        if admin_session.get() is not None:
+            raise ValueError("permission_denied")
+        epoch = gateway.probe.check("server_read")
+        query = METHODS[method][0].model_validate(arguments)
+        if isinstance(query, Empty):
+            _, local = await catalogue(devices, target)
+            entries = [dict(device_id=target, device_label=label, available=True, capabilities=sorted(local))]
+            for row in devices.roster():
+                live = devices.sessions.get(row["device_id"])
+                entries.append(dict(device_id=row["device_id"], device_label=row["label"],
+                                    available=row["online"], last_seen=row["last_seen"],
+                                    capabilities=sorted(live.tools) if row["online"] else []))
+            gateway.probe.check("server_read", epoch)
+            return result(target, request_id, devices=entries)
+        target = query.device_id
+        if target != devices.server:
+            label = next((row["label"] for row in devices.roster() if row["device_id"] == target), "")
+        rev, tools = await catalogue(devices, target)
+        gateway.probe.check("server_read", epoch)
+        if isinstance(query, Page):
+            return result(target, request_id, **page(target, rev, tools, query.cursor))
+        name = query.tool_name
+        if isinstance(query, Call) and query.expected_revision != rev:
+            raise ValueError("stale_revision")
+        if name not in tools or name in METHODS:
+            raise ValueError("unsupported")
+        item = tools[name]
+        if not isinstance(query, Call):
+            return result(target, request_id, input_schema=item["schema"], description=item["description"],
+                          effect="read" if item["read"] else "change", example=example(item["schema"]),
+                          catalogue_revision=rev)
+        devices.store.run(audit, "device.call", target + "/" + request_id)
+        if target == devices.server:
+            reply = await gateway.call_tool(name, query.arguments, request_id=request_id)
+        else:
+            call = devices.dispatch(target, name, rev, query.arguments)
+            call["request_id"] = request_id
+            reply = await devices.forward(call, epoch)
+        gateway.probe.check("server_read", epoch)
+        devices.store.run(audit, "device.error" if reply.isError else "device.result", target + "/" + request_id)
+        return result(target, request_id, reply=reply)
+    except (ValueError, KeyError, TypeError, OSError, TimeoutError) as exc:
+        code = str(exc) if str(exc) in {*gateway.errors, "stale_revision"} else "invalid_argument"
+        return result(target, request_id, error=code, device_label=label)

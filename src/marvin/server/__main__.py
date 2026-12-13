@@ -33,8 +33,10 @@ async def serve(core, port, systemd, directory=None, provision=False, admin=None
 
         if systemd:
             from .metadata import listener as metadata_listener
+            from .link import listener as link_listener
 
             await stack.enter_async_context(metadata_listener(server.config.app))
+            await stack.enter_async_context(link_listener(server.config.app))
 
         def stop(*_):
             server.should_exit = True

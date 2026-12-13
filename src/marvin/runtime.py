@@ -119,10 +119,28 @@ class Management:
         self.observed = None
 
     def connect(self):
-        if self.settings.connect_at_start:
+        if self.settings.connect_at_start and not self.catalogue.connected_mode:
             self.cancel.clear()
             self.wake_monitor.clear()
             self.connecting = asyncio.create_task(self.supervise())
+
+    async def switch_mode(self, connected):
+        if self.closing or self.maintenance or self.trial and not self.trial.done():
+            raise ValueError("runtime_busy")
+        marker = self.catalogue.path / "connected"
+        if connected:
+            from .core.config import atomic_write
+            atomic_write(marker, b"1")
+        else:
+            marker.unlink(missing_ok=True)
+        self.catalogue.connected_mode = connected
+        self.windows.access.invalidate_tickets()
+        if getattr(self, "requests", None):
+            self.requests.server_mode(connected)
+        if connected:
+            await self.disconnect()
+        else:
+            self.connect()
 
     async def supervise(self):
         backoff = 2
@@ -494,8 +512,11 @@ class Management:
             codex = self.registry.modules.get("codex")
             if not hasattr(codex, "connection_view"):
                 raise ValueError("source_unavailable")
+        if cmd.op in {"check_connection", "configure", "disconnect"} and (
+                self.catalogue.connected_mode or self.catalogue.action):
+            raise ValueError("Завершите проверку подключения и включите автономный режим.")
         match cmd.op:
-            case "server_pair_begin" | "server_pair_inspect" | "server_pair_confirm" | "server_forget" | "server_catalogue" | "server_refresh":
+            case "server_mode" | "server_rename" | "server_revoke" | "server_pair_begin" | "server_pair_inspect" | "server_pair_confirm" | "server_forget" | "server_catalogue" | "server_refresh":
                 if not getattr(cmd, "panel_token", None):
                     raise ValueError("permission_denied")
                 return await self.catalogue.command(cmd)
@@ -554,6 +575,7 @@ class Management:
                     "storage": sizes,
                     "onboarding": self.setup.view(),
                     "connection_check": self.trial_status,
+                    "server_connected": self.catalogue.connected_mode,
                     "server_generation": self.catalogue.generation,
                     "pid": os.getpid(),
                     "ui_pid": ui_pid,
@@ -957,6 +979,8 @@ async def run(profile, headless, port):
             dot=dot,
             requests=requests,
         )
+        if requests and (profile / "server-catalogue" / "connected").exists():
+            requests.server_mode(True)
         app = gateway.streamable_http_app()
         for module in registry.modules.values():
             if not getattr(module, "registration_error", None):
@@ -971,7 +995,7 @@ async def run(profile, headless, port):
         async def protected_app(scope, receive, send):
             if scope["type"] != "http":
                 return await module_app(scope, receive, send)
-            if management.maintenance:
+            if management.maintenance or management.catalogue.connected_mode:
                 await send({"type": "http.response.start", "status": 503, "headers": []})
                 await send({"type": "http.response.body", "body": b"Marvin is updating"})
                 return
@@ -1010,6 +1034,7 @@ async def run(profile, headless, port):
         management.probe_nonce = candidate
         management.maintenance = bool(candidate)
         management.dot, management.requests = dot, requests
+        management.catalogue.bind(stores["core"], gateway, management.switch_mode)
         if requests:
             requests.proactive.operations = jobs.operations
             jobs.operations.proposal_check = requests.proactive.check_proposal

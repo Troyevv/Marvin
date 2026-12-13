@@ -573,6 +573,7 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
 
     async def test_recreated_dot_store_requires_new_registration_for_each_old_device_lease(self):
         old_device = self.module.requests.device
+        old_generation = self.module.requests.receiver_generation
         old_ids = [c.sub.id for c in self.channels]
         grants = [c.sub.grant_id for c in self.channels]
         self.module.service.configure({"auto_show_answers": False})
@@ -597,7 +598,9 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([s["state"] for s in snapshots], ["restore_required"] * 3)
             self.assertEqual([s["approval_reason"] for s in snapshots], ["identity_changed"] * 3)
             self.assertTrue(all(not c.file.path.is_file() for c in self.channels))
-            self.assertNotEqual(self.module.requests.device, old_device)
+            self.assertEqual(self.module.requests.device, old_device)
+            self.assertNotEqual(self.module.requests.receiver_generation, old_generation)
+            self.assertTrue(all(c.receiver_generation == self.module.requests.receiver_generation for c in self.channels))
             self.assertEqual(self.module.service.request_history()["items"], [])
             self.assertTrue(self.module.service.local_snapshot()["preferences"]["auto_show_answers"])
             self.assertEqual([self.access.grant_identity(c.permission) for c in self.channels], grants)
@@ -703,3 +706,109 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(tuple(status[k] for k in ("registered_at", "last_renewed_at", "lease_expires_at")), dates)
             self.assertFalse(status["subscribed"])
             self.assertEqual([x.describe()["subscribed"] for x in self.channels[1:]], [True, True])
+
+    async def test_server_pair_isolates_three_leases_and_correlated_reply(self):
+        from uuid import uuid4, UUID
+        from marvin.core.link import revision
+        from marvin.desktop.link import Link
+        from marvin.mcp.gateway import Gateway
+        from marvin.mcp.dot_tools import register
+
+        requests = self.module.requests
+        direct = [c.sub.id for c in self.channels]
+        probe = Probe(None, SimpleNamespace(process=SimpleNamespace(is_alive=lambda: True)), self.access)
+        gateway = Gateway("Desktop", probe=probe)
+        gateway.requests, gateway.dot = requests, self.module.service
+        register(gateway, gateway.dot, requests, probe)
+        device = str(UUID(requests.device))
+        invite = SimpleNamespace(device_id=str(uuid4()), client=SimpleNamespace(device_id=device, label="PC"), link_token=uuid4().hex)
+        link = Link(None, invite, None, str(uuid4()), gateway)
+        link.session = str(uuid4())
+        requests.server_mode(True, link.binding)
+        link.revision = revision(await link.catalogue(), link.session)
+        self.assertTrue(all(not c.describe()["subscribed"] for c in self.channels))
+        self.assertTrue(all(not c.consent for c in self.channels))
+        calls = []
+        for c in self.channels:
+            params = dict(name=c.name, ttlMs=60000, arguments={}, delivery=dict(
+                mode="webhook", url="https://example.org/" + c.name,
+                secret="whsec_" + base64.b64encode(b"Z" * 32).decode()))
+            call = dict(event_method="events/subscribe", device_id=device, request_id=uuid4().hex,
+                        params=params, revision=link.revision)
+            calls.append(call)
+            task = asyncio.create_task(link.execute(call, lambda: True))
+            async with asyncio.timeout(4):
+                while not c.pending_url and not task.done():
+                    await asyncio.sleep(.01)
+            self.assertTrue(c.pending_url)
+            c.approve(c.pending_url, c.proposal_token)
+            self.assertEqual((await task)["receipt"]["id"], c.sub.id)
+            self.assertNotIn(c.sub.id, direct)
+        key = await requests.submit("Addressed question")
+        await asyncio.gather(*requests.jobs)
+        payload = self.delivered[-1]["data"]
+        arguments = dict(request_id=key, device_id=payload["device_id"], reply_token=payload["reply_token"],
+                         answer="OK")
+        command = dict(name="dot_answer_request", device_id=device, request_id=uuid4().hex,
+                       arguments=arguments, revision=link.revision)
+        wrong = dict(command, arguments=dict(arguments, device_id=uuid4().hex))
+        self.assertEqual((await link.execute(wrong, lambda: True))["error"], "permission_denied")
+        # A real pending request and all three leases must survive the UI's
+        # refresh followed by a search, without another open or a new proof.
+        client = self.runtime.catalogue
+        client.connection = SimpleNamespace(invitation=invite)
+        client.key = link.key
+        client.connected_mode = True
+        client.snapshot = SimpleNamespace(device=None, devices=[], items=[])
+        client.task = asyncio.current_task()
+        client.observed = time.monotonic()
+        session, rev = link.session, link.revision
+        leases = [c.sub for c in self.channels]
+        child = SimpleNamespace(poll=Mock(return_value=None))
+        trace = []
+
+        async def exchange(action, **fields):
+            trace.append(action)
+            self.assertEqual((link.session, link.revision), (session, rev))
+            if action == "poll":
+                self.assertIsNone(fields["tools"])
+                self.assertEqual(fields["revision"], rev)
+                if trace.count("poll") == 1:
+                    for op in ("server_refresh", "server_catalogue"):
+                        await client.command(SimpleNamespace(op=op, query="dot", page=0, device=device))
+                else:
+                    await asyncio.sleep(0)
+                    self.assertTrue(all(c.sub is lease for c, lease in zip(self.channels, leases)))
+                    saved.assert_called_once_with("snapshot", client.snapshot)
+                    return dict(call=command)
+            if action == "reply":
+                answer = fields["result"]["reply"]
+                self.assertFalse(answer["isError"])
+                self.assertEqual(answer["structuredContent"]["state"], "answered")
+                child.poll.return_value = 1
+            return dict(addressed=True, devices=[])
+
+        with (patch.object(link, "exchange", side_effect=exchange),
+              patch.object(link, "check", return_value=True),
+              patch.object(client, "seal") as saved,
+              patch("marvin.desktop.catalogue.fetch", return_value=client.snapshot) as read):
+            async with asyncio.timeout(4):
+                await client.link_session(link, child, None)
+            read.assert_awaited_once()
+        self.assertEqual(trace, ["open", "poll", "poll", "reply"])
+        # The simulated transport exit, unlike the refresh, parks the leases.
+        self.assertTrue(all(c.sub is None for c in self.channels))
+        self.assertTrue(all(c.transport == link.binding and c.transport_paused for c in self.channels))
+        self.assertTrue(all(c.file.path != c.direct_file for c in self.channels))
+        self.assertEqual((await link.execute(calls[0], lambda: True))["error"], "permission_denied")
+        requests.server_mode(True, uuid4().hex)
+        self.assertTrue(all(not c.describe()["subscribed"] for c in self.channels))
+        requests.server_mode(True, link.binding)
+        self.assertTrue(all(c.describe()["subscribed"] for c in self.channels))
+        for call, channel in zip(calls, self.channels, strict=True):
+            unsub = dict(call, event_method="events/unsubscribe")
+            self.assertEqual((await link.execute(unsub, lambda: True))["receipt"], {})
+            self.assertIsNone(channel.sub)
+        requests.server_mode(False)
+        self.assertTrue(all(c.describe()["subscribed"] for c in self.channels))
+        self.assertEqual([c.sub.id for c in self.channels], direct)

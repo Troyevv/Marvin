@@ -14,26 +14,12 @@ import pysqlite3
 from pydantic import Field
 from typing import Annotated
 
+from marvin.core.event_schema import BRIEFING, BRIEFING_EVENT
 from .contracts import Contract, Key
 from .events import EventSubscription, Response
 from .service import RETENTION, get, prefs, visible_briefing
 
-BRIEFING = "marvin.briefing.requested"
-BRIEFING_EVENT = {
-    "name": BRIEFING,
-    "description": "Marvin requests a new Daily Briefing. Publish it with the supplied correlation.",
-    "delivery": ["webhook"],
-    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-    "payloadSchema": {
-        "type": "object",
-        "properties": {
-            k: {"type": "string"}
-            for k in ("request_id", "device_id", "reply_token", "expires_at")
-        },
-        "required": ["request_id", "device_id", "reply_token", "expires_at"],
-        "additionalProperties": False,
-    },
-}
+
 ACTIVE = ("waiting", "sending", "retry", "delivered", "running")
 
 
