@@ -203,7 +203,7 @@ class GithubRoute(unittest.TestCase):
                       patch.object(subprocess, "Popen") as start,
                       patch.object(subprocess, "run", return_value=result) as run):
                     elevated.return_value.capture.return_value = result
-                    child = start.return_value.__enter__.return_value
+                    child = elevated.return_value if admin else start.return_value.__enter__.return_value
                     child.stdout = io.BytesIO(b"ok")
                     child.wait.return_value = 0
                     artifacts.github("pulls")
@@ -255,3 +255,37 @@ class GithubRoute(unittest.TestCase):
         self.assertIn("HTTP 502", panel.diagnostic)
         self.assertIn("прокси", panel.diagnostic)
         self.assertNotIn("private", panel.diagnostic)
+
+    def test_slow_stream_only_times_out_when_bytes_stop(self):
+        import io
+        import threading
+        import time
+
+        transfer = artifacts.Transfer(8, lambda *_: None)
+        transfer.file = io.BytesIO()
+        child = Mock()
+        child.wait.return_value = 0
+        parts = iter([b"x"] * 8 + [b""])
+        def slow_read(_):
+            time.sleep(.08)
+            return next(parts)
+        child.stdout.read1.side_effect = slow_read
+        with patch.object(artifacts, "ZIP_IDLE_SECONDS", .45):
+            result = artifacts.receive_zip(child, transfer)
+        child.kill.assert_not_called()
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(transfer.file.getvalue(), b"xxxxxxxx")
+        self.assertIsNone(transfer.process)
+
+        transfer = artifacts.Transfer(8, lambda *_: None)
+        transfer.file = io.BytesIO()
+        killed = threading.Event()
+        child.kill.side_effect = killed.set
+        def stalled_read(_):
+            self.assertTrue(killed.wait(5))
+            return b""
+        child.stdout.read1.side_effect = stalled_read
+        with patch.object(artifacts, "ZIP_IDLE_SECONDS", .05), self.assertRaisesRegex(artifacts.GithubError, "не поступали"):
+            artifacts.receive_zip(child, transfer)
+        child.kill.assert_called_once()
+        self.assertIsNone(transfer.process)

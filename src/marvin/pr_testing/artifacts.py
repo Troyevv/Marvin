@@ -1,4 +1,5 @@
 """Read immutable acceptance artifacts from the official pull-request workflows."""
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -23,6 +24,7 @@ CI_STATUS = {"success": "пройден", "pending": "ожидает", "requeste
 SHA = r"^[0-9a-f]{40}$"
 PACKAGE = ".github/workflows/windows-package.yml"
 GATE = ".github/workflows/runtime.yml"
+ZIP_IDLE_SECONDS = 600
 MAX_ARCHIVE = 2 * 1024**3
 MAX_UNPACKED = 5 * 1024**3
 
@@ -71,6 +73,7 @@ class Transfer:
     def __init__(self, total, progress):
         self.total, self.progress = total, progress
         self.received = 0
+        self.reported = 0
         self.cancelled = threading.Event()
         self.process = None
 
@@ -93,8 +96,47 @@ class Transfer:
             raise ValueError("Размер ZIP превышает заявленный в Actions.")
         size = self.file.write(block)
         self.received += size
-        self.progress(self.received, self.total)
+        if not self.reported or self.received == self.total or self.received - self.reported >= 256 * 1024:
+            self.reported = self.received
+            self.progress(self.received, self.total)
         return size
+
+
+def receive_zip(child, transfer):
+    """Bound silence, not total time. The same pipe is used for both Windows tokens."""
+    activity = threading.Event()
+    stalled = False
+
+    def stop_if_idle():
+        nonlocal stalled
+        while activity.wait(ZIP_IDLE_SECONDS):
+            activity.clear()
+            if transfer.process is None:
+                return
+        stalled = True
+        child.kill()
+
+    transfer.process = child
+    guard = threading.Thread(target=stop_if_idle)
+    guard.start()
+    try:
+        transfer.check()
+        # read1 returns available bytes even if the buffer is far from full.
+        while block := child.stdout.read1(256 * 1024):
+            activity.set()
+            transfer.write(block)
+        code = child.wait()
+    except BaseException:
+        child.kill()
+        raise
+    finally:
+        transfer.process = None
+        activity.set()
+        guard.join()
+    transfer.check()
+    if stalled:
+        raise GithubError("Загрузка прервана. От GitHub 10 минут не поступали данные. Проверьте сеть и прокси.")
+    return subprocess.CompletedProcess([], code, None, b"")
 
 
 def github(path, output=None):
@@ -112,40 +154,21 @@ def github(path, output=None):
         env.update(HTTP_PROXY=proxy, HTTPS_PROXY=proxy, ALL_PROXY=proxy)
     else:
         env["NO_PROXY"] = "*"
-    timeout = 600 if output else 30
-    if isinstance(output, Transfer):
+    if output is not None:
         output.check()
-        # OrdinaryChild streams via capture. Popen needs a pipe because passing
-        # a file descriptor to run would bypass byte counting and cancellation.
         if elevated():
-            child = OrdinaryChild(args, env, Path(gh).parent)
-            output.process = child
-            try:
-                result = child.capture(timeout, output)
-            finally:
-                output.process = None
+            process = closing(OrdinaryChild(args, env, Path(gh).parent))
         else:
-            with subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                  stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as child:
-                output.process = child
-                deadline = threading.Timer(timeout, child.kill)
-                deadline.start()
-                try:
-                    output.check()
-                    shutil.copyfileobj(child.stdout, output, 256 * 1024)
-                    result = subprocess.CompletedProcess(args, child.wait(), None, b"")
-                finally:
-                    output.process = None
-                    deadline.cancel()
-                    if child.poll() is None:
-                        child.kill()
-        output.check()
+            process = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                       stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        with process as child:
+            result = receive_zip(child, output)
     elif elevated():
-        result = OrdinaryChild(args, env, Path(gh).parent).capture(timeout, output)
+        result = OrdinaryChild(args, env, Path(gh).parent).capture(30)
     else:
         result = subprocess.run(
-            args, env=env, stdin=subprocess.DEVNULL, stdout=output or subprocess.PIPE, stderr=subprocess.PIPE,
-            timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     if result.returncode:
         # gh diagnostics may include authenticated download URLs.
@@ -463,9 +486,9 @@ def prepare(build, root, target, notify, *, cached_only=False, transfer=None):
             temp = Path(out.name)
         try:
             with temp.open("wb") as out:
-                if transfer:
-                    transfer.file = out
-                github(f"actions/artifacts/{build.artifact}/zip", transfer or out)
+                download = transfer or Transfer(build.size, lambda *_: None)
+                download.file = out
+                github(f"actions/artifacts/{build.artifact}/zip", download)
             if transfer:
                 transfer.check()
             notify("Проверка SHA-256 архива")
