@@ -63,8 +63,8 @@ $env:GIT_CONFIG_KEY_0 = 'safe.directory'
 $env:GIT_CONFIG_VALUE_0 = (Get-Location).Path.Replace('\','/')
 $argv = $plan.argv
 $log = Join-Path $PSScriptRoot 'result.log'
-& $Python -c 'import ctypes; assert not ctypes.windll.shell32.IsUserAnAdmin()' *> $log
-if ($LASTEXITCODE) { exit 1 }
+& $Python -I -c 'import ctypes; assert not ctypes.windll.shell32.IsUserAnAdmin()' *> $log
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $ErrorActionPreference = 'Continue'
 & $Python @argv *>> $log
 exit $LASTEXITCODE

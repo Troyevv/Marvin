@@ -23,6 +23,11 @@ from marvin.mcp.access import LocalAccess
 from marvin.ui.panel import RuntimePanel
 
 
+# The collector needs a full one-second activity interval before the
+# intermediate frame, even on a fast hosted disk.
+EVENTS_PER_FILE = 2401
+
+
 def sample(folder):
     folder.mkdir()
     when = datetime.now(UTC).replace(microsecond=0) - timedelta(days=2)
@@ -39,7 +44,7 @@ def sample(folder):
     for number in range(48):
         start = when + timedelta(minutes=45 * number)
         with (folder / f"Journal.{start:%Y-%m-%dT%H%M%S}.01.log").open("w") as out:
-            for i in range(601):
+            for i in range(EVENTS_PER_FILE):
                 name = kinds[i % len(kinds)] if i else "Fileheader"
                 entry = {
                     "timestamp": (start + timedelta(seconds=i)).isoformat(),
@@ -109,7 +114,7 @@ def states(root):
             progress = {key: c.get(key) for key in ("total", "done", "complete", "records", "damaged")}
             if c.get("total") == 48 and 22 <= c["done"] < 45 and c["damaged"] == 1 and c["activity"] and not c["complete"]:
                 captured.setdefault("import", data)
-            if c.get("complete") and c["records"] == 48 * 601 and appended is None:
+            if c.get("complete") and c["records"] == 48 * EVENTS_PER_FILE and appended is None:
                 with max(folder.glob("*.log")).open("a", encoding="utf-8") as out:
                     for event in live_events:
                         out.write(
@@ -125,7 +130,7 @@ def states(root):
             if (
                 appended is not None
                 and time.monotonic() - appended >= 2
-                and c["records"] == 48 * 601 + len(live_events)
+                and c["records"] == 48 * EVENTS_PER_FILE + len(live_events)
             ):
                 assert [e["event"] for e in c["recent_events"]] == list(
                     reversed(live_events)
