@@ -1,9 +1,5 @@
 # CI only: packaged providers run under a disposable ordinary Windows account.
 param([Parameter(Mandatory)][string]$Python, [switch]$VolumeScan, [switch]$SnapshotProbe, [switch]$CompareWinDirStat, [switch]$MillionProbe)
-if ($SnapshotProbe -and $env:GITHUB_HEAD_REF -eq 'codex/120-mit-block-snapshot') {
-    $MillionProbe = $true
-    $CompareWinDirStat = $true
-}
 if ($MillionProbe -and !$SnapshotProbe) { throw 'Scale probe requires the isolated snapshot gate' }
 if ($SnapshotProbe -and $VolumeScan) { throw 'Native snapshot probe is an independent early gate' }
 $ErrorActionPreference = 'Stop'

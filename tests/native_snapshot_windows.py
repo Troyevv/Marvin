@@ -1111,6 +1111,46 @@ def check_withheld(status):
             "cancelled or failed historical status disclosed aggregates")
 
 
+def mit_cycles(root):
+    """Observe process handles after the same four-worker sessions, outside timing."""
+    from marvin.system.native_file_snapshot import NativeFileSnapshot
+
+    scope, token = owner(root)
+    process = psutil.Process()
+    after_close, cancelled_at = [], []
+    for i in range(24):
+        with NativeFileSnapshot(scope, token, workers=WORKERS, memory_limit_bytes=MEMORY_LIMIT) as scan:
+            if i % 2:
+                deadline = time.monotonic() + 30
+                while True:
+                    status = scan.status()
+                    if status["files"]:
+                        break
+                    require(status["state"] == "running" and time.monotonic() < deadline, "no committed prefix")
+                    time.sleep(.001)
+                cancelled_at.append(status["files"])
+                scan.cancel()
+                final = wait_terminal(scan)
+                require(final["state"] == "cancelled", "cancelled prefix remained live")
+                check_withheld(final)
+                for read in (scan.view, scan.query, scan.summary, lambda: scan.resolve(".")):
+                    try:
+                        read()
+                    except OSError as exc:
+                        require(exc.winerror == 1223, "unexpected error after cancellation")
+                    else:
+                        raise AssertionError("read accepted after cancellation")
+            else:
+                status = wait_terminal(scan)
+                require(status["state"] == "completed" and status["files"] == 12305
+                        and scan.view()["summary"]["complete"], "repeated scan lost coverage")
+        after_close.append(process.num_handles())
+    require(any(0 < count < 12305 for count in cancelled_at), "no cancellation during traversal")
+    require(statistics.median(after_close[-6:]) <= statistics.median(after_close[:6]) + 4,
+            f"process handles grew across repeated closes: {after_close}")
+    return dict(handles_after_close=after_close, observed_files_before_cancel=cancelled_at)
+
+
 def mit_links(parent):
     from marvin.system.native_file_snapshot import NativeFileSnapshot
 
@@ -1602,7 +1642,7 @@ def main():
                   io_definition="per-process Windows IO transfer counters, not physical device traffic",
                   native_counter_definition="per-phase elapsed worker clocks; not CPU time and not additive wall latency",
                   windirstat=dict(measured=False, executable_on_path=bool(shutil.which("windirstat.exe")),
-                                  reason="WinDirStat 2.2.2 matched-coverage GUI timing belongs to physical user acceptance"),
+                                  reason="external GUI comparison disabled"),
                   shapes=[], security=None, query_visibility=None, local_filesystem=None, special_allocation=None, passed=False)
     output.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -1629,7 +1669,10 @@ def main():
             if args.mit_probe:
                 with tempfile.TemporaryDirectory(prefix="wds-qa-") as reference_dir:
                     report["mit"] = mit_series(parent, args.trials, reference_dir)
+                if report["mit"]["reference"]:
+                    report["windirstat"].update(measured=True, reason="diagnostic GUI frames only, coverage incomplete")
                 select_probe("blocks")
+                report["mit"]["cycles"] = mit_cycles(parent / "mit")
                 mit_partial(parent)
                 report["mit"]["links"] = mit_links(parent)
                 report["mit"]["special"] = mit_special(parent, report["special_allocation"]["oracle"])

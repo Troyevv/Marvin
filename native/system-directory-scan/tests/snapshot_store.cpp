@@ -333,6 +333,46 @@ void failed_block() {
     assert(read(store, MARVIN_SNAPSHOT_CHILDREN, 1) == std::vector<unsigned>({3, 5, 4}));
     assert(read(store, MARVIN_SNAPSHOT_DIRECTORIES, 0) == std::vector<unsigned>({1, 4}));
 }
+#ifdef MARVIN_STORE_FAULTS
+void rollback_across_pages() {
+    std::mt19937 rng{120};
+    for (Reader reader : {Reader::blocks, Reader::blocks_fifo}) {
+        Store store({1, 0}, 32ULL << 20, 1ULL << 20, reader);
+        assert(store.claim() == 0);
+        auto block = store.pending();
+        std::vector<Index> ranked;
+        std::vector<std::u16string> names;
+        std::vector<U64> sizes{0};
+        for (Index round = 0; round < 100; ++round) {
+            for (Index i = 0; i < 128; ++i) {
+                names.push_back(name(u'r', Index(names.size() + 1)));
+                sizes.push_back(rng() % 11);
+                store.stage(block, {names.back(), {2, rng() % 1500}, std::int64_t(sizes.back()), 4096});
+            }
+            const auto before = store.revision();
+            for (Index trial = 0; trial < 4; ++trial) {
+                store.fail_rank_after = trial ? Index(1 + rng() % 256) : 256;
+                try { store.commit_block(0, block); assert(false); }
+                catch (StoreError e) { assert(e.code == 13); }
+                assert(store.revision() == before && store.files() == ranked.size());
+                assert(read(store, MARVIN_SNAPSHOT_FILES, 0) == ranked);
+                assert(read(store, MARVIN_SNAPSHOT_CHILDREN, 0) == ranked);
+                for (Index i = 0; i < names.size(); ++i) {
+                    U64 id{}, revision{};
+                    const auto result = store.resolve(names[i], before, &id, &revision);
+                    if (i < ranked.size()) assert(!result && id == i + 1 && revision == before);
+                    else assert(result == 2);
+                }
+            }
+            store.commit_block(0, block);
+            for (Index i = 0; i < 128; ++i) ranked.push_back(Index(ranked.size() + 1));
+            std::stable_sort(ranked.begin(), ranked.end(), [&](Index a, Index b) { return sizes[a] > sizes[b]; });
+            assert(read(store, MARVIN_SNAPSHOT_FILES, 0) == ranked);
+            assert(read(store, MARVIN_SNAPSHOT_CHILDREN, 0) == ranked);
+        }
+    }
+}
+#endif
 void budget_during_commit() {
     // The first row occupies the last slot of the initial node slab. The
     // second needs another slab, larger than the remaining real PMR budget.
@@ -596,6 +636,9 @@ int main(int argc, char** argv) {
             }
         return 0;
     }
+#ifdef MARVIN_STORE_FAULTS
+    rollback_across_pages();
+#endif
     failed_block(); budget_during_commit(); aliases_permuted(); directory_transaction(); contradictory_links(); aliases_across_finished_branches(); unfinished_directory_limit();
     topology_and_pagination(); hardlinks_and_replay(); bounded_failure_keeps_accepted_rows(); overflow_has_no_phantom_entry();
     visibility_during_scan_and_hardlinks(); direct_node_boundaries(); atomic_bounded_view();
