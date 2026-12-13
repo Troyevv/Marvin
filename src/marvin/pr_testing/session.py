@@ -52,23 +52,26 @@ def reopen():
         pid, _, _ = QLockFile(str(ROOT / "session.lock")).getLockInfo()
         if not pid or Path(psutil.Process(pid).exe()).resolve().parent != INSTALLED_PYTHON.resolve():
             return False
-        print("QA_PID",pid,flush=True)
         found = []
         def visit(hwnd, _):
-            if (win32process.GetWindowThreadProcessId(hwnd)[1] == pid
-                    and win32gui.GetWindowText(hwnd) == "Marvin · Приёмка PR"):
-                found.append(hwnd)
+            try:
+                # Qt can append the application display name, e.g. " - COVAS".
+                if (win32process.GetWindowThreadProcessId(hwnd)[1] == pid
+                        and win32gui.IsWindowVisible(hwnd)
+                        and win32gui.GetWindowText(hwnd).partition(" - ")[0] == "Marvin · Приёмка PR"):
+                    found.append(hwnd)
+            except pywintypes.error:
+                pass  # An unrelated window disappeared during enumeration.
             return True
         win32gui.EnumWindows(visit, None)
-        print("QA_FOUND",found,flush=True)
         if found:
             hwnd = ctypes.c_void_p(found[0])
-            print("QA_RESTORE",ctypes.windll.user32.ShowWindowAsync(hwnd, win32con.SW_RESTORE),flush=True)
+            ctypes.windll.user32.ShowWindowAsync(hwnd, win32con.SW_RESTORE)
             if not ctypes.windll.user32.SetForegroundWindow(hwnd):
                 ctypes.windll.user32.FlashWindow(hwnd, True)
             return True
-    except (OSError, RuntimeError, TypeError, ValueError, psutil.Error, pywintypes.error) as error:
-        print("QA_EXCEPTION",repr(error),flush=True)
+    except (OSError, RuntimeError, TypeError, ValueError, psutil.Error, pywintypes.error):
+        pass
     return False
 
 

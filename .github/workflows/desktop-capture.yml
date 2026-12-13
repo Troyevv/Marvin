@@ -4,11 +4,12 @@ permissions:
   contents: read
 jobs:
   visual:
-    runs-on: windows-2022
+    runs-on: windows-11-arm
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: d3604fdbfcd5462cfafe633b27a746d97c07d510
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -23,7 +24,7 @@ jobs:
           PYTHONUTF8: "1"
           PYTHONPATH: src
         run: |
-          foreach ($scale in @("1")) {
+          foreach ($scale in @("1","1.5","2")) {
             $env:QT_SCALE_FACTOR = $scale
             .\.venv\Scripts\python.exe tests/pr_switch_capture.py "$env:RUNNER_TEMP/visual/$scale"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -33,5 +34,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Marvin-207-window-diagnostic
+          name: Marvin-207-Qt-Windows11
           path: ${{ runner.temp }}/visual/
