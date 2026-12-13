@@ -15,11 +15,11 @@ class Linux(Module):
         self._published = None
 
     async def start(self):
+        from .tools import tools
+
+        self._reads = tools(self.core)
         self._published = None
         await super().start()
-
-    def read_tools(self):
-        return ()
 
     def command_tools(self):
         raise ValueError("permission_denied")
@@ -30,7 +30,7 @@ class Linux(Module):
             with self.access.lock:
                 if self.state != "running":
                     return
-                reads = tuple(t for t in self.read_tools() if self.access.live[t.grant].value)
+                reads = tuple(t for t in self._reads if self.access.live[t.grant].value)
                 # A normal request can keep guarded admin bindings but must never
                 # publish them itself. Gateway checks the route on every use.
                 if self._published and self._published[0] == reads and (
