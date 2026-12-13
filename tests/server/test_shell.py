@@ -168,8 +168,10 @@ class ShellTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.wait(queued))["state"], "cancelled")
             self.assertFalse((self.profile.parent / "unexpected").exists())
             stat = Path(f"/proc/{child}/stat")
-            if stat.exists():
+            try:
                 self.assertEqual(stat.read_text().split()[2], "Z")
+            except FileNotFoundError:
+                pass  # Already reaped by PID 1.
 
     async def test_bounded_streams_timeout_revoke(self):
         async with self.clients():
@@ -189,3 +191,35 @@ class ShellTests(unittest.IsolatedAsyncioTestCase):
                     await asyncio.sleep(0.02)
             self.assertEqual(self.core.jobs.get(active["job_id"])["state"], "cancelled")
             self.assertFalse(self.shell.outputs)
+
+    async def test_revoking_route_stops_command_without_another_request(self):
+        async with self.clients():
+            await self.form("open")
+            active = await self.call(RUN, **self.command("touch started; sleep 30", timeout=40))
+            async with asyncio.timeout(5):
+                while not (self.profile.parent / "started").exists():
+                    await asyncio.sleep(0.02)
+                self.keyfile.write_text(secrets.token_hex(32))
+                while self.core.jobs.get(active["job_id"])["state"] == "running":
+                    await asyncio.sleep(0.02)
+            self.assertIsNone(self.shell.session)
+            self.assertEqual(self.core.jobs.get(active["job_id"])["state"], "cancelled")
+            response = await self.http.post("/mcp", headers=self.auth, json=test_transport.LIST)
+            self.assertEqual(response.status_code, 403)
+
+    async def test_lost_reply_requires_review_and_does_not_replay(self):
+        async with self.clients():
+            await self.form("open")
+            args = self.command("echo once >> count")
+            serve = shell_worker.serve
+
+            def lose_reply(conn, group):
+                with patch.object(shell_worker.Output, "model_dump_json", side_effect=OSError):
+                    serve(conn, group)
+
+            with patch.object(shell_worker, "serve", lose_reply):
+                receipt = await self.call(RUN, **args)
+                done = await self.wait(receipt)
+            self.assertEqual((done["state"], done["status"]), ("needs_review", "needs_review"))
+            self.assertEqual((await self.call(RUN, **args))["operation_id"], receipt["operation_id"])
+            self.assertEqual((self.profile.parent / "count").read_text().splitlines(), ["once"])

@@ -111,7 +111,7 @@ class LocalMCP:
         self.admin_key = route_secret(self.admin_path)
         if secrets.compare_digest(self.key, self.admin_key):
             raise ValueError("conflict")
-        self.shell = Shell(self.core)
+        self.shell = Shell(self.core, self.admin_valid)
         return self.shell
 
     def admin_valid(self):

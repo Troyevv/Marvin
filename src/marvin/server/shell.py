@@ -122,9 +122,10 @@ def dispatch(command, check):
 
 
 class Shell(Module):
-    def __init__(self, core):
+    def __init__(self, core, admin_valid):
         super().__init__(core.registry.catalog.modules["linux"], {})
         self.core = core
+        self.admin_valid = admin_valid
         self.ops = core.operations
         self.access = core.registry.access
         self.session = None
@@ -247,8 +248,15 @@ class Shell(Module):
             command = self.pending.get(oid)
             if not command or sha(canonical(command.model_dump())) != plan.steps[index]:
                 raise ValueError("conflict")
+
+        def check_current():
+            if not self.admin_valid():
+                self.close("revoked")
+                raise ValueError("permission_denied")
+            check()
+
         try:
-            output = dispatch(command, check)
+            output = dispatch(command, check_current)
         except Exception:
             output = Output(status="needs_review")
         with self.access.lock:
@@ -258,7 +266,7 @@ class Shell(Module):
                 if len(self.outputs) > 16:
                     self.outputs.popitem(last=False)
                 self.loop.call_soon_threadsafe(self.loop.call_later, 600, self.forget, oid)
-        return "applied"
+        return "applied" if output.status == "exited" and output.exit_code == 0 else output.status
 
     def submit(self, request):
         command = Command.model_validate(request.model_dump(exclude={"idempotency_key"}))
