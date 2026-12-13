@@ -1,5 +1,6 @@
 """Measure offscreen Command opening, species selection and full photograph load."""
 
+import argparse
 import gc
 import json
 from pathlib import Path
@@ -11,6 +12,10 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from test_edgpt_science import example
 from test_edgpt_surface import event
+
+args = argparse.ArgumentParser()
+args.add_argument("--long", action="store_true", help="Run 611 switches instead of 61")
+count = 611 if args.parse_args().long else 61
 
 app = QApplication([])
 fixture = FlightFixture("marvin")
@@ -90,10 +95,12 @@ measure("open_ms", times)
 gc.collect()
 stats["rss_after_open_delta_mib"] = round(rss() - base, 2)
 times = []
-for i in range(61):
-    if i == 10:
+for i in range(count):
+    if i % 100 == 10:
         gc.collect()
-        before = rss()
+        stats[f"rss_at_{i}_mib"] = round(rss(), 2)
+        if i == 10:
+            before = rss()
     prev = read()
     t = clock()
     panel = item(win, "scienceSpecies")
@@ -105,7 +112,9 @@ for i in range(61):
     assert read() != prev
 measure("next_ms", times)
 gc.collect()
-stats["rss_51_switches_delta_mib"] = round(rss() - before, 2)
+stats[f"rss_{count - 10}_switches_delta_mib"] = round(rss() - before, 2)
 stats["rss_mib"] = round(rss(), 2)
 print(json.dumps(stats))
 win.hide()
+engine.deleteLater()
+QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
