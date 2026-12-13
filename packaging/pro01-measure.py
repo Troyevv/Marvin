@@ -267,7 +267,7 @@ def observe(old, env):
             with suppress(OSError,ValueError):
                 last["button"] = int(button.read_text())
                 event("button", timestamp=last["button"])
-        if committed and (("new" in seen and tick-seen["new"]>1_500_000_000) or tick-committed>18_000_000_000):
+        if committed and (("new" in seen and tick-seen["new"]>1_500_000_000) or tick-committed>60_000_000_000):
             break
         if not has_journal and tick-start>40_000_000_000:
             raise RuntimeError("No transaction after restart request")
