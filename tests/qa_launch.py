@@ -83,10 +83,81 @@ def presentation(state):
     return data
 
 
-def measure_frame(profile, scope, folder, previous):
-    """Separate Qt client, as in production. Report only timings and opaque IDs."""
-    from marvin.mcp.access import LocalAccess
+def run():
+    app = QApplication([])
+    with ExitStack() as stack:
+        if os.name == "nt" and os.getenv("MARVIN_TEST_NTFS_ROOT"):
+            stack.enter_context(patch.object(tempfile, "tempdir", os.environ["MARVIN_TEST_NTFS_ROOT"]))
+        fixture = FileTests()
+        fixture.setUp()
+        files = fixture.files
+        module = files.module
+        module.files = files
+        jobs = files.jobs
+        fixture.access.configure(fixture.grants | {"system_inventory"})
+        folder = Path("C:/MarvinQA/reports")
+        folder.mkdir()
 
+        if os.name != "nt":
+            # QLocalSocket creates a filesystem entry under TMPDIR on Unix.
+            stack.enter_context(patch.dict(os.environ, {"TMPDIR": str(fixture.root)}))
+        scope = files.scope.select(str(folder))
+        projects = folder / "Projects"
+        projects.mkdir()
+        archive = projects / "Archive"
+        archive.mkdir()
+        (archive / "archive.zip").write_bytes(b"archive"*200)
+        for i in range(64):
+            (projects / f"resource-{i:03}.bin").write_bytes(b"fixture"*(i+1))
+        (folder / "reference.txt").write_text("reference")
+        old_temp = folder / "expired.tmp"
+        old_temp.write_bytes(b"temporary"*10)
+        os.utime(old_temp, (time.time()-9*86400,)*2)
+
+        loop = asyncio.new_event_loop()
+        stack.callback(loop.close)
+        thread = stack.enter_context(ThreadPoolExecutor(max_workers=1))
+        thread.submit(loop.run_forever)
+        stack.callback(loop.call_soon_threadsafe, loop.stop)
+
+        def core(coro):
+            return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=12)
+
+        def cleanup_fixture():
+            while fixture._cleanups:
+                function, args, kwargs = fixture._cleanups.pop()
+                result = function(*args, **kwargs)
+                if python_inspect.isawaitable(result):
+                    core(result)
+        stack.callback(cleanup_fixture)
+        core(jobs.start())
+        stack.callback(lambda: core(jobs.stop()))
+        # Use the production IPC handshake, command validation, dispatcher,
+        # panel worker and Qt signals for the timed interval. Only this command
+        # is admitted by the disposable fixture.
+        async def open_ipc():
+            host = SimpleNamespace(is_alive=lambda: True, panel_token="0" * 64)
+            registry = SimpleNamespace(modules={"system": module})
+            management = Management(jobs.profile, None, host, None, registry, jobs)
+
+            async def dispatch(command):
+                if not isinstance(command, FileAnalysisView):
+                    raise ValueError("permission_denied")
+                return await management.handle(command)
+
+            server = ipc.Server(jobs.profile, dispatch)
+            server.start()
+            return server
+
+        server = core(open_ipc())
+        stack.callback(lambda: core(server.close()))
+        subprocess.run([sys.executable, __file__, "view", str(jobs.profile), scope, str(folder)], check=True)
+        assert files.analysis.local_admin is None
+        print("QA admin session released", flush=True)
+
+
+def view(profile, scope, folder):
+    from marvin.mcp.access import LocalAccess
     app = QApplication([])
     access = LocalAccess()
     access.configure({"jobs", "system_file_metadata", "system_inventory"})
@@ -95,232 +166,6 @@ def measure_frame(profile, scope, folder, previous):
         channel, peer = multiprocessing.Pipe()
         stack.callback(peer.close)
         panel = RuntimePanel(channel, access, Path(profile), Mock(), Mock(), "0"*64)
-        stack.callback(panel.close)
-        panel.preference("animations", False)
-        panel.display({"modules": [dict(name="system", title="Система", icon="cpu", state="running",
-                                        description="Test", file_scopes=[dict(id=scope, path=folder, default=True)])],
-                       "pid": 1})
-        panel.sync_grants()
-        w = panel.window
-        w.resize(1920, 1080)
-        w.go("modules", "system", 0)
-        w.showNormal()
-        QTest.qWait(100)
-        click(w, "tab-1")
-
-        def frame(refreshed):
-            deadline = time.perf_counter() + 8
-            while time.perf_counter() < deadline:
-                QTest.qWait(15)
-                time.sleep(.005)
-                result = value(visual_item(w, "fileAnalysisAnalytics"), "result")
-                if result.get("error"):
-                    raise AssertionError(result["error"])
-                if (result.get("state") == "completed" and result.get("items")
-                        and (result.get("request_id") != previous) == refreshed):
-                    assert result["summary"]["file_count"] == 67
-                    return result
-            raise AssertionError(("missing IPC frame", result.get("state"), result.get("reason")))
-
-        frame(False)
-        started = time.perf_counter()
-        click(w, "analysis-start")
-        current = frame(True)
-        assert not w.grabWindow().isNull()
-        painted = time.perf_counter()
-        print(json.dumps(dict(started=started, painted=painted, request_id=current["request_id"],
-                              snapshot_id=current["snapshot_id"], timings=current["timings"],
-                              coverage=current["coverage"], memory=current["memory"])), flush=True)
-
-
-def run():
-    app = QApplication([])
-    with ExitStack() as stack:
-        if os.name == "nt" and os.getenv("MARVIN_TEST_NTFS_ROOT"):
-            stack.enter_context(patch.object(tempfile, "tempdir", os.environ["MARVIN_TEST_NTFS_ROOT"]))
-        fixture = FileTests()
-        fixture.setUp()
-        files = fixture.files
-        module = files.module
-        module.files = files
-        jobs = files.jobs
-        fixture.access.configure(fixture.grants | {"system_inventory"})
-        folder = Path("C:/MarvinQA/reports")
-        folder.mkdir()
-
-        if os.name != "nt":
-            # QLocalSocket creates a filesystem entry under TMPDIR on Unix.
-            stack.enter_context(patch.dict(os.environ, {"TMPDIR": str(fixture.root)}))
-        scope = files.scope.select(str(folder))
-        projects = folder / "Projects"
-        projects.mkdir()
-        archive = projects / "Archive"
-        archive.mkdir()
-        (archive / "archive.zip").write_bytes(b"archive"*200)
-        for i in range(64):
-            (projects / f"resource-{i:03}.bin").write_bytes(b"fixture"*(i+1))
-        (folder / "reference.txt").write_text("reference")
-        old_temp = folder / "expired.tmp"
-        old_temp.write_bytes(b"temporary"*10)
-        os.utime(old_temp, (time.time()-9*86400,)*2)
-
-        loop = asyncio.new_event_loop()
-        stack.callback(loop.close)
-        thread = stack.enter_context(ThreadPoolExecutor(max_workers=1))
-        thread.submit(loop.run_forever)
-        stack.callback(loop.call_soon_threadsafe, loop.stop)
-
-        def core(coro):
-            return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=12)
-
-        def cleanup_fixture():
-            while fixture._cleanups:
-                function, args, kwargs = fixture._cleanups.pop()
-                result = function(*args, **kwargs)
-                if python_inspect.isawaitable(result):
-                    core(result)
-        stack.callback(cleanup_fixture)
-        core(jobs.start())
-        stack.callback(lambda: core(jobs.stop()))
-        # Use the production IPC handshake, command validation, dispatcher,
-        # panel worker and Qt signals for the timed interval. Only this command
-        # is admitted by the disposable fixture.
-        async def open_ipc():
-            host = SimpleNamespace(is_alive=lambda: True, panel_token="0" * 64)
-            registry = SimpleNamespace(modules={"system": module})
-            management = Management(jobs.profile, None, host, None, registry, jobs)
-
-            async def dispatch(command):
-                if not isinstance(command, FileAnalysisView):
-                    raise ValueError("permission_denied")
-                return await management.handle(command)
-
-            server = ipc.Server(jobs.profile, dispatch)
-            server.start()
-            return server
-
-        server = core(open_ipc())
-        stack.callback(lambda: core(server.close()))
-        stack.enter_context(patch.object(RuntimePanel, "tick", lambda self: None))
-        channel, peer = multiprocessing.Pipe()
-        stack.callback(peer.close)
-        panel = RuntimePanel(channel, access, Path(profile), Mock(), Mock(), "0"*64)
-        stack.callback(panel.close)
-        panel.preference("animations", False)
-        panel.display({"modules": [dict(name="system", title="Система", icon="cpu", state="running",
-                                        description="Test", file_scopes=[dict(id=scope, path=folder, default=True)])],
-                       "pid": 1})
-        panel.sync_grants()
-        w = panel.window
-        w.resize(1920, 1080)
-        w.go("modules", "system", 0)
-        w.showNormal()
-        QTest.qWait(100)
-        click(w, "tab-1")
-
-        def frame(refreshed):
-            deadline = time.perf_counter() + 8
-            while time.perf_counter() < deadline:
-                QTest.qWait(15)
-                time.sleep(.005)
-                result = value(visual_item(w, "fileAnalysisAnalytics"), "result")
-                if result.get("error"):
-                    raise AssertionError(result["error"])
-                if (result.get("state") == "completed" and result.get("items")
-                        and (result.get("request_id") != previous) == refreshed):
-                    assert result["summary"]["file_count"] == 67
-                    return result
-            raise AssertionError(("missing IPC frame", result.get("state"), result.get("reason")))
-
-        frame(False)
-        started = time.perf_counter()
-        click(w, "analysis-start")
-        current = frame(True)
-        assert not w.grabWindow().isNull()
-        painted = time.perf_counter()
-        print(json.dumps(dict(started=started, painted=painted, request_id=current["request_id"],
-                              snapshot_id=current["snapshot_id"], timings=current["timings"],
-                              coverage=current["coverage"], memory=current["memory"])), flush=True)
-
-
-def run():
-    app = QApplication([])
-    with ExitStack() as stack:
-        if os.name == "nt" and os.getenv("MARVIN_TEST_NTFS_ROOT"):
-            stack.enter_context(patch.object(tempfile, "tempdir", os.environ["MARVIN_TEST_NTFS_ROOT"]))
-        fixture = FileTests()
-        fixture.setUp()
-        files = fixture.files
-        module = files.module
-        module.files = files
-        jobs = files.jobs
-        fixture.access.configure(fixture.grants | {"system_inventory"})
-        folder = Path("C:/MarvinQA/reports")
-        folder.mkdir()
-
-        if os.name != "nt":
-            # QLocalSocket creates a filesystem entry under TMPDIR on Unix.
-            stack.enter_context(patch.dict(os.environ, {"TMPDIR": str(fixture.root)}))
-        scope = files.scope.select(str(folder))
-        projects = folder / "Projects"
-        projects.mkdir()
-        archive = projects / "Archive"
-        archive.mkdir()
-        (archive / "archive.zip").write_bytes(b"archive"*200)
-        for i in range(64):
-            (projects / f"resource-{i:03}.bin").write_bytes(b"fixture"*(i+1))
-        (folder / "reference.txt").write_text("reference")
-        old_temp = folder / "expired.tmp"
-        old_temp.write_bytes(b"temporary"*10)
-        os.utime(old_temp, (time.time()-9*86400,)*2)
-
-        loop = asyncio.new_event_loop()
-        stack.callback(loop.close)
-        thread = stack.enter_context(ThreadPoolExecutor(max_workers=1))
-        thread.submit(loop.run_forever)
-        stack.callback(loop.call_soon_threadsafe, loop.stop)
-
-        def core(coro):
-            return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=12)
-
-        def cleanup_fixture():
-            while fixture._cleanups:
-                function, args, kwargs = fixture._cleanups.pop()
-                result = function(*args, **kwargs)
-                if python_inspect.isawaitable(result):
-                    core(result)
-        stack.callback(cleanup_fixture)
-        core(jobs.start())
-        stack.callback(lambda: core(jobs.stop()))
-        # Use the production IPC handshake, command validation, dispatcher,
-        # panel worker and Qt signals for the timed interval. Only this command
-        # is admitted by the disposable fixture.
-        async def open_ipc():
-            host = SimpleNamespace(is_alive=lambda: True, panel_token="0" * 64)
-            registry = SimpleNamespace(modules={"system": module})
-            management = Management(jobs.profile, None, host, None, registry, jobs)
-
-            async def dispatch(command):
-                if not isinstance(command, FileAnalysisView):
-                    raise ValueError("permission_denied")
-                return await management.handle(command)
-
-            server = ipc.Server(jobs.profile, dispatch)
-            server.start()
-            return server
-
-        server = core(open_ipc())
-        stack.callback(lambda: core(server.close()))
-        previous = core(files.submit(".", "previous", scope))
-        deadline = time.monotonic()+8
-        while jobs.get(previous)["state"] != "succeeded":
-            assert time.monotonic() < deadline, jobs.get(previous)
-            time.sleep(.02)
-
-        stack.enter_context(patch.object(RuntimePanel, "tick", lambda self: None))
-        channel, peer = multiprocessing.Pipe()
-        stack.callback(peer.close)
-        panel = RuntimePanel(channel, fixture.access, jobs.profile, Mock(), Mock(), "0"*64)
         stack.callback(panel.close)
         panel.preference("animations", False)
         panels = [dict(name="system",title="Система",icon="cpu",state="running",
@@ -343,7 +188,7 @@ def run():
         def settle(predicate, detail, timeout=8):
             end = time.monotonic()+timeout
             while time.monotonic() < end:
-                QTest.qWait(25)
+                QTest.qWait(25);time.sleep(.005)
                 if predicate():
                     return
             raise AssertionError((detail, observations[-8:], state().get("error"), bool(value(page(), "ticket"))))
@@ -393,9 +238,11 @@ def run():
         screen("page2")
         assert len(state()["items"]) == 17
         click(w, "analysis-admin")
-        settle(lambda: files.analysis.local_admin is None, "release")
+        settle(lambda: not value(page(), "adminScope"), "release")
+        QTest.qWait(1200)
         print("QA admin panel pagination and release passed",flush=True)
         w.close()
 
 if __name__ == "__main__":
-    run()
+    if sys.argv[1] == "view": view(*sys.argv[2:])
+    else: run()
