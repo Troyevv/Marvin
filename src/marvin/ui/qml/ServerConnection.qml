@@ -16,6 +16,7 @@ ColumnLayout {
     readonly property bool showServer: selection < 0 ? viaServer : selection === 1
     readonly property bool working: busy || !!catalogue.action
     property string query: ""
+    property string device: ""
     property int page: 0
     readonly property bool paired: !!catalogue.state && catalogue.state !== "unpaired"
     readonly property bool busy: ticket !== ""
@@ -29,10 +30,11 @@ ColumnLayout {
         panel.serverRequest(ticket, operation, fields || {})
     }
     function read(refresh) {
-        request(refresh ? "server_refresh" : "server_catalogue", {query: query, page: page})
+        request(refresh ? "server_refresh" : "server_catalogue", {query: query, page: page, device: device})
     }
     function wizard(open) {
         pairing = open
+        device = ""
         selection = 1
         query = ""
         page = 0
@@ -61,6 +63,7 @@ ColumnLayout {
                 wizardPage.item.advance(operation, result)
                 return
             }
+            if (operation !== "server_catalogue" && operation !== "server_refresh") root.device = ""
             root.catalogue = result
             root.page = result.page
             if (again && result.generation !== panel.state.server_generation && !root.pairing)
@@ -119,7 +122,8 @@ ColumnLayout {
             color: root.catalogue.problem ? Theme.amber : Theme.muted
             text: root.catalogue.action === "check" ? "Проверяем доступность инструментов через общий Gateway…"
                 : root.catalogue.action ? "Ждём подтверждения от сервера…"
-                : root.catalogue.problem === "preview" ? "Проверка пройдена. Пока переключение доступно только в PR Testing."
+                : root.catalogue.problem === "upgrade" ? "Для переключения обновите сервер до версии с адресными вызовами."
+                : root.catalogue.problem === "catalogue" ? "Не удалось обновить каталог. Показаны последние доступные данные."
                 : root.catalogue.problem === "probe" ? "Безопасное чтение не прошло. Проверьте право чтения и доступность Gateway."
                 : root.catalogue.problem ? "Сервер не подтвердил действие. Проверьте состояние подключения."
                 : root.confirmMode ? (root.showServer

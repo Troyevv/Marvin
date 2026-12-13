@@ -158,6 +158,7 @@ class EventSubscription:
     def __init__(self, service, check, name, sender=None, *, authority, generation):
         self.name = name
         self.authority, self.generation = authority, generation
+        self.transport_paused = False
         self.approval_reason = "new_receiver"
         self.service, self.check = service, check
         self.route = Route
@@ -225,6 +226,8 @@ class EventSubscription:
             return None
 
     def permission_generation(self):
+        if self.transport_paused:
+            raise ValueError("permission_denied")
         generation = self.generation(self.permission)
         self.check(self.permission, generation)
         return generation
@@ -419,7 +422,7 @@ class EventSubscription:
         self.approval_changed.set()
 
     def authorize(self, sub):
-        if sub is None:
+        if self.transport_paused or sub is None:
             raise ValueError("permission_denied")
         self.check(self.permission, sub.epoch)
         if self.sub is not sub or sub.expired:
@@ -1120,6 +1123,15 @@ class Requests(EventSubscription):
         self.service.store.run(lambda db: db.execute(
             """UPDATE requests SET state=?,notice='history'
                WHERE state IN ('pending','sent','running')""", (terminal,)))
+
+    def server_mode(self, connected):
+        if self.isolated:
+            return
+        for channel in (self, self.briefings, self.proactive):
+            channel.transport_paused = connected
+            if connected:
+                channel.cancel_pending("module_disabled")
+                channel.reset(forget=False)
 
     def suspend(self):
         for channel in (self, self.briefings, self.proactive):

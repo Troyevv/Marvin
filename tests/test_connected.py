@@ -1,5 +1,6 @@
 """Desktop contract and mode checks, including Windows DPAPI on a disposable profile."""
 
+import asyncio
 import json
 import os
 import tempfile
@@ -94,7 +95,7 @@ class Connected(unittest.IsolatedAsyncioTestCase):
         async def respond(request):
             frame = Frame.model_validate_json(request.content)
             seen.append(frame.action)
-            response = dict(session=session, server=invite.device_id, device=invite.client.device_id, devices=[])
+            response = dict(addressed=True, session=session, server=invite.device_id, device=invite.client.device_id, devices=[])
             if frame.action == "check":
                 if any(t["name"] == STATUS for t in frame.tools):
                     response["call"] = dict(device_id=frame.device, name=STATUS, arguments={},
@@ -107,7 +108,11 @@ class Connected(unittest.IsolatedAsyncioTestCase):
                 self.manager.tunnel.stop.assert_called_once()
                 self.assertTrue(client.connected_mode)
                 self.assertTrue(Catalogue(self.path).path.joinpath("connected").exists())
-                child.poll.return_value = 1
+                if seen.count("poll") == 1:
+                    client.refresh.set()
+                else:
+                    await asyncio.sleep(0)
+                    child.poll.return_value = 1
             body = json.dumps(response).encode()
             return httpx.Response(200, stream=httpx.ByteStream(body), headers={"X-Marvin-Link": proof(link.digest, body, request.content)})
         async with httpx.AsyncClient(base_url="http://127.0.0.1", transport=httpx.MockTransport(respond)) as http:
@@ -118,7 +123,12 @@ class Connected(unittest.IsolatedAsyncioTestCase):
                 link = Link(http, invite, client.key, client.instance, self.gateway)
                 client.update("connected")
                 await client.command(SimpleNamespace(op="server_mode", mode="server"))
-                await client.link_session(link, child)
+                with patch("marvin.desktop.catalogue.fetch", return_value=client.snapshot) as fetch_catalogue:
+                    await client.link_session(link, child, http)
+                if granted:
+                    self.assertEqual(seen.count("poll"), 2)
+                    fetch_catalogue.assert_awaited_once()
+                    self.assertEqual(seen.count("open"), 2)  # denied attempt and successful session
                 self.assertEqual(client.connected_mode, granted)
             self.assertIn("reply", seen)
             with self.assertRaises(ValueError):
@@ -138,3 +148,123 @@ class Connected(unittest.IsolatedAsyncioTestCase):
                 lambda _: httpx.Response(200, stream=httpx.ByteStream(b"{}")))) as http:
             with self.assertRaises(Mismatch):
                 await Link(http, invite, client.key, client.instance, self.gateway).exchange("open")
+
+    async def test_dispatch_checks_schema_device_revision_and_permission_on_target(self):
+        from marvin.core.link import revision
+
+        invite = self.pair(self.manager.catalogue)
+        link = Link(None, invite, self.manager.catalogue.key, str(uuid4()), self.gateway)
+        link.session = str(uuid4())
+        call = dict(name=STATUS, arguments={}, device_id=link.device, request_id=uuid4().hex,
+                    revision=revision(await link.catalogue(), link.session))
+        async def run(**changes):
+            return await link.execute(call | changes, lambda: True)
+        reply = await run()
+        self.assertEqual(reply["reply"]["structuredContent"]["request_id"], call["request_id"])
+        self.assertEqual((await run(device_id=str(uuid4())))["error"], "permission_denied")
+        self.assertEqual((await run(arguments={"unknown": True}))["error"], "invalid_argument")
+        self.assertEqual((await run(revision="1"*64))["error"], "stale_revision")
+        self.access.set_grant("read", False)
+        self.assertEqual((await run())["error"], "stale_revision")
+        self.access.set_grant("read", True)
+        link.session = str(uuid4())
+        self.assertEqual((await run())["error"], "stale_revision")
+
+    async def test_refresh_and_search_keep_two_live_sessions_including_in_flight_call(self):
+        from marvin.desktop.catalogue import Snapshot
+        from marvin.core.metadata import Device
+
+        reading, finish, called, answered = (asyncio.Event() for _ in range(4))
+        sessions = []
+        server = str(uuid4())
+        for i in range(2):
+            path = self.path / str(i)
+            path.mkdir()
+            store = Store(path, "core")
+            self.addCleanup(store.close)
+            client = Catalogue(path)
+            gateway = desktop_gateway()
+            client.bind(store, gateway, self.manager.switch_mode)
+            client.begin("Office")
+            invite = Invitation(client=client.pending, device_id=server, host_key=self.host,
+                                port=22, token="md1_"+"2"*64, link_token="sc1_"+str(i)*64)
+            client.inspect("192.168.1.1", invite.model_dump_json())
+            client.connection, client.connected_mode = client.candidate, True
+            client.snapshot = Snapshot(device=Device(version=1, device_id=invite.device_id, instance_id=str(uuid4()),
+                                                     state="connected", label="Server", observed_at="now"), items=[], etag="")
+            link = Link(None, invite, client.key, client.instance, gateway)
+            sessions.append((client, link))
+        a, b = sessions
+        self.assertNotEqual(a[1].device, b[1].device)
+
+        async def fetch(http, invitation, key, previous):
+            self.assertIs(invitation, a[0].connection.invitation)
+            reading.set()
+            await finish.wait()
+            raise httpx.ReadTimeout("metadata")
+
+        async def serve(client, link):
+            session = str(uuid4())
+            child = SimpleNamespace(poll=Mock(return_value=None))
+            trace, revisions = [], []
+
+            async def exchange(action, **fields):
+                trace.append(action)
+                if action == "open":
+                    link.session = session
+                else:
+                    self.assertEqual(link.session, session)
+                if action == "check":
+                    return dict(call=dict(name=STATUS, arguments={}, request_id="probe",
+                                          revision=fields["revision"], device_id=link.device))
+                if action == "reply":
+                    if fields["result"]["request_id"] == "live":
+                        self.assertFalse(fields["result"]["reply"]["isError"])
+                        answered.set()
+                    return dict(verified=True)
+                if action == "poll":
+                    revisions.append(fields["revision"])
+                    if client is a[0] and len(revisions) == 1:
+                        for op in ("server_refresh", "server_catalogue"):
+                            await client.command(SimpleNamespace(op=op, query="status", page=0, device=""))
+                    elif len(revisions) == 2:
+                        await reading.wait()
+                        if client is a[0]:
+                            self.assertFalse(finish.is_set())
+                            called.set()
+                            return dict(call=dict(name=STATUS, arguments={}, revision=link.revision,
+                                                  device_id=link.device, request_id="live"))
+                        await called.wait()
+                        await answered.wait()
+                        finish.set()
+                    elif len(revisions) >= 3:
+                        await finish.wait()
+                        await asyncio.sleep(0)
+                        child.poll.return_value = 1
+                return dict(addressed=True, devices=[])
+
+            link.exchange = exchange
+            client.task = asyncio.current_task()
+            await client.link_session(link, child, None)
+            self.assertEqual(trace.count("open"), 1)
+            self.assertNotIn("close", trace)
+            self.assertEqual(len(revisions), 3)
+            self.assertEqual(set(revisions), {link.revision})
+            self.assertEqual(client.problem, "catalogue" if client is a[0] else "")
+            self.assertTrue(client.connected_mode)
+
+        with patch("marvin.desktop.catalogue.fetch", side_effect=fetch) as read:
+            async with asyncio.timeout(4):
+                await asyncio.gather(*(serve(*pair) for pair in sessions))
+            read.assert_awaited_once()
+        self.assertNotEqual(a[1].session, b[1].session)
+        self.assertNotEqual(a[1].revision, b[1].revision)
+
+    async def test_refresh_propagates_authentication_failure(self):
+        client = self.manager.catalogue
+        self.pair(client)
+        client.connection = client.candidate
+        for reason in ("device", "access"):
+            with patch("marvin.desktop.catalogue.fetch", side_effect=Mismatch(reason)):
+                with self.assertRaisesRegex(Mismatch, reason):
+                    await client.refresh_snapshot(None)

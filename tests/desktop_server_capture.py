@@ -55,12 +55,15 @@ def capture(output):
         if op == "server_mode":
             catalogue.connected_mode = fields["mode"] == "server"
             catalogue.snapshot.devices = [
-                dict(device_id=client.device_id, label=client.label, online=True, tools=27, last_seen=now()),
+                dict(device_id=client.device_id, label=client.label, online=True, tools=27, last_seen=now(),
+                     catalogue=[dict(name="marvin_get_status", title="Состояние модулей",
+                                     description="Доступность модулей на этом устройстве", inputs=[],
+                                     permissions=["read"], effect="read")]),
                 dict(device_id=str(uuid4()), label="Рабочий ПК", online=True, tools=35, last_seen=now())]
             catalogue.update("connected")
         if op == "server_forget":
             catalogue.update("unpaired")
-        result = catalogue.view(fields.get("query", ""), fields.get("page", 0))
+        result = catalogue.view(fields.get("query", ""), fields.get("page", 0), fields.get("device", ""))
         if fields.get("query") == "журналы" and not paused.is_set():
             paused.set()
             assert release.wait(5)
@@ -153,6 +156,9 @@ def capture(output):
                 window.resize(1330, 980)
                 QTest.qWait(240)
             panel.preference("assistant", "marvin")
+            press("catalogue-" + client.device_id)
+            shot("device-tools")
+            press("catalogue-back")
             press("mode-tab-0")
             press("switch")
             press("switch")

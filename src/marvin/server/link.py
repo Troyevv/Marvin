@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from uuid import uuid4
 
+from mcp.types import CallToolResult
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.serialization import load_ssh_public_key
 from starlette.datastructures import Headers
@@ -18,6 +19,7 @@ from marvin.core.link import Frame, LIMIT, PATH, STATUS, encode, proof, revision
 from marvin.core.metadata import LINK_HOST, LINK_PORT
 from marvin.core.models import now
 from marvin.core.storage import audit
+from . import addressed
 from .n8n.runtime import serve
 from .pairing import devices
 from .shell import admin_session
@@ -50,6 +52,7 @@ class Session:
     row: object
     instance: str
     label: str
+    version: int
     session: str = field(default_factory=lambda: str(uuid4()))
     seen: float = field(default_factory=time.monotonic)
     last_seen: str = field(default_factory=now)
@@ -59,14 +62,24 @@ class Session:
     checking: str = ""
     verified: bool = False
     active: bool = False
+    receiver: asyncio.Future | None = None
+    answer: asyncio.Future | None = None
+    request_id: str = ""
 
     def fresh(self):
         return time.monotonic() - self.seen < 15
 
     def catalogue(self, frame):
         if frame.tools is not None:
+            for item in frame.tools:
+                if (set(item) != {"name", "read", "grant", "schema", "description"}
+                        or type(item["read"]) is not bool or not isinstance(item["schema"], dict)
+                        or not isinstance(item["schema"].get("properties", {}), dict)
+                        or any(not isinstance(item[k], str) for k in ("name", "grant", "description"))
+                        or not 1 <= len(item["name"]) <= 128 or len(item["grant"]) > 128):
+                    raise ValueError
             tools = {item["name"]: item for item in frame.tools}
-            if len(tools) != len(frame.tools) or revision(frame.tools) != frame.revision:
+            if len(tools) != len(frame.tools) or revision(frame.tools, self.session if self.version == 2 else None) != frame.revision:
                 raise ValueError
             self.tools, self.revision = tools, frame.revision
         if not self.revision or frame.revision != self.revision:
@@ -74,6 +87,14 @@ class Session:
 
 
 class Devices:
+    methods = addressed.METHODS
+
+    def public_tools(self):
+        return addressed.visible(self)
+
+    async def handle(self, name, arguments):
+        return await addressed.handle(self, name, arguments)
+
     def __init__(self, app, clients=devices):
         self.app, self.clients = app, clients
         self.server = app.core.device_id
@@ -106,10 +127,38 @@ class Devices:
             raise ValueError("source_unavailable")
         if expected_revision != live.revision or name not in live.tools:
             raise ValueError("stale_target")
-        if not probe or name != STATUS or arguments != {} or not live.tools[name]["read"]:
+        if probe and (name != STATUS or arguments != {} or not live.tools[name]["read"]):
             raise ValueError("permission_denied")
         return dict(device_id=device_id, name=name, arguments=arguments,
                     revision=expected_revision, request_id=uuid4().hex)
+
+    async def forward(self, call, epoch):
+        """Hand off once to the authenticated open poll. There is no offline queue."""
+        device = call["device_id"]
+        live = self.sessions[device]
+        if live.answer is not None:
+            raise ValueError("busy")
+        if not live.receiver or live.receiver.done():
+            raise ValueError("source_unavailable")
+        self.app.core.registry.check("server_read", epoch)
+        live.request_id = call["request_id"]
+        live.answer = asyncio.get_running_loop().create_future()
+        live.receiver.set_result(call)
+        try:
+            async with asyncio.timeout(42):
+                while not live.answer.done():
+                    await asyncio.wait((live.answer,), timeout=1)
+                    if self.sessions.get(device) is not live or not live.fresh() or not self.valid(live.row):
+                        raise ConnectionError
+                result = live.answer.result()
+                if "error" in result:
+                    raise ValueError(result["error"])
+                return CallToolResult.model_validate(result["reply"])
+        except (OSError, TimeoutError, KeyError):
+            raise ValueError("source_unavailable" if live.tools[call["name"]]["read"] else "needs_review") from None
+        finally:
+            live.answer = None
+            live.request_id = ""
 
     async def accept(self, frame, row):
         live = self.sessions.get(frame.device)
@@ -117,14 +166,14 @@ class Devices:
             if frame.session or frame.sequence or live and live.fresh() and live.row == row:
                 return None
             info = self.store.run(record, row, "open")
-            live = self.sessions[frame.device] = Session(row, frame.instance, info["label"])
-        if (not live or live.row != row or not live.fresh() or live.instance != frame.instance
+            live = self.sessions[frame.device] = Session(row, frame.instance, info["label"], frame.version)
+        if (not live or live.version != frame.version or live.row != row or not live.fresh() or live.instance != frame.instance
                 or frame.action != "open" and frame.session != live.session
                 or frame.sequence != live.sequence):
             return None
         live.sequence += 1
         live.seen, live.last_seen = time.monotonic(), now()
-        response = dict(server=self.server, device=frame.device, session=live.session)
+        response = dict(server=self.server, device=frame.device, session=live.session, addressed=True)
         if frame.action == "check":
             live.catalogue(frame)
             live.checking = ""
@@ -136,17 +185,29 @@ class Devices:
                 response["call"] = call
         elif frame.action == "reply":
             result = frame.result or {}
-            if not live.checking or result.get("request_id") != live.checking:
+            if live.checking and result.get("request_id") == live.checking:
+                live.checking = ""
+                self.app.core.registry.check("server_read")
+                response["verified"] = live.verified = result.get("ok") is True
+            elif (live.active and live.answer and not live.answer.done()
+                  and result.get("request_id") == live.request_id):
+                live.answer.set_result(result)
+            else:
                 raise ValueError
-            live.checking = ""
-            self.app.core.registry.check("server_read")
-            response["verified"] = live.verified = result.get("ok") is True
         elif frame.action == "poll":
-            if not live.verified:
+            if not live.verified or live.receiver or live.answer and not live.answer.done():
                 raise ValueError
+            self.app.core.registry.check("server_read")
             live.catalogue(frame)
-            live.active = True
-            await asyncio.sleep(2)
+            live.active = live.version == 2
+            live.receiver = asyncio.get_running_loop().create_future()
+            try:
+                response["call"] = await asyncio.wait_for(live.receiver, 3)
+                self.app.core.registry.check("server_read")
+            except TimeoutError:
+                pass
+            finally:
+                live.receiver = None
         elif frame.action == "rename":
             if not frame.label:
                 raise ValueError
@@ -159,6 +220,14 @@ class Devices:
         if self.sessions.get(frame.device) is not live or not self.valid(row):
             raise PermissionError
         response["devices"] = self.roster()
+        if live.active and frame.action == "poll" and not response.get("call"):
+            for entry in response["devices"]:
+                if entry["online"]:
+                    peer = self.sessions[entry["device_id"]]
+                    entry["catalogue"] = [dict(name=t["name"], title=t["name"], description=t["description"][:512],
+                                                effect="read" if t["read"] else "change", permissions=[t["grant"]],
+                                                inputs=list(t["schema"].get("properties", {}))[:32])
+                                          for t in peer.tools.values()]
         return response
 
     async def respond(self, scope, receive):

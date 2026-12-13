@@ -17,14 +17,14 @@ STATUS = "marvin_get_status"
 
 
 class Frame(Model):
-    version: Literal[1] = 1
+    version: Literal[1, 2] = 2
     server: DeviceID
     device: DeviceID
     instance: DeviceID
     nonce: DeviceID = Field(default_factory=lambda: str(uuid4()))
     session: DeviceID | None = None
     sequence: int = Field(ge=0)
-    action: Literal["open", "check", "poll", "reply", "rename", "revoke", "close"]
+    action: Literal["open", "check", "poll", "reply", "rename", "revoke", "close", "heartbeat"]
     label: Label | None = None
     revision: Digest | None = None
     tools: list[dict] | None = Field(default=None, max_length=512)
@@ -39,8 +39,8 @@ def encode(data):
     return json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
 
 
-def revision(tools):
-    return hashlib.sha256(encode(tools)).hexdigest()
+def revision(tools, session=None):
+    return hashlib.sha256(encode([session, tools] if session else tools)).hexdigest()
 
 
 def proof(digest, body, request=b""):
