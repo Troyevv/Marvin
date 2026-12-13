@@ -12,7 +12,9 @@ New-Item -ItemType Directory $work, $OutputDirectory | Out-Null
 # Stage the complete tree produced by native Setup, without the runner's profile,
 # settings, inherited permissions or a second installer process.
 $current = Join-Path $env:LOCALAPPDATA 'MarvinApp\current'
-Copy-Item -LiteralPath $current -Destination (Join-Path $work 'current') -Recurse -Force
+$app = Join-Path $work 'profile\AppData\Local\MarvinApp'
+New-Item -ItemType Directory -Path $app, (Join-Path $work 'profile\AppData\Roaming') -Force | Out-Null
+Copy-Item -LiteralPath $current -Destination $app -Recurse -Force
 $user = 'mrv' + [guid]::NewGuid().ToString('N').Substring(0,12)
 $secret = ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aA1!') -AsPlainText -Force
 $account = New-LocalUser -Name $user -Password $secret
@@ -28,23 +30,20 @@ try {
 param($OutputDirectory)
 $ErrorActionPreference = 'Stop'
 $log = Join-Path $PSScriptRoot 'result.log'
-trap { $_.Exception.Message | Add-Content -LiteralPath $log; exit 1 }
-'Preparing the ordinary user installation' | Set-Content -LiteralPath $log
-$env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
-$env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
-$env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
+trap { "Line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)" | Add-Content -LiteralPath $log; exit 1 }
+# A new logon without an Explorer session may have no shell known folders.
+# Use only the disposable tree, independent of the caller's profile.
+$env:USERPROFILE = Join-Path $PSScriptRoot 'profile'
+$env:LOCALAPPDATA = Join-Path $env:USERPROFILE 'AppData\Local'
+$env:APPDATA = Join-Path $env:USERPROFILE 'AppData\Roaming'
 $env:PYTHONUTF8 = '1'
 $env:QT_QPA_PLATFORM = 'windows'
 $env:QT_QUICK_BACKEND = 'software'
 $env:TEMP = $PSScriptRoot
 $env:TMP = $PSScriptRoot
 $Python = Join-Path $env:LOCALAPPDATA 'MarvinApp\current\python\python.exe'
-if (Test-Path -LiteralPath $Python) { throw 'Expected a fresh user profile' }
-$root = Join-Path $env:LOCALAPPDATA 'MarvinApp'
-New-Item -ItemType Directory $root | Out-Null
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'current') -Destination $root -Recurse -Force
 if (!(Test-Path -LiteralPath $Python)) { throw 'Missing installed Python' }
-'Starting installed runtime and panel' | Add-Content -LiteralPath $log
+'Starting installed runtime and panel' | Set-Content -LiteralPath $log
 $ErrorActionPreference = 'Continue'
 & $Python -I tests/installed_system_cost.py $OutputDirectory --ordinary *>> $log
 exit $LASTEXITCODE
