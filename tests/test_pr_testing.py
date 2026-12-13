@@ -64,7 +64,7 @@ class CatalogSources(unittest.TestCase):
         path = self.root / "cache" / obj.revision / (obj.checksum[7:]+".zip")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"0123456789")
-        path.with_suffix(".json").write_text(obj.model_dump_json())
+        path.with_suffix(".json").write_text(obj.model_dump_json(), encoding="utf-8")
         return path
 
     def test_independent_states_and_no_automatic_download(self):
@@ -526,7 +526,7 @@ class AcceptanceTest(unittest.TestCase):
               patch.object(session.ipc, "request", side_effect=handoff),
               patch.object(session, "monitor", side_effect=monitor),
               patch.object(session, "restore_product") as launch):
-            build = Mock(pr=137, head="a"*40, revision="b"*40, artifact=1)
+            build = Mock(pr=137, head="a"*40, revision="b"*40, artifact=1, version="acceptance.1")
             session.run_session((build,bundle), queue.Queue(), "a"*64, lambda _: None)
             launch.assert_called_once_with(12345)
         self.assertEqual(seen, [True])
@@ -549,7 +549,8 @@ class AcceptanceTest(unittest.TestCase):
                 session.run_session((Mock(), self.legacy_package()), queue.Queue(), 'a'*64, lambda _: None)
             launch.assert_called_once_with(12345)
             self.assertFalse(session.ACTIVE.exists())
-            self.assertEqual(tx.read(session.REPORT)['result'], 'snapshot failed')
+            self.assertEqual(tx.read(session.REPORT)['result'], 'ValueError')
+            self.assertNotIn('snapshot failed', session.REPORT.read_text(encoding='utf-8'))
 
     def test_profile_handoff_across_runtime_processes(self):
         import subprocess

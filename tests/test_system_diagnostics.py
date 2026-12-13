@@ -128,7 +128,9 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
         await monitor.stop()
         monitor.settings.update(processes=False, network=False, disks=False, gpu=False)
         monitor.stopped = False
-        start = time.monotonic() + 100
+        # Keep the simulated deadlines ahead of the live sampler, but on an
+        # exact half-second grid even when the clock crosses a power of two.
+        start = int(time.monotonic()) + 100
         tick = [0.]
         clock = SimpleNamespace(monotonic=lambda: start + tick[0], time=time.time)
         samples = []
@@ -148,6 +150,7 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
             monitor.dashboard(60)
             await monitor.run()
             self.assertEqual(samples, [0, 1.5, 3, 4.5, 6, 9, 14])
+            self.assertEqual(tick[0], 19)
             monitor.wake.clear()
             previous = monitor.hardware["measuredAt"]
             monitor.dashboard(60)

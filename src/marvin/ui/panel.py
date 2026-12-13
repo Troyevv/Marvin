@@ -405,8 +405,28 @@ class RuntimePanel(QObject):
         self.problem = text
         self.errorChanged.emit()
 
+    @Property(str, constant=True)
+    def prTestLabel(self):
+        from marvin.pr_testing.isolation import MARKER, is_test_profile
+        if not is_test_profile(self.profile):
+            return ""
+        try:
+            import re
+            data = json.loads((self.profile / MARKER).read_bytes())
+            if (isinstance(data, dict) and type(data.get("pr")) is int
+                    and re.fullmatch(r"acceptance\.[0-9]+", str(data.get("version")))):
+                return f"Тестовый режим · PR #{data['pr']} · {data['version']}"
+        except (OSError, ValueError):
+            pass
+        return "Тестовый режим"
+
     @Slot()
     def openPrTesting(self):
+        if self.prTestLabel:
+            from marvin.pr_testing.session import reopen
+            if not reopen():
+                self.error("Откройте приёмку на панели задач. Для аварийного возврата используйте обычный ярлык Marvin.")
+            return
         if not self.snapshot.get("updates", {}).get("enabled"):
             self.error("Приёмка PR доступна в установленном Marvin.")
             return
