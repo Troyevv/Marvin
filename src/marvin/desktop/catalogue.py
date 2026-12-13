@@ -413,13 +413,10 @@ class Catalogue:
                         if child.poll() is not None:
                             break
                         (root / "identity").unlink(missing_ok=True)
-                        if self.snapshot:
-                            snapshot.devices = self.snapshot.devices
-                        self.seal("snapshot", snapshot)
-                        self.snapshot = snapshot
+                        self.save_snapshot(snapshot)
                         if link and (self.action or self.connected_mode):
                             async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{link}", trust_env=False) as peer:
-                                await self.link_session(Link(peer, invite, self.key, self.instance, self.gateway), child)
+                                await self.link_session(Link(peer, invite, self.key, self.instance, self.gateway), child, http)
                             if self.state == "unpaired":
                                 return
                             if self.connected_mode:
@@ -444,7 +441,13 @@ class Catalogue:
                         raise Mismatch("access")
             raise ConnectionError
 
-    async def link_session(self, link, child):
+    def save_snapshot(self, snapshot):
+        if self.snapshot:
+            snapshot.devices = self.snapshot.devices
+        self.seal("snapshot", snapshot)
+        self.snapshot = snapshot
+
+    async def link_session(self, link, child, http):
         self.refresh.clear()
         hello = await link.exchange("open")
         self.roster(hello)
@@ -484,7 +487,11 @@ class Catalogue:
                 if self.refresh.is_set():
                     self.refresh.clear()
                     if not self.action and self.connected_mode:
-                        return
+                        # Opening settings must not rotate the live session or invalidate a pending reply.
+                        async with asyncio.timeout(8):
+                            snapshot = await fetch(http, self.connection.invitation, self.key, self.snapshot)
+                        self.save_snapshot(snapshot)
+                        self.generation += 1
         finally:
             if child.poll() is None:
                 try:
