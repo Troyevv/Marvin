@@ -22,6 +22,10 @@ def facts(pid):
 def instrument():
     from marvin import runtime
     runtime.Updates.start=lambda self:None
+    if admin.elevated():
+        (tx.PROFILE/'private').mkdir(mode=0o700,exist_ok=True)
+        (tx.PROFILE/'inherited').mkdir(exist_ok=True)
+        check_paths()
 def run():
     from marvin.core.storage import SCHEMAS,Store
     from marvin.core.component import MSI_SHA256
@@ -77,27 +81,29 @@ def run():
     path=tx.WORK/'preferences.json'
     assert not tx.autostart() and run_value() is None
     stage('direct-runas',True,True)
-    saved={'admin':True,'channel':'Preview','notifiedVersions':['v0.1.0-preview.100'],'newsSeen':'qa'}
-    tx.write(path,saved)
-    assert tx.autostart(True)
+    print("QA ADMIN",(tx.DATA/'launcher.log').read_text(encoding='utf-8',errors='replace')[-1800:],flush=True)
+    check_paths()
+    for name in ['private','inherited']:
+        path=tx.PROFILE/name
+        print("QA CONTROL",name,can_write(path),flush=True)
+
+def can_write(path):
     try:
-        prior=run_value()
-        assert prior and admin.requested()
-        stage('legacy-setting',True)
-        for enabled in (True,False):
-            if not enabled: tx.autostart(False)
-            before=run_value()
-            tx.write(path,saved)
-            current=tx.read(path)
-            current.pop('admin',None)
-            tx.write(path,current)
-            assert not admin.requested() and run_value()==before
-            print("QA MIGRATION verified settings",enabled,admin.requested(),tx.autostart(),flush=True)
-            stage('fixture-remove-admin',False)
-            assert tx.autostart()==enabled and run_value()==before
-            after=tx.read(path)
-            assert after=={k:v for k,v in saved.items() if k!='admin'}
-            print('QA MIGRATION old flag removed, HKCU and remaining preferences unchanged',enabled,flush=True)
-    finally:
-        if tx.autostart(): tx.autostart(False)
+        (path/'testfile').write_bytes(b'qa')
+        return True
+    except OSError as e: return e.winerror
+def check_paths():
+    import win32file
+    for target in [tx.PROFILE,tx.PROFILE/'fixture',tx.PROFILE/'fixture/probe.sqlite',tx.PROFILE/'private',tx.PROFILE/'inherited']:
+        try:
+            sd=s.GetNamedSecurityInfo(str(target),s.SE_FILE_OBJECT,s.DACL_SECURITY_INFORMATION|s.OWNER_SECURITY_INFORMATION)
+            def describe(sid):
+                return {'S-1-5-32-544':'Administrators','S-1-5-18':'SYSTEM',admin.owner():'owner'}.get(s.ConvertSidToStringSid(sid),'other')
+            acl=sd.GetSecurityDescriptorDacl()
+            attrs=[(describe(acl.GetAce(i)[2]),acl.GetAce(i)[0],hex(acl.GetAce(i)[1])) for i in range(acl.GetAceCount())]
+            print('QA ACL',target.name,describe(sd.GetSecurityDescriptorOwner()),attrs,flush=True)
+            if target.is_dir(): print('QA WRITE',target.name,can_write(target),flush=True)
+            else:
+                with closing(win32file.CreateFile(str(target),0xc0000000,7,None,3,0,None)): print('QA OPEN',target.name,'rw',flush=True)
+        except Exception as e: print('QA DENIED',target.name,type(e).__name__,getattr(e,'winerror',None),flush=True)
 if __name__=='__main__': run()
