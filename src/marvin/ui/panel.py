@@ -412,6 +412,22 @@ class RuntimePanel(QObject):
             except (OSError, ValueError) as exc:
                 self.error(str(exc))
 
+    @Slot(str, result=bool)
+    def copyUpdateDiagnostic(self, report):
+        clipboard = self.app.clipboard()
+        clipboard.setText(report)
+        return clipboard.text() == report
+
+    @Slot()
+    def refreshUpdateResult(self):
+        def refreshed(data):
+            self.display(data)
+            self.info.emit("Состояние компонентов обновлено")
+        if "status" in self.pending:
+            self.pending["status"] = refreshed
+        else:
+            self.request("status", callback=refreshed)
+
     @Slot(str, str)
     def updateAction(self, action, value):
         self.request("update_action", dict(action=action, value=value), key="update-" + action, trusted=True)

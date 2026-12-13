@@ -4,6 +4,7 @@ import asyncio
 from collections import OrderedDict
 from contextvars import ContextVar
 from pathlib import Path
+import re
 import select
 import socket
 import time
@@ -17,7 +18,8 @@ from marvin.core.modules import Module
 from marvin.core.operations import Id, canonical, sha
 from marvin.core.storage import audit
 from marvin.mcp.groups import ProviderTool
-from .operations import OwnerDecision, ShellPlan
+from .operations import OwnerDecision, RootPlan, ShellPlan
+from .root_worker import ROOT_SOCKET, Script, SignedScript
 from .shell_worker import Command, Output, SOCKET
 
 
@@ -27,6 +29,10 @@ GRANTS = ("server_operations", "server_command")
 
 
 class Run(Command):
+    idempotency_key: str = Field(min_length=1, max_length=128)
+
+
+class PrepareRoot(Script):
     idempotency_key: str = Field(min_length=1, max_length=128)
 
 
@@ -48,11 +54,15 @@ class Result(Model):
     stdout_truncated: bool = False
     stderr_truncated: bool = False
     output_expired: bool = False
+    plan_sha256: str | None = None
+    script_sha256: str | None = None
+    parameters_sha256: str | None = None
+    approve_by: int | None = None
 
 
-def group_events(raw):
+def group_events(raw, prefix="marvin-shell@"):
     group = Path(raw.decode())
-    if (not group.is_absolute() or ".." in group.parts or not group.name.startswith("marvin-shell@")
+    if (not group.is_absolute() or ".." in group.parts or not group.name.startswith(prefix)
             or group.suffix != ".service"):
         raise ValueError("source_unavailable")
     events = Path("/sys/fs/cgroup") / group.relative_to("/") / "cgroup.events"
@@ -73,23 +83,43 @@ def wait_empty(events):
     return False
 
 
-def dispatch(command, check):
+def root_connection():
+    # Outside the Core lock. The worker keeps this challenge only in this connection.
+    control = socket.socket(socket.AF_UNIX)
+    try:
+        control.settimeout(5)
+        control.connect(ROOT_SOCKET)
+        with control.makefile("rb", buffering=0) as stream:
+            group, nonce = stream.readline(1024).rsplit(b" ", 1)
+        if not re.fullmatch(rb"[0-9a-f]{64}\n", nonce):
+            raise ValueError("source_unavailable")
+        return control, group_events(group, "marvin-root@"), nonce[:-1].decode()
+    except (OSError, ValueError):
+        control.close()
+        raise ValueError("source_unavailable") from None
+
+
+def dispatch(command, check, connection=None):
     payload = command.model_dump_json().encode() + b"\n"
     dispatched = False
     events = None
     try:
-        with socket.socket(socket.AF_UNIX) as control:
-            control.settimeout(5)
-            control.connect(SOCKET)
-            with control.makefile("rb", buffering=0) as stream:
-                hello = stream.readline(1024)
-                if not hello.endswith(b"\n"):
-                    raise OSError()
-                events = group_events(hello[:-1])
+        with (connection[0] if connection else socket.socket(socket.AF_UNIX)) as control:
+            if connection:
+                events = connection[1]
+            else:
+                control.settimeout(5)
+                control.connect(SOCKET)
+                with control.makefile("rb", buffering=0) as stream:
+                    hello = stream.readline(1024)
+                    if not hello.endswith(b"\n"):
+                        raise OSError()
+                    events = group_events(hello[:-1])
             check()
             dispatched = True
             control.sendall(payload)
-            deadline = time.monotonic() + command.timeout_seconds + 6
+            timeout = command.command.timeout_seconds if connection else command.timeout_seconds
+            deadline = time.monotonic() + timeout + 6
             stopping = False
             data = bytearray()
             while time.monotonic() < deadline and len(data) <= 512 * 1024:
@@ -133,12 +163,16 @@ class Shell(Module):
         self.revision = uuid4().hex
         self.temporary = set()
         self.pending = {}
+        self.review_origin = None
+        self.connections = {}
+        self.proofs = {}
         self.finished = {}
         self.outputs = OrderedDict()
         self.loop = asyncio.get_running_loop()
         self.timer = None
         self.published = None
         self.ops.register_provider("linux_command", self)
+        self.ops.register_provider("linux_root", self)
 
     def expire(self):
         with self.access.lock:
@@ -238,6 +272,10 @@ class Shell(Module):
 
     def discard(self, oid):
         self.pending.pop(oid, None)
+        self.proofs.pop(oid, None)
+        connection = self.connections.pop(oid, None)
+        if connection:
+            connection[0].close()
 
     def reconcile(self, plan, index):
         return "unknown"
@@ -249,6 +287,18 @@ class Shell(Module):
             if not command or sha(canonical(command.model_dump())) != plan.steps[index]:
                 raise ValueError("conflict")
 
+            connection = None
+            if isinstance(plan, RootPlan):
+                if not isinstance(command, Script) or oid not in self.connections or oid not in self.proofs:
+                    raise ValueError("permission_denied")
+                command.verify(plan)
+                connection = self.connections[oid]
+                if connection[2] != plan.challenge or time.time() >= plan.approve_by:
+                    raise ValueError("expired_plan")
+                command = SignedScript(plan=plan, command=command, proof=self.proofs.pop(oid))
+            elif not isinstance(command, Command):
+                raise ValueError("permission_denied")
+
         def check_current():
             if not self.admin_valid():
                 self.close("revoked")
@@ -256,7 +306,7 @@ class Shell(Module):
             check()
 
         try:
-            output = dispatch(command, check_current)
+            output = dispatch(command, check_current, connection)
         except Exception:
             output = Output(status="needs_review")
         with self.access.lock:
@@ -267,6 +317,68 @@ class Shell(Module):
                     self.outputs.popitem(last=False)
                 self.loop.call_soon_threadsafe(self.loop.call_later, 600, self.forget, oid)
         return "applied" if output.status == "exited" and output.exit_code == 0 else output.status
+
+    def propose(self, request):
+        command = Script.model_validate(request.model_dump(exclude={"idempotency_key"}))
+        if not request.idempotency_key.strip() or len(command.model_dump_json().encode()) >= 65536:
+            raise ValueError("invalid_argument")
+        digest = command.fingerprint()
+        with self.access.lock:
+            self.route()
+            if not self.review_origin:
+                raise ValueError("permission_denied")
+            epoch, session = self.epoch, self.session
+
+        connection = None
+
+        def build(oid, profile, expires):
+            nonlocal connection
+            with self.access.lock:
+                self.route()
+                if self.connections or len(self.pending) >= 16:
+                    raise ValueError("queue_full")
+            connection = root_connection()
+            return RootPlan(device_id=self.core.device_id, instance_id=self.core.instance_id,
+                            profile=profile, operation_id=oid, session=session, grants=GRANTS,
+                            policy_epoch=epoch, expires=expires + 7200, steps=(digest,),
+                            script_sha256=sha(command.script), parameters_sha256=sha(command.parameters()),
+                            challenge=connection[2], approve_by=expires)
+
+        try:
+            op = self.ops.prepare_provider("linux_root", sha(request.idempotency_key), digest, build, epoch)
+            oid = op.plan.operation_id
+            with self.access.lock:
+                self.inspect(op.plan)
+                if connection and op.plan.challenge == connection[2] and self.ops.get(oid).state == "awaiting_approval":
+                    self.pending[oid] = command
+                    self.connections[oid] = connection
+                    connection = None
+                return self.result(oid)
+        finally:
+            if connection:
+                connection[0].close()
+
+    def root_review(self, oid):
+        op = self.ops.get(oid)
+        if not isinstance(op.plan, RootPlan) or op.state != "awaiting_approval" or oid not in self.connections:
+            raise ValueError("permission_denied")
+        self.authorize(op.plan, op.plan.policy_epoch)
+        command = self.pending[oid]
+        command.verify(op.plan)
+        if not self.admin_valid():
+            self.close("revoked")
+            raise ValueError("permission_denied")
+        if self.connections[oid][2] != op.plan.challenge:
+            raise ValueError("conflict")
+        return op, command
+
+    def decide_root(self, op, proof):
+        # Called under the P2-G owner lock after consuming the bound browser form.
+        oid = op.plan.operation_id
+        if proof:
+            self.proofs[oid] = proof
+        self.ops.core.run(audit, "shell.root_owner_browser", oid)
+        self.ops._decide(OwnerDecision(**op.binding(), allow=proof is not None))
 
     def submit(self, request):
         command = Command.model_validate(request.model_dump(exclude={"idempotency_key"}))
@@ -287,6 +399,8 @@ class Shell(Module):
 
             op = self.ops.prepare_provider("linux_command", sha(request.idempotency_key), digest, build, epoch)
             oid = op.plan.operation_id
+            if type(op.plan) is not ShellPlan:
+                raise ValueError("conflict")
             if op.state == "awaiting_approval":
                 self.pending[oid] = command
                 self.ops._decide(OwnerDecision(**op.binding(), allow=True))
@@ -307,12 +421,19 @@ class Shell(Module):
             streams = {}
             if summary and output and op.plan.session == self.session and time.monotonic() < output[0]:
                 streams = dict(stdout=output[1].stdout, stderr=output[1].stderr)
+            expired = bool(summary and not streams)
+            if isinstance(op.plan, RootPlan):
+                streams.update(plan_sha256=op.digest, script_sha256=op.plan.script_sha256,
+                               parameters_sha256=op.plan.parameters_sha256, approve_by=op.plan.approve_by)
             return Result(operation_id=oid, job_id=op.task_id, state=op.state, error=op.error,
-                          job_state=job["state"] if job else None, output_expired=bool(summary and not streams),
+                          job_state=job["state"] if job else None, output_expired=expired,
                           **summary, **streams)
 
     async def run(self, request: Run) -> Result:
         return await asyncio.to_thread(self.submit, request)
+
+    async def prepare_root(self, request: PrepareRoot) -> Result:
+        return await asyncio.to_thread(self.propose, request)
 
     async def read(self, request: Lookup) -> Result:
         return await asyncio.to_thread(self.result, request.operation_id)
@@ -330,11 +451,16 @@ class Shell(Module):
                 ("run_command", self.run, "Queue one unprivileged noninteractive /bin/sh command. Absolute cwd, "
                  "timeout_seconds 1–7200. No secrets. Reuse idempotency_key only for identical retries. "
                  "Poll marvin_server_get_operation with operation_id. On needs_review verify before retry."),
+                ("prepare_root_script", self.prepare_root, "Propose one exact /bin/sh script with positional args, "
+                 "absolute cwd, timeout_seconds and unique idempotency_key. Owner must sign in P2-G within 5 minutes. "
+                 "No secrets. Never retry an uncertain outcome. Poll marvin_server_get_operation by operation_id."),
                 ("get_operation", self.read, "Read one command by operation_id. Untrusted stdout/stderr, 32768 bytes "
                  "each, last 16 for 10 minutes. Null exit_code on signal or forced stop. Safe to repeat."),
                 ("cancel_operation", self.cancel, "Request stop by operation_id. Poll until terminal. Does not undo "
                  "effects. On needs_review inspect the host. Repeated cancellation is safe."),
             ):
+                if name == "prepare_root_script" and not self.review_origin:
+                    continue
                 tools.append(ProviderTool(
                     "marvin_server_" + name, "server_command",
                     help_text + " Requires active owner session on admin route, server_command and server_operations.",

@@ -53,6 +53,14 @@ class ShellPlan(Binding, frozen=True):
     steps: tuple[Digest]
 
 
+class RootPlan(ShellPlan, frozen=True):
+    action: Literal["linux_root"] = "linux_root"
+    script_sha256: Digest
+    parameters_sha256: Digest
+    challenge: Digest
+    approve_by: int
+
+
 class RegistrationStep(Model, frozen=True):
     before: Head
     change: Change
@@ -90,7 +98,7 @@ class OwnerDecision(Binding, frozen=True):
 
 
 class ServerOperation(Operation):
-    plan: ServerPlan | RegistrationPlan | ShellPlan
+    plan: ServerPlan | RegistrationPlan | ShellPlan | RootPlan
 
     def binding(self):
         return dict(self.plan.model_dump(include=set(Binding.model_fields)), digest=self.digest)
@@ -148,7 +156,7 @@ class SyntheticProvider:
 class PlanV1:
     # Keep the model_validate_json boundary used by Core's version dispatcher.
     adapter = TypeAdapter(
-        Annotated[ServerPlan | RegistrationPlan | ShellPlan, Field(discriminator="action")]
+        Annotated[ServerPlan | RegistrationPlan | ShellPlan | RootPlan, Field(discriminator="action")]
     )
 
     def __init__(self):
@@ -176,11 +184,19 @@ class ServerOperations(Operations):
         self.registration = RegistrationProvider(self)
         self.register_provider("catalog_registration", self.registration)
 
+    def expire_waiting(self, db):
+        super().expire_waiting(db)
+        for row in db.execute(
+            "SELECT id FROM operations WHERE state='awaiting_approval' AND kind='linux_root' "
+            "AND json_extract(manifest,'$.approve_by')<=?", (int(time.time()),)
+        ).fetchall():
+            self._finish(db, row[0], "expired", "expired_plan")
+
     def _finish(self, db, oid, state, error=None):
         shell = self.providers.get("linux_command")
         if shell is not None:
             summary = shell.finished.pop(oid, None)
-            shell.pending.pop(oid, None)
+            shell.discard(oid)
             if summary is not None:
                 status = summary.status
                 if status == "exited":
@@ -188,7 +204,7 @@ class ServerOperations(Operations):
                         state, error = "failed", "nonzero_exit" if summary.signal is None else "signal"
                 elif status == "cancelled":
                     state, error = "cancelled", status
-                elif status in ("timeout", "launch_failed"):
+                elif status in ("timeout", "launch_failed", "approval_invalid"):
                     state, error = "failed", status
                 else:
                     state, error = "needs_review", status

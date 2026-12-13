@@ -534,13 +534,19 @@ def main():
             wait("original profile returned with visible panel " + expected, automatically_visible, 90)
             if candidate != stable:
                 analysis_restarted("after-update-" + candidate)
+            action = ("rollback-marvin" if candidate == broken else "rollback-covas") if should_fail else (
+                "news-marvin" if candidate == stable else "news-covas")
+            control.write_text(action)
+            wait("displayed installation result " + candidate, lambda: not control.exists(), 90)
+            receipt = tx.read(evidence / (action + ".json"))
+            summary = receipt["result"]
+            assert summary["current"] == tx.current_version() == expected and summary["target"] == candidate, summary
+            assert not receipt.get("pending")
             if should_fail:
-                assert not status(allow_error=True)["updates"].get("whatsNew", {}).get("pending")
+                assert summary["status"] == "error" and not receipt["rows"], receipt
+                assert "Предыдущая версия восстановлена" in summary["diagnostic"]
             else:
-                action = "news-marvin" if candidate == stable else "news-covas"
-                control.write_text(action)
-                wait("displayed signed update notes", lambda: not control.exists(), 90)
-                receipt = tx.read(evidence / (action + ".json"))
+                assert summary["status"] in ("partial", "waiting", "ready"), summary
                 assert receipt["version"] == candidate and receipt["date"] and receipt["rows"], receipt
                 assert receipt["previous"] == (initial_version if candidate == stable else stable)
                 assert tx.read(tx.WORK / "preferences.json")["newsSeen"] == receipt["id"]

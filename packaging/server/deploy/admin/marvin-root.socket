@@ -1,0 +1,13 @@
+[Unit]
+Description=Marvin one-use signed script socket
+
+[Socket]
+ListenStream=/run/marvin-root.sock
+SocketUser=marvin
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
