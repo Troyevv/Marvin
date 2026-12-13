@@ -34,7 +34,7 @@ if len(sys.argv)>1:
     count=36
 else:
     case="test_dot_runtime.DotRuntimeTest.test_disabled_dot_still_displays_one_local_memory_alert"
-    count=24
+    count=65
 failed=0
 for i in range(count):
     print("PROBE",case,i,flush=True)

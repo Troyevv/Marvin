@@ -2385,6 +2385,8 @@ class RuntimePanel(QObject):
 
 
 def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=None):
+    import faulthandler
+    faulthandler.dump_traceback_later(12,repeat=False)
     startup_trace.mark("panel.target")
     if os.name == "nt":
         import ctypes

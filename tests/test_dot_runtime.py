@@ -65,7 +65,7 @@ class DotRuntimeTest(unittest.TestCase):
         def evidence():
             log.seek(0)
             for line in log.read().decode("utf8","replace").splitlines():
-                if "QA_" in line or "Traceback" in line or "Error:" in line:
+                if "QA_" in line or "Traceback" in line or "Error:" in line or "Timeout" in line or "File " in line:
                     print(line[:200],flush=True)
         self.addCleanup(evidence)
         self.addCleanup(stop)

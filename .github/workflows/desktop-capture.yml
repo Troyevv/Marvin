@@ -9,15 +9,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [command]
+        test: [alert]
+    defaults:
+      run:
+        working-directory: Marvin исходники
     env:
       PYTHONUTF8: '1'
       QT_QUICK_BACKEND: software
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v6
+        # Same checkout path as CI
         with:
           persist-credentials: false
+          path: Marvin исходники
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --python 3.12
       - name: Monitor cancellation on ordinary Windows account
