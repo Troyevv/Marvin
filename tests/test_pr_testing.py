@@ -18,6 +18,166 @@ from marvin.pr_testing import artifacts, session
 from marvin.updates import transaction as tx
 
 
+class CatalogSources(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.prs = []
+        self.runs = {}
+        self.jobs = {}
+        self.assets = {}
+        self.api = self.enterContext(patch.object(artifacts, "github", side_effect=self.response))
+
+    def add(self, number, status="completed", conclusion="success", package="success", archive=True):
+        head, merge = f"{number:040x}", f"{number+50:040x}"
+        repo = dict(full_name=artifacts.REPO)
+        pr = dict(number=number, title=f"PR {number}", head=dict(sha=head, repo=repo, ref="feature"),
+                  merge_commit_sha=merge, state="open", draft=number == 1)
+        self.prs.append(pr)
+        run = dict(id=number, run_number=number, run_attempt=1, event="pull_request", name="PR CI",
+                   path=artifacts.GATE, head_repository=repo, head_sha=head, status=status,
+                   conclusion=conclusion, pull_requests=[dict(number=number, head=dict(sha=head))],
+                   referenced_workflows=[dict(path=f"{artifacts.REPO}/{artifacts.PACKAGE}@{merge}",
+                                              ref=f"refs/pull/{number}/merge", sha=merge)])
+        self.runs[head] = [run]
+        self.jobs[number] = [dict(name="package / package", run_attempt=1, conclusion=package,
+                                  status="completed" if package else "queued")]
+        self.assets[number] = [dict(id=number+100, name=f"Marvin-v0.1.0-acceptance.{number}-Windows-x64-attempt-1",
+                                    digest="sha256:"+"a"*64, size_in_bytes=10, expired=False,
+                                    created_at="2026-12-13T10:01:00Z")] if archive else []
+        return pr, run
+
+    def response(self, path):
+        if path.startswith("pulls?"):
+            return self.prs
+        if path.startswith("pulls/"):
+            return self.closed
+        if path.startswith("actions/runs?"):
+            return dict(workflow_runs=self.runs[path.split("head_sha=")[1].split("&")[0]])
+        n = int(path.split("/")[2])
+        if "/jobs?" in path:
+            return dict(jobs=self.jobs[n])
+        self.assertIn("/artifacts?", path)
+        return dict(artifacts=self.assets[n])
+
+    def cache(self, build):
+        obj = artifacts.Build.model_validate(build)
+        path = self.root / "cache" / obj.revision / (obj.checksum[7:]+".zip")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"0123456789")
+        path.with_suffix(".json").write_text(obj.model_dump_json(), encoding="utf-8")
+        return path
+
+    def test_independent_states_and_no_automatic_download(self):
+        self.add(1)
+        self.add(2, "queued", None, None, False)
+        self.add(3, conclusion="failure")
+        self.add(4, conclusion="failure", package="failure", archive=False)
+        self.add(5, package="skipped", archive=False)
+        self.add(6, "in_progress", None)
+        self.add(7, "future", None)
+        self.add(8)
+        self.assets[8][0]["expired"] = True
+        rows = artifacts.catalog(self.root)
+        self.assertEqual([(r["ci"], r["package"]) for r in rows], [
+            ("success","ready"), ("queued","waiting"), ("failure","ready"), ("failure","failed"),
+            ("success","missing"), ("in_progress","ready"), ("unknown","ready"), ("success","expired")])
+        self.assertEqual([r["pr"] for r in rows if r["canLaunch"]], [1])
+        self.assertEqual(rows[0]["prState"], "draft")
+        self.assertEqual(rows[0]["freshness"], "current")
+        self.assertTrue(all(r["acceptance"] == "unreviewed" for r in rows))
+        self.assertFalse(list(self.root.iterdir()))
+
+    def test_head_source_attempt_identity_and_digest(self):
+        pr, run = self.add(1)
+        build = artifacts.catalog(self.root)[0]["build"]
+        self.cache(build)
+        self.assets[1][0]["id"] += 1
+        row, = artifacts.catalog(self.root)
+        self.assertTrue(row["cached"] and row["ready"])
+        self.assertEqual(row["build"]["artifact"], 102)
+        pr["head"]["sha"] = "b"*40
+        self.runs["b"*40] = [run]
+        row, old = artifacts.catalog(self.root)
+        self.assertFalse(row["canLaunch"])
+        self.assertEqual(old["freshness"], "previous")
+        self.assertFalse(old["ready"])
+        pr["head"]["sha"] = run["head_sha"]
+        for invalid in [dict(digest="sha256:invalid"),dict(expired=True),dict(workflow_run=dict(id=9)),
+                        dict(name=build["name"].replace("attempt-1","attempt-2"))]:
+            with self.subTest(invalid=invalid), patch.dict(self.assets[1][0], invalid):
+                self.assertFalse(artifacts.catalog(self.root)[0]["ready"])
+        for invalid in [dict(head_repository=dict(full_name="another/repo")),dict(event="push"),
+                        dict(pull_requests=[]),dict(referenced_workflows=[dict(path="wrong")])]:
+            with self.subTest(invalid=invalid), patch.dict(run,invalid):
+                self.assertFalse(artifacts.catalog(self.root)[0]["ready"])
+
+    def test_separate_head_workflow_and_recheck(self):
+        pr, gate = self.add(1)
+        gate.pop("referenced_workflows")
+        self.runs[gate["head_sha"]].append(dict(gate, id=2, path=artifacts.PACKAGE))
+        self.assets[2] = self.assets[1]
+        row, = artifacts.catalog(self.root)
+        self.assertTrue(row["ready"])
+        self.assertIsNone(row["merge"])
+        self.assertEqual(row["build"]["revision"], gate["head_sha"])
+        self.closed = pr
+        build = artifacts.Build.model_validate(row["build"])
+        artifacts.recheck(build)
+        pr["head"]["sha"] = "b" * 40
+        with self.assertRaises(ValueError):
+            artifacts.recheck(build)
+
+    def test_one_unavailable_run_and_corrupt_local_zip(self):
+        self.add(1)
+        self.add(2)
+        del self.assets[1]
+        blocked, ok = artifacts.catalog(self.root)
+        self.assertFalse(blocked["canLaunch"])
+        self.assertTrue(ok["ready"])
+        self.cache(ok["build"])
+        self.api.reset_mock()
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            artifacts.prepare(artifacts.Build.model_validate(ok["build"]), self.root,
+                              self.root / "target", self.fail, cached_only=True)
+        self.api.assert_not_called()
+        self.assertFalse((self.root / "target").exists())
+
+    def test_cache_survives_closed_missing_and_offline(self):
+        pr, run = self.add(1)
+        archive = self.cache(artifacts.catalog(self.root)[0]["build"])
+        self.prs.clear()
+        for state, merged, expected in (("open",False,"open"), ("closed",False,"closed"), ("closed",True,"merged")):
+            self.closed = dict(pr, state=state, draft=False, merged=merged)
+            row, = artifacts.catalog(self.root)
+            self.assertEqual(row["prState"], expected)
+            self.assertTrue(row["cached"] and row["canLaunch"])
+            self.assertFalse(row["ready"])
+        self.api.side_effect = lambda path: [] if path.startswith("pulls?") else self.offline()
+        row, = artifacts.catalog(self.root)
+        self.assertEqual(row["prState"], "unknown")
+        self.api.side_effect = ConnectionError("offline")
+        row, = artifacts.catalog(self.root)
+        self.assertEqual((row["prState"],row["ci"],row["freshness"]), ("unknown","unknown","unknown"))
+        self.assertTrue(row["canLaunch"] and not row["ready"])
+        self.assertTrue(archive.exists())
+
+    def offline(self):
+        raise ConnectionError("offline")
+
+    def test_partial_rerun_cannot_substitute_an_old_package_after_failed_or_new_packaging(self):
+        pr, run = self.add(1)
+        run["run_attempt"] = 2
+        job, = self.jobs[1]
+        job.update(run_attempt=2, started_at="2026-12-13T10:02:00Z")
+        self.assertFalse(artifacts.catalog(self.root)[0]["canLaunch"])
+        job.update(started_at="2026-12-13T10:00:00Z", completed_at="2026-12-13T10:01:30Z")
+        row, = artifacts.catalog(self.root)
+        self.assertTrue(row["ready"])
+        self.assertEqual((row["attempt"],row["artifactAttempt"]),(2,1))
+        job.update(conclusion="failure")
+        self.assertFalse(artifacts.catalog(self.root)[0]["canLaunch"])
+
+
 class AcceptanceTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -52,17 +212,21 @@ class AcceptanceTest(unittest.TestCase):
 
     def test_partial_gate_rerun_uses_artifact_of_tested_merge(self):
         head, built, newer = 'a'*40, 'b'*40, 'c'*40
-        pr = dict(number=85, title='QA', head={'sha': head}, merge_commit_sha=newer)
-        gate = dict(path=artifacts.GATE, id=10, name='PR CI', status='completed', conclusion='success',
+        pr = dict(number=85, title='QA', state='open', head={'sha': head, 'repo': {'full_name': artifacts.REPO}}, merge_commit_sha=newer)
+        gate = dict(path=artifacts.GATE, id=10, event='pull_request', name='PR CI', status='completed', conclusion='success',
                     run_attempt=2, run_number=7, head_sha=head, head_repository={'full_name': artifacts.REPO},
                     pull_requests=[dict(number=85, head={'sha': head})],
                     referenced_workflows=[dict(path=f'{artifacts.REPO}/{artifacts.PACKAGE}@{built}',
                                                ref='refs/pull/85/merge', sha=built)])
         item = dict(id=100, name='Marvin-v0.1.0-acceptance.7-Windows-x64-attempt-1', expired=False,
                     digest='sha256:' + 'd'*64, size_in_bytes=42, created_at='2026-12-04')
-        with patch.object(artifacts, 'pages', side_effect=[[gate], [item]]):
-            selected, reason = artifacts.selection(pr)
-        self.assertEqual(reason, '')
+        job = dict(name="package / package", status="completed", conclusion="success",
+                   started_at="2026-12-03", completed_at="2026-12-05")
+        with patch.object(artifacts, 'pages', side_effect=[[gate], [item], [job]]):
+            row = artifacts.selection(pr)
+        self.assertFalse(row["canLaunch"])
+        self.assertEqual(row["freshness"], "previous")
+        selected = artifacts.Build.model_validate(row["build"])
         self.assertEqual((selected.head, selected.merge, selected.revision, selected.artifact), (head, built, built, 100))
 
     def test_offline_cache_and_revision(self):
@@ -362,7 +526,7 @@ class AcceptanceTest(unittest.TestCase):
               patch.object(session.ipc, "request", side_effect=handoff),
               patch.object(session, "monitor", side_effect=monitor),
               patch.object(session, "restore_product") as launch):
-            build = Mock(pr=137, head="a"*40, revision="b"*40, artifact=1)
+            build = Mock(pr=137, head="a"*40, revision="b"*40, artifact=1, version="acceptance.1")
             session.run_session((build,bundle), queue.Queue(), "a"*64, lambda _: None)
             launch.assert_called_once_with(12345)
         self.assertEqual(seen, [True])
@@ -385,7 +549,8 @@ class AcceptanceTest(unittest.TestCase):
                 session.run_session((Mock(), self.legacy_package()), queue.Queue(), 'a'*64, lambda _: None)
             launch.assert_called_once_with(12345)
             self.assertFalse(session.ACTIVE.exists())
-            self.assertEqual(tx.read(session.REPORT)['result'], 'snapshot failed')
+            self.assertEqual(tx.read(session.REPORT)['result'], 'ValueError')
+            self.assertNotIn('snapshot failed', session.REPORT.read_text(encoding='utf-8'))
 
     def test_profile_handoff_across_runtime_processes(self):
         import subprocess

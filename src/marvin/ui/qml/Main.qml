@@ -399,6 +399,20 @@ ApplicationWindow {
                     }
                 }
             }
+            RowLayout {
+                visible: !!panel.prTestLabel
+                Layout.fillWidth: true
+                Layout.leftMargin: 14
+                Layout.rightMargin: 14
+                Layout.bottomMargin: 6
+                Txt { Layout.fillWidth: true; text: panel.prTestLabel || ""; strong: true; color: Theme.amber }
+                MarvinButton {
+                    objectName: "reopenPrTesting"
+                    text: "Открыть приёмку"
+                    variant: "link"
+                    onClicked: panel.openPrTesting()
+                }
+            }
             Rectangle {
                 id: commandBar
                 objectName: "commandSessionBar"

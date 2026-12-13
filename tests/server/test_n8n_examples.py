@@ -136,6 +136,7 @@ class ExampleTests(unittest.TestCase):
         volume, = service["volumes"]
         self.assertEqual((volume["type"], volume["target"]), ("volume", "/home/node/.n8n"))
         env = service["environment"]
+        self.assertEqual(env["N8N_USE_WORKFLOW_PUBLICATION_SERVICE"], "false")
         self.assertNotIn("N8N_ENCRYPTION_KEY", env)
         self.assertIn("mcp-registry", env.get("N8N_DISABLED_MODULES", "").split(","))
         self.assertEqual(env["N8N_ENCRYPTION_KEY_FILE"], "/run/secrets/encryption_key")
@@ -204,3 +205,24 @@ class HomeFormTests(unittest.TestCase):
             data = dict(publication="verified") | fields
             program = "const $json=" + json.dumps(data) + ";console.log((()=>{" + script + "})()[0].json.message)"
             self.assertIn(expected, subprocess.check_output(["node", "-e", program], timeout=5).decode())
+
+    @unittest.skipUnless(shutil.which("node"), "Requires Node.js for the n8n Code node")
+    def test_compatible_actions_do_not_resubmit_the_contract(self):
+        card = self.nodes["Доступные действия"]["parameters"]["jsCode"]
+        plan = self.nodes["План действия"]["parameters"]["jsCode"]
+        for stage, label in [("pause", "Пауза для обновления"), ("refresh", "Принять новую редакцию")]:
+            data = dict(id="echo", title="Echo", effect="read", published_version="v1", revision=3,
+                        catalogue_revision=7, state="disabled", drain="drained", compatible_update=stage)
+            script = ("let $json=" + json.dumps(data) + "; const row=$json;"
+                      "const $=()=>({last:()=>({json:row})}); const $execution={id:1};"
+                      "const card=(()=>{" + card + "})()[0].json;"
+                      "const options=card.fields[0].fieldOptions.values.map(o=>o.option);"
+                      "$json={action:" + json.dumps(label) + "};"
+                      "const proposal=(()=>{" + plan + "})()[0].json.proposal;"
+                      "console.log(JSON.stringify({options,proposal}));")
+            result = json.loads(subprocess.check_output(["node", "-e", script], timeout=5))
+            self.assertIn(label, result["options"])
+            self.assertIn("Обновить", result["options"])
+            self.assertEqual(result["proposal"], dict(action=stage, registration_id="echo",
+                                                      expected_revision=3, expected_catalogue_revision=7,
+                                                      idempotency_key="form-1"))

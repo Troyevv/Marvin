@@ -415,6 +415,35 @@ class DownloadOffer(unittest.IsolatedAsyncioTestCase):
         updater.read_story = AsyncMock()  # No installed release notes in the disposable profile.
         return updater
 
+    async def test_pr_release_does_not_interrupt_test_or_failed_return(self):
+        from marvin.pr_testing import session
+        profile = service.tx.WORK / "pr-testing/session-aaaaaaaa/profile"
+        candidate = service.Updates(Mock(profile=profile), 8765)
+        with patch.object(service, "discover", wraps=service.discover) as discover, \
+                patch.object(service, "download") as download:
+            candidate.start()
+            self.assertIsNone(candidate.timer)
+            with self.assertRaises(feed.UpdateError):
+                candidate.action("install","")
+            with patch.object(session.ipc, "request", side_effect=ConnectionError()), self.assertRaises(session.ReturnError):
+                session.confirm_product()
+            discover.assert_not_called()
+            download.assert_not_called()
+            with patch.object(session.ipc, "request", side_effect=[dict(updates=dict(enabled=True),
+                    ui_pid=21,mcp="listening"),{}]):
+                session.confirm_product()
+            product = self.start()
+            async def stop_after_first_check(waiter, delay):
+                waiter.close()
+                raise asyncio.CancelledError
+            with patch.object(service.random,"uniform",return_value=0), \
+                    patch.object(service.asyncio,"wait_for",stop_after_first_check), self.assertRaises(asyncio.CancelledError):
+                await product.schedule()
+            discover.assert_called_once()
+            self.assertEqual(product.view["phase"],"available")
+            self.assertEqual(product.view["target"],"v0.0.9")
+            download.assert_not_called()
+
     async def test_offer_survives_restart_offline_and_channel_roundtrip_without_new_consent(self):
         updater = self.start()
         for index in range(10):

@@ -1,4 +1,4 @@
-"""Shared synchronous read path. Both MCP bindings will call this from a worker."""
+"""Shared synchronous execution, including the guarded handoff from Operations."""
 
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -85,6 +85,8 @@ class Execution:
         self._registry = catalogue._registry
         self._lock = self._registry.access.lock
         self._webhook = webhook
+        self.read_enabled = webhook is not None
+        self.change_enabled = False
         self._reopened = False
         self._active: dict[str, _Attempt] = {}
         self._unknown: dict[str, set[str]] = {}
@@ -104,13 +106,16 @@ class Execution:
             return "needs_review"
         if self._changed.get(slug) == revision:
             return CHANGED
-        if self._webhook is None:
+        row = self._catalogue.snapshot.get(slug)
+        if self._webhook is None or (row and row.manifest.effect == "read" and not self.read_enabled):
             return UNVERIFIED
         return None
 
     def transition_error(self, action, slug, revision):
         # Called by the catalogue writer under the same Core lock as dispatch.
-        if action == "disable":
+        if action in ("pause", "refresh") and self._changed.get(slug) == revision:
+            return CHANGED
+        if action in ("disable", "pause"):
             return None
         if self._inflight(slug):
             return "busy"
@@ -177,13 +182,13 @@ class Execution:
             if not self._unknown[workflow_id]:
                 del self._unknown[workflow_id]
 
-    def _target(self, slug, revision):
+    def _target(self, slug, revision, effect="read"):
         if type(slug) is not str or type(revision) is not int or revision < 1:
             raise ValueError("invalid_argument")
         row = self._catalogue.snapshot.get(slug)
         if row is None:
             raise ValueError("workflow_not_found")
-        if row.manifest.effect != "read":
+        if row.manifest.effect != effect:
             raise ValueError("permission_denied")
         if not row.enabled:
             raise ValueError("workflow_disabled")
@@ -193,13 +198,15 @@ class Execution:
             raise ValueError(blocked)
         return row
 
-    def _audit(self, request_id, manifest, event, attempt=None):
+    def _audit(self, request_id, manifest, event, attempt=None, result=None):
         def write(db):
             if event == CHANGED and self._catalogue._head:
                 self._catalogue._operations.registration.invalidate(db, manifest)
+            if manifest.effect == "change":
+                self._catalogue._operations.changes.record(db, request_id, event, result)
             history.record(db, request_id, manifest, event,
                            dispatched=bool(attempt and attempt.dispatched),
-                           unknown=bool(attempt and attempt.unknown))
+                           unknown=bool(attempt and attempt.unknown and event != "ok"))
         try:
             self._registry.core.run(write)
         except (sql.Error, ValueError):
@@ -220,12 +227,17 @@ class Execution:
                 raise WorkflowError(str(exc), attempt.request_id) from None
             self._active[attempt.request_id] = attempt
 
+        return self._invoke(row, attempt, input, started, epoch, check_current)
+
+    def _invoke(self, row, attempt, input, started, epoch, check_current, plan=None):
         manifest = row.manifest
+        workflow_id, expected_revision = manifest.id, manifest.revision
         deadline = started + manifest.timeout_ms / 1000
 
         def recheck():
-            self._registry.check(READ, epoch)
-            if self._target(workflow_id, expected_revision) is not row:
+            if plan is None:
+                self._registry.check(READ, epoch)
+            if self._target(workflow_id, expected_revision, manifest.effect) is not row:
                 # A disable/enable cycle replaces the row even if the version did not change.
                 raise ValueError("stale_revision")
             if check_current is not None:
@@ -241,20 +253,23 @@ class Execution:
                     self._audit(attempt.request_id, manifest, "dispatch")
                     # From the durable handoff even a deadline is ambiguous.
                     attempt.dispatched = True
+                    if plan is not None:
+                        recheck()
                     remaining(deadline)
                 yield
 
         try:
             checked = manifest.validate_input(input)
             payload = json.dumps(checked, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
-            call = Invocation(manifest, attempt.request_id, self._registry.device_id, payload)
+            call = Invocation(manifest, attempt.request_id, self._registry.device_id, payload,
+                              plan.idempotency_key if plan else None)
             hook = self._webhook
             hook.verify(manifest, deadline, guard)
             with self._lock:
                 recheck()
             # Only a validated completion for this request_id resolves the attempt.
             result = hook._post(call, deadline, guard)
-            attempt.answered = True
+            attempt.answered = plan is None
             with self._lock:
                 recheck()
             # An observation after POST can detect drift. It cannot prove which graph ran.
@@ -266,13 +281,17 @@ class Execution:
                 if isinstance(result, DomainError):
                     attempt.domain_code = result.code
                     raise ValueError("workflow_failed")
-                self._audit(attempt.request_id, manifest, "ok", attempt)
+                # A change is resolved only when the outcome and the audit
+                # commit together. On rollback retain the pending marker.
+                self._audit(attempt.request_id, manifest, "ok", attempt, result)
+                attempt.answered = True
                 return WorkflowResult(request_id=call.request_id, workflow_id=workflow_id,
                                       revision=expected_revision, data=result)
-        except (ValueError, TimeoutError) as exc:
+        except (ValueError, OSError, sql.Error) as exc:
             code = "workflow_timeout" if isinstance(exc, TimeoutError) else str(exc)
             if code not in {CHANGED, UNVERIFIED, INVALID, "workflow_timeout", "workflow_failed",
                             "workflow_disabled", "workflow_not_found", "stale_revision", "needs_review",
+                            "cancelled", "expired_plan", "conflict",
                             "permission_denied", "invalid_argument", "size_limit", "n8n_unavailable",
                             "workflow_endpoint_unavailable", "workflow_auth_failed"}:
                 code = INVALID

@@ -25,11 +25,54 @@ from marvin.mcp.policy import read_base
 from marvin.updates import transaction as tx
 from marvin.updates.feed import check_space
 from .isolation import MARKER
+from .compatibility import StorageError, module_name, preflight
 
 ROOT = tx.DATA / "pr-testing"
+INSTALLED_PYTHON = tx.CURRENT / "python"
 ACTIVE = ROOT / "active.json"
 RETURN = ROOT / "return"
 REPORT = ROOT / "acceptance.json"
+
+
+class ReturnError(ValueError):
+    pass
+
+
+def reopen():
+    """Restore the supervisor that owns session.lock, never the emergency shortcut."""
+    if os.name != "nt" or not (ROOT / "session.lock").exists():
+        return False
+    import ctypes
+    import win32gui
+    import win32process
+    import win32con
+    import pywintypes
+
+    try:
+        pid, _, _ = QLockFile(str(ROOT / "session.lock")).getLockInfo()
+        if not pid or Path(psutil.Process(pid).exe()).resolve().parent != INSTALLED_PYTHON.resolve():
+            return False
+        found = []
+        def visit(hwnd, _):
+            try:
+                # Qt can append the application display name, e.g. " - COVAS".
+                if (win32process.GetWindowThreadProcessId(hwnd)[1] == pid
+                        and win32gui.IsWindowVisible(hwnd)
+                        and win32gui.GetWindowText(hwnd).partition(" - ")[0] == "Marvin · Приёмка PR"):
+                    found.append(hwnd)
+            except pywintypes.error:
+                pass  # An unrelated window disappeared during enumeration.
+            return True
+        win32gui.EnumWindows(visit, None)
+        if found:
+            hwnd = ctypes.c_void_p(found[0])
+            ctypes.windll.user32.ShowWindowAsync(hwnd, win32con.SW_RESTORE)
+            if not ctypes.windll.user32.SetForegroundWindow(hwnd):
+                ctypes.windll.user32.FlashWindow(hwnd, True)
+            return True
+    except (OSError, RuntimeError, TypeError, ValueError, psutil.Error, pywintypes.error):
+        pass
+    return False
 
 
 def installed_entry():
@@ -131,6 +174,8 @@ def open_window(theme, token):
         raise ValueError("Режим доступен в установленной версии Marvin")
     try:
         prepare_profile(ROOT)
+        if reopen():
+            return
         # Pass the capability privately. The return pipe only carries a short status.
         proc = subprocess.Popen([sys.executable, "-I", "-m", "marvin.pr_testing.window", theme],
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, creationflags=tx.CREATE_FLAGS)
@@ -232,6 +277,21 @@ def copy_profile(source, target):
     return size
 
 
+def check_profile(build, bundle, *, active=False):
+    try:
+        return preflight(build, bundle)
+    except StorageError as exc:
+        outcome = "Текущий тест продолжается." if active else "Рабочий Marvin продолжает работу."
+        detail = f"{exc} {outcome}"
+        try:
+            report = tx.read(REPORT) if REPORT.is_file() else {}
+            report["preparation"] = dict(pr=build.pr, revision=build.revision, result=detail)
+            tx.write(REPORT, report)
+        except (ValueError, OSError, TypeError):
+            pass
+        raise StorageError(detail) from exc
+
+
 def launch_test(bundle, profile, port):
     env = os.environ.copy()
     env.pop("CONTROL_PLANE_API_KEY", None)
@@ -253,6 +313,7 @@ def stop_test(child, profile):
 
 
 def monitor(build, bundle, profile, port, expected, incoming, notify):
+    notify("Запуск тестовой сборки")
     child = launch_test(bundle, profile, port)
     try:
         deadline = time.monotonic() + 90
@@ -266,12 +327,19 @@ def monitor(build, bundle, profile, port, expected, incoming, notify):
                 except (ConnectionError, FileNotFoundError, TimeoutError):
                     time.sleep(.3)
                     continue
-                if not expected.issubset(item["name"] for item in state["storage"]):
-                    raise ValueError("Тестовая сборка не открыла все хранилища рабочего профиля")
+                missing = expected.difference(item["name"] for item in state["storage"])
+                if missing:
+                    raise StorageError("Не открыты хранилища " + ", ".join(map(module_name, sorted(missing))) + ".")
                 if state["ui_pid"] and state["mcp"] == "listening":
                     panel_pid = psutil.Process(state["ui_pid"])
                     runtime_pid = psutil.Process(state["pid"])
-                    notify(f"Тестовый режим · PR #{build.pr} · {build.revision[:12]}")
+                    # Older candidates can have a different IPC fingerprint.
+                    # They already start with a panel. Never bypass that check.
+                    try:
+                        ipc.request(profile, "open_ui")
+                    except ValueError:
+                        pass
+                    notify(f"Тестовый режим · PR #{build.pr} · {build.version}")
             elif not runtime_pid.is_running() or not panel_pid.is_running():
                 raise ValueError("Тестовый runtime завершился")
             try:
@@ -281,7 +349,25 @@ def monitor(build, bundle, profile, port, expected, incoming, notify):
         if not RETURN.exists():
             raise ValueError("Тестовая сборка завершилась")
     finally:
-        stop_test(child, profile)
+        try:
+            notify("Остановка тестовой сборки")
+        finally:
+            stop_test(child, profile)
+
+
+def product_ready():
+    try:
+        status = ipc.request(tx.PROFILE, "status")
+        return bool(status.get("updates", {}).get("enabled") and status.get("ui_pid")
+                    and status.get("mcp") == "listening")
+    except (OSError, ValueError):
+        return False
+
+
+def confirm_product():
+    if not product_ready():
+        raise ReturnError("Откройте штатный ярлык Marvin и повторите проверку.")
+    ipc.request(tx.PROFILE, "open_ui")
 
 
 def restore_product(port):
@@ -289,18 +375,17 @@ def restore_product(port):
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         try:
-            status = ipc.request(tx.PROFILE, "status")
-            if status.get("updates", {}).get("enabled") and status.get("ui_pid"):
-                return
+            confirm_product()
+            return
         except (OSError, ValueError):
-            pass
-        time.sleep(.3)
-    raise ValueError("Не удалось подтвердить запуск рабочего Marvin. Откройте штатный ярлык.")
+            time.sleep(.3)
+    raise ReturnError("Откройте штатный ярлык Marvin и повторите проверку.")
 
 
 def run_session(first, incoming, token, notify):
     # A single dialog owns this lock for the entire selection / switch / return.
     offline = local_only(first[1])
+    check_profile(*first)
     session_id = uuid4().hex
     history = []
     with tx.exclusive(tx.WORK / "entry.lock", 5000):
@@ -328,6 +413,7 @@ def run_session(first, incoming, token, notify):
                     size = copy_profile(tx.PROFILE, profile)
                     if RETURN.exists():
                         break
+                    tx.write(profile / MARKER, {"pr": build.pr, "version": build.version})
                     entry = dict(local_only=offline, pr=build.pr, head=build.head, revision=build.revision,
                                  artifact=build.artifact, bytes=size)
                     history.append(entry)
@@ -344,7 +430,7 @@ def run_session(first, incoming, token, notify):
                     if current:
                         offline = local_only(current[1])
     except Exception as exc:
-        result = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+        result = str(exc) if isinstance(exc, StorageError) else type(exc).__name__
         raise
     finally:
         # Relaunch before optional report I/O. The original path, channel and
@@ -352,8 +438,12 @@ def run_session(first, incoming, token, notify):
         with tx.exclusive(tx.WORK / "entry.lock", 45000):
             ACTIVE.unlink(missing_ok=True)
         try:
+            notify("Возврат к рабочей версии")
             restore_product(port)
             restored = True
+        except Exception as exc:
+            result = "Возврат пока не подтверждён. Откройте штатный ярлык Marvin и повторите проверку."
+            raise ReturnError(result) from exc
         finally:
             stopped.unlink(missing_ok=True)
             RETURN.unlink(missing_ok=True)

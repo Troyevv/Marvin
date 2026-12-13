@@ -222,6 +222,12 @@ def serve(control, group):
         line = stream.readline(73729)
         if not line.endswith(b"\n") or len(line) > 73728:
             return
+        from .linux import protected
+
+        if line.startswith(protected.PREFIX):
+            control.settimeout(5)
+            control.sendall(protected.reply(line[len(protected.PREFIX):]) + b"\n")
+            return
         try:
             request = SignedScript.model_validate_json(line)
             verify(request, challenge, deadline)

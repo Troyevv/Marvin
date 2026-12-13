@@ -1,6 +1,8 @@
 """Local acceptance window, launched from the installed panel."""
 from pathlib import Path
+from datetime import datetime, timezone
 import os
+import shutil
 import queue
 import sys
 import threading
@@ -18,10 +20,13 @@ from . import artifacts, session
 class Acceptance(QObject):
     changed = Signal()
     listed = Signal(object)
+    catalogChanged = Signal()
     prepared = Signal(object)
+    validated = Signal(object)
+    progress = Signal(float, float)
     message = Signal(str)
-    finished = Signal(str)
-    failed = Signal(str)
+    finished = Signal(object)
+    failed = Signal(object)
 
     def __init__(self, token, theme, workspace):
         super().__init__()
@@ -32,16 +37,24 @@ class Acceptance(QObject):
         self.loading = self.running = self.ended = False
         self.note = self.active_build = ""
         self.cleanup_note = ""
+        self.transfer = self.pending = self.build = None
+        self.details = self.warning = ""
+        self.live = None
+        self.last_stage = ""
+        self.received = self.total = 0
+        self.return_failed = False
         self.sequence = 0
         self.threads = []
         self.listed.connect(self.set_rows)
-        self.prepared.connect(self.switch)
+        self.prepared.connect(self.offer)
+        self.validated.connect(self.switch)
+        self.progress.connect(self.download)
         self.message.connect(self.display)
         self.failed.connect(self.failure)
         self.finished.connect(self.finish)
 
     preferences = Property("QVariantMap", lambda s: s.theme, constant=True)
-    builds = Property("QVariantList", lambda s: s.rows, notify=changed)
+    builds = Property("QVariantList", lambda s: s.rows, notify=catalogChanged)
     status = Property(str, lambda s: s.note, notify=changed)
     current = Property(str, lambda s: s.active_build, notify=changed)
     busy = Property(bool, lambda s: s.loading, notify=changed)
@@ -49,13 +62,39 @@ class Acceptance(QObject):
     complete = Property(bool, lambda s: s.ended, notify=changed)
     hasReport = Property(bool, lambda s: session.REPORT.is_file(), notify=changed)
 
+    canCancel = Property(bool, lambda s: s.transfer is not None, notify=changed)
+    ready = Property(bool, lambda s: s.pending is not None, notify=changed)
+    caution = Property(str, lambda s: s.warning, notify=changed)
+    diagnostic = Property(str, lambda s: s.details, notify=changed)
+    unconfirmed = Property(bool, lambda s: s.return_failed, notify=changed)
+    downloaded = Property(float, lambda s: s.received, notify=changed)
+    length = Property(float, lambda s: s.total, notify=changed)
+
+    @Slot(float, float)
+    def download(self, received, total):
+        if self.transfer:
+            self.received, self.total = received, total
+            self.changed.emit()
+
+    @Slot(str, result=bool)
+    def copyUpdateDiagnostic(self, report):
+        clipboard = QApplication.clipboard()
+        clipboard.setText(report)
+        return clipboard.text() == report
+
+    def explain(self, operation, outcome, action):
+        build = self.build
+        about = f"PR #{build.pr} · {build.version} · {build.revision[:12]}" if build else "Каталог PR"
+        stamp = datetime.now(timezone.utc).strftime("%d.%m.%Y %H:%M UTC")
+        self.details = "\n".join(("Marvin · " + operation, stamp, about, "Этап · " + self.note,
+                                  "Итог · " + outcome, "Дальше · " + action))
+
     def background(self, operation):
         def run():
             try:
                 operation()
             except Exception as exc:
-                self.failed.emit(str(exc) if isinstance(exc, ValueError) else
-                                 "Не удалось выполнить операцию: " + type(exc).__name__)
+                self.failed.emit(exc)
         self.threads = [thread for thread in self.threads if thread.is_alive()]
         thread = threading.Thread(target=run)
         self.threads.append(thread)
@@ -63,26 +102,64 @@ class Acceptance(QObject):
 
     @Slot(str)
     def display(self, text):
+        if text.startswith(("Копирование", "Запуск тестовой", "Тестовый режим", "Переключение", "Завершение работы")):
+            self.last_stage = text
         self.note = text
         if text.startswith("Тестовый режим"):
+            self.live = self.build
             self.active_build = text
+            self.loading = False
         self.changed.emit()
 
-    @Slot(str)
-    def failure(self, text):
+    @Slot(object)
+    def failure(self, exc):
+        if self.ended and not self.return_failed:
+            return
+        cancelled = self.transfer and self.transfer.cancelled.is_set()
+        self.transfer = self.pending = None
         self.loading = False
+        self.warning = ""
+        self.received = self.total = 0
+        if cancelled or isinstance(exc, artifacts.Cancelled):
+            self.display("Подготовка отменена. Текущий сеанс сохранён.")
+            return
+        if self.return_failed:
+            self.finish(("Возврат пока не подтверждён.", False, True))
+            return
+        if not self.build:
+            self.rows = []
+            self.catalogChanged.emit()
+        # The clipboard only receives controlled labels. Never forward a path,
+        # provider response, PR title or arbitrary exception message.
+        if isinstance(exc, (session.StorageError, artifacts.SelectionChanged)):
+            text = str(exc)
+        elif isinstance(exc, tx.UpdateError) and str(exc).startswith("Недостаточно места"):
+            text = "Недостаточно места для подготовки. Освободите место и повторите."
+        elif isinstance(exc, artifacts.GithubError):
+            text = f"{exc} Текущий сеанс сохранён."
+        elif not self.build:
+            text = "Не удалось получить список PR. Проверьте сеть, прокси и вход в GitHub CLI."
+        else:
+            text = "Подготовка не завершена. Текущий сеанс сохранён."
+        action = "Обновите список и выберите подходящую сборку."
+        self.explain("Подготовка PR", text, action)
         self.display(text)
 
     @Slot(object)
     def set_rows(self, rows):
+        if self.ended:
+            return
         self.rows, self.loading = rows, False
+        self.catalogChanged.emit()
         self.display(self.cleanup_note or ("Выберите сборку" if rows else "Нет открытых PR из официального репозитория"))
 
     @Slot()
     def refresh(self):
-        if self.loading or self.ended:
+        if self.loading or self.ended or self.pending:
             return
         self.loading = True
+        self.pending = self.build = None
+        self.details = self.warning = ""
         self.display("Чтение открытых PR и результатов CI…")
         def load():
             if not self.sequence:
@@ -95,24 +172,93 @@ class Acceptance(QObject):
 
     @Slot(int)
     def accept(self, index):
-        if self.loading or self.ended or not 0 <= index < len(self.rows) or not self.rows[index]["build"]:
+        if self.loading or self.ended or not 0 <= index < len(self.rows):
             return
-        build = artifacts.Build.model_validate(self.rows[index]["build"])
+        row = self.rows[index]
+        if not row.get("canLaunch"):
+            return
+        if self.pending:
+            return
+        self.build = build = artifacts.Build.model_validate(row["build"])
+        self.details = self.warning = ""
         self.loading = True
         self.sequence += 1
+        self.transfer = transfer = artifacts.Transfer(build.size, self.progress.emit)
         directory = self.workspace / str(self.sequence)
-        self.display("Подготовка выбранной ревизии")
+        active = self.running
+        self.display("Проверка выбранной ревизии")
         def stage():
-            artifacts.prepare(build, session.ROOT, directory, self.message.emit)
-            offline = session.local_only(directory)
-            self.prepared.emit((build, directory, offline))
+            try:
+                if row["ready"]:
+                    artifacts.recheck(build)
+                transfer.check()
+                artifacts.prepare(build, session.ROOT, directory, self.message.emit,
+                                  cached_only=not row["ready"], transfer=transfer)
+                transfer.check()
+                self.message.emit("Проверка изоляции и совместимости хранилищ")
+                offline = session.local_only(directory)
+                warning = session.check_profile(build, directory, active=active)
+                transfer.check()
+                self.prepared.emit((build, directory, offline, row["ready"], warning))
+            except Exception:
+                shutil.rmtree(directory, ignore_errors=True)
+                raise
         self.background(stage)
 
     @Slot(object)
-    def switch(self, selection):
+    def offer(self, prepared):
+        if self.ended or not self.transfer:
+            return
+        if self.transfer.cancelled.is_set():
+            self.failure(artifacts.Cancelled())
+            return
+        self.transfer = None
         self.loading = False
+        self.received = self.total = 0
+        self.pending = prepared
+        self.warning = prepared[-1]
+        self.display(f"{self.build.version} готова к запуску. "
+                     + ("Текущий тест будет остановлен." if self.running else "Рабочий Marvin будет остановлен."))
+
+    @Slot()
+    def cancel(self):
+        if self.transfer:
+            self.transfer.cancel()
+            self.display("Отмена подготовки…")
+        elif self.pending and not self.loading:
+            directory = self.pending[1]
+            self.background(lambda: shutil.rmtree(directory, ignore_errors=True))
+            self.pending = None
+            self.warning = ""
+            self.display("Запуск отменён. Текущий сеанс сохранён.")
+
+    @Slot()
+    def confirm(self):
+        if self.loading or self.ended or not self.pending:
+            return
+        build, directory, offline, online, warning = self.pending
+        active = self.running
+        self.loading = True
+        self.display("Повторная сверка ревизии и хранилищ")
+        def validate():
+            if online:
+                artifacts.recheck(build)
+            cached = session.ROOT / "cache" / build.revision / (build.checksum[7:] + ".zip")
+            if (cached.stat().st_size != build.size or "sha256:" + artifacts.digest(cached) != build.checksum
+                    or (directory / "REVISION.txt").read_text(encoding="ascii").strip() != build.revision):
+                raise artifacts.SelectionChanged("Архив или ревизия изменились. Подготовьте сборку заново.")
+            if (session.local_only(directory) != offline
+                    or session.check_profile(build, directory, active=active) != warning):
+                raise session.StorageError("Условия запуска изменились. Подготовьте сборку заново.")
+            self.validated.emit((build, directory, offline))
+        self.background(validate)
+
+    @Slot(object)
+    def switch(self, selection):
         if self.ended:
             return
+        self.pending = None
+        self.warning = ""
         build, directory, offline = selection
         if offline and QMessageBox.warning(
             None, "Только локальная проверка",
@@ -121,8 +267,13 @@ class Acceptance(QObject):
             "будут отключены до возврата к рабочей версии. Продолжить?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
         ) != QMessageBox.StandardButton.Yes:
+            self.loading = False
             self.display("Запуск отменён. Выберите другую сборку.")
             return
+        self.loading = True
+        self.live = None
+        self.active_build = ""
+        self.display("Переключение на " + build.version)
         selection = build, directory
         if self.running:
             self.incoming.put(selection)
@@ -131,21 +282,54 @@ class Acceptance(QObject):
             def supervise():
                 try:
                     session.run_session(selection, self.incoming, self.token, self.message.emit)
-                    self.finished.emit("Тестовая сессия закрыта. Запущен рабочий Marvin.")
+                    self.finished.emit(("Рабочий Marvin запущен.", True, False))
+                except session.ReturnError as exc:
+                    self.finished.emit((str(exc), False, True))
                 except Exception as exc:
-                    detail = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
-                    self.finished.emit("Сеанс завершён. " + detail)
+                    text = str(exc) if isinstance(exc, session.StorageError) else "Тестовая сборка не подтвердила работу."
+                    self.finished.emit((text, session.product_ready(), True))
             self.background(supervise)
         self.changed.emit()
 
-    @Slot(str)
-    def finish(self, text):
-        self.running, self.ended, self.active_build = False, True, ""
+    @Slot(object)
+    def finish(self, result):
+        text, restored, error = result
+        if self.transfer:
+            self.transfer.cancel()
+        self.transfer = self.pending = None
+        self.running, self.ended, self.loading = False, True, False
+        self.build = self.live or self.build
+        self.active_build = self.warning = self.details = ""
+        self.return_failed = not restored
+        if error:
+            if restored:
+                self.note = self.last_stage or self.note
+                text += " Рабочий Marvin доступен."
+                self.explain("Запуск теста", text, "Выберите другую сборку в окне приёмки.")
+            else:
+                text = "Откройте штатный ярлык Marvin и повторите проверку."
+                self.explain("Возврат к рабочей версии", text, "Откройте штатный ярлык и проверьте возврат.")
         self.display(text)
+
+    @Slot()
+    def retryReturn(self):
+        if not self.return_failed or self.loading:
+            return
+        self.loading = True
+        self.display("Проверка рабочего Marvin")
+        def verify():
+            session.confirm_product()
+            if session.REPORT.is_file():
+                report = tx.read(session.REPORT)
+                report.update(product_ready=True, result="Подтверждён возврат через штатный ярлык")
+                tx.write(session.REPORT, report)
+            self.finished.emit(("Рабочий Marvin запущен.", True, False))
+        self.background(verify)
 
     @Slot()
     def restore(self):
         if self.running:
+            self.loading = True
             session.RETURN.touch()
             self.incoming.put(None)
             self.display("Возврат к рабочей версии…")
@@ -174,7 +358,7 @@ def main():
             # ordinary update. During handoff the supervisor must outlive it.
             parent = psutil.Process(os.getppid())
             lifetime = QTimer(app)
-            lifetime.timeout.connect(lambda: app.quit() if not panel.running and not parent.is_running() else None)
+            lifetime.timeout.connect(lambda: app.quit() if not panel.running and not panel.ended and not parent.is_running() else None)
             lifetime.start(4000)
             def ready():
                 reply("ready")
@@ -183,6 +367,7 @@ def main():
             try:
                 app.exec()
             finally:
+                panel.cancel()
                 panel.restore()
                 for thread in panel.threads:
                     thread.join()

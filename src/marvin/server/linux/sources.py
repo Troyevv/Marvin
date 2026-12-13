@@ -162,15 +162,27 @@ def message(text):
 def logs(query):
     end = time.time()
     start, cursor = log_position(query, end)
-    if query.source == "n8n":
-        raise ValueError("source_unavailable")
+    from ..root_worker import ROOT_SOCKET
+    from . import protected
+
+    if query.source == "n8n" or os.path.exists(ROOT_SOCKET):
+        result = protected.logs(query, start, cursor)
+    else:
+        result = journal(query, start, end, cursor, ("--unit=" + UNITS[query.source],))
+    # Root workers are one-shot. Seal the native position in the long-lived Core.
+    if result.cursor:
+        result.cursor = _tokens.encrypt(json.dumps([query.source, start, result.cursor]).encode()).decode()
+    return result
+
+
+def journal(query, start, end, cursor, target):
     # JSON output alone can silently look empty when there are no readable journals.
     run(JOURNAL, "--system", "--disk-usage", "--no-pager", maximum=512)
     position = (["--cursor=" + cursor] if cursor else
                 [f"--since=@{start:.6f}", f"--until=@{end:.6f}"])
     output = run(JOURNAL, "--system", "--no-pager", "--reverse", "--output=json",
-                 "--output-fields=MESSAGE,PRIORITY", "--unit=" + UNITS[query.source],
-                 *position, f"--lines={query.limit + 1}", maximum=512 * 1024)
+                 "--output-fields=MESSAGE,PRIORITY", *position, f"--lines={query.limit + 1}",
+                 *target, maximum=512 * 1024)
     items = []
     token = None
     for line in output.split("\n"):
@@ -186,7 +198,7 @@ def logs(query):
         if stamp > end or not isinstance(native, str) or not re.fullmatch(r"[a-zA-Z0-9;=_-]{1,400}", native):
             raise ValueError("source_unavailable")
         if len(items) == query.limit:
-            token = _tokens.encrypt(json.dumps([query.source, start, native]).encode()).decode()
+            token = native
             break
         items.append(Entry(timestamp=datetime.fromtimestamp(stamp, UTC).isoformat(),
                            priority=int(record["PRIORITY"]), message=message(record.get("MESSAGE"))))

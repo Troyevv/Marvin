@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from pydantic import Field, model_validator
 
 from marvin.core.config import Model, atomic_write
-from marvin.core.operations import Digest, canonical, sha
+from marvin.core.operations import Digest, Id, canonical, sha
 from marvin.core.storage import sql
 
 if TYPE_CHECKING:
@@ -45,22 +45,33 @@ class WorkflowSchema(WorkflowInfo):
     examples: tuple[str, ...]
 
 
+class Pause(Model, frozen=True):
+    operation_id: Id
+    deployment: Digest
+
+
 class Registration(Model, frozen=True):
     manifest: PublishedManifest
     enabled: bool
+    pause: Pause | None = None
 
 
 class Tombstone(Model, frozen=True):
-    # The production path is fully determined by (id, revision) in manifest v1.
+    # One retired ID covers the whole contiguous range of compatible revisions.
     id: Slug
     revision: Revision
     n8n_workflow_id: Identifier
+    first_revision: Revision | None = None
+
+
+Action = Literal["create", "update", "disable", "enable", "remove", "pause", "refresh"]
 
 
 class Change(Model, frozen=True):
     """Internal preconditions only. Authentication and decision belong to Operations."""
 
-    action: Literal["create", "update", "disable", "enable", "remove"]
+    action: Action
+    pause: Pause | None = None
     registration_id: Slug
     expected_catalogue_revision: int = Field(ge=0)
     expected_revision: Revision | None = None
@@ -70,7 +81,9 @@ class Change(Model, frozen=True):
     def check_target(self):
         if (self.action == "create") != (self.expected_revision is None):
             raise ValueError("invalid_argument")
-        if (self.action in {"create", "update", "enable"}) != (self.manifest is not None):
+        if (self.action == "pause") != (self.pause is not None):
+            raise ValueError("invalid_argument")
+        if (self.action in {"create", "update", "enable", "refresh"}) != (self.manifest is not None):
             raise ValueError("invalid_argument")
         if self.manifest and self.manifest.id != self.registration_id:
             raise ValueError("invalid_argument")
@@ -93,19 +106,24 @@ class Snapshot(Model, frozen=True):
         retired = {}
         used = set()
         for item in self.tombstones:
-            if item.revision != retired.get(item.id, 0) + 1 or item.n8n_workflow_id in used:
+            first = item.first_revision or item.revision
+            if (first != retired.get(item.id, 0) + 1 or first > item.revision
+                    or item.n8n_workflow_id in used):
                 raise ValueError("invalid_history")
             retired[item.id] = item.revision
             used.add(item.n8n_workflow_id)
         live = set()
         for row in self.registrations:
             target = row.manifest
-            if (target.id in live or target.revision != retired.get(target.id, 0) + 1
+            if (target.id in live or target.path_revision != retired.get(target.id, 0) + 1
+                    or (row.pause and (row.enabled or target.effect != "read"))
                     or target.n8n_workflow_id in used):
                 raise ValueError("invalid_history")
             live.add(target.id)
             used.add(target.n8n_workflow_id)
-        if self.revision < len(used) + len(retired.keys() - live) or (not used and self.revision):
+        minimum = sum(retired.values()) + sum(row.manifest.revision - row.manifest.path_revision + 1
+                                              for row in self.registrations)
+        if self.revision < minimum + len(retired.keys() - live) or (not used and self.revision):
             raise ValueError("invalid_history")
         return self
 
@@ -151,7 +169,7 @@ def _transition(before: Snapshot, change: Change, limit: int) -> Snapshot:
             raise CatalogueError("workflow_not_found", before.revision)
         if change.expected_revision != current.manifest.revision:
             raise CatalogueError("stale_revision", before.revision)
-        if action == "update" and current.enabled:
+        if action in ("update", "refresh") and current.enabled:
             raise CatalogueError("conflict", before.revision)
 
     if action in {"update", "enable"}:
@@ -164,7 +182,23 @@ def _transition(before: Snapshot, change: Change, limit: int) -> Snapshot:
 
     rows = [row for row in before.registrations if row.manifest.id != slug]
     retired = before.tombstones
-    if action in {"create", "update"}:
+    if action == "pause":
+        if current.manifest.effect != "read":
+            raise CatalogueError("conflict", before.revision)
+        rows.append(Registration(manifest=current.manifest, enabled=False, pause=change.pause))
+    elif action == "refresh":
+        old = current.manifest
+        if not current.pause or old.effect != "read" or old.n8n_published_version_id == target.n8n_published_version_id:
+            raise CatalogueError("conflict", before.revision)
+        expected = old.normalized() | dict(revision=old.revision + 1, deployment=current.pause.deployment,
+                                           n8n_published_version_id=target.n8n_published_version_id,
+                                           publication_fingerprint=target.publication_fingerprint)
+        if canonical(expected) != canonical(target.normalized()):
+            raise CatalogueError("conflict", before.revision)
+        rows.append(Registration(manifest=target, enabled=True))
+    elif action in {"create", "update"}:
+        if target.deployment is not None:
+            raise CatalogueError("conflict", before.revision)
         if target.revision != before.next_revision(slug):
             raise CatalogueError("stale_revision", before.revision)
         if (any(row.manifest.n8n_workflow_id == target.n8n_workflow_id for row in before.registrations)
@@ -179,7 +213,8 @@ def _transition(before: Snapshot, change: Change, limit: int) -> Snapshot:
 
     if action in {"remove", "update"}:
         old = current.manifest
-        retired += (Tombstone(id=slug, revision=old.revision, n8n_workflow_id=old.n8n_workflow_id),)
+        retired += (Tombstone(id=slug, revision=old.revision, n8n_workflow_id=old.n8n_workflow_id,
+                              first_revision=old.path_revision if old.deployment else None),)
     return Snapshot(schema_version=1, device_id=before.device_id, revision=before.revision + 1,
                     last_change_digest=digest,
                     registrations=tuple(sorted(rows, key=lambda row: row.manifest.id)), tombstones=retired)
@@ -266,10 +301,15 @@ class WorkflowCatalogue:
             args = f"expected_revision={manifest.revision}, input=<input_schema>"
             examples = (f"marvin_server_run_workflow(workflow_id='{manifest.id}', {args})",
                         f"{name}({args})") if read else ()
+            ready = read or self._operations.changes.available(self)
+            if ready and not read:
+                args += ", idempotency_key='<unique key>'"
+                examples = (f"marvin_server_prepare_workflow(workflow_id='{manifest.id}', {args})",
+                            f"{name}({args})")
             return WorkflowSchema(id=manifest.id, revision=manifest.revision, title=manifest.title,
                                   description=manifest.description, effect=manifest.effect, tool_name=name,
                                   permission="server_workflow_" + manifest.effect, examples=examples,
-                                  state="enabled" if read and not self.execution.blocked(manifest.id, manifest.revision)
+                                  state="enabled" if ready and not self.execution.blocked(manifest.id, manifest.revision)
                                   else "unavailable",
                                   input_schema=manifest.input_schema, output_schema=manifest.output_schema)
 
@@ -382,6 +422,8 @@ class WorkflowCatalogue:
             raise CatalogueError("invalid_argument", before.revision) from None
         if checked.manifest and checked.manifest.credential_ref not in self._credential_refs:
             raise CatalogueError("workflow_publication_unverified", before.revision)
+        if checked.action in ("pause", "refresh") and self._head is None:
+            raise CatalogueError("permission_denied", before.revision)
         after = _transition(before, checked, self._limit)
         if after is before:
             return before
@@ -406,6 +448,8 @@ class WorkflowCatalogue:
 
             def confirm(db):
                 history.confirm(db, self._head, expected)
+                if step.change.action == "disable":
+                    self._operations.changes.invalidate(db, step.change.registration_id, "workflow_disabled")
                 if step.change.action in ("update", "remove"):
                     db.execute("DELETE FROM local_preferences WHERE name=?",
                                (history.DRIFT + step.change.registration_id,))
