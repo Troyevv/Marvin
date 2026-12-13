@@ -52,22 +52,13 @@ def check_cancelled(cancel):
 
 @contextmanager
 def client_workspace(*, dir):
-    from .config import prepare_profile
-    from .ordinary import elevated
     with tempfile.TemporaryDirectory(dir=dir) as tmp:
-        # On Windows 0700 can grant the owner (Administrators) but not the
-        # linked token. Use the same user-only inheritable ACL as the profile.
-        if elevated():
-            prepare_profile(Path(tmp))
         yield tmp
 
 
 def cli(binary, args, env):
-    from .ordinary import elevated, OrdinaryChild
-    if elevated():
-        child = OrdinaryChild([str(binary), *args], env, Path(binary).resolve().parent, stderr=True)
-        reply = child.capture(4)
-    else:
+    from .ordinary import ordinary_access
+    with ordinary_access():
         reply = subprocess.run(
             [str(binary), *args],
             env=env,

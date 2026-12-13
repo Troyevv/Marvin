@@ -191,8 +191,9 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(command_uac, "_admin", return_value=True), patch.object(
                 command_uac, "_exchange") as launch, patch.object(command_windows, "run") as direct:
             for plan in (ordinary.plan, op.plan):
-                command_uac.dispatch(plan, lambda: None)
-                self.assertEqual(launch.call_args.args[2], "ordinary")
+                with self.assertRaises(PermissionError):
+                    command_uac.dispatch(plan, lambda: None)
+            launch.assert_not_called()
             direct.assert_not_called()
 
     async def test_grants_validation_and_recovery(self):
@@ -359,7 +360,7 @@ class NativeCommandFailures(unittest.TestCase):
 
         step = CommandStep(shell="cmd", command="echo limited", cwd=tempfile.gettempdir(), timeout=10)
         plan = CommandPlan(operation_id="d"*32, profile="f"*64, steps=(step,), expires=int(time.time())+60)
-        result = command_uac._exchange(plan, lambda: None, "ordinary")
+        result = command_uac.dispatch(plan, lambda: None)
         self.assertEqual(result.status, "exited", result)
         self.assertEqual(result.stdout.strip(), "limited")
 

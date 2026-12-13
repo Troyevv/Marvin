@@ -888,14 +888,8 @@ class Management:
         return {}
 
 
-async def run(profile, headless, port, test_parent=None):
+async def run(profile, headless, port):
     async with AsyncExitStack() as stack:
-        if test_parent is not None:
-            # A UAC child is outside the coordinator's kill-on-close job.
-            import win32api
-            import win32event
-            parent = win32api.OpenProcess(0x100000, False, test_parent)  # SYNCHRONIZE
-            stack.callback(parent.Close)
         listener = stack.enter_context(closing(socket.socket()))
         if os.name == "nt":
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
@@ -1066,11 +1060,6 @@ async def run(profile, headless, port, test_parent=None):
             if not headless:
                 management.components.start()
             logger.info("Runtime ready; SQLite %s", pysqlite3.sqlite_version)
-            while test_parent is not None and not serving.done():
-                if win32event.WaitForSingleObject(parent, 0) != win32event.WAIT_TIMEOUT:
-                    server.should_exit = True
-                    break
-                await asyncio.wait({serving}, timeout=1)
             await serving
         finally:
             access.configure(set())
@@ -1151,9 +1140,6 @@ def default_profile(dev):
 def main():
     multiprocessing.freeze_support()
     parser = argparse.ArgumentParser()
-    parser.add_argument("--pr-return", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--admin-owner", help=argparse.SUPPRESS)
-    parser.add_argument("--test-parent", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--dev", action="store_true")
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--headless", action="store_true")
@@ -1236,6 +1222,9 @@ def main():
     with update_tx.exclusive(update_tx.WORK / "entry.lock", 45000) if managed else nullcontext():
         if managed and profile == update_tx.PROFILE:
             if update_tx.JOURNAL.exists() and not os.environ.get("MARVIN_UPDATE_PROBE"):
+                from .updates.admin import resume_probe
+                resume_probe(args)
+            if update_tx.JOURNAL.exists() and not os.environ.get("MARVIN_UPDATE_PROBE"):
                 update_tx.restart_pending()
                 return
             if os.environ.get("MARVIN_UPDATE_PROBE"):
@@ -1310,7 +1299,7 @@ def main():
                     return ctypes.windll.user32.MessageBoxW(None, message, "Marvin", 0x134) == 6
 
                 repair_settings(profile, confirm_restore, lambda: LocalAccess(profile).revoke_policy())
-            asyncio.run(run(profile, args.headless, args.port, args.test_parent))
+            asyncio.run(run(profile, args.headless, args.port))
     finally:
         lock.unlock()
         del app

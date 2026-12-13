@@ -120,9 +120,8 @@ class ClientTest(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt" and os.getenv("MARVIN_TEST_TUNNEL_CLIENT"), "Windows wire fixture")
     def test_windows_cached_client_token_acl_and_socks(self):
-        from contextlib import closing, nullcontext
+        from contextlib import closing
         import win32file
-        import win32security as security
         from marvin.core import config, ordinary, tunnel
 
         config.prepare_profile(self.profile)
@@ -140,18 +139,8 @@ class ClientTest(unittest.TestCase):
                 with closing(win32file.CreateFile(str(path), 0x20, 7, None, 3, 0x02000000, None)):
                     pass
             self.assertEqual(tc.digest(client), tc.DIGESTS["windows"][1])
-        if ordinary.elevated():
-            # Negative control. A queryable identification token with the same
-            # SID and integrity is still not assignable to a new process.
-            with ordinary.primary() as primary:
-                self.assertEqual(security.GetTokenInformation(primary, security.TokenType), security.TokenPrimary)
-                with closing(security.DuplicateToken(primary, security.SecurityIdentification)) as limited:
-                    with patch.object(ordinary, "primary", return_value=nullcontext(limited)):
-                        with self.assertRaises(PermissionError) as failure:
-                            tc.cli(client, ["--version"], self.env)
-                    code = failure.exception.__cause__.winerror
-                    self.assertGreater(code, 0)
-                    print("PR_TOKEN identification CreateProcessAsUser WinError", code, flush=True)
+        with patch.object(ordinary, "elevated", return_value=True), self.assertRaises(PermissionError):
+            tc.cli(client, ["--version"], self.env)
         with patch.object(tc, "download", side_effect=AssertionError):
             cached, _ = self.resolve(settings)
         self.assertEqual(cached.source, "кэш Marvin")

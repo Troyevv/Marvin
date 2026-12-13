@@ -28,7 +28,7 @@ class LaunchEnvironment(unittest.TestCase):
             session.launch_test(self.root, self.root / "profile", 8765)
             session.launch_product(8765)
         self.assertEqual(len(start.call_args_list), 2)
-        self.assertIn("--pr-return", start.call_args.args[0])
+        self.assertNotIn("--pr-return", start.call_args.args[0])
         self.assertNotIn("--pr-return", child.call_args.args[0])
         for env in [child.call_args.args[1], *(call.kwargs.get("env") for call in start.call_args_list)]:
             self.assertIsNotNone(env)
@@ -71,7 +71,7 @@ class LaunchEnvironment(unittest.TestCase):
         status = dict(pid=30, ui_pid=31, updates={"enabled": True}, mcp="listening")
         with patch.object(session.ipc, "request", return_value=status):
             for original, runtime, panel, ok in (
-                    (high, high, high, True), (medium, medium, medium, True),
+                    (high, high, high, False), (medium, medium, medium, True),
                     (high, restricted, high, False), (restricted, restricted, restricted, False),
                     (high, high, medium, False), (medium, high, high, False),
                     (high, ("another", *high[1:]), high, False),
@@ -96,6 +96,27 @@ class LaunchEnvironment(unittest.TestCase):
             with self.assertRaises(session.ReturnError):
                 session.restore_product(8765, high)
             launch.assert_not_called()
+
+    def test_admin_before_profile_or_database_only_opens_verified_ordinary_panel(self):
+        from marvin import runtime
+        from marvin.updates import admin
+        os.environ.pop("MARVIN_UPDATE_PROBE")
+        high = ("owner", 1, 2, True, 12288)
+        with (patch.object(runtime.sys, "argv", ["Marvin"]),
+              patch.object(admin, "require_ordinary_token", side_effect=PermissionError),
+              patch.object(runtime, "prepare_profile") as prepare, patch.object(runtime, "run") as run,
+              patch.object(admin.ipc, "request", return_value={"pid": 42}) as ipc):
+            for token in (high, ("owner", 2, 3, False, 8192), ("other", 1, 3, False, 8192),
+                          ("owner", 1, 2, True, 8192)):
+                with patch.object(session, "_launch_identity", side_effect=[token, high]), self.assertRaises(admin.LaunchDenied):
+                    runtime.main()
+            with patch.object(session, "_launch_identity", side_effect=[("owner", 1, 3, False, 8192), high]):
+                runtime.main()
+            ipc.assert_called_with(tx.PROFILE, "open_ui")
+            with patch.object(runtime.sys, "argv", ["Marvin", "--stop"]), self.assertRaises(admin.LaunchDenied):
+                runtime.main()
+            prepare.assert_not_called()
+            run.assert_not_called()
 
     def test_rejected_uac_does_not_run_or_log_an_unhandled_exception(self):
         from marvin import _windows_launcher, runtime
