@@ -1,5 +1,10 @@
 # CI only: packaged providers run under a disposable ordinary Windows account.
-param([Parameter(Mandatory)][string]$Python, [switch]$VolumeScan, [switch]$SnapshotProbe, [switch]$CompareWinDirStat)
+param([Parameter(Mandatory)][string]$Python, [switch]$VolumeScan, [switch]$SnapshotProbe, [switch]$CompareWinDirStat, [switch]$MillionProbe)
+if ($SnapshotProbe -and $env:GITHUB_HEAD_REF -eq 'codex/120-mit-block-snapshot') {
+    $MillionProbe = $true
+    $CompareWinDirStat = $true
+}
+if ($MillionProbe -and !$SnapshotProbe) { throw 'Scale probe requires the isolated snapshot gate' }
 if ($SnapshotProbe -and $VolumeScan) { throw 'Native snapshot probe is an independent early gate' }
 $ErrorActionPreference = 'Stop'
 $work = Join-Path $env:RUNNER_TEMP ('analysis-tests-' + [guid]::NewGuid().ToString('N'))
@@ -27,7 +32,7 @@ New-Item -ItemType Directory $aliasRoot | Out-Null
 # is ordinary-token only and does not create/read a filesystem journal.
 $image = Join-Path $env:RUNNER_TEMP ('analysis-' + [guid]::NewGuid().ToString('N') + '.vhdx')
 $diskpart = Join-Path $work 'attach.txt'
-$sizeMiB = 512
+$sizeMiB = if ($MillionProbe) { 4096 } else { 512 }
 @("create vdisk file=`"$image`" maximum=$sizeMiB type=expandable", 'attach vdisk') | Set-Content $diskpart -Encoding ascii
 & diskpart.exe /s $diskpart | Out-Null
 if ($LASTEXITCODE) { throw 'Isolated VHDX attach failed' }
@@ -39,6 +44,12 @@ $part = New-Partition -DiskNumber $disk.Number -UseMaximumSize -AssignDriveLette
 $volume = Format-Volume -Partition $part -FileSystem NTFS -NewFileSystemLabel 'Marvin analysis QA' -Confirm:$false
 $drive = [string]$volume.DriveLetter + ':'
 if ($drive -eq $env:SystemDrive -or !(Get-Volume -DriveLetter $volume.DriveLetter).FileSystemLabel.Equals('Marvin analysis QA')) { throw 'Scratch volume identity mismatch' }
+if ($MillionProbe) {
+    $mounted = Get-Partition -DriveLetter $volume.DriveLetter
+    if ($drive -notmatch '^[A-Z]:$' -or $drive -in @('C:', 'D:') -or
+        $mounted.DiskNumber -ne $disk.Number -or $mounted.PartitionNumber -ne $part.PartitionNumber -or
+        $volume.FileSystem -ne 'NTFS') { throw 'Scale probe requires the newly created NTFS VHDX' }
+}
 $fixtureRoot = New-Item -ItemType Directory -Path (Join-Path ($drive + '\') 'permitted')
 $evidence = Join-Path $env:RUNNER_TEMP 'system-analysis-evidence'
 $log = Join-Path $work 'native.log'
@@ -171,6 +182,28 @@ exit `$LASTEXITCODE
         }
         if ($localSetupFailure) { throw $localSetupFailure }
         if ($snapshotExit -ne 0) { throw 'Early native RAM snapshot gate failed' }
+        if ($MillionProbe) {
+            $scaleScript = Join-Path $work 'million.ps1'
+            $scaleLog = Join-Path $work 'million.log'
+            $scaleResult = Join-Path $work 'million.json'
+            @"
+`$env:TEMP = '$work'
+`$env:TMP = '$work'
+`$env:PYTHONUTF8 = '1'
+`$env:MARVIN_TEST_NTFS_ROOT = '$fixtureRoot'
+`$env:MARVIN_REQUIRE_STANDARD_DIAGNOSTICS = '1'
+& '$Python' -I '$work/native_snapshot_windows.py' --mit-million --output '$scaleResult' *> '$scaleLog'
+exit `$LASTEXITCODE
+"@ | Set-Content $scaleScript -Encoding utf8BOM
+            try { $scaleExit = Invoke-StandardProcess $scaleScript 1800000 }
+            finally {
+                foreach ($artifact in @($scaleLog, $scaleResult)) {
+                    if (Test-Path -LiteralPath $artifact) { Copy-Item -LiteralPath $artifact -Destination $snapshotEvidence }
+                }
+                if (Test-Path -LiteralPath $scaleLog) { Get-Content -LiteralPath $scaleLog }
+            }
+            if ($scaleExit -ne 0 -or !(Test-Path -LiteralPath $scaleResult)) { throw 'Native million probe failed' }
+        }
         return
     }
     $waitMs = if ($VolumeScan) { 7200000 } else { 900000 }

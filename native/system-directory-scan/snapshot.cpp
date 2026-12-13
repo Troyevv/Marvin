@@ -190,7 +190,7 @@ class Session {
                 ++active_;
                 try {
                     const auto& n = store_.node(directory); identity = {n.identity.low, n.identity.high};
-                    if (reader_ == Reader::blocks) {
+                    if (historical(reader_)) {
                         for (auto at = directory; at != none; at = store_.node(at).parent) {
                             const auto id = store_.node(at).identity;
                             expected.push_back({id.low, id.high});
@@ -261,7 +261,7 @@ class Session {
                     store_.finish(directory, coverage, failure);
                     if (!directory || scope_lost || failure == ERROR_INVALID_DATA || failure == ERROR_ARITHMETIC_OVERFLOW)
                         stop_with(MARVIN_SNAPSHOT_FAILED, failure);
-                    else if (reader_ == Reader::blocks)
+                    else if (historical(reader_))
                         store_.hide(directory, 0); // No unverified directory in the final ranks.
                 }
                 bookkeeping_ns_ += elapsed(begin);
@@ -309,7 +309,7 @@ public:
         {
             std::lock_guard lock(mutex_);
             if (terminal()) {
-                if (reader_ == Reader::blocks && command == MARVIN_SNAPSHOT_CANCEL && state_ == MARVIN_SNAPSHOT_COMPLETED)
+                if (historical(reader_) && command == MARVIN_SNAPSHOT_CANCEL && state_ == MARVIN_SNAPSHOT_COMPLETED)
                     state_ = MARVIN_SNAPSHOT_CANCELLED;
                 return ERROR_SUCCESS;
             }
@@ -333,7 +333,7 @@ public:
     unsigned status(MarvinSnapshotStatus* result, unsigned size) {
         if (!result || size != sizeof(*result)) return ERROR_INVALID_PARAMETER;
         std::lock_guard lock(mutex_);
-        store_.fill(*result);
+        store_.fill(*result, readable());
         const U64 end = ended_ ? ended_ : elapsed(started_);
         result->state = state_; result->error = error_; result->elapsed_ns = end;
         result->active_ns = end - paused_ns_ - (pause_started_ ? end - pause_started_ : 0);
@@ -349,7 +349,7 @@ public:
         return ERROR_SUCCESS;
     }
     bool readable() const {
-        return reader_ != Reader::blocks || state_ == MARVIN_SNAPSHOT_COMPLETED ||
+        return !historical(reader_) || state_ == MARVIN_SNAPSHOT_COMPLETED ||
                (!stop_ && (state_ == MARVIN_SNAPSHOT_RUNNING || state_ == MARVIN_SNAPSHOT_PAUSED));
     }
     unsigned query(unsigned kind, U64 parent, U64 revision, U64 offset, unsigned limit,
@@ -378,7 +378,7 @@ public:
     }
     unsigned hide(U64 id, U64 expected) {
         std::lock_guard lock(mutex_);
-        if (reader_ == Reader::blocks) return ERROR_NOT_SUPPORTED;
+        if (historical(reader_)) return ERROR_NOT_SUPPORTED;
         const auto code = store_.hide(id, expected);
         if (!code) { settle(); changed_.notify_all(); }
         return code;
@@ -401,9 +401,10 @@ extern "C" std::uint32_t marvin_snapshot_open(const wchar_t* root, const wchar_t
         if (!out) return ERROR_INVALID_PARAMETER;
         *out = nullptr;
 #ifdef MARVIN_SNAPSHOT_PROBE
-        // Test ABI only. Bit 1 selects historical blocks over the LIFO control.
-        const Reader reader = (mode & 2) ? Reader::blocks : Reader::lifo;
-        mode &= ~2u;
+        // Test ABI only. Vary queue discipline with the same block reader.
+        if ((mode & 6) == 6) return ERROR_INVALID_PARAMETER;
+        const Reader reader = (mode & 4) ? Reader::blocks_fifo : (mode & 2) ? Reader::blocks : Reader::lifo;
+        mode &= ~6u;
 #else
         constexpr Reader reader = Reader::current;
 #endif

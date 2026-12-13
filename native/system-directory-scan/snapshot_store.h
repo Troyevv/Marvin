@@ -46,6 +46,7 @@ public:
     std::size_t size() const { return size_; }
     T& operator[](std::size_t i) { return blocks_[i / Block][i % Block]; }
     const T& operator[](std::size_t i) const { return blocks_[i / Block][i % Block]; }
+    void truncate(std::size_t size) noexcept { size_ = size; } // trivially destructible records
     void append(const T& value) { new (&(*this)[size_++]) T(value); }
 };
 struct Identity { U64 low{}, high{}; };
@@ -78,7 +79,8 @@ struct Delta { U64 logical{}, allocated{}, files{}, directories{}, unknown{}; Ca
 struct Coverage { U64 policy{}, reparse{}, denied_files{}, denied_directories{}, changed{}, errors{}; };
 struct Filter { std::u16string_view name; U64 min_bytes{}; Index flags{}; };
 
-enum class Reader { current, lifo, blocks };
+enum class Reader { current, lifo, blocks, blocks_fifo };
+constexpr bool historical(Reader r) { return r == Reader::blocks || r == Reader::blocks_fifo; }
 
 // One unindexed directory per active cursor. Views point into the same
 // non-moving list element. Only touch this list under the Store owner lock.
@@ -105,9 +107,14 @@ class Store {
     bool name_equal(Index node, Index parent, std::u16string_view name) const;
     void prepare_table(std::pmr::vector<Index>& table, std::size_t count, bool identity);
     Index find_name(Index parent, std::u16string_view name, U64 hash) const;
+    std::size_t identity_slot(Identity identity) const;
     Index find_identity(Identity identity) const;
     void index_name(Index node);
     void index_identity(Index node);
+    bool insert(Index parent, const Entry& entry, Delta& delta, Index* deferred_changes);
+    void account(Index id, Index same, Delta& delta) noexcept;
+    void rollback_tail(std::size_t first) noexcept;
+    void unlink_alias(Index id) noexcept;
     void reconcile_link(Index first, Index alias);
     bool before(Index a, Index b) const;
     Index rank_count(Index id, unsigned which) const;
@@ -126,6 +133,9 @@ class Store {
     void hide_tree(Index node);
 public:
     Store(Identity root, U64 memory_limit, U64 reserve, Reader reader = Reader::current);
+#ifdef MARVIN_STORE_FAULTS
+    Index fail_rank_after{};
+#endif
     Pending pending() { return Pending(&budget_); }
     void stage(Pending& pending, const Entry& entry);
     void commit_block(Index parent, Pending& pending);
@@ -143,7 +153,7 @@ public:
     U64 directories_pending() const { return status_.directories - status_.directories_done; }
     U64 revision() const { return status_.revision; }
     U64 files() const { return status_.files; }
-    void fill(MarvinSnapshotStatus& status) const;
+    void fill(MarvinSnapshotStatus& status, bool include_tree = true) const;
     std::uint32_t query(Index kind, U64 parent, U64 revision, U64 offset, Index limit,
                         void* destination, Index capacity, Index* length, const Filter& filter = {}) const;
     std::uint32_t view(Index kind, U64 parent, U64 revision, U64 offset, Index limit,

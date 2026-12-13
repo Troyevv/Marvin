@@ -194,6 +194,7 @@ class Resources:
         self.before = self.counters()
         self.peak_rss = self.before["rss_bytes"]
         self.peak_private = self.before["private_bytes"]
+        self.peak_handles = self.before["handles"]
         self.stopped = threading.Event()
         self.thread = threading.Thread(target=self._sample, name="snapshot-qa-memory", daemon=True)
         self.started = time.perf_counter()
@@ -203,7 +204,7 @@ class Resources:
         memory = self.process.memory_info()
         cpu = self.process.cpu_times()
         io = self.process.io_counters()
-        return dict(rss_bytes=memory.rss, private_bytes=memory.private,
+        return dict(rss_bytes=memory.rss, private_bytes=memory.private, handles=self.process.num_handles(),
                     process_peak_rss_bytes=memory.peak_wset,
                     process_peak_pagefile_bytes=memory.peak_pagefile,
                     cpu_seconds=cpu.user + cpu.system,
@@ -216,6 +217,7 @@ class Resources:
             memory = self.process.memory_info()
             self.peak_rss = max(self.peak_rss, memory.rss)
             self.peak_private = max(self.peak_private, memory.private)
+            self.peak_handles = max(self.peak_handles, self.process.num_handles())
 
     def snapshot(self):
         current = self.counters()
@@ -228,6 +230,8 @@ class Resources:
         return dict(**delta, elapsed_seconds=elapsed,
                     average_cpu_one_core_percent=100 * delta["cpu_seconds"] / elapsed,
                     average_cpu_machine_percent=100 * delta["cpu_seconds"] / elapsed / (os.cpu_count() or 1),
+                    handles_before=self.before["handles"], handles_now=current["handles"],
+                    sampled_peak_handles=max(self.peak_handles, current["handles"]),
                     sampled_peak_rss_bytes=self.peak_rss,
                     sampled_peak_private_bytes=self.peak_private,
                     sampled_rss_growth_bytes=max(0, self.peak_rss - self.before["rss_bytes"]),
@@ -384,7 +388,7 @@ def verify_tree(snapshot, truth, status, query_times):
     return dict(files=files, directories=directories + 1, every_child_verified=True)
 
 
-def snapshot_measurement(root, truth):
+def snapshot_measurement(root, truth, launched=None):
     from marvin.system.native_file_snapshot import NativeFileSnapshot
 
     scope, token = owner(root)
@@ -392,6 +396,7 @@ def snapshot_measurement(root, truth):
     started = time.perf_counter()
     snapshot = NativeFileSnapshot(scope, token, workers=WORKERS, memory_limit_bytes=MEMORY_LIMIT, requested=True)
     first = None
+    branch_counts_ready = None
     status = None
     try:
         while True:
@@ -407,6 +412,9 @@ def snapshot_measurement(root, truth):
                     and sum(row["file_count"] for row in page["items"]) <= summary["file_count"],
                     "running child contributions exceeded their atomic parent summary")
             groups = {row["path"]: row["logical_bytes"] for row in page["items"] if row["directory"]}
+            if launched is not None and branch_counts_ready is None and len(groups) == 8 and all(
+                    row["file_count"] == truth["folders"][row["path"]][1] for row in page["items"]):
+                branch_counts_ready = time.perf_counter() - launched
             if first is None and useful(groups, summary["file_count"], truth):
                 first = time.perf_counter() - started
             if status["state"] == "completed":
@@ -438,6 +446,7 @@ def snapshot_measurement(root, truth):
         require(end_resources["sampled_private_growth_bytes"] <= MEMORY_LIMIT + 64 * MIB,
                 "host private memory grew beyond native cap plus bounded runtime allowance")
         return dict(backend="native_ram_snapshot", first_useful_seconds=first,
+                    launch_to_branch_counts_s=branch_counts_ready,
                     complete_seconds=complete, full_analytics_seconds=complete,
                     traversal_seconds=status["traversal_ns"] / 1e9,
                     full_query_seconds=statistics.median(query_times),
@@ -1063,11 +1072,11 @@ def select_probe(backend):
     api._snapshot_library.cache_clear()
     api._library = lambda: probe
     api._snapshot_library()
-    if backend == "blocks":
+    if backend in ("blocks", "blocks_fifo"):
         start = probe.marvin_snapshot_probe_open
 
         def open_blocks(*args):
-            return start(*args[:-2], args[-2] | 2, args[-1])
+            return start(*args[:-2], args[-2] | (2 if backend == "blocks" else 4), args[-1])
 
         probe.marvin_snapshot_open = open_blocks
 
@@ -1092,6 +1101,48 @@ def mit_special(parent, oracle):
                 and scan.summary()["allocated_bytes"] == sum(observed.values()),
                 "special allocation aliases changed per-entry or unique totals")
         return dict(allocation_size=observed, matches_compressed_size=True)
+
+
+def check_withheld(status):
+    require(not any(status[key] for key in ("revision", "entries", "files", "directories", "directories_pending",
+                                            "logical_bytes", "allocated_unique_bytes", "allocated_unknown_files",
+                                            "hardlink_names", "queue_depth"))
+            and not any(status["category_files"].values()) and not any(status["category_bytes"].values()),
+            "cancelled or failed historical status disclosed aggregates")
+
+
+def mit_links(parent):
+    from marvin.system.native_file_snapshot import NativeFileSnapshot
+
+    root = parent / "links"
+    root.mkdir()
+    aliases = [root / f"alias{i}.bin" for i in range(4)]
+    aliases[0].write_bytes(bytes(12345))
+    for alias in aliases[1:]:
+        os.link(aliases[0], alias)
+    unique = allocation(aliases[0])
+    identity = str(aliases[0].stat().st_ino)
+    while aliases:
+        scope, token = owner(root)
+        with NativeFileSnapshot(scope, token) as scan:
+            status = wait_terminal(scan)
+            count = len(aliases)
+            expected = {alias.name for alias in aliases}
+            require(status["state"] == "completed" and status["files"] == count
+                    and status["hardlink_names"] == count - 1 and status["allocated_unique_bytes"] == unique
+                    and not status["allocated_unknown_files"] and not status["changed_entries"]
+                    and not status["live_size_reads"] and status["logical_bytes"] == count * 12345
+                    and scan.summary()["allocated_bytes"] == count * unique, "NTFS alias totals")
+            aliases.pop(0 if count % 2 == 0 else -1).unlink()
+            rows = list(all_rows(scan, kind="files", revision=status["revision"]))
+            require({row["path"] for row in rows} == expected and all(row["file_id"] == identity for row in rows),
+                    "deletion rewrote an existing historical snapshot")
+    scope, token = owner(root)
+    with NativeFileSnapshot(scope, token) as scan:
+        status = wait_terminal(scan)
+        require(status["state"] == "completed" and not status["entries"] and not status["allocated_unique_bytes"]
+                and not status["allocated_unknown_files"] and not status["hardlink_names"], "last alias survived deletion")
+    return dict(names_per_scan=[4, 3, 2, 1, 0], unique_bytes=unique)
 
 
 def mit_partial(parent):
@@ -1124,6 +1175,7 @@ def mit_partial(parent):
                 require(scan.query(kind="files", name_contains="HELD", min_bytes=12345)["total"] == 1,
                         "block-only file observation missing")
                 scan.cancel()
+                check_withheld(scan.status())
                 try:
                     scan.query()
                 except OSError as exc:
@@ -1139,6 +1191,7 @@ def mit_partial(parent):
         limited = wait_terminal(scan)
         require(limited["state"] == "resource_limit" and limited["memory_peak_bytes"] <= 8 * MIB,
                 "unfinished directory was outside Budget")
+        check_withheld(limited)
         try:
             scan.summary()
         except OSError as exc:
@@ -1154,6 +1207,7 @@ def mit_partial(parent):
         scan.resume()
         scan.cancel()
         require(wait_terminal(scan)["state"] == "cancelled", "historical cancellation failed")
+        check_withheld(scan.status())
 
 
 def reference_exe(directory):
@@ -1274,6 +1328,9 @@ def reference_window(exe, root, trial=0):
 
                 win32gui.EnumChildWindows(window, count, None)
             if trees and trial and len(samples) < 24:
+                # Include the Files column in the first observable frame too.
+                if not samples:
+                    win32gui.MoveWindow(trees[0], 0, 0, 2000, 450, True)
                 image = reference_image(trees[0])
                 if image is not None and (not samples or image != samples[-1][1]):
                     samples.append((time.perf_counter() - started, image))
@@ -1292,7 +1349,7 @@ def reference_window(exe, root, trial=0):
                         image.save(str(Path(__file__).with_name(f"reference-{trial}-{i}.png")))
                     reference_totals(trees[0], trial)
                 return result
-            time.sleep(.02)
+            time.sleep(.01)
         return dict(backend="windirstat", version="2.2.2", coverage="unverified",
                     stable_lists_s=None, displayed_counts=previous[0] if previous else [])
     finally:
@@ -1306,7 +1363,7 @@ def mit_series(parent, trials, reference_dir):
     truth = mit_fixture(root)
     oracle = parent / "mit-truth.json"
     oracle.write_text(json.dumps(truth), encoding="utf-8")
-    variants = ("snapshot", "lifo", "blocks")
+    variants = ("snapshot", "lifo", "blocks", "blocks_fifo")
     reference = []
     exe = reference_exe(reference_dir)
     if exe:
@@ -1337,26 +1394,144 @@ def mit_series(parent, trials, reference_dir):
                          for key in ("first_useful_seconds", "traversal_seconds", "complete_seconds")}
                for backend in variants if backend != "windirstat"}
     emit(dict(mit_warm_medians=medians))
-    return dict(cache="warm", runs=runs, medians=medians, reference=reference,
+    # The GUI frame must be checked against these counts independently.
+    # A stable list alone cannot establish an exact byte/identity match.
+    comparison = dict(verdict="incomplete", ratio=None, threshold=1.25,
+                      diagnostic="process launch to first observed root view with all eight final file counts",
+                      expected_counts={k: v[1] for k, v in truth["folders"].items()
+                                       if k != "." and str(Path(k).parent) == "."},
+                      unverified=["GUI exact bytes and directory coverage", "equivalent ready event",
+                                  "cold runs", "secure publication"])
+    return dict(cache="warm", runs=runs, medians=medians, reference=reference, comparison=comparison,
                 per_name_allocated=truth["folders"]["."][3])
 
 
-def child(backend, root, truth_path):
+def run_million(parent, output):
+    """The caller owns and dismounts a fresh VHDX. Never reuse a directory."""
+    import win32file
+
+    require(parent.is_absolute() and parent.name == "permitted"
+            and parent.drive.upper() not in {"C:", "D:"} and parent.parent == Path(parent.anchor)
+            and not parent.is_symlink() and not parent.is_junction(), "expected disposable NTFS partition")
+    root = parent / "million"
+    root.mkdir()
+    started = time.perf_counter()
+    anchors = {}
+    names = [f"f{i:03}.bin" for i in range(999)]
+    for index in range(1000):
+        folder = root / f"d{index:03}"
+        folder.mkdir()
+        anchor = folder / "anchor.bin"
+        size = 8192 + index
+        anchor.write_bytes(bytes(size))
+        anchors[folder.name] = [size, allocation(anchor), str(anchor.stat().st_ino)]
+        prefix = str(folder) + os.sep
+        for name in names:
+            # CREATE_NEW, GENERIC_WRITE, ordinary token. Close before the next file.
+            win32file.CreateFile(prefix + name, 0x40000000, 7, None, 1, 0x80, None).Close()
+        if (index + 1) % 100 == 0:
+            emit(dict(created_files=(index + 1) * 1000, fixture_seconds=time.perf_counter() - started))
+    truth = parent / "million-truth.json"
+    truth.write_text(json.dumps(anchors), encoding="utf-8")
+    setup = time.perf_counter() - started
+    result = execute_child("million", root, truth)
+    result.update(fixture_seconds=setup, cache="after creation", ordinary_token=True, filesystem="NTFS VHDX")
+    output.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    emit(dict(million=result))
+
+
+def measure_million(root, anchors):
+    from marvin.system.native_file_snapshot import NativeFileSnapshot
+
+    require(len(anchors) == 1000 and root == Path(os.environ["MARVIN_TEST_NTFS_ROOT"]) / "million",
+            "unexpected scale fixture")
+    scope, token = owner(root)
+    logical = sum(a[0] for a in anchors.values())
+    allocated = sum(a[1] for a in anchors.values())
+    resource = Resources()
+    try:
+        started = time.perf_counter()
+        with NativeFileSnapshot(scope, token, workers=WORKERS, memory_limit_bytes=MEMORY_LIMIT) as scan:
+            status = wait_terminal(scan, TIMEOUT_SECONDS)
+            require(status["state"] == "completed", "million scan failed: " + str(status))
+            page = scan.view(kind="children", revision=status["revision"], limit=100)
+            ready = time.perf_counter() - started
+            resources = resource.snapshot()
+            resource.close()
+            summary = page["summary"]
+            require(summary["complete"] and not summary["partial"] and summary["allocated_bytes"] == allocated
+                    and summary["logical_bytes"] == logical and summary["file_count"] == 1000000
+                    and page["total"] == 1000 and [r["logical_bytes"] for r in page["items"]]
+                    == list(range(9191, 9091, -1)), "million root coverage or ranking")
+            for key, expected in dict(files=1000000, directories=1001, directories_done=1001,
+                                      entries=1001000, page_facts=1000000, logical_bytes=logical,
+                                      allocated_unique_bytes=allocated).items():
+                require(status[key] == expected, "million count mismatch: " + key)
+            for key in ("allocated_unknown_files", "hardlink_names", "inaccessible_files",
+                        "inaccessible_directories", "changed_entries", "io_errors", "reparse_excluded",
+                        "policy_excluded", "visibility_excluded", "directories_pending", "queue_depth", "live_size_reads"):
+                require(status[key] == 0, "million unexpected counter: " + key)
+            require(status["memory_peak_bytes"] <= MEMORY_LIMIT, "million Budget exceeded")
+            # Outside both clocks, verify every name without a second in-memory tree.
+            folders = list(all_rows(scan, revision=status["revision"]))
+            require(len(folders) == len(anchors) and {d["path"] for d in folders} == set(anchors), "million folders")
+            expected_names = {f"f{i:03}.bin" for i in range(999)} | {"anchor.bin"}
+            for folder in folders:
+                name = folder["path"]
+                size, space, identity = anchors[name]
+                require(folder["directory"] and folder["complete"] and not folder["partial"]
+                        and folder["file_count"] == 1000 and folder["logical_bytes"] == size
+                        and folder["allocated_bytes"] == space, "million directory totals")
+                missing = expected_names.copy()
+                for row in all_rows(scan, parent_id=folder["node_id"], revision=status["revision"]):
+                    parent, leaf = os.path.split(row["path"])
+                    require(parent == name and leaf in missing and row["parent_id"] == folder["node_id"]
+                            and row["complete"] and not row["partial"] and not row["directory"]
+                            and int(row["file_id"]) != 0, "million child membership")
+                    missing.remove(leaf)
+                    if leaf == "anchor.bin":
+                        require([row["logical_bytes"], row["allocated_bytes"], row["file_id"]] == anchors[name],
+                                "million anchor mismatch")
+                    else:
+                        require(row["logical_bytes"] == row["allocated_bytes"] == 0, "million empty file")
+                require(not missing, "million missing children")
+            require(scan.status()["reader_page_ns"] == status["reader_page_ns"], "million reread during verification")
+    finally:
+        resource.close()
+    return dict(backend="blocks", workers=WORKERS, ready_seconds=ready,
+                traversal_seconds=status["traversal_ns"] / 1e9, native=status, resources=resources,
+                handles_after_close=resource.process.num_handles(), every_child_verified=True,
+                clock="before native open to completed and top 100 root view; 5 ms status polling",
+                sampling="process working set, private commit and handles every 10 ms through ready")
+
+
+def child(backend, root, truth_path, launched):
     ordinary()
     truth = json.loads(truth_path.read_text(encoding="utf-8"))
-    if backend in ("lifo", "blocks"):
+    if backend == "million":
+        select_probe("blocks")
+        emit(measure_million(root, truth))
+        return
+    if backend in ("lifo", "blocks", "blocks_fifo"):
         select_probe(backend)
-    result = reader_reference(root, truth) if backend == "reference" else snapshot_measurement(root, truth)
-    if backend == "blocks":
+    elif backend == "snapshot" and launched is not None:
+        from marvin.system import native_file_snapshot as api
+
+        api._snapshot_library()
+    result = reader_reference(root, truth) if backend == "reference" else snapshot_measurement(root, truth, launched)
+    if backend in ("blocks", "blocks_fifo"):
         require(result["native"]["page_facts"] == truth["file_count"]
                 and not result["native"]["live_size_reads"], "unexpected per-file size lookup")
     emit(result)
 
 
 def execute_child(backend, root, truth_path):
-    completed = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()),
-                                "--worker", backend, "--fixture", str(root), "--truth", str(truth_path)],
-                               capture_output=True, text=True, timeout=TIMEOUT_SECONDS + 120)
+    args = [sys.executable, "-I", str(Path(__file__).resolve()),
+            "--worker", backend, "--fixture", str(root), "--truth", str(truth_path)]
+    if root.name == "mit":
+        # Python 3.10+ Windows perf_counter uses a common process-independent clock.
+        args.extend(["--launched", str(time.perf_counter())])
+    completed = subprocess.run(args, capture_output=True, text=True, timeout=TIMEOUT_SECONDS + 120)
     if completed.returncode:
         print(completed.stdout, end="")
         print(completed.stderr, end="", file=sys.stderr)
@@ -1397,17 +1572,19 @@ def paired(root, truth_path, trials):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--worker", choices=("reference", "snapshot", "lifo", "blocks"))
+    parser.add_argument("--worker", choices=("reference", "snapshot", "lifo", "blocks", "blocks_fifo", "million"))
     parser.add_argument("--fixture", type=Path)
     parser.add_argument("--truth", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--mit-probe", action="store_true")
+    parser.add_argument("--launched", type=float)
+    parser.add_argument("--mit-million", action="store_true")
     parser.add_argument("--trials", type=int, default=3)
     parser.add_argument("--wide-files", type=int, default=65536)
     args = parser.parse_args()
     if args.worker:
         require(args.fixture is not None and args.truth is not None, "child probe requires the known fixture")
-        child(args.worker, args.fixture, args.truth)
+        child(args.worker, args.fixture, args.truth, args.launched)
         return
     ordinary()
     require(3 <= args.trials <= 5, "paired probe requires three to five trials")
@@ -1416,6 +1593,9 @@ def main():
     require(ntfs is not None, "select only the disposable ordinary-user NTFS fixture")
     output = args.output
     require(output is not None, "probe output path is required")
+    if args.mit_million:
+        run_million(Path(ntfs), output)
+        return
     report = dict(stage="early_native_ram_snapshot_probe", schema_version=1,
                   acceptance_on_user_c=False, permission_context="ordinary user",
                   conditions="interleaved fresh-process, warm filesystem-cache runs on identical NTFS trees",
@@ -1451,6 +1631,7 @@ def main():
                     report["mit"] = mit_series(parent, args.trials, reference_dir)
                 select_probe("blocks")
                 mit_partial(parent)
+                report["mit"]["links"] = mit_links(parent)
                 report["mit"]["special"] = mit_special(parent, report["special_allocation"]["oracle"])
                 report["mit"]["partial"] = "passed"
             report["passed"] = all(shape["summary"]["passed"] for shape in report["shapes"])
