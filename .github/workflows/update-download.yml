@@ -1,0 +1,33 @@
+name: Marvin 194 download
+on:
+  push:
+    branches: [qa/168-download]
+permissions:
+  contents: read
+jobs:
+  visual:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 81ca29f72218e7efe7e58c02b65c04127a05b13f
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --python 3.12
+      - name: Windows Qt · notice, tray, versions, clipboard, navigation and elapsed time
+        shell: pwsh
+        env:
+          QT_QUICK_BACKEND: software
+        run: |
+          foreach ($scale in @("1","1.5","2")) {
+            $env:QT_SCALE_FACTOR = $scale
+            uv run --no-sync python tests/update_download_capture.py "$env:RUNNER_TEMP/visual/$scale"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Marvin-194-Qt-Windows
+          path: ${{ runner.temp }}/visual/
+
