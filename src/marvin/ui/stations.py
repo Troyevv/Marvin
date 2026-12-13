@@ -7,6 +7,7 @@ from PySide6.QtGui import QGuiApplication
 
 class StationPanel(QObject):
     changed = Signal()
+    atlasChanged = Signal()
 
     def __init__(self, panel):
         super().__init__(panel)
@@ -23,6 +24,11 @@ class StationPanel(QObject):
         self.external = self.continuation = False
         self.expiry = QTimer(self, singleShot=True, interval=300_000)
         self.expiry.timeout.connect(self.expire)
+        self.reading_atlas = False
+        self.chart = {}
+        self.atlas_phase = "idle"
+        self.atlas_expiry = QTimer(self, singleShot=True, interval=300_000)
+        self.atlas_expiry.timeout.connect(lambda: self.clear_atlas("expired"))
         self.elapsed = 0
         self.refresh = QTimer(self, singleShot=True, interval=160)
         self.refresh.timeout.connect(self.poll)
@@ -37,6 +43,30 @@ class StationPanel(QObject):
         # The optional game package is only needed when opening its module picker.
         from marvin.edgpt.module_search import suggestions
         return suggestions()
+
+    atlasState = Property("QVariantMap", lambda s: dict(page=s.chart, phase=s.atlas_phase), notify=atlasChanged)
+
+    @Slot(str, result="QVariantList")
+    def ships(self, term):
+        from marvin.edgpt.shipyard import SHIPS, key
+        token = key(term)
+        return sorted((dict(name=name, code=code) for code, (name, _) in SHIPS.items()
+                       if token in key(name) or token in code), key=lambda row: row["name"])
+
+    def clear_atlas(self, phase="idle"):
+        self.atlas_expiry.stop()
+        self.chart, self.atlas_phase = {}, phase
+        self.atlasChanged.emit()
+
+    @Slot("QVariantMap", bool)
+    def lookup(self, filters, external):
+        self.context_changed()
+        self.cancel()
+        self.reading_atlas = True
+        self.lookup_args = dict(system=filters, external=external)
+        self.elapsed, self.intent = 0, uuid4().hex
+        self.clear_atlas("loading")
+        self.send("start", **self.lookup_args)
 
     def expire(self):
         if self.phase == "done":
@@ -56,6 +86,7 @@ class StationPanel(QObject):
         self.identity, self.anchor = identity, anchor
         self.cancel()
         self.page, self.phase = {}, "idle"
+        self.clear_atlas()
         self.changed.emit()
 
     def send(self, action, **fields):
@@ -66,7 +97,29 @@ class StationPanel(QObject):
             state = reply.get("status")
             self.access = reply.get("access", self.access)
             if state == "loading":
-                self.refresh.start()
+                # One short probe per atlas page (usually a frozen cursor). Slow
+                # providers retain the existing polling cadence after that probe.
+                self.refresh.start(48 if self.reading_atlas and action == "start" else 160)
+                return
+            if self.reading_atlas:
+                self.intent = ""
+                if state != "done":
+                    self.clear_atlas("cancelled" if state == "cancelled" else "unavailable")
+                    return
+                page = reply["page"]
+                if self.chart:
+                    self.chart["items"].extend(page["items"])
+                    self.chart["next_cursor"] = page.get("next_cursor")
+                else:
+                    self.chart = page
+                if cursor := page.get("next_cursor"):
+                    # Only continue the frozen local view. Never request another provider page.
+                    self.intent = uuid4().hex
+                    self.send("start", **self.lookup_args, cursor=cursor)
+                    return
+                self.atlas_phase = "done"
+                self.atlas_expiry.start()
+                self.atlasChanged.emit()
                 return
             self.intent = ""
             if state == "done":
@@ -87,8 +140,11 @@ class StationPanel(QObject):
     def poll(self):
         if self.intent:
             self.elapsed += 1
-            if self.elapsed > 65:
+            if self.elapsed > (180 if self.reading_atlas else 65):
                 self.cancel()
+                if self.reading_atlas:
+                    self.clear_atlas("unavailable")
+                    return
                 self.phase = "unavailable"
                 self.changed.emit()
             else:
@@ -101,12 +157,17 @@ class StationPanel(QObject):
             old, self.intent = self.intent, ""
             self.panel.request("edgpt_station_search", dict(action="cancel", intent=old),
                                key="station-" + old + "cancel", trusted=True)
-            self.phase = "cancelled"
-            self.changed.emit()
+            if self.reading_atlas:
+                self.clear_atlas("cancelled")
+            else:
+                self.phase = "cancelled"
+                self.changed.emit()
 
     @Slot(str)
     def configure(self, access):
         self.cancel()
+        self.reading_atlas = False
+        self.clear_atlas()
         self.page, self.phase, self.intent = {}, "loading", uuid4().hex
         self.changed.emit()
         self.send("access", access=access)
@@ -115,6 +176,7 @@ class StationPanel(QObject):
     def search(self, filters, external, cursor):
         self.context_changed()
         self.cancel()
+        self.reading_atlas = False
         self.external, self.continuation = external, bool(cursor)
         self.guide_error = ""
         # Qt may represent a JS integer inside a QVariantMap as a double.

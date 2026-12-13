@@ -5,9 +5,10 @@ import os
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from pydantic import Field, model_serializer
+from pydantic import Field, model_serializer, field_validator
 from marvin.core.config import Model
-from marvin.core.station_search import ModuleFilter
+from marvin.core.station_search import ModuleFilter, ShipName
+from . import shipyard
 from .module_search import ModuleOffer, journal_offer
 from .tracking import coordinate
 from .values import identifier
@@ -45,6 +46,15 @@ PADS = {model: pad for pad, models in HULLS.items() for model in models.split()}
 
 
 class StationFilter(Model):
+    ship: ShipName | None = Field(None, description="Exact ship for sale, e.g. Python Mk II or Python_NX. Pad uses the active hull.")
+
+    @field_validator("ship")
+    @classmethod
+    def known_ship(cls, value):
+        if value is not None and not shipyard.symbol(value):
+            raise ValueError("unknown ship model")
+        return value
+
     module: ModuleFilter | None = None
     services: list[Service] = Field(default_factory=list, max_length=10,
                                    description="All requested services must match the same stationary port.")
@@ -68,6 +78,8 @@ class Station(Model):
     source: Literal["Journal", "Spansh"]
     source_time: str | None
     trader_time: str | None
+    matched_ship: shipyard.ShipOffer | None = None
+    shipyard_updated_at: str | None = None
     matched_module: ModuleOffer | None = None
     outfitting_updated_at: str | None = None
     fetched_at: str | None = None
@@ -79,6 +91,9 @@ class Station(Model):
     def station_fields(self, serialize):
         # E1 clients reject additional properties. Keep a null date for undated E2 offers.
         fields = serialize(self)
+        if self.matched_ship is None:
+            fields.pop("matched_ship", None)
+            fields.pop("shipyard_updated_at", None)
         if self.matched_module is None:
             fields.pop("matched_module", None)
             fields.pop("outfitting_updated_at", None)
@@ -146,6 +161,8 @@ def select_ports(records, query, page, *, now=None, expired=False):
     now = now or datetime.now(UTC)
     ordered = []
     for row in records:
+        if query.ship and (not row.matched_ship or not shipyard.offer(query.ship, row.matched_ship.ed_symbol, row.matched_ship.name)):
+            continue
         if query.module and not query.module.matches(row.matched_module):
             continue
         if (query.trader and query.trader != row.trader) or not set(query.services) <= set(row.services):
@@ -170,11 +187,14 @@ def select_ports(records, query, page, *, now=None, expired=False):
         if row.arrival_ls is None:
             reasons.append("arrival_unknown")
         stamps = [row.source_time] + ([row.trader_time] if query.trader else [])
-        if query.module:
-            stamps.append(row.outfitting_updated_at)
-            observed = age(row.outfitting_updated_at, now)
+        for active, category, stamp in ((query.ship, "shipyard", row.shipyard_updated_at),
+                                        (query.module, "outfitting", row.outfitting_updated_at)):
+            if not active:
+                continue
+            stamps.append(stamp)
+            observed = age(stamp, now)
             if observed is None or observed > 7 * 86400:
-                reasons.append("outfitting_unknown" if observed is None else "outfitting_stale")
+                reasons.append(category + ("_unknown" if observed is None else "_stale"))
         ages = [age(t, now) for t in stamps]
         freshness = ("unknown" if None in ages else
                      "stale" if expired or max(ages) > 7 * 86400 else "recent")
@@ -233,15 +253,26 @@ def context(module, db, c, scope, origin, query, sort):
     return page, base, session, loc
 
 
-def journal_ports(db, base, page, loc, module=None):
+def journal_ports(db, base, page, loc, module=None, ship=None):
     """Only committed, scope-bound observations, ordered by Journal, including late imports."""
     visits, trades, systems = {}, {}, {}
     if not base[1] or not page.origin:
         return []
-    for row in db.execute("""SELECT h.action,h.details,o.raw,o.source_time FROM game_history h
+    # Only port systems and the reference system need coordinates. Keep the
+    # original ordering within each address (history_object), including late imports.
+    # Manual names still need every possible match for ambiguity detection.
+    targets = ""
+    params = base
+    if page.origin_mode != "manual":
+        targets = """AND h.object IN (
+            SELECT object FROM game_history WHERE edition=? AND scope=? AND section='visits'
+            AND action IN ('Location','Docked','CarrierJump') AND json_type(details,'$.MarketID') IS NOT NULL
+            UNION ALL SELECT ?)"""
+        params = (*base,*base,uid((loc or {}).get("SystemAddress")))
+    for row in db.execute(f"""SELECT h.action,h.details,o.raw,o.source_time FROM game_history h
             LEFT JOIN observations o ON o.seq=h.seq AND h.action!='FSDJump'
-            WHERE h.edition=? AND h.scope=? AND h.section='visits'
-            AND h.action IN ('Location','Docked','FSDJump','CarrierJump') ORDER BY h.ordering DESC""", base):
+            WHERE h.edition=? AND h.scope=? AND h.section='visits' {targets}
+            AND h.action IN ('Location','Docked','FSDJump','CarrierJump') ORDER BY h.ordering DESC""", params):
         visit = json.loads(row["details"])
         address = uid(visit.get("SystemAddress"))
         name = text(visit.get("StarSystem"))
@@ -266,11 +297,13 @@ def journal_ports(db, base, page, loc, module=None):
         origin = next(iter(matches.values()))
     else:
         origin = coordinate(loc) or matches.get(uid(loc.get("SystemAddress")))
-    offers = {}
-    if module:
+    offers, yards = {}, {}
+    for category, wanted, found in (("Outfitting", module, offers), ("Shipyard", ship, yards)):
+        if not wanted:
+            continue
         for row in db.execute("""SELECT e.owner, e.data, o.source_time FROM entities e
                 JOIN observations o ON o.seq=e.seq WHERE e.edition=? AND e.scope=?
-                AND e.section='services' AND e.object='Outfitting'""", base):
+                AND e.section='services' AND e.object=?""", (*base, category)):
             market = row["owner"]
             if market not in visits:
                 continue
@@ -281,9 +314,14 @@ def journal_ports(db, base, page, loc, module=None):
                     or ("StarSystem" in snapshot and snapshot["StarSystem"] != system)):
                 continue
             for item in snapshot["items"]:
-                offer = journal_offer(item.get("Name"))
-                if module.matches(offer):
-                    offers[market] = offer, row["source_time"]
+                if category == "Shipyard":
+                    offer = shipyard.offer(ship, item.get("ShipType"))
+                else:
+                    offer = journal_offer(item.get("Name"))
+                    if not module.matches(offer):
+                        continue
+                if offer:
+                    found[market] = offer, row["source_time"]
                     break
     ports = []
     for market, (address, system, data, stamp) in visits.items():
@@ -297,7 +335,8 @@ def journal_ports(db, base, page, loc, module=None):
         xyz = systems.get(address)
         distance = math.dist(origin, xyz[1]) if origin and xyz else None
         offer, outfitting_time = offers.get(market, (None, None))
-        if module and not offer:
+        sold, yard_time = yards.get(market, (None, None))
+        if (module and not offer) or (ship and not sold):
             continue
         trader, trade_time = trades.get(market, (None, None))
         services = service_codes(data.get("StationServices"))
@@ -306,5 +345,6 @@ def journal_ports(db, base, page, loc, module=None):
         ports.append(Station(market_id=market, system_address=address, system=system, name=name,
             port_type=kind, pads=pads, trader=trader, services=services, distance_ly=distance,
             arrival_ls=number(data.get("DistFromStarLS")), source="Journal", source_time=stamp,
+            matched_ship=sold, shipyard_updated_at=yard_time,
             trader_time=trade_time, matched_module=offer, outfitting_updated_at=outfitting_time))
     return ports
