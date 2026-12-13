@@ -880,8 +880,14 @@ class Management:
         return {}
 
 
-async def run(profile, headless, port):
+async def run(profile, headless, port, test_parent=None):
     async with AsyncExitStack() as stack:
+        if test_parent is not None:
+            # A UAC child is outside the coordinator's kill-on-close job.
+            import win32api
+            import win32event
+            parent = win32api.OpenProcess(0x100000, False, test_parent)  # SYNCHRONIZE
+            stack.callback(parent.Close)
         listener = stack.enter_context(closing(socket.socket()))
         if os.name == "nt":
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
@@ -1050,6 +1056,11 @@ async def run(profile, headless, port):
             if not headless:
                 management.components.start()
             logger.info("Runtime ready; SQLite %s", pysqlite3.sqlite_version)
+            while test_parent is not None and not serving.done():
+                if win32event.WaitForSingleObject(parent, 0) != win32event.WAIT_TIMEOUT:
+                    server.should_exit = True
+                    break
+                await asyncio.wait({serving}, timeout=1)
             await serving
         finally:
             access.configure(set())
@@ -1130,6 +1141,8 @@ def default_profile(dev):
 def main():
     multiprocessing.freeze_support()
     parser = argparse.ArgumentParser()
+    parser.add_argument("--admin-owner", help=argparse.SUPPRESS)
+    parser.add_argument("--test-parent", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--dev", action="store_true")
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--headless", action="store_true")
@@ -1163,6 +1176,9 @@ def main():
         profile.is_relative_to(update_tx.PROFILE.parent) and (not managed or args.dev or profile != update_tx.PROFILE)
     ) or (args.dev and profile == default_profile(False).resolve()):
         parser.error("Установленный и dev-профили должны быть раздельными")
+    from .updates.admin import handoff
+    if handoff(args, profile, managed):
+        return
     if args.dev:
         os.environ["MARVIN_DEV_RUN"] = "1"
     app = QCoreApplication.instance() or QCoreApplication([])
@@ -1273,7 +1289,7 @@ def main():
                     return ctypes.windll.user32.MessageBoxW(None, message, "Marvin", 0x134) == 6
 
                 repair_settings(profile, confirm_restore, lambda: LocalAccess(profile).revoke_policy())
-            asyncio.run(run(profile, args.headless, args.port))
+            asyncio.run(run(profile, args.headless, args.port, args.test_parent))
     finally:
         lock.unlock()
         del app

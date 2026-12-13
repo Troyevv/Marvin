@@ -205,6 +205,62 @@ class InstalledCycleHarness(unittest.TestCase):
         self.assertFalse(signal.exists())
 
 
+class AdminLaunch(unittest.TestCase):
+    def setUp(self):
+        from argparse import Namespace
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.profile = self.root / "user"
+        self.profile.mkdir()
+        self.args = Namespace(admin_owner=None, test_parent=None, port=8765, audit=None, module=None,
+                              dev=False, status=False, stop=False, restore=None, headless=False)
+        self.enterContext(patch.multiple(service.tx, WORK=self.root, DATA=self.root, PROFILE=self.profile,
+                                         JOURNAL=self.root / "journal", installed=lambda: True, autostart=lambda: True))
+        self.enterContext(patch.object(service.admin, "os", Namespace(name="nt", environ={}, getpid=lambda: 42)))
+        self.enterContext(patch.object(service.admin, "elevated", return_value=False))
+        self.enterContext(patch.object(service.admin, "owner", return_value="owner"))
+        self.start = self.enterContext(patch.object(service.admin, "start", return_value=True))
+
+    def test_persistent_preference_is_opt_in_and_never_elevates_commands(self):
+        host = Mock(profile=self.profile)
+        with patch.object(service, "prepare_profile"):
+            settings = service.Updates(host, 8765)
+            self.assertFalse(service.admin.handoff(self.args, self.profile, True))
+            settings.action("admin", "on")
+            self.assertTrue(service.Updates(host, 8765).view["admin"])
+        self.assertTrue(service.admin.handoff(self.args, self.profile, True))
+        self.start.assert_called_once_with(service.tx.CURRENT, ["--port", "8765", "--admin-owner", "owner"], False)
+        self.start.reset_mock()
+        for name in ("dev", "status", "headless", "restore", "stop", "module", "audit"):
+            with patch.object(self.args, name, True):
+                self.assertFalse(service.admin.handoff(self.args, self.profile, True))
+        settings.action("admin", "off")
+        self.assertTrue(settings.view["autostart"])
+        self.assertFalse(service.admin.handoff(self.args, self.profile, True))
+        self.start.assert_not_called()
+
+    def test_pr_choice_is_temporary_and_requires_same_elevated_user(self):
+        profile = self.root / "pr-testing/session-fixture/profile"
+        profile.mkdir(parents=True)
+        (profile / ".pr-testing").touch()
+        (self.root / "Marvin.exe").touch()
+        self.enterContext(patch.object(service.admin, "sys", Mock(executable=str(self.root / "python/python.exe"))))
+        with patch.object(service.admin, "choose_test", side_effect=[False, True]):
+            self.assertFalse(service.admin.handoff(self.args, profile, False))
+            self.start.assert_not_called()
+            self.assertTrue(service.admin.handoff(self.args, profile, False))
+        self.assertTrue(self.start.call_args.args[-1])
+        self.assertIn(str(profile), self.start.call_args.args[1])
+        self.assertFalse(service.admin.requested())
+        self.args.admin_owner = "owner"
+        with self.assertRaises(feed.UpdateError):
+            service.admin.handoff(self.args, profile, False)
+        with patch.object(service.admin, "elevated", return_value=True):
+            self.assertFalse(service.admin.handoff(self.args, profile, False))
+            self.args.admin_owner = "another"
+            with self.assertRaises(feed.UpdateError):
+                service.admin.handoff(self.args, profile, False)
+
+
 class UpdateSchedule(unittest.IsolatedAsyncioTestCase):
     async def test_manual_check_sets_next_automatic_deadline(self):
         with patch.object(service.tx, "installed", return_value=False):

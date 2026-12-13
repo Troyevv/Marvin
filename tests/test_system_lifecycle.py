@@ -279,13 +279,16 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
     async def test_native_launch_reused_identity_close_and_terminate(self):
         import win32api
         import win32event
-        import win32process
+        import win32security
 
-        create = win32process.CreateProcess
+        create = native.create_process
         children = []
 
         def track_creation(*args):
             result = create(*args)
+            with closing(win32security.OpenProcessToken(result[0], 8)) as token:
+                sid, _ = win32security.GetTokenInformation(token, win32security.TokenIntegrityLevel)
+                self.assertLessEqual(sid.GetSubAuthority(sid.GetSubAuthorityCount()-1), 0x2000)
             this = win32api.GetCurrentProcess()
             duplicate = win32api.DuplicateHandle(this, result[0], this, 0, False, 2)
             children.append((result[2], duplicate))
@@ -317,7 +320,7 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
             launch = service.prepare("launch-" + method, "launch", app.target_id)
             self.ops.decide(launch.plan.operation_id, launch.digest, True)
             with patch.object(
-                win32process, "CreateProcess", side_effect=track_creation
+                native, "create_process", side_effect=track_creation
             ):
                 self.ops.execute(self.ops.get(launch.plan.operation_id).task_id)
             self.assertEqual(self.ops.get(launch.plan.operation_id).state, "succeeded")
@@ -424,8 +427,28 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row.identity, product)
         op = service.prepare("remove-fixture", "uninstall", row.target_id)
         self.ops.decide(op.plan.operation_id, op.digest, True)
-        self.ops.execute(self.ops.get(op.plan.operation_id).task_id)
+        from marvin.core.ordinary import OrdinaryChild
+        wait = OrdinaryChild.wait
+        exits = []
+
+        def observe(child, timeout=None):
+            status = wait(child, timeout)
+            if timeout == 90:
+                exits.append(status)
+            return status
+
+        with patch.object(OrdinaryChild, "wait", observe):
+            self.ops.execute(self.ops.get(op.plan.operation_id).task_id)
         result = self.ops.get(op.plan.operation_id)
+        print("User MSI uninstall", exits, result.state, result.error, flush=True)
+        if exits == [1625]:
+            # Windows Server may forbid unmanaged MSI for the ordinary token.
+            # Verify the real refusal, unchanged HKCU and no privileged retry.
+            self.assertEqual((result.state, result.error), ("needs_review", "local_action_required"))
+            self.assertEqual(msi_provider.registration(product), registration)
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, regpath) as key:
+                self.assertEqual(winreg.QueryValueEx(key, "Installed")[0], "1")
+            return
         self.assertEqual(result.state, "succeeded", result.error)
         with self.assertRaises(FileNotFoundError):
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, regpath) as key:

@@ -91,6 +91,74 @@ class ClientTest(unittest.TestCase):
             ):
                 tc.inspect_client(Path(self.name), "http", self.env, "EDGPT")
 
+    def test_cached_launch_denial_reports_stage_without_secrets_or_download(self):
+        from marvin.core import tunnel
+        client = self.profile / "clients" / tc.RELEASE / self.name
+        client.parent.mkdir(parents=True)
+        client.touch()
+        settings = Settings(client_path="@marvin", tunnel_id="tunnel_" + "1"*32,
+                            connect_at_start=True, route=Route(mode="socks5", port=9090))
+        service = Tunnel(self.profile, 8765, "")
+        failure = PermissionError("permission_denied")
+        cause = OSError("private path")
+        cause.winerror = 1314
+        failure.__cause__ = cause
+        with (patch.object(tunnel, "read_key", return_value="secret") as read,
+              patch.object(tc, "digest", return_value=tc.DIGESTS[self.system][1]),
+              patch.object(tc, "cli", side_effect=failure) as probe,
+              patch.object(tc, "install") as install,
+              patch.object(tunnel, "init_client_profile") as init):
+            service.start(settings)
+        read.assert_called_once()
+        install.assert_not_called()
+        init.assert_not_called()
+        self.assertEqual(probe.call_args.args[1], ["--version"])
+        self.assertNotIn("private path", service.error)
+        self.assertNotIn("secret", service.error)
+        self.assertIn("1314", service.error)
+        self.assertIn("--version", service.error)
+
+    @unittest.skipUnless(os.name == "nt" and os.getenv("MARVIN_TEST_TUNNEL_CLIENT"), "Windows wire fixture")
+    def test_windows_cached_client_token_acl_and_socks(self):
+        from contextlib import closing, nullcontext
+        import win32file
+        import win32security as security
+        from marvin.core import config, ordinary, tunnel
+
+        config.prepare_profile(self.profile)
+        settings = Settings(client_path="@marvin", tunnel_id="tunnel_" + "1" * 32,
+                            route=Route(mode="socks5", port=9090), connect_at_start=True)
+        client = self.profile / "clients" / tc.RELEASE / self.name
+        client.parent.mkdir(parents=True)
+        shutil.copyfile(os.environ["MARVIN_TEST_TUNNEL_CLIENT"], client)
+        self.assertEqual(tc.digest(client), tc.DIGESTS["windows"][1])
+        config.remember_key(self.profile, settings.tunnel_id, "qa-synthetic")
+        self.assertEqual(config.read_key(self.profile, settings.tunnel_id, ""), "qa-synthetic")
+        with ordinary.ordinary_access():
+            # FILE_TRAVERSE on the copied profile, FILE_EXECUTE on the image.
+            for path in (self.profile, client.parent.parent, client.parent, client):
+                with closing(win32file.CreateFile(str(path), 0x20, 7, None, 3, 0x02000000, None)):
+                    pass
+            self.assertEqual(tc.digest(client), tc.DIGESTS["windows"][1])
+        if ordinary.elevated():
+            # Negative control. A queryable identification token with the same
+            # SID and integrity is still not assignable to a new process.
+            with ordinary.primary() as primary:
+                self.assertEqual(security.GetTokenInformation(primary, security.TokenType), security.TokenPrimary)
+                with closing(security.DuplicateToken(primary, security.SecurityIdentification)) as limited:
+                    with patch.object(ordinary, "primary", return_value=nullcontext(limited)):
+                        with self.assertRaises(PermissionError) as failure:
+                            tc.cli(client, ["--version"], self.env)
+                    code = failure.exception.__cause__.winerror
+                    self.assertGreater(code, 0)
+                    print("PR_TOKEN identification CreateProcessAsUser WinError", code, flush=True)
+        with patch.object(tc, "download", side_effect=AssertionError):
+            cached, _ = self.resolve(settings)
+        self.assertEqual(cached.source, "кэш Marvin")
+        directory = tunnel.init_client_profile(client, settings, 8765, self.profile)
+        tunnel.verify_socks(client, settings, directory, self.profile, self.cancel)
+        print("PR_TUNNEL DPAPI, traverse, execute, SHA256, cached CLI, SOCKS5 OK", flush=True)
+
     def test_slow_help_preserves_selected_client(self):
         path = self.profile / self.name
         path.touch()

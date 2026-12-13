@@ -3,7 +3,6 @@ from pathlib import Path
 import os
 import queue
 import sys
-import tempfile
 import threading
 
 import psutil
@@ -32,6 +31,7 @@ class Acceptance(QObject):
         self.rows = []
         self.loading = self.running = self.ended = False
         self.note = self.active_build = ""
+        self.cleanup_note = ""
         self.sequence = 0
         self.threads = []
         self.listed.connect(self.set_rows)
@@ -76,7 +76,7 @@ class Acceptance(QObject):
     @Slot(object)
     def set_rows(self, rows):
         self.rows, self.loading = rows, False
-        self.display("Выберите сборку" if rows else "Нет открытых PR из официального репозитория")
+        self.display(self.cleanup_note or ("Выберите сборку" if rows else "Нет открытых PR из официального репозитория"))
 
     @Slot()
     def refresh(self):
@@ -84,7 +84,14 @@ class Acceptance(QObject):
             return
         self.loading = True
         self.display("Чтение открытых PR и результатов CI…")
-        self.background(lambda: self.listed.emit(artifacts.catalog(session.ROOT)))
+        def load():
+            if not self.sequence:
+                self.cleanup_note = ""
+                for old in session.ROOT.glob("session-*"):
+                    if old != self.workspace and (reason := session.cleanup(old)):
+                        self.cleanup_note = f"Очистка прошлого сеанса отложена ({reason}). Можно выбрать сборку."
+            self.listed.emit(artifacts.catalog(session.ROOT))
+        self.background(load)
 
     @Slot(int)
     def accept(self, index):
@@ -156,13 +163,7 @@ def main():
     token = sys.stdin.buffer.read(64).decode("ascii")
     with tx.exclusive(session.ROOT / "session.lock"):
         session.RETURN.unlink(missing_ok=True)
-        # A live supervisor owns the job until all candidates have stopped.
-        # The last interrupted workspace contains only disposable files.
-        import shutil
-        for old in session.ROOT.glob("session-*"):
-            if old.is_dir():
-                shutil.rmtree(old)
-        with tempfile.TemporaryDirectory(prefix="session-", dir=session.ROOT) as temp:
+        with session.workspace() as temp:
             panel = Acceptance(token, sys.argv[1], Path(temp))
             engine = QQmlApplicationEngine()
             engine.rootContext().setContextProperty("panel", panel)
@@ -175,7 +176,10 @@ def main():
             lifetime = QTimer(app)
             lifetime.timeout.connect(lambda: app.quit() if not panel.running and not parent.is_running() else None)
             lifetime.start(4000)
-            QTimer.singleShot(0, panel.refresh)
+            def ready():
+                reply("ready")
+                panel.refresh()
+            QTimer.singleShot(0, ready)
             try:
                 app.exec()
             finally:
@@ -184,9 +188,17 @@ def main():
                     thread.join()
 
 
+def reply(status):
+    if sys.stdout and not sys.stdout.closed:
+        sys.stdout.buffer.write(status.encode("ascii") + b"\n")
+        sys.stdout.buffer.flush()
+        sys.stdout.close()
+
+
 if __name__ == "__main__":
     try:
         main()
-    except ValueError as exc:
-        app = QApplication.instance() or QApplication([])
-        QMessageBox.information(None, "Приёмка PR", str(exc))
+    except Exception as exc:
+        detail = session.diagnostic("window", exc)
+        reply("busy" if isinstance(exc, tx.UpdateError) else detail)
+        sys.exit(1)

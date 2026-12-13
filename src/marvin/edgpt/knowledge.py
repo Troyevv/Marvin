@@ -289,6 +289,17 @@ class Notebook:
                 else None,
             }
 
+    def mark_surface(self, cmd, verify):
+        def write(db):
+            db.execute("BEGIN IMMEDIATE")
+            identity = (verify(db), cmd.system_address, cmd.body_id, cmd.genus)
+            if cmd.skipped:
+                db.execute("INSERT OR IGNORE INTO knowledge_surface VALUES (?,?,?,?)", identity)
+            else:
+                db.execute("""DELETE FROM knowledge_surface
+                        WHERE scope=? AND address=? AND body=? AND genus=?""", identity)
+        self.store.run(write)
+
     def galaxy_save(self, kind, note, verify):
         """Monotonic recency also gives deletion a compare-and-swap token."""
         if kind == "history":

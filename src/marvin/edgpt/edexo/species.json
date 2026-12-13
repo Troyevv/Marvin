@@ -22,7 +22,11 @@
               "Rocky",
               "High Metal Content"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_aleoids_01_name;"
+          ],
+          "appearance_ru": "Пучок длинных зубчатых листьев"
         },
         {
           "id": "aleoida_aleoida_coronamus",
@@ -41,7 +45,11 @@
               "Rocky",
               "High Metal Content"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_aleoids_02_name;"
+          ],
+          "appearance_ru": "Крапчатая корона и коробочки на выступающих стеблях"
         },
         {
           "id": "aleoida_aleoida_gravis",
@@ -60,7 +68,11 @@
               "Rocky",
               "High Metal Content"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_aleoids_05_name;"
+          ],
+          "appearance_ru": "Широкие плоские листья, тяжёлое основание и купол"
         },
         {
           "id": "aleoida_aleoida_laminiae",
@@ -75,7 +87,11 @@
               "Rocky",
               "High Metal Content"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_aleoids_04_name;"
+          ],
+          "appearance_ru": "Кольцо узорчатых листьев вокруг мясистой капсулы"
         },
         {
           "id": "aleoida_aleoida_spica",
@@ -90,7 +106,11 @@
               "Rocky",
               "High Metal Content"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_aleoids_03_name;"
+          ],
+          "appearance_ru": "Высокие шипы вокруг центрального стебля"
         }
       ]
     },
@@ -124,7 +144,11 @@
               "Gas Giant with ammonia-based life",
               "Water Giant"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_vents_name;"
+          ],
+          "appearance_ru": "Зеленоватые трубки в форме амфоры"
         }
       ]
     },
@@ -156,7 +180,11 @@
               "min": 200,
               "max": 1100
             }
-          }
+          },
+          "tokens": [
+            "$codex_ent_sphere_name;"
+          ],
+          "appearance_ru": "Жёлтая розетка"
         },
         {
           "id": "anemone_croceum",
@@ -184,7 +212,12 @@
               "min": 200,
               "max": 450
             }
-          }
+          },
+          "tokens": [
+            "$codex_ent_sphereabcd_01_name;",
+            "$codex_ent_sphereabcd_name;"
+          ],
+          "appearance_ru": "Шафрановая розетка"
         },
         {
           "id": "anemone_puniceum",
@@ -213,7 +246,11 @@
               "min": 65,
               "max": 870
             }
-          }
+          },
+          "tokens": [
+            "$codex_ent_sphereabcd_02_name;"
+          ],
+          "appearance_ru": "Багровая розетка"
         },
         {
           "id": "anemone_roseum",
@@ -240,7 +277,11 @@
               "min": 200,
               "max": 450
             }
-          }
+          },
+          "tokens": [
+            "$codex_ent_sphereabcd_03_name;"
+          ],
+          "appearance_ru": "Розовая розетка"
         },
         {
           "id": "anemone_blatteum_bioluminescent",
@@ -266,7 +307,11 @@
             "parent_star_types": [
               "B (luminosity IV-V)"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_sphereefgh_name;"
+          ],
+          "appearance_ru": "Фиолетовое свечение"
         },
         {
           "id": "anemone_rubeum_bioluminescent",
@@ -295,7 +340,11 @@
               "A (luminosity I-III)",
               "B IV (some)"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_sphereefgh_01_name;"
+          ],
+          "appearance_ru": "Красное свечение"
         },
         {
           "id": "anemone_prasinum_bioluminescent",
@@ -324,7 +373,11 @@
               "Herbig Ae/Be",
               "Wolf-Rayet"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_sphereefgh_02_name;"
+          ],
+          "appearance_ru": "Зелёное свечение"
         },
         {
           "id": "anemone_roseum_bioluminescent",
@@ -349,7 +402,11 @@
             "parent_star_types": [
               "B (luminosity I-III)"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_sphereefgh_03_name;"
+          ],
+          "appearance_ru": "Розовое свечение"
         }
       ]
     },
@@ -372,7 +429,11 @@
               }
             },
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_bacterial_04_name;"
+          ],
+          "appearance_ru": "Яркие петли на грунте"
         },
         {
           "id": "bacterium_bacterium_alcyoneum",
@@ -384,7 +445,11 @@
               "Ammonia"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_bacterial_06_name;"
+          ],
+          "appearance_ru": "Рисунок лабиринта на грунте"
         },
         {
           "id": "bacterium_bacterium_bullaris",
@@ -397,7 +462,11 @@
               "Methane-rich"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_bacterial_10_name;"
+          ],
+          "appearance_ru": "Цепочки пузырьков"
         },
         {
           "id": "bacterium_bacterium_cerbrus",
@@ -411,7 +480,11 @@
               "Sulphur Dioxide"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_bacterial_12_name;"
+          ],
+          "appearance_ru": "Складки, похожие на извилины мозга"
         },
         {
           "id": "bacterium_bacterium_informem",
@@ -423,7 +496,11 @@
               "Nitrogen"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_bacterial_08_name;"
+          ],
+          "appearance_ru": "Бесформенное пятно на грунте"
         },
         {
           "id": "bacterium_bacterium_nebulus",
@@ -435,7 +512,11 @@
               "Helium"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_bacterial_02_name;"
+          ],
+          "appearance_ru": "Радиальные узоры"
         },
         {
           "id": "bacterium_bacterium_omentum",
@@ -448,7 +529,11 @@
               "Ammonia"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_bacterial_11_name;"
+          ],
+          "appearance_ru": "Плоская колония в зоне азотного или аммиачного вулканизма"
         },
         {
           "id": "bacterium_bacterium_scopulum",
@@ -461,7 +546,11 @@
               "Methane"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_bacterial_03_name;"
+          ],
+          "appearance_ru": "Ребристый узор на грунте"
         },
         {
           "id": "bacterium_bacterium_tela",
@@ -487,7 +576,11 @@
                 }
               }
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_bacterial_07_name;"
+          ],
+          "appearance_ru": "Рисунок паутины"
         },
         {
           "id": "bacterium_bacterium_verrata",
@@ -499,7 +592,11 @@
               "Water"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_bacterial_13_name;"
+          ],
+          "appearance_ru": "Пятна в зоне водного вулканизма"
         },
         {
           "id": "bacterium_bacterium_vesicula",
@@ -517,7 +614,11 @@
               }
             },
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_bacterial_05_name;"
+          ],
+          "appearance_ru": "Тесные группы петель"
         },
         {
           "id": "bacterium_bacterium_aurasus",
@@ -530,7 +631,11 @@
               "Carbon Dioxide"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_bacterial_01_name;"
+          ],
+          "appearance_ru": "Расходящиеся полосы"
         },
         {
           "id": "bacterium_bacterium_volu",
@@ -542,7 +647,11 @@
               "Oxygen"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_bacterial_09_name;"
+          ],
+          "appearance_ru": "Вихревой рисунок на поверхности"
         }
       ]
     },
@@ -575,7 +684,12 @@
               "min": 89,
               "max": 440
             }
-          }
+          },
+          "tokens": [
+            "$codex_ent_cone_name;",
+            "$codex_ent_name;"
+          ],
+          "appearance_ru": "Бугры с поверхностью, похожей на древесную кору"
         }
       ]
     },
@@ -603,7 +717,11 @@
               "Carbon Dioxide",
               "Helium"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_seedefgh_01_name;"
+          ],
+          "appearance_ru": "Древовидный ствол с наростами в форме мозга"
         },
         {
           "id": "brain_trees_brain_tree_ostrinum",
@@ -625,7 +743,11 @@
               "Argon-rich",
               "Carbon dioxide-rich"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_seedabcd_02_name;"
+          ],
+          "appearance_ru": "Древовидный ствол с наростами в форме мозга"
         },
         {
           "id": "brain_trees_brain_tree_puniceum",
@@ -644,7 +766,11 @@
               "Carbon Dioxide",
               "Helium"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_seedefgh_02_name;"
+          ],
+          "appearance_ru": "Древовидный ствол с наростами в форме мозга"
         },
         {
           "id": "brain_trees_brain_tree_lindigoticum",
@@ -667,7 +793,11 @@
               "Carbon Dioxide",
               "Helium"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_seedefgh_03_name;"
+          ],
+          "appearance_ru": "Древовидный ствол с наростами в форме мозга"
         },
         {
           "id": "brain_trees_brain_tree_gypseeum",
@@ -689,7 +819,12 @@
               "Carbon Dioxide",
               "Helium"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_seedabcd_01_name;",
+            "$codex_ent_seedabcd_name;"
+          ],
+          "appearance_ru": "Древовидный ствол с наростами в форме мозга"
         },
         {
           "id": "brain_trees_brain_tree_lividum",
@@ -711,7 +846,11 @@
               "Carbon Dioxide",
               "Helium"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_seedefgh_name;"
+          ],
+          "appearance_ru": "Древовидный ствол с наростами в форме мозга"
         },
         {
           "id": "brain_trees_brain_tree_viride",
@@ -734,7 +873,11 @@
               "Carbon Dioxide",
               "Helium"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_seedabcd_03_name;"
+          ],
+          "appearance_ru": "Древовидный ствол с наростами в форме мозга"
         },
         {
           "id": "brain_trees_brain_tree_roseum",
@@ -766,7 +909,11 @@
               "Water-rich",
               "Carbon dioxide-rich"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_seed_name;"
+          ],
+          "appearance_ru": "Древовидный ствол с наростами в форме мозга"
         }
       ]
     },
@@ -790,7 +937,11 @@
               "Rocky",
               "High Metal Content"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_cactoid_01_name;"
+          ],
+          "appearance_ru": "Высокие отростки с закрытыми капсулами"
         },
         {
           "id": "cactoida_cactoida_pullulanta",
@@ -809,7 +960,11 @@
               "Rocky",
               "High Metal Content"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_cactoid_04_name;"
+          ],
+          "appearance_ru": "Шаровидное основание и высокие цилиндры с гроздьями капсул"
         },
         {
           "id": "cactoida_cactoida_lapis",
@@ -824,7 +979,11 @@
               "Rocky",
               "High Metal Content"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_cactoid_02_name;"
+          ],
+          "appearance_ru": "Приземистая решётчатая поверхность и гроздья капсул"
         },
         {
           "id": "cactoida_cactoida_peperatis",
@@ -839,7 +998,11 @@
               "Rocky",
               "High Metal Content"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_cactoid_05_name;"
+          ],
+          "appearance_ru": "Пять выпуклых граней и перекрёстная корона"
         },
         {
           "id": "cactoida_cactoida_vermis",
@@ -857,7 +1020,11 @@
               "Rocky",
               "High Metal Content"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_cactoid_03_name;"
+          ],
+          "appearance_ru": "Высокие цилиндры с перепонками и шипастой короной"
         }
       ]
     },
@@ -883,7 +1050,11 @@
               "max": null
             },
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_clypeus_01_name;"
+          ],
+          "appearance_ru": "Широкий каплевидный щит"
         },
         {
           "id": "clypeus_clypeus_margaritus",
@@ -904,7 +1075,11 @@
               "max": null
             },
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_clypeus_02_name;"
+          ],
+          "appearance_ru": "Изогнутый жемчужный щит на ложе из листьев"
         },
         {
           "id": "clypeus_clypeus_speculumi",
@@ -944,7 +1119,11 @@
               ]
             },
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_clypeus_03_name;"
+          ],
+          "appearance_ru": "Угловатый отражающий щит над шипами"
         }
       ]
     },
@@ -964,7 +1143,11 @@
               "Rocky",
               "High Metal Content"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_conchas_02_name;"
+          ],
+          "appearance_ru": "Округлый камень со стеблями в форме петель"
         },
         {
           "id": "concha_concha_biconcavis",
@@ -979,7 +1162,11 @@
               "Rocky",
               "High Metal Content"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_conchas_04_name;"
+          ],
+          "appearance_ru": "Ребристое яйцо со стеблем и кольцом"
         },
         {
           "id": "concha_concha_labiata",
@@ -999,7 +1186,11 @@
               "Rocky",
               "High Metal Content"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_conchas_03_name;"
+          ],
+          "appearance_ru": "Щель в форме губ с вертикальными шипами"
         },
         {
           "id": "concha_concha_renibus",
@@ -1033,7 +1224,11 @@
               "Rocky",
               "High Metal Content"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_conchas_01_name;"
+          ],
+          "appearance_ru": "Центральный стебель со светящимися ветвями"
         }
       ]
     },
@@ -1084,7 +1279,12 @@
               "Water World"
             ],
             "parent_star": "A, F, G, K, M, S or a brown dwarf (hostStarGates.ts)"
-          }
+          },
+          "tokens": [
+            "$codex_ent_ground_struct_ice_name;",
+            "$codex_ent_ground_struct_name;"
+          ],
+          "appearance_ru": "Острые кристаллические выступы"
         }
       ]
     },
@@ -1121,7 +1321,11 @@
               ]
             },
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_electricae_01_name;"
+          ],
+          "appearance_ru": "Четыре соединённые светящиеся петли над льдом"
         },
         {
           "id": "electricae_electricae_radialem",
@@ -1142,7 +1346,11 @@
             "max_gravity": 0.275,
             "location_requirement": "Near nebulae",
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_electricae_02_name;"
+          ],
+          "appearance_ru": "Светящиеся стебли расходятся во все стороны"
         }
       ]
     },
@@ -1170,7 +1378,11 @@
               "Rocky Ice"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_fonticulus_02_name;"
+          ],
+          "appearance_ru": "Высокие крупные листовидные пластины"
         },
         {
           "id": "fonticulua_fonticulua_digitos",
@@ -1187,7 +1399,11 @@
               "Rocky Ice"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_fonticulus_06_name;"
+          ],
+          "appearance_ru": "Пучок полых цилиндрических трубок над льдом"
         },
         {
           "id": "fonticulua_fonticulua_fluctus",
@@ -1204,7 +1420,11 @@
               "Rocky Ice"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_fonticulus_05_name;"
+          ],
+          "appearance_ru": "Волнообразные пластины"
         },
         {
           "id": "fonticulua_fonticulua_lapida",
@@ -1221,7 +1441,11 @@
               "Rocky Ice"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_fonticulus_04_name;"
+          ],
+          "appearance_ru": "Стебель с капсулами в форме самоцветов"
         },
         {
           "id": "fonticulua_fonticulua_segmentatus",
@@ -1245,7 +1469,11 @@
               "Rocky Ice"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_fonticulus_01_name;"
+          ],
+          "appearance_ru": "Сегментированные пирамиды"
         },
         {
           "id": "fonticulua_fonticulua_upupam",
@@ -1268,7 +1496,11 @@
               "Rocky Ice"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_fonticulus_03_name;"
+          ],
+          "appearance_ru": "Кольца в форме обруча"
         }
       ]
     },
@@ -1289,7 +1521,11 @@
               "Rocky"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_shrubs_01_name;"
+          ],
+          "appearance_ru": "Веерообразный куст"
         },
         {
           "id": "frutexa_frutexa_flammasis",
@@ -1305,7 +1541,11 @@
               "Rocky"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_shrubs_04_name;"
+          ],
+          "appearance_ru": "Густое ветвление"
         },
         {
           "id": "frutexa_frutexa_metallicum",
@@ -1330,7 +1570,11 @@
             "whenAtmosphereLinkedAtmosphereAnyOf": [
               "Carbon Dioxide"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_shrubs_03_name;"
+          ],
+          "appearance_ru": "Массивный минерализованный куст"
         },
         {
           "id": "frutexa_frutexa_acus",
@@ -1347,7 +1591,11 @@
             ],
             "atmospherePressureCategory": "thin",
             "whenAtmosphereLinkedMaxTempK": 195
-          }
+          },
+          "tokens": [
+            "$codex_ent_shrubs_02_name;"
+          ],
+          "appearance_ru": "Игольчатые колючки"
         },
         {
           "id": "frutexa_frutexa_fera",
@@ -1364,7 +1612,11 @@
             ],
             "atmospherePressureCategory": "thin",
             "whenAtmosphereLinkedMaxTempK": 195
-          }
+          },
+          "tokens": [
+            "$codex_ent_shrubs_05_name;"
+          ],
+          "appearance_ru": "Раскидистая поросль"
         },
         {
           "id": "frutexa_frutexa_collum",
@@ -1382,7 +1634,11 @@
               "High Metal Content"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_shrubs_07_name;"
+          ],
+          "appearance_ru": "Вытянутые колонны"
         },
         {
           "id": "frutexa_frutexa_sponsae",
@@ -1398,7 +1654,11 @@
               "Rocky"
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_shrubs_06_name;"
+          ],
+          "appearance_ru": "Тонкие ветвящиеся побеги"
         }
       ]
     },
@@ -1426,7 +1686,11 @@
               "geological",
               "$saa_signaltype_geological"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_fumerolas_04_name;"
+          ],
+          "appearance_ru": "Скопление тёмных складок"
         },
         {
           "id": "fumerola_fumerola_carbosis",
@@ -1449,7 +1713,11 @@
               "geological",
               "$saa_signaltype_geological"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_fumerolas_01_name;"
+          ],
+          "appearance_ru": "Тонкие трубчатые структуры"
         },
         {
           "id": "fumerola_fumerola_extremus",
@@ -1475,7 +1743,11 @@
               "geological",
               "$saa_signaltype_geological"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_fumerolas_02_name;"
+          ],
+          "appearance_ru": "Наросты на вулканических источниках"
         },
         {
           "id": "fumerola_fumerola_nitris",
@@ -1498,7 +1770,11 @@
               "geological",
               "$saa_signaltype_geological"
             ]
-          }
+          },
+          "tokens": [
+            "$codex_ent_fumerolas_03_name;"
+          ],
+          "appearance_ru": "Яйцевидная форма с точками"
         }
       ]
     },
@@ -1523,7 +1799,11 @@
             ],
             "max_gravity": 0.28,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_fungoids_03_name;"
+          ],
+          "appearance_ru": "Гроздья пузырей на центральном стебле"
         },
         {
           "id": "fungoida_fungoida_gelata",
@@ -1552,7 +1832,11 @@
             ],
             "max_gravity": 0.28,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_fungoids_04_name;"
+          ],
+          "appearance_ru": "Форма медузы над поверхностью"
         },
         {
           "id": "fungoida_fungoida_setisis",
@@ -1572,7 +1856,11 @@
             ],
             "max_gravity": 0.28,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_fungoids_01_name;"
+          ],
+          "appearance_ru": "Пучки вертикальных стеблей со споровыми капсулами"
         },
         {
           "id": "fungoida_fungoida_stabitis",
@@ -1601,7 +1889,11 @@
             ],
             "max_gravity": 0.28,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_fungoids_02_name;"
+          ],
+          "appearance_ru": "Плотные цилиндрические гроздья на колонне"
         }
       ]
     },
@@ -1628,7 +1920,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_osseus_05_name;"
+          ],
+          "appearance_ru": "Разветвлённые рога"
         },
         {
           "id": "osseus_osseus_discus",
@@ -1649,7 +1945,11 @@
             "atmospherePressureCategory": "thin",
             "minPressure": 0.001,
             "off_list_atmosphere_needs_volcanism": true
-          }
+          },
+          "tokens": [
+            "$codex_ent_osseus_02_name;"
+          ],
+          "appearance_ru": "Широкий диск из слоистых пластин"
         },
         {
           "id": "osseus_osseus_fractus",
@@ -1671,7 +1971,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_osseus_01_name;"
+          ],
+          "appearance_ru": "Обломанные кристаллические шипы"
         },
         {
           "id": "osseus_osseus_pellebantus",
@@ -1693,7 +1997,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_osseus_06_name;"
+          ],
+          "appearance_ru": "Гладкие округлые слоистые наросты"
         },
         {
           "id": "osseus_osseus_pumice",
@@ -1714,7 +2022,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_osseus_04_name;"
+          ],
+          "appearance_ru": "Пористый камень, похожий на пемзу"
         },
         {
           "id": "osseus_osseus_spiralis",
@@ -1732,7 +2044,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_osseus_03_name;"
+          ],
+          "appearance_ru": "Минеральная спираль"
         }
       ]
     },
@@ -1757,8 +2073,13 @@
               "High Metal Content"
             ],
             "max_gravity": 0.275,
-            "atmospherePressureCategory": "thin"
-          }
+            "atmospherePressureCategory": "thin",
+            "required_atmosphere_type": "Sulphur Dioxide"
+          },
+          "tokens": [
+            "$codex_ent_recepta_03_name;"
+          ],
+          "appearance_ru": "Шар в защитной оболочке"
         },
         {
           "id": "recepta_recepta_deltahedronix",
@@ -1778,8 +2099,13 @@
               "Rocky Ice"
             ],
             "max_gravity": 0.275,
-            "atmospherePressureCategory": "thin"
-          }
+            "atmospherePressureCategory": "thin",
+            "required_atmosphere_type": "Sulphur Dioxide"
+          },
+          "tokens": [
+            "$codex_ent_recepta_02_name;"
+          ],
+          "appearance_ru": "Решётка из треугольных граней"
         },
         {
           "id": "recepta_recepta_umbrux",
@@ -1799,8 +2125,13 @@
               "High Metal Content"
             ],
             "max_gravity": 0.275,
-            "atmospherePressureCategory": "thin"
-          }
+            "atmospherePressureCategory": "thin",
+            "required_atmosphere_type": "Sulphur Dioxide"
+          },
+          "tokens": [
+            "$codex_ent_recepta_01_name;"
+          ],
+          "appearance_ru": "Полупрозрачная решётчатая оболочка"
         }
       ]
     },
@@ -1828,7 +2159,11 @@
               "min": 200,
               "max": 500
             }
-          }
+          },
+          "tokens": [
+            "$codex_ent_tubeabcd_02_name;"
+          ],
+          "appearance_ru": "Светлые трубки"
         },
         {
           "id": "sinuous_tuber_sinuous_tubers_blatteum",
@@ -1851,7 +2186,11 @@
               "min": 200,
               "max": 500
             }
-          }
+          },
+          "tokens": [
+            "$codex_ent_tubeefgh_name;"
+          ],
+          "appearance_ru": "Тёмные группы трубок"
         },
         {
           "id": "sinuous_tuber_sinuous_tubers_caeruleum",
@@ -1874,7 +2213,11 @@
               "min": 200,
               "max": 500
             }
-          }
+          },
+          "tokens": [
+            "$codex_ent_tubeabcd_03_name;"
+          ],
+          "appearance_ru": "Голубоватые трубки"
         },
         {
           "id": "sinuous_tuber_sinuous_tubers_lindigoticum",
@@ -1897,7 +2240,11 @@
               "min": 200,
               "max": 500
             }
-          }
+          },
+          "tokens": [
+            "$codex_ent_tubeefgh_01_name;"
+          ],
+          "appearance_ru": "Ветвящиеся трубки цвета индиго"
         },
         {
           "id": "sinuous_tuber_sinuous_tubers_prasinum",
@@ -1924,7 +2271,12 @@
               "min": 200,
               "max": 500
             }
-          }
+          },
+          "tokens": [
+            "$codex_ent_tubeabcd_01_name;",
+            "$codex_ent_tubeabcd_name;"
+          ],
+          "appearance_ru": "Зеленоватые наросты"
         },
         {
           "id": "sinuous_tuber_sinuous_tubers_roseum",
@@ -1951,7 +2303,11 @@
               "min": 200,
               "max": 500
             }
-          }
+          },
+          "tokens": [
+            "$codex_ent_tube_name;"
+          ],
+          "appearance_ru": "Розово-красные трубки"
         },
         {
           "id": "sinuous_tuber_sinuous_tubers_violaceum",
@@ -1974,7 +2330,11 @@
               "min": 200,
               "max": 500
             }
-          }
+          },
+          "tokens": [
+            "$codex_ent_tubeefgh_02_name;"
+          ],
+          "appearance_ru": "Фиолетовые трубки"
         },
         {
           "id": "sinuous_tuber_sinuous_tubers_viride",
@@ -1997,7 +2357,11 @@
               "min": 200,
               "max": 500
             }
-          }
+          },
+          "tokens": [
+            "$codex_ent_tubeefgh_03_name;"
+          ],
+          "appearance_ru": "Зелёные ветвящиеся трубки"
         }
       ]
     },
@@ -2021,7 +2385,11 @@
               null
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_stratum_04_name;"
+          ],
+          "appearance_ru": "Полупрозрачные купола с отростками, похожими на щупальца"
         },
         {
           "id": "stratum_stratum_cucumisis",
@@ -2044,7 +2412,11 @@
               null
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_stratum_06_name;"
+          ],
+          "appearance_ru": "Цепочки продолговатых овалов на грунте"
         },
         {
           "id": "stratum_stratum_excutitus",
@@ -2065,7 +2437,11 @@
               190
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_stratum_01_name;"
+          ],
+          "appearance_ru": "Концентрические кольца с тёмными пятнами"
         },
         {
           "id": "stratum_stratum_frigus",
@@ -2087,7 +2463,11 @@
               null
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_stratum_08_name;"
+          ],
+          "appearance_ru": "Широкие соединённые гребни"
         },
         {
           "id": "stratum_stratum_laminamus",
@@ -2106,7 +2486,11 @@
               null
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_stratum_03_name;"
+          ],
+          "appearance_ru": "Перекрывающиеся пласты, похожие на плато"
         },
         {
           "id": "stratum_stratum_limaxus",
@@ -2127,7 +2511,11 @@
               190
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_stratum_05_name;"
+          ],
+          "appearance_ru": "Раздельные овальные выступы"
         },
         {
           "id": "stratum_stratum_paleas",
@@ -2150,7 +2538,11 @@
               null
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_stratum_02_name;"
+          ],
+          "appearance_ru": "Переплетённые лозы с неровными полосами"
         },
         {
           "id": "stratum_stratum_tectonicas",
@@ -2177,7 +2569,11 @@
             ],
             "max_gravity": 0.61,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_stratum_07_name;"
+          ],
+          "appearance_ru": "Толстая каменистая корка с неровной сеткой ячеек"
         }
       ]
     },
@@ -2203,7 +2599,11 @@
               195
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tubus_02_name;"
+          ],
+          "appearance_ru": "Колонии полых стеблей с шапками"
         },
         {
           "id": "tubus_tubus_rosarium",
@@ -2223,7 +2623,11 @@
               190
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tubus_04_name;"
+          ],
+          "appearance_ru": "Трубчатые шпили с капсулами наверху"
         },
         {
           "id": "tubus_tubus_cavas",
@@ -2243,7 +2647,11 @@
               195
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tubus_03_name;"
+          ],
+          "appearance_ru": "Светлые вертикальные трубки из сегментов"
         },
         {
           "id": "tubus_tubus_compagibus",
@@ -2263,7 +2671,11 @@
               195
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tubus_05_name;"
+          ],
+          "appearance_ru": "Сегменты трубок с переплетёнными ветвями"
         },
         {
           "id": "tubus_tubus_conifer",
@@ -2283,7 +2695,11 @@
               195
             ],
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tubus_01_name;"
+          ],
+          "appearance_ru": "Высокие полые цилиндры с перевёрнутыми коронами"
         }
       ]
     },
@@ -2309,7 +2725,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tussocks_08_name;"
+          ],
+          "appearance_ru": "Раздвоенные полосатые листья"
         },
         {
           "id": "tussock_tussock_capillum",
@@ -2328,7 +2748,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tussocks_15_name;"
+          ],
+          "appearance_ru": "Плотные пучки волосовидных листьев"
         },
         {
           "id": "tussock_tussock_caputus",
@@ -2349,7 +2773,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tussocks_11_name;"
+          ],
+          "appearance_ru": "Сегменты внизу и вытянутые верхушки"
         },
         {
           "id": "tussock_tussock_catena",
@@ -2366,7 +2794,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tussocks_05_name;"
+          ],
+          "appearance_ru": "Цепочки стеблей с равномерно расположенными капсулами"
         },
         {
           "id": "tussock_tussock_cultro",
@@ -2383,7 +2815,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tussocks_04_name;"
+          ],
+          "appearance_ru": "Высокие острые тростинки с узкими полосами"
         },
         {
           "id": "tussock_tussock_divisa",
@@ -2400,7 +2836,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tussocks_10_name;"
+          ],
+          "appearance_ru": "Вытянутые и сегментированные листья со светлыми спорами"
         },
         {
           "id": "tussock_tussock_ignis",
@@ -2421,7 +2861,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tussocks_03_name;"
+          ],
+          "appearance_ru": "Переплетённые листья с прямыми стеблями"
         },
         {
           "id": "tussock_tussock_pennata",
@@ -2442,7 +2886,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tussocks_01_name;"
+          ],
+          "appearance_ru": "Перистые отростки над густой листвой"
         },
         {
           "id": "tussock_tussock_pennatis",
@@ -2463,7 +2911,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tussocks_06_name;"
+          ],
+          "appearance_ru": "Центральный стебель с перистыми отростками"
         },
         {
           "id": "tussock_tussock_propagito",
@@ -2484,7 +2936,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tussocks_09_name;"
+          ],
+          "appearance_ru": "Сужающиеся листья с яркими капсулами на концах"
         },
         {
           "id": "tussock_tussock_serrati",
@@ -2505,7 +2961,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tussocks_07_name;"
+          ],
+          "appearance_ru": "Зубчатые листья с тёмными капсулами"
         },
         {
           "id": "tussock_tussock_stigmasis",
@@ -2523,7 +2983,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tussocks_13_name;"
+          ],
+          "appearance_ru": "Жёсткая трава с дисками на стеблях"
         },
         {
           "id": "tussock_tussock_triticum",
@@ -2544,7 +3008,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tussocks_12_name;"
+          ],
+          "appearance_ru": "Тонкие полосатые листья с высокими стеблями"
         },
         {
           "id": "tussock_tussock_ventusa",
@@ -2565,7 +3033,11 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tussocks_02_name;"
+          ],
+          "appearance_ru": "Тростинки со светлыми гроздьями спор"
         },
         {
           "id": "tussock_tussock_virgam",
@@ -2582,10 +3054,444 @@
             ],
             "max_gravity": 0.275,
             "atmospherePressureCategory": "thin"
-          }
+          },
+          "tokens": [
+            "$codex_ent_tussocks_14_name;"
+          ],
+          "appearance_ru": "Тонкие тростинки вокруг центрального стебля"
         }
       ]
     }
   },
-  "photos": []
+  "photos": [
+    {
+      "genus_token": "$Codex_Ent_Sphere_Name;",
+      "species_id": "anemone_blatteum_bioluminescent",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-206-16.jpg",
+      "author": "LCU No Fool Like One",
+      "title": "Blatteum Bioluminescent Anemones",
+      "source_url": "https://edastro.com/gec/view/206",
+      "original": "https://edastro.com/poiimages/2023/11/2023-11-08-32ae02ee2c0d50a976747cc9f3465e68.jpg",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "044446b281f17df18d5154d50d807d109ed98e9a97d619c1e022415d81a2c031"
+    },
+    {
+      "genus_token": "$Codex_Ent_Sphere_Name;",
+      "species_id": "anemone_luteolum",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-184-8.jpg",
+      "author": "LCU No Fool Like One",
+      "title": "Anemone",
+      "source_url": "https://edastro.com/gec/view/184",
+      "original": "https://edastro.com/poiimages/2023/11/2023-11-08-5ee9fc1302dbd1297ae95c1756fa303c.jpg",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "1ecf8811224d306451e49e0b1d187c28e691fdc951dc8185901d7b47884f0025"
+    },
+    {
+      "genus_token": "$Codex_Ent_Sphere_Name;",
+      "species_id": "anemone_roseum_bioluminescent",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-692-6.jpg",
+      "author": "SPACENUMMHOH",
+      "title": "Gaze of the Blue",
+      "source_url": "https://edastro.com/gec/view/692",
+      "original": "https://edastro.com/poiphotos/000/001/867.jpg?1770786103",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "ebdc15daf70fe37f8fad4ade8686afc96c890732c64c5f55c8658b5849206eed"
+    },
+    {
+      "genus_token": "$Codex_Ent_Bacterial_Genus_Name;",
+      "species_id": "bacterium_bacterium_cerbrus",
+      "variant_token": "$codex_ent_bacterial_12_g_name;",
+      "colour": "Emerald",
+      "file": "gec-235-10.jpg",
+      "author": "PhoenixBlue",
+      "title": "Hammer's Mounds",
+      "source_url": "https://edastro.com/gec/view/235",
+      "original": "https://edastro.com/poiphotos/000/001/040.jpg?1759588679",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "5635ffb0993f96f21f48eae7829505320f481d4f59dd8955866d859b11dfb253"
+    },
+    {
+      "genus_token": "$Codex_Ent_Bacterial_Genus_Name;",
+      "species_id": "bacterium_bacterium_informem",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-166-2.jpg",
+      "author": "PhoenixBlue",
+      "title": "Pearled Arches",
+      "source_url": "https://edastro.com/gec/view/166",
+      "original": "https://edastro.com/poiphotos/000/000/983.jpg?1759588573",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "dbdb377e0d53f1c7a915b0cf9085f5c6fcf734bb6edbe86ba9e37c753e5eb128"
+    },
+    {
+      "genus_token": "$Codex_Ent_Bacterial_Genus_Name;",
+      "species_id": "bacterium_bacterium_volu",
+      "variant_token": "$codex_ent_bacterial_09_polonium_name;",
+      "colour": "Aquamarine",
+      "file": "gec-268-8.jpg",
+      "author": "NI6H70WL",
+      "title": "Terra & Luna Vitae",
+      "source_url": "https://edastro.com/gec/view/268",
+      "original": "https://edastro.com/poiphotos/000/001/096.jpg?1759588782",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "fcbaf7ca134a35039a29f743bc31665d1ff3200f389f063d318aabb4844c2762"
+    },
+    {
+      "genus_token": "$Codex_Ent_Cone_Name;",
+      "species_id": "bark_mounds_bark_mounds",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-184-12.jpg",
+      "author": "LCU No Fool Like One",
+      "title": "Bark Mounds",
+      "source_url": "https://edastro.com/gec/view/184",
+      "original": "https://edastro.com/poiimages/2023/11/2023-11-08-2e22bb50151e755e8cf107df67903cb6.jpg",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "1d6c1812f73b45c3a031aa75d32d209bb330122b6bd8155c341b4db2289a372a"
+    },
+    {
+      "genus_token": "$Codex_Ent_Cone_Name;",
+      "species_id": "bark_mounds_bark_mounds",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-206-12.jpg",
+      "author": "LCU No Fool Like One",
+      "title": "Solitary Bark Mound",
+      "source_url": "https://edastro.com/gec/view/206",
+      "original": "https://edastro.com/poiimages/2023/11/2023-11-08-d762f24f724c380593fcb2d0cdbdc9b2.jpg",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "6cfaf2efcbc602d44a61a69147e4402d8bf4aeb328af5b4e8551c9e2c7b6d646"
+    },
+    {
+      "genus_token": "$Codex_Ent_Cactoid_Genus_Name;",
+      "species_id": "cactoida_cactoida_cortexum",
+      "variant_token": "$codex_ent_cactoid_01_n_name;",
+      "colour": "Sage",
+      "file": "gec-74-061.jpg",
+      "author": "SigmaExplorer",
+      "title": "Cactoida Cotexum Sage",
+      "source_url": "https://edastro.com/gec/view/74",
+      "original": "https://edastro.com/poiphotos/000/000/061.jpg?1664477029",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "49621cb5f77d6a0887fcf140cc01efc29a46dea9f401591d83fcd702e9c86e19"
+    },
+    {
+      "genus_token": "$Codex_Ent_Cactoid_Genus_Name;",
+      "species_id": "cactoida_cactoida_lapis",
+      "variant_token": "$codex_ent_cactoid_02_n_name;",
+      "colour": "Sage",
+      "file": "gec-74-056.jpg",
+      "author": "SigmaExplorer",
+      "title": "Sage Cactoida Lapis",
+      "source_url": "https://edastro.com/gec/view/74",
+      "original": "https://edastro.com/poiphotos/000/000/056.jpg?1664477026",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "52e646b716fc2331c89cb695351630990468567d533932086ede45d23da4005c"
+    },
+    {
+      "genus_token": "$Codex_Ent_Cactoid_Genus_Name;",
+      "species_id": "cactoida_cactoida_peperatis",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-277-7.jpg",
+      "author": "Just Bear Li",
+      "title": "Maris and Piper",
+      "source_url": "https://edastro.com/gec/view/277",
+      "original": "https://edastro.com/poiimages/2023/11/2023-11-08-f7b45e2bb3f8e50b79a4f93dae4f8237.jpg",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "e4ffdc02e681389e44d6a566df59d17b8b66d799a8914438303c4da7a363e9a9"
+    },
+    {
+      "genus_token": "$Codex_Ent_Clypeus_Genus_Name;",
+      "species_id": "clypeus_clypeus_lacrimam",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-729-14.jpg",
+      "author": "XpressioN",
+      "title": "Breathing Water",
+      "source_url": "https://edastro.com/gec/view/729",
+      "original": "https://edastro.com/poiphotos/000/001/967.jpg?1776661455",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "5d8c2640107a5d6e422a6bcf6c51dcf25e8e4220295c8acf310e8921c7180d87"
+    },
+    {
+      "genus_token": "$Codex_Ent_Clypeus_Genus_Name;",
+      "species_id": "clypeus_clypeus_speculumi",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-198-3.jpg",
+      "author": "PhoenixBlue",
+      "title": "Malcolm's World",
+      "source_url": "https://edastro.com/gec/view/198",
+      "original": "https://edastro.com/poiphotos/000/000/999.jpg?1759588591",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "27e5be21eb584a1ce7685171bee0c6ac25c40b6305f378a2c5b9c7d90da6abeb"
+    },
+    {
+      "genus_token": "$Codex_Ent_Conchas_Genus_Name;",
+      "species_id": "concha_concha_aureolas",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-277-10.jpg",
+      "author": "Just Bear Li",
+      "title": "Maris and Piper",
+      "source_url": "https://edastro.com/gec/view/277",
+      "original": "https://edastro.com/poiimages/2023/11/2023-11-08-c066afecf8ef75a768a8c71e1a9c76b1.jpg",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "358f83270653ce39430658f2d2e439994b86655a663f74a8acb08a453355752e"
+    },
+    {
+      "genus_token": "$Codex_Ent_Ground_Struct_Ice_Name;",
+      "species_id": "crystalline_shards_crystalline_shards",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-163-159.jpg",
+      "author": "PhoenixBlue",
+      "title": "Crystalline Shards",
+      "source_url": "https://edastro.com/gec/view/163",
+      "original": "https://edastro.com/poiphotos/000/000/159.jpg?1664477088",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "164d45a3b1c2000abfe211e50b520e19284227d1cc36e889d7948fd35fc8b970"
+    },
+    {
+      "genus_token": "$Codex_Ent_Electricae_Genus_Name;",
+      "species_id": "electricae_electricae_pluma",
+      "variant_token": "$codex_ent_electricae_01_tellurium_name;",
+      "colour": "Red",
+      "file": "gec-74-059.jpg",
+      "author": "SigmaExplorer",
+      "title": "Pluma Electricae Red",
+      "source_url": "https://edastro.com/gec/view/74",
+      "original": "https://edastro.com/poiphotos/000/000/059.jpg?1664477027",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "9a36feaee8ade6289cd39ce07fd6b5c0807c9ac12ea70ca6120fe3e04735baf8"
+    },
+    {
+      "genus_token": "$Codex_Ent_Electricae_Genus_Name;",
+      "species_id": "electricae_electricae_pluma",
+      "variant_token": "$codex_ent_electricae_01_tellurium_name;",
+      "colour": "Red",
+      "file": "gec-201-241.jpg",
+      "author": "SigmaExplorer",
+      "title": "Black Hole Pluma",
+      "source_url": "https://edastro.com/gec/view/201",
+      "original": "https://edastro.com/poiphotos/000/000/241.jpg?1664477153",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "e2c2fc7a1c0b7bbfc62d94af6bafcbc663ef765c9a38a62b7f7d2ccb91221b74"
+    },
+    {
+      "genus_token": "$Codex_Ent_Electricae_Genus_Name;",
+      "species_id": "electricae_electricae_radialem",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-373-11.jpg",
+      "author": "Julian Ford",
+      "title": "Shimmersilk Planetary Nebula",
+      "source_url": "https://edastro.com/gec/view/373",
+      "original": "https://edastro.com/poiphotos/000/001/242.jpg?1759590128",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "bd134895f05950e506c92356d426b1a59784ecd6f972dbf7260c8aa5f2c3d768"
+    },
+    {
+      "genus_token": "$Codex_Ent_Electricae_Genus_Name;",
+      "species_id": "electricae_electricae_radialem",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-772-6.jpg",
+      "author": "Andromedae",
+      "title": "LBN 623 Nebula",
+      "source_url": "https://edastro.com/gec/view/772",
+      "original": "https://edastro.com/poiphotos/000/002/134.jpg?1781413476",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "926e6cb60a2531942a3ac1d8b8f1de10e99299fa58589fdad4b20a4120a1e0e2"
+    },
+    {
+      "genus_token": "$Codex_Ent_Fonticulus_Genus_Name;",
+      "species_id": "fonticulua_fonticulua_campestris",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-789-10.jpg",
+      "author": "Tykku",
+      "title": "Fonticulua campestris on Moon A 9 d",
+      "source_url": "https://edastro.com/gec/view/789",
+      "original": "https://edastro.com/poiphotos/000/002/218.jpg?1784178295",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "db466a81584f19f6520e3a7460f5edb78560433978de6c0c49654698c19ab2fd"
+    },
+    {
+      "genus_token": "$Codex_Ent_Fonticulus_Genus_Name;",
+      "species_id": "fonticulua_fonticulua_lapida",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-713-2.jpg",
+      "author": "Baahcuse",
+      "title": "Turquoise Tranquility",
+      "source_url": "https://edastro.com/gec/view/713",
+      "original": "https://edastro.com/poiphotos/000/001/929.jpg?1774760646",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "3b2bff198868c6bb2d09e9d6608148358824fa57eac8af2e97b185610b13c296"
+    },
+    {
+      "genus_token": "$Codex_Ent_Fonticulus_Genus_Name;",
+      "species_id": "fonticulua_fonticulua_segmentatus",
+      "variant_token": "$codex_ent_fonticulus_01_l_name;",
+      "colour": "Mauve",
+      "file": "gec-511-13.jpg",
+      "author": "Marty---McFly",
+      "title": "Pythia's Chasm of Prophecy",
+      "source_url": "https://edastro.com/gec/view/511",
+      "original": "https://edastro.com/poiphotos/000/001/413.jpg?1759590480",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "97f8cff0f4b8862c38649f803321321dfb5468e5d3d181656b0cf11039013813"
+    },
+    {
+      "genus_token": "$Codex_Ent_Fonticulus_Genus_Name;",
+      "species_id": "fonticulua_fonticulua_segmentatus",
+      "variant_token": "$codex_ent_fonticulus_01_l_name;",
+      "colour": "Mauve",
+      "file": "gec-511-12.jpg",
+      "author": "Marty---McFly",
+      "title": "Pythia's Chasm of Prophecy",
+      "source_url": "https://edastro.com/gec/view/511",
+      "original": "https://edastro.com/poiphotos/000/001/420.jpg?1759590508",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "cfbfcaf3fbc6e8ac30a236e747d4eb08fd9f97c0801cf7be7b60e4c91da735d0"
+    },
+    {
+      "genus_token": "$Codex_Ent_Fumerolas_Genus_Name;",
+      "species_id": "fumerola_fumerola_aquatis",
+      "variant_token": "$codex_ent_fumerolas_04_tin_name;",
+      "colour": "Orange",
+      "file": "gec-112-22.jpg",
+      "author": "LCU No Fool Like One",
+      "title": "Fumerola Aquatis - Orange",
+      "source_url": "https://edastro.com/gec/view/112",
+      "original": "https://edastro.com/poiimages/2023/11/2023-11-08-efca34da71a6e15fea978c6aae0410d4.jpg",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "2568657d8a53addde8771f4e5bdc18b36820bbb427e6cddc2d57ed131080867c"
+    },
+    {
+      "genus_token": "$Codex_Ent_Fumerolas_Genus_Name;",
+      "species_id": "fumerola_fumerola_extremus",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-277-3.jpg",
+      "author": "Just Bear Li",
+      "title": "Maris and Piper",
+      "source_url": "https://edastro.com/gec/view/277",
+      "original": "https://edastro.com/poiimages/2023/11/2023-11-08-9238ba7e6836d78b531f914e34cec6c4.jpg",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "d1015b5970b6f42c985c9423d6f60477ae5240012af01d5d210e5fc2e065173f"
+    },
+    {
+      "genus_token": "$Codex_Ent_Fumerolas_Genus_Name;",
+      "species_id": "fumerola_fumerola_nitris",
+      "variant_token": "$codex_ent_fumerolas_03_tin_name;",
+      "colour": "Mulberry",
+      "file": "gec-336-11.jpg",
+      "author": "PhoenixBlue",
+      "title": "Hell's Kitchen",
+      "source_url": "https://edastro.com/gec/view/336",
+      "original": "https://edastro.com/poiphotos/000/001/187.jpg?1759590091",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "0206a05db9c94a9a39289e89d9e90bfd78cb6a6a86472738be1811a562e01975"
+    },
+    {
+      "genus_token": "$Codex_Ent_Fungoids_Genus_Name;",
+      "species_id": "fungoida_fungoida_gelata",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-277-429.jpg",
+      "author": "Just Bear Li",
+      "title": "Fungoida Gelata",
+      "source_url": "https://edastro.com/gec/view/277",
+      "original": "https://edastro.com/poiphotos/000/000/429.jpg?1667588540",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "f34cd4e8e4eb0e76617ed93ff420f6b0ddc677c45854dd9fdab7488dc5a2dec4"
+    },
+    {
+      "genus_token": "$Codex_Ent_Fungoids_Genus_Name;",
+      "species_id": "fungoida_fungoida_gelata",
+      "variant_token": "$codex_ent_fungoids_04_molybdenum_name;",
+      "colour": "Mulberry",
+      "file": "gec-198-6.jpg",
+      "author": "PhoenixBlue",
+      "title": "Malcolm's World",
+      "source_url": "https://edastro.com/gec/view/198",
+      "original": "https://edastro.com/poiphotos/000/000/998.jpg?1759588589",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "0ac04f0e28f76f3362b87fe285765227ccb96b32d7142760b51a297456f47416"
+    },
+    {
+      "genus_token": "$Codex_Ent_Fungoids_Genus_Name;",
+      "species_id": "fungoida_fungoida_setisis",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-818-360.jpg",
+      "author": "Baahcuse",
+      "title": "The Golden Prince Fungoida",
+      "source_url": "https://edastro.com/gec/view/818",
+      "original": "https://edastro.com/poiphotos/000/002/360.jpg?1791381950",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "871c0c8bfc500fb7d5b7b61b3fa1681054017610a2c9effe4ee1efa33fb35581"
+    },
+    {
+      "genus_token": "$Codex_Ent_Osseus_Genus_Name;",
+      "species_id": "osseus_osseus_cornibus",
+      "variant_token": "$codex_ent_osseus_05_f_name;",
+      "colour": "Turquoise",
+      "file": "gec-167-9.jpg",
+      "author": "PhoenixBlue",
+      "title": "Elysian Gardens",
+      "source_url": "https://edastro.com/gec/view/167",
+      "original": "https://edastro.com/poiphotos/000/000/986.jpg?1759588577",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "6dfd5c4d4971fd5fe123bfb51c77f7788a4c4b50794aab3d5bca4ad549bb3ed8"
+    },
+    {
+      "genus_token": "$Codex_Ent_Stratum_Genus_Name;",
+      "species_id": "stratum_stratum_paleas",
+      "variant_token": "$codex_ent_stratum_02_f_name;",
+      "colour": "Emerald",
+      "file": "gec-768-128.jpg",
+      "author": "LCU No Fool Like One",
+      "title": "Body 6 e Stratum Paleas Emerald",
+      "source_url": "https://edastro.com/gec/view/768",
+      "original": "https://edastro.com/poiphotos/000/002/128.jpg?1780935903",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "29f32a05df2c379a3b6948b2a7e8e3a5f9bd4a1a812a2c7937926c67bfe51a61"
+    },
+    {
+      "genus_token": "$Codex_Ent_Tubus_Genus_Name;",
+      "species_id": "tubus_tubus_rosarium",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-277-428.jpg",
+      "author": "Just Bear Li",
+      "title": "Tubus Rosarium",
+      "source_url": "https://edastro.com/gec/view/277",
+      "original": "https://edastro.com/poiphotos/000/000/428.jpg?1667588497",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "ca68678382cb669f1e8cd2125342cd6b570f30bd0760e309cdba107e264b6870"
+    },
+    {
+      "genus_token": "$Codex_Ent_Tussocks_Genus_Name;",
+      "species_id": "tussock_tussock_cultro",
+      "variant_token": null,
+      "colour": null,
+      "file": "gec-74-057.jpg",
+      "author": "SigmaExplorer",
+      "title": "Tussock Cultro",
+      "source_url": "https://edastro.com/gec/view/74",
+      "original": "https://edastro.com/poiphotos/000/000/057.jpg?1664477026",
+      "permission": "CC BY-NC-SA 3.0",
+      "sha256": "b50355b693151e66d45d558395f149a47a4bd68828d8fc9d1aeffb199654930f"
+    }
+  ]
 }

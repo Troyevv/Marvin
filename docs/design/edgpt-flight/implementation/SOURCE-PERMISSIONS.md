@@ -56,3 +56,83 @@ Thanks,
 Владелец согласовал поиск по действию пользователя через существующее согласие Command или Command + MCP. Внешний доступ по умолчанию выключен. Для системы разрешены до трёх обращений к Spansh — `GET /search/systems?q=…`, `GET /system/{id64}`, `POST /bodies/search` с единственным `system_id64`. Для верфи разрешён прежний `POST /stations/search` с фильтром `ships.name`. За границы ПК выходят имя или ID системы и фильтры поиска. Фильтры тела применяются локально. Обход внешних страниц, фоновое обновление, запись ответов на диск и EDSM в E3 отсутствуют.
 
 Это решение владельца для личного тестирования. Официального разрешения поставщика на использование внутренних POST и распространение не установлено. Для выпуска сохраняется проверка выше. При прямом запрете внешние запросы прекращаются. Наблюдения и ограничения приведены в [протоколе E3](../../../integration/EDGPT-E3.md).
+
+## X2 · игровые фотографии
+
+Повторная проверка 13.12.2026. [Матрица 117 видов](X2-PHOTOS.md) и [поставляемые титры](../../../../src/marvin/edgpt/edexo/PHOTOS.md). Встроены только исходные кадры Galactic Exploration Catalog. Переход на Canonn из сканера удалён. Источники ниже проверялись при разработке. Приложение их не опрашивает.
+
+### Frontier и автор кадра
+
+Сопоставлены тексты [Elite Dangerous Media Usage Rules, Will Flanagan, Frontier, 03.05.2019](https://forums.frontier.co.uk/threads/elite-dangerous-media-usage-rules.510879/) и [Frontier Support, 26.07.2021](https://customersupport.frontier.co.uk/hc/en-us/articles/4404292442642-How-can-I-use-Elite-Dangerous-media). Форум ответил 403, поддержка перенаправила на вход. Удалось получить и прочитать оба оригинала в архиве Common Crawl. Из каждой записи извлечено тело ответа HTTP, сверена контрольная сумма SHA-1 в Base32. Для повторения взять поле filename из индекса на data.commoncrawl.org, запросить указанный диапазон байтов включительно и распаковать gzip.
+
+| Документ | Срез UTC и индекс WARC | Диапазон | Digest |
+|---|---|---|---|
+| Пост №7773248 | [18.08.2019, 22:13:26](https://index.commoncrawl.org/CC-MAIN-2019-35-index?url=forums.frontier.co.uk/threads/elite-dangerous-media-usage-rules.510879*&output=json) | 475517108–475541956 | OBCYU7KVX3KLB7OOWWPTHLJTRW6OI5QO |
+| Статья №4404292442642 | [23.06.2025, 18:06:41](https://index.commoncrawl.org/CC-MAIN-2025-26-index?url=customersupport.frontier.co.uk/hc/en-us/articles/4404292442642*&output=json) | 138512886–138523411 | NKEUCIMMT3XKUUR7TGIS6GF7RSGMI5EK |
+
+У [Wayback](https://archive.org/wayback/available?url=forums.frontier.co.uk/threads/elite-dangerous-media-usage-rules.510879/) есть указатель на 20.04.2026. Текст этой копии прочесть не удалось. Более позднюю редакцию или персональное разрешение Frontier не подтверждаю. Вывод ограничен проверенными публикациями и бесплатным некоммерческим использованием.
+
+- **Who is this for?** В обеих публикациях перечень открыт, «can include, but is not exclusive to». Бесплатный фанатский справочник подходит по назначению. Для иных форматов предложено уточнение у community team.
+- **Asset Usage** запрещает вводить в заблуждение и выдавать себя за Frontier. Для рекламы и коммерческих проектов нужно предварительное разрешение. Повторные пользователи также соблюдают правила. Frontier оставляет право отзыва при искажении или ущербе бренду. Бесплатный репозиторий и тестовая сборка сохраняют ограничения на кадры. Перед коммерческим применением их требуется удалить или получить новые права.
+- **Attributing Content to Frontier** требует легко доступной атрибуции Frontier Developments plc. Краткая форма находится в подсказке изображения, полная в PHOTOS.md, вместе с ссылкой на игру. Тот же подход применяют [Elite Dangerous Almanac](https://github.com/Elite-Dangerous-Almanac/Almanac-Core/blob/4bf16d259662847c8857498ed17b9d27a2d67997/LICENSE) и [Field Manual](https://edfieldmanual.com/wiki/Elite_Dangerous_Field_Manual:Legal_and_Trademark_Notice). Это примеры практики.
+- [EULA §§2.1, 3, 7.3.4–5](https://store.steampowered.com/eula/359320_eula_0) регулирует игру и права на пользовательские публикации. Права Frontier на игровую графику не дают Marvin общего разрешения распространять композицию чужого кадра.
+
+### Право на выбранные снимки
+
+[Правила GEC](https://edastro.com/gec/rules) запрещают нарушать авторские права, требуют указывать заимствования и исключают материалы с ограничениями на копирование. Под галереями, например [Black Sage Fields](https://edastro.com/gec/view/74), стоит отдельное «All content is licensed under Creative Commons (CC BY-NC-SA 3.0)». Сохраняется копирайт CMDR Orvidius. [Лицензия](https://creativecommons.org/licenses/by-nc-sa/3.0/legalcode.en) §3 допускает копирование, включение в коллекцию, распространение и показ. §4(a–d) требует указать лицензию, сохранить атрибуцию и некоммерческое назначение, производные материалы распространять на совместимых условиях. §5 исключает гарантию прав на чужие работы. Основание для использования вклада авторов — публичное заявление на страницах публикаций. Это не индивидуальные договоры с каждым автором.
+
+По [индексу GEC](https://edastro.com/gec/json/all) из 664 объектов отобраны 116 по биологии и ещё 15 по именам родов. Проверены подписи галерей и вставок в статьях, просмотрены 76 кандидатов. Учитывались загрузивший участник или автор оригинальной публикации, текст о теле и конкретном виде, форма и отсутствие указания на заимствование. Не включались перепечатки с явным другим источником, сомнительные соответствия и кадры, где организм неразличим. Например, подписи Indigo Bacterium недостаточно. В GEC 74 опечатка Cotexum сохранена в титрах, вид Cortexum подтверждается названием окраски Sage и разветвлённой формой по [сравнительным снимкам](https://ed-dsn.net/en/cactoida_en/). Для GEC 729 единственный указанный Clypeus — lacrimam, также проверена [форма щита](https://ed-dsn.net/en/clypeus_en/). Для GEC 201 цвет Pluma следует из описания системы. Цвет не выводился из освещения кадра. При противоречии или отзыве убрать запись и соответствующий файл, пересобрать пакет и обновить иллюстрации и матрицу.
+
+### Остальные источники и пробелы
+
+Проверка 13.12.2026. У [EDEXO](../../../../src/marvin/edgpt/edexo/LICENSE) разделы SCOPE и THE PHOTOGRAPHS исключают снимки из лицензий на данные и код. В [NOTICE, Species photographs](../../../../src/marvin/edgpt/edexo/NOTICE.md#species-photographs) перечислены 179 снимков авторов для EDEXO и 17 снимков ED-DSN. Договорённость владельца сети с EDEXO не распространяется на Marvin.
+
+У Canonn [статья Fonticulua](https://canonn.science/codex/fonticulua/) и [исходные материалы](https://github.com/canonn-science/canonn.science/tree/a9ac300de441880629e2bc480f8eb70a8e644216/content/articles/fonticulua) позволяют сверять вид, цвет и подписи. В [форме Codex Samples](https://docs.google.com/forms/d/e/1FAIpQLSdtS-78k6MDb_L2RodLnVGoB3r2958SA5ARnufAEZxLeoRbhA/viewform) указано «include them in our tools». Подтверждения права на передачу снимков стороннему приложению не найдено. Лицензии на код Bioforge, EDMC-Canonn и логотипы CanonnMedia такого права не подтверждают. У SrvSurvey ссылки на общую коллекцию. Повторное использование клиентом не доказывает права на оригинал. Прямой доступ к сайту Canonn из проверяющей среды завершился таймаутом. Для путей статей использован репозиторий Canonn.
+
+У [Canonn Codex](https://us-central1-canonn-api-236217.cloudfunctions.net/query/codex/ref) 794 записи с автором и адресом для 114 видов. Проверенный пример 2310101 имеет cacheControl public, max-age=31536000, immutable. Это параметр HTTP, он не передаёт авторских прав. Из 89 пробелов Canonn потенциально закрывает 86. В EDEXO есть JPG для 101 вида, из которых 74 отсутствуют в поставке. Для Sinuous Tubers Roseum в EDEXO указано авторство PhoEniXDFA. Для Violaceum и Viride нет указателя на кадр в обоих наборах. [ED-DSN](https://ed-dsn.net/en/sinuous-tubers_en/) показывает четыре другие разновидности. У [ED-DSN](https://ed-dsn.net/en/exobiological-flora/) есть авторы и страницы всех 21 родов, общей лицензии на фотографии не найдено.
+
+В [ED.Assistant](https://github.com/IgorBabayan/ed-assistant/tree/098fcd6c9/ED.Assistant/Assets/Biology) найдено 116 WebP. Лицензия программы не доказывает происхождение файлов. При проверке Fonticulua/1801.webp и [Segmentatus Emerald](https://ed-dsn.net/wp-content/uploads/2021/06/Fonticula-segmentatus-Emerald-1024x576.png) совпадают композиция и объекты, корреляция NCC 0,997742 при приведении к 256 × 144. Нужна цепочка прав. [Индексы Tuber](https://github.com/IgorBabayan/ed-assistant/blob/master/ED.Assistant/Data/Biology/Genus.cs) 2606 и 2607 дают два адресных запроса для недостающих видов. [Field Manual](https://edfieldmanual.com/wiki/Elite_Dangerous_Field_Manual:Image_Use_Policy) исключает фотографии из лицензии текста. Поиск изображений Wikimedia Commons по Elite Dangerous exobiology и Sinuous Tubers не дал результатов. Доступность файла в публичной галерее сама по себе не учитывалась как разрешение.
+
+**Как закрывать пробелы**. В приоритете единый запрос Canonn, параллельно EDEXO и владельцам двух кадров через ED.Assistant. При отказе на распространение, но разрешении частного офлайн-использования, отдельно согласовать режим получения одного разрешённого комплекта без включения в Git. Альтернатива для последних пробелов — адресная просьба авторам реальных снимков с токеном Codex и согласованной подписью. Ни один запрос ниже не отправлен.
+
+### Единый запрос Canonn на английском языке · черновик, не отправлен
+
+**Subject — Permission for credited offline use of Canonn’s Elite Dangerous surface biology photographs in Marvin**
+
+Hello Canonn Research Group,
+
+I maintain Marvin, a personal, non-commercial desktop assistant for Elite Dangerous. I would like to help players recognise organisms on the surface using real in-game photographs. May I use the rights-cleared part of your Codex Samples surface biology collection in Marvin’s EDGPT field guide?
+
+Could you confirm which contributors have authorised this reuse, whether you can grant it on their behalf, and which files or authors must be excluded? I would appreciate a single approved manifest or export with stable identifiers, genus, species, exact variant where known, image URL, photographer credit, original source link and applicable terms. Please also indicate any required Frontier acknowledgement or permissions that I must obtain separately.
+
+I would like to keep a local offline copy and create resized previews. Please specify separately whether the permission covers private use, storage in the project repository, and packaging in non-commercial test builds or releases. If bundling is excluded, would a user-initiated download for local use be permitted, and under what caching and rate limits?
+
+The guide would display the photographer’s chosen credit and link to Canonn and the original source. I will honour exclusions, corrections and removal requests. I do not intend to sell the images, use them to train models or present Marvin as an official Canonn or Frontier product.
+
+Thank you for your time and for documenting these discoveries.
+
+### Дополнительные черновики для согласования
+
+**Frontier Community Team · уточнение применимости правил**
+
+Hello Frontier Community Team,
+
+I maintain Marvin, a free, non-commercial, unofficial desktop companion for Elite Dangerous. Could you confirm that the published Media Usage Rules still apply to showing credited in-game screenshots inside a field guide, including offline copies distributed in a public Git repository, free Windows builds and screenshots of that interface? We will preserve the long-form attribution, avoid advertising or endorsement, obtain permission for the photographers’ contributions separately and honour removal requests. Please let us know if different terms now apply.
+
+**EDEXO · для Bahuckel и участников**
+
+Hello CMDR FALrenica,
+
+May we use your own contributed species photographs in Marvin, a free non-commercial Elite Dangerous companion? Would you also forward this request to PhoEniXDFA, Nimblor and the Stellar Exobiologists Guild for their own contributions, particularly Sinuous Tubers Roseum? We understand EDEXO cannot sublicense contributions. Please identify approved files in photo-credits.json, any exclusions, preferred credits and any corrections to species or colours. Could each rights holder separately confirm private offline use, local resizing, public Git inclusion, free Windows builds and screenshots of the field guide? We will retain the original attribution, acknowledge Frontier, respect withdrawal and exclude ED-DSN material without separate permission.
+
+**ED-DSN · для координаторов обзора Artemis**
+
+Hello ED-DSN team,
+
+Could you identify a subset of your exobiological flora photographs that you are authorised to share with Marvin, a free non-commercial companion? Please forward this request where appropriate. We would like to credit the network and photographers as requested. Please list the approved originals, species, confirmed variants and any limits on offline storage, resizing, public source distribution, free Windows builds and screenshots of the guide. We will not assume that another project’s permission extends to Marvin. Any lead on original photographs of Violaceum or Viride Sinuous Tubers would be particularly helpful.
+
+**ED.Assistant · два конкретных кадра**
+
+Hello ED.Assistant maintainers,
+
+Could you identify the original photographers and sources for ED.Assistant/Assets/Biology/Tuber/2606.webp and 2607.webp, and confirm the species with original Codex evidence? Would you please forward this request to the capture authors? Marvin is an unofficial free non-commercial Elite Dangerous field guide. May we display the originals locally offline, resize them, include them in the public repository and free Windows builds, and show screenshots of the interface? Please specify permissions separately, along with preferred attribution, source links and exclusions. We will honour correction or removal requests and credit Frontier independently.

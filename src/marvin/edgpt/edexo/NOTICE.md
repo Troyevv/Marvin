@@ -343,3 +343,7 @@ were used only to confirm the results, none of its code is included.
 Also derived and shipped: EDCD's FDevIDs commodity table (`scripts/commodity.fdevids.csv`, compiled into the
 Colonize commodity list), and the Spansh-derived galaxy files the app downloads (`finder.bin`, `jumponium.bin.gz`, the
 galaxy index; see Spansh above). The EDEXO typeface in `public/fonts` is the project's own.
+
+### Дополнение Marvin · снимки EDGPT
+
+Уведомления выше относятся к исходному проекту EDEXO. В поставке Marvin его фотографии не используются. Атрибуция отдельного набора Galactic Exploration Catalog, ссылки и условия Frontier приведены в [PHOTOS.md](PHOTOS.md).
