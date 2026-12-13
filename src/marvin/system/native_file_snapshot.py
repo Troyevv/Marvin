@@ -84,6 +84,7 @@ def _snapshot_library():
                             ptr, uint, c.POINTER(uint), c.POINTER(_Summary), uint)),
             ("resolve", uint, (ptr, wide, number, c.POINTER(number), c.POINTER(number))),
             ("summary", uint, (ptr, number, number, c.POINTER(_Summary), uint)),
+            ("verify", uint, (ptr, number)),
             ("hide", uint, (ptr, number, number)),
             ("control", uint, (ptr, uint)),
             ("close", None, (ptr,)),
@@ -163,7 +164,7 @@ def _decode_page(raw, limit):
 class NativeFileSnapshot:
     """Own one native snapshot; close joins its workers and frees all native data."""
 
-    def __init__(self, scope, token, workers=4, memory_limit_bytes=1024**3, requested=True, *, directory="."):
+    def __init__(self, scope, token, workers=4, memory_limit_bytes=1024**3, requested=True, *, directory=".", protected_roots=None):
         require_ordinary_token()
         if type(workers) is not int or not 1 <= workers <= 8:
             raise ValueError("invalid_worker_count")
@@ -175,7 +176,8 @@ class NativeFileSnapshot:
         self._scope, self._token = scope, token
         self._scope_root, _ = scope.current(token)
         self._scope_identity = scope.identity_for(token)
-        denied = sorted(map(str, scope.private_roots))
+        self.historical = protected_roots is not None
+        denied = sorted(map(str, protected_roots if self.historical else scope.private_roots))
         self._cv = threading.Condition()
         self._query_lock = threading.Lock()
         self._buffer = c.create_string_buffer(_CAPACITY)
@@ -191,7 +193,7 @@ class NativeFileSnapshot:
             code = self._lib.marvin_snapshot_open(
                 str(self._root), scope.volumes.get(token) or "", self._device, low, high,
                 (c.c_wchar_p * len(denied))(*denied), len(denied), workers, memory_limit_bytes,
-                int(requested), c.byref(self._handle),
+                int(requested) | (8 if self.historical else 0), c.byref(self._handle),
             )
         if code in (1, 50, 87):
             raise NativeUnavailable("unsupported_native_snapshot")
@@ -310,6 +312,10 @@ class NativeFileSnapshot:
         for name in ("category_bytes", "category_files"):
             result[name] = dict(zip(_CATEGORIES, getattr(value, name)))
         return result
+
+    def verify(self, node_id):
+        with self._using() as handle:
+            _error(self._lib.marvin_snapshot_verify(handle, node_id))
 
     def hide(self, node_id, revision=0):
         with self._using() as handle:

@@ -9,7 +9,9 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import inspect as python_inspect
+import json
 import multiprocessing
+import tempfile
 import os
 from pathlib import Path
 import sys
@@ -80,6 +82,8 @@ def presentation(state):
 def run():
     app = QApplication([])
     with ExitStack() as stack:
+        if os.name == "nt" and os.getenv("MARVIN_TEST_NTFS_ROOT"):
+            stack.enter_context(patch.object(tempfile, "tempdir", os.environ["MARVIN_TEST_NTFS_ROOT"]))
         fixture = FileTests()
         fixture.setUp()
         files = fixture.files
@@ -223,6 +227,41 @@ def run():
         assert fixture.ops.get(review.call_args.args[0]).state == "awaiting_approval"
         click(w,"analysis-tab-0")
         settle(lambda: value(page(),"tab")==0 and not value(page(),"ticket"), "tree view")
+
+        if os.name == "nt" and os.getenv("MARVIN_TEST_NTFS_ROOT"):
+            from marvin.mcp.gateway import Gateway
+            from marvin.system import file_tools
+
+            gateway = Gateway("analysis", probe=module.probe)
+            file_tools.register(gateway, files)
+            started = time.perf_counter()
+            click(w, "analysis-start")
+            settle(lambda: value(page(), "requestId") not in ("", previous)
+                   and state().get("state") == "completed" and bool(state().get("items")), "refreshed NTFS page")
+            assert not w.grabWindow().isNull()
+            painted = time.perf_counter()
+            current_page = state()
+            snapshot = files.analysis.snapshots[current_page["snapshot_id"]]
+            assert snapshot.native.historical and len(files.analysis.snapshots) == 1
+            assert current_page["summary"]["file_count"] == 67
+            gateway_start = time.perf_counter()
+            reply = core(gateway.call_tool("system_get_file_analysis",
+                         dict(scope_id=scope, request_id=current_page["request_id"])))
+            wire = reply.model_dump_json()
+            finished = time.perf_counter()
+            assert reply.isError and reply.structuredContent["code"] == "snapshot_visibility_unavailable"
+            assert "archive.zip" not in wire and "logical_bytes" not in wire
+            metrics = dict(fixture="NTFS VHDX / 67 files / 3 directories", renderer="QML offscreen",
+                           transport="panel test adapter, in-process Gateway", external_ready=False,
+                           click_to_frame_ms=1000 * (painted - started),
+                           click_to_serialized_refusal_ms=1000 * (finished - started),
+                           gateway_refusal_ms=1000 * (finished - gateway_start),
+                           timings=current_page["timings"], coverage=current_page["coverage"],
+                           memory=current_page["memory"])
+            if os.getenv("MARVIN_95_CAPTURE_DIR"):
+                output = Path(os.environ["MARVIN_95_CAPTURE_DIR"])
+                output.mkdir(exist_ok=True, parents=True)
+                (output / "mit-product.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
 
         # Hold admission, not a fabricated scan/progress. A queued refresh must
         # reconnect and cancel without losing its durable Core request.

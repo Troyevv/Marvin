@@ -34,7 +34,7 @@ class Files:
 
     def measurements(self, identifier):
         value = self.analysis.report(identifier, limit=1)
-        return dict(entries=value.get("progress", {}).get("entries"),
+        return dict(entries=(value.get("progress") or {}).get("entries"),
                     elapsed=value.get("timings", {}).get("elapsed_seconds"),
                     rate=None, observed=value.get("created_at"), phases=value.get("timings", {}))
 

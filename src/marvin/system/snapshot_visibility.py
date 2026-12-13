@@ -6,7 +6,7 @@ boundaries, and closes it when releasing the snapshot. Native ``invalidate``
 removes a known relative node and its contributions; it must do no filesystem
 I/O and return False only when that exact spelling is absent/already hidden.
 
-Detected security changes anywhere on the volume revoke the generation (hard-link ACLs
+For the legacy reader, detected security changes anywhere on the volume revoke the generation (hard-link ACLs
 are shared across names). Volume attributes only make historical observations
 stale: an external alias cannot add a reparse target's contents to this RAM
 snapshot. Scoped route changes and freshly checked result rows exclude reparse
@@ -23,7 +23,7 @@ from pathlib import Path, PureWindowsPath
 from threading import RLock
 
 from .directory_watch import DirectoryWatch
-from .file_scope import filesystem_errors, handle_identity, require_normalized_handle, volume_guid
+from .file_scope import directory_lock, filesystem_errors, handle_identity, require_normalized_handle, volume_guid
 from .native_directory_scan import require_ordinary_token
 
 
@@ -282,6 +282,9 @@ class SnapshotVisibility:
         self.invalidate, self.authorize = invalidate, authorize
         self.lock = RLock()
         self.binding = None
+        self.historical = False
+        self.private_watches = []
+        self.verify_node = None
         self.security = self.attributes = self.names = self.data = None
         self.closed = False
         self.fresh = True
@@ -305,6 +308,42 @@ class SnapshotVisibility:
         except (OSError, ValueError, TypeError, RuntimeError):
             self._revoke("watch_unavailable")
             self._close_watches()
+
+    def _private_binding(self):
+        identities = {}
+        for path in sorted(self.binding.policy, key=lambda p: len(p.parts)):
+            if path.drive != self.binding.root.drive and volume_guid(path) != self.binding.volume:
+                continue
+            if any(path.is_relative_to(parent) for parent in identities):
+                continue
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                continue  # Absence is checked again at every boundary.
+            if path.resolve(strict=True) != path or volume_guid(path) != self.binding.volume:
+                raise ValueError("private_root_changed")
+            with directory_lock(path, list_contents=True) as handle:
+                identity = handle_identity(handle)
+                if not identity or not identity[1] or identity[0] != self.binding.root_identity[0]:
+                    raise ValueError("private_root_changed")
+                identities[path] = identity
+        return identities
+
+    def prepare_historical(self):
+        with self.lock, filesystem_errors():
+            self.historical = True
+            self.policy_generation = self.scope.private_roots.generation
+            self.private = self._private_binding()
+            for path in self.private:
+                self.private_watches.append(_Signal(path, 0x03))
+            if self.check()["visibility"] == "unverified":
+                raise ValueError("snapshot_visibility_unavailable")
+            return tuple(self.private)
+
+    def _policy_changed(self):
+        return (self.policy_generation != self.scope.private_roots.generation
+                or self.private != self._private_binding()
+                or any(watch.poll() for watch in self.private_watches))
 
     def _stale(self):
         if self.fresh:
@@ -379,7 +418,30 @@ class SnapshotVisibility:
             # A known parent is removed together with late native batches.
             self._hide(parent)
 
+    def _historical_changes(self):
+        # A notification is a hint, never proof that a row is accessible.
+        # Names are rechecked against the original chain at every publication.
+        if self.security.poll() or self.attributes.poll() or self.data.poll():
+            self._stale()
+        for action, name in self.names.poll():
+            if action not in (1, 2, 3, 4, 5):
+                raise ValueError("snapshot_invalid_notice")
+            path = self.binding.root.joinpath(*_relative(name).split("\\"))
+            self._stale()
+            if action in (1, 3, 5) and not any(path.is_relative_to(p) for p in self.private):
+                # Check the parent even for a short spelling of a new marker.
+                if self.scope.profile_directory(path.parent):
+                    self._revoke("profile_changed")
+                    return
+                if action in (1, 5) and path.is_dir():
+                    # A moved-in subtree can contain an unobserved profile.
+                    self._revoke("namespace_changed")
+                    return
+
     def _poll(self):
+        if self.historical:
+            self._historical_changes()
+            return
         if self.security.poll():
             self._revoke("security_changed")
             return
@@ -428,7 +490,9 @@ class SnapshotVisibility:
                             if self.visibility != "unverified":
                                 if self.binding != _capture_binding(self.scope, self.token, self.directory, self.authorize):
                                     self._revoke("binding_changed")
-                                elif self.security.poll():
+                                elif self.historical and self._policy_changed():
+                                    self._revoke("private_roots_changed")
+                                elif not self.historical and self.security.poll():
                                     self._revoke("security_changed")
                                 if self.visibility != "unverified":
                                     self.pending = self.names.pending()
@@ -471,6 +535,26 @@ class SnapshotVisibility:
         with self.lock:
             if self.check()["visibility"] == "unverified":
                 return dict(items=[], total=None, next_offset=None, revision=None)
+            if self.historical:
+                visible = []
+                for row in rows:
+                    try:
+                        self.verify_node(row["node_id"])
+                    except OSError as exc:
+                        if getattr(exc, "winerror", None) == 1260:
+                            self._revoke("profile_changed")
+                            break
+                        self._stale()
+                        self.visibility = "partial"
+                        self.reason = "row_access_changed"
+                    else:
+                        visible.append(dict(row))
+                if self.check()["visibility"] == "unverified":
+                    return dict(items=[], total=None, next_offset=None, revision=None)
+                result = dict(page, items=visible)
+                if len(visible) != len(rows):
+                    result.update(total=None, next_offset=None)
+                return result
             visible, checked = [], set()
             for row in rows:
                 if not isinstance(row, dict):
@@ -519,6 +603,8 @@ class SnapshotVisibility:
             return result
 
     def _close_watches(self):
+        while self.private_watches:
+            self.private_watches.pop().close()
         for name in ("security", "attributes", "names", "data"):
             watch = getattr(self, name)
             setattr(self, name, None)

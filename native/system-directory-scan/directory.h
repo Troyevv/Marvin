@@ -30,6 +30,7 @@ struct Grant {
     // The snapshot reads metadata. Legacy reader/mutation callers keep their
     // stricter name policy; private paths and profile markers apply to both.
     bool metadata_read{};
+    bool exclusions_only{}; // Private traversal exports only IDs to the deny list.
 };
 struct Task { U64 job; std::wstring relative; Id id; };
 using Clock = std::chrono::steady_clock;
@@ -78,10 +79,14 @@ void validate(Grant& grant);
 // Shared ordinary-token boundary for both the legacy reader and RAM sessions.
 Handle restricted_snapshot_token();
 void enumerate(const Grant&, const Task&, Ancestors&, const Check&, const Reserve&, const Output&);
-// QA only. Expected identities run from the selected directory up to the
+// Expected identities run from the selected directory up to the
 // grant root. Nonterminal batches must stay private until the final callback.
 void enumerate_blocks(const Grant&, const Task&, const std::vector<Id>& expected,
                       const Check&, const EntriesOutput&);
+void private_files(const Grant&, const Check&, const std::function<void(Id)>&);
+void verify_observation(const Grant&, const Task& parent, const std::vector<Id>& expected,
+                        const std::wstring& leaf, Id identity);
+bool single_link(const Grant&, const std::wstring& path, Id identity);
 // Same production opens, ancestry, ACL and identity gate as enumerate(), without
 // encoding records for a Python consumer. The callback runs while page pins live.
 void enumerate_entries(const Grant&, const Task&, Ancestors&, const Check&, const Reserve&, const EntriesOutput&);

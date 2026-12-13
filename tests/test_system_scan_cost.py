@@ -339,6 +339,91 @@ class ServiceFixture:
 
 @unittest.skipUnless(os.name == "nt" and os.getenv("MARVIN_TEST_NTFS_ROOT"), "Disposable ordinary NTFS integration")
 class ScanCost(unittest.IsolatedAsyncioTestCase):
+    async def test_block_publication_private_ids_live_access_and_revocation(self):
+        from native_snapshot_windows import denied
+        from marvin.mcp.gateway import Gateway
+        from marvin.system import file_tools
+
+        base = Path(self.enterContext(tempfile.TemporaryDirectory(dir=os.environ["MARVIN_TEST_NTFS_ROOT"])))
+        root, outside = base / "approved", base / "private"
+        inside = root / "protected"
+        inside.mkdir(parents=True)
+        outside.mkdir()
+        for folder in (inside, outside):
+            secret = folder / "source.txt"
+            secret.write_bytes(b"private" * 4096)
+            os.link(secret, root / (folder.name + "-alias.txt"))
+        ordinary = root / "first.txt"
+        ordinary.write_bytes(b"one")
+        os.link(ordinary, root / "second.txt")
+        (root / "public.txt").write_bytes(b"two")
+        fixture = ServiceFixture(root, Path(self.enterContext(tempfile.TemporaryDirectory())))
+        self.addAsyncCleanup(fixture.close)
+        policy = fixture.files.scope.private_roots
+        policy.add(inside)
+        policy.add(outside)
+        identifier = await fixture.start()
+        report = await fixture.complete(identifier)
+        analysis = fixture.files.analysis
+        snapshot = analysis.snapshots[report["snapshot_id"]]
+        self.assertTrue(snapshot.native.historical)
+        self.assertEqual({row["path"] for row in report["items"]}, {"first.txt", "second.txt", "public.txt"})
+        self.assertEqual(report["summary"]["logical_bytes"], 9)
+        self.assertEqual(report["summary"]["category_bytes"]["documents"], 9)
+        self.assertEqual(report["progress"]["files"], 3)
+        self.assertEqual(report["coverage"]["policy_excluded"], 3)
+        self.assertEqual(report["summary"]["allocated_unique_bytes"],
+                         sum(row["allocated_bytes"] for row in report["items"] if row["path"] != "first.txt"))
+        self.assertEqual((await fixture.report(identifier, kind="files", name_contains="alias"))["items"], [])
+        for mask in (0x80, 0x20000):
+            with denied(ordinary, mask) as evidence:
+                self.assertTrue(evidence["matches"])
+                filtered = await fixture.report(identifier, kind="files")
+                self.assertEqual([row["path"] for row in filtered["items"]], ["public.txt"])
+                self.assertIsNone(filtered["total_matches"])
+                self.assertIsNone(filtered["next_offset"])
+                self.assertEqual(filtered["summary"], report["summary"])
+        fixture.access.configure({"jobs", "system_file_metadata", "system_file_analysis", "operations", "system_file_changes"})
+        gateway = Gateway("analysis", probe=fixture.files.module.probe)
+        file_tools.register(gateway, fixture.files)
+        for method, arguments in [
+            ("system_get_file_analysis", dict(request_id=identifier)),
+            ("system_find_files", dict(scan_id=identifier)),
+            ("system_get_file_index", {}),
+            ("system_prepare_cleanup", dict(idempotency_key="a"*32, scan_id=identifier,
+                                             mode="all_scan_candidates", paths=[])),
+            ("system_prepare_cleanup", dict(idempotency_key="b"*32, scan_id=identifier,
+                                             mode="temporary", paths=["not-a-candidate.tmp"])),
+        ]:
+            reply = await gateway.call_tool(method, dict(arguments, scope_id=fixture.token))
+            self.assertEqual(reply.structuredContent["code"], "snapshot_visibility_unavailable", method)
+            self.assertNotIn("public.txt", reply.model_dump_json())
+            self.assertNotIn("logical_bytes", reply.model_dump_json())
+        policy.discard(outside)
+        policy.add(outside)
+        revoked = await fixture.report(identifier)
+        self.assertIsNone(revoked["summary"])
+        self.assertEqual(revoked["items"], [])
+        self.assertNotIn(snapshot.identifier, analysis.snapshots)
+
+    async def test_marker_after_ready_closes_entire_generation(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=os.environ["MARVIN_TEST_NTFS_ROOT"])))
+        child = root / "folder"
+        child.mkdir()
+        (child / "core.sqlite").write_bytes(b"previous")
+        os.link(child / "core.sqlite", root / "alias")
+        fixture = ServiceFixture(root, Path(self.enterContext(tempfile.TemporaryDirectory())))
+        self.addAsyncCleanup(fixture.close)
+        identifier = await fixture.start()
+        report = await fixture.complete(identifier)
+        self.assertEqual(report["summary"]["file_count"], 2)
+        (child / "settings.json").write_bytes(b"{}")
+        await asyncio.sleep(.1)
+        revoked = await fixture.report(identifier)
+        self.assertIsNone(revoked["summary"])
+        self.assertFalse(revoked["items"])
+        self.assertFalse(fixture.files.analysis.snapshots)
+
     async def test_full_shared_snapshot_without_record_persistence(self):
         with tempfile.TemporaryDirectory(dir=os.environ["MARVIN_TEST_NTFS_ROOT"]) as tree, tempfile.TemporaryDirectory() as profile:
             root = Path(tree)
@@ -389,6 +474,9 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(scoped["snapshot_id"], report["snapshot_id"])
                 self.assertEqual(scoped["summary"]["file_count"], files // 4)
                 original = fixture.files.analysis.snapshots[report["snapshot_id"]].native.status()
+                self.assertTrue(fixture.files.analysis.snapshots[report["snapshot_id"]].native.historical)
+                self.assertEqual(original["page_facts"], files)
+                self.assertEqual(original["live_size_reads"], 0)
                 drilldown = []
                 observed = set()
                 pending = ["."]
@@ -414,6 +502,7 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
                 after = fixture.files.analysis.snapshots[report["snapshot_id"]].native.status()
                 self.assertEqual(after["reader_page_ns"], original["reader_page_ns"])
                 self.assertEqual(after["entries"], original["entries"])
+                self.assertEqual(len(fixture.files.analysis.snapshots), 1)
                 tables = fixture.stores["system"].run(lambda db: {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")})
                 self.assertFalse(tables & {"file_entries", "file_scans", "file_scan_progress", "nodes", "pending"})
                 self.assertFalse(Path(profile, "file-index.sqlite").exists())

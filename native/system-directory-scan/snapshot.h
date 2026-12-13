@@ -142,6 +142,8 @@ MARVIN_SNAPSHOT_EXPORT std::uint32_t marvin_snapshot_summary(
 // cannot republish descendants. Withholding root leaves no queryable records.
 MARVIN_SNAPSHOT_EXPORT std::uint32_t marvin_snapshot_hide(
     void* handle, std::uint64_t node_id, std::uint64_t expected_revision) noexcept;
+// Current ordinary-token authorization of one historical node, no content read.
+MARVIN_SNAPSHOT_EXPORT std::uint32_t marvin_snapshot_verify(void* handle, std::uint64_t node_id) noexcept;
 MARVIN_SNAPSHOT_EXPORT std::uint32_t marvin_snapshot_control(void* handle, std::uint32_t command) noexcept;
 MARVIN_SNAPSHOT_EXPORT void marvin_snapshot_close(void* handle) noexcept;
 }

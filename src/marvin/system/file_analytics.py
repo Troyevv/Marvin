@@ -159,6 +159,15 @@ class FileAnalytics:
                 self.module.monitor.wake.set()
             return identifier
 
+    def external_access(self, identifier, selection):
+        # No publication ticket can yet be checked at the tunnel's last write.
+        # Refuse before evaluating filters, reading rows or preparing a manifest.
+        _, plan = self._request(identifier, selection)
+        with self.lock:
+            snapshot = self.snapshots.get(self.requests.get(identifier))
+            if snapshot is None or getattr(snapshot.native, "historical", False):
+                raise ValueError("snapshot_visibility_unavailable")
+
     def _find(self, request):
         for snapshot in reversed(tuple(self.snapshots.values())):
             if (snapshot.selection != request["selection"] or not inside(request["directory"], snapshot.directory)
@@ -275,6 +284,11 @@ class FileAnalytics:
             if snapshot:
                 self._attach(identifier, request, snapshot)
                 return snapshot
+            for old in tuple(self.snapshots.values()):
+                if getattr(old.native, "historical", False):
+                    if old.pins or old.native.status()["state"] not in TERMINAL:
+                        raise ValueError("analysis_busy")
+                    self._drop(old)
             # Eviction is explicit and bounded; no tree is serialized to disk.
             completed = sorted((s for s in self.snapshots.values() if not s.pins and
                                 s.native.status()["state"] in TERMINAL), key=lambda s: s.accessed)
@@ -313,10 +327,17 @@ class FileAnalytics:
                 if guard.check()["visibility"] == "unverified":
                     raise ValueError("snapshot_visibility_unavailable")
                 requested = request["admission"] == "immediate"
+                options = {}
+                if isinstance(guard, SnapshotVisibility):
+                    import win32api
+                    if win32api.GetVolumeInformation(guard.binding.root.anchor)[4].upper() == "NTFS":
+                        options["protected_roots"] = guard.prepare_historical()
                 created = time.time()
                 native = self.native_factory(self.scope, request["selection"], directory=request["directory"],
                                              workers=min(4, os.cpu_count() or 2),
-                                             memory_limit_bytes=budget, requested=requested)
+                                             memory_limit_bytes=budget, requested=requested, **options)
+                if options:
+                    guard.verify_node = native.verify
                 if self.stopping or (abandoned is not None and abandoned.is_set()):
                     raise ValueError("cancelled")
                 self.authorize(request, work=True)
@@ -393,6 +414,8 @@ class FileAnalytics:
             await progress(1)
             receipt = dict(request_id=identifier, snapshot_id=snapshot.identifier,
                            state="resource_limit" if snapshot.stop_reason == "memory_pressure" else status["state"], completed_at=snapshot.completed)
+            if receipt["state"] == "resource_limit" and getattr(snapshot.native, "historical", False):
+                await asyncio.to_thread(self._discard, snapshot)
             if self.completed_callback:
                 try:
                     await self.completed_callback(identifier, receipt)
@@ -407,6 +430,8 @@ class FileAnalytics:
                 try:
                     while (await asyncio.to_thread(snapshot.native.status))["active_workers"]:
                         await asyncio.sleep(.01)
+                    if getattr(snapshot.native, "historical", False):
+                        await asyncio.to_thread(self._discard, snapshot)
                 except (ValueError, OSError):
                     # Revocation cannot strand workers or block lane teardown.
                     await asyncio.to_thread(self._discard, snapshot)
@@ -437,6 +462,8 @@ class FileAnalytics:
             snapshot = self.snapshots.get(self.requests.get(identifier))
             state = self._status(snapshot)["state"] if snapshot else request["state"]
             reason = snapshot.stop_reason if snapshot else None
+            if state == "succeeded" and (request.get("result") or {}).get("state") == "resource_limit":
+                state = "resource_limit"
             if reason == "memory_pressure":
                 state = "resource_limit"
             if state == "queued" and plan["admission"] == "when_idle":
@@ -479,6 +506,9 @@ class FileAnalytics:
         finally:
             with self.lock:
                 snapshot.pins -= 1
+                if (not snapshot.pins and getattr(snapshot.native, "historical", False)
+                        and snapshot.guard.visibility == "unverified" and snapshot.completed is not None):
+                    self._drop(snapshot)
 
     def report(self, identifier, selection=None, *, directory=None, kind="children", revision=0,
                offset=0, limit=50, name_contains="", min_bytes=0, candidates_only=False):
@@ -489,6 +519,8 @@ class FileAnalytics:
                 pending = request["state"] in {"queued", "running"}
                 state = ("deferred" if pending and plan["admission"] == "when_idle"
                          else "expired" if request["state"] == "succeeded" else request["state"])
+                if state == "expired" and (request.get("result") or {}).get("state") == "resource_limit":
+                    state = "resource_limit"
                 return dict(schema_version=3, request_id=identifier, snapshot_id=None,
                             state=state,
                             reason=self.activity.current() if pending else request["error"] or ("snapshot_expired" if state == "expired" else None), scope_id=plan["selection"],
@@ -515,8 +547,21 @@ class FileAnalytics:
             if visibility["visibility"] not in {"verified", "partial"}:
                 result.update(reason=visibility["reason"], state="unverified", progress=None, coverage=None)
                 return result
+            historical = getattr(snapshot.native, "historical", False)
+            if historical and (result["state"] != "completed" or request.get("cancel_requested")):
+                if request.get("cancel_requested"):
+                    result["state"] = "cancelled"
+                result.update(progress=None, coverage=None, revision=0, visibility="unverified")
+                return result
             for attempt in range(2):
                 ticket = snapshot.guard.begin()
+                if ticket is None:
+                    continue
+                if historical:
+                    try:
+                        snapshot.native.verify(0)
+                    except OSError:
+                        continue
                 try:
                     node, _ = snapshot.native.resolve(within(requested_directory, snapshot.directory))
                     page = snapshot.native.view(kind, node, revision, offset, limit,
@@ -529,6 +574,9 @@ class FileAnalytics:
                     page = snapshot.guard.revalidate_rows(page)
                     current = snapshot.native.status()
                     publication = snapshot.guard.publication_state(ticket)
+                    if historical and (current["state"] != "completed" or
+                                       self.jobs.provider_request(KIND, identifier).get("cancel_requested")):
+                        continue
                     if publication is None:
                         continue
                     for row in page["items"]:

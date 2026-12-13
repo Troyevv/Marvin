@@ -66,12 +66,12 @@ def register(gateway, files):
     gateway.errors.update(
         ordinary_token_required="Запустите Marvin без повышения прав для файловой аналитики.",
         snapshot_expired="Снимок освобождён или принадлежит прошлому сеансу. Запустите новый анализ.",
-        snapshot_visibility_unavailable="Не удалось подтвердить безопасность выдачи снимка. Повторите анализ после изменения прав или путей.",
+        snapshot_visibility_unavailable="Внешняя выдача снимка закрыта. Откройте анализ локально в Marvin.",
         snapshot_revision_changed="Снимок изменился. Начните страницу с offset=0.",
         snapshot_revision_required="Для следующей страницы передайте revision предыдущего ответа.",
         analysis_incomplete="Для подготовки всей очистки требуется завершённый снимок.",
         analysis_busy="Снимок ещё используется. Отмените анализ перед освобождением.",
-        resource_limit="Недостаточно свободной памяти. Доступная часть снимка сохранена.",
+        resource_limit="Недостаточно свободной памяти для анализа.",
     )
 
     def wrap(value):
@@ -131,6 +131,7 @@ def register(gateway, files):
         from files whose ACL changed after observation until the change is detected. fresh
         means no change was detected. Returned objects have current metadata access and
         identity checks. Revoking the local Marvin grant stops access to the snapshot."""
+        await asyncio.to_thread(files.analysis.external_access, request_id, scope_id)
         try:
             value = await asyncio.to_thread(files.analysis.report, request_id, scope_id,
                 directory=directory, kind=view, revision=revision, offset=offset, limit=limit,
@@ -175,6 +176,7 @@ def register(gateway, files):
         identifier = files.analysis.latest(scope_id)
         if identifier is None:
             return wrap(dict(request_id="", scope_id=scope_id, directory=".", state="empty", items=[], next_offset=None))
+        await asyncio.to_thread(files.analysis.external_access, identifier, scope_id)
         return wrap(await asyncio.to_thread(files.analysis.report, identifier, scope_id, kind="directories"))
 
     @gateway.guarded("system_inventory", annotations=READ,
@@ -229,6 +231,7 @@ def register(gateway, files):
         """Compatibility name for the v3 session RAM file page. No retained disk index.
         Use the returned revision for subsequent offsets; a changed revision requires restarting at zero.
         Includes the complete available tree summary, coverage and bounded largest-first rows."""
+        await asyncio.to_thread(files.analysis.external_access, scan_id, scope_id)
         page = AnalysisView(
             **await asyncio.to_thread(
                 files.find,
@@ -303,6 +306,7 @@ def register(gateway, files):
             epoch = files.check("system_file_changes")
             files.check("operations", epoch)
             files.check("system_file_metadata", epoch)
+            await asyncio.to_thread(files.analysis.external_access, scan_id, scope_id)
             return result(
                 await asyncio.to_thread(
                     cleanup_batch.prepare,
@@ -321,6 +325,7 @@ def register(gateway, files):
         if not paths or not scan_id:
             raise ValueError("invalid_argument")
         files.check("system_file_metadata")
+        await asyncio.to_thread(files.analysis.external_access, scan_id, scope_id)
         return await prepare(
             idempotency_key, [Change(method="delete", path=p) for p in paths], scan_id, scope_id=scope_id
         )
