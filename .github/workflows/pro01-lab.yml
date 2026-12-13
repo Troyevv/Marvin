@@ -1,20 +1,43 @@
-name: PRO-01 isolated desktop
+name: PRO-01 isolated packages
 on:
   push:
     branches: [qa/165-window-lab]
+    paths: [.github/workflows/pro01-lab.yml, packaging/pro01-pack.ps1]
 permissions:
   contents: read
 jobs:
-  desktop:
-    runs-on: windows-11-arm
-    timeout-minutes: 5
+  packages:
+    runs-on: windows-2022
+    timeout-minutes: 35
     steps:
-      - name: Verify fresh interactive Windows session
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 38a3a121153637e35d71ca6ee8c0876444e56807
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 4d82a22f9a314b065e2d4fc9835cc3865138585b
+          path: instrumented
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - run: uv sync --locked --python 3.12
+      - name: Build clean test installers and signed common target
         shell: pwsh
-        run: |
-          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber
-          Get-Process explorer | Select-Object ProcessName,SessionId
-          Add-Type -AssemblyName System.Windows.Forms
-          [Windows.Forms.Screen]::AllScreens | Select-Object Bounds,Primary
-          if (!(Get-Process explorer) -or !( [Environment]::UserInteractive )) { throw 'No interactive session' }
-          if ((Test-Path "$env:LOCALAPPDATA/MarvinApp") -or (Test-Path "$env:LOCALAPPDATA/Marvin")) { throw 'Not a clean VM' }
+        run: ./packaging/pro01-pack.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: disposable-lab-only
+          path: ${{ runner.temp }}/pro01-input
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
