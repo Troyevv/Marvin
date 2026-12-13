@@ -1,6 +1,6 @@
 """R3.1 public read contracts. Unit suffixes belong to the wire format."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
@@ -132,7 +132,58 @@ class Observation(Model):
     metrics: list[Metric] = Field(default_factory=list, max_length=20)
 
 
+class MemoryModule(Model):
+    """One populated SMBIOS entry. Rates in MT/s, data width in bits, capacity in metrics."""
+
+    slot: Name | None
+    bank: Name | None
+    memory_type: Name | None
+    form_factor: Name | None
+    speed_mt_s: int | None = Field(gt=0)
+    configured_mt_s: int | None = Field(gt=0)
+    data_width_bits: int | None = Field(gt=0)
+
+
+class MonitorIdentity(Model):
+    """Active EDID display. Manufacturer is the EDID code. No serial or instance path."""
+
+    product_code: Name | None
+    manufacture_year: int | None = Field(ge=1990, le=2245)
+
+
+class PlugAndPlay(Model):
+    """Present device. Hardware.version holds driver version. Signed is the Windows report."""
+
+    device_class: Name | None
+    status: Name | None
+    problem_code: int | None = Field(ge=0)
+    driver_provider: Name | None
+    driver_date: date | None
+    signed: bool | None
+    driver_reason: Reason | None
+
+
+class PhysicalDrive(Model):
+    manufacturer: Name | None
+    media_type: Name | None
+    bus_type: Name | None
+    firmware: Name | None
+
+
+class NetworkCard(Model):
+    model: Name | None
+    driver_provider: Name | None
+    driver_version: Name | None
+
+
 class Hardware(Observation):
+    """Use source for component identity. Missing inventory values mean not_reported unless a specific issue is supplied."""
+
+    dimm: MemoryModule | None = Field(None, exclude_if=lambda value: value is None)
+    monitor: MonitorIdentity | None = Field(None, exclude_if=lambda value: value is None)
+    pnp: PlugAndPlay | None = Field(None, exclude_if=lambda value: value is None)
+    bios_date: date | None = Field(None, exclude_if=lambda value: value is None)
+    socket: Name | None = Field(None, exclude_if=lambda value: value is None)
     sensor_group: Name | None = None
     kind: Literal["os", "computer", "cpu", "memory", "graphics", "sensor"]
     version: Name | None = None
@@ -144,6 +195,7 @@ DriveLetter = Annotated[str, Field(pattern=r"^[A-Z]:$")]
 
 
 class Disk(Observation):
+    physical: PhysicalDrive | None = Field(None, exclude_if=lambda value: value is None)
     disk_number: int | None = None
     drive_letter: DriveLetter | None = None
     volume_role: VolumeRole = "unknown"
@@ -176,6 +228,7 @@ class Service(Observation):
 
 
 class Network(Observation):
+    adapter: NetworkCard | None = Field(None, exclude_if=lambda value: value is None)
     medium: Literal["ethernet", "wifi", "bluetooth", "other"] | None = None
     virtual: bool | None = None
     kind: Literal["adapter", "tcp", "udp", "ping"]

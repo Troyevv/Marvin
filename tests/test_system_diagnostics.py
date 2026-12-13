@@ -694,6 +694,89 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(page[1]["data"]["snapshot"]["snapshot_id"], task)
 
+    async def test_inventory_same_page_in_panel_and_gateway(self):
+        from marvin.core.ipc import SystemInspection
+        from marvin.system.panel import inspect
+
+        await self.system.monitor.stop()
+        stamp = datetime.now(UTC)
+        identifier = "c" * 32
+        legacy = Hardware(kind="computer", name="Desktop", source="computer", observed_at=stamp)
+        modules = [Hardware(kind="memory", name="Same part", source="dimm", observed_at=stamp,
+                            dimm=dict(slot=slot, bank=None, form_factor="DIMM", memory_type="DDR5",
+                                      speed_mt_s=5600, configured_mt_s=None, data_width_bits=64))
+                   for slot in ("A2", "B2")]
+        devices = [Hardware(kind="computer", name="USB Keyboard", source="pnp", observed_at=stamp,
+                            pnp=dict(device_class="HIDClass", status="OK", problem_code=0,
+                                     driver_provider="Test Company", driver_date=None, signed=False,
+                                     driver_reason=None), version=f"1.{i}") for i in range(24)]
+        self.system.store.run(history.save, identifier, "hardware", [], [legacy, *modules, *devices], lambda: None)
+        cmd = SystemInspection(op="system_inspection", panel_token="0"*64, key="1"*32,
+                               category="hardware", snapshot=identifier)
+
+        async def read(query, offset=0):
+            panel = await inspect(self.system, cmd.model_copy(update=dict(query=query, offset=offset)))
+            reply = await self.gateway.call_tool("system_get_snapshot", dict(
+                category="hardware", snapshot_id=identifier, name_contains=query, offset=offset, limit=15))
+            data = reply[1]["data"]
+            self.assertEqual(panel["items"], data["items"])
+            self.assertEqual(panel["next_offset"], data["next_offset"])
+            return data
+
+        self.assertNotIn("dimm", (await read("Desktop"))["items"][0])
+        self.assertFalse((await read("[board]"))["items"])  # Keyboard is not a board
+        self.assertEqual([r["dimm"]["slot"] for r in (await read("[DIMM]"))["items"]], ["A2", "B2"])
+        row, = (await read("b2"))["items"]
+        self.assertIsNone(row["dimm"]["configured_mt_s"])
+        self.assertEqual(datetime.fromisoformat(row["observed_at"]), stamp)
+        for query in ("[pnp]", "hidclass", "test company"):
+            first = await read(query)
+            self.assertEqual(first["next_offset"], 15)
+            second = await read(query, first["next_offset"])
+            self.assertIsNone(second["next_offset"])
+            rows = first["items"] + second["items"]
+            self.assertEqual([r["version"] for r in rows], [d.version for d in devices])
+            self.assertIs(rows[0]["pnp"]["signed"], False)
+            self.assertEqual(rows[0]["pnp"]["problem_code"], 0)
+        self.access.set_grant("system_network", False)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            await inspect(self.system, cmd.model_copy(update={"category": "adapters"}))
+        self.assertEqual(len((await read("[dimm]"))["items"]), 2)
+        self.access.set_grant("system_inventory", False)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            await inspect(self.system, cmd)
+
+    def test_private_disk_join_preserves_evidence_and_legacy_read(self):
+        identifier = "d" * 32
+        disk = Disk(kind="disk", source="physical", name="SSD", device_id="secret-serial",
+                    health="Healthy", observed_at=datetime.now(UTC),
+                    physical=dict(manufacturer=None, media_type="SSD", bus_type="NVMe", firmware="1.2"))
+        counters = Disk(kind="disk", source="reliability", name=disk.name, device_id=disk.device_id,
+                        observed_at=disk.observed_at, metrics=[
+                            dict(name="wear", unit="percent", value=None, reason="access_denied")])
+        store = self.system.store
+        store.run(history.save, identifier, "storage", [], [disk, counters], lambda: None)
+        raw = store.run(lambda db: db.execute("SELECT payload FROM diagnostic_rows WHERE snapshot=?", (identifier,)).fetchall())
+        self.assertNotIn(disk.device_id, str(raw))
+        self.assertEqual(history.evidence(disk).subject_id, history.opaque("physical", disk.device_id))
+        store.run(lambda db: db.execute("UPDATE diagnostic_rows SET payload=? WHERE snapshot=? AND ordinal=1",
+                                        (counters.model_dump_json(), identifier)).rowcount)
+        physical, readings = store.run(history.page, identifier, "storage", 0, 20, "").items
+        self.assertEqual(physical.device_id, readings.device_id)
+        self.assertNotIn(disk.device_id, readings.device_id)
+        self.assertEqual(physical.physical.bus_type, "NVMe")
+        self.assertEqual(readings.metrics[0].reason, "access_denied")
+
+    def test_inventory_sources_are_bounded_and_separate(self):
+        from marvin.system.module import grant_for
+        keys = [s.key for s in SOURCES["hardware"]]
+        self.assertTrue({"os", "computer", "processor", "board", "bios", "dimm", "monitor", "pnp"} <= set(keys))
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertFalse(set(keys) & {"physical", "reliability", "adapter", "display"})
+        self.assertEqual(grant_for("adapters"), "system_network")
+        self.assertEqual([key for key, sources in SOURCES.items()
+                          for src in sources if src.key == "reliability"], ["storage"])
+
     async def test_native_windows_sources(self):
         if sys.platform != "win32":
             self.skipTest("Windows APIs")
@@ -741,6 +824,10 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
                     round(time.monotonic() - started, 2),
                     flush=True,
                 )
+                if category == "hardware":
+                    self.assertEqual(set(reports), {s.key for s in SOURCES["hardware"]})
+                    self.assertGreater(reports["pnp"][0], 0, reports)
+                    self.assertTrue(any(reports[key][0] for key in ("board", "bios", "dimm")), reports)
                 kinds = {r.kind for r in pg.items}
                 while pg.next_offset is not None:
                     pg = self.stores["system"].run(
@@ -754,3 +841,84 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
                         for _, issues in reports.values()
                     )
                 )
+
+class InventoryProvider(unittest.TestCase):
+    def test_windows_inventory_projection(self):
+        """Exercise the shipped PowerShell with deterministic CIM records, including partial access."""
+        import shutil
+        import subprocess
+        from marvin.system import collect as provider
+
+        shell = (str(Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe")
+                 if os.name == "nt" else shutil.which("pwsh"))
+        if not shell:
+            self.skipTest("PowerShell is not installed")
+        fixture = r"""
+function Get-CimInstance($ClassName, $Property, $Filter, $Namespace, $OperationTimeoutSec) {
+    switch ($ClassName) {
+        'Win32_BaseBoard' { [pscustomobject]@{Product='Board A'; Manufacturer='OEM'; Version='To Be Filled By O.E.M.'} }
+        'Win32_BIOS' { [pscustomobject]@{Manufacturer='OEM'; SMBIOSBIOSVersion='B2'; ReleaseDate=[datetime]'2026-01-02'} }
+        'Win32_PhysicalMemory' {
+            [pscustomobject]@{DeviceLocator='A2'; BankLabel='BANK 0'; PartNumber='  Test DIMM '; Manufacturer='OEM'; Capacity=16GB; SMBIOSMemoryType=34; FormFactor=8; Speed=6000; ConfiguredClockSpeed=5200; DataWidth=64}
+            [pscustomobject]@{DeviceLocator='B2'; PartNumber='Test DIMM'; Capacity=0; Speed=0; ConfiguredClockSpeed=0; DataWidth=65535}
+        }
+        'WmiMonitorID' {
+            if ($Filter -ne 'Active = TRUE') { throw 'Active displays only' }
+            [pscustomobject]@{UserFriendlyName=@(76,67,68,0,65); ManufacturerName=@(65,66,67); ProductCodeID=@(52,50); YearOfManufacture=2024}
+        }
+        'Win32_PnPEntity' {
+            if ($Filter -notmatch 'Present = TRUE') { throw 'Present devices only' }
+            [pscustomobject]@{Description='USB Audio';DeviceID='secret-1';PNPClass='Audio';ConfigManagerErrorCode=0;Status='OK'}
+            [pscustomobject]@{Description='USB Audio';DeviceID='secret-2';PNPClass='Audio';ConfigManagerErrorCode=10;Status='Error'}
+            [pscustomobject]@{Description='Secret network';DeviceID='secret-3';PNPClass='Net'}
+        }
+        'Win32_PnPSignedDriver' {
+            if ($deny) { throw [UnauthorizedAccessException]::new() }
+            [pscustomobject]@{DeviceID='SECRET-1';DriverVersion='3.2';DriverProviderName='Example';IsSigned=$false;DriverDate=[datetime]'2020-01-01'}
+            [pscustomobject]@{DeviceID='secret-2';DriverVersion='2.0'}
+            [pscustomobject]@{DeviceID='secret-2';DriverVersion='1.0'}
+        }
+    }
+}
+"""
+        script = fixture + "\n$collect = {\n" + (provider.HERE / "windows.ps1").read_text(encoding="utf8") + r"""
+}
+foreach ($key in 'board','bios','dimm','monitor','pnp','denied') {
+    $deny = $key -eq 'denied'
+    $env:MARVIN_DIAGNOSTIC_SOURCE = if ($deny) { 'pnp' } else { $key }
+    [Console]::WriteLine('@' + $key)
+    & $collect
+}
+"""
+        out = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script],
+                             capture_output=True, check=True, timeout=20).stdout.decode("utf8")
+        self.assertNotIn("secret", out.lower())
+        records = {}
+        for line in out.splitlines():
+            if line.startswith("@"):
+                source = line[1:]
+                records[source] = []
+            else:
+                data = json.loads(line)
+                if "issue" not in data:
+                    records[source].append(provider.ROW.validate_python(dict(data, source=source)))
+        self.assertIsNone(records["board"][0].version)
+        self.assertEqual(str(records["bios"][0].bios_date), "2026-01-02")
+        first, second = records["dimm"]
+        self.assertEqual(first.name, second.name)
+        self.assertEqual(first.metrics[0].value, 16 * 1024**3)
+        self.assertEqual((first.dimm.memory_type, first.dimm.form_factor, first.dimm.configured_mt_s),
+                         ("DDR5", "DIMM", 5200))
+        self.assertEqual((first.dimm.slot, second.dimm.slot), ("A2", "B2"))
+        self.assertIsNone(second.dimm.data_width_bits)
+        self.assertIsNone(second.dimm.configured_mt_s)
+        self.assertEqual(second.metrics[0].reason, "not_reported")
+        self.assertEqual(records["monitor"][0].name, "LCD")
+        self.assertEqual(records["monitor"][0].monitor.product_code, "42")
+        valid, ambiguous = records["pnp"]
+        self.assertEqual((valid.version, valid.pnp.driver_provider, valid.pnp.problem_code), ("3.2", "Example", 0))
+        self.assertIs(valid.pnp.signed, False)
+        self.assertIsNone(ambiguous.pnp.signed)
+        self.assertIsNone(ambiguous.version)
+        self.assertEqual(ambiguous.pnp.driver_reason, "not_reported")
+        self.assertEqual([r.pnp.driver_reason for r in records["denied"]], ["access_denied"] * 2)
