@@ -37,7 +37,7 @@ try {
     }
     foreach ($key in 'PATH','GITHUB_ACTIONS','RUNNER_ENVIRONMENT','MARVIN_TEST_MACHINE_MARKER','MARVIN_NO_PAUSE',
             'MARVIN_TEST_CAPTURE_CONNECTION','MARVIN_TEST_TUNNEL_CLIENT','MARVIN_TEST_LIVE_DOWNLOAD',
-            'MARVIN_CI_TRAY_DRIVER','TEST_CLIENT_VERSION','LEGACY_REVISION','QT_QPA_PLATFORM','QT_QUICK_BACKEND','QT_SCALE_FACTOR') {
+            'TEST_CLIENT_VERSION','LEGACY_REVISION','QT_QPA_PLATFORM','QT_QUICK_BACKEND','QT_SCALE_FACTOR') {
         if (!$Environment.ContainsKey($key) -and (Test-Path "env:$key")) { $Environment[$key] = (Get-Item "env:$key").Value }
     }
     @{argv=$Arguments; env=$Environment} | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $work 'run.json') -Encoding utf8BOM
