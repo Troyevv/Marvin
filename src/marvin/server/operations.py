@@ -9,7 +9,8 @@ from pydantic import Field, TypeAdapter, field_serializer
 from marvin.core.config import Model
 from marvin.core.operations import Digest, Id, Operation, Operations, SAFE_ERRORS
 from marvin.core.storage import audit
-from .n8n.catalogue import Change, Head
+from .n8n.catalogue import Change, Head, Revision
+from .n8n.manifest import Identifier, Slug
 
 
 class Binding(Model, frozen=True):
@@ -19,6 +20,7 @@ class Binding(Model, frozen=True):
     operation_id: Id
     grants: (tuple[Literal["server_operations"], Literal["server_service_change"]]
              | tuple[Literal["server_operations"], Literal["server_command"]]
+             | tuple[Literal["server_operations"], Literal["server_workflow_change"]]
              | tuple[Literal["server_operations"]])
     policy_epoch: int
     expires: int
@@ -84,6 +86,27 @@ class RegistrationPlan(Binding, frozen=True):
     idempotency_key: Digest
 
 
+class WorkflowStep(Model, frozen=True):
+    workflow_id: Slug
+    revision: Revision
+    n8n_workflow_id: Identifier
+    publication_fingerprint: Digest
+    target_digest: Digest
+    input_json: str
+
+
+class WorkflowPlan(Binding, frozen=True):
+    version: Literal[1] = 1
+    provider: Literal["n8n"] = "n8n"
+    action: Literal["workflow_change"] = "workflow_change"
+    grants: tuple[Literal["server_operations"], Literal["server_workflow_change"]] = (
+        "server_operations", "server_workflow_change")
+    risk: Literal["control"] = "control"
+    steps: tuple[WorkflowStep]
+    principal: Digest
+    idempotency_key: str = Field(min_length=1, max_length=128)
+
+
 class Receipt(Binding, frozen=True):
     digest: Digest
     state: str
@@ -98,7 +121,7 @@ class OwnerDecision(Binding, frozen=True):
 
 
 class ServerOperation(Operation):
-    plan: ServerPlan | RegistrationPlan | ShellPlan | RootPlan
+    plan: ServerPlan | RegistrationPlan | WorkflowPlan | ShellPlan | RootPlan
 
     def binding(self):
         return dict(self.plan.model_dump(include=set(Binding.model_fields)), digest=self.digest)
@@ -156,7 +179,7 @@ class SyntheticProvider:
 class PlanV1:
     # Keep the model_validate_json boundary used by Core's version dispatcher.
     adapter = TypeAdapter(
-        Annotated[ServerPlan | RegistrationPlan | ShellPlan | RootPlan, Field(discriminator="action")]
+        Annotated[ServerPlan | RegistrationPlan | WorkflowPlan | ShellPlan | RootPlan, Field(discriminator="action")]
     )
 
     def __init__(self):
@@ -168,7 +191,7 @@ class PlanV1:
 class ServerOperations(Operations):
     safe_errors = SAFE_ERRORS | {"workflow_publication_changed", "workflow_publication_unverified",
                                  "workflow_limit_exceeded", "catalogue_write_failed", "stale_revision",
-                                 "size_limit", "n8n_unavailable"}
+                                 "size_limit", "n8n_unavailable", "workflow_disabled", "workflow_not_found"}
     operation_type = ServerOperation
 
     def __init__(self, jobs, access, device_id, instance_id):
@@ -179,9 +202,12 @@ class ServerOperations(Operations):
         self.job_owner = jobs.owner = self.profile
         self.provider = SyntheticProvider(access, device_id, instance_id)
         self.register_provider("synthetic_transition", self.provider)
+        from .n8n.change import Changes
         from .n8n.registration import RegistrationProvider
 
         self.registration = RegistrationProvider(self)
+        self.changes = Changes(self)
+        self.register_provider("workflow_change", self.changes)
         self.register_provider("catalog_registration", self.registration)
 
     def expire_waiting(self, db):
@@ -259,7 +285,7 @@ class ServerOperations(Operations):
             op = self.get(decision.operation_id)
             if decision.model_dump(exclude={"allow"}) != op.binding():
                 raise ValueError("conflict")
-            if isinstance(op.plan, ShellPlan):
+            if isinstance(op.plan, (ShellPlan, WorkflowPlan)):
                 raise ValueError("permission_denied")
             if isinstance(op.plan, RegistrationPlan):
                 self.registration.require_operator(operator_uid)
@@ -271,13 +297,15 @@ class ServerOperations(Operations):
             if owner is None or owner is not self.registration.owner or type(decision) is not OwnerDecision:
                 raise ValueError("permission_denied")
             op = self.get(decision.operation_id)
-            if (not isinstance(op.plan, RegistrationPlan) or op.plan.source != "management"
+            effect = isinstance(op.plan, WorkflowPlan)
+            if (not (effect or isinstance(op.plan, RegistrationPlan) and op.plan.source == "management")
                     or decision.model_dump(exclude={"allow"}) != op.binding()
                     or op.state != "awaiting_approval"):
                 raise ValueError("conflict")
-            self.registration.authorize(op.plan, op.plan.policy_epoch)
+            self.providers[op.plan.action].authorize(op.plan, op.plan.policy_epoch)
             owner.consume(session, challenge, op)
-            self.core.run(audit, "catalogue.n8n_owner_browser", decision.operation_id)
+            self.core.run(audit, "workflow.owner_browser" if effect else "catalogue.n8n_owner_browser",
+                          decision.operation_id)
             self._decide(decision)
 
     def _decide(self, decision):

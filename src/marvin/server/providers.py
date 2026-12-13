@@ -75,6 +75,16 @@ class ServerRegistry(Registry):
     def check(self, grant, epoch=None):
         return self.access.require(grant, epoch)
 
+    @staticmethod
+    def operation_owner(name):
+        # The origin credential was checked by Transport. Arguments never
+        # select a route, and a closed admin session cannot fall back to n8n.
+        if name in ("marvin_server_get_operation", "marvin_server_cancel_operation"):
+            from .shell import admin_session
+
+            return "linux" if admin_session.get() is not None else "n8n"
+        return None
+
     def validate_provider(self, module: Module, tools: tuple["ProviderTool", ...]):
         owner = module.manifest.name
         if (self.modules.get(owner) is not module or module.state != "running"
@@ -88,11 +98,14 @@ class ServerRegistry(Registry):
             if re.fullmatch(r"wf_[a-z][a-z0-9_]{0,39}", name):
                 if spec.grant not in {"server_workflow_read", "server_workflow_change"}:
                     raise ValueError("invalid_tool_registration")
+            elif owner == "n8n" and name in ("get_operation", "cancel_operation", "list_operations"):
+                if spec.grant != "server_workflow_change":
+                    raise ValueError("invalid_tool_registration")
             elif _GRANTS.get(name) != spec.grant:
                 raise ValueError("invalid_tool_registration")
             if self.catalog.permissions[spec.grant].risk == "control":
                 if ((owner != "core" and "server_operations" not in spec.requires)
-                        or (spec.annotations and spec.annotations.readOnlyHint and name != "get_operation")):
+                        or (spec.annotations and spec.annotations.readOnlyHint and name not in ("get_operation", "list_operations"))):
                     raise ValueError("invalid_tool_registration")
 
     async def change(self, name, running, *, suspend=False):

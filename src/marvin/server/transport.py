@@ -196,7 +196,7 @@ class LocalMCP:
                 scope = dict(scope, headers=[h for h in scope["headers"] if h[0] != b"x-marvin-origin"])
                 if admin:
                     self.shell.expire()
-                session = self.shell.session if admin else None
+                session = (self.shell.session or "") if admin else None
                 token = admin_session.set(session)
                 try:
                     linux = self.core.registry.modules.get("linux")

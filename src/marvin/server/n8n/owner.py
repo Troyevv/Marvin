@@ -6,6 +6,7 @@ from collections import deque
 from datetime import datetime, timezone
 from hashlib import scrypt
 from html import escape
+import json
 import re
 import secrets
 from time import monotonic
@@ -14,7 +15,7 @@ from urllib.parse import parse_qsl, urlsplit
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse
 
-from ..operations import OwnerDecision, RegistrationPlan
+from ..operations import OwnerDecision, RegistrationPlan, WorkflowPlan
 from ..shell import DURATIONS
 from ..root_worker import Proof, Review
 from .management import safe_error
@@ -160,6 +161,31 @@ class Owner:
             summary += "<details><summary>До обновления</summary>" + details(before.manifest) + "</details>"
         if change.action == "remove":
             summary += "<p>Сам workflow сохранится в n8n.</p>"
+        return self.confirmation(token, op, ACTIONS[change.action],
+                                 f"{escape(change.registration_id)} · {old} → {after}", summary,
+                                 "Подтверждение меняет каталог. Сам workflow сейчас не запускается.",
+                                 change.action == "remove")
+
+    def show_effect(self, token, op):
+        plan = op.plan
+        target = self.reg.ops.changes.authorize(plan, plan.policy_epoch).manifest
+        step, = plan.steps
+        values = json.dumps(json.loads(step.input_json), ensure_ascii=False, indent=2)
+        summary = (f"<b>{escape(target.title)}</b><p>{escape(target.description)}</p>"
+                   f"<h2>Параметры запуска</h2><pre style='white-space:pre-wrap'>{escape(values)}</pre>"
+                   f"<p>Ключ запроса · {escape(plan.idempotency_key)}</p>"
+                   f"<details><summary>Проверить публикацию и операцию</summary>"
+                   f"Workflow n8n · {escape(target.n8n_workflow_id)}<br>"
+                   f"Версия · {escape(target.n8n_published_version_id)}<br>"
+                   f"Отпечаток · {step.publication_fingerprint}<br>"
+                   f"Операция · {plan.operation_id}<br>SHA-256 · {op.digest}</details>")
+        return self.confirmation(token, op, "Выполнить изменение",
+                                 f"{target.id} · редакция {target.revision}", summary,
+                                 "Вы разрешаете один запуск с этими параметрами. "
+                                 "После отправки остановить изменение может быть уже невозможно.", True)
+
+    def confirmation(self, token, op, action, heading, summary, warning, destructive):
+        plan = op.plan
         expires = datetime.fromtimestamp(plan.expires, timezone.utc).strftime("%H:%M:%S UTC")
         nonce = secrets.token_urlsafe(32)
         challenges = self.session(token)
@@ -168,12 +194,11 @@ class Owner:
         if len(challenges) >= 8:
             challenges.pop(next(iter(challenges)))
         challenges[nonce] = (plan.operation_id, op.digest)
-        action = ACTIONS[change.action]
-        danger = "danger" if change.action == "remove" else ""
+        danger = "danger" if destructive else ""
         return page(action, f"""
-        <aside>{escape(change.registration_id)} · {old} → {after}</aside><p>{summary}</p>
+        <aside>{heading}</aside><p>{summary}</p>
         <small>Устройство · {escape(plan.device_id)}<br>Решение до {expires}</small>
-        <p>Подтверждение меняет каталог. Сам workflow сейчас не запускается.</p>
+        <p>{warning}</p>
         <form method="post"><input type="hidden" name="challenge" value="{nonce}">
         <input type="hidden" name="digest" value="{op.digest}">
         <button class="primary {danger}" name="choice" value="approve">{action}</button>
@@ -289,7 +314,13 @@ class Owner:
             if oid is None:
                 return self.shell_form(token, fields)
             op = self.reg.ops.get(oid, remote=True)
-            if (not isinstance(op.plan, RegistrationPlan) or op.plan.source != "management"
+            effect = isinstance(op.plan, WorkflowPlan)
+            if effect and fields is None:
+                if op.state == "awaiting_approval":
+                    return self.show_effect(token, op)
+                return page("Решение больше не требуется",
+                            "<p>Проверьте итог в Marvin по номеру операции.</p><aside>" + oid + "</aside>")
+            if not effect and (not isinstance(op.plan, RegistrationPlan) or op.plan.source != "management"
                     or op.plan.principal != self.management.principal):
                 raise ValueError("permission_denied")
             if fields is None:
@@ -312,8 +343,11 @@ class Owner:
                 raise ValueError("permission_denied")
         decision = OwnerDecision(**op.binding(), allow=fields["choice"] == "approve")
         if decision.allow:
-            self.reg.check_decision(op.plan)
+            self.reg.ops.providers[op.plan.action].check_decision(op.plan)
         self.reg.ops.decide_browser(decision, self, token, fields["challenge"])
+        if effect:
+            return page("Запуск одобрен" if decision.allow else "Запуск отклонён",
+                        "<p>Проверьте итог в Marvin по номеру операции.</p><aside>" + oid + "</aside>")
         return RedirectResponse(self.result + oid, 303, headers=HEADERS)
 
     async def __call__(self, scope, receive, send):

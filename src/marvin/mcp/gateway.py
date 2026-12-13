@@ -153,6 +153,8 @@ class Gateway(FastMCP):
         access = self.probe.access
         if self._groups.get(binding.owner, {}).get(binding.spec.name) is not binding:
             raise ValueError("stale_target")
+        if self.probe.operation_owner(binding.spec.name) not in (None, binding.owner):
+            raise ValueError("permission_denied")
         access.require_module(binding.owner, binding.epoch)
         for grant in (binding.spec.grant, *binding.spec.requires):
             self.probe.check(grant, epoch)
@@ -195,7 +197,8 @@ class Gateway(FastMCP):
                     item.spec.check_current()
                 for grant in (item.spec.grant, *item.spec.requires):
                     self.probe.check(grant, epoch)
-                if any(name in group for key, group in self._groups.items() if key != owner):
+                if (self.probe.operation_owner(name) is None
+                        and any(name in group for key, group in self._groups.items() if key != owner)):
                     raise ValueError("duplicate_tool")
                 if previous and name in previous:
                     item.check_replacement(previous[name])
@@ -265,11 +268,13 @@ class Gateway(FastMCP):
                 if workflows is not None and name == "marvin_server_get_info":
                     # Prepare the visible schemas off the event loop before hashing them.
                     await asyncio.to_thread(workflows.refresh_tools)
-                if workflows is not None and workflows.handles(name):
+                route = self.probe.operation_owner(name)
+                if workflows is not None and route != "linux" and workflows.handles(name):
                     provider = workflows
                     await asyncio.to_thread(provider.refresh_tools)
                 with self.probe.access.lock:
-                    binding = next((group[name] for group in self._groups.values() if name in group), None)
+                    binding = next((group[name] for owner, group in self._groups.items()
+                                    if name in group and route in (None, owner)), None)
                     if binding is None and provider is not None:
                         raise ValueError(provider.missing_code(name))
                 if binding is None:
@@ -341,7 +346,7 @@ class Gateway(FastMCP):
             return reply
         except Exception as exc:  # noqa: BLE001 - Only stable codes cross the MCP boundary.
             if provider is not None:
-                return provider.failure(exc, request_id, name, completed=reply is not None).as_result()
+                return provider.failure(exc, request_id, name, completed=reply).as_result()
             code = "source_unavailable"
             cause = exc
             problem = ""
