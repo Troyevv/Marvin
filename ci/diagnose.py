@@ -1,4 +1,4 @@
-import os,sys,unittest,ctypes
+import os,sys,unittest,ctypes,time
 from pathlib import Path
 sys.path.insert(0,str(Path.cwd()/"tests"))
 if len(sys.argv)>1:
