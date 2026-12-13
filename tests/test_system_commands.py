@@ -149,6 +149,48 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.prepare()).state, "needs_review")
             run.assert_not_called()
 
+    async def test_guard_rejects_changed_approval_and_revocation(self):
+        for key in ("changed", "revoked"):
+            op = await self.prepare(idempotency_key=key)
+            oid = op.plan.operation_id
+            self.ops.decide(oid, op.digest, True)
+
+            def interrupted(step, check):
+                check()
+                if key == "changed":
+                    self.ops.core.run(lambda db: db.execute(
+                        "UPDATE operations SET manifest=manifest || ' ' WHERE id=?", (oid,)))
+                else:
+                    self.access.set_grant("system_command", False)
+                    self.access.set_grant("system_command", True)
+                check()
+                self.fail("stale admission accepted")
+
+            with patch.object(command_windows, "run", side_effect=interrupted) as run:
+                self.ops.execute(self.ops.get(oid).task_id)
+                run.assert_called_once()
+            error = self.ops.core.run(lambda db: db.execute(
+                "SELECT error FROM operations WHERE id=?", (oid,)).fetchone()[0])
+            self.assertEqual(error, "conflict" if key == "changed" else "permission_denied")
+
+    async def test_expiry_retains_only_summary_and_audit(self):
+        op = await self.prepare()
+        oid = op.plan.operation_id
+        self.ops.decide(oid, op.digest, True)
+        with patch.object(command_windows, "run", return_value=CommandOutput(
+                status="exited", exit_code=0, stdout="transient-output")):
+            self.ops.execute(self.ops.get(oid).task_id)
+        provider = self.system.commands
+        self.assertEqual(provider.read(oid).output.stdout, "transient-output")
+        with patch("marvin.system.commands.time.monotonic", return_value=float("inf")):
+            expired = provider.read(oid)
+        self.assertTrue(expired.output_expired)
+        self.assertIsNone(expired.output)
+        self.assertEqual((expired.state, expired.summary.exit_code), ("succeeded", 0))
+        events = [e["event"] for e in self.ops.history(0, 100)["items"] if e["object_id"] == oid]
+        self.assertEqual(events, ["operation.prepared", "operation.approved", "operation.running",
+                                  "step.0.intent", "command.exited", "operation.succeeded"])
+
     async def test_revoked_before_start(self):
         op = await self.prepare()
         self.ops.decide(op.plan.operation_id, op.digest, True)
@@ -161,13 +203,18 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
 
     @unittest.skipUnless(os.name == "nt" and os.getenv("MARVIN_REQUIRE_STANDARD_DIAGNOSTICS"), "ordinary Windows CI")
     async def test_native_shells_and_stop(self):
+        import psutil
+
+        child_pid = self.folder / "child.pid"
+        child_command = ('powershell.exe -NoProfile -NonInteractive -Command '
+                         '"[IO.File]::WriteAllText((Join-Path $pwd child.pid),[string]$PID); Start-Sleep 30"')
         async with self.client() as client:
             for key, shell, command, timeout in (
                 ("cmd", "cmd", "echo hello & echo problem 1>&2 & exit /b 7", 10),
                 ("ps", "powershell", "[Console]::Write('Привет'); [Console]::Error.Write('err'); exit 5", 20),
                 ("limit", "powershell", "[Console]::Write('o'*100000); [Console]::Error.Write('e'*100000)", 20),
                 ("timeout", "cmd", "ping.exe -n 20 127.0.0.1", 1),
-                ("cancel", "cmd", "ping.exe -n 20 127.0.0.1", 20),
+                ("cancel", "cmd", child_command, 20),
             ):
                 args = dict(self.args, shell=shell, command=command, timeout=timeout, idempotency_key=key)
                 reply = await client.call_tool("system_prepare_command", args)
@@ -176,11 +223,15 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                 self.ops.decide(oid, self.ops.get(oid).digest, True)
                 self.jobs.wake.set()
                 if key == "cancel":
-                    async with asyncio.timeout(5):
-                        while self.ops.get(oid).steps != ["intent"]:
-                            await asyncio.sleep(.01)
-                    await asyncio.sleep(.25)
-                    await client.call_tool("operations_cancel", {"operation_id": oid})
+                    async with asyncio.timeout(15):
+                        while not child_pid.exists() or not child_pid.stat().st_size:
+                            if self.ops.get(oid).state not in ("approved", "running"):
+                                self.fail(self.system.commands.read(oid))
+                            await asyncio.sleep(.05)
+                    child = psutil.Process(int(child_pid.read_text(encoding="utf-8-sig")))
+                    self.assertTrue(child.is_running())
+                    cancel = await client.call_tool("operations_cancel", {"operation_id": oid})
+                    self.assertFalse(cancel.isError, cancel)
                 async with asyncio.timeout(30):
                     while self.ops.get(oid).state in ("approved", "running"):
                         await asyncio.sleep(.05)
@@ -199,3 +250,5 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     self.assertEqual(output["status"], "timeout" if key == "timeout" else "cancelled")
                     self.assertIsNone(output["exit_code"])
+                    if key == "cancel":
+                        self.assertFalse(child.is_running())

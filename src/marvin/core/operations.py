@@ -620,6 +620,21 @@ class Operations:
             self._authorize(db, op, row[0])
             return op
 
+        def command_check(db):
+            # The worker already holds the validated frozen command. Compare the
+            # exact stored plan on each poll without decoding its JSON again.
+            row = db.execute(
+                """SELECT o.epoch,o.state,j.cancel_requested FROM operations o
+                   JOIN jobs j ON j.id=o.task_id
+                   WHERE o.id=? AND j.id=? AND o.digest=? AND o.decision_hash=? AND o.manifest=?""",
+                (oid, task, op.digest, op.digest, manifest),
+            ).fetchone()
+            if row is None:
+                raise ValueError("conflict")
+            if row[1] != "running" or row[2]:
+                raise ValueError("cancelled")
+            self._authorize(db, op, row[0])
+
         def verify(scope, step):
             try:
                 observed = self.backend.read(scope, step.slot)
@@ -645,8 +660,12 @@ class Operations:
                 outcome = "applied"
                 if not isinstance(op.plan, Plan):
                     self.core.run(intent)
+                    guard = check
+                    if isinstance(op.plan, CommandPlan):
+                        manifest = canonical(op.plan.model_dump(mode="json"))
+                        guard = command_check
                     outcome = self.providers[op.plan.action].apply(
-                        op.plan, i, lambda: self.core.run(check)
+                        op.plan, i, lambda: self.core.run(guard)
                     )
                     if isinstance(outcome, CommandSummary):
                         self.core.run(self._record_command, oid, task, outcome)
