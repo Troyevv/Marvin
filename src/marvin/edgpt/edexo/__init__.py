@@ -57,7 +57,7 @@ SUPPORTED = {
 
 def matches(rules, body, scan):
     # Unsupported stellar, regional or other gates are never affirmative evidence.
-    if rules.keys() - SUPPORTED or rules.get("atmospherePressureCategory") != "thin":
+    if not body.subtype or rules.keys() - SUPPORTED or rules.get("atmospherePressureCategory") != "thin":
         return False
     planet = body.subtype.casefold().removesuffix(" body").removesuffix(" world")
     if rules.get("planet_types") and planet not in [v.lower() for v in rules["planet_types"]]:

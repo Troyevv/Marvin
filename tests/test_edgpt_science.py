@@ -258,7 +258,7 @@ class Science(unittest.TestCase):
         self.assertTrue(p["bodies"][0]["previous_visit"])
         self.assertIsNone(p["total"])
         self.f.append(*survey(42))
-        returned, = self.read()["bodies"]
+        (returned,) = self.read()["bodies"]
         self.assertFalse(returned["dss"])
         self.assertFalse(returned["previous_visit"])
         self.assertEqual(returned["signals"], 2)
@@ -281,3 +281,33 @@ class Science(unittest.TestCase):
             )
         )
         self.assertIsNone(self.read()["bodies"][0]["estimate"])
+
+    def test_damaged_planet_class_does_not_break_cockpit(self):
+        for unexpected in ({"value": "Icy body"}, "a" * 129):
+            self.f.append(*survey(PlanetClass=unexpected))
+            (body,) = self.read()["bodies"]
+            self.assertIsNone(body["estimate"])
+            self.assertEqual(body["signals"], 2)
+
+    def test_science_dss_pair_and_autonomous_touchdown(self):
+        self.f.append(*survey())
+        self.f.page()
+        self.f.append(("SAAScanComplete", dict(SystemAddress=1, BodyID=2, ProbesUsed=3)))
+        from marvin.ui.flight_state import FlightState
+
+        state = FlightState()
+        first_page = self.f.page()
+        (first,) = first_page["cards"]
+        now = self.f.clock.timestamp()
+        state.accept(first_page["flight"], now=now)
+        state.admit([first], duration=5, now=now)
+        self.assertIsNone(state.view(now + 0.5)["primary"])
+        self.assertIn("/dss/", first["semantic_key"])
+        self.assertEqual(first["instrument"]["value"], "2")
+        self.f.append(survey(2, True)[-1])
+        (second,) = self.f.page()["cards"]
+        state.admit([second], duration=5, now=now + 1)
+        self.assertIn("Фонтикула", state.view(now + 1)["primary"]["instrument"]["state"])
+        self.assertEqual(len(state.transients), 1)
+        self.f.append(("Touchdown", dict(SystemAddress=1, BodyID=2, PlayerControlled=False)))
+        self.assertFalse(self.f.page()["cards"])

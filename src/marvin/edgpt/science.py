@@ -269,7 +269,11 @@ def episode(science, change):
     action = change["action"]
     address = science["system_address"]
     current = [b for b in bodies if not b["previous_visit"]]
+    names = []
+    readings = [fact("Система", science["system"])]
     if action in ("Touchdown", "ApproachBody"):
+        if action == "Touchdown" and change["details"].get("PlayerControlled") is not True:
+            return
         if uid(change["details"].get("SystemAddress")) not in (None, address):
             return
         bid = body_id(change["details"].get("BodyID"))
@@ -295,29 +299,37 @@ def episode(science, change):
             return
         key, heading = "arrival", "Ранее отмечены биосигналы"
         value, message = str(len(bodies)), bodies[0]["name"] or "Проверьте в FSS"
-    elif action in ("SAASignalsFound", "SAAScanComplete") and any(
-        b["genera"] and b["body_id"] == body_id(change["details"].get("BodyID")) for b in current
-    ):
+    elif action in ("SAASignalsFound", "SAAScanComplete"):
         bid = body_id(change["details"].get("BodyID"))
         b = next((b for b in current if b["body_id"] == bid), None)
-        if not b or not b["genera"]:
+        if b is None:
             return
         names = [g["localized"] or g["name"] or "Род неизвестен" for g in b["genera"]]
         key = "dss/" + bid + "/" + ",".join(sorted(g["token"] for g in b["genera"]))
-        heading, value = "DSS · " + (b["name"] or bid), str(len(names))
-        message = " · ".join(names[:3])
-    elif action in ("FSSBodySignals", "SAASignalsFound"):
+        heading = "DSS · " + (b["name"] or bid)
+        value = str(len(names)) if names else number(b["signals"])
+        if names and b["signals"] is not None:
+            readings = [fact("Биосигналы", number(b["signals"]))]
+        message = " · ".join(names[:3]) if names else "Карта готова · роды неизвестны"
+    elif action == "FSSBodySignals":
         if not current or not biological(change["details"]):
             return
         key = "bio/" + str(sorted((b["body_id"], b["signals"]) for b in current))
-        heading, value = (
-            ("DSS" if action == "SAASignalsFound" else "FSS") + " · биосигналы",
-            number(science["signals"]),
-        )
+        heading, value = "FSS · биосигналы", number(science["signals"])
         lead = current[0]
         message = (lead["name"] or "Тело " + lead["body_id"]) + " · " + number(lead["arrival_ls"], " св. с.")
+    elif (
+        action == "Scan"
+        and current
+        and current[0]["landable"] is True
+        and current[0]["body_id"] == body_id(change["details"].get("BodyID"))
+    ):
+        lead = current[0]
+        key = f"lead/{lead['body_id']}/{lead['rank']}"
+        heading = "Биоцель · " + (lead["name"] or lead["body_id"])
+        value, message = number(lead["signals"]), lead["reason"]
     else:
-        if action == "SAAScanComplete" or not science.get("fss_observed") or science["state"] == "unobserved":
+        if not science.get("fss_observed") or science["state"] == "unobserved":
             return
         seen, total = science["scanned"], science["total"]
         done = science["state"] in ("empty", "complete")
@@ -328,22 +340,25 @@ def episode(science, change):
             if science["state"] == "empty"
             else (f"Биоцелей · {len(bodies)}" if bodies else "Сканирование не завершено")
         )
-    priority = 1 if key == "arrival" or action == "ApproachBody" else 2
+    priority = 1 if key == "arrival" or key.startswith("lead/") or action == "ApproachBody" else 2
     instrument = Instrument(
         "discovery",
         "planet",
         "ТЕЛА"
         if key.startswith("fss/")
         else "РОДЫ"
-        if key.startswith("dss/")
+        if key.startswith("dss/") and names
         else "БИОЦЕЛИ"
         if key == "arrival"
         else "СИГНАЛЫ",
         value,
         state=message,
-        readings=[fact("Система", science["system"])],
+        readings=readings,
     )
     card = Card("exploration", heading, message, priority=priority, instrument=instrument).wire(change)
+    if key.startswith("dss/"):
+        card["dss_body"] = bid
+        card["await_genera"] = not names
     card.update(semantic_key=f"science/{address}/{key}", science=address)
     if action in ("Touchdown", "ApproachBody"):
         card["selected_body"] = bid

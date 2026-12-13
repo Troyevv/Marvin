@@ -389,8 +389,10 @@ class FlightState:
             until = min(now + duration, source + 30) if level < 2 else source + 30
             candidate = Candidate(key, level, card, until, duration=duration, source=source, admitted=now)
             if previous and 0 <= source - previous.source <= 3:
+                same_map = card.get("dss_body") and card.get("dss_body") == previous.card.get("dss_body")
                 if (card.get("science") and previous.card.get("science") == card["science"]
-                        and "/bio/" in key and "/bio/" in previous.key and source - previous.source <= 2):
+                        and (same_map or ("/bio/" in key and "/bio/" in previous.key))
+                        and source - previous.source <= 2):
                     candidate = replace(previous, key=key, card=card)
                 merged = combine(previous.card, card)
                 if merged:
@@ -407,7 +409,9 @@ class FlightState:
             value.update(status="unavailable", reason="ipc_unavailable",
                          reason_text="Нет связи с EDGPT. Показаны последние наблюдения.")
         self._expire(now)
-        candidates = list(self.transients.values()) if value["active"] else []
+        # Let late SAASignalsFound refine the same map before its first visible frame.
+        candidates = [c for c in self.transients.values()
+                      if not c.card.get("await_genera") or now >= c.admitted + 2] if value["active"] else []
         primary = value.get("primary")
         guide = value.get("guidance") or {}
         target, status = guide.get("target"), guide.get("status")

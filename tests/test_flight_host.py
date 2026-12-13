@@ -27,7 +27,7 @@ class FlightHostTests(unittest.TestCase):
             ]
             (root / "screens.json").write_text(json.dumps({"screens": screens}), encoding="utf-8")
             for profile in ("marvin", "covas"):
-                for scenario in ("compact", "hud_cards", "stations", "navigation", "lifecycle", "hotkey_context", "geometry", "small_client", "answers"):
+                for scenario in ("compact", "hud_cards", "science", "stations", "navigation", "lifecycle", "hotkey_context", "geometry", "small_client", "answers"):
                     with self.subTest(profile=profile, scenario=scenario):
                         directory = root / (profile + "-" + scenario)
                         directory.mkdir()
@@ -300,6 +300,37 @@ def exercise(scenario, profile, directory):
                 assert desktop.foreground_id == desktop.target.hwnd and not desktop.restores
             finally:
                 clock.doCleanups()
+
+        elif scenario == "science":
+            from test_edgpt_science import cockpit, example
+            sample = cockpit.Flight()
+            try:
+                sample.setUp()
+                sample.append(*example())
+                reply = sample.page()
+                feed(reply["flight"])
+                panel.gameplay.enqueue(reply["cards"])
+                host.update()
+                settle()
+                assert hud.isVisible()
+                open_by_toggle()
+                panel.selectFlightSection("research")
+                settle()
+                click(command, "scienceGuide")
+                settle()
+                assert panel.flight.ui["science_body"] == "2"
+                assert host.toggle()
+                settle()
+                assert hud.isVisible(), panel.flight.view()["primary"]
+                assert panel.flight.view()["primary"].get("selected_body") == "2"
+                assert "B 1 c" in find(hud, "flightHudTitle").property("text")
+                assert desktop.foreground_id == desktop.target.hwnd
+                sample.append(("FSDJump",dict(SystemAddress=2,StarSystem="Another")))
+                feed(sample.page()["flight"])
+                assert "science_body" not in panel.flight.ui
+                no_flight_windows()
+            finally:
+                sample.doCleanups()
 
         elif scenario == "stations":
             from marvin.core.ipc import StationSearch
