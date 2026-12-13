@@ -480,6 +480,41 @@ def capture(profile, output):
     assert item(command,"scienceSpecies").property("text")!="Electricae pluma"
     assert not item(command,"photoZoom").property("selected")
     assert item(command,"organismPhoto").property("source").fileName()!="gec-201-241.jpg"
+    # Exercise every local frame and every unillustrated species at minimum size.
+    # An unconfirmed colour must be labelled as an example, even with no variant.
+    from marvin.edgpt.edexo import catalogue, habitat
+    db = catalogue()
+    body = panel.view["science"]["bodies"][0]
+    cycle = next(c for c in body["cycles"] if c["current"])
+    for genus, group in db["genera"].items():
+        for species in group["species"]:
+            rows = [p for p in db["photos"] if p["species_id"] == species["id"]]
+            body["cycles"] = [dict(cycle, genus=genus, id=species["id"], name=species["name"],
+                                   species=species["tokens"][0], species_name=species["name"],
+                                   variant=None, variant_name=None, appearance=species["appearance_ru"],
+                                   habitat=habitat(species["conditions"]), base_cr=species["base_cr"],
+                                   distance_m=species["distance_m"])]
+            panel.view["science"]["surface_revision"] = species["id"]
+            panel.flightChanged.emit()
+            QTest.qWait(8)
+            picture = item(command, "organismPhoto")
+            title = item(command, "scienceSpecies")
+            assert title.property("text")==species["name"], species["name"]
+            if not rows:
+                assert picture.property("source").isEmpty() and not picture.isVisible()
+            for index, row in enumerate(rows):
+                if index:
+                    click(command,"photoNext")
+                for _ in range(150):
+                    QTest.qWait(20)
+                    if picture.property("ready") and picture.property("source").fileName()==row["file"]:
+                        break
+                assert picture.isVisible() and picture.property("source").fileName()==row["file"]
+                credit = item(command, "photoCredit")
+                assert not credit.property("truncated") and not title.property("truncated"), row["file"]
+                assert row["author"] in credit.property("text")
+                if row["colour"]:
+                    assert "Пример" in credit.property("text")
     panel.view, panel.ui = before
     panel.flightChanged.emit()
     panel.flightUiChanged.emit()

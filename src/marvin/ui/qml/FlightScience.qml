@@ -266,7 +266,7 @@ ColumnLayout {
                         Txt {text:root.candidate.appearance||"Вид ещё не определён";width:parent.width;strong:true;size:root.compact?15:21;color:FlightTheme.paper;horizontalAlignment:Text.AlignHCenter}
                     }
                     RowLayout {
-                        anchors.left:parent.left;anchors.right:parent.right;anchors.bottom:parent.bottom;anchors.margins:10;anchors.bottomMargin:photo.ready?30:10
+                        anchors.left:parent.left;anchors.right:parent.right;anchors.bottom:parent.bottom;anchors.margins:10;anchors.bottomMargin:photo.ready?credits.height+5:10
                         visible:!root.enlarged
                         ColumnLayout {
                             Layout.fillWidth:true;spacing:1
@@ -280,13 +280,16 @@ ColumnLayout {
                         }
                     }
                     Rectangle {
+                        id:credits
                         visible:photo.ready
-                        color:"#dc050a11";height:25;anchors.bottom:parent.bottom;width:parent.width
+                        color:"#dc050a11";height:width<580?36:25;anchors.bottom:parent.bottom;width:parent.width
                         Line {
                             anchors.fill:parent;anchors.leftMargin:9;anchors.rightMargin:9
-                            objectName:"photoCredit";size:root.compact?11:12;color:FlightTheme.paper;minimumPixelSize:10;fontSizeMode:Text.HorizontalFit
+                            objectName:"photoCredit";size:root.compact?12:13;color:FlightTheme.paper
+                            maximumLineCount:2;minimumPixelSize:11;fontSizeMode:Text.HorizontalFit
                             text:(root.frame.colour?(root.frame.exact?"":"Пример · ")+root.frame.colour+"  /  ":"")+
-                                 (root.frame.author||"")+" · EDAstro · "+(root.frame.permission||"")+" · © Frontier Developments plc"
+                                 (root.frame.author||"")+" · EDAstro"+(credits.width<580?"\n":" · ")+
+                                 (root.frame.permission||"")+" · © Frontier Developments plc"
                         }
                         HoverHandler {id:creditHover}
                         ToolTip.visible:creditHover.hovered;ToolTip.delay:200
