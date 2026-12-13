@@ -44,7 +44,7 @@ class ShellFixture(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.browser.post(ADMIN, data={"secret": "test"})).status_code, 303)
         self.worker(directory / "test.sock", shell_worker, "SOCKET")
 
-    def worker(self, filename, module, endpoint):
+    def worker(self, filename, module, endpoint, group="/test"):
         directory = filename.parent
         path = str(filename)
         self.enterContext(patch.object(shell, endpoint, path))
@@ -59,7 +59,7 @@ class ShellFixture(unittest.IsolatedAsyncioTestCase):
                 conn, _ = await asyncio.get_running_loop().sock_accept(listener)
                 with conn:
                     try:
-                        await asyncio.to_thread(module.serve, conn, "/test")
+                        await asyncio.to_thread(module.serve, conn, group)
                     except OSError:
                         pass
 

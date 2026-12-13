@@ -22,12 +22,12 @@ PREPARE = "marvin_server_prepare_root_script"
 TRUST = "https://approve.test"
 
 
-class RootTests(ShellFixture):
+class RootFixture(ShellFixture):
     async def asyncSetUp(self):
         await super().asyncSetUp()
         self.folder = self.profile.parent
         self.shell.review_origin = TRUST
-        self.worker(self.folder / "root.sock", worker, "ROOT_SOCKET")
+        self.worker(self.folder / "root.sock", worker, "ROOT_SOCKET", "/system.slice/marvin-root@0-123.service")
         self.enterContext(patch.object(worker, "APPROVERS", self.folder))
         self.trusted = await self.enterAsyncContext(httpx.AsyncClient(
             transport=httpx.ASGITransport(app=Reviewer(TRUST, ORIGIN)), base_url=TRUST,
@@ -75,6 +75,8 @@ class RootTests(ShellFixture):
         await self.post(await self.review(op, device))
         return op
 
+
+class RootTests(RootFixture):
     async def test_browser_only_bound_once_and_streams(self):
         async with self.clients():
             args = self.script("echo once >> count; printf '%s' \"$1\"; echo '<script>bad' >&2; exit 7")
