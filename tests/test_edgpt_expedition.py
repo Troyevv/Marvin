@@ -212,6 +212,32 @@ class Log(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(book["summary"]["aboard"], int(scope == original))
                 self.assertEqual(len(book["trips"]), int(scope == original))
 
+    async def test_late_import_and_reopen(self):
+        from contextlib import closing
+        from marvin.core.storage import Store
+        from marvin.edgpt.game import GameData
+        from test_game_projections import LOGIN, journal
+
+        f = self.f
+        key = (await self.call("begin_expedition", trip_name="Дальний путь"))["entry"]
+        f.append(scan("Log", body=3))
+        self.assertEqual((await self.call())["summary"]["aboard"], 0)
+        old = [LOGIN[0], LOGIN[-1], scan(), ("Shutdown", {})]
+        (f.logs / "Journal.00.log").write_text(journal(old, 45), encoding="utf-8")
+        f.scan()
+        page = await self.call()
+        self.assertEqual(page["summary"]["aboard"], 1)
+        self.assertEqual(page["summary"]["resume"]["body_id"], "3")
+        self.assertFalse(f.page()["cards"])
+        with closing(Store(f.logs.parent, "edgpt")) as store:
+            game = GameData(store)
+            with game.read() as (db, c):
+                book = game.expedition(db, c, f.initial["flight"]["scope"])
+            self.assertEqual(book["summary"]["active"], key)
+            self.assertEqual(book["summary"]["aboard"], 1)
+            self.assertEqual(book["summary"]["resume"]["progress"], 1)
+            self.assertIsNone(book["findings"][0]["trip_id"])
+
     async def test_missing_baseline(self):
         self.f.append(("LoadGame", {"FID":"Other","Commander":"Other","Credits":333}))
         page = await self.call()
