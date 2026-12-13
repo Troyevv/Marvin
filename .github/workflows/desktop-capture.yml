@@ -1,64 +1,93 @@
-name: One-off PR 207 checks
+name: Marvin 207 one-off QA Setup and PR Testing
 on: workflow_dispatch
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 jobs:
-  verify:
-    runs-on: windows-latest
-    timeout-minutes: 18
-    strategy:
-      fail-fast: false
-      matrix:
-        test: [command, alert]
-    defaults:
-      run:
-        working-directory: Marvin исходники
-    env:
-      PYTHONUTF8: '1'
-      QT_QUICK_BACKEND: software
-      QT_QPA_PLATFORM: offscreen
+  setup:
+    runs-on: windows-2022
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
-        # Same checkout path as CI
+      - uses: actions/download-artifact@v5
         with:
-          persist-credentials: false
-          ref: 2bdbc2bdc69d522f3044302d538601822a995018
-          path: Marvin исходники
-      - uses: astral-sh/setup-uv@v7
-      - run: uv sync --locked --python 3.12
-      - name: Stage repeat checks on the exact CI merge
+          github-token: ${{ github.token }}
+          run-id: 49151046206
+          name: Marvin-v0.1.1-preview.2073-Windows-x64-attempt-1
+          path: ${{ runner.temp }}/setup
+      - name: Install only on a clean disposable Windows VM and confirm installed build
+        shell: pwsh
+        env:
+          QT_QUICK_BACKEND: software
+          PYTHONUTF8: '1'
         run: |
+          $ErrorActionPreference='Stop'
+          if ((Test-Path "$env:LOCALAPPDATA/Marvin") -or (Test-Path "$env:LOCALAPPDATA/MarvinApp")) { throw "QA requires clean Windows user" }
+          $dir="$env:RUNNER_TEMP/setup"
+          if ((Get-Content "$dir/REVISION.txt" -Raw).Trim() -ne '2bdbc2bdc69d522f3044302d538601822a995018') { throw 'Wrong revision' }
+          $setup=Get-Item "$dir/MarvinApp-preview-Setup.exe"
+          Write-Host "QA_SETUP_SHA256" (Get-FileHash $setup.FullName -Algorithm SHA256).Hash
+          $installer=Start-Process -FilePath $setup.FullName -ArgumentList '--silent' -Wait -PassThru
+          if ($installer.ExitCode) { throw "Installer exit $($installer.ExitCode)" }
+          $current="$env:LOCALAPPDATA/MarvinApp/current"
+          if ((Get-Content "$current/REVISION.txt" -Raw).Trim() -ne '2bdbc2bdc69d522f3044302d538601822a995018') { throw 'Wrong installed revision' }
+          if ((Get-Content "$current/update-key.txt" -Raw).Trim() -cne 'SXXaJxDwKPiYvaGVJ0ouZBQGLMPnV915rtd93PZh7V0=') { throw 'Wrong QA key' }
+          Write-Host "QA_INSTALLED_REVISION" (Get-Content "$current/REVISION.txt" -Raw).Trim()
           @'
-          import os,sys,unittest,ctypes
-          from pathlib import Path
-          sys.path.insert(0,str(Path.cwd()/"tests"))
-          if len(sys.argv)>1:
-              assert not ctypes.windll.shell32.IsUserAnAdmin()
-              os.environ["MARVIN_REQUIRE_STANDARD_DIAGNOSTICS"]="1"
-              tests=[
-                  ("test_system_commands.NativeCommandFailures.test_unconfirmed_process_exit_never_reports_cancellation",3),
-                  ("test_system_commands.NativeCommandFailures.test_resume_boundary_and_tree_cleanup",2),
-                  ("test_system_commands.CommandTests.test_native_shells_and_stop",10),
-              ]
-          else:
-              tests=[("test_system_diagnostics.Diagnostics.test_adaptive_sampler_and_passive_reads",12),("test_dot_runtime.DotRuntimeTest.test_disabled_dot_still_displays_one_local_memory_alert",12)]
-          failed=0
-          for case,count in tests:
-              errors=0
-              for i in range(count):
-                  print("PROBE",case,i,flush=True)
-                  r=unittest.TextTestRunner(verbosity=0,stream=sys.stdout).run(unittest.defaultTestLoader.loadTestsFromName(case))
-                  errors+=int(not r.wasSuccessful() or bool(r.skipped))
-                  if errors>=2:break
-              print("QA_RESULT",case,i+1,errors,flush=True)
-              failed+=errors
-          sys.exit(int(bool(failed)))
-          '@ | Set-Content -Encoding utf8 ./probe.py
-      - name: Monitor cancellation on ordinary Windows account
-        if: matrix.test == 'command'
+          from marvin.updates import transaction as tx
+          from marvin.pr_testing import artifacts, session
+          from marvin.core import ipc
+          import socket, time, subprocess
+          assert tx.installed() and artifacts.ZIP_IDLE_SECONDS==600
+          with socket.socket() as sock:
+              sock.bind(("127.0.0.1",0))
+              port=sock.getsockname()[1]
+          child=subprocess.Popen([str(tx.CURRENT/"Marvin.exe"),"--port",str(port)])
+          deadline=time.monotonic()+90
+          try:
+              while time.monotonic()<deadline:
+                  try:
+                      state=ipc.request(tx.PROFILE,"status")
+                  except (OSError,ValueError):
+                      time.sleep(.5)
+                      continue
+                  if state.get("ui_pid") and state.get("mcp")=="listening":
+                      assert state["updates"]["enabled"] and state["onboarding"]["installed"]
+                      print("QA_SETUP_READY",state["onboarding"]["mode"],"panel + runtime + installed updates",flush=True)
+                      break
+                  time.sleep(.5)
+              else: raise RuntimeError("No installed UI")
+          finally:
+              ipc.request(tx.PROFILE,"shutdown")
+              child.wait(60)
+          '@ | Set-Content "$dir/probe.py" -Encoding ascii
+          & "$current/python/python.exe" -I "$dir/probe.py"
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Catalog, recheck, download, verify and unpack
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          New-Item -ItemType File -Path "$env:RUNNER_TEMP/cases.txt" | Out-Null
-          ./ci/analysis-test-account.ps1 -Python (Resolve-Path .venv/Scripts/python.exe) -Suite (Resolve-Path probe.py) -Selection "$env:RUNNER_TEMP/cases.txt"
-      - name: Monitor local alerts through runtime and native windows
-        if: matrix.test == 'alert'
-        run: .venv/Scripts/python.exe probe.py
+          $current="$env:LOCALAPPDATA/MarvinApp/current"
+          @'
+          import json, os, time, tempfile
+          from pathlib import Path
+          with tempfile.TemporaryDirectory() as work:
+              root=Path(work)
+              from marvin.updates import transaction as tx
+              assert tx.installed()
+              from marvin.pr_testing import artifacts as a
+              row=a.selection(a.github('pulls/207'))
+              print("QA_SELECTION",json.dumps({k:row[k] for k in ('pr','head','currentMerge','merge','ci','package','freshness','ready','canLaunch','reason')},ensure_ascii=False),flush=True)
+              assert row['ready'] and row['canLaunch']
+              build=a.Build.model_validate(row['build'])
+              assert build.head=='3f52a818b183b57caad2365395823fc07dc62a92' and build.revision=='2bdbc2bdc69d522f3044302d538601822a995018' and build.run==49150950122
+              a.recheck(build)
+              target=root/"verified"
+              started=time.monotonic()
+              a.prepare(build, root, target, print)
+              assert (target/"REVISION.txt").read_text().strip()==build.revision and (target/"Marvin.exe").is_file()
+              a.recheck(build)
+              print("QA_PREPARED",build.name,build.artifact,build.checksum,build.size,round(time.monotonic()-started,3),flush=True)
+          '@ | Set-Content "$env:RUNNER_TEMP/verify-pr.py" -Encoding utf8
+          & "$current/python/python.exe" -I "$env:RUNNER_TEMP/verify-pr.py"
+          if ($LASTEXITCODE) { exit 1 }
