@@ -19,17 +19,18 @@ ACTIONS = {
                     "SAAScanComplete", "ScanOrganic", "SellOrganicData"),
     "combat": ("Died",),
 }
-ACTIONS_SQL = " OR ".join(
-    "(h.section='" + section + "' AND h.action IN (" + ",".join(repr(a) for a in actions) + "))"
-    for section, actions in ACTIONS.items()
-)
+EVENT_NAMES = tuple(action for actions in ACTIONS.values() for action in actions)
+PLACEHOLDERS = ",".join("?" for _ in EVENT_NAMES)
 
 
 def events(db, base):
     seen = set()
-    for r in db.execute(f"""SELECT h.action,h.seq,h.session,h.details,o.source_time
-        FROM game_history h JOIN observations o ON o.seq=h.seq
-        WHERE h.edition=? AND h.scope=? AND ({ACTIONS_SQL}) ORDER BY h.ordering""", base):
+    for r in db.execute(f"""SELECT h.action,h.section,h.seq,h.details,o.source_time
+        FROM game_history h INDEXED BY query_history_action JOIN observations o ON o.seq=h.seq
+        WHERE h.edition=? AND h.scope=? AND h.action IN ({PLACEHOLDERS})
+        ORDER BY h.ordering""", (*base, *EVENT_NAMES)):
+        if r["action"] not in ACTIONS.get(r["section"], ()):
+            continue
         action = r["action"]
         stamp = moment(r["source_time"])
         if stamp and action in ("ScanOrganic", "SellOrganicData", "Died", "FSDJump", "CarrierJump"):
@@ -127,7 +128,7 @@ def read(db, control, scope):
     starts = [moment(t["started"]) for t in trips]
     ends = [moment(t["ended"]) for t in trips]
     active = trips[-1]["id"] if trips and not trips[-1]["ended"] else None
-    stops, sales, entries = [], [], []
+    stops, sales = [], []
     findings, names = {}, {}
     pending = defaultdict(list)
     known = False
@@ -148,7 +149,10 @@ def read(db, control, scope):
         if action == "DamagedRecord" or stamp is None:
             known = False
             issues.add("incomplete_journal")
-        if action in ("LoadGame", "Shutdown", "DamagedRecord", "LeaveBody", "Died"):
+        if action in ("LoadGame", "Shutdown") and last_sample:
+            # The journal has not confirmed whether the sampler survived a new game session.
+            last_sample["finding"]["previous_session"] = True
+        if action in ("DamagedRecord", "LeaveBody", "Died", "ClearSavedGame"):
             last_sample = None
         if action == "LoadGame":
             location = system = current = None
@@ -157,7 +161,9 @@ def read(db, control, scope):
         if action in ("FSDJump", "Location", "CarrierJump", "Docked"):
             address = uid(data.get("SystemAddress"))
             if address != location or action in ("FSDJump", "CarrierJump"):
-                current = last_sample = None
+                current = None
+                if last_sample and (action != "Location" or address != last_sample["finding"]["address"]):
+                    last_sample = None
             location, system = address, text(data.get("StarSystem"))
             if location and system:
                 names[location] = system
@@ -172,6 +178,7 @@ def read(db, control, scope):
             event["body_id"] = bid
             body = current["bodies"].setdefault(bid, dict(body_id=bid, name=None, organisms={}))
             body["name"] = text(data.get("BodyName")) or body["name"]
+            event["body"] = body["name"]
         if action == "Died":
             # Journal v38 §5.3 does not certify destruction of unsold biology.
             for group in pending.values():
@@ -205,9 +212,11 @@ def read(db, control, scope):
             elif stage == "Analyse":
                 progress = 3
             else:
-                progress = 2 if last_sample and last_sample["key"] == key and last_sample["progress"] else None
+                progress = None
+                if last_sample and last_sample["key"] == key and last_sample["progress"]:
+                    progress = min(3, last_sample["progress"] + 1)
             event.update(stage=stage, name=item["name"], progress=progress)
-            found = dict(**item, address=addr, system=names.get(addr), body_id=bid,
+            found = dict(**item, address=addr, system=names.get(addr), body_id=bid, body=body["name"],
                          seq=seq, time=when, trip_id=trip, stop_id=current["id"],
                          progress=progress, stage=stage, state="sampling")
             body["organisms"][key] = found
@@ -219,10 +228,21 @@ def read(db, control, scope):
             else:
                 last_sample = dict(key=key, progress=progress, finding=found)
         elif action == "SAASignalsFound":
-            event["genera"] = [s for v in data.get("Genuses") or [] if isinstance(v, dict)
-                               and (s := text(v.get("Genus_Localised")))] if isinstance(data.get("Genuses"), list) else []
+            genera = data.get("Genuses")
+            if isinstance(genera, list):
+                event["genera"] = [s for v in genera[:4] if isinstance(v, dict)
+                                   and (s := text(v.get("Genus_Localised")))]
+        elif action == "FSSBodySignals":
+            signals = data.get("Signals")
+            if isinstance(signals, list):
+                event["bio"] = next((v.get("Count") for v in signals if isinstance(v, dict)
+                    and v.get("Type") == "$SAA_SignalType_Biological;"
+                    and type(v.get("Count")) is int and v["Count"] >= 0), None)
         current["events"].append(event)
-        entries.append(event)
+    if "incomplete_journal" in issues:
+        for found in findings.values():
+            if found["state"] == "aboard":
+                found["state"] = "uncertain_gap"
     if not known:
         issues.add("unknown_initial_inventory")
     cargo = [f for f in findings.values() if f["state"] == "aboard"]
@@ -232,6 +252,7 @@ def read(db, control, scope):
     summary = dict(active=active, baseline_known=known, limitations=sorted(issues),
                    aboard=len(cargo), uncertain=len(uncertain), priced=len(priced), base_cr=base_cr,
                    possible_bonus_cr=4 * base_cr if base_cr is not None else None,
+                   maximum_cr=5 * base_cr if base_cr is not None else None,
                    last_system=system, address=location, resume=last_sample and last_sample["finding"])
     spans = play_times(db, base)
     clock = datetime.now(UTC)
@@ -239,11 +260,11 @@ def read(db, control, scope):
         period = [s for s in sales if s["trip_id"] == t["id"]]
         seconds = elapsed(spans, start, end or clock)
         attributable = [s for s in period if s["attributed_trip"] == t["id"]]
-        complete = t["id"] not in missing_sales
+        complete = t["id"] not in missing_sales and "missing_time" not in issues
         value = sum(s["value_cr"] for s in period) if complete else None
         bonus = sum(s["bonus_cr"] for s in period) if complete else None
         paid = value + bonus if complete else None
-        income = sum(s["paid_cr"] for s in attributable) if complete and len(attributable) == len(period) else None
+        income = paid if complete and len(attributable) == len(period) and "incomplete_journal" not in issues else None
         t.update(duration_s=max(0, int(((end or clock) - start).total_seconds())), play_s=seconds,
                  value_cr=value, bonus_cr=bonus, paid_cr=paid, attributed_cr=income,
                  reason="incomplete_sale" if not complete else "unattributed_sales" if income is None
@@ -292,6 +313,8 @@ def panel(book, cmd):
         for item in b["organisms"] or [None]:
             bodies.append(dict(body_id=b["body_id"], body=b["name"], sample=item))
     events = stop["events"] if stop else []
+    # The compact stop dossier and full list both retain the newest observations.
+    bodies.sort(key=lambda b: int((b["sample"] or {}).get("seq", 0)), reverse=True)
     tab = cmd.journal_tab
     if tab == "archive":
         items = [t for t in reversed(book["trips"]) if t["ended"]]

@@ -84,6 +84,7 @@ class Log(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(before["possible_bonus_cr"], 9662000)
         sale = ("SellOrganicData", dict(MarketID=11, BioData=[SALE]))
         f.append(sale, sale)
+        self.assertEqual(len([c for c in f.page()["cards"] if c["title"]=="Проданы биоданные"]), 1)
         page = await self.call(journal_tab="sales")
         self.assertEqual(page["count"], 1)
         self.assertEqual(page["summary"]["aboard"], 0)

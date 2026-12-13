@@ -56,6 +56,17 @@ class SearchFixture(QObject):
         from marvin.ui.stations import StationPanel
         return StationPanel.organismPhotos(self, genus, species_id, variant)
 
+    expeditionChanged = Signal()
+    expeditionState = Property("QVariantMap",lambda s:getattr(s,"trip",{}),notify=expeditionChanged)
+
+    @Slot(str,"QVariantMap")
+    def journal(self, action, fields):
+        from marvin.edgpt.expedition import panel
+        from test_edgpt_stations import ipc
+        self.panel.actions.append((action,fields))
+        self.trip = dict(panel(self.diary,ipc(action,**fields)), phase="done", current=True)
+        self.expeditionChanged.emit()
+
     surfaceMarked = Signal(bool)
     @Slot(str,str,str,bool)
     def markSurface(self,address,body,genus,skipped):
@@ -521,6 +532,75 @@ def capture(profile, output):
                 assert row["author"] in credit.property("text")
                 if row["colour"]:
                     assert "Пример" in credit.property("text")
+    from datetime import timedelta
+    from test_edgpt_expedition import SALE, scan
+    from test_edgpt_surface import event
+    from marvin.edgpt import expedition
+    f = cockpit.Flight()
+    try:
+        f.setUp()
+        now = f.clock
+        def intervals(db):
+            for i, name, begin, end in [(1,"Прошлый рейс",now-timedelta(days=3),now-timedelta(days=2)),
+                                         (2,"Odyssey",now-timedelta(hours=13),None)]:
+                db.execute("INSERT INTO knowledge_expeditions VALUES(?,?,?,?,?,?)",
+                           (i,f.initial["flight"]["scope"],name,begin.isoformat(),end and end.isoformat(),20000000))
+        f.store.run(intervals)
+        f.clock -= timedelta(hours=12)
+        for i, name in enumerate(("Sol","61 Cygni","Iris Sector DL-Y d9")):
+            f.append(("FSDJump",dict(SystemAddress=40+i,StarSystem=name)))
+            f.clock += timedelta(minutes=28)
+        f.append(scan(SystemAddress=42))
+        f.page()
+        f.append(("SellOrganicData",dict(MarketID=11,BioData=[SALE])))
+        # Historical sales must not reappear on the HUD. Use a separate live receipt.
+        assert not f.page()["cards"]
+        live = cockpit.Flight()
+        try:
+            live.setUp()
+            live.append(("SellOrganicData",dict(MarketID=11,BioData=[SALE])))
+            packet=live.page()
+            panel.view=dict(packet["flight"],primary=packet["cards"][0])
+            panel.flightChanged.emit()
+            snap(hud,"expedition-sale")
+            hud.hide()
+        finally:
+            live.doCleanups()
+        f.clock=now-timedelta(minutes=40)
+        f.append(*example())
+        for i in [3,4]:
+            f.clock+=timedelta(minutes=8)
+            f.append(event("Analyse",Body=i))
+        f.page()
+        fix(f,0,"Log")
+        f.clock+=timedelta(minutes=7)
+        fix(f,620,"Sample")
+        panel.view=f.page()["flight"]
+        with f.module.game.read() as (db,c):
+            panel.stations.diary=expedition.read(db,c,panel.view["scope"])
+    finally:
+        f.doCleanups()
+    panel.flightChanged.emit()
+    click(command,"expeditionTab")
+    snap(command,"expedition-minimum")
+    assert item(command,"tripName").property("text")=="Odyssey"
+    assert item(command,"tripPayment").property("text").split()==["12","077","500","CR"]
+    command.setProperty("availableWidth",1651)
+    command.setProperty("availableHeight",886)
+    snap(command,"expedition")
+    click(command,"tripStop1")
+    assert item(command,"tripSystem").property("text")=="61 Cygni"
+    click(command,"tripStop3")
+    click(command,"tripSamples")
+    snap(command,"expedition-samples")
+    click(command,"tripBack")
+    click(command,"tripHistory")
+    snap(command,"expedition-history")
+    click(command,"tripOpen0")
+    assert item(command,"tripName").property("text")=="Прошлый рейс"
+    click(command,"tripHistory")
+    click(command,"tripResume")
+    assert item(command,"sampleProgress").property("text")=="2 из 3 образцов"
     panel.view, panel.ui = before
     panel.flightChanged.emit()
     panel.flightUiChanged.emit()

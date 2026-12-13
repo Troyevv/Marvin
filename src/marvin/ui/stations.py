@@ -17,6 +17,8 @@ class StationPanel(QObject):
         self.panel = panel
         self.intent = ""
         self.identity = None
+        self.trip_intent = ""
+        self.expedition = {}
         self.delivered = None
         self.guide_error = ""
         self.anchor = None
@@ -127,6 +129,9 @@ class StationPanel(QObject):
         changed = self.identity != identity
         self.identity, self.anchor = identity, anchor
         if changed:
+            self.trip_intent = ""
+            self.expedition = {}
+            self.expeditionChanged.emit()
             self.libraryChanged.emit()
         self.verifying = False
         self.cancel()
@@ -246,6 +251,38 @@ class StationPanel(QObject):
     @Slot("QVariantMap", str)
     def reopen(self, filters, entry):
         self.search(filters, False, "", False, entry)
+
+    expeditionChanged = Signal()
+    expeditionState = Property("QVariantMap", lambda s: s.expedition, notify=expeditionChanged)
+
+    @Slot(str, "QVariantMap")
+    def journal(self, action, fields):
+        self.context_changed()
+        if action not in ("expedition", "begin_expedition", "end_expedition"):
+            return
+        pilot = self.identity
+        self.trip_intent = token = uuid4().hex
+        if not pilot:
+            self.expedition = dict(phase="unavailable")
+            self.expeditionChanged.emit()
+            return
+        self.expedition = dict(self.expedition, phase="loading")
+        self.expeditionChanged.emit()
+
+        def receive(reply):
+            if token != self.trip_intent or pilot != self.identity:
+                return
+            if reply.get("status") == "saved":
+                self.journal("expedition", {})
+                return
+            if "summary" in reply:
+                self.expedition = dict(reply, phase="done")
+            else:
+                self.expedition = dict(phase="error")
+            self.expeditionChanged.emit()
+
+        self.panel.request("edgpt_station_search", dict(fields, action=action, intent=token, pilot=pilot),
+                           receive, key="station-" + token, trusted=True)
 
     @Slot(str, str, str, bool)
     def markSurface(self, address, body, genus, skipped):
