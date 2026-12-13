@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marvin Security — макеты первого релиза</title>
+<style>body{margin:0 auto;padding:16px;max-width:1080px;background:#1f2429;color:#edf0f2;font-family:system-ui,sans-serif}</style>
+</head>
+<body>
+<style>
+#msr{font-family:"Segoe UI",system-ui,sans-serif;color:var(--foreground,#eee);font-size:14px;line-height:1.42;min-width:0}
+#msr *{box-sizing:border-box}#msr [hidden]{display:none!important}
+#msr .review{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:0 0 12px}
+#msr .review label{display:grid;gap:4px}#msr .review select{font:inherit;color:var(--foreground,#eee);background:var(--background,#161616);border:1px solid var(--border,#666);border-radius:6px;padding:7px;max-width:100%}
+#msr .window{--bg:#0c121a;--surface:#151e29;--raised:#222e3e;--line:#304154;--ink:#e9ecf2;--muted:#b4bfce;--accent:#a6d4ff;--on:#0c1826;--sel:#223448;--good:#8dceb1;--warn:#dfbb83;--err:#eea0ab;--r:9px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+#msr .window[data-theme=covas]{--bg:#15120f;--surface:#201c18;--raised:#332b22;--line:#443a30;--accent:#ffb55e;--on:#20160c;--sel:#382c20}
+#msr .titlebar{display:grid;grid-template-columns:145px 1fr 85px;align-items:center;min-height:44px;background:var(--bg);border-bottom:1px solid var(--line);padding:0 13px;color:var(--muted);font-size:12px}
+#msr .brand{color:var(--accent);font-size:18px;letter-spacing:.13em;font-weight:650}#msr .titlebar span:nth-child(2){text-align:center}#msr .window-controls{text-align:right;word-spacing:6px}
+#msr .layout{display:grid;grid-template-columns:142px minmax(0,1fr);min-height:515px;position:relative}
+#msr aside{display:flex;flex-direction:column;gap:5px;padding:14px 8px;background:var(--surface);border-right:1px solid var(--line);color:var(--muted)}
+#msr .navrow{padding:9px 10px;display:flex;gap:9px;align-items:center;border-radius:6px;white-space:nowrap}#msr .navrow.selected{background:var(--sel);color:var(--accent);box-shadow:inset 2px 0 var(--accent);font-weight:600}
+#msr .navrow small{font-size:14px;width:15px;text-align:center}#msr .aside-foot{margin:auto 10px 0;color:var(--good);font-size:12px}
+#msr .view{min-width:0;padding:24px clamp(15px,3vw,34px);position:relative}
+#msr .crumb{color:var(--muted);font-size:12px;margin:0 0 7px}#msr .head{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap}
+#msr h2,#msr h3,#msr p{margin:0}#msr h2{color:var(--ink);font-size:28px;line-height:1.16;font-weight:650}#msr h3{color:var(--ink);font-size:16px;font-weight:650}#msr .sub,#msr .muted{color:var(--muted)}#msr .small{font-size:12px}#msr .caption{margin-top:11px}
+#msr .tabs{display:flex;gap:5px;border-bottom:1px solid var(--line);margin:0 0 18px;flex-wrap:wrap}
+#msr .tab{font:inherit;color:var(--muted);background:none;border:0;border-bottom:2px solid transparent;padding:8px 11px}#msr .tab[aria-current=true]{color:var(--accent);border-bottom-color:var(--accent);background:var(--sel);border-radius:6px 6px 0 0}
+#msr .section{margin-top:16px}#msr .cardx{padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);min-width:0}#msr .two{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:12px}#msr .stack{display:grid;gap:10px}#msr .cluster{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#msr .spread{justify-content:space-between}#msr .start{align-items:flex-start}
+#msr .status{color:var(--muted);font-size:12px;white-space:normal}#msr .accent{color:var(--accent)}#msr .warn{color:var(--warn)}#msr .err{color:var(--err)}#msr .good{color:var(--good)}
+#msr .cta{font:inherit;line-height:1.3;font-weight:550;border:1px solid var(--line);background:var(--raised);color:var(--ink);padding:8px 12px;border-radius:6px;min-height:36px;text-align:center}
+#msr .cta.primary{background:var(--accent);color:var(--on);border-color:transparent}#msr .cta.quiet{background:transparent;color:var(--muted)}#msr .cta[disabled]{opacity:.54}#msr button[data-go],#msr button[data-effect],#msr .tab{cursor:pointer}
+#msr a{color:var(--accent)}#msr input:not([type=checkbox]){background:var(--bg);color:var(--ink);padding:9px 10px;border:1px solid var(--line);border-radius:6px;font:inherit;width:100%;margin-top:4px;box-sizing:border-box}#msr input[type=checkbox]{accent-color:var(--accent)}
+#msr .drop{padding:16px;background:var(--surface);border:1px dashed var(--line);border-radius:var(--r);display:grid;grid-template-columns:1fr max-content;gap:10px;align-items:center}
+#msr .call{background:var(--sel);border-radius:6px;border-left:3px solid var(--accent);padding:10px 12px;color:var(--ink)}#msr .call.warning{border-left-color:var(--warn)}#msr .call.error{border-left-color:var(--err)}
+#msr .tablex{width:100%;border-collapse:collapse;table-layout:fixed;margin:3px 0 0;text-align:left}#msr .tablex th,#msr .tablex td{padding:8px 6px;text-align:left;overflow-wrap:anywhere;vertical-align:top;border-bottom:1px solid var(--line)}#msr .tablex th{color:var(--muted);font-size:12px;font-weight:550}#msr .tablex tr:last-child td{border-bottom:0}#msr .tablex th:first-child,#msr .tablex td:first-child{padding-left:0}#msr .tablex th:last-child,#msr .tablex td:last-child{padding-right:0}
+#msr .values{display:flex;gap:10px 24px;flex-wrap:wrap;margin:12px 0 0}#msr .values div{min-width:70px}#msr .values b{display:block;color:var(--ink);font-size:22px;line-height:1.15;font-variant-numeric:tabular-nums}#msr .values span{color:var(--muted);font-size:12px}#msr code{font:12px "Cascadia Mono",monospace;overflow-wrap:anywhere;color:var(--ink)}
+#msr .meter{height:5px;background:var(--raised);border-radius:4px;margin:9px 0 3px;overflow:hidden}#msr .meter span{display:block;height:100%;background:var(--accent);border-radius:4px}
+#msr .choices{display:grid;gap:8px}#msr .choice{display:block;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:10px 12px;color:var(--ink);font:inherit}#msr .choice[aria-pressed=true]{border-color:var(--accent);background:var(--sel)}#msr .choice strong{display:block}#msr .choice span{display:block;color:var(--muted);font-size:12px}
+#msr .veil{position:absolute;inset:0;background:#080b0fbb;display:grid;align-content:center;justify-items:center;padding:15px;z-index:2}#msr .dialog{width:min(100%,575px);padding:19px;border:1px solid var(--line);background:var(--surface);border-radius:12px;box-shadow:0 16px 42px #0006}#msr .dialog h2{font-size:23px}
+#msr .dialog footer{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px}#msr .dialog .objects{margin:10px 0}#msr .object{padding:8px 0;display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#msr .bottom{color:var(--muted);font-size:12px;padding:8px 13px;display:flex;gap:13px;border-top:1px solid var(--line)}
+#msr details{margin-top:10px}#msr summary{color:var(--accent);cursor:pointer}#msr .result-tags{margin-top:8px}#msr .explain{margin:10px 0;color:var(--muted)}#msr .listx{padding-left:19px;margin:0}#msr .listx li+li{margin-top:6px}
+@media (max-width:690px){#msr .layout{grid-template-columns:44px minmax(0,1fr)}#msr aside{padding:11px 5px}#msr .navrow{padding:9px 6px;justify-content:center}#msr .navrow span,#msr .aside-foot{display:none}#msr .view{padding:17px 13px}#msr .two{grid-template-columns:1fr}#msr .titlebar{grid-template-columns:95px 1fr 55px}#msr .brand{font-size:15px}#msr .titlebar span:nth-child(2){font-size:11px}#msr h2{font-size:23px}}
+@media (max-width:425px){#msr .layout{grid-template-columns:1fr}#msr aside{display:none}#msr .drop{grid-template-columns:1fr}#msr .titlebar{grid-template-columns:82px 1fr 45px}#msr .window-controls{word-spacing:0}#msr .view{padding:13px}#msr .tablex{font-size:12px}}
+</style>
+<div id="msr" lang="ru">
+  <div class="review">
+    <label>Экран макета<select id="msr-screen"></select></label>
+    <label>Тема<select id="msr-theme"><option value="marvin">MARVIN</option><option value="covas">COVAS</option></select></label>
+  </div>
+  <div class="window" data-theme="marvin">
+    <div class="titlebar"><span class="brand">◇ MARVIN</span><span>Центр управления</span><span class="window-controls" aria-hidden="true">− □ ×</span></div>
+    <div class="layout">
+      <aside aria-label="Разделы центра управления"><div class="navrow"><small aria-hidden="true">▦</small><span>Обзор</span></div><div class="navrow selected"><small aria-hidden="true">◇</small><span>Модули</span></div><div class="navrow"><small aria-hidden="true">▤</small><span>Задачи</span></div><div class="navrow"><small aria-hidden="true">◷</small><span>История</span></div><div class="navrow"><small aria-hidden="true">⚙</small><span>Настройки</span></div><span class="aside-foot">● Сервис работает</span></aside>
+      <main class="view" aria-label="Marvin Security"><div class="crumb">Модули › Marvin Security</div><div class="head"><h2>Marvin Security</h2><span class="status" id="msr-connection"></span></div><nav class="tabs" aria-label="Разделы Security"><button class="tab" type="button" data-go="check">Проверка</button><button class="tab" type="button" data-go="history">История</button><button class="tab" type="button" data-go="settings">Настройки</button></nav><div id="msr-content"></div></main>
+      <div class="veil" id="msr-overlay" hidden></div>
+    </div>
+    <div class="bottom"><span><b class="good">●</b> Сервис работает</span><span>Локальный профиль</span></div>
+  </div>
+  <p class="caption small muted">Демонстрационные файлы, значения и обнаружения.</p>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('msr');
+  const picker = root.querySelector('#msr-screen');
+  const theme = root.querySelector('#msr-theme');
+  const windowView = root.querySelector('.window');
+  const mount = root.querySelector('#msr-content');
+  const overlay = root.querySelector('#msr-overlay');
+  const connection = root.querySelector('#msr-connection');
+  const oneHash = '823b4c335315873f2a0a9b5b9703ce3d0d0e25df4106be3775f9a5bb669b39ed';
+  const secondHash = 'c41b9067c363743450f53ab7d38a228b44f6301d3cbc735514c80d2695ee02e8';
+  const thirdHash = '71cd3ada955fb728971d7b178bdddf7847a3a568d5a5b05651dfc7cf420c82488';
+  const labels = [['first','Первое открытие'],['wizard','Мастер · получить ключ'],['entry','Мастер · вставить ключ'],['success','Успешное подключение'],['error','Ошибка подключения'],['check','Основная страница'],['mode','Выбор режима'],['active','Активная проверка'],['one','Отправка одного файла'],['batch','Пакетная отправка'],['file','Отчёт по файлу'],['archive','Отчёт по архиву'],['history','История проверок'],['settings','Настройки модуля'],['quota','Исчерпана квота'],['budget','Продолжение проверки'],['password','Пароль архива']];
+  const names = Object.fromEntries(labels);
+  const modes=[['Обычная','Хеш выбранного файла или архива целиком.'],['Приоритетная глубокая','Исполняемый код, установщики и вероятные кандидаты.'],['Полная глубокая','Все доступные файлы в пределах бюджета.']];
+  let current='check';
+  let mode=1;
+  let chosen=[true,true,true];
+  let restoreFocus=null;
+  const b=(name,go,style='')=>`<button type="button" class="cta ${style}"${go?` data-go="${go}"`:''}>${name}</button>`;
+  const line=(heading,copy)=>`<div class="stack"><h3>${heading}</h3><p class="muted">${copy}</p></div>`;
+  const call=(html,kind='')=>`<div class="call ${kind}">${html}</div>`;
+  const nums=(values)=>`<div class="values">${values.map(([n,t])=>`<div><b>${n}</b><span>${t}</span></div>`).join('')}</div>`;
+  const table=(headers,rows)=>`<table class="tablex"><thead><tr>${headers.map(x=>`<th scope="col">${x}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const pair=(a,b)=>`<div class="two"><div class="cardx stack">${a}</div><div class="cardx stack">${b}</div></div>`;
+  const foot=(...buttons)=>`<div class="cluster section">${buttons.join('')}</div>`;
+  const uploadExplain='VirusTotal получит содержимое выбранных файлов. Отчёт может быть доступен сообществу, а образец — партнёрам и допущенным клиентам. Исключите файлы с персональными или конфиденциальными данными.';
+  const queue=()=>table(['Файл','Размер','Состояние'],[['Mods-pack.7z','38,4 GiB','В очереди'],['Setup-example.exe','86,2 MB','В очереди'],['Example-tools.dll','12,4 MB','В очереди']]);
+  const sampleDetections=()=>table(['Движок','Оригинальное обнаружение','Категория'],[['Microsoft','<code>Trojan:Win32/Wacatac.B!ml</code>','malicious'],['Kaspersky','<code>HEUR:Trojan.Win32.Generic</code>','malicious'],['ESET','<code>Win64/HackTool.Agent</code>','suspicious']]);
+  const views={
+    first:()=>pair(`${line('Подключите VirusTotal','Проверьте скачанные программы, установщики и архивы. Marvin сначала ищет готовый отчёт по SHA‑256.')}${foot(b('Настроить подключение','wizard','primary'),b('У меня есть ключ','entry','quiet'))}`,`${line('Персональный API-ключ','Нужен бесплатный аккаунт VirusTotal Community для некоммерческого использования.')}${nums([['4','запроса в минуту'],['500','запросов в сутки']])}`),
+    wizard:()=>pair(`<h3>Аккаунт VirusTotal</h3><ol class="listx"><li>Откройте страницу регистрации. Заполните форму <b>Join our community</b> или выберите вход через Google, GitHub либо Microsoft.</li><li>В форме с email ознакомьтесь с условиями и нажмите <b>Join us</b>. Если VirusTotal пришлёт письмо для активации, откройте ссылку из письма.</li><li>Если аккаунт уже есть, выберите <b>Sign in</b>.</li></ol><div class="cluster"><a class="cta" href="https://www.virustotal.com/gui/join-us" target="_blank" rel="noopener noreferrer">Открыть VirusTotal</a></div>`,`${line('Получите API-ключ','После входа откройте страницу API-ключа, скопируйте его и вернитесь в Marvin.') }<div class="cluster"><a class="cta" href="https://www.virustotal.com/gui/my-apikey" target="_blank" rel="noopener noreferrer">Открыть страницу API-ключа</a>${b('Ввести ключ','entry','primary')}</div>`),
+    entry:()=>pair(`<h3>Вставьте персональный ключ</h3><label>API-ключ<input type="password" readonly value="demo-value" aria-label="Макет поля API-ключа"></label><p class="muted small">Ключ будет зашифрован и сохранён в профиле Windows после проверки.</p><div class="cluster">${b('Проверить и сохранить','success','primary')}${b('Назад','wizard','quiet')}</div>`,line('Как получить ключ','Войдите на сайте VirusTotal и откройте страницу API-ключа. Используйте ключ только в Marvin и в доверенных приложениях.')),
+    success:()=>pair(`<h3 class="good">✓ Подключение подтверждено</h3><p>VirusTotal принял ключ. Ключ сохранён в защищённом профиле Windows.</p><div class="cluster">${b('Перейти к проверке','check','primary')}</div>`,line('Как начнётся проверка','Выберите файлы или перетащите их из Проводника. Marvin покажет этап и доступный отчёт.')),
+    error:()=>pair(`<h3 class="err">Ключ не принят</h3>${call('VirusTotal сообщил, что ключ недействителен. Скопируйте ключ целиком и повторите проверку.','error')}<label>Новый ключ<input type="password" readonly placeholder="Вставьте ключ из VirusTotal"></label><div class="cluster">${b('Повторить проверку','entry','primary')}${b('Как получить ключ','wizard','quiet')}</div>`,line('Если аккаунт ещё не активирован','Выполните инструкции VirusTotal, войдите на сайте и откройте страницу API-ключа.')),
+    check:()=>`<div class="drop">${line('Добавьте файлы для проверки','Перетащите сюда файлы или архивы из Проводника.')}${b('Выбрать файлы','mode')}</div><div class="cluster spread section">${line('Очередь','3 файла · 38,5 GiB')}${b(modes[mode][0]+' ▾','mode')}</div>${queue()}<div class="cluster spread section"><span class="muted small">Оценка запросов появится после чтения каталога.</span>${b('Проверить','active','primary')}</div>`,
+    mode:()=>pair(`<h3>Режим проверки</h3><div class="choices">${modes.map(([t,d],i)=>`<button class="choice" type="button" data-effect="mode" data-index="${i}" aria-pressed="${mode===i}"><strong>${t}</strong><span>${d}</span></button>`).join('')}</div><div class="cluster">${b('Применить','check','primary')}</div>`,`<h3>Оценка для Mods-pack.7z</h3><p>${mode===0?'До 1 запроса по хешу.':mode===1?'До 38 запросов по кандидатам. Кеш уточнит расход.':'До 1 248 запросов до дедупликации и кеша. Проверку можно продолжить частями.'}</p><p class="muted small">При максимальных 4 запросах/мин 38 запросов занимают около 10 мин. Время чтения и анализа VirusTotal считается отдельно.</p>`),
+    active:()=>`<div class="cardx stack"><div class="cluster spread"><h3>Чтение архива</h3><span class="status">1 из 3 объектов</span></div><p>Mods-pack.7z</p><div class="meter" role="progressbar" aria-label="Прочитано из архива" aria-valuenow="32" aria-valuemin="0" aria-valuemax="100"><span style="width:32%"></span></div><p class="muted small">12,4 из 38,4 GiB · 18 из 38 кандидатов получили отчёт</p></div><div class="section">${table(['Файл','Этап','Отчёт'],[['Mods-pack.7z','Чтение архива','<span class="warn">Частичное покрытие</span>'],['Setup-example.exe','Анализ VirusTotal','Ожидание ответа'],['Example-tools.dll','Завершено',b('Открыть','file','quiet')]])}</div>${foot(b('Отменить','history'),b('Показать частичный отчёт','archive','quiet'))}`,
+    file:()=>`<div class="cluster spread"><div><h3>Example-tools.dll</h3><p class="muted small">12,4 MB · проверка завершена</p></div>${b('Открыть отчёт в VirusTotal',null)}</div><p class="caption"><span class="small muted">SHA‑256 </span><code>${oneHash}</code></p><div class="cluster result-tags small muted"><span>Анализ 13.12.2026 18:31 UTC</span><span>Получен 13.12.2026 18:40 UTC</span><span>Источник · локальный кеш</span></div>${nums([['3 / 72','движка с детектами'],['65','без детектов'],['4','без результата']])}<p class="muted small caption">malicious 2 · suspicious 1 · undetected 59 · harmless 6 · timeout 2 · failure 1 · type-unsupported 1</p><div class="section"><h3>Сработавшие движки</h3>${sampleDetections()}</div><details><summary>Остальные движки</summary><div class="two"><label>Поиск по движку<input readonly placeholder="Имя движка"></label><label>Категория<br><select aria-label="Фильтр по категории"><option>Все категории</option><option>undetected</option><option>harmless</option><option>timeout</option></select></label></div>${table(['Движок','Категория'],[['Avast','undetected'],['BitDefender','undetected'],['ClamAV','timeout']])}</details><p class="muted small caption">Срабатывания — результаты отдельных движков. Их наличие само по себе не доказывает заражение.</p>`,
+    archive:()=>`<div class="cluster spread"><div><h3>Mods-pack.7z</h3><p class="muted small">38,4 GiB · приоритетная глубокая</p></div><span class="warn">Проверено частично</span></div><div class="call section"><b>Контейнер</b> · отчёт найден · 0 / 70 движков с детектами</div>${nums([['1 248','найдено файлов'],['35','уникальных хешей'],['32','файла с отчётом'],['2','с детектами'],['6','без отчёта'],['1 210','пропущено']])}<div class="section"><h3>Срабатывания по файлам</h3>${table(['Вложение','Движок и обнаружение'],[[`mods/Example-tools.dll`, `Microsoft · <code>Trojan:Win32/Wacatac.B!ml</code><br>ESET · <code>Win64/HackTool.Agent</code>`],['extras/setup.cmd','Kaspersky · <code>HEUR:Trojan.Win32.Generic</code>']])}</div><p class="muted small caption">1 208 файлов вне приоритетного режима · 2 защищены паролем · для 6 кандидатов отчёт пока недоступен.</p>${foot(b('Отчёт по вложению','file'),b('Указать пароль','password','quiet'))}`,
+    history:()=>`<div class="cluster spread"><h3>История проверок</h3><span class="muted small">Локальная история</span></div><div class="section">${table(['Объект','Дата и результат','Действие'],[['Mods-pack.7z','13.12.2026 18:40 · частично',b('Открыть','archive','quiet')],['Example-tools.dll','13.12.2026 18:34 · завершено',b('Открыть','file','quiet')],['Installer-pack.zip','13.12.2026 17:20 · ожидание квоты',b('Посмотреть','quota','quiet')]])}</div>${foot(b('Начать проверку','check','primary'))}`,
+    settings:()=>pair(`<h3>Подключение VirusTotal</h3><p class="good">✓ Ключ подтверждён</p><p class="muted">Последняя проверка 13.12.2026 18:40 UTC · ключ сохранён в Windows</p><div class="cluster">${b('Проверить','success')}${b('Заменить ключ','entry')}${b('Удалить ключ','first','quiet')}${b('Инструкция','wizard','quiet')}</div><h3>Квота Public API</h3><p>4 запроса в минуту · 500 в сутки</p><p class="muted small">Marvin сегодня: 38 запросов. Остаток у VirusTotal: недоступен.</p>`,`<h3>Бюджет проверки</h3><label>Новые запросы за проход<input readonly value="100"></label><label>Объём глубокой распаковки<input readonly value="32 GiB · можно увеличить при продолжении"></label><label>Временное место<input readonly value="2 GiB"></label><p class="muted small">Одно активное сканирование. Глобальные ограничения VirusTotal действуют для всех проходов.</p>`),
+    budget:()=>`<div class="cardx stack"><h3>Проверка приостановлена</h3>${call('Использовано 100 запросов этого прохода. 41 уникальный хеш ещё ждёт проверки.','warning')}${nums([['100','использовано за проход'],['41','хеш в очереди']])}<p class="muted">При продолжении будут использованы сохранённые хеши и отчёты. Вы сможете отдельно решать, отправлять ли файлы.</p><div class="cluster">${b('Продолжить проверку','active','primary')}${b('Открыть частичный отчёт','archive','quiet')}</div></div>`,
+    quota:()=>`<div class="cardx stack"><h3>Дневная квота VirusTotal исчерпана</h3>${call('Продолжение доступно после 00:00 UTC, 14 декабря. Локальные результаты уже сохранены.','warning')}${nums([['72','отчёта получено'],['41','хеш ожидает запроса'],['18','ответов из кеша']])}<p class="muted small">Оценка по очереди Marvin. Потраченную квоту других приложений сервис учитывает самостоятельно.</p><div class="cluster">${b('Открыть частичный отчёт','archive','primary')}${b('Проверить настройки','settings','quiet')}</div></div>`
+  };
+  const batchFiles=[['Setup-example.exe','86,2 MB',secondHash],['mods/Example-tools.dll','12,4 MB',oneHash],['extras/setup.cmd','3,1 KB',thirdHash]];
+  const targetRow=([name,size,hash],index,batch)=>`<div class="object"><div>${batch?`<label><input type="checkbox" data-file="${index}" ${chosen[index]?'checked':''}> ${name}</label>`:`<b>${name}</b>`}<br><code>${hash}</code></div><span class="muted small">${size}</span></div>`;
+  const dialog=(id)=>{
+    const password=id==='password';
+    const batch=id==='batch';
+    const list=password?'':`<div class="objects">${(batch?batchFiles:[batchFiles[0]]).map((file,i)=>targetRow(file,i,batch)).join('')}</div>`;
+    return `<section class="dialog" role="dialog" aria-modal="true" aria-labelledby="msr-dialog-title"><h2 id="msr-dialog-title">${password?'Архив защищён паролем':batch?'Отправить выбранные файлы?':'Отправить файл?'}</h2><p class="muted small caption">${password?'Mods-pack.7z · пароль нужен для локального чтения.':'Получатель · VirusTotal Public API'}</p>${list}${password?'<label>Пароль архива<input type="password" readonly placeholder="Введите пароль локально"></label>':call(uploadExplain,'warning')}<footer>${b(password?'Пропустить ветку':'Оставить без отправки',password?'archive':'check','quiet')}${password?b('Продолжить чтение','active','primary'):`<button type="button" class="cta primary" data-go="active" id="msr-send">${batch?'Отправить 3 файла':'Отправить в VirusTotal'}</button>`}</footer></section>`;
+  };
+  const setBatch=()=>{
+    const send=root.querySelector('#msr-send');
+    if (!send||current!=='batch') return;
+    const n=chosen.filter(x=>x).length;
+    send.disabled = !n;
+    send.textContent = n===1?'Отправить 1 файл':n===0?'Выберите файлы':`Отправить ${n} файла`;
+  };
+  const render=(screen,focus=false)=>{
+    const prior=current;
+    current=screen;
+    picker.value=screen;
+    const setup=['first','wizard','entry','error','success'].includes(screen);
+    connection.textContent=screen==='error'?'Ошибка подключения':setup&&screen!=='success'?'Ключ не настроен':'✓ VirusTotal подключён';
+    connection.className='status '+(screen==='error'?'err':setup&&screen!=='success'?'':'good');
+    const dialogOpen=['one','batch','password'].includes(screen);
+    const tab=setup?'settings':['file','archive','history'].includes(screen)?'history':screen==='settings'?'settings':'check';
+    root.querySelectorAll('.tab').forEach(node=>node.setAttribute('aria-current',String(node.dataset.go===tab)));
+    mount.innerHTML=dialogOpen?(screen==='password'?views.archive():views.check()):views[screen]();
+    overlay.hidden=!dialogOpen;
+    root.querySelector('.view').inert=dialogOpen;
+    overlay.innerHTML=dialogOpen?dialog(screen):'';
+    if (dialogOpen) {
+      setBatch();
+      if (focus) overlay.querySelector('footer button').focus();
+    } else if (['one','batch','password'].includes(prior)&&restoreFocus) { restoreFocus.focus(); restoreFocus=null; }
+  };
+  labels.forEach(([key,name])=>{const option=document.createElement('option');option.value=key;option.textContent=name;picker.append(option);});
+  picker.addEventListener('change',()=>{restoreFocus=picker;render(picker.value,true);});
+  theme.addEventListener('change',()=>{windowView.dataset.theme=theme.value;root.querySelector('.brand').textContent=theme.value==='covas'?'◇ COVAS':'◇ MARVIN';});
+  root.addEventListener('click',event=>{
+    const go=event.target.closest('button[data-go]');
+    const effect=event.target.closest('button[data-effect]');
+    if(go){restoreFocus=picker;render(go.dataset.go,true);}
+    if(effect&&effect.dataset.effect==='mode'){
+      mode=Number(effect.dataset.index);
+      render('mode');
+      root.querySelector(`[data-effect="mode"][data-index="${mode}"]`).focus();
+    }
+  });
+  root.addEventListener('change',event=>{if(event.target.matches('[data-file]')){chosen[Number(event.target.dataset.file)]=event.target.checked;setBatch();}});
+  root.addEventListener('keydown',event=>{
+    if (overlay.hidden) return;
+    if(event.key==='Escape'){event.preventDefault();render(current==='password'?'archive':'check');}
+    if(event.key==='Tab'&&overlay.contains(document.activeElement)){
+      const nodes=Array.from(overlay.querySelectorAll('button:not(:disabled), input'));
+      if(event.shiftKey&&document.activeElement===nodes[0]){event.preventDefault();nodes.at(-1).focus();}
+      if(!event.shiftKey&&document.activeElement===nodes.at(-1)){event.preventDefault();nodes[0].focus();}
+    }
+  });
+  render(current);
+})();
+</script>
+
+</body>
+</html>
