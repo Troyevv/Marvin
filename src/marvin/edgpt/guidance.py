@@ -113,14 +113,14 @@ class Guidance:
 
     async def set(self, revision, address, market, expected=None, *, grant=None, check=None):
         view = self.search.views.lookup(revision)
-        if view is None or view.context["grant"] != grant:
+        if view is None or view.context["grant"] != grant or not view.context["shown"]:
             raise ValueError("stale_target")
         data = view.context
         port = next((row for row in data["rows"] if row.system_address == address and row.market_id == market), None)
         if not port or market not in data["shown"] or port.eligibility != "eligible":
             raise ValueError("stale_target")
         # A newer local inventory can supersede a shown offer within the five-minute window.
-        recheck = port.source == "Journal" and port.matched_module is not None
+        recheck = port.source == "Journal" and (port.matched_module is not None or port.matched_ship is not None)
         page, scope, flight, rows = await asyncio.to_thread(
             self.search.read, *data["args"], local=recheck, with_flight=True)
         ticket = check() if check else None
