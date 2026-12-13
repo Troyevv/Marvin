@@ -2,20 +2,23 @@
 
 from hashlib import sha256
 import os
-import stat
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import Field, model_validator
 
 from marvin.core.config import Model, atomic_write
 from marvin.core.operations import Digest, canonical, sha
-from marvin.server.runtime import Core
+from marvin.core.storage import sql
 
+if TYPE_CHECKING:
+    from marvin.server.runtime import Core
+
+from . import history
 from .execution import CompletionLookup, Execution
+from .history import MAX_BYTES, Head
 from .webhook import Webhook
 from .manifest import Identifier, Parameter, PublishedManifest, Slug
 
-MAX_BYTES = 4 * 1024 * 1024
 Revision = Annotated[int, Field(ge=1)]
 
 
@@ -185,7 +188,7 @@ def _transition(before: Snapshot, change: Change, limit: int) -> Snapshot:
 class WorkflowCatalogue:
     """Use only for the lifetime of open_core. No listener, dispatch or permission changes."""
 
-    def __init__(self, core: Core, *, credential_refs: frozenset[str], max_registered_workflows: int = 32,
+    def __init__(self, core: "Core", *, credential_refs: frozenset[str], max_registered_workflows: int = 32,
                  webhook: Webhook | None = None, completion_lookup: CompletionLookup | None = None):
         if type(max_registered_workflows) is not int or not 1 <= max_registered_workflows <= 128:
             raise ValueError("invalid_argument")
@@ -200,6 +203,7 @@ class WorkflowCatalogue:
         self._path = core.registry.core.path.parent / "workflows.json"
         self._directory = core._profile_fd
         self._opened = False
+        self._head: Head | None = None
         self._current: Snapshot | None = None
         self.execution = Execution(self, webhook, completion_lookup)
 
@@ -269,16 +273,32 @@ class WorkflowCatalogue:
                                   input_schema=manifest.input_schema, output_schema=manifest.output_schema)
 
     def _read(self) -> bytes:
-        fd = os.open(self._path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(fd, "rb") as stream:
-            info = os.fstat(fd)
-            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
-                    or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600):
-                raise ValueError("unsafe_file")
-            data = stream.read(MAX_BYTES + 1)
-            if len(data) > MAX_BYTES:
-                raise ValueError("size_limit")
-            return data
+        return history.read_file(self._path)
+
+    def connect(self, *, provision=False):
+        """Attach once, before publishing the provider. Missing evidence is never a first run."""
+        store = self._registry.core
+        with self._lock:
+            if self._opened:
+                raise CatalogueError("conflict", None)
+            try:
+                expected = store.run(history.head)
+                if provision and expected is None:
+                    initial = self.initialize()
+                    expected = Head(revision=0, digest=initial.digest)
+                    store.run(history.confirm, None, expected)
+                elif not provision and expected is not None:
+                    self.load(expected_digest=expected.digest)
+                else:
+                    raise ValueError("needs_review")
+                if self.snapshot.revision != expected.revision:
+                    raise ValueError("needs_review")
+                store.run(history.resume, self.snapshot, self.execution)
+                self._head = expected
+            except (OSError, ValueError, sql.Error):
+                self._current = None
+                self.execution.close_admission()
+                raise CatalogueError("needs_review", None) from None
 
     def initialize(self) -> Snapshot:
         """Explicit first provisioning only. Never fall back here after a failed load."""
@@ -299,6 +319,8 @@ class WorkflowCatalogue:
     def load(self, *, expected_digest: str) -> Snapshot:
         """Reopen or reconcile against independent evidence of the last trusted revision."""
         with self._lock:
+            if self._head is not None:
+                raise CatalogueError("conflict", None)
             self._opened = True
             self.execution.close_admission()
             self._current = None
@@ -321,34 +343,66 @@ class WorkflowCatalogue:
         # Call under the shared lock, including at dispatch and result publication.
         try:
             old = self._read()
+            if self._head and (self._registry.core.run(history.head) != self._head
+                               or sha256(old).hexdigest() != self._head.digest):
+                raise ValueError("invalid_history")
             if old != self.snapshot.encode():
                 raise ValueError("invalid_history")
             return old
-        except (OSError, ValueError):
+        except (OSError, ValueError, sql.Error):
             self._current = None
             raise CatalogueError("needs_review", None) from None
 
     def apply(self, change: Change) -> Snapshot:
         with self._lock:
-            before = self.snapshot
+            if self._head is not None or self._registry.core.run(history.head) is not None:
+                raise CatalogueError("permission_denied", self.snapshot.revision)
             old = self._verified_bytes()
-            if type(change) is not Change:
-                raise CatalogueError("invalid_argument", before.revision)
-            try:
-                checked = Change.model_validate(change.model_dump(exclude_none=True, warnings="error"))
-            except (ValueError, TypeError):
-                raise CatalogueError("invalid_argument", before.revision) from None
-            if checked.manifest and checked.manifest.credential_ref not in self._credential_refs:
-                raise CatalogueError("workflow_publication_unverified", before.revision)
-            after = _transition(before, checked, self._limit)
-            if after is before:
-                return before
-            blocked = self.execution.transition_error(checked.action, checked.registration_id, checked.expected_revision)
-            if blocked:
-                raise CatalogueError(blocked, before.revision)
-            return self._save(after, old)
+            after = self.preview(change)
+            return after if after is self.snapshot else self._save(after, old)
 
-    def _save(self, after: Snapshot, old: bytes | None) -> Snapshot:
+    def preview(self, change: Change) -> Snapshot:
+        # Caller holds the Core lock. Planning and commit use the very same transition.
+        before = self.snapshot
+        if type(change) is not Change:
+            raise CatalogueError("invalid_argument", before.revision)
+        try:
+            checked = Change.model_validate(change.model_dump(exclude_none=True, warnings="error"))
+        except (ValueError, TypeError):
+            raise CatalogueError("invalid_argument", before.revision) from None
+        if checked.manifest and checked.manifest.credential_ref not in self._credential_refs:
+            raise CatalogueError("workflow_publication_unverified", before.revision)
+        after = _transition(before, checked, self._limit)
+        if after is before:
+            return before
+        blocked = self.execution.transition_error(checked.action, checked.registration_id, checked.expected_revision)
+        if blocked:
+            raise CatalogueError(blocked, before.revision)
+        return after
+
+    def _commit(self, step, operation_id, authorize):
+        with self._lock:
+            old = self._verified_bytes()
+            if self._head != step.before:
+                raise ValueError("stale_revision")
+            after = self.preview(step.change)
+            if after.digest != step.digest or after.revision != step.revision:
+                raise ValueError("conflict")
+            authorize()
+            if after is self.snapshot:
+                return
+            expected = Head(revision=after.revision, digest=step.digest, operation_id=operation_id)
+
+            def confirm(db):
+                history.confirm(db, self._head, expected)
+                if step.change.action in ("update", "remove"):
+                    db.execute("DELETE FROM local_preferences WHERE name=?",
+                               (history.DRIFT + step.change.registration_id,))
+
+            self._save(after, old, confirm=confirm)
+            self._head = expected
+
+    def _save(self, after: Snapshot, old: bytes | None, *, confirm=None) -> Snapshot:
         data = after.encode()
         if len(data) > MAX_BYTES:
             raise CatalogueError("size_limit", self.snapshot.revision)
@@ -368,6 +422,12 @@ class WorkflowCatalogue:
             self._opened = True
             self._current = None
             raise CatalogueError("needs_review", None, candidate_digest=sha256(data).hexdigest()) from None
+        if confirm is not None:
+            try:
+                self._registry.core.run(confirm)
+            except (OSError, ValueError, sql.Error):
+                self._current = None
+                raise CatalogueError("needs_review", None, candidate_digest=after.digest) from None
         self._opened = True
         self._current = after
         return after
