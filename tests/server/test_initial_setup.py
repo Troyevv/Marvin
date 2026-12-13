@@ -49,10 +49,11 @@ class SetupTests(unittest.TestCase):
                                                "--scope", "always") for name in grants])
 
     def test_pipe_cannot_grant_and_partial_failure_is_reported(self):
-        with (patch.object(sys, "stdin", io.StringIO("3\nда\n")), patch.object(sys, "stdout", io.StringIO()),
-              patch.object(installer, "as_server") as run):
-            installer.initial_setup()
-            run.assert_not_called()
+        for stream in (io.StringIO("3\nда\n"), None):
+            with (patch.object(sys, "stdin", stream), patch.object(sys, "stdout", io.StringIO()),
+                  patch.object(installer, "as_server") as run):
+                installer.initial_setup()
+                run.assert_not_called()
         with patch.object(installer, "as_server", side_effect=[None, OSError()]) as run:
             with self.assertRaisesRegex(ValueError, "Часть прав.*policy list"):
                 console("3\nда\n", run)
@@ -108,7 +109,10 @@ class PolicySocketTests(Fixture, unittest.IsolatedAsyncioTestCase):
         api.reg.operator_uid = os.geteuid() + 1
         with self.assertRaisesRegex(ValueError, "permission_denied"):
             await asyncio.to_thread(exchange, sock, "list", {})
-        with patch("marvin.server.operator.peer_uid", side_effect=[os.geteuid(), api.reg.operator_uid]):
+        def delegated_peer(connection):
+            return os.geteuid() if connection.getpeername() else api.reg.operator_uid
+
+        with patch("marvin.server.operator.peer_uid", side_effect=delegated_peer):
             with self.assertRaisesRegex(ValueError, "permission_denied"):
                 await asyncio.to_thread(exchange, sock, "policy.grant", {"grant": "server_command", "scope": "always"})
         self.assertFalse(core.registry.access.live["server_command"].value)

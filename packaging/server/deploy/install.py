@@ -109,7 +109,7 @@ def as_server(*args, python=PYTHON):
 
 
 def initial_setup():
-    if not (sys.stdin.isatty() and sys.stdout.isatty()
+    if not (sys.stdin is not None and sys.stdout is not None and sys.stdin.isatty() and sys.stdout.isatty()
             and os.path.samestat(os.fstat(sys.stdin.fileno()), os.fstat(sys.stdout.fileno()))):
         print("Нет интерактивной консоли. Права не выданы.")
         return
@@ -126,8 +126,11 @@ def initial_setup():
 и доступ к Linux останутся закрыты.""")
     try:
         choice = input("Выберите 1, 2 или 3 (Enter — пропустить) > ").strip()
-        if choice not in ("1", "2", "3") or input(
-                "Выдать выбранные права постоянно? [да/yes, Enter — нет] > ").strip().casefold() not in ("да", "yes"):
+        if choice not in ("1", "2", "3"):
+            print("Права не выданы.")
+            return
+        answer = input("Выдать выбранные права постоянно? [да/yes, Enter — нет] > ")
+        if answer.strip().casefold() not in ("да", "yes"):
             print("Права не выданы.")
             return
     except (EOFError, KeyboardInterrupt):
