@@ -351,6 +351,18 @@ class Queries:
             return
         if not scope:
             return
+        if mode == "exploration" and opts.get("view") == "expedition":
+            from . import expedition
+
+            rows = opts.get("_expedition")
+            if rows is None:
+                rows = list(expedition.records(expedition.read(db, c, scope)))
+                opts["_expedition"] = rows
+            for kind, key, item in rows[offset:offset+limit]:
+                seq = item.get("seq") or (item["id"] if kind == "expedition_stop" else None)
+                yield row(kind, key, item, self.game.provenance(db, int(seq)) if seq else None,
+                          quality="partial")
+            return
         if mode == "exploration" and opts.get("view") == "science":
             session = self.game.scope_context(db, c, scope)["id"]
             summary, bodies, sources = self.game.science(db, c, scope, session)

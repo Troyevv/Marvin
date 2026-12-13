@@ -1,0 +1,163 @@
+"""X3. Synthetic Journal through the collector, projections and HUD."""
+
+import unittest
+
+import test_edgpt_cockpit
+
+from marvin.edgpt.projections import rebuild
+
+# Journal v38 §12.24. No scan system or body in this sale.
+TUBUS = dict(Genus="$Codex_Ent_Tubus_Genus_Name;", Species="$Codex_Ent_Tubus_01_Name;",
+             Variant="$Codex_Ent_Tubus_01_A_Name;")
+SALE = dict(**TUBUS, Value=2415500, Bonus=9662000)
+
+
+class Sale(unittest.TestCase):
+    def setUp(self):
+        self.f = test_edgpt_cockpit.Flight()
+        self.addCleanup(self.f.doCleanups)
+        self.f.setUp()
+
+    def test_receipt_and_replay(self):
+        f = self.f
+        f.append(("SellOrganicData", dict(MarketID=128001536, BioData=[SALE])))
+        card, = f.page()["cards"]
+        self.assertEqual(card["level"], 2)
+        m = card["instrument"]
+        self.assertEqual(m["value"].split(), ["12", "077", "500"])
+        self.assertEqual(m["readings"][1]["value"].split(), ["9", "662", "000", "CR"])
+        self.assertFalse(f.page()["cards"])
+        rebuild(f.store)
+        f.scan()
+        self.assertFalse(f.page()["cards"])
+
+    def test_partial_is_not_total(self):
+        f = self.f
+        for bad in [None, dict(Value=100), dict(Value=True, Bonus=0), dict(Value=2, Bonus=-3)]:
+            f.append(("SellOrganicData", dict(MarketID=11, BioData=[SALE, bad])))
+            card, = f.page()["cards"]
+            self.assertIn("неизвестна", card["instrument"]["state"])
+            self.assertFalse(card["instrument"]["readings"])
+        f.append(("SellOrganicData", dict(MarketID=11, BioData=[SALE, SALE])))
+        card, = f.page()["cards"]
+        self.assertEqual(card["instrument"]["value"].split(), ["24", "155", "000"])
+
+
+def scan(stage="Analyse", body=1, **more):
+    return "ScanOrganic", dict(dict(**TUBUS, SystemAddress=1, Body=body, ScanType=stage), **more)
+
+
+class Log(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from marvin.edgpt.galaxy import GalaxySearch
+        self.f = test_edgpt_cockpit.Flight()
+        self.addCleanup(self.f.doCleanups)
+        self.f.setUp()
+        self.search = GalaxySearch(self.f.module)
+
+    async def call(self, action="expedition", **kw):
+        from unittest.mock import patch
+        from test_edgpt_stations import ipc
+        kw.setdefault("pilot", self.f.page()["flight"]["context"])
+        with patch("marvin.edgpt.knowledge.now", return_value=self.f.clock.isoformat()):
+            return await self.search.command(ipc(action, **kw))
+
+    async def test_roundtrip(self):
+        f = self.f
+        self.assertIsNone((await self.call())["trip"])
+        key = (await self.call("begin_expedition", trip_name="Путь", goal_cr=1000000))["entry"]
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            await self.call("begin_expedition", trip_name="Ещё")
+        with self.assertRaisesRegex(ValueError, "stale_target"):
+            await self.call("end_expedition", entry="999")
+        with self.assertRaisesRegex(ValueError, "stale_target"):
+            await self.call("end_expedition", entry=key, pilot="b"*64)
+        f.append(scan("Log"))
+        f.append(scan("Sample"), scan("Sample"))
+        rebuild(f.store)
+        self.assertEqual((await self.call())["summary"]["resume"]["progress"], 2)
+        f.append(scan(), scan())
+        f.append(scan())
+        before = (await self.call())["summary"]
+        self.assertEqual(before["aboard"], 1)
+        self.assertEqual(before["base_cr"], 2415500)
+        self.assertEqual(before["possible_bonus_cr"], 9662000)
+        sale = ("SellOrganicData", dict(MarketID=11, BioData=[SALE]))
+        f.append(sale, sale)
+        page = await self.call(journal_tab="sales")
+        self.assertEqual(page["count"], 1)
+        self.assertEqual(page["summary"]["aboard"], 0)
+        self.assertEqual(page["trip"]["attributed_cr"], 12077500)
+        self.assertIsNone(page["trip"]["cr_per_hour"])
+        f.append(("Shutdown", {}))
+        await self.call("end_expedition", entry=key)
+        rebuild(f.store)
+        archive = await self.call(journal_tab="archive")
+        self.assertIsNone(archive["trip"])
+        trip, = archive["items"]
+        self.assertEqual(trip["play_s"], 6)
+        self.assertEqual(trip["goal_cr"], 1000000)
+        self.assertEqual(trip["cr_per_hour"], 7246500000)
+        self.assertEqual((await self.call(entry=key))["trip"], trip)
+        f.append(("NewCommander", {"FID":"F-TEST","Name":"Pilot"}))
+        self.assertEqual((await self.call(journal_tab="archive"))["items"], [])
+
+    async def test_ambiguous_sale_and_loss(self):
+        await self.call("begin_expedition", trip_name="Три тела")
+        self.f.append(*(scan(body=i) for i in range(3)))
+        self.assertEqual((await self.call())["summary"]["aboard"], 3)
+        self.f.append(("SellOrganicData", dict(MarketID=11, BioData=[SALE, SALE])))
+        p = await self.call(journal_tab="sales")
+        self.assertEqual(p["trip"]["paid_cr"], 24155000)
+        self.assertIsNone(p["trip"]["attributed_cr"])
+        self.assertEqual({i["index"] for i in p["items"]}, {0, 1})
+        self.assertTrue(all(i["finding_id"] is None for i in p["items"]))
+        self.assertEqual(p["summary"]["uncertain"], 3)
+        self.f.append(scan(body=4))
+        self.f.append(("Died", {}))
+        p = await self.call(journal_tab="samples")
+        self.assertEqual(p["summary"]["uncertain"], 4)
+        self.assertEqual(p["items"][0]["state"], "uncertain_loss")
+        self.assertIsNone(p["summary"]["base_cr"])
+
+    async def test_partial_and_skipped(self):
+        await self.call("begin_expedition", trip_name="Наблюдения")
+        self.f.append(scan(body=0, Species="unknown"), scan("Sample", 2))
+        page = await self.call(journal_tab="samples")
+        self.assertEqual(page["count"], 1)
+        self.assertEqual(page["summary"]["priced"], 0)
+        self.assertIsNone(page["summary"]["base_cr"])
+        self.assertIsNone(page["summary"]["resume"]["progress"])
+        self.f.append(("SellOrganicData", dict(BioData=[dict(Value=100)])))
+        page = await self.call()
+        self.assertIsNone(page["trip"]["paid_cr"])
+        self.assertIn("incomplete_sale", page["summary"]["limitations"])
+
+    async def test_missing_baseline(self):
+        self.f.append(("LoadGame", {"FID":"Other","Commander":"Other","Credits":333}))
+        page = await self.call()
+        self.assertFalse(page["summary"]["baseline_known"])
+        self.assertIsNone(page["summary"]["base_cr"])
+
+
+class Migration(unittest.TestCase):
+    def test_backup_resume_and_downgrade(self):
+        from contextlib import closing
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import pysqlite3
+        from marvin.core.storage import Store
+        from marvin.edgpt.descriptor import SCHEMA
+        root = Path(self.enterContext(TemporaryDirectory()))
+        old = {"edgpt": (SCHEMA[0], SCHEMA[1][:7])}
+        with closing(Store(root, "edgpt", schemas=old)) as store:
+            store.run(lambda db: db.execute("INSERT INTO knowledge_surface VALUES('s','1','0','')"))
+        with closing(Store(root, "edgpt")) as store:
+            store.run(lambda db: db.execute("INSERT INTO knowledge_expeditions VALUES(1,'s','A','2026-01-01T00:00:00Z',NULL,12)"))
+        with closing(Store(root, "edgpt")) as store:
+            self.assertEqual(store.db.execute("SELECT goal FROM knowledge_expeditions").fetchone()[0], 12)
+            self.assertEqual(store.db.execute("SELECT count(*) FROM knowledge_surface").fetchone()[0], 1)
+        with closing(pysqlite3.connect(root / "backups/before-v7/edgpt.sqlite")) as backup:
+            self.assertEqual(backup.execute("pragma user_version").fetchone()[0], 7)
+        with self.assertRaises(ValueError):
+            Store(root, "edgpt", schemas=old)

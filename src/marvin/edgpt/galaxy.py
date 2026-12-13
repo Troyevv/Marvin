@@ -277,6 +277,18 @@ class GalaxySearch:
         return signature([page.revision, grant, epoch, request, address,
                           station.module.model_dump() if station.module else None])
 
+    def expedition(self, cmd):
+        from . import expedition
+        from .game import wire
+
+        if cmd.action != "expedition":
+            entry = Notebook(self.module.store).expedition(cmd, lambda db: self.pilot(db, cmd.pilot))
+            return {"status": "saved", "entry": entry}
+        with self.module.game.read() as (db, c):
+            scope = self.pilot(db, cmd.pilot)
+            page = expedition.panel(expedition.read(db, c, scope), cmd)
+            return wire(dict(page, revision=c["revision"], current=self.module.game.envelope(db, c)["up_to_date"]))
+
     def mark(self, cmd):
         def verify(db):
             scope = self.pilot(db, cmd.pilot)
@@ -298,6 +310,8 @@ class GalaxySearch:
     async def command(self, cmd):
         # The shared local socket serializes commands. Never wait for a provider
         # or a large Journal read on this path. A single visible intent owns the result.
+        if cmd.action in ("expedition", "begin_expedition", "end_expedition"):
+            return await asyncio.to_thread(self.expedition, cmd)
         if cmd.action == "mark":
             return await asyncio.to_thread(self.mark, cmd)
         if cmd.action == "refine":

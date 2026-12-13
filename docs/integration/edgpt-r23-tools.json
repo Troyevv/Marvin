@@ -488,7 +488,7 @@
     },
     "edgpt_get_exploration": {
       "name": "edgpt_get_exploration",
-      "description": "Read surveys, exploration, Codex discoveries and exobiology. Use view=current for projected records or activity for event history. Use view=science for current-system FSS, biological bodies, DSS genera, separate Journal observations and partial base CR estimates without bonuses. ScanOrganic cycles, progress and skips are per body. Only Analyse completes a set. Use fresh position_time only. Never treat candidates as confirmed. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Live appends preserve the first page's view. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
+      "description": "Read surveys, exploration, Codex discoveries and exobiology. Use view=current for projected records or activity for event history. Use view=science for current-system FSS, biological bodies, DSS genera, separate Journal observations and partial base CR estimates without bonuses. ScanOrganic cycles, progress and skips are per body. Only Analyse completes a set. Use fresh position_time only. Never treat candidates as confirmed. Use view=expedition for local expedition_summary (observed aboard sets, base and conditional bonus in CR, coverage and resume), expedition_interval (UTC start/end, elapsed and play seconds, goal, sales during the period and attributable CR/h), expedition_finding (Analyse by system/body/species), expedition_sale (Journal event ID and zero-based line index, actual Value and Bonus in CR, attribution), expedition_stop and expedition_event. Match trip_id and stop_id within scope. Uncertain sales or losses are not confirmed inventory. No game input or writes. Requires local edgpt_game. Read only. Omit scope for the latest observed commander/save, or obtain it from edgpt_list_sessions. Rows identify kind/key/owner, quality, source time and original observation. A path denotes a JSON Pointer fragment; text_offset counts characters. Follow next_cursor with identical filters. Live appends preserve the first page's view. Restart on stale_cursor; not_found means unknown scope or ID. Null means unobserved.",
       "inputSchema": {
         "properties": {
           "scope": {
@@ -503,7 +503,8 @@
             "enum": [
               "current",
               "activity",
-              "science"
+              "science",
+              "expedition"
             ],
             "title": "View",
             "type": "string"
@@ -5269,7 +5270,10 @@
     "edgpt_get_navigation": {},
     "edgpt_get_economy": {},
     "edgpt_get_combat": {},
-    "edgpt_get_exploration": {},
+    "edgpt_get_exploration": {
+      "view": "expedition",
+      "limit": 20
+    },
     "edgpt_get_carrier": {},
     "edgpt_get_powerplay": {},
     "edgpt_get_colonisation": {},

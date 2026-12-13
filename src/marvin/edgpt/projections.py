@@ -10,7 +10,7 @@ from .projection_schema import TABLES
 from .reducers import GameEvent, reduce_event
 from .values import select
 
-VERSION = 4
+VERSION = 5
 MARKERS = {name[:-5]: name for name in SIDECARS}
 MARKERS["Location"] = "Status.json"
 MARKERS["ModuleInfo"] = "ModulesInfo.json"
