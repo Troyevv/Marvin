@@ -77,6 +77,14 @@ async def main():
         stack.enter_context(patch.object(desktop, "protect_key", str.encode))
         stack.enter_context(patch.object(desktop, "read_key", lambda *args: args[-1].decode()))
         stack.enter_context(patch.object(desktop, "private_address", lambda addr: addr))
+        children = []
+        spawn = desktop.tunnel.spawn
+
+        def track(*args):
+            children.append(spawn(*args))
+            return children[-1]
+
+        stack.enter_context(patch.object(desktop.tunnel, "spawn", track))
         host = host_key(root, "host")
         host_key(root, "other")
         (root / "known_hosts").write_text(f"marvin-server {host}\n")
@@ -101,6 +109,12 @@ async def main():
                 assert client.snapshot.items[0]["name"] == "marvin_server_get_info"
                 await asyncio.to_thread(denied, root, port, client.key)
                 print("Catalogue, shell, PTY, SFTP and forwarding checks passed")
+                children[-1].terminate()
+                await wait(client, "offline")
+                assert client.snapshot.items
+                await wait(client, "connected")
+                assert len(children) > 1
+                print("Dropped live SSH connection recovered without restarting Desktop")
                 child.terminate()
                 child.wait()
                 await client.stop()
