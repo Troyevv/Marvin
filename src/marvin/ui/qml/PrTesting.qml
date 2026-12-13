@@ -6,6 +6,7 @@ import "."
 ApplicationWindow {
     id: win
     visible: true
+    readonly property bool shortWindow: !compact && height < 530
     property bool expanded: false
     readonly property bool compact: !!panel.current && !expanded
     flags: Qt.Window | (compact ? Qt.WindowStaysOnTopHint : 0)
@@ -30,8 +31,8 @@ ApplicationWindow {
     }
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: win.compact ? 14 : 24
-        spacing: 12
+        anchors.margins: win.compact || win.shortWindow ? 14 : 24
+        spacing: win.shortWindow ? 5 : 12
         Txt { Layout.fillWidth: true; text: panel.current || "Приёмка pull request"; strong: true; size: 22; color: Theme.blue }
         RowLayout {
             visible: !win.compact
@@ -40,7 +41,7 @@ ApplicationWindow {
                 objectName: "prChoice"
                 id: choice
                 Layout.fillWidth: true
-                Accessible.name: "Открытый pull request"
+                Accessible.name: "Pull request или сохранённая сборка"
                 model: panel.builds.map(row => "#" + row.pr + (row.cached ? " · кеш " + row.build.revision.slice(0, 9) : "") + " · " + row.title)
                 enabled: !panel.busy && !panel.complete
             }
@@ -54,15 +55,16 @@ ApplicationWindow {
             Layout.fillWidth: true
             spacing: 6
             visible: !!win.selected && !win.compact
-            Txt { Layout.fillWidth: true; strong: true; text: win.selected?.title || "" }
+            Txt { Layout.fillWidth: true; strong: true; maximumLineCount: win.shortWindow ? 1 : 2; elide: Text.ElideRight; text: win.selected?.title || "" }
             Txt { Layout.fillWidth: true; text: "Head   " + (win.selected?.head || "—"); color: Theme.muted }
             Txt { Layout.fillWidth: true; text: "Merge   " + (win.selected?.merge || "—"); color: Theme.muted }
             Txt {
                 Layout.fillWidth: true
-                text: win.selected?.build ? (win.selected.cached ? win.selected.reason : "CI пройден") + " · " + Theme.observationTime(win.selected.build.date)
-                      + " · ZIP из " + (win.selected.build.revision === win.selected.head ? "head" : "merge")
-                      : (win.selected?.reason || "")
-                color: win.selected?.build ? Theme.green : Theme.amber
+                objectName: "prBuildStatus"
+                text: win.selected ? win.selected.reason + (win.selected.build
+                      ? (win.selected.build.revision === win.selected.head ? " · head · " : " · merge · ")
+                      + Theme.observationTime(win.selected.build.date) : "") : ""
+                color: win.selected?.ready ? Theme.green : Theme.amber
             }
             MarvinButton {
                 text: "Изменения на GitHub"; variant: "link"; glyph: "arrow-square-out"
@@ -83,9 +85,9 @@ ApplicationWindow {
             MarvinButton {
                 objectName: "confirmPr"
                 visible: !panel.complete && !win.compact
-                enabled: !!win.selected?.build && !panel.busy
+                enabled: !!win.selected?.canLaunch && !panel.busy
                 variant: "primary"
-                text: win.confirmed ? "Подтвердить запуск " + win.confirmed.slice(0, 9) : "Запустить эту сборку…"
+                text: win.confirmed ? "Подтвердить запуск " + win.confirmed.slice(0, 9) : win.selected?.cached && !win.selected.ready ? "Запустить из кеша…" : "Запустить эту сборку…"
                 onClicked: {
                     if (win.confirmed === win.selected.build.revision) {
                         win.confirmed = ""
