@@ -173,14 +173,18 @@ class Catalogue:
 
     def bind(self, core, gateway, switch):
         self.gateway, self.switch = gateway, switch
-        self.connected_mode = self.isolated and (self.path / "connected").exists()
+        self.connected_mode = (self.path / "connected").exists()
         # A PR Testing copy must never use the original profile's ID or SSH credentials.
         self.device_id = self.identity() if self.isolated else profile_device(core)
 
-    def view(self, query="", page=0):
+    def view(self, query="", page=0, target=""):
         invite = self.connection.invitation if self.connection else None
         device = self.snapshot.device if self.snapshot else None
         items = self.snapshot.items if self.snapshot else []
+        rows = self.snapshot.devices if self.snapshot else []
+        selected = next((row for row in rows if row["device_id"] == target), None)
+        if target:
+            items = selected.get("catalogue", []) if selected else []
         label = invite.client.label if invite else ""
         if invite and self.snapshot:
             label = next((row["label"] for row in self.snapshot.devices if row["device_id"] == invite.client.device_id), label)
@@ -192,7 +196,8 @@ class Catalogue:
         return dict(state=self.state, reason=self.reason, generation=self.generation,
                     connected_mode=self.connected_mode, action=self.action, problem=self.problem,
                     link=bool(getattr(invite, "link_token", None)), isolated=self.isolated,
-                    devices=self.snapshot.devices if self.snapshot else [],
+                    devices=[{k: v for k, v in row.items() if k != "catalogue"} for row in rows],
+                    source=selected["label"] if selected else "", unavailable=bool(target and not items),
                     retry=self.retry_delay, refreshing=self.refresh.is_set(),
                     server_id=invite.device_id if invite else "", label=device.label if device else "Marvin Server",
                     client=label, client_id=invite.client.device_id if invite else "",
@@ -235,7 +240,7 @@ class Catalogue:
             elif cmd.op in ("server_catalogue", "server_refresh"):
                 if cmd.op == "server_refresh" and self.task and not self.task.done() and self.state not in ("connecting", "reconnecting"):
                     self.refresh.set()
-                return self.view(cmd.query, cmd.page)
+                return self.view(cmd.query, cmd.page, cmd.device)
             else:
                 raise ValueError
             return self.view()
@@ -454,8 +459,10 @@ class Catalogue:
                     self.problem = "probe"
                     if self.connected_mode:
                         raise Degraded
-                elif not self.isolated:
-                    self.problem = "preview"
+                elif not hello.get("addressed"):
+                    self.problem = "upgrade"
+                    if self.connected_mode:
+                        raise Degraded
                 else:
                     self.problem = ""
                     if not self.connected_mode:
@@ -469,7 +476,11 @@ class Catalogue:
                     self.generation += 1
                 if not self.connected_mode:
                     break
-                self.roster(await link.announce("poll"))
+                reply = await link.announce("poll")
+                if call := reply.get("call"):
+                    await link.respond(call, lambda: self.connected_mode and self.state == "connected")
+                else:
+                    self.roster(reply)
                 if self.refresh.is_set():
                     self.refresh.clear()
                     if not self.action and self.connected_mode:

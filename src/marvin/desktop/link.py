@@ -1,10 +1,12 @@
 """Desktop end of the Server Connected session. No inbound Desktop listener."""
 
+import asyncio
 import hashlib
-from secrets import compare_digest
-from uuid import uuid4
-
 import json
+from secrets import compare_digest
+
+from jsonschema import Draft202012Validator
+from mcp.types import CallToolResult
 
 from marvin.core.link import Frame, LIMIT, PATH, STATUS, proof, revision
 from marvin.core.metadata import LINK_HOST
@@ -54,6 +56,8 @@ class Link:
         items = []
         for tool in await self.gateway.list_tools():
             grant = self.gateway.grants[tool.name]
+            if grant.startswith("dot_"):
+                continue
             try:
                 self.gateway.probe.check(grant)
             except ValueError:
@@ -65,24 +69,55 @@ class Link:
 
     async def announce(self, action):
         tools = await self.catalogue()
-        current = revision(tools)
+        current = revision(tools, self.session)
         response = await self.exchange(action, revision=current, tools=tools if current != self.revision else None)
         self.revision = current
         return response
 
-    async def execute(self, call):
-        if (call.get("device_id") != self.device or call.get("name") != STATUS or call.get("arguments") != {}
-                or call["revision"] != revision(await self.catalogue())):
-            return {"request_id": call["request_id"], "ok": False}
-        result = await self.gateway.call_tool(STATUS, {})
-        # FastMCP returns (content, structuredContent) for typed tools.
-        ok = isinstance(result, tuple) and result[1].get("status") == "ok"
-        return {"request_id": call["request_id"], "ok": ok}
+    async def execute(self, call, allowed, *, probe=False):
+        request_id = call["request_id"]
+        name, args = call["name"], call["arguments"]
+        tools = await self.catalogue()
+        item = next((t for t in tools if t["name"] == name), None)
+        if not allowed() or call["device_id"] != self.device or probe and (name != STATUS or args != {}):
+            return {"request_id": request_id, "error": "permission_denied"}
+        if not item or call["revision"] != revision(tools, self.session):
+            return {"request_id": request_id, "error": "stale_revision"}
+        if isinstance(args, dict) and any(key in args for key in ("dot_request", "notification", "initiative")):
+            return {"request_id": request_id, "error": "permission_denied"}
+        if not isinstance(args, dict) or not Draft202012Validator(item["schema"]).is_valid(args):
+            return {"request_id": request_id, "error": "invalid_argument"}
+        value = await self.gateway.call_tool(name, args, request_id=request_id)
+        if isinstance(value, tuple):
+            value = CallToolResult(content=value[0], structuredContent=value[1])
+        elif not isinstance(value, CallToolResult):
+            value = CallToolResult(content=value)
+        if probe:
+            ok = not value.isError and (value.structuredContent or {}).get("status") == "ok"
+            return {"request_id": request_id, "ok": ok}
+        reply = value.model_dump(mode="json", by_alias=True, exclude_none=True)
+        return {"request_id": request_id, "reply": reply}
+
+    async def respond(self, call, allowed):
+        worker = asyncio.create_task(self.execute(call, allowed))
+        try:
+            while not worker.done():
+                await asyncio.wait((worker,), timeout=3)
+                if not allowed():
+                    raise ConnectionError
+                if not worker.done():
+                    await self.exchange("heartbeat")
+            if allowed():
+                await self.exchange("reply", result=worker.result())
+        finally:
+            if not worker.done():
+                worker.cancel()
+                await asyncio.gather(worker, return_exceptions=True)
 
     async def check(self):
         reply = await self.announce("check")
         if not (call := reply.get("call")):
             return False
-        result = await self.execute(call)
+        result = await self.execute(call, lambda: True, probe=True)
         reply = await self.exchange("reply", result=result)
-        return result["ok"] and reply.get("verified") is True
+        return result.get("ok") and reply.get("verified") is True

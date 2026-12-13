@@ -61,8 +61,8 @@ class Devices(unittest.IsolatedAsyncioTestCase):
 
     async def test_only_status_in_probe_and_exact_reply(self):
         session = (await self.post(0)).json()["session"]
-        tools = [dict(name=STATUS, read=True)]
-        check = await self.post(0, "check", session, 1, tools=tools, revision=revision(tools))
+        tools = [dict(name=STATUS, read=True, grant="read", schema={}, description="Read")]
+        check = await self.post(0, "check", session, 1, tools=tools, revision=revision(tools, session))
         call = check.json()["call"]
         self.assertEqual(call["name"], STATUS)
         self.assertEqual(call["device_id"], self.rows[0].device_id)
@@ -71,3 +71,89 @@ class Devices(unittest.IsolatedAsyncioTestCase):
         self.rows.pop(0)
         self.assertEqual((await self.post(0, "reply", session, 3,
                                           result={"request_id": call["request_id"], "ok": True})).status_code, 403)
+
+    async def route(self, method, **args):
+        return await self.app.gateway.call_tool("marvin_" + method, args)
+
+    async def attach(self, index, tools):
+        device = self.rows[index].device_id
+        response = await self.post(index)
+        session = response.json()["session"]
+        rev = revision(tools, session)
+        call = (await self.post(index, "check", session, 1, tools=tools, revision=rev)).json()["call"]
+        checked = await self.post(index, "reply", session, 2, result={"request_id": call["request_id"], "ok": True})
+        self.assertTrue(checked.json()["verified"])
+        return dict(device_id=device, tool_name=STATUS, expected_revision=rev, arguments={}), session
+
+    async def test_stable_discovery_and_correct_device_image(self):
+        import asyncio
+        from marvin.server.shell import admin_session
+        from marvin.server.addressed import METHODS
+        from mcp.types import CallToolResult, ImageContent
+
+        await self.app.status()
+        gateway = self.app.gateway
+        before = await gateway.list_tools()
+        self.assertTrue(set(METHODS) <= {t.name for t in before})
+        token = admin_session.set("admin")
+        try:
+            self.assertFalse(set(METHODS) & {t.name for t in await gateway.list_tools()})
+            self.assertTrue((await self.route("list_devices")).isError)
+        finally:
+            admin_session.reset(token)
+        self.assertTrue((await self.route("list_device_tools")).isError)
+        local = self.core.device_id
+        page = (await self.route("list_device_tools", device_id=local)).structuredContent
+        self.assertIn("marvin_server_get_info", page["tools"])
+        missing = await self.route("call_device_tool", device_id=local, tool_name="marvin_server_run_command",
+                                   expected_revision=page["catalogue_revision"], arguments={})
+        self.assertTrue(missing.isError)
+        info = await self.route("call_device_tool", device_id=local, tool_name="marvin_server_get_info",
+                                expected_revision=page["catalogue_revision"], arguments={})
+        self.assertEqual(info.structuredContent["device_id"], local)
+        self.assertFalse(info.isError, info)
+        tools = [dict(name=STATUS, read=True, grant="read", schema={"type": "object"}, description="Status")]
+        a, b = [await self.attach(i, tools) for i in [0, 1]]
+        self.assertNotEqual(a[0]["expected_revision"], b[0]["expected_revision"])
+        async with asyncio.TaskGroup() as group:
+            polls = [group.create_task(self.post(i, "poll", session, 3, revision=args["expected_revision"]))
+                     for i, (args, session) in enumerate([a, b])]
+            async with asyncio.timeout(2):
+                while not all(s.receiver for s in gateway.devices.sessions.values()):
+                    await asyncio.sleep(.01)
+            self.assertEqual(before, await gateway.list_tools())
+            self.assertEqual(len((await self.route("list_devices")).structuredContent["devices"]), 3)
+            wrong = dict(a[0], device_id=b[0]["device_id"])
+            self.assertEqual((await self.route("call_device_tool", **wrong)).structuredContent["code"], "stale_revision")
+            for i, (args, session) in enumerate([a, b]):
+                schema = await self.route("get_device_tool_schema", tool_name=STATUS, device_id=args["device_id"])
+                self.assertEqual(schema.structuredContent["effect"], "read")
+                task = group.create_task(self.route("call_device_tool", **args))
+                call = (await polls[i]).json()["call"]
+                self.assertEqual(call["device_id"], args["device_id"])
+                reply = CallToolResult(content=[ImageContent(type="image", mimeType="image/png", data="AA==")],
+                                       isError=bool(i))
+                result = dict(request_id=call["request_id"], reply=reply.model_dump(mode="json", by_alias=True, exclude_none=True))
+                self.assertEqual((await self.post(i, "reply", session, 4, result=result)).status_code, 200)
+                response = await task
+                self.assertEqual(response.isError, bool(i))
+                self.assertEqual(response.structuredContent["device_id"], args["device_id"])
+                self.assertEqual(response.content[-1], reply.content[0])
+
+    async def test_disconnect_after_delivery_needs_review_and_never_resends(self):
+        import asyncio
+
+        args, session = await self.attach(0, [dict(name=STATUS, read=True, grant="read", schema={}, description="Read"),
+                                               dict(name="change", read=False, grant="write", schema={}, description="Change")])
+        args["tool_name"] = "change"
+        poll = asyncio.create_task(self.post(0, "poll", session, 3, revision=args["expected_revision"]))
+        async with asyncio.timeout(2):
+            while not self.app.gateway.devices.sessions[args["device_id"]].receiver:
+                await asyncio.sleep(.01)
+        task = asyncio.create_task(self.route("call_device_tool", **args))
+        self.assertEqual((await poll).json()["call"]["name"], "change")
+        await self.post(0, "close", session, 4)
+        self.assertEqual((await task).structuredContent["code"], "needs_review")
+        denied = await self.route("call_device_tool", **args)
+        self.assertEqual(denied.structuredContent["code"], "source_unavailable")
+        self.assertEqual(denied.structuredContent["device_id"], args["device_id"])

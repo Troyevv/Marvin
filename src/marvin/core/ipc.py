@@ -97,6 +97,7 @@ class ServerPairConfirm(RetryComponent):
 
 class ServerCatalogue(RetryComponent):
     op: Literal["server_catalogue", "server_refresh"]
+    device: str = Field(default="", max_length=36)
     query: str = Field(default="", max_length=100)
     page: int = Field(default=0, ge=0, le=100)
 

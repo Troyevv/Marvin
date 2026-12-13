@@ -91,7 +91,7 @@ class Connected(unittest.IsolatedAsyncioTestCase):
         async def respond(request):
             frame = Frame.model_validate_json(request.content)
             seen.append(frame.action)
-            response = dict(session=session, server=invite.device_id, device=invite.client.device_id, devices=[])
+            response = dict(addressed=True, session=session, server=invite.device_id, device=invite.client.device_id, devices=[])
             if frame.action == "check":
                 if any(t["name"] == STATUS for t in frame.tools):
                     response["call"] = dict(device_id=frame.device, name=STATUS, arguments={},

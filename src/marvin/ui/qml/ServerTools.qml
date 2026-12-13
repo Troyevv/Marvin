@@ -22,6 +22,13 @@ GridLayout {
         return (view.state === "degraded" ? "Сервер пока не может предоставить каталог. " : "") +
             "Автоматическое переподключение · интервал " + view.retry + " с. Локальные модули работают."
     }
+    function choose(device) {
+        bridge.device = device
+        bridge.query = ""
+        search.text = ""
+        bridge.page = 0
+        bridge.read(false)
+    }
     property bool removing: false
     property bool revoking: false
     columns: bridge.compact ? 1 : 2
@@ -99,6 +106,13 @@ GridLayout {
                     color: tools.connected && modelData.online ? Theme.green : Theme.muted
                     text: !tools.connected ? "Последний снимок" : modelData.online ?
                         "В сети · инструментов " + modelData.tools : "Нет связи"
+                }
+                MarvinButton {
+                    text: bridge.device === modelData.device_id ? "Каталог открыт" : "Открыть каталог"
+                    variant: "link"
+                    objectName: "server-catalogue-" + modelData.device_id
+                    enabled: !bridge.busy && modelData.online && bridge.device !== modelData.device_id
+                    onClicked: tools.choose(modelData.device_id)
                 }
                 Disclosure {
                     Layout.fillWidth: true
@@ -201,12 +215,20 @@ GridLayout {
         Layout.preferredWidth: 700
         Layout.alignment: Qt.AlignTop
         spacing: 14
+        MarvinButton {
+            visible: !!bridge.device
+            objectName: "server-catalogue-back"
+            text: "К каталогу сервера"
+            variant: "link"
+            enabled: !bridge.busy
+            onClicked: tools.choose("")
+        }
         RowLayout {
             Layout.fillWidth: true
             SectionTitle {
                 Layout.fillWidth: true
-                title: "Инструменты сервера"
-                subtitle: "Источник · " + (tools.view.label || "Marvin Server")
+                title: bridge.device ? "Инструменты устройства" : "Инструменты сервера"
+                subtitle: "Источник · " + (bridge.device ? (tools.view.source || "Нет связи") : tools.view.label || "Marvin Server")
             }
             MarvinButton {
                 objectName: "server-refresh"
@@ -256,7 +278,7 @@ GridLayout {
         Txt {
             Layout.fillWidth: true
             visible: !tools.view.count && !!tools.view.observed_at
-            text: tools.view.total ? "Ничего не найдено. Измените запрос." : "В каталоге пока нет доступных инструментов."
+            text: tools.view.unavailable ? "Каталог выбранного устройства недоступен." : tools.view.total ? "Ничего не найдено. Измените запрос." : "В каталоге пока нет доступных инструментов."
             color: Theme.muted
         }
         Repeater {

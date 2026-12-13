@@ -135,6 +135,8 @@ class Management:
             marker.unlink(missing_ok=True)
         self.catalogue.connected_mode = connected
         self.windows.access.invalidate_tickets()
+        if getattr(self, "requests", None):
+            self.requests.server_mode(connected)
         if connected:
             await self.disconnect()
         else:
@@ -983,6 +985,8 @@ async def run(profile, headless, port, test_parent=None):
             dot=dot,
             requests=requests,
         )
+        if requests and (profile / "server-catalogue" / "connected").exists():
+            requests.server_mode(True)
         app = gateway.streamable_http_app()
         for module in registry.modules.values():
             if not getattr(module, "registration_error", None):
