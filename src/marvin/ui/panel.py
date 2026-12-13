@@ -2297,16 +2297,14 @@ class RuntimePanel(QObject):
     @Slot()
     def previewLongAnswer(self):
         if self.message.get("id"):
-            print("QA_SHOW",time.time(),flush=True)
-        self.overlay.show()
+            self.overlay.show()
         else:
             self.show_message(self.longPreviewContent)
 
     @Slot()
     def previewAnswer(self):
         if self.message.get("id"):
-            print("QA_SHOW",time.time(),flush=True)
-        self.overlay.show()
+            self.overlay.show()
         else:
             self.show_message(self.previewContent)
 
