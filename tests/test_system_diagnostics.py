@@ -120,6 +120,181 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
         denied = await self.gateway.call_tool("system_get_current_load", {})
         self.assertTrue(denied.isError)
 
+    async def test_adaptive_sampler_and_passive_reads(self):
+        from marvin.system import monitor as sampling, scan_admission
+        from marvin.system.telemetry import Telemetry
+
+        monitor = self.system.monitor
+        await monitor.stop()
+        monitor.settings.update(processes=False, network=False, disks=False, gpu=False)
+        monitor.stopped = False
+        start = time.monotonic() + 100
+        tick = [0.]
+        clock = SimpleNamespace(monotonic=lambda: start + tick[0], time=time.time)
+        samples = []
+        def sample(*args):
+            samples.append(tick[0])
+            return dict(measuredAt=time.time(), cpu=1, gpu=95 if tick[0] == 14 else 5, ram=40)
+        async def advance(waiter, timeout):
+            waiter.close()
+            tick[0] += timeout
+            if tick[0] >= 19:
+                monitor.stopped = True
+        def activity():
+            return 0, 9 <= tick[0] < 14
+        with patch.object(sampling, "time", clock), patch.object(sampling, "os", SimpleNamespace(name="nt")), \
+             patch.object(scan_admission, "activity", activity), patch.object(Telemetry, "sample", sample), \
+             patch.object(sampling, "asyncio", SimpleNamespace(wait_for=advance, get_running_loop=asyncio.get_running_loop)):
+            monitor.dashboard(60)
+            await monitor.run()
+            self.assertEqual(samples, [0, 1.5, 3, 4.5, 6, 9, 14])
+            monitor.wake.clear()
+            previous = monitor.hardware["measuredAt"]
+            monitor.dashboard(60)
+            self.assertTrue(monitor.wake.is_set())
+            monitor.wake.clear()
+        for _ in range(2):
+            reading = (await self.gateway.call_tool("system_get_current_load", {}))[1]
+            self.assertEqual(reading["data"]["measuredAt"], previous)
+            self.assertFalse(monitor.wake.is_set())
+
+    async def test_background_inventory_defers_and_shares_with_jobs(self):
+        from marvin.system import slow_monitor
+        monitor = self.system.monitor
+        await monitor.stop()
+        monitor.settings["applications"] = False
+        monitor.stopped = False
+        monitor.idle_seconds = 0
+        monitor.fullscreen = True
+        visits, manual = [], []
+        async def collect(src, options):
+            visits.append(src.key)
+            return SourceReport(source=src.key, coverage="Windows", observed_at=datetime.now(UTC),
+                                rows=1, issues=[]), [Hardware(kind="os", name="Windows",
+                                observed_at=datetime.now(UTC), source=src.key)]
+        async def collect_manual(src, options):
+            result = await collect(src, options)
+            manual.append(visits.pop())
+            return result
+        phases = []
+        async def advance():
+            phases.append(1)
+            if len(phases) == 1:
+                monitor.fullscreen = False
+            elif len(phases) == 2:
+                monitor.idle_seconds = 61
+            elif len(phases) == 3:
+                monitor.observe_page("hardware")
+            else:
+                monitor.stopped = True
+        with patch.object(slow_monitor, "INTERVALS", {"hardware": 1800}), \
+             patch.object(slow_monitor, "inventory_stamp", return_value=(1,)) as stamp, \
+             patch.object(slow_monitor, "collect", collect), patch.object(monitor.inventory_wake, "wait", advance), \
+             patch("marvin.system.module.collect", collect_manual):
+            job = await self.system.submit("hardware", "a4", None)
+            self.assertEqual((await self.finish(job))["state"], "succeeded")
+            await asyncio.wait_for(slow_monitor.run(monitor), 5)
+            self.assertEqual(manual, [src.key for src in SOURCES["hardware"]])
+            self.assertEqual(visits, [])
+            self.assertEqual(stamp.call_count, 1)
+            # Changing the permission generation invalidates a fresh static snapshot.
+            monitor.stopped = False
+            monitor.idle_seconds = 0
+            monitor.observe_page("hardware")
+            self.access.set_grant("system_inventory", False)
+            self.access.set_grant("system_inventory", True)
+            await asyncio.wait_for(slow_monitor.run(monitor), 5)
+            self.assertEqual(visits, manual)
+
+            # A due background refresh already inside its first source loses
+            # the reservation to a new explicit Job. Only the Job may publish.
+            monitor.stopped = False
+            monitor.inventory_deadlines.clear()
+            visits.clear()
+            async def overlap(src, options):
+                job = await self.system.submit("hardware", "a4-again", None)
+                self.assertEqual((await self.finish(job))["state"], "succeeded")
+                return await collect(src, options)
+            with patch.object(slow_monitor, "collect", overlap):
+                await asyncio.wait_for(slow_monitor.run(monitor), 10)
+            self.assertEqual(visits, ["os"])
+            self.assertEqual(len(manual), 2 * len(SOURCES["hardware"]))
+
+    def test_graphics_identity_lives_only_as_long_as_handle(self):
+        from marvin.system.telemetry import Telemetry
+        from unittest.mock import Mock
+
+        gpu = Mock()
+        gpu.nvmlDeviceGetName.side_effect = ["First", "Second"]
+        gpu.nvmlDeviceGetUtilizationRates.side_effect = [SimpleNamespace(gpu=n) for n in (10, 55, 80)]
+        gpu.nvmlDeviceGetMemoryInfo.return_value = None
+        sampler = Telemetry()
+        with patch("marvin.system.telemetry.nv", gpu):
+            def read(enabled=True):
+                return sampler.sample(60, graphics=enabled, thermal=False, disks=False)
+            first, second = read(), read()
+            self.assertEqual([first["gpu"], second["gpu"]], [10, 55])
+            self.assertEqual([first["gpuName"], second["gpuName"]], ["First", "First"])
+            self.assertFalse(read(False)["gpuName"])
+            sampler.close()
+            self.assertEqual(read()["gpuName"], "Second")
+            sampler.close()
+            self.assertEqual(gpu.nvmlDeviceGetName.call_count, 2)
+
+    async def test_temperature_schedule_changes_without_restarting(self):
+        from marvin.system import slow_monitor
+        monitor = self.system.monitor
+        await monitor.stop()
+        monitor.stopped = False
+        monitor.settings["applications"] = False
+        tick = [100.]
+        clock = SimpleNamespace(monotonic=lambda: tick[0], time=time.time)
+        visits = []
+        async def sensor(src, options):
+            visits.append(tick[0])
+            at = datetime.now(UTC)
+            return SourceReport(source="lhm", coverage="LHM", rows=1, observed_at=at, issues=[]), [
+                Hardware(kind="sensor", name="Core (Tctl/Tdie)", source="lhm",
+                         sensor_group="/amdcpu/0", observed_at=at,
+                         metrics=[dict(name="temperature", unit="celsius", value=50)])]
+        async def advance():
+            tick[0] += 1
+            if tick[0] == 111:
+                monitor.want_dashboard = 150
+            if tick[0] == 116:
+                monitor.fullscreen = True
+            if tick[0] > 130:
+                monitor.stopped = True
+        with patch.object(slow_monitor, "time", clock), patch.object(slow_monitor, "collect", sensor), \
+             patch.object(slow_monitor, "INTERVALS", {"temperatures": 30}), \
+             patch.object(monitor.inventory_wake, "wait", advance):
+            await asyncio.wait_for(slow_monitor.run(monitor), 5)
+        self.assertEqual(visits, [100, 110, 115, 130])
+
+    async def test_game_interrupts_background_inventory_before_next_source(self):
+        from marvin.system import slow_monitor
+        monitor = self.system.monitor
+        await monitor.stop()
+        monitor.stopped = False
+        monitor.idle_seconds = 61
+        monitor.settings["applications"] = False
+        visits = []
+        async def collect(src, options):
+            visits.append(src.key)
+            monitor.fullscreen = True
+            return SourceReport(source=src.key, coverage="Windows", observed_at=datetime.now(UTC),
+                                rows=0, issues=["not_reported"]), []
+        async def advance():
+            monitor.stopped = True
+        with patch.object(slow_monitor, "INTERVALS", {"hardware": 1800}), \
+             patch.object(slow_monitor, "inventory_stamp", return_value=(1,)), \
+             patch.object(slow_monitor, "collect", collect), patch.object(monitor.inventory_wake, "wait", advance), \
+             patch.object(self.system.bus, "publish") as publish:
+            await asyncio.wait_for(slow_monitor.run(monitor), 5)
+            self.assertEqual(visits, ["os"])
+            publish.assert_not_called()
+            self.assertNotIn("hardware", monitor.inventory_deadlines)
+
     async def test_background_disks(self):
         from marvin.system.telemetry import Telemetry
         from marvin.system import slow_monitor
@@ -231,6 +406,7 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
                              datetime.fromtimestamp(monitor.hardware["measuredAt"], UTC))
             for remaining, reason in ((1, "no_sensor"), (0, "driver_unavailable")):
                 del rows[remaining:]
+                monitor.inventory_deadlines.pop("temperatures")  # next independent sensor fixture
                 monitor.stopped = False
                 await slow_monitor.run(monitor)
                 current = (await self.gateway.call_tool("system_get_current_load", {}))[1]

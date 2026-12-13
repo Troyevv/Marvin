@@ -67,6 +67,7 @@ def inventory_stamp(category):
 
 
 # One serial lane serves all inventory views. Fast changing counters stay in Monitor.
+STATIC = {"hardware", "gpu", "adapters"}
 INTERVALS = {"hardware": 1800, "temperatures": 30, "storage": 60, "services": 45,
              "startup": 300, "scheduler": 600, "adapters": 120, "reachability": 120,
              "events": 60, "gpu": 600}
@@ -90,7 +91,8 @@ async def run(monitor):
             access.require(grant, epoch)
         return epoch
 
-    deadlines = {}
+    deadlines = monitor.inventory_deadlines
+    sensor_sampled = None
     previous_space = {}
     last_apps = None
     checked = {}
@@ -98,8 +100,12 @@ async def run(monitor):
     while not monitor.stopped:
         monitor.inventory_wake.clear()
         now = time.monotonic()
-        busy = (monitor.hardware.get("cpu") or 0) > 85
+        busy = monitor.busy
         focus = monitor.inspecting if now < monitor.focus_until else None
+        # A foreground page requests its category even during a fullscreen session.
+        idle = not busy and (monitor.idle_seconds or 0) >= 60
+        watching = focus == "temperatures" or now < monitor.want_dashboard
+        sensor_interval = 15 if busy else 5 if watching else 10
         selected = None
         try:
             candidates = list(INTERVALS) + ["applications"]
@@ -115,14 +121,23 @@ async def run(monitor):
                 except ValueError:
                     deadlines.pop(category, None)
                     continue
-                old_epoch, due = deadlines.get(category, (None, 0))
+                if category in STATIC and not idle and category != focus:
+                    continue
+                if category == monitor.manual_category:
+                    continue
+                changed = False
                 if category in {"startup", "hardware", "adapters"} and now >= checked.get(category, 0):
                     checked[category] = now + (60 if busy else 20)
                     stamp = await asyncio.to_thread(inventory_stamp, category)
-                    if stamp != stamps.get(category):
-                        due = 0
+                    changed = category in stamps and stamp != stamps[category]
                     stamps[category] = stamp
-                    deadlines[category] = old_epoch, due
+                    if category == monitor.manual_category:
+                        continue
+                old_epoch, due = deadlines.get(category, (None, 0))
+                if changed:
+                    due = 0
+                if category == "temperatures" and sensor_sampled is not None:
+                    due = sensor_sampled + sensor_interval
                 if epoch != old_epoch or now >= due:
                     selected = category
                     break
@@ -134,7 +149,12 @@ async def run(monitor):
                 continue
             category = selected
             interval = INTERVALS.get(category, 30)
-            deadlines[category] = epoch, now + interval * (2 if busy else 1)
+            # Keep periodic volume evidence for space-drop alerts even during active use.
+            if category not in STATIC and (busy or (category == "storage" and not idle and focus != category)):
+                interval *= 2
+            deadlines[category] = reservation = epoch, now + interval
+            if category == "temperatures":
+                sensor_sampled = None
             if category == "applications":
                 stamp = (epoch, await asyncio.to_thread(application_stamp))
                 # Grants and the background toggle may change during the registry read.
@@ -156,6 +176,12 @@ async def run(monitor):
             for src in SOURCES[category]:
                 if category == "gpu" and src.key not in {"display", "dxgi"}:
                     continue  # NVML utilization and memory are already sampled by Telemetry.
+                if deadlines.get(category) is not reservation:
+                    break
+                if category in STATIC and monitor.busy and category != focus:
+                    # Do not start further native readers when a game takes focus.
+                    deadlines.pop(category)
+                    break
                 authorize()
                 options = EventFilter().bounds() if category == "events" else {}
                 if src.key == "nvtemp" and monitor.settings.get("resources", True):
@@ -173,12 +199,15 @@ async def run(monitor):
                     report, batch = await collect(src, options)
                 reports.append(report)
                 rows.extend(batch)
+            if deadlines.get(category) is not reservation:
+                continue
             authorize()
             if category == "temperatures":
                 lhm = next(r for r in reports if r.source == "lhm")
                 monitor.cpu_sensor = epoch, cpu_reading(rows, lhm.issues)
                 if lhm.rows:
-                    interval = 5
+                    sensor_sampled = time.monotonic()
+                    interval = sensor_interval
             if category == "adapters":
                 rows.sort(key=lambda r: (r.state != "Up", bool(r.virtual), r.name.casefold()))
             if category == "storage":
@@ -214,7 +243,8 @@ async def run(monitor):
             seq = await asyncio.to_thread(module.store.run, history.save, uuid4().hex, category, reports, rows, authorize)
             module.bus.publish("system", seq)
             module.changed.set()
-            deadlines[category] = epoch, time.monotonic() + interval * (2 if busy else 1)
+            if deadlines.get(category) is reservation:
+                deadlines[category] = epoch, time.monotonic() + interval
         except Exception as exc:
             logging.getLogger(__name__).warning("System inventory %s: %s", selected, type(exc).__name__)
             if selected is None:

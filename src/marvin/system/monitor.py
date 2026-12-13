@@ -148,6 +148,10 @@ class Monitor:
         self.module = module
         self.sampler = None
         self.inventory_wake = asyncio.Event()
+        self.inventory_deadlines = {}
+        self.manual_category = None
+        self.idle_seconds = None
+        self.fullscreen = False
         self.inspecting = None
         self.focus_until = 0.0
         self.network_epoch = None
@@ -208,6 +212,10 @@ class Monitor:
         self.hardware = {}
         self.connections = None
         self.cpu_sensor = None
+        self.inventory_deadlines.clear()
+        self.idle_seconds = self.inspecting = None
+        self.fullscreen = False
+        self.sampled = self.want_dashboard = self.want_processes = self.focus_until = 0.0
         self.reset_processes()
 
     def reset_processes(self):
@@ -249,11 +257,17 @@ class Monitor:
             data["sampleStale"] = not 0 <= time.time() - data["measuredAt"] <= 8
         return data
 
+    @property
+    def busy(self):
+        return self.fullscreen or (self.hardware.get("cpu") or 0) > 85 or (self.hardware.get("gpu") or 0) > 85
+
     def dashboard(self, period):
         self.period = period
-        self.want_dashboard = time.monotonic() + 5
-        if not self.hardware:
+        now = time.monotonic()
+        if now >= self.want_dashboard:
             self.wake.set()
+            self.inventory_wake.set()
+        self.want_dashboard = now + 5
         result = self.reading()
         apps = self.module.lifecycle.snapshots.get("applications")
         if apps and self.permission("system_app_inventory") == apps.epoch:
@@ -272,6 +286,15 @@ class Monitor:
             try:
                 allowed = self.permission("system_inventory") is not None
                 foreground = now < self.want_dashboard
+                if allowed and os.name == "nt":
+                    # Reuse the local Windows hint. No process enumeration or disk probe.
+                    from .scan_admission import activity
+                    try:
+                        self.idle_seconds, self.fullscreen = await self.work(activity)
+                    except OSError:
+                        self.idle_seconds, self.fullscreen = None, False
+                else:
+                    self.idle_seconds, self.fullscreen = None, False
                 if self.settings.get("resources", True) and (allowed or foreground):
                     if now - self.sampled >= 1.5:
                         net_epoch = self.permission("system_network") if self.settings.get("network", True) else None
@@ -314,7 +337,7 @@ class Monitor:
                 network_epoch = self.permission("system_inventory", "system_network")
                 if os.name == "nt" and allowed and network_epoch is not None and self.settings.get("network", True):
                     focused = self.inspecting == "connections" and now < self.focus_until
-                    delay = (5 if (self.hardware.get("cpu") or 0) > 85 else 3) if focused else 45
+                    delay = (5 if self.busy else 3) if focused else 45
                     if not self.connections or self.connections[0] != network_epoch or now - self.connections[1] >= delay:
                         from .live_connections import sample
                         page = await self.work(sample)
@@ -329,22 +352,23 @@ class Monitor:
                     self.reset_processes()
                 if epoch is not None and self.settings.get("processes", True):
                     self.process_epoch = epoch
-                    busy = (self.hardware.get("cpu") or 0) > 85
-                    interval = 1.5 if now < self.want_processes else 10 if busy else 6
+                    interval = 1.5 if now < self.want_processes else 10 if self.busy else 6
                     if now - self.last_process >= interval:
                         await self.sample_processes(now, epoch)
-                # Only pending/active on-demand work samples idle/fullscreen/load.
-                # It uses this existing local sampler wake, never Dot polling.
+                # File analysis retains its own admission checks while pending.
                 if hasattr(self.module, "files"):
                     await self.work(self.module.files.analysis.observe_load, self.hardware)
             except Exception as exc:
                 LOG.warning("System monitor: %s", type(exc).__name__)
             if not self.stopped:
+                # Keep the longest interval below the 8 s freshness boundary.
+                delay = 5
+                if now < self.want_processes:
+                    delay = 1.5
+                elif self.hardware and not self.busy:
+                    delay = 1.5 if now < self.want_dashboard else 3
                 with suppress(TimeoutError):
-                    await asyncio.wait_for(
-                        self.wake.wait(),
-                        1.5 if self.hardware or now < self.want_processes else 5,
-                    )
+                    await asyncio.wait_for(self.wake.wait(), delay)
         if (
             self.process_epoch is not None
             and self.permission("system_app_inventory") == self.process_epoch
@@ -582,6 +606,8 @@ class Monitor:
             )
         )
         self.settings[category] = enabled
+        if enabled:
+            self.sampled = 0.0
         if category == "temperatures" and not enabled:
             self.cpu_sensor = None
         self.inventory_wake.set()
