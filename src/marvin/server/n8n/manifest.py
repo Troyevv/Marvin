@@ -30,6 +30,14 @@ KEYWORDS = {
 }
 
 
+class PayloadError(ValueError):
+    """Expose only declared top-level names, never values or caller-defined keys."""
+
+    def __init__(self, code, fields):
+        super().__init__(code)
+        self.fields = fields
+
+
 class Parameter(Model, frozen=True, allow_inf_nan=False):
     """Allow only the v1 keywords appropriate to this node's declared type."""
 
@@ -135,8 +143,10 @@ class Parameter(Model, frozen=True, allow_inf_nan=False):
             raise ValueError("size_limit")
         try:
             return self.validator.validate_python(value, strict=True)
-        except ValidationError:
-            raise ValueError(code) from None
+        except ValidationError as exc:
+            names = {item["loc"][0] for item in exc.errors(include_input=False, include_context=False, include_url=False)
+                     if item["loc"] and item["loc"][0] in (self.properties or {})}
+            raise PayloadError(code, tuple(sorted(names))) from None
 
 
 class Manifest(Model, frozen=True):
