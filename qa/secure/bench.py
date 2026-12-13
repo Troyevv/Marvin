@@ -126,7 +126,7 @@ def protected():
         stats=b.stats.copy()
         start,end,ready=[stats.pop(k) for k in ('start','end','ready')]
         intervals.update(scan=[start,end],pub=[launch,pub])
-        out=dict(**stats,launch_ready=(pub-launch)/hz,pid=b.p.pid,walk=(end-start)/hz,ready=(ready-start)/hz,
+        out=dict(**stats,launch_ready=(pub-launch)/hz,pid=b.p.pid,broker_pid=os.getpid(),walk=(end-start)/hz,ready=(ready-start)/hz,
                  cpu=child_cpu+parent_cpu,child_cpu=child_cpu,broker_ws=mem(win32api.GetCurrentProcess())['peak_ws'],
                  **mem(handle))
         assert not b.partial and not stats['aliases'] and stats['unique']==stats['allocated'],stats

@@ -9,7 +9,7 @@ import pywintypes
 import win32job
 from marvin.mcp.access import LocalAccess
 from marvin.system.file_scope import FileScope
-from marvin.system.snapshot_visibility import _capture_binding, _current_metadata, _relative
+from marvin.system.snapshot_visibility import _capture_binding, _current_metadata, _relative, _root_security
 
 RIGHTS = ("system_file_metadata", "system_file_analysis")
 FIELDS = ("files dirs logical allocated unique aliases denied reparse policy changed errors "
@@ -44,7 +44,12 @@ class Probe:
         self.live = False
 
     def binding(self):
-        return _capture_binding(self.scope, self.token, '.', lambda: self.access.generation(*RIGHTS))
+        bound = _capture_binding(self.scope, self.token, '.', lambda: self.access.generation(*RIGHTS))
+        ancestor = _root_security(self.root.parent)
+        if not hasattr(self, 'ancestor'):
+            self.ancestor = ancestor
+        check(ancestor == self.ancestor)
+        return bound
 
     def send(self, text):
         self.p.stdin.write((text+'\n').encode("ascii"))
