@@ -129,7 +129,10 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
             monitor.configure(key, False)
         monitor.configure("disks", False)
         tick = [100.]
-        clock = SimpleNamespace(monotonic=lambda: tick[0], time=time.time)
+        # The monitor may already have sampled during asyncSetUp. Keep the
+        # simulated intervals ahead of that observation across stop/start.
+        origin = time.monotonic()
+        clock = SimpleNamespace(monotonic=lambda: origin + tick[0], time=time.time)
         async def advance():
             tick[0] += 61
             if tick[0] == 283:
