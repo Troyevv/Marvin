@@ -72,7 +72,7 @@ exit $LASTEXITCODE
     Start-Service seclogon
     $credential = [pscredential]::new("$env:COMPUTERNAME\$user", $password)
     $shell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-    $child = Start-Process $shell -Credential $credential -LoadUserProfile -WorkingDirectory $checkout -PassThru -ArgumentList "-NoProfile -NonInteractive -File `"$script`" `"$Python`""
+    $child = Start-Process $shell -WindowStyle Hidden -Credential $credential -LoadUserProfile -WorkingDirectory $checkout -PassThru -ArgumentList "-NoProfile -NonInteractive -File `"$script`" `"$Python`""
     if (!$child.WaitForExit(600000)) {
         $child.Kill($true)
         throw 'Ordinary Windows cases timed out'

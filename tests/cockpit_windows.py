@@ -678,7 +678,11 @@ def exercise(root, profile_name, mode, output):
             # The immediately previous foreground is the declared game window.
             # Exercise real Alt+Tab, then a separately controlled other-app focus.
             command = open_command()
-            keys.chord(win32con.VK_MENU, win32con.VK_TAB)
+            # Alt+Tab is handled by the hosted desktop shell, which runs
+            # outside the app logon. Only the recorder can send that gesture.
+            gesture = output / "alt-tab"
+            gesture.touch()
+            until(lambda: not gesture.exists(), 3)
             until(lambda: gui.GetForegroundWindow() == hwnd, 3)
             until(lambda: gui.IsWindowVisible(command), 3)
             assert events(marker) == expected and not events(other_marker)
@@ -857,8 +861,8 @@ def exercise(root, profile_name, mode, output):
 if __name__ == "__main__":
     if sys.argv[1] == "runtime":
         observed_runtime()
-    elif sys.argv[1] == "exercise":
-        dest = Path(sys.argv[2])
+    elif sys.argv[2:] == ["--exercise"]:
+        dest = Path(sys.argv[1])
         for name, mode in [("marvin", "windowed"), ("covas", "borderless")]:
             with tempfile.TemporaryDirectory() as tmp:
                 exercise(Path(tmp), name, mode, dest)
@@ -870,6 +874,16 @@ if __name__ == "__main__":
         for name in ("marvin", "covas"):
             subprocess.run([sys.executable, str(Path(__file__).with_name("covas_hotkey_windows.py")),
                             name, str(dest.resolve())], check=True, timeout=90)
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
-        from ordinary import run
-        sys.exit(run([__file__, "exercise", str(dest.resolve())], dest))
+        import win32gui
+        import win32con
+        helper = Path(__file__).resolve().parents[1] / "ci" / "ordinary.py"
+        gesture = dest / "alt-tab"
+        with subprocess.Popen([sys.executable, str(helper), __file__, str(dest.resolve()), "--exercise"]) as child:
+            while child.poll() is None:
+                if gesture.exists():
+                    title = win32gui.GetWindowText(win32gui.GetForegroundWindow())
+                    assert title in {"MARVIN · Command", "COVAS · Command"}, title
+                    NativeKeys().chord(win32con.VK_MENU, win32con.VK_TAB)
+                    gesture.unlink()
+                time.sleep(.025)
+            sys.exit(child.returncode)

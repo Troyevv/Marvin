@@ -227,9 +227,16 @@ def record(profile, output, assistant, peer_hwnd):
         command = [sys.executable, "-I", "-m", "marvin"]
     trace_dir = (output / f"{assistant}-startup").resolve()
     trace_dir.mkdir(exist_ok=True)
-    process = subprocess.Popen([*command, "--profile", str(profile), "--port", str(port)],
-                               env={**os.environ, "MARVIN_QA_PANEL_TRACE": str(trace_dir)},
-                               creationflags=subprocess.CREATE_NO_WINDOW)
+    hosted = os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    if hosted:
+        # Keep UI Automation in Explorer's logon. Only the ordinary child owns
+        # the profile and can issue the two fixed lifecycle commands.
+        process = subprocess.Popen([sys.executable, "-I", "ci/ordinary.py", "ci/frame_owner.py",
+                                    str(trace_dir), assistant, str(port)], creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        process = subprocess.Popen([*command, "--profile", str(profile), "--port", str(port)],
+                                   env={**os.environ, "MARVIN_QA_PANEL_TRACE": str(trace_dir)},
+                                   creationflags=subprocess.CREATE_NO_WINDOW)
     stop, ready = threading.Event(), threading.Event()
     camera = threading.Thread(target=film, args=(output / f"{assistant}.mp4", stop, ready))
     info = {"os": platform.platform(), "monitors": [r[2] for r in win32api.EnumDisplayMonitors()],
@@ -238,6 +245,10 @@ def record(profile, output, assistant, peer_hwnd):
     try:
         def panel_pid():
             try:
+                if hosted:
+                    if process.poll() is not None:
+                        raise RuntimeError("The ordinary app owner exited early")
+                    return int((trace_dir / "started").read_text())
                 return ipc.request(profile, "status").get("ui_pid")
             except (FileNotFoundError, ConnectionError):
                 return None
@@ -459,8 +470,13 @@ def record(profile, output, assistant, peer_hwnd):
         click(button(0))
         until(lambda: not win32gui.IsWindowVisible(hwnd))
         assert not win32gui.IsIconic(hwnd)
-        assert ipc.request(profile, "status")["ui_pid"] == pid
-        ipc.request(profile, "open_ui")
+        if hosted:
+            (trace_dir / "reopen").touch()
+            until(lambda: (trace_dir / "hidden").exists())
+            assert int((trace_dir / "hidden").read_text()) == pid
+        else:
+            assert ipc.request(profile, "status")["ui_pid"] == pid
+            ipc.request(profile, "open_ui")
         until(lambda: win32gui.IsWindowVisible(hwnd) and not win32gui.IsIconic(hwnd))
         info["hide_and_reopen"] = True
         if os.environ.get("GITHUB_ACTIONS") == "true":
@@ -503,8 +519,13 @@ def record(profile, output, assistant, peer_hwnd):
         print(json.dumps(info, ensure_ascii=True), flush=True)
         (output / f"{assistant}.json").write_text(json.dumps(info, indent=2))
         try:
-            ipc.request(profile, "shutdown")
-            process.wait(20)
+            if hosted:
+                (trace_dir / "stop").touch()
+                if process.wait(30) and sys.exc_info()[0] is None:
+                    raise RuntimeError("Ordinary app owner failed")
+            else:
+                ipc.request(profile, "shutdown")
+                process.wait(20)
         finally:
             if process.poll() is None:
                 # The packaged EXE owns a bootstrap child and a separate UI.
