@@ -204,7 +204,8 @@ class ServerOperations(Operations):
                         state, error = "failed", "nonzero_exit" if summary.signal is None else "signal"
                 elif status == "cancelled":
                     state, error = "cancelled", status
-                elif status in ("timeout", "launch_failed", "approval_invalid"):
+                elif status in ("timeout", "launch_failed", "approval_invalid", "precheck_failed",
+                                 "guard_unavailable", "recovery_blocked"):
                     state, error = "failed", status
                 else:
                     state, error = "needs_review", status
