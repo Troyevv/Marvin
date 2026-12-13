@@ -1,0 +1,124 @@
+"""PRO-01: observe the shipped Qt viewer without starting an update."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+from marvin.updates import transaction as tx
+
+
+class UpdateVisibilityTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.env = dict(os.environ, MARVIN_QA_PANEL_TRACE=temp.name,
+                        QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
+
+    def events(self, pid):
+        path = self.root / f"{pid}.jsonl"
+        if not path.exists():
+            return []
+        return [json.loads(line) for line in path.read_bytes().splitlines(keepends=True)
+                if line.endswith(b"\n")]
+
+    def test_viewer_exposes_window_and_receives_transient_phases(self):
+        for theme in ("marvin", "covas"):
+            with self.subTest(theme=theme), subprocess.Popen(
+                [sys.executable, "-I", "-m", "marvin.updates.progress", theme, "waiting"],
+                stdin=subprocess.PIPE, env=self.env,
+            ) as child:
+                try:
+                    deadline = time.monotonic() + 15
+                    while child.poll() is None and time.monotonic() < deadline:
+                        if any(e["stage"] == "window.first_frame" for e in self.events(child.pid)):
+                            break
+                        time.sleep(.05)
+                    child.communicate(b"copy\napply\nmigrate\nswitch\nprobe\nrecovery\n", timeout=10)
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+                self.assertEqual(child.returncode, 0)
+                events = self.events(child.pid)
+                stages = [e["stage"] for e in events]
+                for stage in ("viewer.root", "window.exposed", "window.first_frame", "viewer.eof"):
+                    self.assertIn(stage, stages)
+                self.assertEqual([e["phase"] for e in events if e["stage"] == "viewer.received"],
+                                 ["copy", "apply", "migrate", "switch", "probe", "recovery"])
+                self.assertTrue(all(e["pid"] == child.pid and e["monotonic_ns"] > 0 for e in events))
+                self.assertNotIn(str(self.root), str(events))
+
+    def test_missing_qml_is_observable(self):
+        script = """
+from marvin.updates import progress
+progress.__file__ = 'missing/viewer/progress.py'
+progress.main()
+"""
+        with subprocess.Popen([sys.executable, "-I", "-c", script, "marvin", "waiting"],
+                              env=self.env, cwd=self.root, stdin=subprocess.DEVNULL) as child:
+            self.assertEqual(child.wait(timeout=15), 0)
+        stages = [e["stage"] for e in self.events(child.pid)]
+        self.assertIn("viewer.no_root", stages)
+        self.assertNotIn("window.first_frame", stages)
+
+    def test_trace_unavailable_or_disabled(self):
+        for trace in ("", str(self.root / "missing")):
+            with self.subTest(trace=trace):
+                subprocess.run([sys.executable, "-I", "-m", "marvin.updates.progress", "marvin", "waiting"],
+                               env=dict(self.env, MARVIN_QA_PANEL_TRACE=trace),
+                               cwd=self.root, input=b"probe\n", timeout=15, check=True)
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_worker_traces_journal_and_pipe_separately(self):
+        import io
+        from types import SimpleNamespace
+        from marvin.ui import startup_trace
+
+        journal = self.root / "transaction.json"
+        tx.write(journal, {"nonce": "private", "phase": "waiting"})
+        stream = io.BytesIO()
+        output = io.StringIO()
+        with (patch.object(startup_trace, "_events", output),
+              patch.multiple(tx, JOURNAL=journal, _progress=SimpleNamespace(stdin=stream))):
+            tx.record("apply")
+            tx.show_phase("migrate")
+            self.assertEqual(tx.read(journal)["phase"], "apply")
+            self.assertEqual(stream.getvalue(), b"apply\nmigrate\n")
+            stream.close()
+            tx.record("switch")
+            tx.show_phase("recovery")
+            self.assertEqual(tx.read(journal)["phase"], "switch")
+        self.assertNotIn("private", output.getvalue())
+        events = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual([(e["stage"], e["phase"]) for e in events], [
+            ("worker.journal", "apply"), ("worker.sent", "apply"), ("worker.sent", "migrate"),
+            ("worker.journal", "switch"), ("worker.pipe_failed", "switch"),
+            ("worker.pipe_failed", "recovery"),
+        ])
+
+    def test_viewer_launch_failure_cannot_block_commit_or_expose_paths(self):
+        import io
+        from marvin.ui import startup_trace
+
+        txn = self.root / ("1" * 32)
+        exe = txn / "runner/python/pythonw.exe"
+        journal = self.root / "transaction.json"
+        tx.write(journal, {"id": txn.name, "phase": "waiting"})
+        output = io.StringIO()
+        with (patch.object(startup_trace, "_events", output),
+              patch.multiple(tx, WORK=self.root, JOURNAL=journal, PROFILE=self.root),
+              patch.object(sys, "executable", str(exe)),
+              patch.object(tx.subprocess, "Popen", side_effect=OSError("private-path")),
+              patch.object(tx, "execute", side_effect=lambda *_: tx.record("commit")),
+              patch.object(tx, "finish_commit") as commit):
+            tx.worker()
+            commit.assert_called_once()
+        self.assertNotIn("private-path", output.getvalue())
+        self.assertEqual([json.loads(line)["stage"] for line in output.getvalue().splitlines()],
+                         ["worker.start", "worker.viewer_failed", "worker.journal",
+                          "worker.committed", "worker.exit"])

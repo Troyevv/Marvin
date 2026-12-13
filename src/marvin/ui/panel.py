@@ -614,6 +614,7 @@ class RuntimePanel(QObject):
             if self.return_state != state:
                 from marvin.updates import transaction as tx
                 self.return_state = state
+                startup_trace.mark("panel.return", state=state)
                 if tx.installed() and self.profile == tx.PROFILE:
                     self.export_worker.submit(tx.write, tx.WORK / "panel-return.json", dict(
                         pid=os.getpid(), version=application_version(), observed=time.time(), state=state))
@@ -2311,4 +2312,5 @@ def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=Non
         startup_trace.mark("panel.event_loop")
         app.exec()
     finally:
+        startup_trace.mark("panel.loop_exit")
         panel.close()

@@ -20,6 +20,7 @@ from PySide6.QtCore import QCoreApplication, QLockFile
 
 from marvin.core.config import prepare_profile
 from marvin.core.storage import SCHEMAS, Store, invalidate_restored_jobs, snapshot
+from marvin.ui import startup_trace
 from .feed import MANIFEST, UpdateError, check_space, digest, signed_release
 
 LOCAL = Path(os.environ.get("LOCALAPPDATA", Path.home()))
@@ -74,14 +75,16 @@ def show_phase(phase):
         try:
             _progress.stdin.write((phase + "\n").encode("ascii"))
             _progress.stdin.flush()
+            startup_trace.mark("worker.sent", phase=phase)
         except (OSError, ValueError):
-            pass
+            startup_trace.mark("worker.pipe_failed", phase=phase)
 
 
 def record(phase, **fields):
     state = read(JOURNAL)
     state.update(fields, phase=phase)
     write(JOURNAL, state)
+    startup_trace.mark("worker.journal", phase=phase)
     show_phase(phase)
     return state
 
@@ -365,10 +368,14 @@ def begin(txn, state):
     with exclusive(WORK / "entry.lock", 45000), exclusive(WORK / "install.lock"):
         if JOURNAL.exists():
             raise UpdateError("Обновление уже выполняется")
+        startup_trace.begin_update()
+        startup_trace.mark("update.handoff")
         write(JOURNAL, state)
+        startup_trace.mark("update.journal", phase="waiting")
         try:
             spawn_worker(txn)
-        except OSError:
+        except OSError as error:
+            startup_trace.mark("update.worker_failed", error=type(error).__name__)
             JOURNAL.unlink()
             raise
         (txn / "preparing").unlink(missing_ok=True)
@@ -671,10 +678,13 @@ def finish_commit(txn, state):
 
 
 def worker():
+    startup_trace.begin_update()
+    startup_trace.mark("worker.start")
     application = QCoreApplication.instance() or QCoreApplication([])
     lock = QLockFile(str(WORK / "worker.lock"))
     lock.setStaleLockTime(0)
     if not lock.tryLock(0):
+        startup_trace.mark("worker.busy")
         return
     try:
         if not JOURNAL.exists():
@@ -690,18 +700,22 @@ def worker():
             phase = state["phase"] if state["phase"] in {"waiting", "commit"} else "recovery"
             _progress = subprocess.Popen([str(Path(sys.executable).with_name("python.exe")), "-I", "-m",
                                           "marvin.updates.progress", theme, phase], stdin=subprocess.PIPE, cwd=WORK, creationflags=CREATE_FLAGS)
-        except (OSError, ValueError, AttributeError):
+            startup_trace.mark("worker.viewer_started", viewer_pid=_progress.pid, phase=phase)
+        except (OSError, ValueError, AttributeError) as error:
+            startup_trace.mark("worker.viewer_failed", error=type(error).__name__)
             _progress = None
         try:
             if state["phase"] == "waiting":
                 execute(txn, state)
             if read(JOURNAL)["phase"] == "commit":
                 finish_commit(txn, state)
+                startup_trace.mark("worker.committed")
                 if state["phase"] == "commit":
                     subprocess.Popen([str(CURRENT / "Marvin.exe"), "--port", str(state["port"])], cwd=ROOT,
                                      env={**os.environ, "MARVIN_UPDATE_RETURN": "committed"})
                 return
         except Exception as error:
+            startup_trace.mark("worker.install_failed", error=type(error).__name__)
             write(WORK / "error.json", dict(message=str(error)))
             if read(JOURNAL)["phase"] == "commit":
                 raise
@@ -710,6 +724,7 @@ def worker():
                 pass
         show_phase("recovery")
         rollback(txn, state)
+        startup_trace.mark("worker.rolled_back")
         subprocess.Popen([str(CURRENT / "Marvin.exe"), "--port", str(state["port"])], cwd=ROOT,
                          env={**os.environ, "MARVIN_UPDATE_RETURN": "recovered"})
     finally:
@@ -719,6 +734,7 @@ def worker():
             except OSError:
                 pass
             _progress = None
+        startup_trace.mark("worker.exit")
         lock.unlock()
 
 
