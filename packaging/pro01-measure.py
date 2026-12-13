@@ -192,6 +192,19 @@ def snapshot(path):
         f.Close()
 
 
+def clear_console():
+    # Minimize only the VM's own agent console, never close or stop the agent.
+    def visit(hwnd,_):
+        if (gui.GetClassName(hwnd)=="ConsoleWindowClass" and gui.IsWindowVisible(hwnd)
+                and not gui.IsIconic(hwnd)):
+            pid=win32process.GetWindowThreadProcessId(hwnd)[1]
+            if psutil.Process(pid).name().lower().startswith("hosted-compute-agent"):
+                event("minimize_console",hwnd=hwnd,pid=pid)
+                gui.ShowWindow(hwnd,wc.SW_MINIMIZE)
+        return True
+    gui.EnumWindows(visit,None)
+
+
 def observe(old, env):
     start = clock()
     before = None
@@ -264,6 +277,10 @@ def observe(old, env):
                     restored = True
         if any(item["role"]=="new" and item["visible"] for item in rows) and not visible_since:
             visible_since=clock()
+        if case.endswith("Desk") and visible_since and not manual and "new" not in seen and tick-visible_since>5_000_000_000:
+            event("inspect_cover")
+            clear_console()
+            manual=True
         if (case.endswith("Access") and visible_since and not manual and "new" not in seen
                 and tick-visible_since>5_000_000_000 and committed):
             event("manual_reopen")
@@ -370,6 +387,8 @@ def main():
                 win32api.mouse_event(wc.MOUSEEVENTF_LEFTDOWN,0,0)
                 win32api.mouse_event(wc.MOUSEEVENTF_LEFTUP,0,0)
                 event("title_input",shell=shell_state())
+    if case.endswith("Desk"):
+        clear_console()
     committed=observe(old, env)
     state=wait("updated runtime",lambda:read_status())
     current=state["updates"]["current"]
