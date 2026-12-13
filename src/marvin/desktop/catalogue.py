@@ -71,8 +71,24 @@ def ssh_binary():
     return Path("/usr/bin/ssh")
 
 
+TITLES = {
+    "get_info": "Сведения о сервере", "system_summary": "Сводка системы",
+    "list_processes": "Процессы", "list_services": "Службы", "run_diagnostic": "Диагностика",
+    "read_logs": "Журналы служб", "network_summary": "Состояние сети", "list_ports": "Сетевые порты",
+    "list_containers": "Контейнеры Docker", "n8n_status": "Состояние n8n",
+    "read_config": "Параметры конфигурации", "find_workflows": "Поиск сценариев n8n",
+    "get_workflow_schema": "Параметры сценария", "run_workflow": "Запуск сценария чтения",
+    "prepare_workflow": "Подготовка изменения", "get_operation": "Состояние операции",
+    "list_operations": "Список операций", "cancel_operation": "Отмена операции",
+}
+
+
 def summary(tool):
-    return dict(name=tool.name, title=tool.title, description=tool.description[:1200],
+    name = tool.name.removeprefix("marvin_server_")
+    title = TITLES.get(name, tool.title)
+    if name.startswith("wf_") and title == tool.name:
+        title = tool.description.partition(". ")[0][:128] or name
+    return dict(name=tool.name, title=title, description=tool.description[:1200],
                 permissions=tool.permissions, effect=tool.effect,
                 inputs=list(tool.input_schema.get("properties", {}))[:32])
 
@@ -145,6 +161,50 @@ class Catalogue:
         self.refresh = asyncio.Event()
         self.state, self.reason = "unpaired", ""
         self.generation = 0
+        self.retry_delay = 0
+
+    def view(self, query="", page=0):
+        invite = self.connection.invitation if self.connection else None
+        device = self.snapshot.device if self.snapshot else None
+        items = self.snapshot.items if self.snapshot else []
+        term = query.strip().casefold()
+        matches = [row for row in items if not term or any(
+            term in row[k].casefold() for k in ("name", "title", "description"))]
+        size = 8
+        page = min(page, max(0, (len(matches) - 1) // size))
+        return dict(state=self.state, reason=self.reason, generation=self.generation,
+                    retry=self.retry_delay, refreshing=self.refresh.is_set(),
+                    server_id=invite.device_id if invite else "", label=device.label if device else "Marvin Server",
+                    client=invite.client.label if invite else "", client_id=invite.client.device_id if invite else "",
+                    observed_at=device.observed_at if device else "", total=len(items), count=len(matches),
+                    items=matches[page * size:(page + 1) * size], page=page, more=(page + 1) * size < len(matches))
+
+    async def command(self, cmd):
+        # Management serializes panel requests. No network waits on that path.
+        try:
+            if cmd.op == "server_pair_begin":
+                return await asyncio.to_thread(self.begin, cmd.label)
+            if cmd.op == "server_pair_inspect":
+                return self.inspect(cmd.address, "".join(cmd.answer.splitlines()))
+            if cmd.op == "server_pair_confirm":
+                await self.confirm(cmd.fingerprint)
+            elif cmd.op == "server_forget":
+                await self.forget()
+            elif cmd.op in ("server_catalogue", "server_refresh"):
+                if cmd.op == "server_refresh" and self.task and not self.task.done() and self.state not in ("connecting", "reconnecting"):
+                    self.refresh.set()
+                return self.view(cmd.query, cmd.page)
+            else:
+                raise ValueError
+            return self.view()
+        except (OSError, tunnel.NativeError):
+            raise ValueError("Не удалось сохранить данные подключения в профиле Windows.") from None
+        except ValueError:
+            raise ValueError({
+                "server_pair_begin": "Начните название с буквы или цифры. Допустимы пробел, точка, дефис и подчёркивание.",
+                "server_pair_inspect": "Проверьте частный IP и полный ответ сервера для этого компьютера.",
+                "server_pair_confirm": "Проверьте отпечаток по доверенной консоли или начните сопряжение заново.",
+            }.get(cmd.op, "Не удалось прочитать данные подключения.")) from None
 
     def seal(self, name, model):
         atomic_write(self.path / name, protect_key(model.model_dump_json()))
@@ -196,6 +256,7 @@ class Catalogue:
 
     def update(self, state, reason=""):
         self.state, self.reason = state, reason
+        self.retry_delay = 0
         self.generation += 1
 
     def start(self):
@@ -223,6 +284,7 @@ class Catalogue:
             self.update("offline", "profile")
 
     async def stop(self):
+        self.refresh.clear()
         if self.task:
             self.task.cancel()
             await asyncio.gather(self.task, return_exceptions=True)
@@ -232,9 +294,12 @@ class Catalogue:
         delay = 1
         while True:
             self.refresh.clear()
+            if self.state != "connecting":
+                self.update("reconnecting")
             try:
                 await self.session()
             except Mismatch as error:
+                self.refresh.clear()
                 self.update("offline", str(error))
                 try:
                     atomic_write(self.path / "blocked", str(error).encode())
@@ -247,6 +312,7 @@ class Catalogue:
                 if self.state == "connected":
                     delay = 1
                 self.update("offline", "network" if ssh_binary().is_file() else "openssh")
+            self.retry_delay = delay
             try:
                 await asyncio.wait_for(self.refresh.wait(), timeout=delay)
             except TimeoutError:
@@ -299,4 +365,6 @@ class Catalogue:
                                                            b"HOST IDENTIFICATION HAS CHANGED",
                                                            b"no matching host key type")):
                         raise Mismatch("host")
+                    if b"Permission denied (publickey" in errors:
+                        raise Mismatch("access")
             raise ConnectionError

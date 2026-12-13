@@ -128,8 +128,7 @@ class Metadata:
         if isinstance(linux, Linux):
             await asyncio.to_thread(linux.publish, None)
         gateway = self.app.gateway
-        revision = await asyncio.to_thread(gateway.catalogue_revision)
-        tools = gateway._visible()
+        revision, tools = await asyncio.to_thread(gateway.catalogue_snapshot)
         try:
             return page(self.server, client, revision, tools, query, etag)
         except ValueError:

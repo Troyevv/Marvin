@@ -217,11 +217,16 @@ class Gateway(FastMCP):
         return sorted(visible, key=lambda item: item.spec.name)
 
     def catalogue_revision(self):
+        return self.catalogue_snapshot()[0]
+
+    def catalogue_snapshot(self):
+        """Hash exactly the bindings visible to this route at one point in time."""
         if self.device_id is not None and (provider := self.probe.workflow_provider):
             provider.refresh_tools()
+        visible = self._visible()
         schemas = [(item.public.model_dump(mode="json"), item.owner, item.spec.revision,
-                    item.spec.grant, item.spec.requires) for item in self._visible()]
-        return sha256(json.dumps(schemas, sort_keys=True).encode()).hexdigest()
+                    item.spec.grant, item.spec.requires) for item in visible]
+        return sha256(json.dumps(schemas, sort_keys=True).encode()).hexdigest(), visible
 
     async def _dispatch(self, binding, arguments, epoch):
         inputs = binding.inputs.model_validate(arguments, strict=True)

@@ -96,6 +96,9 @@ class Management:
     def __init__(self, profile, server, windows, tunnel, registry, jobs):
         self.profile, self.server, self.windows = profile, server, windows
         self.tunnel, self.registry, self.jobs = tunnel, registry, jobs
+        from .desktop.catalogue import Catalogue
+
+        self.catalogue = Catalogue(profile)
         self.components = Components(profile)
         self.settings = load(profile)
         self.last_prune = 0
@@ -492,6 +495,10 @@ class Management:
             if not hasattr(codex, "connection_view"):
                 raise ValueError("source_unavailable")
         match cmd.op:
+            case "server_pair_begin" | "server_pair_inspect" | "server_pair_confirm" | "server_forget" | "server_catalogue" | "server_refresh":
+                if not getattr(cmd, "panel_token", None):
+                    raise ValueError("permission_denied")
+                return await self.catalogue.command(cmd)
             case "pr_handoff":
                 from .pr_testing.session import ACTIVE, ROOT
 
@@ -547,6 +554,7 @@ class Management:
                     "storage": sizes,
                     "onboarding": self.setup.view(),
                     "connection_check": self.trial_status,
+                    "server_generation": self.catalogue.generation,
                     "pid": os.getpid(),
                     "ui_pid": ui_pid,
                     "settings": self.settings.model_dump(),
@@ -1042,6 +1050,8 @@ async def run(profile, headless, port, test_parent=None):
             stack.push_async_callback(management.updates.close)
             management.updates.start()
             management.connect()
+            stack.push_async_callback(management.catalogue.stop)
+            management.catalogue.start()
             if candidate:
                 # Reuse the panel's existing open request only when full status
                 # is available. Probe replies intentionally contain no modules.

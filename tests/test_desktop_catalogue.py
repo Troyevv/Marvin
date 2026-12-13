@@ -90,3 +90,54 @@ class CatalogueTests(unittest.IsolatedAsyncioTestCase):
             await self.feed([device, (200, dict(page, device_id=str(uuid4())))])
         with self.assertRaises(desktop.Mismatch):
             await self.feed([(200, dict(self.device.model_dump(), device_id=str(uuid4())))])
+
+    async def test_trusted_runtime_ipc_without_a_network_wait_or_tunnel_change(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from pydantic import TypeAdapter
+        from marvin.core import ipc
+        from marvin.runtime import Management
+
+        token = "a" * 64
+        tunnel = Mock()
+        manager = Management(self.root, None, SimpleNamespace(is_alive=lambda: True, panel_token=token),
+                             tunnel, None, None)
+        manager.catalogue = self.client
+        self.addAsyncCleanup(self.client.stop)
+        commands = TypeAdapter(ipc.Command)
+
+        async def call(op, **fields):
+            cmd = commands.validate_python({"op": "server_" + op, "panel_token": token, **fields})
+            return await manager.handle(cmd)
+
+        with self.assertRaises(ValueError):
+            commands.validate_python({"op": "server_catalogue"})
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            await call("forget", panel_token="b"*64)
+        draft = await call("pair_begin", label=self.req.label)
+        self.assertEqual(Request.model_validate_json(draft["request"]), self.req)
+        check = await call("pair_inspect", address="10.1.1.1", answer=self.reply.model_dump_json())
+        self.assertNotIn(self.reply.token, str(check))
+        with self.assertRaises(ValueError):
+            await call("pair_confirm", fingerprint=fingerprint(self.req.key))
+        self.assertIsNone(self.client.task)
+        network = asyncio.Event()
+        with patch.object(self.client, "session", network.wait):
+            result = await call("pair_confirm", fingerprint=fingerprint(self.host))
+            self.assertEqual(result["state"], "connecting")
+            self.assertFalse(self.client.task.done())
+            self.client.snapshot = desktop.Snapshot(device=self.device, etag="rev", items=[
+                dict(name=f"tool_{i}", title=f"Служба {i}", description="События") for i in range(12)])
+            self.client.update("offline", "network")
+            self.client.retry_delay = 8
+            view = await call("catalogue", query="СЛУЖБА 11")
+            self.assertEqual(view["items"][0]["name"], "tool_11")
+            self.assertEqual((view["count"], view["total"], view["retry"]), (1, 12, 8))
+            self.assertEqual(len((await call("catalogue", page=1))["items"]), 4)
+            self.assertTrue((await call("refresh"))["refreshing"])
+            self.assertNotIn(self.reply.token, str(view))
+            self.assertEqual((await call("forget"))["state"], "unpaired")
+            self.assertIsNone(self.client.task)
+            self.assertFalse(network.is_set())
+        self.assertFalse(tunnel.mock_calls)
