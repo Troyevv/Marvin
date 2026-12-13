@@ -587,7 +587,10 @@ jobs:
       - name: Verify Dot replies above a separate focused application
         run: uv run --no-sync --with pillow python tests/dot_reply_desktop.py "${{ runner.temp }}/public-overlay"
       - name: Record real desktop delivery from a separate HTTP MCP client
-        run: uv run --no-sync --with pillow --with imageio-ffmpeg python ci/ordinary.py tests/external_overlay_windows.py "${{ runner.temp }}/public-overlay"
+        run: |
+          uv run --no-sync python -c "import win32api; win32api.SetCursorPos((3, 3))"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          uv run --no-sync --with pillow --with imageio-ffmpeg python ci/ordinary.py tests/external_overlay_windows.py "${{ runner.temp }}/public-overlay"
       - if: always()
         uses: actions/upload-artifact@v4
         with:

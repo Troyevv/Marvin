@@ -3,11 +3,11 @@
 import ctypes
 import time
 
-import win32api
-import win32con
-
 
 def position(point):
+    import win32api
+    import win32con
+
     # SetCursorPos requires WINSTA_WRITEATTRIBUTES, absent on a secondary
     # logon. Use the same input stream as the subsequent real button events.
     x, y = point
