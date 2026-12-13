@@ -1,0 +1,322 @@
+"""One real installed update per clean, disposable Windows 11 Actions VM."""
+import ctypes
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from contextlib import suppress
+
+assert (os.name == "nt" and os.environ.get("GITHUB_ACTIONS") == "true"
+        and os.environ.get("GITHUB_REF") == "refs/heads/qa/165-window-lab")
+sys.path.insert(0, str(Path(sys.executable).parents[1] / "observer"))
+import psutil
+from PIL import ImageGrab
+import win32api
+import win32file
+import win32gui as gui
+import win32process
+import win32con as wc
+import pywintypes
+from PySide6.QtCore import QCoreApplication
+from marvin.core import ipc
+from marvin.updates import transaction as tx
+from marvin.updates.feed import digest
+
+clock = time.monotonic_ns
+case = sys.argv[1]
+arm = "baseline" if case.startswith("base") else "instrumented"
+trace = case.startswith(("on", "close", "min", "kill", "dnd"))
+lab = Path(os.environ["RUNNER_TEMP"]) / "pro01"
+out = lab / "evidence"
+control = lab / "control"
+source = lab / arm
+target = lab / "target"
+expected = "4d82a22f9a314b065e2d4fc9835cc3865138585b"
+baseline = "38a3a121153637e35d71ca6ee8c0876444e56807"
+trace_dir = lab / "trace"
+cmd = control / "panel-action"
+receipt = tx.WORK / "panel-return.json"
+events = []
+pictures = {}
+last = {}
+seen = {}
+ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+app = QCoreApplication([])
+
+
+def event(kind, **data):
+    entry = dict(ns=clock(), kind=kind, **data)
+    events.append(entry)
+    if kind != "sample":
+        print("PRO01", json.dumps(entry), flush=True)
+
+
+def wait(name, test, timeout=120):
+    event("waiting", for_event=name)
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            value = test()
+            if value:
+                return value
+        except (OSError, ValueError, KeyError, RuntimeError, TimeoutError):
+            pass
+        time.sleep(.25)
+    raise TimeoutError(name)
+
+
+def read_status():
+    s = ipc.request(tx.PROFILE, "status")
+    phase = s.get("updates", {}).get("phase")
+    if last.get("phase") != phase:
+        last["phase"] = phase
+        event("status", phase=phase, ui=s.get("ui_pid"), current=s.get("updates", {}).get("current"))
+    return s
+
+
+def press(name):
+    tmp = cmd.with_suffix(".pending")
+    tmp.write_text(name)
+    tmp.replace(cmd)
+    event("command", action=name)
+
+
+def windows(old):
+    result = []
+    def visit(hwnd, _):
+        try:
+            title = gui.GetWindowText(hwnd)
+            if title == "Обновление Marvin":
+                role = "viewer"
+            elif title in ("MARVIN · Центр управления", "COVAS · Центр управления"):
+                role = "panel"
+            else:
+                return True
+            pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+            if role == "panel":
+                role = "old" if pid == old else "new"
+            result.append(dict(hwnd=hwnd, pid=pid, role=role, visible=bool(gui.IsWindowVisible(hwnd)),
+                               iconic=bool(gui.IsIconic(hwnd)), rect=list(gui.GetWindowRect(hwnd))))
+        except pywintypes.error:
+            pass
+        return True
+    gui.EnumWindows(visit, None)
+    return result
+
+
+def shell_state():
+    value = ctypes.c_int()
+    code = ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(value))
+    return value.value if code == 0 else None
+
+
+def capture(item, phase):
+    # GDI screen pixels, never grabWindow or content from a hidden window.
+    hwnd, role = item["hwnd"], item["role"]
+    left, top = gui.ClientToScreen(hwnd, (0, 0))
+    _, _, w, h = gui.GetClientRect(hwnd)
+    x, y = max(left, 0), max(top, 0)
+    right = min(left+w, win32api.GetSystemMetrics(0))
+    bottom = min(top+h, win32api.GetSystemMetrics(1))
+    if right-x < 120 or bottom-y < 90:
+        return
+    if gui.WindowFromPoint(((x+right)//2, (y+bottom)//2)) != hwnd:
+        return
+    start = clock()
+    frame = ImageGrab.grab(bbox=(x, y, right, bottom))
+    end = clock()
+    small = frame.resize((100, 60))
+    # Track the first painted surface independently from the first HWND.
+    # Require both the product palette and text. Inspect the PNGs afterwards.
+    hist = small.getcolors(6001)
+    dark = sum(n for n,(r,g,b) in hist if (abs(r-21)+abs(g-30)+abs(b-41) < 12 or
+                 abs(r-12)+abs(g-18)+abs(b-26) < 12 or abs(r-32)+abs(g-28)+abs(b-24) < 12 or
+                 abs(r-21)+abs(g-18)+abs(b-15) < 12))
+    light = sum(n for n,(r,g,b) in hist if min(r,g,b)>65)
+    if dark < 850 or light < 4:
+        return
+    if role not in seen:
+        seen[role] = end
+        event("paint", role=role, pid=item["pid"], start=start, end=end, dark=dark, light=light)
+        pictures[role+"-first"] = frame
+    if end - seen[role] > 300_000_000:
+        key = role + "-" + (phase or "initial")
+        if key not in pictures:
+            pictures[key] = frame
+            event("capture", role=role, file=key, start=start, end=end)
+    last[role] = end
+    if role == "viewer":
+        pictures["viewer-last"] = frame
+
+
+def snapshot(path):
+    # Observer handles must never block the updater's atomic renames.
+    f = win32file.CreateFile(str(path),wc.GENERIC_READ,
+            wc.FILE_SHARE_READ | wc.FILE_SHARE_WRITE | wc.FILE_SHARE_DELETE,
+            None,wc.OPEN_EXISTING,0,None)
+    try:
+        return json.loads(win32file.ReadFile(f,65536)[1])
+    finally:
+        f.Close()
+
+
+def observe(old):
+    start = clock()
+    before = None
+    phase = None
+    has_journal = False
+    committed = None
+    acted = None
+    restored = False
+    button = control / "qa-button-ns"
+    button.unlink(missing_ok=True)
+    while clock()-start < 180_000_000_000:
+        tick = clock()
+        rows = windows(old)
+        fg = gui.GetForegroundWindow()
+        fg_pid = None
+        with suppress(pywintypes.error):
+            if fg:
+                fg_pid = win32process.GetWindowThreadProcessId(fg)[1]
+        shell = shell_state()
+        state = [rows,fg,fg_pid,shell]
+        if state != before:
+            event("desktop", windows=rows, foreground=fg, foreground_pid=fg_pid, shell=shell)
+            before = state
+        if tx.JOURNAL.exists():
+            with suppress(OSError, ValueError, pywintypes.error):
+                state = snapshot(tx.JOURNAL)
+                if phase != state["phase"]:
+                    phase = state["phase"]
+                    event("journal", phase=phase)
+                    has_journal = True
+        elif has_journal and not committed and (tx.WORK / "result.json").is_file():
+            committed = clock()
+            event("journal_gone", timestamp=committed)
+        if receipt.exists():
+            with suppress(OSError, ValueError, pywintypes.error):
+                got = snapshot(receipt)
+                if got["state"] != last.get("return"):
+                    last["return"] = got["state"]
+                    event("return", state=got["state"], pid=got["pid"], version=got["version"])
+        for item in rows:
+            if item["visible"] and not item["iconic"]:
+                with suppress(pywintypes.error, OSError):
+                    capture(item, phase)
+            if item["role"] == "viewer" and "viewer" in seen and clock()-seen["viewer"] > 400_000_000:
+                if not acted and case in ("min","close","kill"):
+                    proc = psutil.Process(item["pid"])
+                    if not Path(proc.exe()).is_relative_to(tx.WORK) or 'marvin.updates.progress' not in proc.cmdline():
+                        raise RuntimeError("Unverified viewer")
+                    acted = clock()
+                    event("action", name=case, pid=proc.pid)
+                    if case == "min":
+                        gui.ShowWindow(item["hwnd"], wc.SW_MINIMIZE)
+                    elif case == "close":
+                        gui.PostMessage(item["hwnd"], wc.WM_CLOSE, 0, 0)
+                    else:
+                        proc.kill()
+                if case == "min" and acted and not restored and clock()-acted>800_000_000:
+                    event("action", name="restore")
+                    gui.ShowWindow(item["hwnd"], wc.SW_RESTORE)
+                    restored = True
+        event("sample", start=tick, visible=[r["role"] for r in rows if r["visible"] and not r["iconic"]],
+              painted=[role for role in seen if last[role] >= tick])
+        if "restart" not in last and "old" in seen and tick-start > 400_000_000:
+            press("restart-package")
+            last["restart"] = tick
+        if "button" not in last and button.exists():
+            with suppress(OSError,ValueError):
+                last["button"] = int(button.read_text())
+                event("button", timestamp=last["button"])
+        if committed and (("new" in seen and tick-seen["new"]>1_500_000_000) or tick-committed>18_000_000_000):
+            break
+        if not has_journal and tick-start>40_000_000_000:
+            raise RuntimeError("No transaction after restart request")
+        time.sleep(max(.001,.035-(clock()-tick)/1e9))
+    event("observed", first=seen, last=last)
+    assert committed and "button" in last
+    return committed
+
+
+def main():
+    assert not tx.ROOT.exists() and not tx.DATA.exists()
+    assert os.environ.get("QT_QPA_PLATFORM","windows")=="windows"
+    out.mkdir()
+    control.mkdir()
+    trace_dir.mkdir()
+    (lab / "qa").mkdir()
+    (lab / "v0.1.0").mkdir()
+    for path in source.glob("*.json*"):
+        shutil.copy(path,lab / "v0.1.0")
+    target.rename(lab / "v0.1.2")
+    (control / "offer").write_text("v0.1.2")
+    env = dict(os.environ,MARVIN_QA_RELEASES=str(lab),MARVIN_QA_EVIDENCE=str(lab/"qa"))
+    if trace:
+        env["MARVIN_QA_PANEL_TRACE"]=str(trace_dir)
+    setup, = source.glob("*-Setup.exe")
+    checksum = tx.read(lab/"v0.1.2/marvin-update.json")["sha256"]
+    event("lab",case=case, os_arch=os.environ.get("PROCESSOR_ARCHITEW6432",os.environ.get("PROCESSOR_ARCHITECTURE")), trace=trace, build=sys.getwindowsversion().build,
+          arch=platform.machine(), screen=[win32api.GetSystemMetrics(i) for i in (0,1)],
+          monitors=len(win32api.EnumDisplayMonitors()), dpi=ctypes.windll.user32.GetDpiForSystem(),
+          shell=shell_state(),setup=digest(setup),target=checksum)
+    subprocess.run([str(setup),"--silent"],check=True,timeout=180,env=env)
+    rev=(tx.CURRENT/"REVISION.txt").read_text().strip()
+    assert rev==(baseline if arm=="baseline" else expected)
+    event("installed",source=rev)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1",0))
+        port=sock.getsockname()[1]
+    child=subprocess.Popen([str(tx.CURRENT/"Marvin.exe"),"--port",str(port)],env=env)
+    wait("first setup",lambda:read_status()["onboarding"]["mode"]=="new")
+    press("finish-local")
+    wait("local profile",lambda:read_status()["onboarding"]["mode"]=="local" and not cmd.exists())
+    marker=tx.PROFILE/"pro01-test.txt"
+    marker.write_text("QA-only")
+    wait("signed offer",lambda:read_status()["updates"]["phase"]=="available")
+    press("confirm")
+    wait("package prepared",lambda:not cmd.exists() and read_status()["updates"]["phase"]=="ready",200)
+    status=read_status()
+    assert status["updates"]["consent"]==checksum and status["updates"]["enabled"]
+    old=status["ui_pid"]
+    event("ready",pid=old,version=status["updates"]["current"],shell=shell_state())
+    assert child.poll() is None
+    # Simulate only the user's physical input on their current panel before
+    # agreement. Never activate or reveal either successor.
+    for row in windows(old):
+        if row["role"]=="old" and row["visible"]:
+            x,y,r,b=row["rect"]
+            point=((x+r)//2,y+12)
+            if gui.WindowFromPoint(point)==row["hwnd"]:
+                win32api.SetCursorPos(point)
+                win32api.mouse_event(wc.MOUSEEVENTF_LEFTDOWN,0,0)
+                win32api.mouse_event(wc.MOUSEEVENTF_LEFTUP,0,0)
+                event("title_input",shell=shell_state())
+    committed=observe(old)
+    state=wait("updated runtime",lambda:read_status())
+    current=state["updates"]["current"]
+    event("outcome",version=current,revision=(tx.CURRENT/"REVISION.txt").read_text().strip(),
+          marker=marker.read_text()=="QA-only",local=state["onboarding"]["mode"]=="local",
+          ui=state["ui_pid"],result=tx.read(tx.WORK/"result.json")["message"],
+          duration_ms=(committed-last["button"])/1e6)
+    assert current=="v0.1.2" and (tx.CURRENT/"REVISION.txt").read_text().strip()==expected
+    assert marker.read_text()=="QA-only" and state["onboarding"]["mode"]=="local"
+    assert tx.read(tx.WORK/"installed.json")["sha256"]==checksum
+    ipc.request(tx.PROFILE,"shutdown")
+
+
+if __name__=="__main__":
+    try:
+        main()
+    finally:
+        if out.exists():
+            (out/"observer.json").write_text(json.dumps(events,ensure_ascii=False),encoding="utf-8")
+            for key,image in pictures.items():
+                image.save(out/(key+".png"))
+            for path in trace_dir.glob("*.jsonl"):
+                shutil.copy(path,out)

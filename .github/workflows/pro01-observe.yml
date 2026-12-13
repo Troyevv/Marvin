@@ -1,0 +1,42 @@
+name: PRO-01 real desktop
+on:
+  push:
+    branches: [qa/165-window-lab]
+    paths: [.github/workflows/pro01-observe.yml, packaging/pro01-measure.py]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  observe:
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [base1, off1, on1]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: disposable-lab-only
+          github-token: ${{ github.token }}
+          run-id: 49078788516
+          path: ${{ runner.temp }}/pro01
+      - name: Observe a fresh Setup and signed upgrade on the interactive desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (!$env:RUNNER_TEMP -or ![Environment]::UserInteractive -or !(Get-Process explorer -ErrorAction Ignore)) { throw 'Desktop unavailable' }
+          $env:PYTHONUTF8='1'
+          $p = Join-Path $env:RUNNER_TEMP pro01
+          tar.exe -xf "$p/observer.zip" -C $p
+          & "$p/python/python.exe" -I -u packaging/pro01-measure.py '${{ matrix.case }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PRO01-${{ matrix.case }}
+          path: ${{ runner.temp }}/pro01/evidence
+          retention-days: 7
