@@ -21,6 +21,7 @@ from marvin.core.modules import Module
 from marvin.mcp.groups import ProviderTool
 
 from .credentials import read_key, service_secret
+from .linux import Linux
 from .runtime import Core, check_device, server_policy, profile_path
 from .shell import Shell, admin_session
 
@@ -198,11 +199,14 @@ class LocalMCP:
                 session = self.shell.session if admin else None
                 token = admin_session.set(session)
                 try:
-                    if session:
+                    linux = self.core.registry.modules.get("linux")
+                    if isinstance(linux, Linux):
                         try:
-                            self.shell.publish()
+                            await asyncio.to_thread(linux.publish, session)
                         except ValueError:
-                            return await Response(status_code=403)(scope, receive, send)
+                            if session:
+                                return await Response(status_code=403)(scope, receive, send)
+                            # Gateway rechecks grants even if publication raced a revoke.
                     return await self.app(scope, receive, send)
                 finally:
                     admin_session.reset(token)
