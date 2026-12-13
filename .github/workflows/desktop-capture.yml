@@ -24,6 +24,28 @@ jobs:
           PYTHONUTF8: "1"
           PYTHONPATH: src
         run: |
+          @'
+          from pathlib import Path
+          p=Path("tests/pr_status_capture.py")
+          s=p.read_text()
+          i=s.index("                view.resize")
+          s=s[:i]+"""                    if scenario in ('ready','offline'):
+                                  area=preview.parentItem()
+                                  while area is not None and area.property('contentHeight') is None:
+                                      area=area.parentItem()
+                                  assert area is not None
+                                  area.setProperty('contentY',max(0.,area.property('contentHeight')-area.height()))
+                                  QTest.qWait(250)
+                                  box=preview.mapToScene(preview.boundingRect().bottomLeft())
+                                  assert box.y() <= area.mapToScene(area.boundingRect().bottomLeft()).y()+1
+                                  assert preview.mapToScene(preview.boundingRect().topLeft()).y() >= area.mapToScene(area.boundingRect().topLeft()).y()-1
+                                  assert view.grabWindow().save(str(root/(theme+'-'+scenario+'-preview.png')))
+                                  area.setProperty('contentY',0.)
+                                  QTest.qWait(150)
+          """+s[i:]
+          p.write_text(s)
+          '@ | .\.venv\Scripts\python.exe -
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($scale in @("1","1.5","2")) {
             $env:QT_SCALE_FACTOR = $scale
             .\.venv\Scripts\python.exe tests/pr_status_capture.py "$env:RUNNER_TEMP/visual/$scale"
