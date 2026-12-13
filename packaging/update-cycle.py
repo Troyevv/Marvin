@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from contextlib import closing
+from contextlib import closing, contextmanager
 import pysqlite3 as sql
 import psutil
 
@@ -24,7 +24,25 @@ from marvin.updates import transaction as tx
 from marvin.updates.feed import digest
 
 
+@contextmanager
+def measure(phase):
+    # PowerShell reads cycle.log after exit. Its outer timestamps are misleading.
+    start = time.monotonic()
+    ok = False
+    try:
+        yield
+        ok = True
+    finally:
+        print("QA_TIMING", json.dumps(dict(phase=phase, end=time.time(),
+                                           seconds=round(time.monotonic() - start, 3), ok=ok)), flush=True)
+
+
 def wait(description, ready, timeout=420):
+    with measure(description):
+        return poll(description, ready, timeout)
+
+
+def poll(description, ready, timeout):
     print("Checking", description, flush=True)
     last = ""
     until = time.monotonic() + timeout
@@ -221,6 +239,18 @@ def interrupt_and_recover(lab):
     print("Started offline recovery via the Cyrillic shell link with partial binaries and surviving VERSION.txt", flush=True)
 
 
+def publish_offer(packages, version):
+    # The producer creates the marker only after signing the history and manifest.
+    if os.environ.get("MARVIN_QA_PREPARING_FIXTURES") == "1":
+        def signed_fixture_ready():
+            failure = packages / "fixtures-failed.txt"
+            if failure.exists():
+                raise ChildProcessError(f"Fixture build failed: {failure.read_text(encoding='utf-8-sig')}")
+            return (packages / (version + ".ready")).is_file()
+        wait("signed QA package " + version, signed_fixture_ready)
+    (packages / "control" / "offer").write_text(version)
+
+
 def main():
     app = QCoreApplication([])
     from win32com.shell import shell, shellcon
@@ -234,8 +264,9 @@ def main():
     if tx.ROOT.exists() or tx.DATA.exists():
         raise RuntimeError("QA requires a clean Windows user account")
     setup, = (packages / initial_version).glob("*-Setup.exe")
-    (lab / "offer").write_text(initial_version)
-    subprocess.run([str(setup), "--silent"], check=True, timeout=180)
+    publish_offer(packages, initial_version)
+    with measure("Setup"):
+        subprocess.run([str(setup), "--silent"], check=True, timeout=180)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -277,7 +308,7 @@ def main():
     before = values(legacy)
     dot_before = saved_dot(legacy)
     expected_key = read_key(legacy, "tunnel_qa", "")
-    (lab / "offer").write_text(stable)
+    publish_offer(packages, stable)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         dev_port = sock.getsockname()[1]
@@ -373,15 +404,9 @@ def main():
         for candidate in (stable, broken, interrupted, final):
             should_fail = candidate in {broken, interrupted}
             expected = stable if should_fail else candidate
-            if os.environ.get("MARVIN_QA_PREPARING_FIXTURES") == "1":
-                def signed_fixture_ready():
-                    failure = packages / "fixtures-failed.txt"
-                    if failure.exists():
-                        raise ChildProcessError(f"Fixture build failed: {failure.read_text(encoding='utf-8-sig')}")
-                    return (packages / (candidate + ".ready")).is_file()
-                wait("signed QA package " + candidate, signed_fixture_ready)
+            if candidate != stable:
+                publish_offer(packages, candidate)
             checksum = tx.read(packages / candidate / "marvin-update.json")["sha256"]
-            (lab / "offer").write_text(candidate)
             control = lab / "panel-action"
             marker = lab / "firewall-transaction"
             if marker.exists():
