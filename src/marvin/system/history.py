@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from datetime import UTC, datetime, timedelta
 
 from marvin.core.models import now
@@ -80,6 +81,28 @@ def evidence(row):
     )
 
 
+def inventory_label(row):
+    labels = [row.name, getattr(row, "display_name", None)]
+    if row.source in {"computer", "processor", "board", "bios", "dimm", "monitor", "pnp", "display", "physical", "adapter"}:
+        labels.extend([f"[{row.source}]", getattr(row, "manufacturer", None), getattr(row, "version", None),
+                       getattr(row, "socket", None)])
+        for field in ("dimm", "pnp", "monitor", "adapter", "physical"):
+            details = getattr(row, field, None)
+            if details:
+                labels.extend(v for v in details.model_dump().values() if isinstance(v, str))
+    return " ".join(filter(None, labels)).casefold()
+
+
+def inventory_row(row):
+    # UniqueId can contain a serial. Keep disk_health event identity unchanged,
+    # mask historical rows on read and persist only opaque keys for new disks.
+    if isinstance(row, Disk) and row.kind == "disk" and row.device_id:
+        value = row.device_id
+        if not re.fullmatch(r"disk-[0-9a-f]{64}", value):
+            return row.model_copy(update={"device_id": "disk-" + opaque(value)})
+    return row
+
+
 def save(db, identifier, category, reports, rows, authorize):
     authorize()
     status = "complete"
@@ -102,7 +125,7 @@ def save(db, identifier, category, reports, rows, authorize):
     db.executemany(
         "INSERT INTO diagnostic_rows VALUES(?,?,?,?)",
         (
-            (identifier, i, " ".join(filter(None, (row.name, getattr(row, "display_name", None)))).casefold(), row.model_dump_json())
+            (identifier, i, inventory_label(row), inventory_row(row).model_dump_json())
             for i, row in enumerate(rows)
         ),
     )
@@ -151,7 +174,7 @@ def page(db, identifier, category, offset, limit, name, level=None):
         if len(items) == limit or (items and size > 48000):
             more = True
             break
-        items.append(ROW.validate_json(payload))
+        items.append(inventory_row(ROW.validate_json(payload)))
     return Page(
         snapshot=info, items=items, next_offset=offset + len(items) if more else None
     )
