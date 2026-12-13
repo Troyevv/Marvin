@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         vm: [windows-11-arm]
-        case: [on02Free, on03Free, on04Free, on05Free, on06Free, on07Free, on08Free, on09Free, on10Free, on11Free, killFree, minFree, missingFree, autoFree, dndFree, mainFree, probeFree, coverFree, earlyFree, restoreFree, off1Free, off2Free]
+        case: [on01Free, closeFree, rollbackFree, signatureFree, on02Free, on03Free, on04Free, on05Free, on06Free, on07Free, on08Free, on09Free, on10Free, on11Free, killFree, minFree, missingFree, autoFree, dndFree, mainFree, probeFree, coverFree, earlyFree, restoreFree, off1Free, off2Free, copyFree, migrateFree, killonlyFree, backgroundFree, damagedFree]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -24,7 +24,7 @@ jobs:
         with:
           name: disposable-lab-only
           github-token: ${{ github.token }}
-          run-id: 49085077839
+          run-id: 49087049957
           path: ${{ runner.temp }}/pro01
       - name: Prepare the hosted Windows 11 desktop for interactive shell tests
         timeout-minutes: 5
