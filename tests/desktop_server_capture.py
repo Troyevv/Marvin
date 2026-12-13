@@ -132,6 +132,8 @@ def capture(output):
             shot("pair")
             item("address").setProperty("text", "192.168.1.25")
             app.clipboard().setText("abc"*400)
+            # Windows delivers the clipboard change to QML via its event loop.
+            wait(lambda: item("paste").isEnabled())
             press("paste")
             press("inspect")
             shot("verify")
