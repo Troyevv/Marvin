@@ -404,7 +404,9 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
         (outside / "new.json").write_bytes(b"private")
         os.replace(outside / "new.json", outside / "settings.json")
         await asyncio.sleep(.1)
-        self.assertEqual((await fixture.report(identifier))["summary"], report["summary"])
+        refreshed = await fixture.report(identifier)
+        self.assertEqual(refreshed["summary"], report["summary"],
+                         (refreshed["state"], refreshed.get("reason"), snapshot.guard.reason))
         os.link(ordinary, outside / "late-link")
         await asyncio.sleep(.1)
         self.assertIsNone((await fixture.report(identifier))["summary"])

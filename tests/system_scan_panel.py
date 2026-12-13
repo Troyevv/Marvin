@@ -219,6 +219,7 @@ def run():
         panel.sync_grants()
         reads, plans = [], []
         visual_state = None
+        observations = []
         review = Mock()
         panel.reviewPlan = review
 
@@ -228,6 +229,7 @@ def run():
                     reads.append(dict(args))
                     command = FileAnalysisView(op=op, panel_token="0"*64, **args)
                     result = presentation(visual_state) if visual_state else core(analysis_view(module, command))
+                    observations.append((result.get("state"), result.get("reason")))
                 elif op == "local_file_action":
                     plans.append(dict(args))
                     result = core(file_action(module, LocalFileAction(op=op,panel_token="0"*64,**args)))
@@ -251,7 +253,7 @@ def run():
                 QTest.qWait(25)
                 if predicate():
                     return
-            raise AssertionError((detail, state().get("state"), state().get("reason"), state().get("error"), bool(value(page(), "ticket"))))
+            raise AssertionError((detail, observations[-8:], state().get("error"), bool(value(page(), "ticket"))))
 
         def page():
             return visual_item(w, "fileAnalysisAnalytics")

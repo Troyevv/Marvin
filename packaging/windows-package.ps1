@@ -72,6 +72,21 @@ $hashes = foreach ($file in @($zip, (Join-Path $OutputDirectory 'REVISION.txt'))
     "$hash  $([IO.Path]::GetFileName($file))"
 }
 $hashes | Set-Content -LiteralPath "$OutputDirectory/SHA256SUMS.txt" -Encoding ascii
+if ($Version -match '-acceptance\.') {
+    # Keep verification evidence in the job log, outside the three-file artifact.
+    $built = (Get-Content -LiteralPath "$extract/REVISION.txt" -Raw).Trim()
+    if ($built -cne $Revision) { throw 'Portable revision mismatch' }
+    $scanner = @(Get-ChildItem -LiteralPath $extract -Recurse -File -Filter MarvinDirectoryScan.dll)
+    if ($scanner.Count -ne 1 -or (Get-ChildItem -LiteralPath $extract -Recurse -File -Filter MarvinSnapshotProbe.dll)) {
+        throw 'Expected exactly one product scanner and no test DLL'
+    }
+    Write-Host "PR Testing revision $built"
+    $hashes | ForEach-Object { Write-Host $_ }
+    foreach ($image in @($exe, $scanner[0].FullName)) {
+        $hash = (Get-FileHash -LiteralPath $image -Algorithm SHA256).Hash.ToLowerInvariant()
+        Write-Host "$hash  $([IO.Path]::GetFileName($image))"
+    }
+}
 
 if ($env:MARVIN_UPDATE_PUBLIC_KEY -and $Version -notmatch '-acceptance\.') {
     $installer = Join-Path $env:RUNNER_TEMP 'marvin-installer'

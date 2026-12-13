@@ -359,13 +359,28 @@ class SnapshotVisibility:
             # Leave the signal latched. The product DLL refuses all tree reads
             # in this state, and begin() checks again after completion.
             return False
-        for path, watch in zip(self.private, self.private_watches, strict=True):
-            if watch.poll():
-                watch.rearm()
-                self.private_reader.verify_private(path)
-        return (self.policy_generation != self.scope.private_roots.generation
-                or self.private != self._private_binding()
-                or any(watch.poll() for watch in self.private_watches))
+        # FindNext can immediately replay an event that predates the new
+        # proof (e.g. CREATE + RENAME during atomic settings replacement).
+        # Overlap the two watches. Verify the complete root after the new
+        # watch is armed. Only changes during this proof require another pass.
+        for _ in range(_MAX_PAGES):
+            for index, path in enumerate(self.private):
+                previous = self.private_watches[index]
+                if previous.poll():
+                    self.private_watches[index] = _Signal(path, 0x03)
+                    previous.close()
+                    try:
+                        self.private_reader.verify_private(path)
+                    except OSError as exc:
+                        self._revoke("private_alias" if getattr(exc, "winerror", None) == 1260
+                                     else "private_verification_failed")
+                        return True
+            if (self.policy_generation != self.scope.private_roots.generation
+                    or self.private != self._private_binding()):
+                return True
+            if not any(watch.poll() for watch in self.private_watches):
+                return False
+        return True
 
     def _stale(self):
         if self.fresh:
@@ -444,9 +459,12 @@ class SnapshotVisibility:
         # A notification is a hint, never proof that a row is accessible.
         # Names are rechecked against the original chain at every publication.
         if self.security.poll():
-            self.security.rearm()
             self.change_generation += 1  # Also reject a second change on a stale page.
             self._stale()
+            for _ in range(_MAX_PAGES):
+                self.security.rearm()
+                if not self.security.poll():
+                    break
         if self.attributes.poll() or self.data.poll():
             self._stale()
         for action, name in self.names.poll():
