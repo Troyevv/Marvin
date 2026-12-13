@@ -134,6 +134,56 @@ class Log(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(page["trip"]["paid_cr"])
         self.assertIn("incomplete_sale", page["summary"]["limitations"])
 
+    async def test_one_projection_per_journal_profile_and_intervals(self):
+        from datetime import datetime, timedelta
+        from unittest.mock import patch
+        from marvin.edgpt import expedition
+        f = self.f
+        f.append(scan())
+        with patch.object(expedition, "read", wraps=expedition.read) as build:
+            start = await self.call()
+            for tab in ("archive", "events", "sales", "samples", "bodies"):
+                await self.call(journal_tab=tab, stop_id=start["stop"]["id"], offset=8)
+            self.assertEqual(build.call_count, 1)
+            key = (await self.call("begin_expedition", trip_name="Проверка"))["entry"]
+            with patch.object(expedition, "datetime", wraps=datetime) as clock:
+                clock.now.return_value = f.clock + timedelta(minutes=3)
+                page = await self.call()
+                clock.now.return_value += timedelta(minutes=1)
+                self.assertEqual((await self.call())["trip"]["duration_s"], 240)
+                self.assertEqual(page["trip"]["duration_s"], 180)
+            self.assertEqual(build.call_count, 2)
+            f.module.source.write_text('{"event":"Status","Flags":1}', encoding="utf-8")
+            f.scan()
+            await self.call()
+            self.assertEqual(build.call_count, 2)
+            f.append(scan(body=2))
+            self.assertEqual((await self.call())["summary"]["aboard"], 2)
+            self.assertEqual(build.call_count, 3)
+            rebuild(f.store)
+            await self.call()
+            self.assertEqual(build.call_count, 4)
+            await self.call("end_expedition", entry=key)
+            self.assertIsNone((await self.call())["trip"])
+            self.assertEqual(build.call_count, 5)
+            f.append(("LoadGame", {"FID": "Other", "Commander": "Other", "Credits": 333}))
+            other = await self.call(journal_tab="archive")
+            self.assertEqual(other["items"], [])
+            self.assertEqual(other["summary"]["aboard"], 0)
+            self.assertEqual(build.call_count, 6)
+
+    async def test_previous_session_not_a_confirmed_sample(self):
+        from test_game_projections import LOGIN
+        self.f.append(scan("Log"))
+        self.f.append(scan("Sample"))
+        self.f.append(("Shutdown", {}))
+        self.f.append(LOGIN[-1], ("Location", {"StarSystem": "A", "SystemAddress": 1}))
+        sample = (await self.call())["summary"]["resume"]
+        self.assertTrue(sample["previous_session"])
+        self.assertEqual(sample["progress"], 2)
+        self.f.append(("FSDJump", {"StarSystem": "B", "SystemAddress": 2}))
+        self.assertIsNone((await self.call())["summary"]["resume"])
+
     async def test_missing_baseline(self):
         self.f.append(("LoadGame", {"FID":"Other","Commander":"Other","Credits":333}))
         page = await self.call()

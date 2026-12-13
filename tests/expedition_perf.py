@@ -72,9 +72,14 @@ def long_journal():
             json.dumps(page)
             return page, (time.perf_counter() - start) * 1000
 
-        page, first = run()
+        from marvin.edgpt.game import GameData
+        cold = []
+        for _ in range(5):
+            f.module.game = GameData(f.store)
+            page, first = run()
+            cold.append(round(first, 2))
         assert page["systems"] == 1000, page["systems"]
-        print("long journal, cold", round(first, 2), flush=True)
+        print("long journal, cold", cold, "median", median(cold), flush=True)
         for label, args in (
             ("open", lambda i: {}),
             ("tab", lambda i: dict(journal_tab="sales" if i%2 else "samples")),

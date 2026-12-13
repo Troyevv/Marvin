@@ -577,7 +577,7 @@ def capture(profile, output):
         fix(f,620,"Sample")
         panel.view=f.page()["flight"]
         with f.module.game.read() as (db,c):
-            panel.stations.diary=expedition.read(db,c,panel.view["scope"])
+            panel.stations.diary=f.module.game.expedition(db,c,panel.view["scope"])
     finally:
         f.doCleanups()
     panel.flightChanged.emit()

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from threading import Lock
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
@@ -69,6 +70,25 @@ class GameData:
         self.store, self.collector_health = store, collector_health
         self.game_started = None
         self._science = None
+        self._expedition = None
+        self._expedition_lock = Lock()
+
+    def expedition(self, db, control, scope):
+        from . import expedition
+
+        # A single snapshot for Command and MCP, local to this store. Notebook
+        # writes bypass Journal revisions, so bind the actual interval parameters.
+        intervals = expedition.intervals(db, scope)
+        journal = tuple(db.execute(
+            "SELECT max(seq) FROM observations WHERE kind=? AND seq<=?",
+            (kind, control["revision"]),
+        ).fetchone()[0] for kind in ("event", "damaged"))
+        key = (scope, control["active"], control["version"], control["replay_revision"], journal, intervals)
+        with self._expedition_lock:
+            if not self._expedition or self._expedition[0] != key:
+                self._expedition = key, expedition.read(db, control, scope, intervals)
+            book = self._expedition[1]
+        return expedition.with_clock(book)
 
     def science(self, db, control, scope, session, now=None):
         from .science import read_system

@@ -120,11 +120,33 @@ def elapsed(spans, start, end):
     return int(sum((b - a).total_seconds() for a, b in segments)) or None
 
 
-def read(db, control, scope):
+def intervals(db, scope):
+    return tuple(tuple(r) for r in db.execute(
+        "SELECT id,name,started,ended,goal FROM knowledge_expeditions WHERE scope=? ORDER BY started,id",
+        (scope,)))
+
+
+def timed(trip, spans, start, end):
+    seconds = elapsed(spans, start, end)
+    income = trip["attributed_cr"]
+    return dict(trip, duration_s=max(0, int((end-start).total_seconds())), play_s=seconds,
+                reason=trip["reason"] or ("unknown_play_time" if not seconds else None),
+                cr_per_hour=round(income * 3600 / seconds) if seconds and income is not None else None)
+
+
+def with_clock(book):
+    # Never mutate a projection held by another reader or a frozen MCP page.
+    if not book["summary"]["active"]:
+        return book
+    active = book["trips"][-1]
+    current = timed(active, book["spans"], moment(active["started"]), datetime.now(UTC))
+    return dict(book, trips=[*book["trips"][:-1], current])
+
+
+def read(db, control, scope, bounds=None):
     base = control["active"], scope
-    trips = [dict(id=str(r["id"]), name=r["name"], started=r["started"], ended=r["ended"],
-                  goal_cr=r["goal"]) for r in db.execute(
-        "SELECT * FROM knowledge_expeditions WHERE scope=? ORDER BY started", (scope,))]
+    trips = [dict(id=str(key), name=name, started=start, ended=end, goal_cr=goal)
+             for key, name, start, end, goal in (intervals(db, scope) if bounds is None else bounds)]
     starts = [moment(t["started"]) for t in trips]
     ends = [moment(t["ended"]) for t in trips]
     active = trips[-1]["id"] if trips and not trips[-1]["ended"] else None
@@ -255,26 +277,24 @@ def read(db, control, scope):
                    maximum_cr=5 * base_cr if base_cr is not None else None,
                    last_system=system, address=location, resume=last_sample and last_sample["finding"])
     spans = play_times(db, base)
-    clock = datetime.now(UTC)
     for t, start, end in zip(trips, starts, ends):
         period = [s for s in sales if s["trip_id"] == t["id"]]
-        seconds = elapsed(spans, start, end or clock)
         attributable = [s for s in period if s["attributed_trip"] == t["id"]]
         complete = t["id"] not in missing_sales and "missing_time" not in issues
         value = sum(s["value_cr"] for s in period) if complete else None
         bonus = sum(s["bonus_cr"] for s in period) if complete else None
         paid = value + bonus if complete else None
         income = paid if complete and len(attributable) == len(period) and "incomplete_journal" not in issues else None
-        t.update(duration_s=max(0, int(((end or clock) - start).total_seconds())), play_s=seconds,
-                 value_cr=value, bonus_cr=bonus, paid_cr=paid, attributed_cr=income,
-                 reason="incomplete_sale" if not complete else "unattributed_sales" if income is None
-                 else "unknown_play_time" if not seconds else None,
-                 cr_per_hour=round(income * 3600 / seconds) if seconds and income is not None else None)
+        t.update(value_cr=value, bonus_cr=bonus, paid_cr=paid, attributed_cr=income,
+                 reason="incomplete_sale" if not complete else "unattributed_sales" if income is None else None)
+        if end:
+            t.update(timed(t, spans, start, end))
     for stop in stops:
         stop["bodies"] = list(stop["bodies"].values())
         for body in stop["bodies"]:
             body["organisms"] = list(body["organisms"].values())
-    return dict(summary=summary, trips=trips, stops=stops, findings=list(findings.values()), sales=sales)
+    return dict(summary=summary, trips=trips, stops=stops, findings=list(findings.values()), sales=sales,
+                spans=spans if active else [])
 
 
 def stop_label(stop):
