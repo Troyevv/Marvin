@@ -329,8 +329,9 @@ class NativeCommandFailures(unittest.TestCase):
         def fail_monitor(*args):
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
-                children = processes[0].children()
-                if children:
+                children = processes[0].children(recursive=True)
+                # The console host can appear first or alongside ping.
+                if any(child.name().lower() == "ping.exe" for child in children):
                     processes.extend(children)
                     break
                 time.sleep(.02)
@@ -351,6 +352,7 @@ class NativeCommandFailures(unittest.TestCase):
                 self.assertEqual(result.status, "needs_review")
                 self.assertIsNone(result.exit_code)
                 stop.assert_called_once()
-        self.assertEqual(len(processes), 2 if phase == "monitor" else 1)
         self.assertFalse(psutil.wait_procs(processes, timeout=3)[1])
+        if phase == "monitor":
+            self.assertGreater(len(processes), 1, "ping.exe never started")
         return handles
