@@ -24,7 +24,7 @@ DOMAIN_TESTS = {
     "edgpt": {"test_edgpt", "test_edgpt_queries", "test_game_projections", "test_edgpt_cockpit",
               "test_edgpt_session_events", "test_edgpt_stations", "test_flight_state", "test_flight_host", "test_flight_input",
               "test_flight_hotkey_settings"},
-    "system": {"test_system_diagnostics", "test_system_files", "test_system_lifecycle", "test_system_scan_cost",
+    "system": {"test_system_commands", "test_system_diagnostics", "test_system_files", "test_system_lifecycle", "test_system_scan_cost",
                "test_file_analytics", "test_native_file_snapshot", "test_native_directory_scan",
                "test_snapshot_visibility", "test_snapshot_visibility_windows", "test_file_analytics_migration",
                "test_volume_history", "test_file_analysis_acceptance", "test_file_analysis_security"},

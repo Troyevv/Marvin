@@ -9,6 +9,7 @@ from uuid import uuid4
 import pysqlite3
 from pydantic import Field
 
+from .command_plan import CommandPlan, CommandSummary
 from .config import Model
 from .file_plan import FilePlan
 from .lifecycle_plan import LifecyclePlan
@@ -51,7 +52,7 @@ class Plan(Model, frozen=True):
 
 
 class Operation(Model):
-    plan: Plan | FilePlan | LifecyclePlan
+    plan: Plan | FilePlan | LifecyclePlan | CommandPlan
     digest: Digest
     state: str
     error: str | None
@@ -75,7 +76,7 @@ def MarkerRegistry():
 
 
 class Operations:
-    plan_types = {1: Plan, 2: FilePlan, 3: LifecyclePlan}
+    plan_types = {1: Plan, 2: FilePlan, 3: LifecyclePlan, 4: CommandPlan}
     operation_type = Operation
 
     def __init__(self, core, system, check, backend=None, *, imported_from=None):
@@ -175,7 +176,15 @@ class Operations:
         if provider and isinstance(op.plan, FilePlan):
             data["file_results"] = provider.report(op)
             data["cleanup_targets"] = provider.targets(op.plan)
+        if isinstance(op.plan, CommandPlan) and op.task_id:
+            data["command_result"] = self.command_summary(op.task_id)
         return data
+
+    def command_summary(self, task):
+        row = self.core.run(lambda db: db.execute(
+            "SELECT result FROM jobs WHERE id=? AND kind='operation'", (task,)
+        ).fetchone())
+        return json.loads(row[0]) if row and row[0] else None
 
     def page(self, cursor, limit, remote=False):
         def fetch(db):
@@ -186,7 +195,7 @@ class Operations:
             ).fetchall()
             items = [self._view(db, r["id"], history=True) for r in rows[:limit]]
             return {
-                "items": [op for op in items if not remote or self.can_inspect(op)],
+                "items": [op for op in items if not remote or (not isinstance(op.plan, CommandPlan) and self.can_inspect(op))],
                 "next_cursor": rows[limit - 1][0] if len(rows) > limit else None,
             }
 
@@ -309,7 +318,7 @@ class Operations:
         op = self.get(oid)
         if op.plan.profile != self.profile:
             raise ValueError("permission_denied")
-        if isinstance(op.plan, LifecyclePlan):
+        if isinstance(op.plan, (LifecyclePlan, CommandPlan)):
             raise ValueError("unsupported")
         if not isinstance(op.plan, Plan):
             provider = self.providers.get(op.plan.action)
@@ -396,6 +405,8 @@ class Operations:
                 hive = "HKLM" if op.plan.elevation else "HKCU"
                 if isinstance(op.plan, FilePlan):
                     title = f"Файловая операция · {len(op.plan.steps)}"
+                elif isinstance(op.plan, CommandPlan):
+                    title = "Команда · " + op.plan.steps[0].shell
                 elif isinstance(op.plan, LifecyclePlan):
                     step = op.plan.steps[0]
                     verb = {"launch": "Запуск", "close": "Закрытие", "terminate": "Завершение", "uninstall": "Удаление"}[step.method]
@@ -560,6 +571,23 @@ class Operations:
 
         self.core.run(reconcile)
 
+    def _record_command(self, db, oid, task, result):
+        # Persist only the outcome. The provider owns the transient streams.
+        status = result.status
+        if status == "exited":
+            state = "succeeded" if result.exit_code == 0 else "failed"
+            error = None if result.exit_code == 0 else "nonzero_exit"
+        elif status in ("cancelled", "permission_denied"):
+            state, error = "cancelled", status
+        elif status in ("termination_unverified", "needs_review"):
+            state, error = "needs_review", status
+        else:
+            state, error = "failed", status
+        db.execute("UPDATE jobs SET result=?, checkpoint=1 WHERE id=?", (result.model_dump_json(), task))
+        db.execute("UPDATE operation_steps SET state=? WHERE operation_id=?", (status, oid))
+        audit(db, "command." + status, oid)
+        self._finish(db, oid, state, error)
+
     def execute(self, task):
         def claim(db):
             row = db.execute(
@@ -620,6 +648,9 @@ class Operations:
                     outcome = self.providers[op.plan.action].apply(
                         op.plan, i, lambda: self.core.run(check)
                     )
+                    if isinstance(outcome, CommandSummary):
+                        self.core.run(self._record_command, oid, task, outcome)
+                        return
                 else:
                     if self.backend.read(op.plan.scope, s.slot) != s.before:
                         raise ValueError("stale_target")

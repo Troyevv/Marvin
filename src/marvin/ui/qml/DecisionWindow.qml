@@ -145,8 +145,14 @@ Window {
                     Layout.fillWidth: true
                     sourceComponent: LifecycleDecision { operation: dialog.d }
                 }
+                Loader {
+                    active: dialog.operation && dialog.plan.action === "windows_command"
+                    visible: active
+                    Layout.fillWidth: true
+                    sourceComponent: CommandDecision { operation: dialog.d }
+                }
                 OperationView {
-                    visible: dialog.operation && !["file_changes", "application_lifecycle"].includes(dialog.plan.action)
+                    visible: dialog.operation && !["file_changes", "application_lifecycle", "windows_command"].includes(dialog.plan.action)
                     operation: visible ? dialog.d : ({})
                     Layout.fillWidth: true
                 }
@@ -415,6 +421,13 @@ Window {
                 text: "Подготовить откат"
                 enabled: !panel.action
                 onClicked: panel.rollback(dialog.plan.operation_id)
+            }
+            MarvinButton {
+                visible: dialog.kind === "result" && dialog.plan.action === "windows_command"
+                         && ["approved", "running"].includes(dialog.d.state)
+                text: "Остановить команду"
+                variant: "danger"
+                onClicked: panel.cancelJob(dialog.d.task_id)
             }
             MarvinButton {
                 visible: dialog.kind === "job" && dialog.d.jobKind !== "edgpt_import" && ["running", "queued"].includes(dialog.d.state)

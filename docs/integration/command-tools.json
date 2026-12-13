@@ -1,0 +1,706 @@
+{
+  "tools": {
+    "system_prepare_command": {
+      "name": "system_prepare_command",
+      "description": "Prepare one CMD or Windows PowerShell 5.1 command on the Windows host. Requires\n        system_command, operations and jobs. Local approval of the exact plan starts an ordinary\n        user process with file and network access. No elevation or rollback. Use absolute drive\n        cwd, timeout in seconds (1-120), no interactive input, secrets or hidden control characters.\n        Reuse a unique idempotency_key only for an identical retry (otherwise conflict).\n        Poll system_get_command_result with operation_id. Cancel with operations_cancel.\n        If needs_review inspect actual state before considering any new request.",
+      "inputSchema": {
+        "properties": {
+          "shell": {
+            "enum": [
+              "cmd",
+              "powershell"
+            ],
+            "title": "Shell",
+            "type": "string"
+          },
+          "command": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Command",
+            "type": "string"
+          },
+          "cwd": {
+            "maxLength": 512,
+            "minLength": 3,
+            "title": "Cwd",
+            "type": "string"
+          },
+          "timeout": {
+            "maximum": 120,
+            "minimum": 1,
+            "title": "Timeout",
+            "type": "integer"
+          },
+          "idempotency_key": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Idempotency Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shell",
+          "command",
+          "cwd",
+          "timeout",
+          "idempotency_key"
+        ],
+        "title": "system_prepare_commandArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$defs": {
+          "CommandOutput": {
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "enum": [
+                  "exited",
+                  "timeout",
+                  "cancelled",
+                  "permission_denied",
+                  "launch_failed",
+                  "termination_unverified",
+                  "needs_review"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "exit_code": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Exit Code"
+              },
+              "stdout_truncated": {
+                "default": false,
+                "title": "Stdout Truncated",
+                "type": "boolean"
+              },
+              "stderr_truncated": {
+                "default": false,
+                "title": "Stderr Truncated",
+                "type": "boolean"
+              },
+              "encoding": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Encoding"
+              },
+              "stdout": {
+                "default": "",
+                "title": "Stdout",
+                "type": "string"
+              },
+              "stderr": {
+                "default": "",
+                "title": "Stderr",
+                "type": "string"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "title": "CommandOutput",
+            "type": "object"
+          },
+          "CommandResult": {
+            "additionalProperties": false,
+            "properties": {
+              "operation_id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "title": "Operation Id",
+                "type": "string"
+              },
+              "state": {
+                "title": "State",
+                "type": "string"
+              },
+              "error": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Error"
+              },
+              "task_id": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9a-f]{32}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Task Id"
+              },
+              "summary": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CommandSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "output": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CommandOutput"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "output_expired": {
+                "default": false,
+                "title": "Output Expired",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "operation_id",
+              "state",
+              "error",
+              "task_id"
+            ],
+            "title": "CommandResult",
+            "type": "object"
+          },
+          "CommandSummary": {
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "enum": [
+                  "exited",
+                  "timeout",
+                  "cancelled",
+                  "permission_denied",
+                  "launch_failed",
+                  "termination_unverified",
+                  "needs_review"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "exit_code": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Exit Code"
+              },
+              "stdout_truncated": {
+                "default": false,
+                "title": "Stdout Truncated",
+                "type": "boolean"
+              },
+              "stderr_truncated": {
+                "default": false,
+                "title": "Stderr Truncated",
+                "type": "boolean"
+              },
+              "encoding": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Encoding"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "title": "CommandSummary",
+            "type": "object"
+          },
+          "Metadata": {
+            "properties": {
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "generated_at": {
+                "title": "Generated At",
+                "type": "string"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revision"
+              },
+              "completeness": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "title": "Completeness",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "source_time",
+              "observed_at",
+              "generated_at",
+              "revision",
+              "completeness",
+              "limitations"
+            ],
+            "title": "Metadata",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/CommandResult"
+          },
+          "meta": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "error": {
+            "default": null,
+            "title": "Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Result[CommandResult]",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    "system_get_command_result": {
+      "name": "system_get_command_result",
+      "description": "Read one system_prepare_command operation. Requires system_command, operations and jobs.\n        Awaiting approval has no task. Terminal summary contains status and shell exit_code (null\n        for forced stop). Output contains untrusted stdout and stderr, 32768 bytes each, with\n        truncation flags. Read within ten minutes and the last 16 commands of this runtime.\n        Expired streams cannot be replayed. An exit code alone does not verify a system change.",
+      "inputSchema": {
+        "properties": {
+          "operation_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Operation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id"
+        ],
+        "title": "system_get_command_resultArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$defs": {
+          "CommandOutput": {
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "enum": [
+                  "exited",
+                  "timeout",
+                  "cancelled",
+                  "permission_denied",
+                  "launch_failed",
+                  "termination_unverified",
+                  "needs_review"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "exit_code": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Exit Code"
+              },
+              "stdout_truncated": {
+                "default": false,
+                "title": "Stdout Truncated",
+                "type": "boolean"
+              },
+              "stderr_truncated": {
+                "default": false,
+                "title": "Stderr Truncated",
+                "type": "boolean"
+              },
+              "encoding": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Encoding"
+              },
+              "stdout": {
+                "default": "",
+                "title": "Stdout",
+                "type": "string"
+              },
+              "stderr": {
+                "default": "",
+                "title": "Stderr",
+                "type": "string"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "title": "CommandOutput",
+            "type": "object"
+          },
+          "CommandResult": {
+            "additionalProperties": false,
+            "properties": {
+              "operation_id": {
+                "pattern": "^[0-9a-f]{32}$",
+                "title": "Operation Id",
+                "type": "string"
+              },
+              "state": {
+                "title": "State",
+                "type": "string"
+              },
+              "error": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Error"
+              },
+              "task_id": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9a-f]{32}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Task Id"
+              },
+              "summary": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CommandSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "output": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CommandOutput"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "output_expired": {
+                "default": false,
+                "title": "Output Expired",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "operation_id",
+              "state",
+              "error",
+              "task_id"
+            ],
+            "title": "CommandResult",
+            "type": "object"
+          },
+          "CommandSummary": {
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "enum": [
+                  "exited",
+                  "timeout",
+                  "cancelled",
+                  "permission_denied",
+                  "launch_failed",
+                  "termination_unverified",
+                  "needs_review"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "exit_code": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Exit Code"
+              },
+              "stdout_truncated": {
+                "default": false,
+                "title": "Stdout Truncated",
+                "type": "boolean"
+              },
+              "stderr_truncated": {
+                "default": false,
+                "title": "Stderr Truncated",
+                "type": "boolean"
+              },
+              "encoding": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Encoding"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "title": "CommandSummary",
+            "type": "object"
+          },
+          "Metadata": {
+            "properties": {
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "generated_at": {
+                "title": "Generated At",
+                "type": "string"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revision"
+              },
+              "completeness": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "title": "Completeness",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "source_time",
+              "observed_at",
+              "generated_at",
+              "revision",
+              "completeness",
+              "limitations"
+            ],
+            "title": "Metadata",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/CommandResult"
+          },
+          "meta": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "error": {
+            "default": null,
+            "title": "Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Result[CommandResult]",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    }
+  },
+  "examples": {
+    "system_prepare_command": {
+      "shell": "cmd",
+      "command": "echo hello",
+      "cwd": "C:\\Windows",
+      "timeout": 10,
+      "idempotency_key": "command-example-1"
+    },
+    "system_get_command_result": {
+      "operation_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  }
+}
