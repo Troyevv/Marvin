@@ -151,7 +151,11 @@ class Owner:
         old = "Нет записи" if not before else ("Включён" if before.enabled else "Отключён")
         after = {"create": "Включён", "enable": "Включён", "update": "Отключён",
                  "disable": "Отключён", "remove": "Удалён из каталога"}[change.action]
-        summary = details(change.manifest or before.manifest)
+        target = change.manifest or before.manifest
+        summary = details(target)
+        if change.action in ("create", "enable") and target.effect == "read":
+            summary += ("<p>После включения ChatGPT с правом чтения сможет вызывать эту публикацию "
+                        "без нового подтверждения. Убедитесь, что она только читает данные.</p>")
         if change.action == "update":
             summary += "<details><summary>До обновления</summary>" + details(before.manifest) + "</details>"
         if change.action == "remove":
@@ -169,7 +173,7 @@ class Owner:
         return page(action, f"""
         <aside>{escape(change.registration_id)} · {old} → {after}</aside><p>{summary}</p>
         <small>Устройство · {escape(plan.device_id)}<br>Решение до {expires}</small>
-        <p>Меняется только каталог. Запуск workflow закрыт.</p>
+        <p>Подтверждение меняет каталог. Сам workflow сейчас не запускается.</p>
         <form method="post"><input type="hidden" name="challenge" value="{nonce}">
         <input type="hidden" name="digest" value="{op.digest}">
         <button class="primary {danger}" name="choice" value="approve">{action}</button>

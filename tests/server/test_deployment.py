@@ -195,6 +195,7 @@ class PublicationTests(unittest.TestCase):
         files = {installer.SERVER: version + "-server", installer.TUNNEL: version + "-tunnel",
                  "REVISION": version * 40 + "\n", "tunnel-client": "client", "uv.lock": "lock",
                  "backup.py": "backup", "ready.py": "ready", "python/bin/python3.12": "python",
+                 "marvin-serverctl": "cli", package + "operator.py": "operator",
                  package + "__main__.py": "server", package + "recovery.py": "recovery"}
         files.update(changes)
         with tarfile.open(path, "w:gz") as tar:
@@ -203,7 +204,7 @@ class PublicationTests(unittest.TestCase):
                     continue
                 item = tarfile.TarInfo(name)
                 item.size = len(value)
-                item.mode = 0o755 if name in ("tunnel-client", "python/bin/python3.12") else 0o644
+                item.mode = 0o755 if name in ("tunnel-client", "python/bin/python3.12", "marvin-serverctl") else 0o644
                 tar.addfile(item, io.BytesIO(value.encode()))
         return path, installer.digest(path)
 
@@ -229,6 +230,24 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(core.device_id, device)
             self.assertTrue(core.registry.access.permanent["server_read"].value)
 
+    def test_setup_only_on_fresh_install_after_readiness_and_never_restores_revocations(self):
+        def consent():
+            self.ctl.assert_called_with("enable", "--now", installer.SERVER)
+            with open_core(self.profile) as core:
+                core.set_policy("server_read", "always")
+
+        with patch.object(installer, "initial_setup", side_effect=consent) as setup:
+            self.install(self.a)
+            with open_core(self.profile) as core:
+                core.registry.check("server_read")
+                core.set_policy("server_read", "denied")
+            for bundle in (self.a, self.b, self.a):
+                self.install(bundle)
+            setup.assert_called_once_with()
+        with open_core(self.profile) as core:
+            with self.assertRaisesRegex(ValueError, "permission_denied"):
+                core.registry.check("server_read")
+
     def test_invalid_delivery_does_not_pause_either_service(self):
         self.install(self.a)
         self.ctl.reset_mock()
@@ -236,7 +255,8 @@ class PublicationTests(unittest.TestCase):
         original = self.state()
         for bad in [(self.b[0], "0" * 64), self.bundle("c", **{"../escape": "x"}),
                     self.bundle("d", **{installer.TUNNEL: None}),
-                    self.bundle("e", **{"ready.py": ""}), self.bundle("f", **{"tunnel-client": "wrong"})]:
+                    self.bundle("e", **{"ready.py": ""}), self.bundle("f", **{"tunnel-client": "wrong"}),
+                    self.bundle("g", **{"marvin-serverctl": None})]:
             with self.subTest(bad=bad), self.assertRaises((ValueError, OSError, tarfile.TarError)):
                 self.install(bad)
         (self.current / "ready.py").write_text("local change")
