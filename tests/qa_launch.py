@@ -25,7 +25,8 @@ def instrument():
     if admin.elevated():
         (tx.PROFILE/'private').mkdir(mode=0o700,exist_ok=True)
         (tx.PROFILE/'inherited').mkdir(exist_ok=True)
-        check_paths()
+        import contextlib
+        with (base/'access.log').open('w') as f, contextlib.redirect_stdout(f): check_paths()
 def run():
     from marvin.core.storage import SCHEMAS,Store
     from marvin.core.component import MSI_SHA256
@@ -65,7 +66,7 @@ def run():
             time.sleep(.25)
         else:
             print("QA FAILED",label,flush=True)
-            print("QA LOG",(tx.DATA/'launcher.log').read_text(encoding="utf-8",errors="replace")[-2400:],flush=True)
+            print("QA LOG",(base/'access.log').read_text(encoding="utf-8",errors="replace")[-2400:],flush=True)
             print("QA ACTIVE",[(p.pid,p.name()) for p in psutil.process_iter() if p.name() in ('python.exe','Marvin.exe')],flush=True)
             raise RuntimeError('No status')
         pid=status['pid']
@@ -81,7 +82,7 @@ def run():
     path=tx.WORK/'preferences.json'
     assert not tx.autostart() and run_value() is None
     stage('direct-runas',True,True)
-    print("QA ADMIN",(tx.DATA/'launcher.log').read_text(encoding='utf-8',errors='replace')[-1800:],flush=True)
+    print("QA ADMIN",(base/'access.log').read_text(encoding='utf-8',errors='replace')[-1800:],flush=True)
     check_paths()
     for name in ['private','inherited']:
         path=tx.PROFILE/name
