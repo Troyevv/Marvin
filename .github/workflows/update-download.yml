@@ -1,4 +1,4 @@
-name: Marvin 194 download
+name: Marvin 194 download Windows 11
 on:
   push:
     branches: [qa/168-download]
@@ -6,28 +6,39 @@ permissions:
   contents: read
 jobs:
   visual:
-    runs-on: windows-2022
+    runs-on: windows-11-arm
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
         with:
           ref: 81ca29f72218e7efe7e58c02b65c04127a05b13f
           persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          path: lab
+          persist-credentials: false
+          sparse-checkout: packaging/download-qa.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
       - uses: astral-sh/setup-uv@v7
-      - run: uv sync --locked --python 3.12
+      - run: uv sync --locked --python "$env:pythonLocation/python.exe"
       - name: Windows Qt · notice, tray, versions, clipboard, navigation and elapsed time
         shell: pwsh
         env:
           QT_QUICK_BACKEND: software
         run: |
+          Copy-Item lab/packaging/download-qa.py tests/download-qa.py
           foreach ($scale in @("1","1.5","2")) {
             $env:QT_SCALE_FACTOR = $scale
-            uv run --no-sync python tests/update_download_capture.py "$env:RUNNER_TEMP/visual/$scale"
+            .\.venv\Scripts\python.exe tests/download-qa.py "$env:RUNNER_TEMP/visual/$scale"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Marvin-194-Qt-Windows
+          name: Marvin-194-Qt-Windows11
           path: ${{ runner.temp }}/visual/
 
