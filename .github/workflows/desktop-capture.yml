@@ -1,59 +1,80 @@
-name: Marvin launch diagnostics
+name: Marvin elevated 104 migration
 on: workflow_dispatch
 permissions:
   contents: read
   actions: read
 jobs:
-  cycle:
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [split]
+  package:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - run: uv sync --locked --python 3.12
+      - name: Build signed disposable releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          $python=(Resolve-Path .venv/Scripts/python.exe).Path
+          $lab='C:/MarvinQA'
+          New-Item -ItemType Directory $lab
+          gh release download v0.1.0-preview.104 -p '*Windows-x64.zip' -D zips
+          $archive=Get-Item zips/*.zip
+          $env:MARVIN_SIGNING_KEY = & $python -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
+          $key = & $python -c "import os,base64;from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as K;print(base64.b64encode(K.from_private_bytes(base64.b64decode(os.environ['MARVIN_SIGNING_KEY'])).public_key().public_bytes_raw()).decode())"
+          (Get-Content tests/release_history_fixture.py -Raw).Replace('v0.1.0-preview.31','v0.1.0-preview.104')|Set-Content tests/release_history_fixture.py
+          foreach ($version in 'v0.1.0-preview.104','v0.1.0') {
+            $bundle="$env:RUNNER_TEMP/$version"
+            if ($version -match '104') {
+              [System.IO.Compression.ZipFile]::ExtractToDirectory($archive.FullName,$bundle)
+            } else {
+              & ./packaging/windows-bundle.ps1 -Version $version -Revision (git rev-parse HEAD) -Destination $bundle
+            }
+            $revision=(Get-Content "$bundle/REVISION.txt" -Raw).Trim()
+            $site="$bundle/python/Lib/site-packages"
+            Copy-Item packaging/update-qa-hook.py "$site/marvin_update_qa.py"
+            @{release=$lab;evidence="$lab/control"} | ConvertTo-Json | Set-Content "$site/marvin-qa-paths.json" -Encoding utf8NoBOM
+            'import marvin_update_qa' | Set-Content "$site/update_qa.pth" -Encoding ascii
+            & ./packaging/windows-installer.ps1 -Bundle $bundle -Version $version -Destination "$lab/$version" -PublicKey $key
+            & $python tests/release_history_fixture.py $lab $version $revision
+            & $python packaging/update-manifest.py "$lab/$version" $version $revision "$lab/$version/release-notes-v1.json"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isolated-migration
+          path: C:/MarvinQA
+          retention-days: 1
+          compression-level: 0
+  migration:
     runs-on: windows-11-arm
-    timeout-minutes: 15
+    needs: package
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v5
         with:
-          github-token: ${{ github.token }}
-          run-id: 49145540153
-          name: Marvin-v0.1.0-acceptance.705-Windows-x64-attempt-1
-          path: zips/pr
-      - name: Fetch released build
+          name: isolated-migration
+          path: C:/MarvinQA
+      - name: Install .104 and run upgraded Marvin
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download v0.1.0-preview.104 -p '*Windows-x64.zip' -D zips/prod
-      - name: Run disposable profile
         shell: pwsh
         run: |
-          $dest = "$pwd/zips"
-          Write-Host QA_LUA (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA
-          foreach ($kind in 'prod','pr') {
-            $archive=Get-Item "$dest/$kind/*.zip"
-            if ($kind -eq 'pr' -and !(Select-String -Path "$dest/pr/SHA256SUMS.txt" -SimpleMatch (Get-FileHash $archive).Hash)) {throw 'archive hash'}
-            $dir=if ($kind -eq 'prod') {"$dest/MarvinApp/current"} else {"$dest/test"}
-            [System.IO.Compression.ZipFile]::ExtractToDirectory($archive.FullName,$dir)
-            $lib="$dir/python/Lib/site-packages/marvin"
-            Copy-Item src/marvin/* "$lib/" -Recurse -Force
-            Set-Content "$dir/REVISION.txt" 'd19c845bd83d8c52a4d0e6c08db458da959a4928' -NoNewline
-            Copy-Item tests/qa_launch.py "$lib/qa_launch.py"
-            $entry="$lib/_windows_launcher.py"
-            (Get-Content $entry -Raw).Replace('from .runtime import main', "from .qa_launch import instrument`n            from .runtime import main`n            instrument()") | Set-Content $entry -Encoding utf8
-            $panel="$lib/ui/panel.py"
-            (Get-Content $panel -Raw).Replace('    panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened)', "    panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened)`n    from marvin.qa_launch import watch_panel`n    watch_panel(panel)") | Set-Content $panel -Encoding utf8
-            $window="$lib/pr_testing/window.py"
-            (Get-Content $window -Raw).Replace('                panel.refresh()', "                from marvin.qa_launch import cycle`n                cycle(panel)") | Set-Content $window -Encoding utf8
-          }
-          if ("${{ matrix.mode }}" -in "admin-choice","baseline-admin") { New-Item "$dest/choose-admin" -ItemType File }
-          $exe="$dest/MarvinApp/current/python/python.exe"
-          $suite="$pwd/tests/qa_launch.py"
-          if ('${{ matrix.mode }}' -eq 'runner') { $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; icacls "$dest" /grant "*${sid}:(OI)(CI)M" | Out-Null; & $exe -I $suite; exit $LASTEXITCODE }
+          gh release download v0.1.0-preview.104 -p '*Windows-x64.zip' -D zips
+          [System.IO.Compression.ZipFile]::ExtractToDirectory((Get-Item zips/*.zip).FullName,"$pwd/driver")
+          New-Item -ItemType Directory C:/MarvinQA/control
           $setup=Get-Content ci/analysis-test-account.ps1 -Raw
-          if ('${{ matrix.mode }}' -eq 'split') {
-            # Only the temporary fixture account in this job. No UAC policy changes.
-            $setup=$setup.Replace('    $sid =', '    Add-LocalGroupMember -SID S-1-5-32-544 -Member $account; $sid =')
-          }
-          $setup.Replace('icacls $work /grant','icacls "$checkout/zips" /grant ("${sid}:(OI)(CI)M") | Out-Null; icacls $work /grant') | Set-Content ci/qa-account.ps1
-          ./ci/qa-account.ps1 -Python $exe -Suite $suite -Selection $suite
+          $setup=$setup.Replace('    $sid =', '    Add-LocalGroupMember -SID S-1-5-32-544 -Member $account; $sid =')
+          $setup=$setup.Replace('icacls $work /grant','icacls C:/MarvinQA/control /grant ("${sid}:(OI)(CI)M") | Out-Null; icacls $work /grant')
+          $setup=$setup.Replace('$env:TEMP = $PSScriptRoot', '$env:USERPROFILE=[Environment]::GetFolderPath("UserProfile"); $env:LOCALAPPDATA=[Environment]::GetFolderPath("LocalApplicationData"); $env:APPDATA=[Environment]::GetFolderPath("ApplicationData");$env:TEMP = $PSScriptRoot')
+          $setup|Set-Content ci/qa-account.ps1
+          ./ci/qa-account.ps1 -Python "$pwd/driver/python/python.exe" -Suite "$pwd/tests/qa_launch.py" -Selection "$pwd/tests/qa_launch.py"
