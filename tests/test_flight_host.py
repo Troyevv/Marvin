@@ -372,10 +372,24 @@ def exercise(scenario, profile, directory):
                     assert sample.g.guidance.target is None
                     panel.selectFlightSection("encyclopedia")
                     settle()
+                    # The page has just been recreated by Loader. Flush geometry before
+                    # hit-testing, then verify both the filtered model and visual delegate.
+                    assert not command.grabWindow().isNull()
                     click(command,"preset_ship")
                     settle()
-                    find(command,"shipName").setProperty("text","Python")
-                    settle()
+                    box=find(command,"shipName")
+                    options=find(command,"shipOptions")
+                    assert box.isVisible() and options.isVisible(), (panel.stations.phase,messages[-5:])
+                    box.setProperty("text","Python")
+                    options.forceLayout()
+                    assert not command.grabWindow().isNull()
+                    assert options.property("count")==2, (box.property("text"),options.property("count"),messages[-5:])
+                    from covas_visual import item as visual_item
+                    for symbol in ("python","python_nx"):
+                        option=visual_item(command,"shipOption_"+symbol)
+                        assert option.isVisible() and option.isEnabled()
+                        center=option.mapToScene(option.boundingRect().center())
+                        assert options.contains(options.mapFromScene(center)), (symbol,center)
                     click_delegate(command,"shipOption_python_nx")
                     QTest.qWait(240)
                     yard,=panel.stations.page["items"]

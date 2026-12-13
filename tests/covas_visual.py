@@ -42,10 +42,10 @@ class SearchFixture(QObject):
     atlasChanged = Signal()
     atlasState = Property("QVariantMap",lambda s:getattr(s,"chart",{}),notify=atlasChanged)
 
-    @Slot(result="QVariantList")
-    def ships(self):
+    @Slot(str, result="QVariantList")
+    def ships(self, term):
         from marvin.ui.stations import StationPanel
-        return StationPanel.ships(self)
+        return StationPanel.ships(self, term)
 
     @Slot("QVariantMap",bool)
     def lookup(self, query, external):

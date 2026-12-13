@@ -457,9 +457,9 @@ Item {
                         Input {id:shipName;objectName:"shipName";Layout.fillWidth:true;maximumLength:64;placeholderText:"Модель или игровой символ"}
                         ListView {
                             id:hulls;Layout.fillWidth:true;Layout.preferredHeight:root.small?165:260;clip:true
-                            readonly property var ships:root.form==="ship"?panel.stations.ships():[]
-                            readonly property string term:shipName.text.toLowerCase().replace(/ /g,"")
-                            model:ships.filter(s=>s.name.toLowerCase().replace(/ /g,"").includes(term)||s.code.includes(term))
+                            objectName:"shipOptions"
+                            model:root.form==="ship"?panel.stations.ships(shipName.text):[]
+                            onModelChanged:if(visible)positionViewAtBeginning()
                             ScrollBar.vertical:ScrollBar {}
                             delegate:SmallButton {
                                 required property var modelData

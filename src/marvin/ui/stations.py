@@ -46,10 +46,12 @@ class StationPanel(QObject):
 
     atlasState = Property("QVariantMap", lambda s: dict(page=s.chart, phase=s.atlas_phase), notify=atlasChanged)
 
-    @Slot(result="QVariantList")
-    def ships(self):
-        from marvin.edgpt.player_labels import SHIPS
-        return sorted([dict(name=name, code=code) for code, (name, _) in SHIPS.items()], key=lambda r:r["name"])
+    @Slot(str, result="QVariantList")
+    def ships(self, term):
+        from marvin.edgpt.shipyard import SHIPS, key
+        token = key(term)
+        return sorted((dict(name=name, code=code) for code, (name, _) in SHIPS.items()
+                       if token in key(name) or token in code), key=lambda row: row["name"])
 
     def clear_atlas(self, phase="idle"):
         self.atlas_expiry.stop()
