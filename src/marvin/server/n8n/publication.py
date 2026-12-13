@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 import json
 import math
+import re
 from typing import Literal
 
 from marvin.core.config import Model
@@ -50,7 +51,24 @@ def _decode(body: bytes) -> dict:
     raise ValueError(UNVERIFIED)
 
 
-def candidates(body: bytes, *, allowed_ids: frozenset[str]) -> tuple[Candidate, ...]:
+def matches_template(data, header_ids):
+    """Only the active graph and a locally pinned Header Auth can opt in a home workflow."""
+    try:
+        version = data["activeVersion"]
+        hook, = (n for n in version["nodes"] if n["type"] == WEBHOOK and not n.get("disabled"))
+        path = hook["parameters"]["path"]
+        credential = hook["credentials"]["httpHeaderAuth"]["id"]
+        if (credential not in header_ids.values() or version["versionId"] != data["activeVersionId"]
+                or version.get("workflowId", data["id"]) != data["id"]
+                or not re.fullmatch(r"marvin/[a-z][a-z0-9_]{0,39}/v[1-9][0-9]*", path)):
+            return False
+        _check_route(version["nodes"], version["connections"], path, credential)
+        return True
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return False
+
+
+def candidates(body: bytes, *, allowed_ids: frozenset[str], template_headers=None) -> tuple[Candidate, ...]:
     """Reduce a single list page. A project filter alone is not an access boundary."""
     page = _decode(body).get("data")
     if not isinstance(page, list):
@@ -58,8 +76,13 @@ def candidates(body: bytes, *, allowed_ids: frozenset[str]) -> tuple[Candidate, 
     result = []
     for item in page:
         if (not isinstance(item, dict) or not isinstance(item.get("id"), str)
-                or item["id"] not in allowed_ids or item.get("active") is not True
+                or item.get("active") is not True
                 or item.get("isArchived", False) is not False or not item.get("activeVersionId")):
+            continue
+        if template_headers is not None:
+            if not matches_template(item, template_headers):
+                continue
+        elif item["id"] not in allowed_ids:
             continue
         try:
             result.append(Candidate(n8n_workflow_id=item["id"], title=item.get("name"),
