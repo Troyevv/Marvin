@@ -88,6 +88,15 @@ def build(context):
     module.service = None
     if module.store and context.probe:
         module.service = Service(module.store, context.stores["core"], source_state)
+        from marvin.core.link import profile_device
+        from marvin.pr_testing.isolation import is_test_profile
+        from .service import get, put
+
+        if not is_test_profile(module.store.path.parent):
+            legacy = module.store.run(get, "device")
+            device = profile_device(context.stores["core"], legacy).replace("-", "")
+            if legacy != device:
+                module.store.run(put, "device", device)
         module.requests = Requests(
             module.service, context.probe.check,
             authority=context.probe.access.grant_identity, generation=context.probe.access.generation,

@@ -1,4 +1,4 @@
-"""One independent read-only Server connection in a Desktop profile."""
+"""One outbound SSH connection for the catalogue and authorized Desktop calls."""
 
 import asyncio
 import os
@@ -15,17 +15,16 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from marvin.core import tunnel
 from marvin.core.config import Model, atomic_write, prepare_profile, protect_key, read_key
 from marvin.core.metadata import (
-    ACCOUNT, HOST, Device, DeviceID, Invitation, Page, Request, fingerprint, proof, public_key,
+    ACCOUNT, HOST, LINK_HOST, Device, DeviceID, Invitation, Page, Request, fingerprint, proof, public_key,
 )
 from marvin.core.tunnel_client import client_workspace
+from marvin.core.link import profile_device
+from marvin.pr_testing.isolation import is_test_profile
+from .link import Link, Mismatch
 
 
 class Degraded(Exception):
     """The authenticated Server currently cannot publish its catalogue."""
-
-
-class Mismatch(Exception):
-    """Stop reconnecting until an explicit new pairing."""
 
 
 class Identity(Model):
@@ -42,6 +41,7 @@ class Snapshot(Model):
     device: Device
     items: list[dict]
     etag: str
+    devices: list[dict] = []
 
 
 def private_address(value):
@@ -51,9 +51,11 @@ def private_address(value):
     return str(ip)
 
 
-def ssh_args(binary, address, port, local):
+def ssh_args(binary, address, port, local, link=None):
     args = [str(binary), "-F", "none", "-N", "-T", "-n", "-E", "ssh.log",
             "-p", str(port), "-i", "identity", "-L", f"127.0.0.1:{local}:{HOST}"]
+    if link:
+        args.extend(["-L", f"127.0.0.1:{link}:{LINK_HOST}"])
     for option in ("BatchMode=yes", "IdentitiesOnly=yes", "IdentityAgent=none", "ForwardAgent=no",
                    "UserKnownHostsFile=known_hosts", "GlobalKnownHostsFile=none", "HostKeyAlias=marvin-server",
                    "HostKeyAlgorithms=ssh-ed25519", "StrictHostKeyChecking=yes", "UpdateHostKeys=no",
@@ -155,13 +157,24 @@ async def fetch(http, invitation, key, previous):
 
 class Catalogue:
     def __init__(self, profile):
-        self.path = profile / "server-catalogue"
+        self.isolated = is_test_profile(profile)
+        self.path = profile / ("server-lab" if self.isolated else "server-catalogue")
+        self.instance = str(uuid4())
+        self.action = self.problem = self.rename = ""
+        self.connected_mode = False
+        self.device_id = self.gateway = self.switch = None
         self.connection = self.snapshot = self.task = None
         self.pending = self.candidate = None
         self.refresh = asyncio.Event()
         self.state, self.reason = "unpaired", ""
         self.generation = 0
         self.retry_delay = 0
+
+    def bind(self, core, gateway, switch):
+        self.gateway, self.switch = gateway, switch
+        self.connected_mode = self.isolated and (self.path / "connected").exists()
+        # A PR Testing copy must never use the original profile's ID or SSH credentials.
+        self.device_id = self.identity() if self.isolated else profile_device(core)
 
     def view(self, query="", page=0):
         invite = self.connection.invitation if self.connection else None
@@ -173,6 +186,9 @@ class Catalogue:
         size = 8
         page = min(page, max(0, (len(matches) - 1) // size))
         return dict(state=self.state, reason=self.reason, generation=self.generation,
+                    connected_mode=self.connected_mode, action=self.action, problem=self.problem,
+                    link=bool(getattr(invite, "link_token", None)), isolated=self.isolated,
+                    devices=self.snapshot.devices if self.snapshot else [],
                     retry=self.retry_delay, refreshing=self.refresh.is_set(),
                     server_id=invite.device_id if invite else "", label=device.label if device else "Marvin Server",
                     client=invite.client.label if invite else "", client_id=invite.client.device_id if invite else "",
@@ -182,6 +198,28 @@ class Catalogue:
     async def command(self, cmd):
         # Management serializes panel requests. No network waits on that path.
         try:
+            if cmd.op in ("server_mode", "server_rename", "server_revoke"):
+                if self.action or not self.switch:
+                    raise ValueError
+                if cmd.op == "server_mode" and cmd.mode == "standalone":
+                    if self.connected_mode:
+                        await self.switch(False)
+                        self.problem = ""
+                        self.refresh.set()
+                        self.generation += 1
+                    return self.view()
+                if not self.connection or not self.connection.invitation.link_token or self.state != "connected":
+                    raise ValueError
+                if cmd.op == "server_revoke" and self.connected_mode:
+                    raise ValueError
+                self.action = {"server_mode": "check", "server_rename": "rename", "server_revoke": "revoke"}[cmd.op]
+                self.rename = getattr(cmd, "label", "")
+                self.problem = ""
+                self.generation += 1
+                self.refresh.set()
+                return self.view()
+            if (self.connected_mode or self.action) and cmd.op not in ("server_catalogue", "server_refresh"):
+                raise ValueError
             if cmd.op == "server_pair_begin":
                 return await asyncio.to_thread(self.begin, cmd.label)
             if cmd.op == "server_pair_inspect":
@@ -218,14 +256,16 @@ class Catalogue:
             key = Ed25519PrivateKey.generate()
             private = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH,
                                         serialization.NoEncryption())
-            self.seal("desktop", Identity(device_id=str(uuid4()), private=private.decode()))
+            self.seal("desktop", Identity(device_id=self.device_id or str(uuid4()), private=private.decode()))
         identity = self.load("desktop", Identity)
         self.key = serialization.load_ssh_private_key(identity.private.encode(), password=None)
         return identity.device_id
 
     def begin(self, name):
         self.pending = self.candidate = None
-        self.pending = Request(device_id=self.identity(), label=name.strip(), key=public_key(self.key.public_key()))
+        existing = self.identity()
+        self.pending = Request(version=2 if self.gateway else 1, device_id=self.device_id or existing,
+                               label=name.strip(), key=public_key(self.key.public_key()))
         return {"request": self.pending.model_dump_json(), "id": self.pending.device_id,
                 "fingerprint": fingerprint(self.pending.key)}
 
@@ -242,6 +282,7 @@ class Catalogue:
             raise ValueError("Отпечаток не совпадает. Сверьте его по доверенной консоли сервера.")
         await self.stop()
         self.seal("connection", self.candidate)
+        self.problem = ""
         (self.path / "blocked").unlink(missing_ok=True)
         (self.path / "snapshot").unlink(missing_ok=True)
         self.pending = self.candidate = self.snapshot = None
@@ -265,7 +306,9 @@ class Catalogue:
         try:
             self.connection = self.load("connection", Connection)
             invitation = self.connection.invitation
-            if (self.identity() != invitation.client.device_id or public_key(self.key.public_key()) != invitation.client.key
+            legacy = self.identity()
+            expected = self.device_id if invitation.link_token else legacy
+            if (expected != invitation.client.device_id or public_key(self.key.public_key()) != invitation.client.key
                     or self.connection.address != private_address(self.connection.address)):
                 raise ValueError
             if (self.path / "snapshot").exists():
@@ -298,8 +341,11 @@ class Catalogue:
                 self.update("reconnecting")
             try:
                 await self.session()
+                if self.state == "unpaired":
+                    return
             except Mismatch as error:
                 self.refresh.clear()
+                self.action = ""
                 self.update("offline", str(error))
                 try:
                     atomic_write(self.path / "blocked", str(error).encode())
@@ -312,6 +358,8 @@ class Catalogue:
                 if self.state == "connected":
                     delay = 1
                 self.update("offline", "network" if ssh_binary().is_file() else "openssh")
+            if self.action:
+                self.action, self.problem = "", "network"
             self.retry_delay = delay
             try:
                 await asyncio.wait_for(self.refresh.wait(), timeout=delay)
@@ -329,7 +377,12 @@ class Catalogue:
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 local = sock.getsockname()[1]
-            args = ssh_args(ssh_binary(), self.connection.address, invite.port, local)
+                link = None
+                if invite.link_token:
+                    with socket.socket() as other:
+                        other.bind(("127.0.0.1", 0))
+                        link = other.getsockname()[1]
+            args = ssh_args(ssh_binary(), self.connection.address, invite.port, local, link)
             child = tunnel.spawn(args, tunnel.client_environment(), root)
             try:
                 async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{local}", timeout=5,
@@ -347,8 +400,15 @@ class Catalogue:
                         if child.poll() is not None:
                             break
                         (root / "identity").unlink(missing_ok=True)
+                        if self.snapshot:
+                            snapshot.devices = self.snapshot.devices
                         self.seal("snapshot", snapshot)
                         self.snapshot = snapshot
+                        if link and (self.action or self.connected_mode):
+                            async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{link}", trust_env=False) as peer:
+                                await self.link_session(Link(peer, invite, self.key, self.instance, self.gateway), child)
+                            if self.state == "unpaired":
+                                return
                         self.update("connected")
                         while child.poll() is None:
                             try:
@@ -368,3 +428,50 @@ class Catalogue:
                     if b"Permission denied (publickey" in errors:
                         raise Mismatch("access")
             raise ConnectionError
+
+    async def link_session(self, link, child):
+        self.refresh.clear()
+        hello = await link.exchange("open")
+        self.roster(hello)
+        if self.action == "revoke":
+            await link.exchange("revoke")
+            self.action = ""
+            for name in ("connection", "snapshot", "blocked"):
+                (self.path / name).unlink(missing_ok=True)
+            self.connection = self.snapshot = self.pending = self.candidate = None
+            self.update("unpaired")
+            return
+        try:
+            if self.action == "check" or self.connected_mode:
+                if not await link.check():
+                    self.problem = "probe"
+                    if self.connected_mode:
+                        raise Degraded
+                elif not self.isolated:
+                    self.problem = "preview"
+                elif not self.connected_mode:
+                    await self.switch(True)
+                self.action = ""
+            self.update("connected")
+            while child.poll() is None:
+                if self.action == "rename":
+                    self.roster(await link.exchange("rename", label=self.rename))
+                    self.action = ""
+                    self.generation += 1
+                if not self.connected_mode:
+                    break
+                self.roster(await link.announce("poll"))
+        finally:
+            if child.poll() is None:
+                try:
+                    async with asyncio.timeout(1):
+                        await link.exchange("close")
+                except (TimeoutError, httpx.HTTPError, ValueError, Mismatch):
+                    pass
+
+    def roster(self, reply):
+        devices = reply["devices"]
+        if self.snapshot.devices != devices:
+            self.snapshot.devices = devices
+            self.generation += 1
+            self.seal("snapshot", self.snapshot)
