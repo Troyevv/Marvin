@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ru" data-theme="covas">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Marvin · Макеты второй итерации</title><link rel="stylesheet" href="style.css"></head>
+<body><header class="review"><div class="review-inner"><a class="brand" href="./">Marvin <span>Итерация 2 · согласование</span></a><nav aria-label="Материалы"><a href="./">Интерактивный прототип</a><a href="final-design.html">Требования и аудит PRO</a><a href="evidence.html">Снимки Windows</a></nav></div></header>
+<main class="reading">
+<h1>Макеты второй итерации</h1>
+<p>Снимки состояний работающего прототипа. Версии, CI, ошибки и данные теста в этих макетах демонстрационные.</p>
+<h2>Обновление основной версии</h2>
+<div class="gallery">
+<figure><a href="mock-v2/update-download.png"><img src="mock-v2/update-download.png" alt="Обновление показывает обе версии, байты и время текущего этапа."></a><figcaption>Скачивание и список изменений до установки</figcaption></figure>
+<figure><a href="mock-v2/update-install.png"><img src="mock-v2/update-install.png" alt="Отдельное окно с тремя вертикальными группами, текущим этапом и прошедшими секундами."></a><figcaption>Окно, которое остаётся между процессами</figcaption></figure>
+<figure><a href="mock-v2/update-partial.png"><img src="mock-v2/update-partial.png" alt="Пакет установлен. Отдельные строки показывают доступность ядра, профиля, модулей и подключения."></a><figcaption>Новая версия запущена, часть функций недоступна</figcaption></figure>
+<figure><a href="mock-v2/update-rollback.png"><img src="mock-v2/update-rollback.png" alt="После сбоя запуска окно сообщает о восстановлении предыдущей версии и профиля."></a><figcaption>Восстановление после неудачного запуска</figcaption></figure>
+</div>
+<h2>Приёмка PR и тестовые сборки</h2>
+<div class="gallery">
+<figure><a href="mock-v2/pr-catalog.png"><img src="mock-v2/pr-catalog.png" alt="Каталог нескольких PR. Раздельно показаны PR, CI, сборка, актуальность и приёмка."></a><figcaption>Пять независимых состояний в каталоге PR</figcaption></figure>
+<figure><a href="mock-v2/pr-check.png"><img src="mock-v2/pr-check.png" alt="Чек-лист с пройденным и не пройденным пунктами, отдельными и общими замечаниями."></a><figcaption>Проверки, комментарии и явный итог</figcaption></figure>
+<figure><a href="mock-v2/pr-report.png"><img src="mock-v2/pr-report.png" alt="Текст отчёта для копирования с номером PR, ревизией, версией, проверками, замечаниями и итогом."></a><figcaption>Отчёт для ручной передачи Codex</figcaption></figure>
+<figure><a href="mock-v2/pr-stale.png"><img src="mock-v2/pr-stale.png" alt="Прежняя тестовая сборка активна, новая ревизия ожидает CI, предыдущая приёмка сохранена."></a><figcaption>Новый Head во время активной сессии</figcaption></figure>
+<figure><a href="mock-v2/pr-cache.png"><img src="mock-v2/pr-cache.png" alt="В списке локальных архивов видны активная и закреплённая сборки с недоступным удалением."></a><figcaption>Закрепление и защита используемых архивов</figcaption></figure>
+<figure><a href="mock-v2/pr-offline.png"><img src="mock-v2/pr-offline.png" alt="GitHub недоступен. Запуск проверенного кеша требует согласия на историческую проверку."></a><figcaption>Офлайн-запуск проверенного кеша</figcaption></figure>
+<figure><a href="mock-v2/pr-return-error.png"><img src="mock-v2/pr-return-error.png" alt="Готовность основной версии не подтверждена. Предлагается проверить возврат через штатный ярлык."></a><figcaption>Возврат к основной версии требует проверки</figcaption></figure>
+</div>
+<h2 id="agreed">Согласованные уточнения</h2>
+<div class="gallery">
+<figure><a href="mock-final/filters.png"><img src="mock-final/filters.png" alt="Каталог PR с фильтром по готовности к приёмке."></a><figcaption>Фильтры каталога при нескольких PR</figcaption></figure>
+<figure><a href="mock-final/changed-checklist.png"><img src="mock-final/changed-checklist.png" alt="После изменения чек-листа одна отметка сохранена, а новый и изменённый пункты не проверены."></a><figcaption>Изменение чек-листа для той же сборки</figcaption></figure>
+<figure><a href="mock-final/history-delete.png"><img src="mock-final/history-delete.png" alt="Подтверждение удаления завершённых результатов и отчётов выбранного PR."></a><figcaption>Подтверждение ручного удаления истории</figcaption></figure>
+<figure><a href="mock-final/launch-diagnostic.png"><img src="mock-final/launch-diagnostic.png" alt="Копируемая диагностика с номером PR, ревизией и стадией неудачного запуска."></a><figcaption>Копирование диагностики при ошибке запуска</figcaption></figure>
+</div>
+<h2>Как пройти сценарии</h2>
+<p>Откройте панель «Управление демонстрацией» внизу интерактивного прототипа. «Следующий этап» относится только к фоновым операциям. Согласия и решения принимаются на основном экране.</p>
+<ol>
+<li><strong>Успешное обновление:</strong> посмотреть изменения, скачать, пройти проверку, подтвердить перезапуск, дождаться запуска и готовности.</li>
+<li><strong>Ошибка обновления:</strong> на установке выбрать «Сбой запуска», пройти восстановление и проверить итог. Для отдельного пути выбрать «Перезагрузка» и сверить последнюю стадию.</li>
+<li><strong>Положительная приёмка:</strong> подготовить #161, запустить, пройти оба пункта, завершить проверку с итогом «Принято».</li>
+<li><strong>Приёмка с замечаниями:</strong> отметить неуспешный пункт, добавить замечания, завершить с итогом «Нужны исправления» и скопировать отчёт.</li>
+<li><strong>Повторная приёмка:</strong> после замечаний выбрать «Новая ревизия #161», затем «Сборка #161 готова», подготовить и явно запустить новый пакет, принять повторно.</li>
+<li><strong>Несколько PR:</strong> сравнить #161, #143, #163, #158 и #156. Открыть детали статусов, подготовить другой PR при активном тесте.</li>
+<li><strong>Новый Head:</strong> во время активного теста #161 создать новую ревизию. Прежний экземпляр остаётся доступен, результат сохраняется как исторический.</li>
+<li><strong>Завершение и возврат:</strong> после явного итога закрыть и снова открыть окно приёмки. Отдельно подтвердить возврат и пройти сверку исходного профиля. Вариант «Сбой возврата» открывает дополнительное состояние восстановления.</li>
+</ol>
+<p><a href="./">Открыть прототип</a> · <a href="design.html">Таблица состояний и ограничений</a></p>
+</main></body></html>
