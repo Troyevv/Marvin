@@ -9,10 +9,10 @@ $checkout = (Get-Location).Path
 $work = Join-Path $env:RUNNER_TEMP ('monitor-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $work, $OutputDirectory | Out-Null
 # The runner's per-user install lives under a different user's private profile.
-# Install the same candidate for the test user instead of sharing that tree.
-$setup = @(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'installer') -Filter '*-Setup.exe' -File)
-if ($setup.Count -ne 1) { throw 'Expected a single native Setup candidate' }
-Copy-Item -LiteralPath $setup[0].FullName -Destination (Join-Path $work 'Setup.exe')
+# Stage the complete tree produced by native Setup, without the runner's profile,
+# settings, inherited permissions or a second installer process.
+$current = Join-Path $env:LOCALAPPDATA 'MarvinApp\current'
+Copy-Item -LiteralPath $current -Destination (Join-Path $work 'current') -Recurse -Force
 $user = 'mrv' + [guid]::NewGuid().ToString('N').Substring(0,12)
 $secret = ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aA1!') -AsPlainText -Force
 $account = New-LocalUser -Name $user -Password $secret
@@ -26,6 +26,10 @@ try {
     $script = Join-Path $work 'monitor.ps1'
     @'
 param($OutputDirectory)
+$ErrorActionPreference = 'Stop'
+$log = Join-Path $PSScriptRoot 'result.log'
+trap { $_.Exception.Message | Add-Content -LiteralPath $log; exit 1 }
+'Preparing the ordinary user installation' | Set-Content -LiteralPath $log
 $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
 $env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
 $env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
@@ -36,9 +40,13 @@ $env:TEMP = $PSScriptRoot
 $env:TMP = $PSScriptRoot
 $Python = Join-Path $env:LOCALAPPDATA 'MarvinApp\current\python\python.exe'
 if (Test-Path -LiteralPath $Python) { throw 'Expected a fresh user profile' }
-$setup = Start-Process (Join-Path $PSScriptRoot 'Setup.exe') '--silent' -Wait -PassThru
-if ($setup.ExitCode -or !(Test-Path -LiteralPath $Python)) { throw 'Ordinary user Setup failed' }
-& $Python -I tests/installed_system_cost.py $OutputDirectory --ordinary *> (Join-Path $PSScriptRoot 'result.log')
+$root = Join-Path $env:LOCALAPPDATA 'MarvinApp'
+New-Item -ItemType Directory $root | Out-Null
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'current') -Destination $root -Recurse -Force
+if (!(Test-Path -LiteralPath $Python)) { throw 'Missing installed Python' }
+'Starting installed runtime and panel' | Add-Content -LiteralPath $log
+$ErrorActionPreference = 'Continue'
+& $Python -I tests/installed_system_cost.py $OutputDirectory --ordinary *>> $log
 exit $LASTEXITCODE
 '@ | Set-Content $script -Encoding utf8BOM
     Start-Service seclogon
@@ -52,7 +60,7 @@ exit $LASTEXITCODE
     }
     $log = Join-Path $work 'result.log'
     if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log }
-    if ($child.ExitCode) { throw "Ordinary monitor test failed with exit code $($child.ExitCode)" }
+    if ($child.ExitCode -ne 0) { throw "Ordinary monitor test failed with exit code $($child.ExitCode)" }
 } finally {
     Remove-LocalUser -Name $user
 }

@@ -11,7 +11,7 @@ import traceback
 from unittest.mock import patch
 
 import psutil
-from PySide6.QtCore import QEventLoop, QPointF, QTimer
+from PySide6.QtCore import QEventLoop, QPointF, QTimer, Qt
 from PySide6.QtWidgets import QApplication
 from marvin.core import ipc
 from marvin.ui.panel import RuntimePanel
@@ -23,7 +23,11 @@ from control_center_capture import click, visual_item
 
 def wait_ms(ms):
     loop = QEventLoop()
-    QTimer.singleShot(ms, loop.quit)
+    timer = QTimer()
+    timer.setTimerType(Qt.TimerType.PreciseTimer)
+    timer.setSingleShot(True)
+    timer.timeout.connect(loop.quit)
+    timer.start(ms)
     loop.exec()
 
 
@@ -273,6 +277,20 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
         assert app
 
 
+def verify_measurements(directory):
+    # An empty output directory or an early return must fail even when the
+    # child shell exits successfully. Require the last UI verification too.
+    measured = json.loads((directory / "measurements.json").read_text())
+    verified = json.loads((directory / "verified.json").read_text())
+    for phase, minimum in (("hidden_system_off", 30), ("hidden_monitor", 70), ("open_processes", 35)):
+        row = measured[phase]
+        if not (row == verified[phase] and row["seconds"] >= minimum and row["rss_sampled_peak"] > 0):
+            raise AssertionError(f"Incomplete installed measurement: {phase}")
+        print(phase, row["seconds"], row["cpu_machine_percent"], row["rss_sampled_peak"], flush=True)
+    if "temperatures" not in verified["automatic"]:
+        raise AssertionError("Missing installed temperature page")
+
+
 if __name__ == "__main__":
     if sys.argv[-1] == "--ordinary":
         from marvin.system.native_directory_scan import require_ordinary_token
@@ -298,3 +316,4 @@ if __name__ == "__main__":
         # Exercise the signed package independently, retaining either failure.
         exercise(out)
         result.check_returncode()
+        verify_measurements(out / "monitor")
