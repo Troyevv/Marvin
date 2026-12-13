@@ -1,0 +1,2591 @@
+{
+  "revision": "571ee1ab76da473b820116492e155d82621e59ce",
+  "license": "CC BY-NC-SA 3.0",
+  "genera": {
+    "$Codex_Ent_Aleoids_Genus_Name;": {
+      "name": "Aleoida",
+      "species": [
+        {
+          "id": "aleoida_aleoida_arcus",
+          "name": "Aleoida arcus",
+          "base_cr": 7252500,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": "Carbon Dioxide (thin)",
+            "max_gravity": 0.275,
+            "temperature_K": {
+              "min": 175,
+              "max": 180
+            },
+            "atmospherePressureCategory": "thin",
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ]
+          }
+        },
+        {
+          "id": "aleoida_aleoida_coronamus",
+          "name": "Aleoida coronamus",
+          "base_cr": 6284600,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": "Carbon Dioxide (thin)",
+            "max_gravity": 0.275,
+            "temperature_K": {
+              "min": 180,
+              "max": 190
+            },
+            "atmospherePressureCategory": "thin",
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ]
+          }
+        },
+        {
+          "id": "aleoida_aleoida_gravis",
+          "name": "Aleoida gravis",
+          "base_cr": 12934900,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": "Carbon Dioxide (thin)",
+            "max_gravity": 0.275,
+            "temperature_K": {
+              "min": 190,
+              "max": 195
+            },
+            "atmospherePressureCategory": "thin",
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ]
+          }
+        },
+        {
+          "id": "aleoida_aleoida_laminiae",
+          "name": "Aleoida laminiae",
+          "base_cr": 3385200,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": "Ammonia (thin)",
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin",
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ]
+          }
+        },
+        {
+          "id": "aleoida_aleoida_spica",
+          "name": "Aleoida spica",
+          "base_cr": 3385200,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": "Ammonia (thin)",
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin",
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ]
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Vents_Name;": {
+      "name": "Amphora",
+      "species": [
+        {
+          "id": "amphora_amphora_plant",
+          "name": "Amphora plant",
+          "base_cr": 1628800,
+          "distance_m": 100,
+          "conditions": {
+            "atmosphere": "None",
+            "planet_types": [
+              "Metal Rich"
+            ],
+            "volcanism": [
+              "Major Metallic Magma",
+              "Major Silicate Vapour",
+              "Major Rocky Magma"
+            ],
+            "temperature_K": [
+              950,
+              null
+            ],
+            "parent_star": "A or B, any star in the system",
+            "system_requirements": [
+              "Earth-Like World",
+              "Ammoniac World",
+              "Gas Giant with water-based life",
+              "Gas Giant with ammonia-based life",
+              "Water Giant"
+            ]
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Sphere_Name;": {
+      "name": "Anemone",
+      "species": [
+        {
+          "id": "anemone_luteolum",
+          "name": "Luteolum Anemone",
+          "base_cr": 1499900,
+          "distance_m": 100,
+          "conditions": {
+            "planet_types": [
+              "Rocky"
+            ],
+            "atmosphere": [
+              "None",
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Oxygen",
+              "Argon",
+              "Helium",
+              "Nitrogen"
+            ],
+            "parent_star_types": [
+              "B (luminosity IV-V)"
+            ],
+            "temperature_K": {
+              "min": 200,
+              "max": 1100
+            }
+          }
+        },
+        {
+          "id": "anemone_croceum",
+          "name": "Croceum Anemone",
+          "base_cr": 1499900,
+          "distance_m": 100,
+          "conditions": {
+            "planet_types": [
+              "Rocky"
+            ],
+            "atmosphere": [
+              "None",
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Oxygen",
+              "Argon",
+              "Helium",
+              "Nitrogen"
+            ],
+            "parent_star_types": [
+              "B (luminosity VI)",
+              "A (luminosity I-III)"
+            ],
+            "temperature_K": {
+              "min": 200,
+              "max": 450
+            }
+          }
+        },
+        {
+          "id": "anemone_puniceum",
+          "name": "Puniceum Anemone",
+          "base_cr": 1499900,
+          "distance_m": 100,
+          "conditions": {
+            "planet_types": [
+              "Icy"
+            ],
+            "atmosphere": [
+              "None",
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Oxygen",
+              "Argon",
+              "Helium",
+              "Nitrogen"
+            ],
+            "parent_star_types": [
+              "O",
+              "Wolf-Rayet",
+              "B supergiant (rare)"
+            ],
+            "temperature_K": {
+              "min": 65,
+              "max": 870
+            }
+          }
+        },
+        {
+          "id": "anemone_roseum",
+          "name": "Roseum Anemone",
+          "base_cr": 1499900,
+          "distance_m": 100,
+          "conditions": {
+            "planet_types": [
+              "Rocky"
+            ],
+            "atmosphere": [
+              "None",
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Oxygen",
+              "Argon",
+              "Helium",
+              "Nitrogen"
+            ],
+            "parent_star_types": [
+              "B (luminosity I-III)"
+            ],
+            "temperature_K": {
+              "min": 200,
+              "max": 450
+            }
+          }
+        },
+        {
+          "id": "anemone_blatteum_bioluminescent",
+          "name": "Blatteum Bioluminescent Anemone",
+          "base_cr": 1499900,
+          "distance_m": 100,
+          "conditions": {
+            "planet_types": [
+              "High Metal Content",
+              "Metal Rich"
+            ],
+            "atmosphere": [
+              "None",
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Carbon dioxide-rich",
+              "Oxygen",
+              "Argon",
+              "Helium",
+              "Nitrogen",
+              "Silicate Vapour"
+            ],
+            "parent_star_types": [
+              "B (luminosity IV-V)"
+            ]
+          }
+        },
+        {
+          "id": "anemone_rubeum_bioluminescent",
+          "name": "Rubeum Bioluminescent Anemone",
+          "base_cr": 1499900,
+          "distance_m": 100,
+          "conditions": {
+            "planet_types": [
+              "High Metal Content",
+              "Metal Rich"
+            ],
+            "atmosphere": [
+              "None",
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Carbon dioxide-rich",
+              "Oxygen",
+              "Argon",
+              "Argon-rich",
+              "Helium",
+              "Nitrogen",
+              "Silicate Vapour"
+            ],
+            "parent_star_types": [
+              "B (luminosity VI)",
+              "A (luminosity I-III)",
+              "B IV (some)"
+            ]
+          }
+        },
+        {
+          "id": "anemone_prasinum_bioluminescent",
+          "name": "Prasinum Bioluminescent Anemone",
+          "base_cr": 1499900,
+          "distance_m": 100,
+          "conditions": {
+            "planet_types": [
+              "Metal Rich",
+              "Rocky",
+              "High Metal Content"
+            ],
+            "atmosphere": [
+              "None",
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Oxygen",
+              "Argon",
+              "Helium",
+              "Nitrogen",
+              "Ammonia",
+              "Silicate Vapour"
+            ],
+            "parent_star_types": [
+              "O",
+              "Herbig Ae/Be",
+              "Wolf-Rayet"
+            ]
+          }
+        },
+        {
+          "id": "anemone_roseum_bioluminescent",
+          "name": "Roseum Bioluminescent Anemone",
+          "base_cr": 1499900,
+          "distance_m": 100,
+          "conditions": {
+            "planet_types": [
+              "High Metal Content",
+              "Metal Rich"
+            ],
+            "atmosphere": [
+              "None",
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Carbon dioxide-rich",
+              "Oxygen",
+              "Argon",
+              "Helium",
+              "Nitrogen"
+            ],
+            "parent_star_types": [
+              "B (luminosity I-III)"
+            ]
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Bacterial_Genus_Name;": {
+      "name": "Bacterium",
+      "species": [
+        {
+          "id": "bacterium_bacterium_acies",
+          "name": "Bacterium acies",
+          "base_cr": 1000000,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Neon"
+            ],
+            "required_atmosphere_type": "Neon",
+            "atmosphere_gas_share_pct": {
+              "Neon": {
+                "min": 50
+              }
+            },
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "bacterium_bacterium_alcyoneum",
+          "name": "Bacterium alcyoneum",
+          "base_cr": 1658500,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Ammonia"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "bacterium_bacterium_bullaris",
+          "name": "Bacterium bullaris",
+          "base_cr": 1152500,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Methane",
+              "Methane-rich"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "bacterium_bacterium_cerbrus",
+          "name": "Bacterium cerbrus",
+          "base_cr": 1689800,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Water",
+              "Water-rich",
+              "Sulphur Dioxide"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "bacterium_bacterium_informem",
+          "name": "Bacterium informem",
+          "base_cr": 8418000,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Nitrogen"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "bacterium_bacterium_nebulus",
+          "name": "Bacterium nebulus",
+          "base_cr": 5289900,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Helium"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "bacterium_bacterium_omentum",
+          "name": "Bacterium omentum",
+          "base_cr": 4638900,
+          "distance_m": 500,
+          "conditions": {
+            "volcanism": [
+              "Nitrogen",
+              "Ammonia"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "bacterium_bacterium_scopulum",
+          "name": "Bacterium scopulum",
+          "base_cr": 4934500,
+          "distance_m": 500,
+          "conditions": {
+            "volcanism": [
+              "Carbon",
+              "Methane"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "bacterium_bacterium_tela",
+          "name": "Bacterium tela",
+          "base_cr": 1949000,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": "Any thin atmosphere",
+            "atmospherePressureCategory": "thin",
+            "planet_types": [
+              "High Metal Content",
+              "Rocky",
+              "Icy",
+              "Rocky Ice"
+            ],
+            "presence_any_of": [
+              {
+                "volcanismActiveRequired": true
+              },
+              {
+                "temperature_K": {
+                  "min": 300
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "bacterium_bacterium_verrata",
+          "name": "Bacterium verrata",
+          "base_cr": 3897000,
+          "distance_m": 500,
+          "conditions": {
+            "volcanism": [
+              "Water"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "bacterium_bacterium_vesicula",
+          "name": "Bacterium vesicula",
+          "base_cr": 1000000,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Argon"
+            ],
+            "required_atmosphere_type": "Argon",
+            "atmosphere_gas_share_pct": {
+              "Argon": {
+                "min": 50
+              }
+            },
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "bacterium_bacterium_aurasus",
+          "name": "Bacterium aurasus",
+          "base_cr": 1000000,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide",
+              "Carbon Dioxide"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "bacterium_bacterium_volu",
+          "name": "Bacterium volu",
+          "base_cr": 7774700,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Oxygen"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Cone_Name;": {
+      "name": "Bark Mounds",
+      "species": [
+        {
+          "id": "bark_mounds_bark_mounds",
+          "name": "Bark Mounds",
+          "base_cr": 1471900,
+          "distance_m": 100,
+          "conditions": {
+            "location_requirement": "Nebula: 93 % of 23,651 Bark Mound systems lie within 150 ly of a nebula, 100 % within 300 ly (edastro codex-data; background 4-7 %). Evaluated per body: a system beyond the radius is demoted to the unlikely tier rather than removed.",
+            "planet_types": [
+              "Rocky",
+              "High Metal Content",
+              "Metal Rich",
+              "Icy",
+              "Rocky Ice"
+            ],
+            "atmosphere": [
+              "None",
+              "Carbon Dioxide",
+              "Sulphur Dioxide",
+              "Carbon dioxide-rich",
+              "Argon-rich"
+            ],
+            "volcanismActiveRequired": true,
+            "temperature_K": {
+              "min": 89,
+              "max": 440
+            }
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Brancae_Name;": {
+      "name": "Brain Trees",
+      "species": [
+        {
+          "id": "brain_trees_brain_tree_aureum",
+          "name": "Brain Tree Aureum",
+          "base_cr": 1593700,
+          "distance_m": 100,
+          "conditions": {
+            "temperature_K": {
+              "min": 300,
+              "max": 500
+            },
+            "requires_system_bodies": true,
+            "planet_types": [
+              "Metal Rich",
+              "High Metal Content"
+            ],
+            "atmosphere": [
+              "None",
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Helium"
+            ]
+          }
+        },
+        {
+          "id": "brain_trees_brain_tree_ostrinum",
+          "name": "Brain Tree Ostrinum",
+          "base_cr": 1593700,
+          "distance_m": 100,
+          "conditions": {
+            "requires_system_bodies": true,
+            "planet_types": [
+              "Metal Rich",
+              "High Metal Content"
+            ],
+            "atmosphere": [
+              "None",
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Helium",
+              "Neon-rich",
+              "Argon-rich",
+              "Carbon dioxide-rich"
+            ]
+          }
+        },
+        {
+          "id": "brain_trees_brain_tree_puniceum",
+          "name": "Brain Tree Puniceum",
+          "base_cr": 1593700,
+          "distance_m": 100,
+          "conditions": {
+            "requires_system_bodies": true,
+            "planet_types": [
+              "Metal Rich",
+              "High Metal Content"
+            ],
+            "atmosphere": [
+              "None",
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Helium"
+            ]
+          }
+        },
+        {
+          "id": "brain_trees_brain_tree_lindigoticum",
+          "name": "Brain Tree Lindigoticum",
+          "base_cr": 1593700,
+          "distance_m": 100,
+          "conditions": {
+            "temperature_K": {
+              "min": 300,
+              "max": 500
+            },
+            "requires_system_bodies": true,
+            "planet_types": [
+              "High Metal Content",
+              "Rocky"
+            ],
+            "atmosphere": [
+              "None",
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Helium"
+            ]
+          }
+        },
+        {
+          "id": "brain_trees_brain_tree_gypseeum",
+          "name": "Brain Tree Gypseeum",
+          "base_cr": 1593700,
+          "distance_m": 100,
+          "conditions": {
+            "temperature_K": {
+              "min": 200,
+              "max": 330
+            },
+            "requires_system_bodies": true,
+            "planet_types": [
+              "Rocky"
+            ],
+            "atmosphere": [
+              "None",
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Helium"
+            ]
+          }
+        },
+        {
+          "id": "brain_trees_brain_tree_lividum",
+          "name": "Brain Tree Lividum",
+          "base_cr": 1593700,
+          "distance_m": 100,
+          "conditions": {
+            "temperature_K": {
+              "min": 225,
+              "max": 500
+            },
+            "requires_system_bodies": false,
+            "planet_types": [
+              "Rocky"
+            ],
+            "atmosphere": [
+              "None",
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Helium"
+            ]
+          }
+        },
+        {
+          "id": "brain_trees_brain_tree_viride",
+          "name": "Brain Tree Viride",
+          "base_cr": 1593700,
+          "distance_m": 100,
+          "conditions": {
+            "temperature_K": {
+              "min": 100,
+              "max": 255
+            },
+            "requires_system_bodies": true,
+            "planet_types": [
+              "Rocky Ice",
+              "Icy"
+            ],
+            "atmosphere": [
+              "None",
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Helium"
+            ]
+          }
+        },
+        {
+          "id": "brain_trees_brain_tree_roseum",
+          "name": "Brain Tree Roseum",
+          "base_cr": 1593700,
+          "distance_m": 100,
+          "conditions": {
+            "temperature_K": {
+              "min": 200,
+              "max": 500
+            },
+            "requires_system_bodies": false,
+            "planet_types": [
+              "Metal Rich",
+              "High Metal Content",
+              "Rocky",
+              "Rocky Ice",
+              "Icy"
+            ],
+            "atmosphere": [
+              "None",
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Helium",
+              "Argon-rich",
+              "Argon",
+              "Oxygen",
+              "Water",
+              "Water-rich",
+              "Carbon dioxide-rich"
+            ]
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Cactoid_Genus_Name;": {
+      "name": "Cactoida",
+      "species": [
+        {
+          "id": "cactoida_cactoida_cortexum",
+          "name": "Cactoida cortexum",
+          "base_cr": 3667600,
+          "distance_m": 300,
+          "conditions": {
+            "atmosphere": "Carbon Dioxide (thin)",
+            "max_gravity": 0.275,
+            "temperature_K": {
+              "min": 180,
+              "max": 195
+            },
+            "atmospherePressureCategory": "thin",
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ]
+          }
+        },
+        {
+          "id": "cactoida_cactoida_pullulanta",
+          "name": "Cactoida pullulanta",
+          "base_cr": 3667600,
+          "distance_m": 300,
+          "conditions": {
+            "atmosphere": "Carbon Dioxide (thin)",
+            "max_gravity": 0.275,
+            "temperature_K": {
+              "min": 180,
+              "max": 195
+            },
+            "atmospherePressureCategory": "thin",
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ]
+          }
+        },
+        {
+          "id": "cactoida_cactoida_lapis",
+          "name": "Cactoida lapis",
+          "base_cr": 2483600,
+          "distance_m": 300,
+          "conditions": {
+            "atmosphere": "Ammonia (thin)",
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin",
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ]
+          }
+        },
+        {
+          "id": "cactoida_cactoida_peperatis",
+          "name": "Cactoida peperatis",
+          "base_cr": 2483600,
+          "distance_m": 300,
+          "conditions": {
+            "atmosphere": "Ammonia (thin)",
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin",
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ]
+          }
+        },
+        {
+          "id": "cactoida_cactoida_vermis",
+          "name": "Cactoida vermis",
+          "base_cr": 16202800,
+          "distance_m": 300,
+          "conditions": {
+            "atmosphere": [
+              "Water (thin)",
+              "Sulphur Dioxide (thin)"
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin",
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ]
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Clypeus_Genus_Name;": {
+      "name": "Clypeus",
+      "species": [
+        {
+          "id": "clypeus_clypeus_lacrimam",
+          "name": "Clypeus lacrimam",
+          "base_cr": 8418000,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide (thin)",
+              "Water (thin)"
+            ],
+            "max_gravity": 0.275,
+            "planet_types": [
+              "Rocky"
+            ],
+            "temperature_K": {
+              "min": 190,
+              "max": null
+            },
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "clypeus_clypeus_margaritus",
+          "name": "Clypeus margaritus",
+          "base_cr": 11873200,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide (thin)",
+              "Water (thin)"
+            ],
+            "max_gravity": 0.275,
+            "planet_types": [
+              "High Metal Content"
+            ],
+            "temperature_K": {
+              "min": 190,
+              "max": null
+            },
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "clypeus_clypeus_speculumi",
+          "name": "Clypeus speculumi",
+          "base_cr": 16202800,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide (thin)",
+              "Water (thin)"
+            ],
+            "max_gravity": 0.275,
+            "planet_types": [
+              "Rocky"
+            ],
+            "temperature_K": {
+              "min": 190,
+              "max": null
+            },
+            "distance_from_star": {
+              "min_ls": 2500,
+              "approx_AU": 5,
+              "soft_below_note": "Corpus 2026-10-03: of 5,974 speculumi bodies, 43 at 2,400-2,500 ls, 21 at 2,300-2,400, 12 at 2,000-2,300, none nearer; per ls that is 0.14, 0.07 and 0.015 of the density just past 2,500. Kept at that chance instead of demoted.",
+              "soft_below": [
+                [
+                  2400,
+                  0.14
+                ],
+                [
+                  2300,
+                  0.07
+                ],
+                [
+                  2000,
+                  0.015
+                ]
+              ]
+            },
+            "atmospherePressureCategory": "thin"
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Conchas_Genus_Name;": {
+      "name": "Concha",
+      "species": [
+        {
+          "id": "concha_concha_aureolas",
+          "name": "Concha aureolas",
+          "base_cr": 7774700,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": "Ammonia (thin)",
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin",
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ]
+          }
+        },
+        {
+          "id": "concha_concha_biconcavis",
+          "name": "Concha biconcavis",
+          "base_cr": 19010800,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": "Nitrogen (thin)",
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin",
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ]
+          }
+        },
+        {
+          "id": "concha_concha_labiata",
+          "name": "Concha labiata",
+          "base_cr": 2352400,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide (thin)"
+            ],
+            "max_gravity": 0.275,
+            "temperature_K": {
+              "max": 195
+            },
+            "atmospherePressureCategory": "thin",
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ]
+          }
+        },
+        {
+          "id": "concha_concha_renibus",
+          "name": "Concha renibus",
+          "base_cr": 4572400,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide (thin)",
+              "Water (thin)",
+              "Ammonia (thin)"
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin",
+            "whenAtmosphereLinkedMinTempK": 180,
+            "whenAtmosphereLinkedMaxTempK": 195,
+            "whenAtmosphereLinkedAtmosphereAnyOf": [
+              "Carbon Dioxide"
+            ],
+            "presence_any_of": [
+              {
+                "volcanismActiveRequired": true
+              },
+              {
+                "temperature_K": {
+                  "min": 180
+                }
+              }
+            ],
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ]
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Ground_Struct_Ice_Name;": {
+      "name": "Crystalline Shards",
+      "species": [
+        {
+          "id": "crystalline_shards_crystalline_shards",
+          "name": "Crystalline Shards",
+          "base_cr": 1628800,
+          "distance_m": 100,
+          "conditions": {
+            "planet_types": [
+              "Icy",
+              "Rocky",
+              "High Metal Content",
+              "Rocky Ice"
+            ],
+            "atmosphere": [
+              "None",
+              "Neon",
+              "Neon-rich",
+              "Carbon Dioxide",
+              "Carbon dioxide-rich",
+              "Helium",
+              "Methane",
+              "Argon",
+              "Argon-rich"
+            ],
+            "temperature_K": {
+              "min": 20,
+              "max": 273
+            },
+            "volcanismActiveRequired": true,
+            "maxPressureByAtmosphere": {
+              "CarbonDioxide": 0.01
+            },
+            "distance_from_arrival": {
+              "min_ls": 12000
+            },
+            "all_conditions_required": true,
+            "system_requirements": [
+              "Earth-Like World",
+              "Ammoniac World",
+              "Gas Giant with water-based life",
+              "Gas Giant with ammonia-based life",
+              "Water Giant",
+              "Water World"
+            ],
+            "parent_star": "A, F, G, K, M, S or a brown dwarf (hostStarGates.ts)"
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Electricae_Genus_Name;": {
+      "name": "Electricae",
+      "species": [
+        {
+          "id": "electricae_electricae_pluma",
+          "name": "Electricae pluma",
+          "base_cr": 6284600,
+          "distance_m": 1000,
+          "conditions": {
+            "atmosphere": [
+              "Helium (thin)",
+              "Neon (thin)",
+              "Argon (thin)",
+              "Argon-rich",
+              "Neon-rich"
+            ],
+            "planet_types": [
+              "Icy"
+            ],
+            "max_gravity": 0.275,
+            "parent_star": {
+              "required_types": [
+                "A (luminosity class V or higher)",
+                "Neutron star"
+              ],
+              "possible_types_unconfirmed": [
+                "O",
+                "B",
+                "White dwarf",
+                "Black hole"
+              ]
+            },
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "electricae_electricae_radialem",
+          "name": "Electricae radialem",
+          "base_cr": 6284600,
+          "distance_m": 1000,
+          "conditions": {
+            "atmosphere": [
+              "Helium (thin)",
+              "Neon (thin)",
+              "Argon (thin)",
+              "Argon-rich",
+              "Neon-rich"
+            ],
+            "planet_types": [
+              "Icy"
+            ],
+            "max_gravity": 0.275,
+            "location_requirement": "Near nebulae",
+            "atmospherePressureCategory": "thin"
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Fonticulus_Genus_Name;": {
+      "name": "Fonticulua",
+      "species": [
+        {
+          "id": "fonticulua_fonticulua_campestris",
+          "name": "Fonticulua campestris",
+          "base_cr": 1000000,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Argon"
+            ],
+            "required_atmosphere_type": "Argon",
+            "atmosphere_gas_share_pct": {
+              "Argon": {
+                "min": 50
+              }
+            },
+            "max_gravity": 0.28,
+            "planet_types": [
+              "Icy",
+              "Rocky Ice"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "fonticulua_fonticulua_digitos",
+          "name": "Fonticulua digitos",
+          "base_cr": 1804100,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Methane"
+            ],
+            "max_gravity": 0.28,
+            "planet_types": [
+              "Icy",
+              "Rocky Ice"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "fonticulua_fonticulua_fluctus",
+          "name": "Fonticulua fluctus",
+          "base_cr": 20000000,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Oxygen"
+            ],
+            "max_gravity": 0.28,
+            "planet_types": [
+              "Icy",
+              "Rocky Ice"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "fonticulua_fonticulua_lapida",
+          "name": "Fonticulua lapida",
+          "base_cr": 3111000,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Nitrogen"
+            ],
+            "max_gravity": 0.28,
+            "planet_types": [
+              "Icy",
+              "Rocky Ice"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "fonticulua_fonticulua_segmentatus",
+          "name": "Fonticulua segmentatus",
+          "base_cr": 19010800,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Neon",
+              "Neon-rich"
+            ],
+            "atmosphere_gas_share_pct": {
+              "Neon": {
+                "min": 0.1,
+                "max": 50
+              }
+            },
+            "max_gravity": 0.28,
+            "planet_types": [
+              "Icy",
+              "Rocky Ice"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "fonticulua_fonticulua_upupam",
+          "name": "Fonticulua upupam",
+          "base_cr": 5727600,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Argon-rich"
+            ],
+            "atmosphere_gas_share_pct": {
+              "Argon": {
+                "min": 0.1,
+                "max": 50
+              }
+            },
+            "max_gravity": 0.28,
+            "planet_types": [
+              "Icy",
+              "Rocky Ice"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Shrubs_Genus_Name;": {
+      "name": "Frutexa",
+      "species": [
+        {
+          "id": "frutexa_frutexa_flabellum",
+          "name": "Frutexa flabellum",
+          "base_cr": 1808900,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": [
+              "Ammonia"
+            ],
+            "max_gravity": 0.275,
+            "planet_types": [
+              "Rocky"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "frutexa_frutexa_flammasis",
+          "name": "Frutexa flammasis",
+          "base_cr": 10326000,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": [
+              "Ammonia"
+            ],
+            "max_gravity": 0.275,
+            "planet_types": [
+              "Rocky"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "frutexa_frutexa_metallicum",
+          "name": "Frutexa metallicum",
+          "base_cr": 1632500,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": [
+              "Ammonia",
+              "Carbon Dioxide",
+              "Water"
+            ],
+            "max_gravity": 0.275,
+            "planet_types": [
+              "High Metal Content"
+            ],
+            "temperature_K": {
+              "max": 400
+            },
+            "atmospherePressureCategory": "thin",
+            "whenAtmosphereLinkedMaxTempK": 195,
+            "whenAtmosphereLinkedAtmosphereAnyOf": [
+              "Carbon Dioxide"
+            ]
+          }
+        },
+        {
+          "id": "frutexa_frutexa_acus",
+          "name": "Frutexa acus",
+          "base_cr": 7774700,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide"
+            ],
+            "max_gravity": 0.275,
+            "planet_types": [
+              "Rocky"
+            ],
+            "atmospherePressureCategory": "thin",
+            "whenAtmosphereLinkedMaxTempK": 195
+          }
+        },
+        {
+          "id": "frutexa_frutexa_fera",
+          "name": "Frutexa fera",
+          "base_cr": 1632500,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide"
+            ],
+            "max_gravity": 0.275,
+            "planet_types": [
+              "Rocky"
+            ],
+            "atmospherePressureCategory": "thin",
+            "whenAtmosphereLinkedMaxTempK": 195
+          }
+        },
+        {
+          "id": "frutexa_frutexa_collum",
+          "name": "Frutexa collum",
+          "base_cr": 1639800,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": [
+              "Sulphur Dioxide"
+            ],
+            "required_atmosphere_type": "Sulphur Dioxide",
+            "max_gravity": 0.275,
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "frutexa_frutexa_sponsae",
+          "name": "Frutexa sponsae",
+          "base_cr": 5988000,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": [
+              "Water"
+            ],
+            "max_gravity": 0.275,
+            "planet_types": [
+              "Rocky"
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Fumerolas_Genus_Name;": {
+      "name": "Fumerola",
+      "species": [
+        {
+          "id": "fumerola_fumerola_aquatis",
+          "name": "Fumerola aquatis",
+          "base_cr": 6284600,
+          "distance_m": 100,
+          "conditions": {
+            "volcanism": [
+              "water"
+            ],
+            "planet_types": [
+              "Icy",
+              "Rocky Ice",
+              "Rocky"
+            ],
+            "max_gravity": 0.275,
+            "volcanismActiveRequired": true,
+            "atmospherePressureCategory": "thin",
+            "geologicalSignalIncludes": [
+              "geological",
+              "$saa_signaltype_geological"
+            ]
+          }
+        },
+        {
+          "id": "fumerola_fumerola_carbosis",
+          "name": "Fumerola carbosis",
+          "base_cr": 6284600,
+          "distance_m": 100,
+          "conditions": {
+            "volcanism": [
+              "carbon",
+              "methane"
+            ],
+            "planet_types": [
+              "Icy",
+              "Rocky Ice"
+            ],
+            "max_gravity": 0.275,
+            "volcanismActiveRequired": true,
+            "atmospherePressureCategory": "thin",
+            "geologicalSignalIncludes": [
+              "geological",
+              "$saa_signaltype_geological"
+            ]
+          }
+        },
+        {
+          "id": "fumerola_fumerola_extremus",
+          "name": "Fumerola extremus",
+          "base_cr": 16202800,
+          "distance_m": 100,
+          "conditions": {
+            "volcanism": [
+              "silicate",
+              "iron",
+              "rock",
+              "rocky"
+            ],
+            "planet_types": [
+              "Rocky",
+              "High Metal Content",
+              "Rocky Ice"
+            ],
+            "max_gravity": 0.275,
+            "volcanismActiveRequired": true,
+            "atmospherePressureCategory": "thin",
+            "geologicalSignalIncludes": [
+              "geological",
+              "$saa_signaltype_geological"
+            ]
+          }
+        },
+        {
+          "id": "fumerola_fumerola_nitris",
+          "name": "Fumerola nitris",
+          "base_cr": 7500900,
+          "distance_m": 100,
+          "conditions": {
+            "volcanism": [
+              "nitrogen",
+              "ammonia"
+            ],
+            "planet_types": [
+              "Icy",
+              "Rocky Ice"
+            ],
+            "max_gravity": 0.275,
+            "volcanismActiveRequired": true,
+            "atmospherePressureCategory": "thin",
+            "geologicalSignalIncludes": [
+              "geological",
+              "$saa_signaltype_geological"
+            ]
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Fungoids_Genus_Name;": {
+      "name": "Fungoida",
+      "species": [
+        {
+          "id": "fungoida_fungoida_bullarum",
+          "name": "Fungoida bullarum",
+          "base_cr": 3703200,
+          "distance_m": 300,
+          "conditions": {
+            "atmosphere": [
+              "Argon",
+              "Nitrogen"
+            ],
+            "planet_types": [
+              "Rocky",
+              "Icy",
+              "Rocky Ice",
+              "High Metal Content"
+            ],
+            "max_gravity": 0.28,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "fungoida_fungoida_gelata",
+          "name": "Fungoida gelata",
+          "base_cr": 3330300,
+          "distance_m": 300,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide",
+              "Water"
+            ],
+            "planet_types": [
+              "Rocky",
+              "Icy",
+              "Rocky Ice",
+              "High Metal Content"
+            ],
+            "whenAtmosphereLinkedMinTempK": 180,
+            "whenAtmosphereLinkedMaxTempK": 195,
+            "whenAtmosphereLinkedAtmosphereAnyOf": [
+              "Carbon Dioxide"
+            ],
+            "volcanic_only_atmospheres": [
+              "Methane",
+              "Ammonia"
+            ],
+            "max_gravity": 0.28,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "fungoida_fungoida_setisis",
+          "name": "Fungoida setisis",
+          "base_cr": 1670100,
+          "distance_m": 300,
+          "conditions": {
+            "atmosphere": [
+              "Ammonia",
+              "Methane"
+            ],
+            "planet_types": [
+              "Rocky",
+              "Icy",
+              "Rocky Ice",
+              "High Metal Content"
+            ],
+            "max_gravity": 0.28,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "fungoida_fungoida_stabitis",
+          "name": "Fungoida stabitis",
+          "base_cr": 2680300,
+          "distance_m": 300,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide",
+              "Water"
+            ],
+            "planet_types": [
+              "Rocky",
+              "Icy",
+              "Rocky Ice",
+              "High Metal Content"
+            ],
+            "whenAtmosphereLinkedMinTempK": 180,
+            "whenAtmosphereLinkedMaxTempK": 195,
+            "whenAtmosphereLinkedAtmosphereAnyOf": [
+              "Carbon Dioxide"
+            ],
+            "volcanic_only_atmospheres": [
+              "Methane",
+              "Ammonia"
+            ],
+            "max_gravity": 0.28,
+            "atmospherePressureCategory": "thin"
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Osseus_Genus_Name;": {
+      "name": "Osseus",
+      "species": [
+        {
+          "id": "osseus_osseus_cornibus",
+          "name": "Osseus cornibus",
+          "base_cr": 1483000,
+          "distance_m": 800,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide"
+            ],
+            "planet_types": [
+              "Rocky",
+              "Rocky Ice",
+              "High Metal Content"
+            ],
+            "temperature_K": [
+              180,
+              195
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "osseus_osseus_discus",
+          "name": "Osseus discus",
+          "base_cr": 12934900,
+          "distance_m": 800,
+          "conditions": {
+            "atmosphere": [
+              "Water",
+              "Argon"
+            ],
+            "planet_types": [
+              "Rocky",
+              "Rocky Ice",
+              "High Metal Content"
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin",
+            "minPressure": 0.001,
+            "off_list_atmosphere_needs_volcanism": true
+          }
+        },
+        {
+          "id": "osseus_osseus_fractus",
+          "name": "Osseus fractus",
+          "base_cr": 4027800,
+          "distance_m": 800,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide"
+            ],
+            "planet_types": [
+              "Rocky",
+              "Rocky Ice",
+              "High Metal Content"
+            ],
+            "temperature_K": [
+              180,
+              190
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "osseus_osseus_pellebantus",
+          "name": "Osseus pellebantus",
+          "base_cr": 9739000,
+          "distance_m": 800,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide"
+            ],
+            "planet_types": [
+              "Rocky",
+              "Rocky Ice",
+              "High Metal Content"
+            ],
+            "temperature_K": [
+              190,
+              195
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "osseus_osseus_pumice",
+          "name": "Osseus pumice",
+          "base_cr": 3156300,
+          "distance_m": 800,
+          "conditions": {
+            "atmosphere": [
+              "Methane",
+              "Argon",
+              "Nitrogen",
+              "Argon-rich"
+            ],
+            "planet_types": [
+              "Rocky",
+              "High Metal Content",
+              "Rocky Ice"
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "osseus_osseus_spiralis",
+          "name": "Osseus spiralis",
+          "base_cr": 2404700,
+          "distance_m": 800,
+          "conditions": {
+            "atmosphere": [
+              "Ammonia"
+            ],
+            "planet_types": [
+              "Rocky",
+              "Rocky Ice",
+              "High Metal Content"
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Recepta_Genus_Name;": {
+      "name": "Recepta",
+      "species": [
+        {
+          "id": "recepta_recepta_conditivus",
+          "name": "Recepta conditivus",
+          "base_cr": 14313700,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": [
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Oxygen"
+            ],
+            "planet_types": [
+              "Icy",
+              "Rocky Ice",
+              "Rocky",
+              "High Metal Content"
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "recepta_recepta_deltahedronix",
+          "name": "Recepta deltahedronix",
+          "base_cr": 16202800,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": [
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Oxygen"
+            ],
+            "planet_types": [
+              "Rocky",
+              "High Metal Content",
+              "Icy",
+              "Rocky Ice"
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "recepta_recepta_umbrux",
+          "name": "Recepta umbrux",
+          "base_cr": 12934900,
+          "distance_m": 150,
+          "conditions": {
+            "atmosphere": [
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Oxygen"
+            ],
+            "planet_types": [
+              "Icy",
+              "Rocky Ice",
+              "Rocky",
+              "High Metal Content"
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Tube_Name;": {
+      "name": "Sinuous Tuber",
+      "species": [
+        {
+          "id": "sinuous_tuber_sinuous_tubers_albidum",
+          "name": "Sinuous Tubers Albidum",
+          "base_cr": 1514500,
+          "distance_m": 100,
+          "conditions": {
+            "location_requirement": "Core: 91-96 % of its EDAstro codex systems lie within 10,000 ly of Sgr A*, 99 % within 15-19.5 kly (EDAstro codex-data 2026-09-28). The genus is shown within 21 kly of Sgr A* and demoted beyond; which species a body carries comes from its planet type, volcanism, temperature, atmosphere and region (2026-10-02).",
+            "volcanismActiveRequired": true,
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "atmosphere": [
+              "None",
+              "Carbon Dioxide",
+              "Sulphur Dioxide"
+            ],
+            "temperature_K": {
+              "min": 200,
+              "max": 500
+            }
+          }
+        },
+        {
+          "id": "sinuous_tuber_sinuous_tubers_blatteum",
+          "name": "Sinuous Tubers Blatteum",
+          "base_cr": 1514500,
+          "distance_m": 100,
+          "conditions": {
+            "location_requirement": "Core ring, not the core: median 12-15 kly from Sgr A*, 6-21 kly across its EDAstro codex systems (2026-09-28), only 15-25 % within 10 kly. The genus is shown within 21 kly of Sgr A* and demoted beyond; which species a body carries comes from its planet type, volcanism, temperature, atmosphere and region (2026-10-02).",
+            "volcanismActiveRequired": true,
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "atmosphere": [
+              "None",
+              "Carbon Dioxide",
+              "Sulphur Dioxide"
+            ],
+            "temperature_K": {
+              "min": 200,
+              "max": 500
+            }
+          }
+        },
+        {
+          "id": "sinuous_tuber_sinuous_tubers_caeruleum",
+          "name": "Sinuous Tubers Caeruleum",
+          "base_cr": 1514500,
+          "distance_m": 100,
+          "conditions": {
+            "location_requirement": "Core: 91-96 % of its EDAstro codex systems lie within 10,000 ly of Sgr A*, 99 % within 15-19.5 kly (EDAstro codex-data 2026-09-28). The genus is shown within 21 kly of Sgr A* and demoted beyond; which species a body carries comes from its planet type, volcanism, temperature, atmosphere and region (2026-10-02).",
+            "volcanismActiveRequired": true,
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "atmosphere": [
+              "None",
+              "Carbon Dioxide",
+              "Sulphur Dioxide"
+            ],
+            "temperature_K": {
+              "min": 200,
+              "max": 500
+            }
+          }
+        },
+        {
+          "id": "sinuous_tuber_sinuous_tubers_lindigoticum",
+          "name": "Sinuous Tubers Lindigoticum",
+          "base_cr": 1514500,
+          "distance_m": 100,
+          "conditions": {
+            "location_requirement": "Core ring, not the core: median 12-15 kly from Sgr A*, 6-21 kly across its EDAstro codex systems (2026-09-28), only 15-25 % within 10 kly. The genus is shown within 21 kly of Sgr A* and demoted beyond; which species a body carries comes from its planet type, volcanism, temperature, atmosphere and region (2026-10-02).",
+            "volcanismActiveRequired": true,
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "atmosphere": [
+              "None",
+              "Carbon Dioxide",
+              "Sulphur Dioxide"
+            ],
+            "temperature_K": {
+              "min": 200,
+              "max": 500
+            }
+          }
+        },
+        {
+          "id": "sinuous_tuber_sinuous_tubers_prasinum",
+          "name": "Sinuous Tubers Prasinum",
+          "base_cr": 1514500,
+          "distance_m": 100,
+          "conditions": {
+            "location_requirement": "Core: 91-96 % of its EDAstro codex systems lie within 10,000 ly of Sgr A*, 99 % within 15-19.5 kly (EDAstro codex-data 2026-09-28). The genus is shown within 21 kly of Sgr A* and demoted beyond; which species a body carries comes from its planet type, volcanism, temperature, atmosphere and region (2026-10-02).",
+            "volcanismActiveRequired": true,
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "atmosphere": [
+              "None",
+              "Carbon Dioxide",
+              "Sulphur Dioxide",
+              "Argon",
+              "Argon-rich",
+              "Oxygen",
+              "Carbon dioxide-rich"
+            ],
+            "temperature_K": {
+              "min": 200,
+              "max": 500
+            }
+          }
+        },
+        {
+          "id": "sinuous_tuber_sinuous_tubers_roseum",
+          "name": "Sinuous Tubers Roseum",
+          "base_cr": 1514500,
+          "distance_m": 100,
+          "conditions": {
+            "location_requirement": "Core: 91-96 % of its EDAstro codex systems lie within 10,000 ly of Sgr A*, 99 % within 15-19.5 kly (EDAstro codex-data 2026-09-28). The genus is shown within 21 kly of Sgr A* and demoted beyond; which species a body carries comes from its planet type, volcanism, temperature, atmosphere and region (2026-10-02).",
+            "volcanismActiveRequired": true,
+            "planet_types": [
+              "Rocky",
+              "High Metal Content",
+              "Rocky Ice"
+            ],
+            "atmosphere": [
+              "None",
+              "Carbon Dioxide",
+              "Sulphur Dioxide",
+              "Argon-rich",
+              "Oxygen",
+              "Carbon dioxide-rich"
+            ],
+            "temperature_K": {
+              "min": 200,
+              "max": 500
+            }
+          }
+        },
+        {
+          "id": "sinuous_tuber_sinuous_tubers_violaceum",
+          "name": "Sinuous Tubers Violaceum",
+          "base_cr": 1514500,
+          "distance_m": 100,
+          "conditions": {
+            "location_requirement": "Core ring, not the core: median 12-15 kly from Sgr A*, 6-21 kly across its EDAstro codex systems (2026-09-28), only 15-25 % within 10 kly. The genus is shown within 21 kly of Sgr A* and demoted beyond; which species a body carries comes from its planet type, volcanism, temperature, atmosphere and region (2026-10-02).",
+            "volcanismActiveRequired": true,
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "atmosphere": [
+              "None",
+              "Carbon Dioxide",
+              "Sulphur Dioxide"
+            ],
+            "temperature_K": {
+              "min": 200,
+              "max": 500
+            }
+          }
+        },
+        {
+          "id": "sinuous_tuber_sinuous_tubers_viride",
+          "name": "Sinuous Tubers Viride",
+          "base_cr": 1514500,
+          "distance_m": 100,
+          "conditions": {
+            "location_requirement": "Core ring, not the core: median 12-15 kly from Sgr A*, 6-21 kly across its EDAstro codex systems (2026-09-28), only 15-25 % within 10 kly. The genus is shown within 21 kly of Sgr A* and demoted beyond; which species a body carries comes from its planet type, volcanism, temperature, atmosphere and region (2026-10-02).",
+            "volcanismActiveRequired": true,
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "atmosphere": [
+              "None",
+              "Carbon Dioxide",
+              "Sulphur Dioxide"
+            ],
+            "temperature_K": {
+              "min": 200,
+              "max": 500
+            }
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Stratum_Genus_Name;": {
+      "name": "Stratum",
+      "species": [
+        {
+          "id": "stratum_stratum_araneamus",
+          "name": "Stratum araneamus",
+          "base_cr": 2448900,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Sulphur Dioxide"
+            ],
+            "planet_types": [
+              "Rocky"
+            ],
+            "temperature_K": [
+              165,
+              null
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "stratum_stratum_cucumisis",
+          "name": "Stratum cucumisis",
+          "base_cr": 16202800,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Oxygen",
+              "Argon-rich",
+              "Carbon dioxide-rich"
+            ],
+            "planet_types": [
+              "Rocky"
+            ],
+            "temperature_K": [
+              190,
+              null
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "stratum_stratum_excutitus",
+          "name": "Stratum excutitus",
+          "base_cr": 2448900,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Oxygen"
+            ],
+            "planet_types": [
+              "Rocky"
+            ],
+            "temperature_K": [
+              165,
+              190
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "stratum_stratum_frigus",
+          "name": "Stratum frigus",
+          "base_cr": 2637500,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Oxygen",
+              "Carbon dioxide-rich"
+            ],
+            "planet_types": [
+              "Rocky"
+            ],
+            "temperature_K": [
+              190,
+              null
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "stratum_stratum_laminamus",
+          "name": "Stratum laminamus",
+          "base_cr": 2788300,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Ammonia"
+            ],
+            "planet_types": [
+              "Rocky"
+            ],
+            "temperature_K": [
+              165,
+              null
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "stratum_stratum_limaxus",
+          "name": "Stratum limaxus",
+          "base_cr": 1362000,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Sulphur Dioxide",
+              "Carbon Dioxide",
+              "Carbon dioxide-rich"
+            ],
+            "planet_types": [
+              "Rocky"
+            ],
+            "temperature_K": [
+              165,
+              190
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "stratum_stratum_paleas",
+          "name": "Stratum paleas",
+          "base_cr": 1362000,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Ammonia",
+              "Water",
+              "Carbon Dioxide",
+              "Oxygen",
+              "Carbon dioxide-rich"
+            ],
+            "planet_types": [
+              "Rocky"
+            ],
+            "temperature_K": [
+              165,
+              null
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "stratum_stratum_tectonicas",
+          "name": "Stratum tectonicas",
+          "base_cr": 19010800,
+          "distance_m": 500,
+          "conditions": {
+            "atmosphere": [
+              "Oxygen",
+              "Ammonia",
+              "Water",
+              "Carbon Dioxide",
+              "Sulphur Dioxide",
+              "Argon-rich",
+              "Carbon dioxide-rich",
+              "Argon"
+            ],
+            "planet_types": [
+              "High Metal Content"
+            ],
+            "temperature_K": [
+              165,
+              null
+            ],
+            "max_gravity": 0.61,
+            "atmospherePressureCategory": "thin"
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Tubus_Genus_Name;": {
+      "name": "Tubus",
+      "species": [
+        {
+          "id": "tubus_tubus_sororibus",
+          "name": "Tubus sororibus",
+          "base_cr": 5727600,
+          "distance_m": 800,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide",
+              "Ammonia"
+            ],
+            "planet_types": [
+              "High Metal Content"
+            ],
+            "max_gravity": 0.15,
+            "temperature_K": [
+              160,
+              195
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "tubus_tubus_rosarium",
+          "name": "Tubus rosarium",
+          "base_cr": 2637500,
+          "distance_m": 800,
+          "conditions": {
+            "atmosphere": [
+              "Ammonia"
+            ],
+            "planet_types": [
+              "Rocky"
+            ],
+            "max_gravity": 0.15,
+            "temperature_K": [
+              160,
+              190
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "tubus_tubus_cavas",
+          "name": "Tubus cavas",
+          "base_cr": 11873200,
+          "distance_m": 800,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide"
+            ],
+            "planet_types": [
+              "Rocky"
+            ],
+            "max_gravity": 0.15,
+            "temperature_K": [
+              160,
+              195
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "tubus_tubus_compagibus",
+          "name": "Tubus compagibus",
+          "base_cr": 7774700,
+          "distance_m": 800,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide"
+            ],
+            "planet_types": [
+              "Rocky"
+            ],
+            "max_gravity": 0.15,
+            "temperature_K": [
+              160,
+              195
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "tubus_tubus_conifer",
+          "name": "Tubus conifer",
+          "base_cr": 2415500,
+          "distance_m": 800,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide"
+            ],
+            "planet_types": [
+              "Rocky"
+            ],
+            "max_gravity": 0.15,
+            "temperature_K": [
+              160,
+              195
+            ],
+            "atmospherePressureCategory": "thin"
+          }
+        }
+      ]
+    },
+    "$Codex_Ent_Tussocks_Genus_Name;": {
+      "name": "Tussock",
+      "species": [
+        {
+          "id": "tussock_tussock_albata",
+          "name": "Tussock albata",
+          "base_cr": 3252500,
+          "distance_m": 200,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide"
+            ],
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "temperature_K": [
+              175,
+              180
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "tussock_tussock_capillum",
+          "name": "Tussock capillum",
+          "base_cr": 7025800,
+          "distance_m": 200,
+          "conditions": {
+            "atmosphere": [
+              "Argon",
+              "Methane",
+              "Argon-rich"
+            ],
+            "planet_types": [
+              "Rocky",
+              "Rocky Ice"
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "tussock_tussock_caputus",
+          "name": "Tussock caputus",
+          "base_cr": 3472400,
+          "distance_m": 200,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide"
+            ],
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "temperature_K": [
+              180,
+              190
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "tussock_tussock_catena",
+          "name": "Tussock catena",
+          "base_cr": 1766600,
+          "distance_m": 200,
+          "conditions": {
+            "atmosphere": [
+              "Ammonia"
+            ],
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "tussock_tussock_cultro",
+          "name": "Tussock cultro",
+          "base_cr": 1766600,
+          "distance_m": 200,
+          "conditions": {
+            "atmosphere": [
+              "Ammonia"
+            ],
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "tussock_tussock_divisa",
+          "name": "Tussock divisa",
+          "base_cr": 1766600,
+          "distance_m": 200,
+          "conditions": {
+            "atmosphere": [
+              "Ammonia"
+            ],
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "tussock_tussock_ignis",
+          "name": "Tussock ignis",
+          "base_cr": 1849000,
+          "distance_m": 200,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide"
+            ],
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "temperature_K": [
+              160,
+              170
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "tussock_tussock_pennata",
+          "name": "Tussock pennata",
+          "base_cr": 5853800,
+          "distance_m": 200,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide"
+            ],
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "temperature_K": [
+              145,
+              155
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "tussock_tussock_pennatis",
+          "name": "Tussock pennatis",
+          "base_cr": 1000000,
+          "distance_m": 200,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide"
+            ],
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "temperature_K": [
+              0,
+              195
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "tussock_tussock_propagito",
+          "name": "Tussock propagito",
+          "base_cr": 1000000,
+          "distance_m": 200,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide"
+            ],
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "temperature_K": [
+              0,
+              195
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "tussock_tussock_serrati",
+          "name": "Tussock serrati",
+          "base_cr": 4447100,
+          "distance_m": 200,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide"
+            ],
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "temperature_K": [
+              170,
+              175
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "tussock_tussock_stigmasis",
+          "name": "Tussock stigmasis",
+          "base_cr": 19010800,
+          "distance_m": 200,
+          "conditions": {
+            "atmosphere": [
+              "Sulphur Dioxide"
+            ],
+            "required_atmosphere_type": "Sulphur Dioxide",
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "tussock_tussock_triticum",
+          "name": "Tussock triticum",
+          "base_cr": 7774700,
+          "distance_m": 200,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide"
+            ],
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "temperature_K": [
+              190,
+              195
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "tussock_tussock_ventusa",
+          "name": "Tussock ventusa",
+          "base_cr": 3227700,
+          "distance_m": 200,
+          "conditions": {
+            "atmosphere": [
+              "Carbon Dioxide"
+            ],
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "temperature_K": [
+              155,
+              160
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        },
+        {
+          "id": "tussock_tussock_virgam",
+          "name": "Tussock virgam",
+          "base_cr": 14313700,
+          "distance_m": 200,
+          "conditions": {
+            "atmosphere": [
+              "Water"
+            ],
+            "planet_types": [
+              "Rocky",
+              "High Metal Content"
+            ],
+            "max_gravity": 0.275,
+            "atmospherePressureCategory": "thin"
+          }
+        }
+      ]
+    }
+  },
+  "photos": []
+}
