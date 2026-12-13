@@ -287,7 +287,7 @@ class PanelRead(RetryComponent):
 class DotCommand(RetryComponent):
     op: Literal["dot_panel"]
     action: Literal[
-        "read", "settings", "test", "seen", "request", "cancel", "approve_callback", "request_history", "permission_changed",
+        "read", "settings", "test", "seen", "request", "cancel", "approve_callback", "reject_receiver", "request_history", "permission_changed",
         "refresh_briefing", "approve_briefing", "forget_briefing", "forget_callback", "briefing_noticed", "briefing_displayed", "initiative_settings", "initiative_page", "approve_initiative",
         "forget_initiative", "connect_initiative", "follow_initiative", "cancel_delegation", "discovery_details", "discovery_defer", "discovery_delete", "discovery_send", "discovery_page", "github_projects", "add_github_projects"
     ]

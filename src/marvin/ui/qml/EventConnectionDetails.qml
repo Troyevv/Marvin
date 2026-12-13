@@ -15,6 +15,7 @@ ColumnLayout {
         case "approved": return "Если регистрация ещё не продолжилась, запросите её у получателя через существующую задачу."
         case "verifying": return "Marvin проверяет ответ предложенного получателя."
         case "expired": return Categories.expired
+        case "unsubscribed": return "Получатель отменил подписку. Для повторного подключения потребуется ваше согласие."
         case "revoked": return "Согласие отозвано. Чтобы подключиться снова, запросите регистрацию существующей задачи и подтвердите адрес."
         case "restore_required":
             if (lease.approval_reason === "unreadable")
@@ -38,6 +39,7 @@ ColumnLayout {
         title: "Состояние канала и журнал"
         Pair { Layout.fillWidth: true; label: "Событие"; value: connection.lease?.event_name || "Нет сведений" }
         Pair { Layout.fillWidth: true; label: "Текущее право Gateway"; value: connection.lease?.catalog_available === true ? "Разрешено" : connection.lease?.catalog_available === false ? "Доступ закрыт" : "Нет сведений" }
+        Pair { Layout.fillWidth: true; label: "Постоянное согласие"; value: connection.lease?.consent_saved ? "До отзыва" : "Не сохранено" }
         Pair { Layout.fillWidth: true; label: "Действующая подписка"; value: connection.lease?.subscribed === true ? "Есть" : connection.lease?.subscribed === false ? "Нет" : "Нет сведений" }
         Repeater {
             model: [["Первая регистрация", "registered_at"], ["Последнее продление", "last_renewed_at"], ["Конец аренды", "lease_expires_at"]]

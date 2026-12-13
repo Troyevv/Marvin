@@ -261,6 +261,13 @@ class Management:
     async def dot_panel(self, cmd):
         briefings = self.requests.briefings
         engine = self.requests.proactive
+        if cmd.action == "reject_receiver":
+            for channel in (self.requests, briefings, engine):
+                if channel.name == cmd.changes.get("event_name"):
+                    channel.reject(cmd.key, cmd.changes.get("proposal_token"))
+                    break
+            else:
+                raise ValueError("stale_target")
         if cmd.action == "permission_changed":
             grant = cmd.key
             if grant not in {self.requests.permission, engine.permission}:
