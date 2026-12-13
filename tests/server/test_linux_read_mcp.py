@@ -4,7 +4,6 @@ import asyncio
 from contextlib import asynccontextmanager
 import json
 import os
-from pathlib import Path
 import sys
 import threading
 import unittest
@@ -81,6 +80,28 @@ class Wire(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(body["data"]["observed_at"], body["meta"]["observed_at"])
                 self.assertEqual(body["meta"]["source"], body["data"]["source"])
                 self.assertLessEqual(body["meta"]["observed_at"], body["meta"]["generated_at"])
+
+    async def test_examples_and_redaction_on_wire(self):
+        for grant in GRANTS:
+            self.core.set_policy(grant, "session")
+        with patch.object(sources, "SSH_CONFIG", self.profile.parent / "ssh_config"):
+            sources.SSH_CONFIG.write_text("ForwardAgent no # private-value")
+            async with self.peer() as client:
+                tools = {t.name: t for t in (await client.list_tools()).tools}
+                event = dict(__CURSOR="private-value", __REALTIME_TIMESTAMP=int(sources.time.time() * 1e6),
+                             PRIORITY="3", MESSAGE="password=private-value")
+                with patch.object(sources, "run", side_effect=[
+                    "usage", json.dumps(event), "LoadState=loaded\nActiveState=failed\nSubState=failed",
+                    PermissionError(),
+                ]):
+                    for suffix, args in (("read_logs", {"source": "marvin_server", "limit": 5}),
+                                         ("list_services", {}), ("read_config", {"resource_id": "ssh_client"})):
+                        tool = tools[PREFIX + suffix]
+                        validate(args, tool.inputSchema)
+                        reply = await client.call_tool(tool.name, args)
+                        self.assertFalse(reply.isError, reply.structuredContent)
+                        validate(reply.structuredContent, tool.outputSchema)
+                        self.assertNotIn("private-value", reply.content[0].text)
 
     async def test_partial_and_revoke_regrant_while_collecting(self):
         self.core.set_policy(SYSTEM, "session")

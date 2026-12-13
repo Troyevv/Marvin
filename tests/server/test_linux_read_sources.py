@@ -104,6 +104,32 @@ class Sources(unittest.TestCase):
             with self.assertRaises(OSError):
                 sources.config()
 
+    def test_status_only_and_no_redirects(self):
+        for status, ready in ((200, True), (503, False), (302, None), (401, None)):
+            with patch.object(sources, "HTTPConnection") as factory:
+                conn = factory.return_value
+                conn.getresponse.return_value.__enter__.return_value.status = status
+                data = sources.readiness(5678)
+                self.assertIs(data.ready, ready)
+                self.assertTrue(data.reachable)
+                conn.request.assert_called_once_with("GET", "/healthz/readiness")
+                conn.close.assert_called_once()
+        with patch.object(sources, "HTTPConnection") as factory:
+            factory.return_value.request.side_effect = ConnectionRefusedError()
+            data = sources.readiness(5678)
+            self.assertFalse(data.reachable)
+            self.assertIsNone(data.ready)
+            self.assertIn("readiness_unavailable", data.limitations)
+
+    def test_page_stops_before_byte_limit_without_losing_rows(self):
+        rows = [system.Process(pid=i, name="\x01" * 64, started_at="2026-01-01T00:00:00Z",
+                               cpu_seconds=1.0, rss_bytes=100, status="running") for i in range(100)]
+        first = system.page(rows, system.Page(limit=100), "test", lambda item: item.pid)
+        self.assertIsNotNone(first["cursor"])
+        self.assertLess(len(system.Rows[system.Process](**first).model_dump_json().encode()), 32768)
+        second = system.page(rows, system.Page(limit=100, cursor=first["cursor"]), "test", lambda item: item.pid)
+        self.assertEqual(first["items"] + second["items"], rows)
+
     def test_log_cursor_redaction_and_window(self):
         end = time.time()
 

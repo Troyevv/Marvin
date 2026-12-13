@@ -98,7 +98,8 @@ def diagnostic(query):
         text = run("/usr/bin/uptime", "--pretty", maximum=512)
     if not text.strip():
         raise ValueError("source_unavailable")
-    return Diagnostic(source=query.command_id, observed_at=now(), command_id=query.command_id, text=text.strip())
+    return Diagnostic(source="journalctl" if query.command_id == "journal_disk_usage" else "uptime",
+                      observed_at=now(), command_id=query.command_id, text=text.strip())
 
 
 class LogQuery(Model):
@@ -165,13 +166,16 @@ def logs(query):
         raise ValueError("source_unavailable")
     # JSON output alone can silently look empty when there are no readable journals.
     run(JOURNAL, "--system", "--disk-usage", "--no-pager", maximum=512)
-    position = "--cursor=" + cursor if cursor else f"--since=@{start:.6f}"
+    position = (["--cursor=" + cursor] if cursor else
+                [f"--since=@{start:.6f}", f"--until=@{end:.6f}"])
     output = run(JOURNAL, "--system", "--no-pager", "--reverse", "--output=json",
                  "--output-fields=MESSAGE,PRIORITY", "--unit=" + UNITS[query.source],
-                 position, f"--lines={query.limit + 1}", maximum=512 * 1024)
+                 *position, f"--lines={query.limit + 1}", maximum=512 * 1024)
     items = []
     token = None
-    for line in output.splitlines():
+    for line in output.split("\n"):
+        if not line:
+            continue
         record = json.loads(line)
         stamp = int(record["__REALTIME_TIMESTAMP"]) / 1_000_000
         native = record["__CURSOR"]
@@ -179,7 +183,7 @@ def logs(query):
             raise ValueError("stale_target")
         if stamp < start:
             break
-        if stamp > end or not isinstance(native, str) or not 1 <= len(native) <= 400:
+        if stamp > end or not isinstance(native, str) or not re.fullmatch(r"[a-zA-Z0-9;=_-]{1,400}", native):
             raise ValueError("source_unavailable")
         if len(items) == query.limit:
             token = _tokens.encrypt(json.dumps([query.source, start, native]).encode()).decode()

@@ -253,6 +253,9 @@ def ports(query):
         else:
             continue
         rows.append(Port(protocol=protocol, address=item.laddr.ip, port=item.laddr.port, pid=item.pid))
+    # SO_REUSEPORT may yield several indistinguishable sockets for the same
+    # endpoint and PID. Expose that endpoint once so a cursor always advances.
+    rows = list({(p.protocol, p.address, p.port, p.pid): p for p in rows}.values())
     rows.sort(key=lambda p: (p.protocol, p.address, p.port, p.pid or -1))
     result = page(rows, query, "psutil/net_connections", lambda p: p.model_dump_json())
     if any(p.pid is None for p in result["items"]):
