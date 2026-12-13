@@ -11,7 +11,7 @@ $env:MARVIN_SIGNING_KEY = $secret
 $key = & $python -c "import os,base64;from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as K;print(base64.b64encode(K.from_private_bytes(base64.b64decode(os.environ['MARVIN_SIGNING_KEY'])).public_key().public_bytes_raw()).decode())"
 Remove-Item Env:MARVIN_SIGNING_KEY
 
-foreach ($arm in 'baseline','instrumented','target') {
+foreach ($arm in 'instrumented','target') {
     $isTarget = $arm -eq 'target'
     $repo = if ($isTarget) { 'instrumented' } else { $arm }
     $version = if ($isTarget) { 'v0.1.2' } else { 'v0.1.0' }
