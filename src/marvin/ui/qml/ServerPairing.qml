@@ -32,7 +32,7 @@ GridLayout {
         Txt {
             Layout.fillWidth: true
             color: Theme.muted
-            text: "Сопряжение открывает каталог. Выполнение команд и выдача прав здесь недоступны."
+            text: "Сервер получит доступ к разрешённым инструментам этого ПК только после переключения режима. Изменения требуют локального подтверждения."
         }
         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
         Repeater {

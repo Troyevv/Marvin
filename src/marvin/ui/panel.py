@@ -502,7 +502,8 @@ class RuntimePanel(QObject):
     @Slot(str, str, "QVariantMap")
     def serverRequest(self, ticket, operation, fields):
         if operation not in {"server_pair_begin", "server_pair_inspect", "server_pair_confirm",
-                             "server_catalogue", "server_refresh", "server_forget"}:
+                             "server_catalogue", "server_refresh", "server_forget",
+                             "server_mode", "server_revoke", "server_rename"}:
             return
         self.request(operation, fields, lambda data: self.serverResult.emit(ticket, operation, data),
                      key="server-" + ticket, trusted=True)

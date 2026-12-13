@@ -7,7 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from marvin.core.config import Model
-from marvin.core.metadata import ACCOUNT, HOST, Digest, Invitation, Request
+from marvin.core.metadata import ACCOUNT, HOST, LINK_HOST, Digest, Invitation, Request
 
 SSH = Path("/etc/ssh")
 CLIENTS = SSH / "marvin-desktops.json"
@@ -16,6 +16,7 @@ KEYS = SSH / "marvin-desktops.keys"
 
 class Desktop(Request):
     digest: Digest
+    link_digest: Digest | None = None
 
 
 class Desktops(Model):
@@ -32,19 +33,27 @@ def devices(path=CLIENTS, owner=0):
 
 
 def add(rows, request, server, host_key, port):
+    # Only a new owner-approved invitation can extend the scope of a P4 key.
+    if request.version == 2:
+        rows = [r for r in rows if r.key != request.key or (r.version == 2 and r.device_id != request.device_id)]
     if (server == request.device_id or any(
             row.device_id == request.device_id or row.key == request.key for row in rows)):
         raise ValueError("Это устройство или ключ уже зарегистрированы. Сначала отзовите прежний доступ.")
     reply = Invitation(client=request, device_id=server, host_key=host_key, port=port,
-                       token="md1_" + secrets.token_hex(32))
-    row = Desktop(**request.model_dump(), digest=sha256(reply.token.encode()).hexdigest())
+                       token="md1_" + secrets.token_hex(32),
+                       link_token="sc1_" + secrets.token_hex(32) if request.version == 2 else None)
+    row = Desktop(**request.model_dump(), digest=sha256(reply.token.encode()).hexdigest(),
+                  link_digest=sha256(reply.link_token.encode()).hexdigest() if reply.link_token else None)
     return [*rows, row], reply
 
 
 def save(rows, gid, directory=SSH):
     from tempfile import NamedTemporaryFile
 
-    keys = "".join(f'restrict,port-forwarding,permitopen="{HOST}" {row.key} {row.device_id}\n'
+    def targets(row):
+        return f',permitopen="{LINK_HOST}"' if row.link_digest else ""
+
+    keys = "".join(f'restrict,port-forwarding,permitopen="{HOST}"{targets(row)} {row.key} {row.device_id}\n'
                    for row in rows)
     data = Desktops(devices=rows).model_dump_json().encode()
     if len(data) > 256 * 1024:
@@ -73,7 +82,7 @@ Match User {ACCOUNT}
     AuthorizedKeysCommand none
     TrustedUserCAKeys none
     AllowTcpForwarding local
-    PermitOpen {HOST}
+    PermitOpen {HOST} {LINK_HOST}
     PermitListen none
     AllowStreamLocalForwarding no
     MaxSessions 0
@@ -99,6 +108,9 @@ def configure_ssh():
     data = path.read_bytes()
     block = restrictions().encode()
     original = data
+    legacy = block.replace(f"PermitOpen {HOST} {LINK_HOST}".encode(), f"PermitOpen {HOST}".encode())
+    if data.endswith(legacy):
+        data = data[:-len(legacy)] + block
     if ACCOUNT.encode() in data and not data.endswith(block):
         raise ValueError("Проверьте существующие правила Marvin в sshd_config")
     if not data.endswith(block):
@@ -143,16 +155,21 @@ def console(account, server):
     except FileNotFoundError:
         rows = []
     gid = pwd.getpwnam("marvin").pw_gid
-    print("Marvin Server · доступ только к каталогу")
+    print("Marvin Server · устройства Desktop")
     for index, row in enumerate(rows, 1):
-        print(index, row.label, row.device_id)
+        print(index, row.label, row.device_id, "Server Connected" if row.link_digest else "Каталог")
     action = input("Введите + для подключения или номер для отзыва. Enter — отмена > ").strip()
     if action == "+":
         from marvin.core.metadata import fingerprint
 
         request = Request.model_validate_json(input("Вставьте запрос из Marvin Desktop > "))
         print("Сверьте с Desktop", request.label, request.device_id, fingerprint(request.key))
-        if input("Настроить ограниченный SSH и разрешить просмотр каталога? [да/yes] > ").strip().lower() not in ("да", "yes"):
+        scope = "просмотр каталога"
+        if request.version == 2:
+            scope = "каталог и вызовы на этом Desktop через общий Gateway"
+            if any(row.key == request.key for row in rows):
+                print("Прежние реквизиты этого ключа будут отозваны.")
+        if input(f"Настроить ограниченный SSH и разрешить {scope}? [да/yes] > ").strip().lower() not in ("да", "yes"):
             return
         host = " ".join((SSH / "ssh_host_ed25519_key.pub").read_text().split()[:2])
         # Do not provision an account on a duplicate or invalid request.

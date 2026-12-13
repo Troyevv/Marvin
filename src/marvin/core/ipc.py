@@ -74,6 +74,16 @@ class ServerPairBegin(RetryComponent):
     label: str = Field(min_length=1, max_length=48)
 
 
+class ServerMode(RetryComponent):
+    op: Literal["server_mode"]
+    mode: Literal["standalone", "server"]
+
+
+class ServerRename(RetryComponent):
+    op: Literal["server_rename"]
+    label: str = Field(min_length=1, max_length=48, pattern=r"^[\p{L}\p{N}][\p{L}\p{N} _.-]*$")
+
+
 class ServerPairInspect(RetryComponent):
     op: Literal["server_pair_inspect"]
     address: str = Field(min_length=1, max_length=64)
@@ -92,7 +102,7 @@ class ServerCatalogue(RetryComponent):
 
 
 class ServerForget(RetryComponent):
-    op: Literal["server_forget"]
+    op: Literal["server_forget", "server_revoke"]
 
 
 class UpdateAction(RetryComponent):
@@ -381,6 +391,8 @@ Command = Annotated[
     Basic
     | Configure
     | UpdateAction
+    | ServerMode
+    | ServerRename
     | ServerPairBegin
     | ServerPairInspect
     | ServerPairConfirm

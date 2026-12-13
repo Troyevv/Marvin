@@ -6,10 +6,12 @@ from typing import Annotated, Literal
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from .config import Model
 
+LINK_PORT = 8768
+LINK_HOST = f"127.0.0.1:{LINK_PORT}"
 PORT = 8767
 ACCOUNT = "marvin-metadata"
 HOST = f"127.0.0.1:{PORT}"
@@ -41,7 +43,7 @@ def proof(server, client, token, target, timestamp):
 
 
 class Request(Model):
-    version: Literal[1] = 1
+    version: Literal[1, 2] = 1
     device_id: DeviceID
     label: Label
     key: str
@@ -56,6 +58,13 @@ class Invitation(Model):
     port: int = Field(ge=1, le=65535)
     token: str = Field(pattern=r"^md1_[a-f0-9]{64}$", repr=False)
     validate_key = field_validator("host_key")(checked_key)
+    link_token: str | None = Field(default=None, pattern=r"^sc1_[a-f0-9]{64}$", repr=False, exclude_if=lambda v: v is None)
+
+    @model_validator(mode="after")
+    def check_scope(self):
+        if (self.client.version == 2) != bool(self.link_token):
+            raise ValueError("wrong_scope")
+        return self
 
 
 class Device(Model):

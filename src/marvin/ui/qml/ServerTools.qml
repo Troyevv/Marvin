@@ -23,6 +23,7 @@ GridLayout {
             "Автоматическое переподключение · интервал " + view.retry + " с. Локальные модули работают."
     }
     property bool removing: false
+    property bool revoking: false
     columns: bridge.compact ? 1 : 2
     columnSpacing: 18
     rowSpacing: 16
@@ -65,9 +66,47 @@ GridLayout {
         }
         Txt {
             Layout.fillWidth: true
-            text: "Доступен только просмотр. Управление правами остаётся на сервере."
+            text: bridge.viaServer ? "Локальный туннель приостановлен. Локальные модули работают."
+                                   : "Открыт каталог. Прямой туннель работает по прежним настройкам."
             color: Theme.muted
             size: 14
+        }
+        MarvinButton {
+            text: "Разрешения"
+            glyph: "shield-check"
+            variant: "link"
+            onClicked: shell.settingsTab = 1
+        }
+        Repeater {
+            model: tools.view.devices || []
+            delegate: Card {
+                required property var modelData
+                Layout.fillWidth: true
+                pad: 12
+                spacing: 6
+                RowLayout {
+                    Layout.fillWidth: true
+                    Txt { Layout.fillWidth: true; strong: true; text: modelData.label }
+                    Badge {
+                        objectName: "server-this-device"
+                        visible: modelData.device_id === tools.view.client_id
+                        text: "Это устройство"
+                        ink: Theme.blue
+                    }
+                }
+                Txt {
+                    Layout.fillWidth: true
+                    color: tools.connected && modelData.online ? Theme.green : Theme.muted
+                    text: !tools.connected ? "Последний снимок" : modelData.online ?
+                        "В сети · инструментов " + modelData.tools : "Нет связи"
+                }
+                Disclosure {
+                    Layout.fillWidth: true
+                    title: "Сведения"
+                    Txt { Layout.fillWidth: true; text: modelData.device_id; size: 13 }
+                    Txt { Layout.fillWidth: true; text: modelData.last_seen ? Theme.observationTime(modelData.last_seen) : "Ещё не подключалось"; size: 13 }
+                }
+            }
         }
         Disclosure {
             Layout.fillWidth: true
@@ -83,22 +122,56 @@ GridLayout {
             title: "Настройки связи"
             objectName: "server-settings"
             expanded: tools.blocked
-            onExpandedChanged: tools.removing = false
+            onExpandedChanged: { tools.removing = false; tools.revoking = false }
+            Entry {
+                id: rename
+                Layout.fillWidth: true
+                visible: !!tools.view.link
+                placeholderText: "Новое имя этого ПК"
+                maximumLength: 48
+            }
+            MarvinButton {
+                visible: !!tools.view.link
+                enabled: !!rename.text.trim() && tools.connected && !bridge.working
+                text: "Изменить имя"
+                onClicked: bridge.request("server_rename", {label: rename.text.trim()})
+            }
             Txt {
                 Layout.fillWidth: true
-                text: "Чтобы отозвать доступ, выберите этот компьютер в консоли Marvin Server. Для нового сопряжения сначала отзовите прежнюю запись."
+                text: "Для отвязки включите автономный режим. Если связи нет, отзовите доступ в консоли сервера."
                 size: 14
                 color: Theme.muted
             }
             MarvinButton {
                 text: "Повторить сопряжение"
-                visible: !tools.removing
-                enabled: !bridge.busy
+                visible: !tools.removing && !bridge.viaServer
+                enabled: !bridge.working
                 onClicked: bridge.wizard(true)
             }
             MarvinButton {
+                visible: !!tools.view.link && !tools.removing && !bridge.viaServer
+                text: tools.revoking ? "Подтвердить отзыв" : "Отвязать устройство"
+                variant: "danger"
+                enabled: tools.connected && !bridge.working
+                onClicked: {
+                    if (tools.revoking) bridge.request("server_revoke")
+                    tools.revoking = !tools.revoking
+                }
+            }
+            Txt {
+                Layout.fillWidth: true
+                visible: tools.revoking
+                color: Theme.amber
+                text: "Сервер отзовёт доступ этого ПК. Профиль и данные сохранятся."
+            }
+            MarvinButton {
+                visible: tools.revoking
+                text: "Отмена"
+                onClicked: tools.revoking = false
+            }
+            MarvinButton {
                 objectName: "server-remove"
-                visible: !tools.removing
+                visible: !tools.removing && !tools.revoking && !bridge.viaServer
                 text: "Удалить локальную связь"
                 variant: "danger"
                 onClicked: tools.removing = true

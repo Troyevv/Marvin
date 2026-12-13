@@ -1,0 +1,64 @@
+"""Authenticated request/response frames inside the pinned Desktop SSH forward."""
+
+import hashlib
+import hmac
+import json
+from typing import Literal
+from uuid import UUID, uuid4
+
+from pydantic import Field
+
+from .config import Model
+from .metadata import DeviceID, Digest, Label
+
+PATH = "/v1/link"
+LIMIT = 8 * 1024 * 1024
+STATUS = "marvin_get_status"
+
+
+class Frame(Model):
+    version: Literal[1] = 1
+    server: DeviceID
+    device: DeviceID
+    instance: DeviceID
+    nonce: DeviceID = Field(default_factory=lambda: str(uuid4()))
+    session: DeviceID | None = None
+    sequence: int = Field(ge=0)
+    action: Literal["open", "check", "poll", "reply", "rename", "revoke", "close"]
+    label: Label | None = None
+    revision: Digest | None = None
+    tools: list[dict] | None = Field(default=None, max_length=512)
+    result: dict | None = None
+
+
+def canonical(value):
+    return str(UUID(value))
+
+
+def encode(data):
+    return json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def revision(tools):
+    return hashlib.sha256(encode(tools)).hexdigest()
+
+
+def proof(digest, body, request=b""):
+    # The bearer secret never traverses the forward. A response authenticates
+    # the exact signed request (including the fresh Desktop nonce).
+    return hmac.digest(bytes.fromhex(digest), b"marvin-link-v1\0" +
+                       hashlib.sha256(request).digest() + body, "sha256").hex()
+
+
+def profile_device(core, legacy=None, *, isolated=False):
+    """Import the existing Dot UUID once. A disabled Dot is not a dependency."""
+    def read(db):
+        name = "desktop.lab_id" if isolated else "desktop.id"
+        stored = db.execute("SELECT value FROM local_preferences WHERE name=?", (name,)).fetchone()
+        if stored:
+            return canonical(stored[0])
+        value = canonical(legacy) if legacy else str(uuid4())
+        db.execute("INSERT INTO local_preferences VALUES (?,?)", (name, value))
+        return value
+
+    return core.run(read)
