@@ -10,6 +10,7 @@ from pydantic import Field, TypeAdapter
 
 from marvin.core.config import Model
 from marvin.core.models import now
+from marvin.core.operations import Digest, sha
 from . import sources
 from .system import Rows
 
@@ -31,10 +32,19 @@ class Journal(Model):
     cursor: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9;=_-]{1,400}$")
 
 
-_REQUEST = TypeAdapter(Containers | Journal)
+class PublicationMode(Model):
+    kind: Literal["publication_mode"]
 
 
-def inspect_container():
+class Deployment(Model):
+    digest: Digest
+
+
+_REQUEST = TypeAdapter(Containers | Journal | PublicationMode)
+IMAGE = "sha256:2a3d82aa9f8d94695ce6cfa51bc331b56e2ebe7d916fb12463bfefe205eaf440"
+
+
+def inspect_container(*, publication=False):
     # Project on the privileged side. Verify the Compose identity even if a
     # container has taken over the fixed name. Never serialize State.Health.Log.
     template = ('{{.Name}} {{index .Config.Labels "com.docker.compose.project"}} '
@@ -42,8 +52,27 @@ def inspect_container():
                 '{{.State.Status}} {{.State.StartedAt}} '
                 '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} '
                 '{{.HostConfig.LogConfig.Type}}')
+    if publication:
+        # Docker renders only fixed predicates. No raw environment, command or port list.
+        template += (
+            ' {{.Image}} {{range .Config.Env}}{{$k := index (split . "=") 0}}'
+            '{{if eq $k "DB_TYPE"}}{{if eq . "DB_TYPE=sqlite"}} sqlite{{else}} x{{end}}{{end}}'
+            '{{if eq $k "N8N_USE_WORKFLOW_PUBLICATION_SERVICE"}}'
+            '{{if eq . "N8N_USE_WORKFLOW_PUBLICATION_SERVICE=false"}} sync{{else}} x{{end}}{{end}}'
+            '{{if or (eq $k "N8N_USE_WORKFLOW_PUBLICATION_SERVICE_FILE") (eq $k "N8N_CONFIG_FILES") '
+            '(eq $k "NODE_OPTIONS") (eq $k "EXECUTIONS_MODE") (eq $k "DB_TYPE_FILE")}} x{{end}}{{end}}'
+            ' {{if and (eq (join .Config.Entrypoint " ") "tini -- /docker-entrypoint.sh") '
+            '(not .Config.Cmd)}}stock{{end}}'
+            ' {{range $p, $bindings := .NetworkSettings.Ports}}{{range $bindings}}'
+            '{{if and (eq $p "5678/tcp") (eq .HostIp "127.0.0.1") (eq .HostPort "5678")}}'
+            'local{{else}}x{{end}}{{end}}{{end}}')
     fields = sources.run(DOCKER, "--host=unix:///run/docker.sock", "container", "inspect",
                          "--format", template, CONTAINER, maximum=512).split()
+    if publication:
+        if (len(fields) != 13 or fields[4] != "running" or fields[6] != "healthy" or fields[8] != IMAGE
+                or set(fields[9:11]) != {"sync", "sqlite"} or fields[11:] != ["stock", "local"]):
+            raise ValueError("source_unavailable")
+        fields = fields[:8]
     if len(fields) != 8 or fields[:3] != ["/" + CONTAINER, "marvin-p2d", "n8n"]:
         raise ValueError("source_unavailable")
     identity, state, started, health, driver = fields[3:]
@@ -55,6 +84,9 @@ def inspect_container():
 
 
 def read(query):
+    if isinstance(query, PublicationMode):
+        identity, *_ = inspect_container(publication=True)
+        return Deployment(digest=sha(identity))
     if isinstance(query, Containers):
         _, state, started, health, _ = inspect_container()
         uptime = None
@@ -118,6 +150,10 @@ def request(query, model):
         if str(exc) == "stale_target":
             raise
         raise ValueError("source_unavailable") from None
+
+
+def deployment():
+    return request(PublicationMode(kind="publication_mode"), Deployment).digest
 
 
 def containers():

@@ -163,11 +163,27 @@ class Manifest(Model, frozen=True):
     timeout_ms: int = Field(default=10_000, ge=1_000, le=30_000)
     input_schema: Parameter
     output_schema: Parameter
+    # Only a compatible read can retain an earlier route. Absence keeps v1 bytes unchanged.
+    deployment: Digest | None = None
+
+    @property
+    def path_revision(self):
+        prefix = f"marvin/{self.id}/v"
+        suffix = self.webhook_path.removeprefix(prefix)
+        if (not self.webhook_path.startswith(prefix) or not suffix.isascii()
+                or not suffix.isdecimal() or suffix.startswith("0")):
+            raise ValueError("invalid_webhook_path")
+        revision = int(suffix)
+        if self.deployment is None:
+            if revision != self.revision:
+                raise ValueError("invalid_webhook_path")
+        elif self.effect != "read" or revision >= self.revision:
+            raise ValueError("invalid_webhook_path")
+        return revision
 
     @model_validator(mode="after")
     def check_contract(self):
-        if self.webhook_path != f"marvin/{self.id}/v{self.revision}":
-            raise ValueError("invalid_webhook_path")
+        _ = self.path_revision
         for root in (self.input_schema, self.output_schema):
             if root.type != "object":
                 raise ValueError("object_required")

@@ -26,6 +26,7 @@ PATH = "/v1/owner/registration-approvals/"
 COOKIE = "__Host-marvin-owner"
 LIFETIME = 30 * 86400
 ACTIONS = {"create": "Зарегистрировать", "update": "Обновить", "disable": "Отключить",
+           "pause": "Приостановить чтение", "refresh": "Подтвердить совместимость и включить",
            "enable": "Включить", "remove": "Удалить регистрацию"}
 ERRORS = {
     "stale_revision": "Каталог изменился. Подготовьте новую заявку.",
@@ -151,10 +152,20 @@ class Owner:
         before = self.reg.book.snapshot.get(change.registration_id)
         old = "Нет записи" if not before else ("Включён" if before.enabled else "Отключён")
         after = {"create": "Включён", "enable": "Включён", "update": "Отключён",
-                 "disable": "Отключён", "remove": "Удалён из каталога"}[change.action]
+                 "pause": "Пауза", "refresh": "Включён", "disable": "Отключён", "remove": "Удалён из каталога"}[change.action]
         target = change.manifest or before.manifest
         summary = details(target)
-        if change.action in ("create", "enable") and target.effect == "read":
+        if change.action == "pause":
+            summary += ("<p>Новые вызовы остановятся. Публикуйте правки только после того, как Marvin "
+                        "подтвердит завершение всех вызовов и готовность к обновлению.</p>")
+        if change.action == "refresh":
+            summary += (f"<p>Прежняя версия · {escape(before.manifest.n8n_published_version_id)}<br>"
+                        f"Новая версия · {escape(target.n8n_published_version_id)}<br>"
+                        f"Путь · {escape(target.webhook_path)}<br>Отпечаток · {target.publication_fingerprint}</p>"
+                        "<p>Подтверждаю, что назначение, вход и выход не изменились. Workflow по-прежнему "
+                        "только читает данные в прежних пределах. Если что-то изменилось, отклоните заявку "
+                        "и выберите «Обновить» с новым ID и путём.</p>")
+        if change.action in ("create", "enable", "refresh") and target.effect == "read":
             summary += ("<p>После включения ChatGPT с правом чтения сможет вызывать эту публикацию "
                         "без нового подтверждения. Убедитесь, что она только читает данные.</p>")
         if change.action == "update":

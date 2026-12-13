@@ -53,6 +53,18 @@ class ProtectedTests(unittest.TestCase):
                 run.return_value = wrong
                 self.assertEqual(self.exchange(dict(kind="containers")), b"source_unavailable\n")
 
+    def test_only_pinned_publication_profile_returns_a_digest(self):
+        frame = dict(kind="publication_mode")
+        line = STATE.strip() + " " + protected.IMAGE + " sync sqlite stock local"
+        with patch.object(sources, "run", return_value=line) as run:
+            self.assertEqual(self.exchange(frame | {"port": 5678}), b"source_unavailable\n")
+            run.assert_not_called()
+            self.assertEqual(json.loads(self.exchange(frame)), {"digest": protected.sha(IDENTITY)})
+            self.assertEqual(run.call_args.args[-1], protected.CONTAINER)
+            for wrong in ("sync", "sqlite", "healthy", "running", "stock", "local", "marvin-p2d", protected.IMAGE):
+                run.return_value = line.replace(wrong, "other")
+                self.assertEqual(self.exchange(frame), b"source_unavailable\n")
+
     def test_journal_projection_before_reply(self):
         event = json.dumps(dict(__CURSOR="record", PRIORITY="3", MESSAGE="Started secret",
                                 __REALTIME_TIMESTAMP=int(time.time()*1e6)))

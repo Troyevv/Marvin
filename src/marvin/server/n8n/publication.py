@@ -165,6 +165,21 @@ def _check_route(nodes: list, connections: dict, path: str, credential_id: str):
         raise ValueError(CHANGED)
 
 
+def deployment(port, credential_id, expected=None):
+    """The protected worker only attests the pinned single-process loopback profile."""
+    from ..linux import protected
+
+    if port != 5678 or not credential_id:
+        raise ValueError(UNVERIFIED)
+    try:
+        actual = sha(canonical([protected.deployment(), credential_id]))
+    except (ValueError, OSError):
+        raise ValueError(UNVERIFIED) from None
+    if expected is not None and actual != expected:
+        raise ValueError(CHANGED)
+    return actual
+
+
 def _fingerprint(data: dict, manifest: Manifest, credential_id: str) -> str:
     if data["active"] is False or data.get("isArchived") is True or data["activeVersionId"] is None:
         raise ValueError(CHANGED)
@@ -180,6 +195,18 @@ def _fingerprint(data: dict, manifest: Manifest, credential_id: str) -> str:
     if data["id"] != manifest.n8n_workflow_id or data["activeVersionId"] != manifest.n8n_published_version_id:
         raise ValueError(CHANGED)
     _check_route(nodes, connections, manifest.webhook_path, credential_id)
+    if manifest.deployment:
+        # Keep the single active Webhook required at first registration, even on a different path.
+        if sum(node["type"] == WEBHOOK and not node.get("disabled") for node in nodes) != 1:
+            raise ValueError(CHANGED)
+        # A reactivation of an earlier version is not a fresh compatible release.
+        events = version["workflowPublishHistory"]
+        if not isinstance(events, list) or len(events) != 1:
+            raise ValueError(CHANGED)
+        event = events[0]
+        if (event["event"] != "activated" or event["workflowId"] != data["id"]
+                or event["versionId"] != version["versionId"]):
+            raise ValueError(CHANGED)
     # Top-level nodes and connections are the draft. Settings can affect the published
     # graph even when versionId is unchanged. Include scoped settings if exposed.
     return sha(canonical([data["id"], version["versionId"], nodes, connections,
