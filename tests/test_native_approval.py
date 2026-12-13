@@ -457,10 +457,10 @@ class ElevatedCommandTest(unittest.TestCase):
 
         uac.require_admin()
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        def plan(command, timeout=15, admin=True):
+        def plan(command, timeout=15, admin=True, interpreter="powershell"):
             return CommandPlan(operation_id=uuid4().hex, profile="a"*64, expires=int(time.time())+120,
                                elevation=admin, risk="admin_command" if admin else "user_command",
-                               steps=(CommandStep(shell="powershell", command=command,
+                               steps=(CommandStep(shell=interpreter, command=command,
                                                   cwd=str(root), timeout=timeout),))
 
         probe = ("[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())"
@@ -468,6 +468,8 @@ class ElevatedCommandTest(unittest.TestCase):
         with patch.object(shell, "ShellExecuteEx", side_effect=pywintypes.error(1223, "runas", "cancelled")):
             cancelled = uac._exchange(plan(probe), lambda: None, "admin")
             self.assertEqual(cancelled.status, "uac_cancelled")
+        cmd = uac._exchange(plan("echo elevated", interpreter="cmd"), lambda: None, "admin")
+        self.assertEqual((cmd.status, cmd.exit_code, cmd.stdout.strip()), ("exited", 0, "elevated"), cmd)
         output = uac._exchange(plan(probe + "; [Console]::Error.Write('тест'); exit 7"), lambda: None, "admin")
         self.assertEqual((output.status, output.exit_code), ("exited", 7), output)
         self.assertIn("True", output.stdout)

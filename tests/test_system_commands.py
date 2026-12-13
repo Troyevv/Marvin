@@ -483,6 +483,18 @@ class CommandChannelTests(unittest.TestCase):
                     self.assertEqual(run.call_args.args[0], self.plan.steps[0])
                     self.assertTrue(run.call_args.kwargs["elevated"])
 
+    def test_consent_after_expiry_cannot_deliver_plan(self):
+        def pending(plan, check, mode):
+            self.assertEqual(mode, "admin")
+            check()
+            with patch.object(command_uac.time, "time", return_value=plan.expires):
+                check()
+            self.fail("expired consent accepted")
+
+        with patch.object(command_uac, "_admin", return_value=False), patch.object(
+                command_uac, "_exchange", pending), self.assertRaisesRegex(ValueError, "expired_plan"):
+            command_uac.dispatch(self.plan, lambda: None)
+
     def test_substitution_and_lost_result(self):
         from unittest.mock import Mock
         pipe = Mock()

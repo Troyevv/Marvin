@@ -57,7 +57,12 @@ def dispatch(plan, check):
         # The UI may be elevated (#175). Never inherit that elevation for a command.
         return _exchange(plan, check, "ordinary")
     if plan.elevation:
-        return _exchange(plan, check, "admin")
+        def while_valid():
+            if time.time() >= plan.expires:
+                raise ValueError("expired_plan")
+            check()
+
+        return _exchange(plan, while_valid, "admin")
     return command_windows.run(plan.steps[0], check)
 
 
