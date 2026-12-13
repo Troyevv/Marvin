@@ -33,7 +33,8 @@ arm = "baseline" if case.startswith("base") else "instrumented"
 trace = case.startswith(("on", "close", "min", "kill", "dnd"))
 lab = Path(os.environ["RUNNER_TEMP"]) / "pro01"
 out = lab / "evidence"
-control = lab / "control"
+feed = lab / "feed"
+control = feed / "control"
 source = lab / arm
 target = lab / "target"
 expected = "4d82a22f9a314b065e2d4fc9835cc3865138585b"
@@ -165,7 +166,7 @@ def snapshot(path):
         f.Close()
 
 
-def observe(old):
+def observe(old, env):
     start = clock()
     before = None
     phase = None
@@ -173,6 +174,8 @@ def observe(old):
     committed = None
     acted = None
     restored = False
+    retry = None
+    last_txn = None
     button = control / "qa-button-ns"
     button.unlink(missing_ok=True)
     while clock()-start < 180_000_000_000:
@@ -191,6 +194,9 @@ def observe(old):
         if tx.JOURNAL.exists():
             with suppress(OSError, ValueError, pywintypes.error):
                 state = snapshot(tx.JOURNAL)
+                if state["id"] != last_txn:
+                    last_txn = state["id"]
+                    event("transaction_seen")
                 if phase != state["phase"]:
                     phase = state["phase"]
                     event("journal", phase=phase)
@@ -225,6 +231,13 @@ def observe(old):
                     event("action", name="restore")
                     gui.ShowWindow(item["hwnd"], wc.SW_RESTORE)
                     restored = True
+        if case in ("min","close","kill") and acted and not retry and tick-acted>600_000_000 and tx.JOURNAL.exists():
+            try:
+                retry = subprocess.Popen([str(tx.CURRENT/"Marvin.exe")],env=env)
+                event("relaunch",phase=phase,pid=retry.pid)
+            except OSError as err:
+                retry = True
+                event("relaunch_failed",phase=phase,code=err.winerror)
         event("sample", start=tick, visible=[r["role"] for r in rows if r["visible"] and not r["iconic"]],
               painted=[role for role in seen if last[role] >= tick])
         if "restart" not in last and "old" in seen and tick-start > 400_000_000:
@@ -239,6 +252,8 @@ def observe(old):
         if not has_journal and tick-start>40_000_000_000:
             raise RuntimeError("No transaction after restart request")
         time.sleep(max(.001,.035-(clock()-tick)/1e9))
+    if isinstance(retry,subprocess.Popen):
+        event("relaunch_exit",code=retry.poll())
     event("observed", first=seen, last=last)
     assert committed and "button" in last
     return committed
@@ -248,19 +263,20 @@ def main():
     assert not tx.ROOT.exists() and not tx.DATA.exists()
     assert os.environ.get("QT_QPA_PLATFORM","windows")=="windows"
     out.mkdir()
+    feed.mkdir()
     control.mkdir()
     trace_dir.mkdir()
     (lab / "qa").mkdir()
-    (lab / "v0.1.0").mkdir()
+    (feed / "v0.1.0").mkdir()
     for path in source.glob("*.json*"):
-        shutil.copy(path,lab / "v0.1.0")
-    target.rename(lab / "v0.1.2")
+        shutil.copy(path,feed / "v0.1.0")
+    target.rename(feed / "v0.1.2")
     (control / "offer").write_text("v0.1.2")
-    env = dict(os.environ,MARVIN_QA_RELEASES=str(lab),MARVIN_QA_EVIDENCE=str(lab/"qa"))
+    env = dict(os.environ,MARVIN_QA_RELEASES=str(feed),MARVIN_QA_EVIDENCE=str(lab/"qa"))
     if trace:
         env["MARVIN_QA_PANEL_TRACE"]=str(trace_dir)
     setup, = source.glob("*-Setup.exe")
-    checksum = tx.read(lab/"v0.1.2/marvin-update.json")["sha256"]
+    checksum = tx.read(feed/"v0.1.2/marvin-update.json")["sha256"]
     event("lab",case=case, os_arch=os.environ.get("PROCESSOR_ARCHITEW6432",os.environ.get("PROCESSOR_ARCHITECTURE")), trace=trace, build=sys.getwindowsversion().build,
           arch=platform.machine(), screen=[win32api.GetSystemMetrics(i) for i in (0,1)],
           monitors=len(win32api.EnumDisplayMonitors()), dpi=ctypes.windll.user32.GetDpiForSystem(),
@@ -272,6 +288,9 @@ def main():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0))
         port=sock.getsockname()[1]
+    if case=="dnd":
+        tx.prepare_profile(tx.PROFILE)
+        tx.write(tx.PROFILE/"appearance.json",dict(version=1,dnd=True))
     child=subprocess.Popen([str(tx.CURRENT/"Marvin.exe"),"--port",str(port)],env=env)
     wait("first setup",lambda:read_status()["onboarding"]["mode"]=="new")
     press("finish-local")
@@ -283,6 +302,9 @@ def main():
     wait("package prepared",lambda:not cmd.exists() and read_status()["updates"]["phase"]=="ready",200)
     status=read_status()
     assert status["updates"]["consent"]==checksum and status["updates"]["enabled"]
+    preferences = tx.read(tx.PROFILE/"appearance.json")
+    event("preferences",theme=preferences.get("assistant"),dnd=preferences.get("dnd",False))
+    assert preferences.get("dnd",False)==(case=="dnd")
     old=status["ui_pid"]
     event("ready",pid=old,version=status["updates"]["current"],shell=shell_state())
     assert child.poll() is None
@@ -297,7 +319,7 @@ def main():
                 win32api.mouse_event(wc.MOUSEEVENTF_LEFTDOWN,0,0)
                 win32api.mouse_event(wc.MOUSEEVENTF_LEFTUP,0,0)
                 event("title_input",shell=shell_state())
-    committed=observe(old)
+    committed=observe(old, env)
     state=wait("updated runtime",lambda:read_status())
     current=state["updates"]["current"]
     event("outcome",version=current,revision=(tx.CURRENT/"REVISION.txt").read_text().strip(),
