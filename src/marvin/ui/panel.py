@@ -270,8 +270,10 @@ class RuntimePanel(QObject):
             startup_trace.mark("window.show.deferred")
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
-        self.timer.start(140)
-        self.tick()
+        self.timer.setInterval(140)
+        if not updating:
+            self.timer.start()
+            self.tick()
 
     assetRoot = Property(str, lambda self: ASSETS.as_uri() + "/", constant=True)
 
@@ -522,6 +524,7 @@ class RuntimePanel(QObject):
                 callback(value)
         if key in {
             "decision",
+            "update-restart",
             "module",
             "connect",
             "disconnect",
@@ -597,6 +600,18 @@ class RuntimePanel(QObject):
             for m in self.snapshot.get("modules", [])
         )
 
+    @Slot()
+    def confirm_return(self):
+        self.report_return("visible")
+
+    def report_return(self, state):
+        from marvin.updates import transaction as tx
+        self.return_state = state
+        startup_trace.mark("panel.return", state=state)
+        if tx.installed() and self.profile == tx.PROFILE:
+            self.export_worker.submit(tx.write, tx.WORK / "panel-return.json", dict(
+                pid=os.getpid(), version=application_version(), observed=time.time(), state=state))
+
     def display(self, data):
         # Until the candidate runtime completes startup, IPC status is only the
         # coordinator's nonce. Keep the panel waiting for a full snapshot.
@@ -607,17 +622,17 @@ class RuntimePanel(QObject):
             playing = any(m.get("game_running") for m in data["modules"] if m.get("name") == "edgpt")
             blocked = self.prefs.dnd or playing or defer_update_panel()
             if self.window.isVisible() or not blocked:
+                from .placement import present_without_focus
+                if not self.window.isVisible():
+                    self.window.frameSwapped.connect(self.confirm_return, Qt.ConnectionType.SingleShotConnection)
+                else:
+                    self.confirm_return()
                 self.window.show()
+                present_without_focus(self.window)
                 self.return_after_update = not self.window.isVisible()
                 self.window.setProperty("returnedFromUpdate", not self.return_after_update)
-            state = "deferred" if self.return_after_update else "visible"
-            if self.return_state != state:
-                from marvin.updates import transaction as tx
-                self.return_state = state
-                startup_trace.mark("panel.return", state=state)
-                if tx.installed() and self.profile == tx.PROFILE:
-                    self.export_worker.submit(tx.write, tx.WORK / "panel-return.json", dict(
-                        pid=os.getpid(), version=application_version(), observed=time.time(), state=state))
+            elif self.return_state != "deferred":
+                self.report_return("deferred")
         if (self.tray and not self.prefs.dnd and update.get("phase") == "available" and update.get("target")
                 and update["target"] not in {update.get("notified"), getattr(self, "notified_version", "")}):
             self.notified_version = update["target"]
@@ -2300,9 +2315,14 @@ def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=Non
         panel.timer.stop()
         (tx.WORK / state["id"] / "panel-ready").touch()
         def await_commit():
-            if not tx.JOURNAL.exists():
+            if not tx.JOURNAL.exists() and focus.is_set():
+                # Consume the initial open without activating a background or
+                # DND panel. All later explicit open requests use reveal().
+                focus.clear()
                 panel.window.contentItem().setEnabled(True)
+                startup_trace.mark("panel.resume")
                 panel.timer.start()
+                panel.tick()
             elif (tx.WORK / state["id"] / "abort").exists() or not multiprocessing.parent_process().is_alive():
                 app.quit()
             else:

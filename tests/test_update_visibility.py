@@ -135,3 +135,43 @@ progress.main()
         self.assertEqual([json.loads(line)["stage"] for line in output.getvalue().splitlines()],
                          ["worker.start", "worker.viewer_failed", "worker.journal",
                           "worker.committed", "worker.exit"])
+
+    def test_replacement_uses_live_milestone_and_same_clock(self):
+        from unittest.mock import Mock
+        lost = Mock(pid=41)
+        options = dict(theme="covas", current="v1", target="v2")
+        journal = self.root / "transaction.json"
+        tx.write(journal, dict(phase="apply"))
+        with (patch.multiple(tx, JOURNAL=journal, _progress=lost, _stage=("migrate", 42.5)),
+              patch.object(tx.subprocess, "Popen", return_value=Mock(pid=42)) as launch):
+            tx._watch_viewer(lost, options)
+            self.assertEqual(launch.call_count, 2)
+            args = launch.call_args.args[0]
+            self.assertEqual(args[3:6], ["marvin.updates.progress", "covas", "migrate"])
+            self.assertEqual(json.loads(args[6]), options)
+            self.assertEqual(args[7], "42.5")
+            self.assertEqual(tx.read(journal), dict(phase="apply"))
+
+    def test_only_new_matching_receipt_finishes_viewer(self):
+        from marvin.updates.progress import Progress
+
+        path = self.root / "panel-return.json"
+        tx.write(path, dict(version="v2", state="visible"))
+        viewer = Progress("marvin", "returning", dict(target="v2", current="v1", receipt=str(path)))
+        viewer.check_return()
+        self.assertFalse(viewer.mayClose())
+        for version, state in (("v1", "visible"), ("v2", "unknown"), ("v2", "deferred")):
+            tx.write(path, dict(version=version, state=state))
+            os.utime(path, ns=(viewer.previous + 1000000000,) * 2)
+            viewer.check_return()
+            self.assertEqual(viewer.mayClose(), state == "deferred")
+
+    def test_busy_reentry_never_dispatches_a_second_worker(self):
+        journal = self.root / "transaction.json"
+        tx.write(journal, dict(id="a" * 32))
+        with (patch.multiple(tx, JOURNAL=journal, WORK=self.root),
+              patch.object(tx, "restore_viewer", return_value=True) as restore,
+              patch.object(tx, "spawn_worker") as spawn):
+            tx.restart_pending()
+            restore.assert_called_once_with(self.root / ("a" * 32))
+            spawn.assert_not_called()

@@ -114,3 +114,21 @@ def notification_point(area, size, anchor, occupied):
         if area.contains(QRect(candidate, size)):
             return candidate
     return point
+
+
+def present_without_focus(window):
+    """A single nonactivating raise at handoff, with a taskbar cue."""
+    if sys.platform != "win32" or not window.isVisible():
+        return
+    import win32con
+    import win32gui
+    import pywintypes
+
+    try:
+        hwnd = int(window.winId())
+        if not win32gui.IsIconic(hwnd):
+            win32gui.SetWindowPos(hwnd, win32con.HWND_TOP, 0, 0, 0, 0,
+                                  win32con.SWP_NOACTIVATE | win32con.SWP_NOMOVE | win32con.SWP_NOSIZE)
+            window.alert(3000)
+    except pywintypes.error:
+        pass

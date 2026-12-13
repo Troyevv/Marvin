@@ -7,6 +7,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from contextlib import closing, contextmanager
@@ -68,9 +69,76 @@ def read(path):
 
 # The optional viewer only consumes milestones. Closing it cannot affect Velopack.
 _progress = None
+_viewer_lock = threading.Lock()
+_stage = ("waiting", 0.0)
+
+
+def _launch_viewer(options):
+    global _progress
+    phase, since = _stage
+    try:
+        _progress = subprocess.Popen(
+            [str(Path(sys.executable).with_name("python.exe")), "-I", "-m",
+             "marvin.updates.progress", options["theme"], phase, json.dumps(options), str(since)],
+            stdin=subprocess.PIPE, cwd=WORK, creationflags=CREATE_FLAGS)
+        startup_trace.mark("worker.viewer_started", viewer_pid=_progress.pid, phase=phase)
+    except (OSError, ValueError) as error:
+        startup_trace.mark("worker.viewer_failed", error=type(error).__name__)
+        _progress = None
+    return _progress
+
+
+def _watch_viewer(child, options):
+    # The coordinator owns the only writer. Wait on the actual child handle,
+    # including during blocking Velopack calls. Bound consecutive crash loops.
+    failures = 0
+    while child:
+        start = time.monotonic()
+        child.wait()
+        with _viewer_lock:
+            if _progress is not child:
+                return
+            try:
+                child.stdin.close()
+            except OSError:
+                pass
+            failures = failures + 1 if time.monotonic() - start < 10 else 0
+            startup_trace.mark("worker.viewer_lost", viewer_pid=child.pid)
+            if failures > 2 or not JOURNAL.exists():
+                return
+            child = _launch_viewer(options)
+
+
+def _start_viewer(state):
+    global _stage
+    phase = state["phase"] if state["phase"] in {"waiting", "commit"} else "recovery"
+    _stage = phase, time.monotonic()
+    try:
+        prefs = read(PROFILE / "appearance.json")
+        if not isinstance(prefs, dict):
+            prefs = {}
+    except (ValueError, OSError):
+        prefs = {}
+    release = state.get("new", {})
+    options = dict(theme="covas" if prefs.get("assistant") == "covas" else "marvin",
+                   animations=prefs.get("animations") is not False,
+                   current=state.get("old", {}).get("version", ""),
+                   target=release.get("version", ""), channel=release.get("channel", ""),
+                   receipt=str(WORK / "panel-return.json"))
+    child = _launch_viewer(options)
+    if child:
+        threading.Thread(target=_watch_viewer, args=(child, options), daemon=True).start()
 
 
 def show_phase(phase):
+    global _stage
+    with _viewer_lock:
+        if phase != _stage[0]:
+            _stage = phase, time.monotonic()
+        _send_phase(phase)
+
+
+def _send_phase(phase):
     if _progress is not None:
         try:
             _progress.stdin.write((phase + "\n").encode("ascii"))
@@ -373,12 +441,13 @@ def begin(txn, state):
         write(JOURNAL, state)
         startup_trace.mark("update.journal", phase="waiting")
         try:
-            spawn_worker(txn)
+            worker_process = spawn_worker(txn)
         except OSError as error:
             startup_trace.mark("update.worker_failed", error=type(error).__name__)
             JOURNAL.unlink()
             raise
         (txn / "preparing").unlink(missing_ok=True)
+        return worker_process
 
 
 def autostart(enable=None):
@@ -437,12 +506,79 @@ def spawn_worker(txn):
                             cwd=WORK, creationflags=CREATE_FLAGS)
 
 
+def viewer_window(txn):
+    """Match the native top-level window of this exact runner, never a title alone."""
+    if os.name != "nt":
+        return None
+    import pywintypes
+    import win32gui
+    import win32process
+
+    found = []
+    def visit(hwnd, _):
+        try:
+            if not win32gui.IsWindowVisible(hwnd) or win32gui.GetWindowText(hwnd) != "Обновление Marvin":
+                return True
+            process = psutil.Process(win32process.GetWindowThreadProcessId(hwnd)[1])
+            if (Path(process.exe()) == txn / "runner/python/python.exe"
+                    and "marvin.updates.progress" in process.cmdline()):
+                found.append(hwnd)
+        except (OSError, psutil.Error, pywintypes.error):
+            pass
+        return True
+
+    win32gui.EnumWindows(visit, None)
+    return found[0] if found else None
+
+
+def wait_for_viewer(txn, child, timeout=20):
+    # The old panel stays live through native exposure and the window animation.
+    # The Windows measurements put the first painted frame ~0.2 s after HWND.
+    if os.name != "nt":
+        return True
+    deadline = time.monotonic() + timeout
+    try:
+        while time.monotonic() < deadline and child.poll() is None:
+            hwnd = viewer_window(txn)
+            if hwnd:
+                time.sleep(.5)
+                if viewer_window(txn) == hwnd:
+                    startup_trace.mark("update.viewer_visible", hwnd=hwnd)
+                    return True
+            time.sleep(.08)
+    except Exception as error:
+        startup_trace.mark("update.viewer_check_failed", error=type(error).__name__)
+    startup_trace.mark("update.viewer_unavailable")
+    return False
+
+
+def restore_viewer(txn):
+    if os.name != "nt":
+        return False
+    import pywintypes
+    import win32con
+    import win32gui
+    try:
+        hwnd = viewer_window(txn)
+        if hwnd:
+            # Only a user reopening Marvin may request foreground activation.
+            ctypes.windll.user32.ShowWindowAsync(ctypes.c_void_p(hwnd), win32con.SW_RESTORE)
+            if not ctypes.windll.user32.SetForegroundWindow(ctypes.c_void_p(hwnd)):
+                ctypes.windll.user32.FlashWindow(ctypes.c_void_p(hwnd), True)
+            startup_trace.mark("worker.reopened", hwnd=hwnd)
+            return True
+    except (OSError, pywintypes.error):
+        pass
+    return False
+
+
 def restart_pending():
     state = read(JOURNAL)
     if len(state["id"]) != 32 or uuid.UUID(hex=state["id"]).hex != state["id"]:
         raise UpdateError("Повреждён журнал обновления")
     txn = WORK / state["id"]
-    spawn_worker(txn)
+    if not restore_viewer(txn):
+        spawn_worker(txn)
 
 
 def apply(engine, package):
@@ -685,6 +821,7 @@ def worker():
     lock.setStaleLockTime(0)
     if not lock.tryLock(0):
         startup_trace.mark("worker.busy")
+        restore_viewer(Path(sys.executable).resolve().parents[2])
         return
     try:
         if not JOURNAL.exists():
@@ -695,21 +832,16 @@ def worker():
             raise UpdateError("Несовместимый координатор восстановления")
         global _progress
         try:
-            preferences = PROFILE / "appearance.json"
-            theme = "covas" if preferences.exists() and read(preferences).get("assistant") == "covas" else "marvin"
-            phase = state["phase"] if state["phase"] in {"waiting", "commit"} else "recovery"
-            _progress = subprocess.Popen([str(Path(sys.executable).with_name("python.exe")), "-I", "-m",
-                                          "marvin.updates.progress", theme, phase], stdin=subprocess.PIPE, cwd=WORK, creationflags=CREATE_FLAGS)
-            startup_trace.mark("worker.viewer_started", viewer_pid=_progress.pid, phase=phase)
-        except (OSError, ValueError, AttributeError) as error:
+            _start_viewer(state)
+        except Exception as error:
             startup_trace.mark("worker.viewer_failed", error=type(error).__name__)
-            _progress = None
         try:
             if state["phase"] == "waiting":
                 execute(txn, state)
             if read(JOURNAL)["phase"] == "commit":
                 finish_commit(txn, state)
                 startup_trace.mark("worker.committed")
+                show_phase("returning")
                 if state["phase"] == "commit":
                     subprocess.Popen([str(CURRENT / "Marvin.exe"), "--port", str(state["port"])], cwd=ROOT,
                                      env={**os.environ, "MARVIN_UPDATE_RETURN": "committed"})
@@ -725,15 +857,17 @@ def worker():
         show_phase("recovery")
         rollback(txn, state)
         startup_trace.mark("worker.rolled_back")
+        show_phase("restored")
         subprocess.Popen([str(CURRENT / "Marvin.exe"), "--port", str(state["port"])], cwd=ROOT,
                          env={**os.environ, "MARVIN_UPDATE_RETURN": "recovered"})
     finally:
-        if _progress:
-            try:
-                _progress.stdin.close()
-            except OSError:
-                pass
-            _progress = None
+        with _viewer_lock:
+            if _progress:
+                try:
+                    _progress.stdin.close()
+                except OSError:
+                    pass
+                _progress = None
         startup_trace.mark("worker.exit")
         lock.unlock()
 
