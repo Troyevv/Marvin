@@ -117,6 +117,12 @@ jobs:
           uv pip check --python "$python"
           "$python" -I -m unittest discover -s tests/server -v
 
+      - name: Check the Linux bundle, unit syntax and official client on loopback
+        if: fromJSON(needs.scope.outputs.plan).full && hashFiles('packaging/server/deploy/verify.sh') != ''
+        run: |
+          bash packaging/server/deploy/build.sh "$RUNNER_TEMP/bundle"
+          bash packaging/server/deploy/verify.sh "$RUNNER_TEMP/bundle"
+
   policy-compatibility:
     needs: scope
     if: fromJSON(needs.scope.outputs.plan).full
