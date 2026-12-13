@@ -210,7 +210,24 @@ class ServerOperations(Operations):
             if isinstance(op.plan, RegistrationPlan):
                 self.registration.require_operator(operator_uid)
                 self.core.run(audit, "catalogue.owner_request", f"{operator_uid}:{decision.operation_id}")
-            super().decide(decision.operation_id, decision.digest, decision.allow)
+            self._decide(decision)
+
+    def decide_browser(self, decision: OwnerDecision, owner, session, challenge):
+        with self.core.lock:
+            if owner is None or owner is not self.registration.owner or type(decision) is not OwnerDecision:
+                raise ValueError("permission_denied")
+            op = self.get(decision.operation_id)
+            if (not isinstance(op.plan, RegistrationPlan) or op.plan.source != "management"
+                    or decision.model_dump(exclude={"allow"}) != op.binding()
+                    or op.state != "awaiting_approval"):
+                raise ValueError("conflict")
+            self.registration.authorize(op.plan, op.plan.policy_epoch)
+            owner.consume(session, challenge, op)
+            self.core.run(audit, "catalogue.n8n_owner_browser", decision.operation_id)
+            self._decide(decision)
+
+    def _decide(self, decision):
+        super().decide(decision.operation_id, decision.digest, decision.allow)
         worker = self.jobs.worker
         if decision.allow and worker and not worker.done():
             worker.get_loop().call_soon_threadsafe(self.jobs.wake.set)

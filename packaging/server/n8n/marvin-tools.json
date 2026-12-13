@@ -1,0 +1,1142 @@
+{
+  "name": "Инструменты Marvin",
+  "active": false,
+  "nodes": [
+    {
+      "name": "Инструменты Marvin",
+      "id": "4b78ebdd-e3c2-5d79-9fee-e2a538784605",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.8,
+      "parameters": {
+        "authentication": "basicAuth",
+        "formTitle": "Инструменты Marvin",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Действие",
+              "fieldName": "mode",
+              "fieldType": "radio",
+              "requiredField": true,
+              "defaultValue": "Зарегистрировать",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Зарегистрировать"
+                  },
+                  {
+                    "option": "Мои инструменты"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Поиск по названию",
+              "fieldName": "search",
+              "fieldType": "text",
+              "placeholder": "Все workflow"
+            }
+          ]
+        },
+        "options": {
+          "path": "marvin-tools",
+          "buttonLabel": "Далее",
+          "appendAttribution": false
+        },
+        "responseMode": "lastNode"
+      },
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "4b78ebdd-e3c2-5d79-9fee-e2a538784605"
+    },
+    {
+      "name": "Раздел",
+      "id": "94eda9d5-8808-5145-ab76-3673f2b55496",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "if ($json.old) return [{json:$json}];\nconst query = String($json.search || '').trim();\nreturn [{json:{kind: $json.mode === 'Мои инструменты' ? 'registrations' : 'candidates', query}}];"
+      },
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "name": "Список",
+      "id": "347a0160-1dfd-5f7c-a599-ccd061e516ea",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "parameters": {
+        "url": "=http://127.0.0.1:18767/v1/n8n-management/{{ $json.kind + '?query=' + encodeURIComponent($json.query) + ($json.cursor ? '&cursor=' + encodeURIComponent($json.cursor) : '') }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 12000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        480,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Варианты",
+      "id": "ff7b508a-d019-5721-bbd7-87aeb408b609",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const source = $('Раздел').last().json;\nconst management = source.kind === 'registrations';\nconst rows = $json.items || [];\nif (!rows.length) return [{json:{error:$json.error || (management ? 'empty' : 'no_candidates')}}];\nconst labels = rows.map((r,i) => {\n  const state = r.state === 'enabled' ? 'включён' : 'отключён';\n  const suffix = management ? ' · ред. ' + r.revision + ' · ' + state + (r.last_error_code ? ' · нужна проверка' : '') : '';\n  return (i+1) + '. ' + r.title + suffix;\n});\nif ($json.cursor) labels.push('Следующая страница');\nconst fields = [{fieldName:'pick', fieldLabel: management ? 'Мои инструменты' : 'Опубликованный workflow',\n  fieldType:'dropdown', requiredField:true, fieldOptions:{values:labels.map(option=>({option}))}}];\nreturn [{json:{...source,rows,labels,fields,cursor:$json.cursor,revision:$json.catalogue_revision}}];"
+      },
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "name": "Есть выбор",
+      "id": "62496c59-b5bb-513c-9827-ff1acb2ab673",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !!$json.fields }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "name": "Выбор",
+      "id": "4d381bb3-8175-5feb-99ee-a203d6915452",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "page",
+        "defineForm": "json",
+        "jsonOutput": "={{ $json.fields }}",
+        "options": {
+          "formTitle": "Инструменты Marvin",
+          "formDescription": "",
+          "buttonLabel": "Открыть"
+        }
+      },
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "name": "Выбрано",
+      "id": "3d886aeb-d478-5eb6-b9c4-8dee6b40ceb7",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const menu = $('Варианты').last().json;\nconst index = menu.labels.indexOf($json.pick);\nif (index === menu.rows.length && menu.cursor) return [{json:{kind:menu.kind,query:menu.query,cursor:menu.cursor}}];\nconst row = menu.rows[index];\nif (!row) throw Error('Выберите workflow из списка');\nreturn [{json:{row,revision:menu.revision,manage:menu.kind==='registrations'}}];"
+      },
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "name": "Ещё страница",
+      "id": "97e4ffae-60bc-526b-8b91-3109b39a41f7",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !!$json.cursor }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        1680,
+        0
+      ]
+    },
+    {
+      "name": "Из каталога",
+      "id": "6763d1dc-e7a1-5afc-922d-57ac71d93024",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.manage }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        1920,
+        0
+      ]
+    },
+    {
+      "name": "Состояние",
+      "id": "57479657-4206-5ebb-b6da-eb75c7c1784a",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "parameters": {
+        "url": "=http://127.0.0.1:18767/v1/n8n-management/registrations/{{ $json.row.id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 12000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        2160,
+        -220
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Доступные действия",
+      "id": "2b713a6f-7d97-543d-a30f-5bb9df099942",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "if (!$json.id) return [{json:{error:$json.error}}];\nconst r = $json;\nconst options = ['Проверить публикацию'];\nif (r.state === 'enabled') options.push('Отключить');\nelse if (r.drain === 'drained') options.push('Включить','Обновить','Удалить регистрацию');\nconst drain = {draining:'Вызовы завершаются',needs_review:'Требуется сверка',drained:'Вызовы завершены'};\nconst check = r.last_check ? new Date(r.last_check*1000).toISOString().slice(0,16).replace('T',' ')+' UTC' : 'ещё не проверялось';\nconst status = [r.state==='enabled'?'Включён':'Отключён', 'Редакция '+r.revision, drain[r.drain], 'Проверка · '+check,\n r.last_error_code ? 'Проверьте публикацию и состояние заявки' : '', 'Запуск закрыт'].filter(Boolean).join(' · ');\nreturn [{json:{status,fields:[{fieldLabel:r.title,fieldName:'action',fieldType:'radio',requiredField:true,fieldOptions:{values:options.map(option=>({option}))}}]}}];"
+      },
+      "position": [
+        2400,
+        -220
+      ]
+    },
+    {
+      "name": "Запись доступна",
+      "id": "56c96c7d-eab7-5fb5-8e03-1ea78d585503",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !!$json.fields }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        2640,
+        -220
+      ]
+    },
+    {
+      "name": "Карточка",
+      "id": "1308341a-3194-583c-8fed-2c007eb5251c",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "page",
+        "defineForm": "json",
+        "jsonOutput": "={{ $json.fields }}",
+        "options": {
+          "formTitle": "Мои инструменты",
+          "formDescription": "={{ $json.status }}",
+          "buttonLabel": "Продолжить"
+        }
+      },
+      "position": [
+        2880,
+        -220
+      ]
+    },
+    {
+      "name": "Проверка",
+      "id": "b6dd98a5-d22e-5cbe-852d-fd90d96c5360",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.action === 'Проверить публикацию' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        3120,
+        -220
+      ]
+    },
+    {
+      "name": "Готовность",
+      "id": "bf8c7baf-0a33-5d08-9246-addcda00057b",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "parameters": {
+        "url": "=http://127.0.0.1:18767/v1/n8n-management/registrations/{{ $('Состояние').last().json.id }}/readiness",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 12000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        3360,
+        -440
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Замена",
+      "id": "19d18d5c-cca0-500c-b92f-a655a3d7d4c8",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.action === 'Обновить' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        3360,
+        -220
+      ]
+    },
+    {
+      "name": "Новая публикация",
+      "id": "17aa42bc-1732-51a6-800c-9f536116e765",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const old = $('Состояние').last().json;\nreturn [{json:{kind:'candidates', query:'',old}}];"
+      },
+      "position": [
+        3600,
+        -220
+      ]
+    },
+    {
+      "name": "План действия",
+      "id": "9c70ca57-e53c-5e94-bd38-c6eba353154e",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const r = $('Состояние').last().json;\nconst action = {'Включить':'enable','Отключить':'disable','Удалить регистрацию':'remove'}[$json.action];\nreturn [{json:{proposal:{action, registration_id:r.id, expected_revision:r.revision,\n  expected_catalogue_revision:r.catalogue_revision, idempotency_key:'form-'+$execution.id}}}];"
+      },
+      "position": [
+        3600,
+        -440
+      ]
+    },
+    {
+      "name": "Описание и поля",
+      "id": "0f4c3b5c-b817-5113-ab18-9a5e8e851549",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const old = $('Новая публикация').isExecuted ? $('Новая публикация').last().json.old : null;\nconst row = $('Выбрано').last().json.row;\nconst fields = [];\nfunction text(fieldLabel,fieldName,defaultValue='',requiredField=false) {\n  fields.push({fieldLabel,fieldName,fieldType:'text',defaultValue,requiredField});\n}\nfunction choose(fieldLabel,fieldName,values,defaultValue='') {\n  fields.push({fieldLabel,fieldName,fieldType:'dropdown',requiredField:true,defaultValue,\n    fieldOptions:{values:values.map(option=>({option}))}});\n}\nif ($runIndex===0) {\n  text('Название','title',old?.title || row.title,true);\n  text('Описание для ChatGPT','description',old?.description || '',true);\n  choose('Тип воздействия','effect',['Чтение','Изменение'],old ? (old.effect==='read'?'Чтение':'Изменение') : '');\n}\nfor (const [prefix,label] of [['input','Вход'],['output','Выход']]) {\n  text(label+' · имя параметра',prefix);\n  choose(label+' · тип',prefix+'Type',['Строка','Целое','Число','Да / нет'],'Строка');\n  choose(label+' · обязательность',prefix+'Required',['Обязательный','Необязательный'],'Обязательный');\n  text(label+' · описание',prefix+'Description');\n}\nconst options = ['Проверить и открыть план','Добавить параметры'];\nif (old && $runIndex===0) options.unshift('Сохранить прежние параметры');\nchoose('Далее','next',options,options[0]);\nreturn [{json:{fields}}];"
+      },
+      "position": [
+        2160,
+        220
+      ]
+    },
+    {
+      "name": "Параметры",
+      "id": "8346bfbd-ed39-53c3-b623-62938bec24f5",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "page",
+        "defineForm": "json",
+        "jsonOutput": "={{ $json.fields }}",
+        "options": {
+          "formTitle": "Параметры инструмента",
+          "formDescription": "Оставьте имя пустым, если параметр не нужен. Запуск workflow закрыт.",
+          "buttonLabel": "Продолжить"
+        }
+      },
+      "position": [
+        2400,
+        220
+      ]
+    },
+    {
+      "name": "Добавить",
+      "id": "802ab90c-2367-5735-b603-3bdbd3627f73",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.next === 'Добавить параметры' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        2640,
+        220
+      ]
+    },
+    {
+      "name": "План регистрации",
+      "id": "2d85f492-35fb-5db7-94f6-aff4dc72dda7",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const selected = $('Выбрано').last().json;\nconst old = $('Новая публикация').isExecuted ? $('Новая публикация').last().json.old : null;\nconst pages = [];\nfor (let i=0; i<=$json.page; i++) pages.push($('Параметры').first(0,i).json);\nconst form = $('Параметры').first(0,0).json;\nconst proposal = {action:old?'update':'create', expected_catalogue_revision:selected.revision,\n  n8n_workflow_id:selected.row.n8n_workflow_id,idempotency_key:'form-'+$execution.id,\n  title:form.title,description:form.description,effect:({'Чтение':'read','Изменение':'change'})[form.effect]};\nif (old) Object.assign(proposal,{registration_id:old.id,expected_revision:old.revision});\nif (old && form.next==='Сохранить прежние параметры') {\n  proposal.input_schema=old.input_schema;\n  proposal.output_schema=old.output_schema;\n} else {\n  const types = {'Строка':'string','Целое':'integer','Число':'number','Да / нет':'boolean'};\n  for (const side of ['input','output']) {\n    const fields = [];\n    for (const p of pages) {\n      const name = (p[side] || '').trim();\n      if (!name) continue;\n      const schema = {type:types[p[side+'Type']]};\n      if (p[side+'Description']?.trim()) schema.description=p[side+'Description'].trim();\n      fields.push({name,required:p[side+'Required']==='Обязательный',schema});\n    }\n    proposal[side+'_fields']=fields;\n  }\n}\nreturn [{json:{proposal}}];"
+      },
+      "position": [
+        3120,
+        220
+      ]
+    },
+    {
+      "name": "Номер страницы",
+      "id": "b755fd8e-eeca-5cb2-be63-38220d3d6deb",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return [{json:{...$json,page:$runIndex}}];"
+      },
+      "position": [
+        2640,
+        440
+      ]
+    },
+    {
+      "name": "Предложение",
+      "id": "dfddcc5d-5455-57b6-bcee-99d0c4d87968",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "parameters": {
+        "url": "=http://127.0.0.1:18767/v1/n8n-management/proposals",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 12000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.proposal }}"
+      },
+      "position": [
+        3840,
+        220
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "План готов",
+      "id": "7217e465-ee1e-5525-bbca-53c661aea71c",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !!$json.approval_url }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        4080,
+        220
+      ]
+    },
+    {
+      "name": "Открыть Marvin",
+      "id": "f731be76-6d52-5088-9c74-378c1b44b7b3",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "redirect",
+        "redirectUrl": "={{ $json.approval_url }}",
+        "options": {}
+      },
+      "position": [
+        4320,
+        220
+      ]
+    },
+    {
+      "name": "Отчёт",
+      "id": "348a989a-2e16-500d-a539-3abed20cd62d",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const errors = {\n  empty:'Пока нет регистраций. Откройте форму и выберите «Зарегистрировать».',\n  no_candidates:'Нет доступных публикаций. Проверьте публикацию и шаблон Marvin.',\n  conflict:'Проверьте состояние записи и снятие старой публикации.',\n  stale_revision:'Каталог изменился. Откройте свежую запись.',\n  workflow_publication_changed:'Публикация изменилась. Нужна новая редакция.',\n  workflow_publication_unverified:'Проверьте публикацию, путь и Header Auth в n8n.',\n  invalid_argument:'Проверьте названия, типы и повторы параметров.',\n  workflow_limit_exceeded:'Достигнут лимит регистраций.',\n  permission_denied:'Нет доступа. Проверьте разрешения Marvin.',\n  busy:'Подождите завершения текущих операций.',\n  needs_review:'Требуется сверка. Не отправляйте изменение повторно.'\n};\nconst message = $json.publication === 'verified' ? 'Публикация проверена. Запуск закрыт.' :\n errors[$json.error] || 'Проверьте доступность Marvin и состояние заявки.';\nreturn [{json:{message}}];"
+      },
+      "position": [
+        4080,
+        -440
+      ]
+    },
+    {
+      "name": "Итог",
+      "id": "f5c9eb95-f51e-52c9-8bc8-bf43eed1c677",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "Инструменты Marvin",
+        "completionMessage": "={{ $json.message }}",
+        "options": {}
+      },
+      "position": [
+        4320,
+        -440
+      ]
+    },
+    {
+      "name": "Результат",
+      "id": "1d177dbf-aff8-5b26-9a07-e60d355d1c73",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "marvin-result",
+        "authentication": "basicAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "position": [
+        0,
+        660
+      ],
+      "webhookId": "1d177dbf-aff8-5b26-9a07-e60d355d1c73"
+    },
+    {
+      "name": "Статус заявки",
+      "id": "f6b83b7a-3221-58cc-aa1d-5d06e9e81d7a",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "parameters": {
+        "url": "=http://127.0.0.1:18767/v1/n8n-management/proposals/{{ /^[0-9a-f]{32}$/.test(String($json.query.id)) ? String($json.query.id) : 'invalid' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 12000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "position": [
+        240,
+        660
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Ответ",
+      "id": "dc5ed429-8cec-5a56-8505-6a244ef243e7",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const status = {\n  awaiting_approval:'Ожидает решения', approved:'Применяется', running:'Применяется',\n  expired:'Срок заявки истёк', cancelled:'Заявка отменена или отклонена',\n  needs_review:'Требуется сверка', failed:'Не удалось применить заявку'\n};\nconst action = {create:'Зарегистрирован',update:'Обновлён · отключён',enable:'Включён',disable:'Отключён',remove:'Регистрация удалена'};\nconst p = $json.preview || {};\nconst title = $json.state==='succeeded' ? action[p.action] : status[$json.state];\nconst label = String(p.title || p.registration_id || '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');\nconst revision = p.revision || p.expected_revision;\nconst errors = {\n  empty:'Пока нет регистраций. Откройте форму и выберите «Зарегистрировать».',\n  no_candidates:'Нет доступных публикаций. Проверьте публикацию и шаблон Marvin.',\n  conflict:'Проверьте состояние записи и снятие старой публикации.',\n  stale_revision:'Каталог изменился. Откройте свежую запись.',\n  workflow_publication_changed:'Публикация изменилась. Нужна новая редакция.',\n  workflow_publication_unverified:'Проверьте публикацию, путь и Header Auth в n8n.',\n  invalid_argument:'Проверьте названия, типы и повторы параметров.',\n  workflow_limit_exceeded:'Достигнут лимит регистраций.',\n  permission_denied:'Нет доступа. Проверьте разрешения Marvin.',\n  busy:'Подождите завершения текущих операций.',\n  needs_review:'Требуется сверка. Не отправляйте изменение повторно.'\n};\nconst note = errors[$json.error] || 'Запуск workflow закрыт.';\nconst retry = ['approved','running'].includes($json.state) ? '<p>Обновите страницу, чтобы проверить эту заявку.</p>' : '';\nconst html = `<!doctype html><html lang=\"ru\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>\nbody{background:#edf3f2;color:#1d2930;font:16px/1.55 system-ui;margin:0}main{background:white;max-width:520px;margin:6vh auto;border-radius:16px;padding:26px;overflow-wrap:anywhere}b,a{color:#075f54}h1{font-size:24px}</style>\n<main><b>Инструменты Marvin</b><h1>${title || 'Статус недоступен'}</h1>${label} ${revision ? '· редакция '+revision : ''}<p>${note}</p>${retry}<a href=\"/form/marvin-tools\" target=\"_top\">К инструментам Marvin</a></main></html>`;\nreturn [{json:{html}}];"
+      },
+      "position": [
+        480,
+        660
+      ]
+    },
+    {
+      "name": "Показать результат",
+      "id": "1befdd8a-cf14-5e7f-82fe-bf5f519ada7a",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              },
+              {
+                "name": "Referrer-Policy",
+                "value": "no-referrer"
+              }
+            ]
+          }
+        }
+      },
+      "position": [
+        720,
+        660
+      ]
+    }
+  ],
+  "connections": {
+    "Инструменты Marvin": {
+      "main": [
+        [
+          {
+            "node": "Раздел",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Раздел": {
+      "main": [
+        [
+          {
+            "node": "Список",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Список": {
+      "main": [
+        [
+          {
+            "node": "Варианты",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Варианты": {
+      "main": [
+        [
+          {
+            "node": "Есть выбор",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Есть выбор": {
+      "main": [
+        [
+          {
+            "node": "Выбор",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Отчёт",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Выбор": {
+      "main": [
+        [
+          {
+            "node": "Выбрано",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Выбрано": {
+      "main": [
+        [
+          {
+            "node": "Ещё страница",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ещё страница": {
+      "main": [
+        [
+          {
+            "node": "Список",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Из каталога",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Из каталога": {
+      "main": [
+        [
+          {
+            "node": "Состояние",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Описание и поля",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Состояние": {
+      "main": [
+        [
+          {
+            "node": "Доступные действия",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Доступные действия": {
+      "main": [
+        [
+          {
+            "node": "Запись доступна",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Запись доступна": {
+      "main": [
+        [
+          {
+            "node": "Карточка",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Отчёт",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Карточка": {
+      "main": [
+        [
+          {
+            "node": "Проверка",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Проверка": {
+      "main": [
+        [
+          {
+            "node": "Готовность",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Замена",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Готовность": {
+      "main": [
+        [
+          {
+            "node": "Отчёт",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Отчёт": {
+      "main": [
+        [
+          {
+            "node": "Итог",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Замена": {
+      "main": [
+        [
+          {
+            "node": "Новая публикация",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "План действия",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Новая публикация": {
+      "main": [
+        [
+          {
+            "node": "Раздел",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "План действия": {
+      "main": [
+        [
+          {
+            "node": "Предложение",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Описание и поля": {
+      "main": [
+        [
+          {
+            "node": "Параметры",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Параметры": {
+      "main": [
+        [
+          {
+            "node": "Номер страницы",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Номер страницы": {
+      "main": [
+        [
+          {
+            "node": "Добавить",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Добавить": {
+      "main": [
+        [
+          {
+            "node": "Описание и поля",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "План регистрации",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "План регистрации": {
+      "main": [
+        [
+          {
+            "node": "Предложение",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Предложение": {
+      "main": [
+        [
+          {
+            "node": "План готов",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "План готов": {
+      "main": [
+        [
+          {
+            "node": "Открыть Marvin",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Отчёт",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Результат": {
+      "main": [
+        [
+          {
+            "node": "Статус заявки",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Статус заявки": {
+      "main": [
+        [
+          {
+            "node": "Ответ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ответ": {
+      "main": [
+        [
+          {
+            "node": "Показать результат",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  }
+}

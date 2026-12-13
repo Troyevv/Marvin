@@ -82,6 +82,14 @@ class Fixture(unittest.TestCase):
 
 
 class RegistrationTests(Fixture):
+    def test_unsorted_output_fields_survive_canonical_plan(self):
+        schema = dict(type="object", additionalProperties=False, required=["label", "count"],
+                      properties={"label": {"type": "string"}, "count": {"type": "integer"}})
+        with self.opened(True) as reg:
+            op = commit(reg, request(output_schema=schema))
+            self.assertEqual(op.state, "succeeded", op.error)
+            self.assertEqual(reg.book.snapshot.digest, op.plan.steps[0].digest)
+
     def test_lifecycle_and_exact_replay(self):
         with self.opened(True) as reg:
             created = commit(reg, request())

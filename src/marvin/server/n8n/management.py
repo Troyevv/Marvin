@@ -112,6 +112,7 @@ def proposal(body):
 
 class Management:
     def __init__(self, registration, *, host, peer, read_token, propose_token):
+        self.owner = None
         self.reg, self.host, self.peer = registration, host, peer
         if (read_token == propose_token or any(k in registration.source.keys or
                 not re.fullmatch(rb"[!-~]{32,512}", k) for k in (read_token, propose_token))):
@@ -143,7 +144,10 @@ class Management:
     def route(self, path, method, params, body):
         self.check()
         if method == "POST" and path == "proposals" and not params:
-            return receipt(self.reg.prepare(proposal(body), "management"))
+            result = receipt(self.reg.prepare(proposal(body), "management"))
+            if self.owner:
+                result["approval_url"] = self.owner.url(result["operation_id"])
+            return result
         if method != "GET":
             raise ValueError("unsupported")
         if path in ("registrations", "candidates"):
@@ -159,6 +163,17 @@ class Management:
             except ValueError:
                 pass
             raise ValueError("permission_denied")
+        if match := re.fullmatch(r"registrations/([a-z][a-z0-9_]{0,39})", path):
+            with self.reg.ops.core.lock:
+                snapshot = self.reg.book.snapshot
+                row = snapshot.get(match[1])
+                if row is None:
+                    raise ValueError("workflow_not_found")
+                target = row.manifest
+                return dict(describe(self.reg, row), catalogue_revision=snapshot.revision,
+                            description=target.description,
+                            input_schema=target.input_schema.model_dump(exclude_none=True),
+                            output_schema=target.output_schema.model_dump(exclude_none=True))
         if match := re.fullmatch(r"registrations/([a-z][a-z0-9_]{0,39})/readiness", path):
             return readiness(self.reg, match[1])
         raise ValueError("unsupported")

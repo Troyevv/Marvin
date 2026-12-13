@@ -17,9 +17,16 @@ from .catalogue import WorkflowCatalogue
 from .history import read_file
 from .management import Management
 from .manifest import Identifier
+from .owner import Owner, origin
 from .provider import WorkflowProvider
 from .publication import _decode
 from .registration import Publications
+
+
+class Browser(Model):
+    bind: str
+    origin: str
+    n8n_origin: str
 
 
 class Settings(Model):
@@ -29,7 +36,9 @@ class Settings(Model):
     management_peer: str | None = None
     management_port: int = Field(default=0, ge=0, le=65535)
     n8n_port: int = Field(default=5678, ge=1, le=65535)
-    allowed_ids: list[Identifier] = Field(min_length=1)
+    allowed_ids: list[Identifier] = Field(default_factory=list)
+    home_template: bool = False
+    browser: Browser | None = None
     header_ids: dict[Identifier, Identifier] = Field(min_length=1)
     max_registered_workflows: int = Field(default=32, ge=1, le=128)
 
@@ -55,29 +64,57 @@ async def listener(reg, settings, read_token, propose_token):
         port = sock.getsockname()[1]
         app = Management(reg, host=f"{host}:{port}", peer=peer, read_token=read_token,
                          propose_token=propose_token)
-        server = PrivateServer(uvicorn.Config(app, proxy_headers=False, access_log=False,
-                                             log_level="warning", ws="none", lifespan="off",
-                                             limit_concurrency=16, timeout_graceful_shutdown=8))
-        task = asyncio.create_task(server.serve(sockets=[sock]))
-        try:
-            while not server.started:
-                if task.done():
-                    await task
-                    raise ValueError("source_unavailable")
-                await asyncio.sleep(0.01)
-            yield app, port
-        finally:
-            app.revoke()
-            server.should_exit = True
-            await task
+        async with serve(app, sock):
+            try:
+                yield app, port
+            finally:
+                app.revoke()
+
+
+@asynccontextmanager
+async def browser_listener(api, settings, directory):
+    app = Owner(api, settings.origin, settings.n8n_origin, read_file(directory / "owner-verifier"))
+    key = directory / "owner.key"
+    read_file(key)
+    with socket.socket() as sock:
+        sock.bind((private(settings.bind), origin(settings.origin).port or 443))
+        async with serve(app, sock, ssl_keyfile=str(key), ssl_certfile=str(directory / "owner.crt")):
+            api.owner = app
+            api.reg.owner = app
+            try:
+                yield
+            finally:
+                with api.reg.ops.core.lock:
+                    api.reg.owner = api.owner = None
+                    app.revoke()
+
+
+@asynccontextmanager
+async def serve(app, sock, **tls):
+    server = PrivateServer(uvicorn.Config(app, **tls, proxy_headers=False, access_log=False,
+                                         log_level="warning", ws="none", lifespan="off",
+                                         limit_concurrency=16, timeout_graceful_shutdown=8))
+    task = asyncio.create_task(server.serve(sockets=[sock]))
+    try:
+        while not server.started:
+            if task.done():
+                await task
+                raise ValueError("source_unavailable")
+            await asyncio.sleep(0.01)
+        yield
+    finally:
+        server.should_exit = True
+        await task
 
 
 def configure(core, directory, provision):
     directory = profile_path(directory / "settings.json").parent
     settings = Settings.model_validate(_decode(read_file(directory / "settings.json")))
+    if not settings.allowed_ids and not settings.home_template:
+        raise ValueError("invalid_argument")
     source = Publications(port=settings.n8n_port, read_key=read_file(directory / "workflow-read"),
                           list_key=read_file(directory / "workflow-list"),
-                          allowed_ids=settings.allowed_ids, header_ids=settings.header_ids)
+                          allowed_ids=settings.allowed_ids, home_template=settings.home_template, header_ids=settings.header_ids)
     book = WorkflowCatalogue(core, credential_refs=frozenset(source.headers),
                              max_registered_workflows=settings.max_registered_workflows)
     book.connect(provision=provision)
@@ -103,6 +140,10 @@ async def workflows(core, directory, provision=False):
             if settings.management_host or settings.management_peer:
                 endpoint = await stack.enter_async_context(listener(
                     reg, settings, read_file(directory / "manage-read"), read_file(directory / "manage-propose")))
+            if settings.browser:
+                if endpoint is None:
+                    raise ValueError("invalid_argument")
+                await stack.enter_async_context(browser_listener(endpoint[0], settings.browser, directory))
             provider = await stack.enter_async_context(core.registry.provider(WorkflowProvider(reg.book)))
             if provider.state != "running":
                 raise ValueError("source_unavailable")
