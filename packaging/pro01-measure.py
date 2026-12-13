@@ -163,6 +163,20 @@ def capture(item, phase):
                 event("covered_grid",role=role,hwnd=hwnd,owners=owners)
                 clear_console()
     if root != hwnd:
+        if role=="new" and "partial" not in seen and case.endswith("Free"):
+            # Sample only an exposed strip of the test panel.
+            for region in [(x+8,y+8,x+270,y+160),(x+8,bottom-130,x+310,bottom-25)]:
+                x0,y0,x1,y1=region
+                if not all(ctypes.windll.user32.GetAncestor(gui.WindowFromPoint((a,b)),2)==hwnd
+                          for a in range(x0,x1,20) for b in range(y0,y1,20)):
+                    continue
+                part=ImageGrab.grab(bbox=region)
+                small=part.resize((100,60))
+                if sum(n for n,(r,g,b) in small.getcolors(6001) if abs(r-21)+abs(g-18)+abs(b-15)<8)>850:
+                    seen["partial"]=last["partial"]=clock()
+                    event("partial",role=role,region=region)
+                    pictures["partial"]=part
+                    break
         return
     start = clock()
     frame = ImageGrab.grab(bbox=(x, y, right, bottom))
@@ -203,6 +217,22 @@ def snapshot(path):
         return json.loads(win32file.ReadFile(f,65536)[1])
     finally:
         f.Close()
+
+
+def prepare_desktop():
+    # Exclude the two known windows of the disposable runner before starting.
+    # No click, no system setting change, neither process is closed.
+    def visit(hwnd,_):
+        if gui.IsWindowVisible(hwnd):
+            pid=win32process.GetWindowThreadProcessId(hwnd)[1]
+            with suppress(psutil.Error,pywintypes.error):
+                name=psutil.Process(pid).name().lower()
+                if (name.startswith("hosted-compute-agent") and gui.GetClassName(hwnd)=="ConsoleWindowClass"
+                        or name=="systempropertiesperformance.exe" and gui.GetClassName(hwnd)=="#32770"):
+                    event("clear_desktop",name=name,hwnd=hwnd)
+                    gui.ShowWindow(hwnd,wc.SW_HIDE)
+        return True
+    gui.EnumWindows(visit,None)
 
 
 def clear_console():
@@ -358,6 +388,8 @@ def main():
     from marvin.core.component import MSI_SHA256
     tx.prepare_profile(tx.PROFILE)
     (tx.PROFILE/"helper-install-declined").write_text(MSI_SHA256,encoding="ascii")
+    if case.endswith("Free"):
+        prepare_desktop()
     child=subprocess.Popen([str(tx.CURRENT/"Marvin.exe"),"--port",str(port)],env=env)
     wait("first setup",lambda:read_status()["onboarding"]["mode"]=="new")
     press("finish-local")
