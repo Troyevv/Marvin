@@ -14,7 +14,7 @@ from zipfile import BadZipFile, ZipFile
 from pydantic import Field, PositiveInt
 
 from marvin.core.config import Model, atomic_write
-from marvin.updates.feed import REPO, check_space, digest
+from marvin.updates.feed import REPO, check_space, digest, github_proxy
 
 CI_STATUS = {"success": "пройден", "pending": "ожидает", "requested": "запрошен", "queued": "в очереди", "in_progress": "выполняется", "waiting": "ожидает",
              "failure": "ошибка", "cancelled": "отменена", "timed_out": "истекло время",
@@ -58,6 +58,10 @@ class SelectionChanged(ValueError):
     pass
 
 
+class GithubError(ValueError):
+    """Only sanitized CLI status can be shown to the user."""
+
+
 class Cancelled(Exception):
     pass
 
@@ -99,20 +103,29 @@ def github(path, output=None):
         raise ValueError("Для доступа к Actions artifacts требуется GitHub CLI (gh).")
     from marvin.core.ordinary import OrdinaryChild, elevated
     args = [gh, "api", "--hostname", "github.com", f"repos/{REPO}/{path}"]
+    # gh uses Go's per-request proxy lookup, including on the signed redirect.
+    # Preserve CLI authentication, but never let inherited exclusions bypass the route.
+    proxy = github_proxy()
+    env = {k: v for k, v in os.environ.items()
+           if k.upper() not in {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "GH_HTTP_UNIX_SOCKET"}}
+    if proxy:
+        env.update(HTTP_PROXY=proxy, HTTPS_PROXY=proxy, ALL_PROXY=proxy)
+    else:
+        env["NO_PROXY"] = "*"
     timeout = 600 if output else 30
     if isinstance(output, Transfer):
         output.check()
         # OrdinaryChild streams via capture. Popen needs a pipe because passing
         # a file descriptor to run would bypass byte counting and cancellation.
         if elevated():
-            child = OrdinaryChild(args, None, Path(gh).parent)
+            child = OrdinaryChild(args, env, Path(gh).parent)
             output.process = child
             try:
                 result = child.capture(timeout, output)
             finally:
                 output.process = None
         else:
-            with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            with subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as child:
                 output.process = child
                 deadline = threading.Timer(timeout, child.kill)
@@ -128,17 +141,17 @@ def github(path, output=None):
                         child.kill()
         output.check()
     elif elevated():
-        result = OrdinaryChild(args, None, Path(gh).parent).capture(timeout, output)
+        result = OrdinaryChild(args, env, Path(gh).parent).capture(timeout, output)
     else:
         result = subprocess.run(
-            args, stdin=subprocess.DEVNULL, stdout=output or subprocess.PIPE, stderr=subprocess.PIPE,
+            args, env=env, stdin=subprocess.DEVNULL, stdout=output or subprocess.PIPE, stderr=subprocess.PIPE,
             timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     if result.returncode:
         # gh diagnostics may include authenticated download URLs.
         status = re.search(rb"HTTP (\d{3})", result.stderr)
         detail = f" (HTTP {status[1].decode()})" if status else ""
-        raise ValueError(f"GitHub CLI не получил ответ{detail}. Проверьте сеть, вход gh и доступ к Actions.")
+        raise GithubError(f"GitHub CLI не получил ответ{detail}. Проверьте сеть, прокси, вход gh и доступ к Actions.")
     if output is None:
         return json.loads(result.stdout)
 

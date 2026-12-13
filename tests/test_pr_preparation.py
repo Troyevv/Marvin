@@ -174,3 +174,84 @@ class Preflight(unittest.TestCase):
         self.assertEqual(compatibility.read_version(copy),(0x4D5602,7))
         self.assertFalse(Path(str(copy)+"-shm").exists())
         self.assertEqual(tx.inventory(self.root),before)
+
+
+class GithubRoute(unittest.TestCase):
+    def setUp(self):
+        import os
+        self.profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(tx, "PROFILE", self.profile))
+        self.enterContext(patch.dict(os.environ, {"https_proxy": "http://inherited.invalid", "NO_PROXY": "*",
+                                                  "All_Proxy": "old", "HTTP_PROXY": "old"}))
+        self.enterContext(patch.object(artifacts.shutil, "which", return_value="gh"))
+
+    def configure(self, mode):
+        from marvin.core.config import save, Settings, Route
+        save(self.profile, Settings(route=Route(mode=mode, host="::1", port=7777)))
+
+    def test_gh_metadata_and_stream_use_explicit_route_in_both_processes(self):
+        import io
+        import os
+        import subprocess
+        from marvin.core import ordinary
+        for mode in ("direct", "http", "socks5"):
+            self.configure(mode)
+            for admin in (False, True):
+                result = subprocess.CompletedProcess([], 0, b"{}", b"")
+                with (patch.object(ordinary, "elevated", return_value=admin),
+                      patch.object(ordinary, "OrdinaryChild") as elevated,
+                      patch.object(subprocess, "Popen") as start,
+                      patch.object(subprocess, "run", return_value=result) as run):
+                    elevated.return_value.capture.return_value = result
+                    child = start.return_value.__enter__.return_value
+                    child.stdout = io.BytesIO(b"ok")
+                    child.wait.return_value = 0
+                    artifacts.github("pulls")
+                    transfer = artifacts.Transfer(2, lambda *_: None)
+                    transfer.file = io.BytesIO()
+                    artifacts.github("actions/artifacts/3/zip", transfer)
+                    envs = ([call.args[1] for call in elevated.call_args_list] if admin else
+                            [run.call_args.kwargs.get("env"), start.call_args.kwargs.get("env")])
+                    self.assertEqual(len(envs), 2)
+                    for env in envs:
+                        self.assertIsNotNone(env)
+                        expected = {"NO_PROXY": "*"} if mode == "direct" else {
+                            key: mode + "://[::1]:7777" for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")}
+                        keys = {"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY"}
+                        self.assertEqual({k: v for k, v in env.items() if k.upper() in keys}, expected)
+                    self.assertEqual(os.environ["NO_PROXY"], "*")
+
+    def test_update_http_and_invalid_settings_never_fall_back(self):
+        from marvin.updates import feed
+        for mode in ("direct", "http", "socks5"):
+            self.configure(mode)
+            with patch.object(feed.httpx, "Client") as http:
+                feed.client()
+                options = http.call_args.kwargs
+                self.assertIs(options.get("trust_env"), False)
+                self.assertEqual(options["proxy"], None if mode == "direct" else mode + "://[::1]:7777")
+                self.assertTrue(options["follow_redirects"])
+                self.assertIn(feed.github_url, options["event_hooks"]["request"])
+        (self.profile/"settings.json").write_text('{"route":{"mode":"invalid"}}')
+        with patch.object(artifacts.subprocess, "run") as run, patch.object(feed.httpx, "Client") as http:
+            for request in (feed.client, lambda: artifacts.github("pulls")):
+                with self.assertRaisesRegex(feed.UpdateError, "маршрут"):
+                    request()
+            http.assert_not_called()
+            run.assert_not_called()
+
+    def test_proxy_failure_does_not_retry_or_expose_redirect(self):
+        from marvin.core import ordinary
+        from marvin.pr_testing.window import Acceptance
+        self.configure("socks5")
+        failure = Mock(returncode=1, stderr=b'HTTP 502 https://example.invalid/?sig=private')
+        with (patch.object(ordinary, "elevated", return_value=False),
+              patch.object(artifacts.subprocess, "run", return_value=failure) as run):
+            with self.assertRaises(artifacts.GithubError) as error:
+                artifacts.github("pulls")
+            run.assert_called_once()
+        panel = Acceptance("token", "marvin", self.profile)
+        panel.failure(error.exception)
+        self.assertIn("HTTP 502", panel.diagnostic)
+        self.assertIn("прокси", panel.diagnostic)
+        self.assertNotIn("private", panel.diagnostic)

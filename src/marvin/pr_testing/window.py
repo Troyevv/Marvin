@@ -135,8 +135,10 @@ class Acceptance(QObject):
             text = str(exc)
         elif isinstance(exc, tx.UpdateError) and str(exc).startswith("Недостаточно места"):
             text = "Недостаточно места для подготовки. Освободите место и повторите."
+        elif isinstance(exc, artifacts.GithubError):
+            text = f"{exc} Текущий сеанс сохранён."
         elif not self.build:
-            text = "Не удалось получить список PR. Проверьте сеть и вход в GitHub CLI."
+            text = "Не удалось получить список PR. Проверьте сеть, прокси и вход в GitHub CLI."
         else:
             text = "Подготовка не завершена. Текущий сеанс сохранён."
         action = "Обновите список и выберите подходящую сборку."

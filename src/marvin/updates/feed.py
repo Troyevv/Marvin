@@ -74,8 +74,20 @@ def github_url(request):
         raise UpdateError("Недопустимый адрес файла выпуска")
 
 
+def github_proxy():
+    from marvin.core.config import load
+    from .transaction import PROFILE
+
+    try:
+        route = load(PROFILE).route
+    except (OSError, ValueError) as exc:
+        raise UpdateError("Не удалось прочитать маршрут подключения к GitHub. Проверьте настройки Marvin.") from exc
+    return None if route.mode == "direct" else route.url()
+
+
 def client():
-    return httpx.Client(follow_redirects=True, timeout=30, headers={"User-Agent": "Marvin-Updater"},
+    return httpx.Client(proxy=github_proxy(), trust_env=False, follow_redirects=True, timeout=30,
+                        headers={"User-Agent": "Marvin-Updater"},
                         event_hooks={"request": [github_url]})
 
 
