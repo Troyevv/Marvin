@@ -495,10 +495,36 @@ class ElevatedCommandTest(unittest.TestCase):
         self.assertFalse(psutil.wait_procs(children, timeout=3)[1])
         with closing(uac._token()) as token:
             split = sec.GetTokenInformation(token, sec.TokenElevationType) == 2
-        ordinary = uac.dispatch(plan(probe, admin=False), lambda: None)
-        print("Command linked limited token available:", split, "outcome:", ordinary.status, flush=True)
-        self.assertEqual(ordinary.status, "exited", ordinary)
-        self.assertIn("False", ordinary.stdout)
+        # Inspect the actual child, independently of the worker handshake. On
+        # non-split hosts a medium SAFER token can still report TokenElevation.
+        start = uac._ordinary
+        observed = []
+
+        def observe(exe, args):
+            process = start(exe, args)
+            with closing(sec.OpenProcessToken(process, 8)) as token:
+                info = sec.GetTokenInformation
+                sid, _ = info(token, sec.TokenIntegrityLevel)
+                observed.append((info(token, sec.TokenElevation), info(token, sec.TokenElevationType),
+                                 sid.GetSubAuthority(sid.GetSubAuthorityCount() - 1)))
+            return process
+
+        with patch.object(uac, "_ordinary", observe):
+            ordinary = uac.dispatch(plan(probe, admin=False), lambda: None)
+        print("Command linked limited token available:", split, "worker (elevated, type, integrity):",
+              observed, "outcome:", ordinary.status, flush=True)
+        self.assertEqual(len(observed), 1)
+        elevated, kind, level = observed[0]
+        self.assertLessEqual(level, 0x2000)
+        if split:
+            self.assertEqual(kind, sec.TokenElevationTypeLimited)
+            self.assertFalse(elevated)
+        if elevated:
+            self.assertEqual(ordinary.status, "permission_denied", ordinary)
+            self.assertIsNone(ordinary.exit_code)
+        else:
+            self.assertEqual((ordinary.status, ordinary.exit_code), ("exited", 0), ordinary)
+            self.assertIn("False", ordinary.stdout)
         if not split:
             blocked = uac.dispatch(plan(probe), lambda: None)
             self.assertEqual(blocked.status, "permission_denied", blocked)
