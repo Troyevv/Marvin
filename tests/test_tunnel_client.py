@@ -126,7 +126,7 @@ class ClientTest(unittest.TestCase):
         from marvin.core import config, ordinary, tunnel
 
         config.prepare_profile(self.profile)
-        settings = Settings(client_path="@marvin", tunnel_id="tunnel_fixture",
+        settings = Settings(client_path="@marvin", tunnel_id="tunnel_" + "1" * 32,
                             route=Route(mode="socks5", port=9090), connect_at_start=True)
         client = self.profile / "clients" / tc.RELEASE / self.name
         client.parent.mkdir(parents=True)
