@@ -21,6 +21,8 @@ from .contracts import (
     Scope,
     Short,
 )
+from marvin.core.station_search import SystemFilter
+from .atlas import AtlasPage
 from .guidance import Address, GuidanceState
 from .stations import Origin, Sort, StationFilter, StationPage
 from .knowledge import Notebook
@@ -99,18 +101,25 @@ def register(gateway, module):
 
     @gateway.guarded(GAME, annotations=READ)
     async def edgpt_search_galaxy(
-        kind: Literal["station"],
-        station: StationFilter,
+        kind: Literal["station", "system"],
+        station: StationFilter | None = None,
+        system: SystemFilter | None = None,
         scope: DefaultScope = "",
         origin: Origin | None = None,
         sort: Sort = "distance_ly",
         limit: Limit = 10,
         cursor: Cursor | None = None,
-    ) -> Result[StationPage]:
-        """Find stationary Elite Dangerous ports. Requires edgpt_game. Example {"kind":"station","station":{"trader":"raw","pad":"auto","max_ly":70}}. Omit origin for the current system or pass an exact system name. Pad auto uses the active ship. All services, trader and module must match one port. For a specific module use station.module={"name":"Frame Shift Drive","class":6,"rating":"A","variant":"SCO"}. Omit variant for standard FSD. Only matched_module with its own outfitting_updated_at indicates an observed offer, never guaranteed stock. The outfitting service alone does not confirm equipment. Pad compatibility does not check ship slots. Sort by straight-line distance_ly or arrival_ls from arrival star, verified matches first. Returns items, origin mode, ship, source times, eligibility, provider state and coverage limits. Empty/partial samples do not prove absence. Check permits in game. Repeat identical filters with next_cursor, restart on stale_cursor. Use data.revision and an eligible item’s string system_address and market_id for edgpt_set_guidance only on explicit user request. No route edits. Local Journal only unless the player explicitly enables Spansh for MCP in Command. Then sends only reference system and filters on demand. Errors/429 may return dated cache or local records."""
+    ) -> Result[StationPage | AtlasPage]:
+        """Search Elite Dangerous ports or a system atlas. Requires edgpt_game. kind=system defaults to current system. For example {"kind":"system","system":{"name":"Sol","body_type":"moon"}}. Omit station and origin for atlas. Use an exact system_address from candidates if ambiguous. items contain bodies with local body_id, parent_id, source, source_time, temperature_k, gravity_g, arrival_ls and observed composition. Null means unknown. Ports in the atlas are informational. Check limitations and known_bodies; never assume full coverage. With local consent, Spansh receives system name or ID. For stations use kind=station with station filters. station.ship takes an exact sale model e.g. Python Mk II or Python_NX. Verify matched_ship and shipyard_updated_at. Shipyard service alone does not establish availability. Example {"kind":"station","station":{"trader":"raw","pad":"auto","max_ly":70}}. Omit origin for the current system or pass an exact system name. Pad auto uses the active ship. All services, trader and module must match one port. For a specific module use station.module={"name":"Frame Shift Drive","class":6,"rating":"A","variant":"SCO"}. Omit variant for standard FSD. Only matched_module with its own outfitting_updated_at indicates an observed offer, never guaranteed stock. The outfitting service alone does not confirm equipment. Pad compatibility does not check ship slots. Sort by straight-line distance_ly or arrival_ls from arrival star, verified matches first. Returns items, origin mode, ship, source times, eligibility, provider state and coverage limits. Empty/partial samples do not prove absence. Check permits in game. Repeat identical filters with next_cursor, restart on stale_cursor. Use data.revision and an eligible item’s string system_address and market_id for edgpt_set_guidance only on explicit user request. No route edits. Local Journal only unless the player explicitly enables Spansh for MCP in Command. Then sends only reference system and filters on demand. Errors/429 may return dated cache or local records."""
         access = gateway.probe.access
         epoch = access.require(GAME)
-        page = await module.galaxy.search(station, scope=scope, origin=origin, sort=sort,
+        if kind == "system":
+            if station is not None or origin is not None or sort != "distance_ly":
+                raise ValueError("invalid_argument")
+            system = system or SystemFilter()
+        elif system is not None or station is None:
+            raise ValueError("invalid_argument")
+        page = await module.galaxy.search(station or StationFilter(), system=system, scope=scope, origin=origin, sort=sort,
             limit=limit, cursor=cursor, grant=access.generation(GAME),
             check_grant=lambda: gateway.probe.check(GAME, epoch))
         response = result(page, page.source, revision=page.revision)

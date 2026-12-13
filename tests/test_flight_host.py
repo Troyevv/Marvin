@@ -322,6 +322,10 @@ def exercise(scenario, profile, directory):
                     sample.f.append(("Loadout", {"Ship":"python_nx","ShipID":73,"Modules":[]}))
                     sample.f.append(("Outfitting", dict(MarketID=BIG, StarSystem="Star 0", StationName="Station 0",
                         Items=[{"id":42,"Name":OFFER["ed_symbol"]}])))
+                    sample.f.append(("Shipyard", dict(MarketID=BIG, StarSystem="Star 0", StationName="Station 0",
+                        PriceList=[{"id":1,"ShipType":"Python_NX","ShipPrice":1000}])))
+                    sample.f.append(*[("Scan",dict(StarSystem="Sol",SystemAddress=10477373803,BodyID=i,
+                        BodyName=f"Sol {i}",StarType="G")) for i in range(43)])
                     value = sample.f.page()["flight"]
                     assert not value.get("route")
                     feed(value)
@@ -351,6 +355,20 @@ def exercise(scenario, profile, directory):
                     click(command, "applyOrigin")
                     QTest.qWait(240)
                     assert panel.stations.page["origin"] == "Sol"
+                    click(command,"atlasTab")
+                    QTest.qWait(550)
+                    assert panel.stations.atlas_phase=="done", (panel.stations.atlas_phase,messages[-4:])
+                    assert len(panel.stations.chart["items"])==43
+                    assert find(command,"atlasSystem").property("text")=="Sol"
+                    click(command,"stationSearchTab")
+                    click(command,"preset_ship")
+                    settle()
+                    find(command,"shipName").setProperty("text","Python")
+                    settle()
+                    click_delegate(command,"shipOption_python_nx")
+                    QTest.qWait(240)
+                    yard,=panel.stations.page["items"]
+                    assert yard["matched_ship"]["ed_symbol"]=="Python_NX" and not sample.calls
                     click(command, "copyStation")
                     assert app.clipboard().text() == "Station 0"
                     click(command, "stationGuide")
