@@ -26,6 +26,7 @@ foreach ($arm in 'baseline','instrumented','target') {
     $hook = Get-Content packaging/update-qa-hook.py -Raw -Encoding utf8
     $hook = $hook.Replace('shell_busy = getattr(panel, "defer_update_panel", None)', 'shell_busy = None')
     $hook = $hook.Replace('self.window.resize(1920, 1080)', 'self.window.resize(960, 680)')
+    $hook = $hook.Replace('                button.click()', '                (lab / "qa-button-ns").write_text(str(time.monotonic_ns()))' + "`n" + '                button.click()')
     $hook | Set-Content "$site/marvin_update_qa.py" -Encoding utf8NoBOM
     'import os; os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("MARVIN_QA_RELEASES") and __import__("marvin_update_qa")' | Set-Content "$site/update_qa.pth" -Encoding ascii
     & ./packaging/windows-installer.ps1 -Bundle $bundle -Version $version -Destination $dest -PublicKey $key
@@ -33,6 +34,11 @@ foreach ($arm in 'baseline','instrumented','target') {
     New-Item -Type Directory $out | Out-Null
     if (!$isTarget) {
         Copy-Item "$dest/*-Setup.exe" $out
+        & $python -c "import sys;sys.path.insert(0,'tests');import release_history_fixture as f; f.VERSIONS=['v0.1.0'];f.build(f.Path(sys.argv[1]),'v0.1.0',sys.argv[2])" $proof $rev
+        $env:MARVIN_SIGNING_KEY = $secret
+        & $python packaging/update-manifest.py $dest $version $rev "$proof/v0.1.0/release-notes-v1.json"
+        Remove-Item Env:MARVIN_SIGNING_KEY
+        Copy-Item "$dest/release-notes-v1.json*" $out
     } else {
         Copy-Item "$dest/*-full.nupkg" $out
         # A single signed target for both installed revisions. The two
