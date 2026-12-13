@@ -198,6 +198,7 @@ class EventSubscription:
             return device
 
         self.device = service.store.run(identity)
+        self.receiver_generation = service.store.run(get, "receiver_generation", "")
         try:
             self.consent = self.file.load_consent()
         except (OSError, ValueError, TypeError, RecursionError):
@@ -229,7 +230,7 @@ class EventSubscription:
         return generation
 
     def receiver_id(self, url):
-        return "sub_" + hashlib.sha256((self.device + self.name + url).encode()).hexdigest()[:32]
+        return "sub_" + hashlib.sha256((self.device + self.receiver_generation + self.name + url).encode()).hexdigest()[:32]
 
     def cancel_expiry_timer(self):
         if self.expiry_timer is not None:

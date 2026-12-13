@@ -50,14 +50,15 @@ def proof(digest, body, request=b""):
                        hashlib.sha256(request).digest() + body, "sha256").hex()
 
 
-def profile_device(core, legacy=None):
+def profile_device(core, legacy=None, *, isolated=False):
     """Import the existing Dot UUID once. A disabled Dot is not a dependency."""
     def read(db):
-        stored = db.execute("SELECT value FROM local_preferences WHERE name='desktop.id'").fetchone()
+        name = "desktop.lab_id" if isolated else "desktop.id"
+        stored = db.execute("SELECT value FROM local_preferences WHERE name=?", (name,)).fetchone()
         if stored:
             return canonical(stored[0])
         value = canonical(legacy) if legacy else str(uuid4())
-        db.execute("INSERT INTO local_preferences VALUES ('desktop.id',?)", (value,))
+        db.execute("INSERT INTO local_preferences VALUES (?,?)", (name, value))
         return value
 
     return core.run(read)

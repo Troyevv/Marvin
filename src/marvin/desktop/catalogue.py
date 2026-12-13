@@ -175,7 +175,7 @@ class Catalogue:
         self.gateway, self.switch = gateway, switch
         self.connected_mode = self.isolated and (self.path / "connected").exists()
         # A PR Testing copy must never use the original profile's ID or SSH credentials.
-        self.device_id = self.identity() if self.isolated else profile_device(core)
+        self.device_id = profile_device(core, isolated=self.isolated)
 
     def view(self, query="", page=0):
         invite = self.connection.invitation if self.connection else None
