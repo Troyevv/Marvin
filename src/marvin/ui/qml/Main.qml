@@ -9,7 +9,8 @@ ApplicationWindow {
     objectName: "controlCenter"
     title: Theme.profile.toUpperCase() + " · Центр управления"
     visible: false
-    WhatsNew { window: shell }
+    WhatsNew { id: updateNews; window: shell }
+    function showUpdateResult() { updateNews.open() }
     property bool returnedFromUpdate: false
     RestartUpdate { window: shell }
     DotConsent { id: dotConsent; window: shell }
