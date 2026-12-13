@@ -33,8 +33,8 @@ case = sys.argv[1]
 arm = "baseline" if case.startswith("base") else "instrumented"
 mode = case.removesuffix("Free")
 trace = not case.startswith("off")
-theme = "marvin" if mode in {"on02","on04","on06","on08","on10","min","kill","rollback","auto","off2"} else "covas"
-reenter = mode in {"close","min","kill","missing","probe","early","restore","main","cover","copy","migrate","killonly"}
+theme = "marvin" if mode in {"keyboard","migratekill","on02","on04","on06","on08","on10","min","kill","rollback","auto","off2"} else "covas"
+reenter = mode in {"close","min","kill","missing","probe","early","restore","main","cover","copy","migrate","killonly","keyboard","migratekill","killretry"}
 rollback = mode in {"rollback","restore"}
 lab = Path(os.environ["RUNNER_TEMP"]) / "pro01"
 out = lab / "evidence"
@@ -197,6 +197,11 @@ def capture(item, phase):
     if "palette-"+role not in last:
         last["palette-"+role]=True
         event("palette",role=role,dark=dark,light=light)
+    # An open modal dims the MARVIN palette below the initial threshold.
+    if role=="old" and phase=="waiting" and "old-handoff" not in pictures:
+        if end-last.setdefault("waiting_start",end) > 1_800_000_000:
+            pictures["old-handoff"]=frame
+            event("handoff_capture",end=end)
     if dark < 850 or light < 4:
         return
     if role=="viewer" and role not in seen:
@@ -230,10 +235,6 @@ def capture(item, phase):
         if last.get("acted") and end-last["acted"]>1_000_000_000 and "viewer-reopened" not in pictures:
             pictures["viewer-reopened"]=frame
             event("reopened",pid=item["pid"],end=end)
-    if role=="old" and phase=="waiting" and "old-handoff" not in pictures:
-        if end-last.setdefault("waiting_start",end) > 1_800_000_000:
-            pictures["old-handoff"]=frame
-            event("handoff_capture",end=end)
     if role=="viewer" and phase=="apply" and "viewer-install" not in pictures:
         if end-last.setdefault("apply_time",end)>2_000_000_000:
             pictures["viewer-install"]=frame
@@ -365,12 +366,12 @@ def observe(old, env):
                 when = "probe" if mode in ("main","probe","restore") else "waiting" if mode=="early" else "apply"
                 if mode=="copy": when="copy"
                 migrating=False
-                if mode=="migrate" and phase=="apply" and not acted:
+                if mode in ("migrate","migratekill") and phase=="apply" and not acted:
                     for log in trace_dir.glob("*.jsonl"):
                         with suppress(OSError,ValueError):
                             migrating=migrating or any(e["stage"]=="worker.sent" and e.get("phase")=="migrate"
                                 for e in (json.loads(line) for line in log.read_bytes().splitlines()))
-                if (reenter and not acted and phase==when and (mode!="migrate" or migrating) and "viewer" in seen and
+                if (reenter and not acted and phase==when and (mode not in ("migrate","migratekill") or migrating) and "viewer" in seen and
                         clock()-seen["viewer"] > 350_000_000 and
                         (mode!="restore" or last.get("error_kind") and "viewer-rollback" in pictures)):
                     proc = psutil.Process(item["pid"])
@@ -381,9 +382,14 @@ def observe(old, env):
                         assert not (tx.CURRENT/"Marvin.exe").exists()
                     acted = clock()
                     event("action", name=mode, pid=proc.pid, phase=phase)
-                    if mode=="min":
+                    if mode=="keyboard":
+                        assert gui.GetForegroundWindow()==item["hwnd"]
+                        win32api.keybd_event(wc.VK_ESCAPE,0,0,0)
+                        win32api.keybd_event(wc.VK_ESCAPE,0,wc.KEYEVENTF_KEYUP,0)
+                        event("escape",pid=proc.pid)
+                    elif mode=="min":
                         gui.ShowWindow(item["hwnd"], wc.SW_MINIMIZE)
-                    elif mode in ("kill","killonly"):
+                    elif mode in ("kill","killonly","migratekill","killretry"):
                         proc.kill()
                         if mode=="killonly":
                             retry=True
@@ -591,8 +597,8 @@ def main():
     if reenter:
         action,=[e for e in events if e["kind"]=="action"]
         reopened,=[e for e in events if e["kind"]=="reopened"]
-        assert (reopened["pid"]!=action["pid"])==(mode in ("kill","killonly"))
-        if mode not in ("kill","killonly","cover"):
+        assert (reopened["pid"]!=action["pid"])==(mode in ("kill","killonly","migratekill","killretry"))
+        if mode not in ("kill","killonly","cover","migratekill","killretry"):
             assert last.get("iconic")
     if mode=="dnd":
         assert last.get("return")=="deferred" and "new" not in seen
