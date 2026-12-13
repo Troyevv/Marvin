@@ -105,6 +105,7 @@ class LocalMCP:
         self.shell = None
         self.admin_key = None
         self.app = self.gateway.streamable_http_app()
+        self.events = None
         self.version = version("marvin-server")
 
     def enable_admin(self, directory):
@@ -207,6 +208,8 @@ class LocalMCP:
                             if session:
                                 return await Response(status_code=403)(scope, receive, send)
                             # Gateway rechecks grants even if publication raced a revoke.
+                    if not admin and self.events:
+                        return await self.events(scope, receive, send)
                     return await self.app(scope, receive, send)
                 finally:
                     admin_session.reset(token)

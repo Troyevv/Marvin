@@ -484,6 +484,8 @@ class Catalogue:
                     if not self.connected_mode:
                         await self.switch(True)
                 self.action = ""
+            if self.connected_mode and link.requests:
+                link.requests.server_mode(True, link.binding)
             self.update("connected")
             while child.poll() is None:
                 if self.action == "rename":
@@ -507,6 +509,8 @@ class Catalogue:
                 else:
                     self.roster(reply)
         finally:
+            if self.connected_mode and link.requests:
+                link.requests.server_mode(True)
             if reading:
                 reading.cancel()
                 await asyncio.gather(reading, return_exceptions=True)

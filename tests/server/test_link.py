@@ -157,3 +157,50 @@ class Devices(unittest.IsolatedAsyncioTestCase):
         denied = await self.route("call_device_tool", **args)
         self.assertEqual(denied.structuredContent["code"], "source_unavailable")
         self.assertEqual(denied.structuredContent["device_id"], args["device_id"])
+
+    async def test_authenticated_mcp_events_route_all_three_channels(self):
+        async with self.app.app.router.lifespan_context(self.app.app):
+            await self.events_contract()
+
+    async def events_contract(self):
+        import asyncio
+        from marvin.core.event_schema import EVENTS
+
+        client = await self.enterAsyncContext(httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=self.app), base_url="http://" + self.app.host,
+            headers={"Accept": "application/json, text/event-stream", "X-Marvin-Origin": self.app.key}))
+
+        async def rpc(method, **params):
+            response = await client.post("/mcp", json=dict(jsonrpc="2.0", id=1, method=method, params=params))
+            self.assertEqual(response.status_code, 200)
+            return response.json()
+
+        hello = await rpc("initialize", protocolVersion="2025-11-25", capabilities={},
+                          clientInfo=dict(name="lab", version="1"))
+        self.assertIn("events", hello["result"]["capabilities"])
+        listing = (await rpc("events/list"))["result"]["events"]
+        self.assertEqual(set(EVENTS), {event["name"] for event in listing})
+        self.assertTrue(all(event["inputSchema"]["required"] == ["device_id"] for event in listing))
+        first = next(iter(EVENTS))
+        self.assertIn("error", await rpc("events/subscribe", name=first))
+        args, session = await self.attach(0, [dict(name=STATUS, read=True, grant="read", schema={}, description="Read")])
+        live = self.app.gateway.devices.sessions[args["device_id"]]
+        seq = 3
+        for event in EVENTS:
+            for method in ["events/subscribe", "events/unsubscribe"]:
+                poll = asyncio.create_task(self.post(0, "poll", session, seq, revision=args["expected_revision"],
+                                                     events=list(EVENTS)))
+                async with asyncio.timeout(2):
+                    while not live.receiver:
+                        await asyncio.sleep(.01)
+                wrong = await rpc(method, name=event, arguments=dict(device_id=self.rows[1].device_id))
+                self.assertEqual(wrong["error"]["message"], "source_unavailable")
+                pending = asyncio.create_task(rpc(method, name=event, arguments=dict(device_id=args["device_id"])))
+                call = (await poll).json()["call"]
+                self.assertEqual(call["event_method"], method)
+                self.assertEqual(call["params"], dict(name=event, arguments={}))
+                self.assertEqual(call["device_id"], args["device_id"])
+                response = await self.post(0, "reply", session, seq+1, result=dict(request_id=call["request_id"], receipt={}))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual((await pending)["result"], {})
+                seq += 2
