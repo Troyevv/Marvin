@@ -125,7 +125,12 @@ class CodexConnection(RetryComponent):
 class StationSearch(RetryComponent):
     op: Literal["edgpt_station_search"]
     action: Literal["start", "read", "cancel", "access", "status", "guide", "release", "clipboard",
-                    "library", "favorite", "forget", "verify", "refine", "mark"]
+                    "library", "favorite", "forget", "verify", "refine", "mark",
+                    "expedition", "begin_expedition", "end_expedition"]
+    trip_name: str = Field("", max_length=60)
+    goal_cr: int | None = Field(None, strict=True, ge=1, le=999999999999999)
+    stop_id: str | None = Field(None, pattern=r"^[1-9][0-9]{0,18}$")
+    journal_tab: Literal["stops", "archive", "samples", "sales", "events", "bodies"] = "stops"
     body_id: str | None = Field(None, pattern=r"^(0|[1-9][0-9]{0,9})$")
     genus: str = Field("", max_length=128)
     skipped: bool | None = None

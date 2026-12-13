@@ -15,11 +15,11 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from marvin.core.config import Model
-from marvin.core.modules import Module
 from marvin.core.operations import Digest, Id, canonical, sha
 from marvin.core.storage import audit
 from marvin.mcp.groups import ProviderTool
 from . import root_recovery as recovery
+from .linux import Linux
 from .operations import OwnerDecision, RootPlan, ShellPlan
 from .root_worker import ROOT_SOCKET, Script, SignedScript
 from .shell_worker import Command, Output, SOCKET
@@ -169,14 +169,11 @@ def dispatch(command, check, connection=None, access=None):
     return result
 
 
-class Shell(Module):
+class Shell(Linux):
     def __init__(self, core, admin_valid):
-        super().__init__(core.registry.catalog.modules["linux"], {})
-        self.core = core
+        super().__init__(core)
         self.admin_valid = admin_valid
         self.ops = core.operations
-        self.access = core.registry.access
-        self.session = None
         self.deadline = 0
         self.revision = uuid4().hex
         self.temporary = set()
@@ -189,7 +186,6 @@ class Shell(Module):
         self.outputs = OrderedDict()
         self.loop = asyncio.get_running_loop()
         self.timer = None
-        self.published = None
         self.ops.register_provider("linux_command", self)
         self.ops.register_provider("linux_root", self)
 
@@ -210,6 +206,7 @@ class Shell(Module):
                 if not self.access.permanent[grant].value:
                     self.access.set_grant(grant, False)
             self.temporary.clear()
+            self._published = None
             self.core.registry.gateway.remove_group("linux")
             self.ops.core.run(audit, "shell." + reason, old)
             self.core._journal.record()
@@ -486,11 +483,9 @@ class Shell(Module):
     async def cancel(self, request: Lookup) -> Result:
         return await asyncio.to_thread(self.result, request.operation_id, True)
 
-    def publish(self):
+    def command_tools(self):
         with self.access.lock:
             self.route()
-            if self.published == self.session:
-                return
             tools = []
             for name, handler, help_text in (
                 ("run_command", self.run, "Queue one unprivileged noninteractive /bin/sh command. Absolute cwd, "
@@ -521,5 +516,4 @@ class Shell(Module):
                     annotations=ToolAnnotations(readOnlyHint=name == "get_operation",
                                                 destructiveHint=name != "get_operation", idempotentHint=name != "confirm_access"),
                 ))
-            self.core.registry.gateway.replace_group(self, tuple(tools))
-            self.published = self.session
+            return tuple(tools)

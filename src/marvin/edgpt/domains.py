@@ -54,6 +54,21 @@ def credits(value):
     return value if type(value) is int and 0 <= value < 2**63 else None
 
 
+def organic_receipt(data):
+    """Journal §12.24. Keep every line, including identical sales of separate sets."""
+    lines = data.get("BioData")
+    if not isinstance(lines, list) or not lines:
+        return None
+    base = bonus = 0
+    for line in lines:
+        if not isinstance(line, dict) or any(credits(line.get(k)) is None for k in ("Value", "Bonus")):
+            return None
+        base += line["Value"]
+        bonus += line["Bonus"]
+    if credits(base + bonus) is not None:
+        return base, bonus
+
+
 def finances(e, d):
     a = e.action
     balance = amount = None
@@ -66,12 +81,9 @@ def finances(e, d):
         elif credits(d.get("Withdraw")) is not None:
             amount = d["Withdraw"]
     elif a == "SellOrganicData":
-        sales = records(d, "BioData")
-        if sales and all(
-            credits(i.get("Value")) is not None and credits(i.get("Bonus")) is not None
-            for i in sales
-        ):
-            amount = sum(i["Value"] + i["Bonus"] for i in sales)
+        receipt = organic_receipt(d)
+        if receipt is not None:
+            amount = sum(receipt)
     elif a in INCOME or a in COST:
         field = INCOME.get(a) or COST[a]
         value = credits(d.get(field))

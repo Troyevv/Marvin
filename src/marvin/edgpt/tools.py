@@ -165,7 +165,7 @@ def register(gateway, module):
     def section_tool(section, name):
         async def query(
             scope: DefaultScope = "",
-            view: Literal["current", "activity", "science"] if section == "exploration" else VIEW = "current",
+            view: Literal["current", "activity", "science", "expedition"] if section == "exploration" else VIEW = "current",
             cursor: Cursor | None = None,
             limit: Limit = 20,
         ) -> Result[GamePage]:
@@ -178,7 +178,7 @@ def register(gateway, module):
             description="Read "
             + DOMAINS[section]
             + ". Use view=current for projected records or activity for event history."
-            + (" Use view=science for current-system FSS, biological bodies, DSS genera, separate Journal observations and partial base CR estimates without bonuses. ScanOrganic cycles, progress and skips are per body. Only Analyse completes a set. Use fresh position_time only. Never treat candidates as confirmed." if section == "exploration" else "")
+            + (" Use view=science for current-system FSS, biological bodies, DSS genera, separate Journal observations and partial base CR estimates without bonuses. ScanOrganic cycles, progress and skips are per body. Only Analyse completes a set. Use fresh position_time only. Never treat candidates as confirmed. Use view=expedition for local expedition_summary (observed aboard sets, base and conditional bonus in CR, coverage and resume), expedition_interval (UTC start/end, elapsed and play seconds, goal, sales during the period and attributable CR/h), expedition_finding (Analyse by system/body/species), expedition_sale (Journal event ID and zero-based line index, actual Value and Bonus in CR, attribution), expedition_stop and expedition_event. Match trip_id and stop_id within scope. Uncertain sales or losses are not confirmed inventory. No game input or writes." if section == "exploration" else "")
             + PAGE_HELP,
         )(query)
 

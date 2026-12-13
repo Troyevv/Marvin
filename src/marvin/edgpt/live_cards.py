@@ -5,6 +5,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from typing import Literal
 
+from .domains import organic_receipt
 from .player_labels import SHIPS, material, mission_goal, mission_name, utc_time
 from .player_labels import name as display_name
 
@@ -450,9 +451,22 @@ def activity_card(change):
                 state,
                 instrument=hud,
             )
+        if a == "SellOrganicData":
+            receipt = organic_receipt(d)
+            if receipt is None:
+                hud = Instrument("discovery", "planet", "ПРОДАЖА", "Учтена",
+                                 state="Сумма неизвестна · неполные данные", tone="caution")
+            else:
+                base, bonus = receipt
+                hud = Instrument(
+                    "discovery", "planet", "ПОЛУЧЕНО", number(base + bonus), "CR",
+                    "Продажа подтверждена · наборов " + str(len(d["BioData"])), "success",
+                    [fact("Базовая выплата", number(base, " CR")), fact("Фактический бонус", number(bonus, " CR"))],
+                )
+            return Card("exploration", "Проданы биоданные", hud.state, hud.readings, priority=2, instrument=hud)
         return Card(
             "exploration",
-            "Проданы биоданные" if a == "SellOrganicData" else "Запись Кодекса",
+            "Запись Кодекса",
             display_name(d.get("Name_Localised")),
             instrument=Instrument(
                 "discovery",

@@ -56,6 +56,13 @@ class SearchFixture(QObject):
         from marvin.ui.stations import StationPanel
         return StationPanel.organismPhotos(self, genus, species_id, variant)
 
+    expeditionChanged = Signal()
+    expeditionState = Property("QVariantMap",lambda s:getattr(s,"trip",{}),notify=expeditionChanged)
+
+    @Slot(str,"QVariantMap")
+    def journal(self, action, fields):
+        self.bridge.journal(action,fields)
+
     surfaceMarked = Signal(bool)
     @Slot(str,str,str,bool)
     def markSurface(self,address,body,genus,skipped):
@@ -521,6 +528,105 @@ def capture(profile, output):
                 assert row["author"] in credit.property("text")
                 if row["colour"]:
                     assert "Пример" in credit.property("text")
+    from datetime import timedelta
+    from test_edgpt_expedition import SALE, scan
+    from test_edgpt_surface import event
+    from marvin.edgpt.galaxy import GalaxySearch
+    from marvin.ui.stations import StationPanel
+    from marvin.core.ipc import StationSearch
+    f = cockpit.Flight()
+    try:
+        f.setUp()
+        now = f.clock
+        def intervals(db):
+            for i, name, begin, end in [(1,"Прошлый рейс",now-timedelta(days=3),now-timedelta(days=2)),
+                                         (2,"Odyssey",now-timedelta(hours=13),None)]:
+                db.execute("INSERT INTO knowledge_expeditions VALUES(?,?,?,?,?,?)",
+                           (i,f.initial["flight"]["scope"],name,begin.isoformat(),end and end.isoformat(),20000000))
+        f.store.run(intervals)
+        f.clock -= timedelta(hours=12)
+        for i, name in enumerate(("Sol","61 Cygni","Iris Sector DL-Y d9")):
+            f.append(("FSDJump",dict(SystemAddress=40+i,StarSystem=name)))
+            f.clock += timedelta(minutes=28)
+        f.append(scan(SystemAddress=42))
+        f.page()
+        f.append(("SellOrganicData",dict(MarketID=11,BioData=[SALE])))
+        # Historical sales must not reappear on the HUD. Use a separate live receipt.
+        assert not f.page()["cards"]
+        live = cockpit.Flight()
+        try:
+            live.setUp()
+            live.append(("SellOrganicData",dict(MarketID=11,BioData=[SALE])))
+            packet=live.page()
+            panel.view=dict(packet["flight"],primary=packet["cards"][0])
+            panel.flightChanged.emit()
+            snap(hud,"expedition-sale")
+            hud.hide()
+        finally:
+            live.doCleanups()
+        f.clock=now-timedelta(minutes=40)
+        f.append(*example())
+        for i in [3,4]:
+            f.clock+=timedelta(minutes=8)
+            f.append(event("Analyse",Body=i))
+        f.page()
+        fix(f,0,"Log")
+        f.clock+=timedelta(minutes=7)
+        fix(f,620,"Sample")
+        panel.view=f.page()["flight"]
+        # Real trusted controller and command, with the local socket replaced by a direct call.
+        search=GalaxySearch(f.module)
+        bridge=panel.stations.bridge=StationPanel(panel)
+        def receive_page():
+            panel.stations.trip=bridge.expeditionState
+            panel.stations.expeditionChanged.emit()
+        bridge.expeditionChanged.connect(receive_page)
+        def request(op,fields,receive,*,key,trusted):
+            assert trusted and op=="edgpt_station_search"
+            cmd=StationSearch(op=op,panel_token="a"*64,**fields)
+            reply=search.expedition(cmd)
+            if cmd.action!="expedition":
+                panel.actions.append((cmd.action,{k:v for k,v in fields.items() if k not in ("pilot","action","intent")}))
+            receive(reply)
+        panel.request=request
+        panel.flightChanged.emit()
+        click(command,"expeditionTab")
+        snap(command,"expedition-minimum")
+        assert item(command,"tripName").property("text")=="Odyssey"
+        assert item(command,"tripPayment").property("text").split()==["12","077","500","CR"]
+        command.setProperty("availableWidth",1651)
+        command.setProperty("availableHeight",886)
+        snap(command,"expedition")
+        click(command,"tripStop1")
+        assert item(command,"tripSystem").property("text")=="61 Cygni"
+        click(command,"tripStop3")
+        click(command,"tripSamples")
+        snap(command,"expedition-samples")
+        click(command,"tripBack")
+        click(command,"tripHistory")
+        snap(command,"expedition-history")
+        click(command,"tripOpen0")
+        assert item(command,"tripName").property("text")=="Прошлый рейс"
+        click(command,"tripHistory")
+        click(command,"tripResume")
+        assert item(command,"sampleProgress").property("text")=="2 из 3 образцов"
+        click(command,"expeditionTab")
+        click(command,"tripAction")
+        click(command,"tripCancel")
+        assert item(command,"tripName").property("text")=="Odyssey"
+        click(command,"tripAction")
+        click(command,"tripConfirm")
+        assert panel.actions[-1]==("end_expedition",{"entry":"2"})
+        click(command,"tripAction")
+        assert not item(command,"tripConfirm").isEnabled()
+        item(command,"tripTitle").setProperty("text","  Путь  ")
+        item(command,"tripGoal").setProperty("text","12000000000")
+        click(command,"tripConfirm")
+        assert panel.actions[-1]==("begin_expedition",{"trip_name":"Путь","goal_cr":12000000000})
+        assert item(command,"tripName").property("text")=="Путь"
+        click(command,"surfaceTab")
+    finally:
+        f.doCleanups()
     panel.view, panel.ui = before
     panel.flightChanged.emit()
     panel.flightUiChanged.emit()
@@ -874,7 +980,7 @@ def capture(profile, output):
     assert frame_swaps == hidden, "Hidden flight views keep requesting frames"
     failures = [message for message in messages if any(word in message for word in ("Error", "Unable", "Binding loop", "Cannot assign", "ReferenceError", "TypeError"))]
     result = {"profile": profile, "qml": "real Qt Quick", "facts": "synthetic fixture only", "timings": timings,
-              "checks": ["create", "local species, next frame, zoom, refresh and reset", "HUD-A readings at 557 and 320", "P0 during transition", "route viewport excludes toolbar at zoom 1/3 and normal/minimum size", "zoom", "stable selection", "section round trip", "minimum", "short window", "150% scroll", "source disclosure", "unknown", "arrived", "passive instrument and registered-hotkey hint", "escape", "finite motion", "no hidden frame swaps"],
+              "checks": ["create", "X3 stops, sale, archive, resume, cancel, finish and start", "local species, next frame, zoom, refresh and reset", "HUD-A readings at 557 and 320", "P0 during transition", "route viewport excludes toolbar at zoom 1/3 and normal/minimum size", "zoom", "stable selection", "section round trip", "minimum", "short window", "150% scroll", "source disclosure", "unknown", "arrived", "passive instrument and registered-hotkey hint", "escape", "finite motion", "no hidden frame swaps"],
               "animation": {"samples": motion, "settled_frame_swaps": settled_swaps,
                             "hidden_frame_swaps": {name: frame_swaps[name] - hidden[name] for name in windows},
                             "measurement": "observed Qt frameSwapped callbacks; grabWindow snapshots can request frames; not compositor or game FPS"},
