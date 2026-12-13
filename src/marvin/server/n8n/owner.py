@@ -76,7 +76,8 @@ def details(target):
         for name, field in schema.properties.items():
             kind = types[field.type]
             required = "обязательный" if name in (schema.required or ()) else "необязательный"
-            parts.append(f"<li>{escape(name)} · {kind} · {required}</li>")
+            hint = f" — {escape(field.description)}" if field.description else ""
+            parts.append(f"<li>{escape(name)} · {kind} · {required}{hint}</li>")
         parts.append("</ul>" if schema.properties else "</ul>Нет параметров")
     parts.append(f"""<details><summary>Публикация и точная схема</summary>
     <p>Workflow n8n · {escape(target.n8n_workflow_id)}<br>Версия · {escape(target.n8n_published_version_id)}</p>

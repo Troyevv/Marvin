@@ -4,7 +4,9 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import re
 import socket
+from time import monotonic
 import sys
 import unittest
 from unittest.mock import patch
@@ -12,6 +14,7 @@ from unittest.mock import patch
 import httpx
 
 from marvin.server.n8n.management import PREFIX, LIMIT
+from marvin.server.n8n.owner import COOKIE, PATH, Owner, derive
 from marvin.server.n8n.runtime import workflows, private
 from marvin.server.operator import exchange, operator_socket
 from marvin.server.runtime import open_core
@@ -71,6 +74,118 @@ class PrivateTests(Fixture, unittest.IsolatedAsyncioTestCase):
         out, err = await asyncio.wait_for(proc.communicate(wire(data) if data else b""), 15)
         self.assertEqual(proc.returncode, 0 if success else 1, err[-100:])
         return json.loads(out) if success else err
+
+    async def browser(self):
+        salt = b"s" * 16
+        verifier = salt + await asyncio.to_thread(derive, "test-only", salt)
+        self.owner = self.api.reg.owner = self.api.owner = Owner(
+            self.api, "https://owner.test", "https://forms.test", verifier)
+        return await self.enterAsyncContext(httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=self.owner), base_url=self.owner.origin,
+            headers={"Origin": self.owner.origin}, trust_env=False))
+
+    async def sign_in(self, browser, url):
+        login = await browser.post(url, data={"secret": "test-only"})
+        self.assertEqual(login.status_code, 303)
+        cookie = login.headers["set-cookie"]
+        for part in (COOKIE, "HttpOnly", "SameSite=lax", "Secure", "Path=/", "Max-Age=2592000"):
+            self.assertIn(part, cookie)
+        self.assertNotIn("Domain", cookie)
+
+    async def plan(self, browser, item):
+        page = await browser.get(item["approval_url"])
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page.headers["cache-control"], "no-store")
+        self.assertIn("frame-ancestors 'none'", page.headers["content-security-policy"])
+        self.assertNotIn("header-1", page.text)
+        fields = dict(re.findall('type="hidden" name="(.*?)" value="(.*?)"', page.text))
+        self.assertEqual(fields["digest"], item["digest"])
+        return dict(fields, choice="approve")
+
+    async def test_browser_bound_decision_and_private_result(self):
+        browser = await self.browser()
+        item = (await self.submit(create())).json()
+        oid, url = item["operation_id"], item["approval_url"]
+        self.assertEqual(url, self.owner.origin + PATH + oid)
+        self.assertNotIn(item["digest"], (await browser.get(url)).text)
+        self.assertEqual((await browser.get(url, headers=auth(PROPOSE))).status_code, 403)
+        self.assertEqual((await browser.post(url, data={"secret": PROPOSE})).status_code, 403)
+        await self.sign_in(browser, url)
+        form = await self.plan(browser, item)
+        for headers in ({"Origin": "https://forms.test"}, {"Host": "wrong"}, auth(READ)):
+            self.assertEqual((await browser.post(url, data=form, headers=headers)).status_code, 403)
+        for bad in (dict(digest="0"*64), dict(challenge="x"), dict(extra="x"), dict(choice="bad")):
+            self.assertEqual((await browser.post(url, data=form | bad)).status_code, 403)
+        self.assertFalse(self.core.jobs.recent())
+        before = len(self.peer.gets)
+        result = await browser.post(url, data=form)
+        self.assertEqual(result.status_code, 303)
+        self.assertEqual(result.headers["location"], "https://forms.test/webhook/marvin-result?id=" + oid)
+        self.assertEqual((await browser.post(url, data=form)).status_code, 403)
+        async with asyncio.timeout(6):
+            while (await self.http.get("proposals/" + oid)).json()["state"] != "succeeded":
+                await asyncio.sleep(.02)
+        self.assertGreaterEqual(len(self.peer.gets) - before, 2)  # approval and worker
+        self.assertEqual(len(self.core.jobs.recent()), 1)
+        for route in ("proposals/" + oid, "registrations/echo"):
+            self.assertEqual((await self.http.get(route, headers=auth(PROPOSE))).status_code, 403)
+        record = (await self.http.get("registrations/echo")).json()
+        self.assertEqual(record["input_schema"], create()["input_schema"])
+        self.assertNotIn("credential_ref", record)
+        self.assertFalse(self.peer.posts)
+
+    async def test_session_expiry_logout_and_separate_proposals(self):
+        browser = await self.browser()
+        first, second = [(await self.submit(create(key=k))).json() for k in ("a", "b")]
+        url = first["approval_url"]
+        await self.sign_in(browser, url)
+        form = await self.plan(browser, first)
+        token = browser.cookies[COOKIE]
+        with patch("marvin.server.n8n.owner.monotonic", return_value=monotonic() + 86400):
+            self.assertIsNotNone(self.owner.session(token))
+        other = await self.plan(browser, second)
+        wrong = dict(form, digest=other["digest"])
+        self.assertEqual((await browser.post(second["approval_url"], data=wrong)).status_code, 403)
+        denied = await browser.post(second["approval_url"], data=dict(other, choice="deny"))
+        self.assertEqual(denied.status_code, 303)
+        self.assertEqual((await self.http.get("proposals/" + second["operation_id"])).json()["state"], "cancelled")
+        operator = await self.cli("workflows", "apply", data=create())
+        self.assertEqual((await browser.get(PATH + operator["operation_id"])).status_code, 403)
+        self.assertEqual((await browser.post(url, data=dict(form, choice="logout"))).status_code, 200)
+        self.assertNotIn(token, self.owner.sessions)
+        await self.sign_in(browser, url)
+        self.assertEqual((await browser.post(url, data=form)).status_code, 403)
+        fresh = await self.plan(browser, first)
+        with patch("marvin.server.n8n.owner.monotonic", return_value=monotonic() + 30*86400):
+            self.assertEqual((await browser.post(url, data=fresh)).status_code, 403)
+        self.assertFalse(self.core.jobs.recent())
+
+    async def test_browser_rechecks_publication_and_revocation(self):
+        browser = await self.browser()
+        item = (await self.submit(create())).json()
+        url = item["approval_url"]
+        await self.sign_in(browser, url)
+        form = await self.plan(browser, item)
+        self.graphs["wf1"]["settings"]["timezone"] = "Asia/Tokyo"
+        self.assertEqual((await browser.post(url, data=form)).status_code, 403)
+        self.assertEqual((await self.http.get("proposals/" + item["operation_id"])).json()["state"], "failed")
+        self.api.revoke()
+        self.assertEqual((await browser.get(url)).status_code, 403)
+        self.assertFalse(self.core.jobs.recent())
+        self.assertFalse(self.peer.posts)
+
+    async def test_template_is_an_explicit_alternative_to_allowed_ids(self):
+        source = self.api.reg.source
+        source.allowed = frozenset()
+        self.assertEqual((await self.http.get("candidates")).json()["items"], [])
+        self.assertEqual((await self.submit(create())).status_code, 403)
+        source.home_template = True
+        self.assertEqual(len((await self.http.get("candidates")).json()["items"]), 1)
+        self.assertEqual((await self.submit(create())).status_code, 200)
+        self.graphs["wf1"]["activeVersion"]["nodes"][0]["credentials"]["httpHeaderAuth"]["id"] = "unknown"
+        self.assertEqual((await self.http.get("candidates")).json()["items"], [])
+        self.assertEqual((await self.submit(create(key="other"))).status_code, 403)
+        self.assertFalse(self.peer.posts)
 
     async def test_proposal_decision_worker_mcp_and_cli(self):
         candidates = await self.http.get("candidates")

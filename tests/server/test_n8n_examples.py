@@ -142,3 +142,50 @@ class ExampleTests(unittest.TestCase):
         self.assertEqual(env["EXECUTIONS_DATA_SAVE_ON_ERROR"], "none")
         self.assertEqual(env["EXECUTIONS_DATA_SAVE_ON_SUCCESS"], "none")
         self.assertIn("/healthz/readiness", str(service["healthcheck"]["test"]))
+
+
+class HomeFormTests(unittest.TestCase):
+    def setUp(self):
+        self.flow = json.loads((ROOT / "marvin-tools.json").read_bytes())
+        self.nodes = {n["name"]: n for n in self.flow["nodes"]}
+
+    def test_private_import_and_only_one_write(self):
+        self.assertIs(self.flow["active"], False)
+        for setting in ("saveDataSuccessExecution", "saveDataErrorExecution"):
+            self.assertEqual(self.flow["settings"][setting], "none")
+        self.assertFalse(self.flow["settings"]["saveExecutionProgress"])
+        self.assertFalse(self.flow["settings"]["saveManualExecutions"])
+        writes = []
+        for node in self.nodes.values():
+            self.assertNotIn("credentials", node)
+            kind, params = node["type"].split(".")[-1], node["parameters"]
+            if kind in ("formTrigger", "webhook"):
+                self.assertEqual(params["authentication"], "basicAuth")
+            if kind == "httpRequest":
+                self.assertTrue(params["url"].startswith("=http://127.0.0.1:18767/v1/n8n-management/"))
+                self.assertFalse(params["options"]["redirect"]["redirect"]["followRedirects"])
+                self.assertEqual(params["genericAuthType"], "httpHeaderAuth")
+                if params.get("method", "GET") != "GET":
+                    writes.append(params["url"].split("/")[-1])
+        self.assertEqual(writes, ["proposals"])
+        self.assertEqual(self.nodes["Результат"]["parameters"]["path"], "marvin-result")
+        self.assertEqual(self.nodes["Открыть Marvin"]["parameters"]["redirectUrl"], "={{ $json.approval_url }}")
+        self.assertEqual(self.nodes["Параметры"]["parameters"]["defineForm"], "json")
+        for outputs in self.flow["connections"].values():
+            for branch in outputs["main"]:
+                for edge in branch:
+                    self.assertIn(edge["node"], self.nodes)
+
+    @unittest.skipUnless(shutil.which("node"), "Requires Node.js for the n8n Code node")
+    def test_result_escapes_titles_and_never_echoes_raw_status(self):
+        script = self.nodes["Ответ"]["parameters"]["jsCode"]
+        for state, expected in (("succeeded", "Зарегистрирован"), ("running", "Применяется"),
+                                ("cancelled", "Каталог не изменён"), ("unknown", "Статус недоступен")):
+            data = dict(state=state, error="raw_error", digest="secret_digest",
+                        preview=dict(title="<script>alert(1)</script>", action="create"))
+            program = "const $json=" + json.dumps(data) + ";console.log((()=>{" + script + "})()[0].json.html)"
+            html = subprocess.check_output(["node", "-e", program], timeout=5).decode()
+            self.assertIn(expected, html)
+            self.assertIn("&lt;script&gt;", html)
+            for hidden in ("raw_error", "secret_digest", "<script>"):
+                self.assertNotIn(hidden, html)

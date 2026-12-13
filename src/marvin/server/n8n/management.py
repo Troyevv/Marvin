@@ -171,7 +171,7 @@ class Management:
                     raise ValueError("workflow_not_found")
                 target = row.manifest
                 return dict(describe(self.reg, row), catalogue_revision=snapshot.revision,
-                            description=target.description,
+                            description=target.description, published_version=target.n8n_published_version_id,
                             input_schema=target.input_schema.model_dump(exclude_none=True),
                             output_schema=target.output_schema.model_dump(exclude_none=True))
         if match := re.fullmatch(r"registrations/([a-z][a-z0-9_]{0,39})/readiness", path):
