@@ -274,7 +274,21 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
 
 
 if __name__ == "__main__":
-    with patch.object(audit, "operate", operate):
-        audit.main()
-    from installed_sensor_component import exercise
-    exercise(Path(sys.argv[1]))
+    if sys.argv[-1] == "--ordinary":
+        from marvin.system.native_directory_scan import require_ordinary_token
+        require_ordinary_token()
+        sys.argv.pop()
+        with patch.object(audit, "operate", operate):
+            audit.main()
+    else:
+        import subprocess
+        from installed_sensor_component import exercise
+
+        out = Path(sys.argv[1]).resolve()
+        out.mkdir(parents=True, exist_ok=True)
+        script = Path(__file__).with_name("installed_system_account.ps1")
+        result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(script),
+                                 "-Python", sys.executable, "-OutputDirectory", str(out / "monitor")])
+        # Exercise the signed package independently, retaining either failure.
+        exercise(out)
+        result.check_returncode()

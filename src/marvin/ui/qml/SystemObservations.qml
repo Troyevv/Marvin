@@ -54,8 +54,11 @@ ColumnLayout {
         saved.cpuTempMeasuredAt > (h.cpuTempMeasuredAt || 0) && !inspection.result.stale
             && (!inspection.result.monitoring || !h.measuredAt || h.measuredAt - saved.cpuTempMeasuredAt < 45) ? saved : h
     readonly property var cpuTemp: cpu.cpuTemp
-    readonly property var gpuSensor: rows.find(r=>r.source==="nvtemp")
-    readonly property var gpuTemp: h.gpuTemp ?? metric(gpuSensor,"temperature")
+    readonly property var gpuSensor: inspection.result.gpuReading || ({})
+    readonly property var gpuTemp: h.gpuTemp ?? gpuSensor.gpuTemp
+    function temperature(value) {
+        return value == null ? "—" : Number(value.toFixed(2)) + " °C"
+    }
     function sensorLabel(label, time) {
         return label + (time ? " · " + Theme.observationTime(time) : "")
     }
@@ -71,8 +74,8 @@ ColumnLayout {
         Layout.fillWidth: true; columns: width < 450 ? 1 : 2; uniformCellWidths: true
         Repeater {
             model: !parent.visible ? [] : page.thermal ? [
-                [page.sensorLabel(page.cpu.cpuTempSensor ? "CPU · "+page.cpu.cpuTempSensor : "Температура CPU", page.cpu.cpuTempMeasuredAt*1000),page.cpuTemp==null?"—":page.cpuTemp+" °C","cpu"],
-                [page.sensorLabel("Температура GPU",page.h.gpuTemp!=null?page.h.measuredAt*1000:page.gpuSensor?.observed_at),page.gpuTemp==null?"—":page.gpuTemp+" °C","graphics-card"]]
+                [page.sensorLabel(page.cpu.cpuTempSensor ? "CPU · "+page.cpu.cpuTempSensor : "Температура CPU", page.cpu.cpuTempMeasuredAt*1000),page.temperature(page.cpuTemp),"cpu"],
+                [page.sensorLabel("Температура GPU",page.h.gpuTemp!=null?page.h.measuredAt*1000:page.gpuSensor.gpuTempMeasuredAt*1000),page.temperature(page.gpuTemp),"graphics-card"]]
                 : page.category==="adapters" ? [["Входящий трафик · всего", page.rate(page.h.netRx),"download-simple"],["Исходящий трафик · всего",page.rate(page.h.netTx),"arrow-square-out"]]
                 : [["ОЗУ используется",inspection.bytes(page.h.ramUsed),"memory"],["Время работы",page.h.uptime || "—","clock"]]
             SummaryCard { required property var modelData; Layout.fillWidth:true; title:modelData[0];value:modelData[1];glyph:modelData[2] }

@@ -96,9 +96,13 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
         for age in (0, 120, None):
             stamp = time.time() - age if age is not None else None
             monitor.hardware = dict(measuredAt=stamp, cpu=0, ram=40) if stamp else {}
-            first, second = [(await self.gateway.call_tool("system_get_current_load", {}))[1]
-                             for _ in range(2)]
-            self.assertNotEqual(first["meta"]["generated_at"], second["meta"]["generated_at"])
+            # Two real calls may fall on the same Windows clock tick. Advance only
+            # the envelope clock and require both exact values on the wire.
+            generated = [(datetime.now(UTC) + timedelta(seconds=i)).isoformat() for i in (1, 2)]
+            with patch("marvin.mcp.results.now", side_effect=generated):
+                first, second = [(await self.gateway.call_tool("system_get_current_load", {}))[1]
+                                 for _ in range(2)]
+            self.assertEqual([first["meta"]["generated_at"], second["meta"]["generated_at"]], generated)
             for response in (first, second):
                 meta = response["meta"]
                 self.assertEqual(response["data"]["measuredAt"], monitor.dashboard(60).get("measuredAt"))
@@ -166,6 +170,29 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
              patch.object(slow_monitor, "collect", side_effect=storage) as collect:
             await asyncio.wait_for(slow_monitor.run(monitor), 5)
             self.assertEqual(collect.await_count, len(SOURCES["storage"]))
+
+    async def test_temperature_summary_across_pages(self):
+        from marvin.core.ipc import SystemInspection
+        from marvin.system.panel import inspect
+
+        await self.system.monitor.stop()
+        stamp = datetime.now(UTC)
+        def sensor(name, value, group="/amdcpu/0", source="lhm"):
+            return Hardware(kind="sensor", name=name, source=source, sensor_group=group,
+                            observed_at=stamp, metrics=[dict(name="temperature", unit="celsius", value=value)])
+        rows = [sensor("GPU", 40, None, "nvtemp")]
+        rows.extend(sensor(f"Temperature #{i}", 42, "/lpc/board/0") for i in range(38))
+        rows.extend([sensor("Core (Tctl/Tdie)", 58.875), sensor("CCD1 (Tdie)", 44.875)])
+        self.system.store.run(history.save, "a"*32, "temperatures", [], rows, lambda: None)
+        cmd = SystemInspection(op="system_inspection", panel_token="0"*64, key="1"*32,
+                               category="temperatures")
+        for offset, query in ((0, ""), (30, ""), (0, "CCD1")):
+            result = await inspect(self.system, cmd.model_copy(update=dict(offset=offset, query=query)))
+            self.assertLessEqual(len(result["items"]), 15)
+            self.assertEqual(result["cpuReading"]["cpuTemp"], 58.875)
+            self.assertEqual(result["gpuReading"]["gpuTemp"], 40)
+            if query:
+                self.assertEqual([item["name"] for item in result["items"]], ["CCD1 (Tdie)"])
 
     async def test_ryzen_temperature(self):
         from marvin.system import slow_monitor
