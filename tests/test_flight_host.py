@@ -314,7 +314,7 @@ def exercise(scenario, profile, directory):
                         assert op == "edgpt_station_search" and kw["trusted"]
                         cmd = StationSearch(op=op, panel_token="a"*64, **fields)
                         reply = runner.run(sample.g.command(cmd))
-                        if cmd.action == "start":
+                        if cmd.action in ("start","verify"):
                             runner.run(asyncio.wait_for(sample.g.task, 2))
                         if callback:
                             callback(reply)
@@ -322,6 +322,10 @@ def exercise(scenario, profile, directory):
                     sample.f.append(("Loadout", {"Ship":"python_nx","ShipID":73,"Modules":[]}))
                     sample.f.append(("Outfitting", dict(MarketID=BIG, StarSystem="Star 0", StationName="Station 0",
                         Items=[{"id":42,"Name":OFFER["ed_symbol"]}])))
+                    sample.f.append(("Shipyard", dict(MarketID=BIG, StarSystem="Star 0", StationName="Station 0",
+                        PriceList=[{"id":1,"ShipType":"Python_NX","ShipPrice":1000}])))
+                    sample.f.append(*[("Scan",dict(StarSystem="Sol",SystemAddress=10477373803,BodyID=i,
+                        BodyName=f"Sol {i}",StarType="G")) for i in range(43)])
                     value = sample.f.page()["flight"]
                     assert not value.get("route")
                     feed(value)
@@ -351,6 +355,74 @@ def exercise(scenario, profile, directory):
                     click(command, "applyOrigin")
                     QTest.qWait(240)
                     assert panel.stations.page["origin"] == "Sol"
+                    click(command,"atlasTab")
+                    QTest.qWait(550)
+                    assert panel.stations.atlas_phase=="done", (panel.stations.atlas_phase,messages[-4:])
+                    assert len(panel.stations.chart["items"])==43
+                    assert find(command,"atlasSystem").property("text")=="Sol"
+                    click(command,"stationSearchTab")
+                    # Retain the equipment handoff before exercising the yard-to-HUD path.
+                    assert panel.stations.page["items"][0]["matched_module"]["variant"]=="SCO"
+                    click(command, "stationGuide")
+                    settle()
+                    click(command, "confirmStation")
+                    settle()
+                    assert sample.g.guidance.target.market_id==str(BIG)
+                    panel.stations.release()
+                    assert sample.g.guidance.target is None
+                    panel.selectFlightSection("encyclopedia")
+                    settle()
+                    # The page has just been recreated by Loader. Flush geometry before
+                    # hit-testing, then verify both the filtered model and visual delegate.
+                    assert not command.grabWindow().isNull()
+                    frame=find(command,"stationSearchFrame")
+                    bounds=frame.mapRectToScene(frame.boundingRect())
+                    for name in ("preset_equipment","preset_ship","stationFilters"):
+                        button=find(command,name)
+                        rect=button.mapRectToScene(button.boundingRect())
+                        assert bounds.contains(rect), (profile,name,rect,bounds)
+                    click(command,"preset_ship")
+                    settle()
+                    box=find(command,"shipName")
+                    options=find(command,"shipOptions")
+                    assert box.isVisible() and options.isVisible(), (panel.stations.phase,messages[-5:])
+                    box.setProperty("text","Python")
+                    options.forceLayout()
+                    assert not command.grabWindow().isNull()
+                    assert options.property("count")==2, (box.property("text"),options.property("count"),messages[-5:])
+                    from covas_visual import item as visual_item
+                    for symbol in ("python","python_nx"):
+                        option=visual_item(command,"shipOption_"+symbol)
+                        assert option.isVisible() and option.isEnabled()
+                        center=option.mapToScene(option.boundingRect().center())
+                        assert options.contains(options.mapFromScene(center)), (symbol,center)
+                    click_delegate(command,"shipOption_python_nx")
+                    QTest.qWait(240)
+                    yard,=panel.stations.page["items"]
+                    assert yard["matched_ship"]["ed_symbol"]=="Python_NX" and not sample.calls
+                    click(command, "saveStation")
+                    click(command, "historyTab")
+                    settle()
+                    assert panel.stations.library["items"][0]["filters"]["ship"]=="Python Mk II"
+                    click(command, "libraryOpen")
+                    QTest.qWait(240)
+                    assert panel.stations.filters["origin"]=="Sol" and not panel.stations.external
+                    assert panel.stations.page["items"][0]["matched_ship"]["ed_symbol"]=="Python_NX"
+                    click(command, "favoriteTab")
+                    settle()
+                    assert [row["kind"] for row in panel.stations.library["items"]]==["last","favorite"]
+                    click_delegate(command,"libraryEntry1")
+                    click(command, "libraryAtlas")
+                    QTest.qWait(240)
+                    assert panel.stations.chart["system"]["name"]=="Star 0"
+                    click(command,"favoriteTab")
+                    settle()
+                    click_delegate(command,"libraryEntry1")
+                    click(command, "libraryOpen")
+                    QTest.qWait(240)
+                    assert panel.stations.verifying and not sample.calls
+                    assert panel.stations.page["items"][0]["matched_ship"]["ed_symbol"]=="Python_NX"
+                    assert sample.g.guidance.target is None
                     click(command, "copyStation")
                     assert app.clipboard().text() == "Station 0"
                     click(command, "stationGuide")

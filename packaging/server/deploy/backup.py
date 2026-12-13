@@ -10,6 +10,7 @@ from pathlib import Path
 import pysqlite3 as sql
 
 from marvin.core.storage import snapshot
+from marvin.server.n8n.history import backup_catalogue
 from marvin.server.runtime import check_device, locked_profile, server_policy
 
 
@@ -22,6 +23,7 @@ def backup(profile):
         with closing(sql.connect(source.as_uri() + "?mode=ro", uri=True)) as db:
             device = check_device(db)
             snapshot(db, target)
+            catalogue = backup_catalogue(db, locked, directory)
         # A normal read-only open of a WAL database can create empty sidecars.
         # Recovery accepts only a standalone snapshot.
         with closing(sql.connect(target.as_uri() + "?immutable=1", uri=True)) as copy:
@@ -36,6 +38,8 @@ def backup(profile):
                 os.fsync(fd)
             finally:
                 os.close(fd)
+        if catalogue:
+            print(f"workflows_sha256={catalogue}", flush=True)
         print(f"device_id={device}\nbackup={target}\nsha256={checksum}", flush=True)
 
 

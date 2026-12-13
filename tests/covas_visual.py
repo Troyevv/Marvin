@@ -39,6 +39,66 @@ class SearchFixture(QObject):
                     ("Gell-Mann Station","LHS 3836",22.2,276.3)])]}}
 
     state = Property("QVariantMap", lambda s:s.data, notify=changed)
+    atlasChanged = Signal()
+    atlasState = Property("QVariantMap",lambda s:getattr(s,"chart",{}),notify=atlasChanged)
+
+    @Slot(str, result="QVariantList")
+    def ships(self, term):
+        from marvin.ui.stations import StationPanel
+        return StationPanel.ships(self, term)
+
+    @Slot("QVariantMap")
+    def refine(self, query):
+        self.panel.actions.append(("refine",query))
+
+    saved = Signal(bool)
+    libraryChanged = Signal()
+    libraryState = Property("QVariantMap",lambda s:getattr(s,"book",{}),notify=libraryChanged)
+
+    @Slot(str,int,str)
+    def browse(self, shelf, offset, remove):
+        common=dict(updated="2026-12-12T04:42:00Z",anchor="Altair",kind=shelf)
+        filters=dict(trader="raw",pad="auto",services=[],max_ly=70,max_ls=1200,sort="distance_ly")
+        if shelf=="favorite":
+            rows=[dict(common,key=str(i+1),source="Spansh",filters=filters,**row)
+                  for i,row in enumerate(self.data["page"]["items"])]
+            if rows:
+                rows[0]["kind"]="last"
+        else:
+            rows=[dict(common,key=str(i+1),filters=q) for i,q in enumerate([
+                filters,{"system":{"name":"61 Cygni"}},dict(filters,trader=None,ship="Python Mk II"),
+                dict(filters,trader=None,module={"name":"Frame Shift Drive","class":6,"rating":"A","variant":"SCO"}),
+                dict(filters,trader=None,services=["repair","refuel"],origin="Sol")])]
+        self.book=dict(phase="done",items=rows,offset=0,more=False)
+        self.libraryChanged.emit()
+
+    @Slot("QVariantMap",bool)
+    @Slot("QVariantMap",bool,bool)
+    def lookup(self, query, external, remember=False):
+        self.panel.actions.append(("atlas",query,external))
+        system = query.get("name") or "Plaa Eurk WO-I d9-15"
+        meta = dict(source="Spansh",source_time="2026-12-10T05:00:00Z")
+        rows=[]
+        def add(kind, name, parent, subtype, temperature):
+            key=str(len(rows))
+            rows.append(dict(**meta,body_id=key,kind=kind,name=system+" "+name,parent_id=parent,
+                subtype=subtype,temperature_k=temperature,landable=kind=="moon",
+                atmosphere="Разреженная метановая" if kind=="moon" else None,
+                materials_pct={"Железо":12.5},arrival_ls=118903,gravity_g=.043))
+            return key
+        for star in ("A","B"):
+            primary=add("star",star,None,"G" if star=="A" else "M",5750 if star=="A" else 3450)
+            for i in range(1,4):
+                name=f"{star} {i}"
+                planet=add("planet",name,primary,"Gas giant" if i!=2 else "Rocky body",260)
+                for k in range(4 if (star,i) in (("A",2),("A",3),("B",1),("B",2)) else 0):
+                    add("moon",name+" "+chr(97+k),planet,"Icy body",107.4)
+        while len(rows)<getattr(self,"large_system",0):
+            add("planet",str(len(rows)),primary,"Rocky body",310)
+        self.chart=dict(phase="done",page=dict(system=dict(name=system,system_address="7865",expected_bodies=len(rows),
+            region="Inner Orion Spur",coordinates_ly=[0,1,2],population=17000,**meta),
+            items=rows,known_bodies=len(rows),source="Spansh",ports=[dict(name="Terminal",arrival_ls=43,**meta)]))
+        self.atlasChanged.emit()
 
     @Slot(result="QVariantList")
     def equipment(self):
@@ -46,7 +106,8 @@ class SearchFixture(QObject):
         return suggestions()
 
     @Slot("QVariantMap", bool, str)
-    def search(self, filters, external, cursor):
+    @Slot("QVariantMap",bool,str,bool)
+    def search(self, filters, external, cursor, remember=True):
         self.data["filters"]=filters
         self.panel.actions.append(("stations",filters,external))
         self.changed.emit()
@@ -305,6 +366,46 @@ def capture(profile, output):
     for action, hint in (("Guide","К сопровождению"), ("Copy","Копировать систему"), ("Compare","Сравнить с выбранной")):
         button = item(command, "station" + action + "Icon0")
         assert button.property("hint") == hint and button.property("hoverEnabled")
+    for tab in ("history","favorite"):
+        click(command,tab+"Tab")
+        snap(command,tab)
+        assert item(command,"libraryTitle").property("text")==("Сырьевой торговец" if tab=="history" else "Broglie Terminal")
+    click(command,"libraryRemove")
+    snap(command,"favorite-confirm")
+    panel.station_panel.book=dict(phase="done",items=[])
+    panel.station_panel.libraryChanged.emit()
+    snap(command,"favorite-empty")
+    panel.station_panel.book=dict(phase="error")
+    panel.station_panel.libraryChanged.emit()
+    snap(command,"favorite-error")
+    click(command,"stationSearchTab")
+    click(command, "openSystem")
+    assert panel.actions[-1]==("atlas",{"name":"61 Cygni","system_address":"20"},True)
+    click(command, "atlasHere")
+    item(command, "atlasFind").setProperty("text","B 1 c")
+    snap(command, "atlas")
+    assert item(command,"atlasTitle").property("text")=="B 1 c"
+    item(command,"atlasFind").setProperty("text","")
+    click(command, "atlasZoom0")
+    scene=item(command,"atlasMap")
+    assert scene.property("zoom")>1
+    previous_x=scene.property("dx")
+    start=scene.mapToScene(scene.boundingRect().center()).toPoint()
+    QTest.mousePress(command,Qt.LeftButton,Qt.NoModifier,start)
+    QTest.mouseMove(command,start+QPointF(50,20).toPoint())
+    QTest.mouseRelease(command,Qt.LeftButton,Qt.NoModifier,start+QPointF(50,20).toPoint())
+    assert scene.property("dx")>previous_x
+    click(command, "atlasZoom2")
+    assert scene.property("zoom")==1 and scene.property("dx")==0
+    click(command,"atlasFilter_moon")
+    snap(command,"atlas-tree")
+    click(command,"atlasBody16")
+    assert item(command,"atlasTitle").property("text")=="B 1 c"
+    click(command,"atlasParent")
+    assert item(command,"atlasTitle").property("text")=="B 1"
+    click(command,"atlasInfo")
+    snap(command,"atlas-system")
+    click(command,"stationSearchTab")
     click(command, "stationSort_arrival_ls")
     assert "ЗВЕЗДЕ" in item(command,"stationCriterion0").property("text")
     click(command, "stationSort_distance_ly")
@@ -322,6 +423,46 @@ def capture(profile, output):
         node = item(command, name)
         bounds = node.mapRectToScene(node.boundingRect())
         assert node.isVisible() and bounds.right() <= 914 and bounds.bottom() <= 600, (name,bounds)
+    for tab in ("history","favorite"):
+        click(command,tab+"Tab")
+        snap(command,tab+"-minimum")
+        for key in ("libraryOpen","libraryRemove","libraryTitle"):
+            node=item(command,key)
+            bounds=node.mapRectToScene(node.boundingRect())
+            assert node.isVisible() and bounds.right()<=914 and bounds.bottom()<=600,(key,bounds)
+    click(command,"atlasTab")
+    item(command,"atlasFind").setProperty("text","B 1 c")
+    snap(command,"atlas-minimum")
+    for name in ("atlasInput","atlasOpen","atlasHere","atlasTree","atlasFilter_moon","atlasInfo","atlasTitle"):
+        node=item(command,name)
+        bounds=node.mapRectToScene(node.boundingRect())
+        assert node.isVisible() and bounds.right()<=914 and bounds.bottom()<=600, (name,bounds)
+    observed=item(command,"atlasObservation")
+    assert "2026-12-10" in observed.property("text")
+    assert observed.mapRectToScene(observed.boundingRect()).bottom()<=535
+    click(command,"stationSearchTab")
+    click(command,"preset_ship")
+    item(command,"shipName").setProperty("text","Python")
+    snap(command,"ship-picker")
+    click(command,"shipOption_python_nx")
+    assert panel.actions[-1][1]["ship"]=="Python Mk II"
+    page=panel.station_panel.data["page"]
+    saved=copy.deepcopy(page["items"])
+    for row in page["items"]:
+        recent=row["eligibility"]=="eligible"
+        row.update(matched_ship={"name":"Python Mk II","ed_symbol":"Python_NX"},trader=None,services=["shipyard"],
+            shipyard_updated_at="2026-12-12T14:42:00Z" if recent else None,reasons=[] if recent else ["shipyard_unknown"])
+    panel.station_panel.changed.emit()
+    snap(command,"shipyard-minimum")
+    assert "2026-12-12" in item(command,"shipObservation").property("text")
+    command.setProperty("availableWidth",1651)
+    command.setProperty("availableHeight",886)
+    snap(command,"shipyard")
+    page["items"]=saved
+    click(command,"preset_raw")
+    command.setProperty("availableWidth",914)
+    command.setProperty("availableHeight",600)
+    QTest.qWait(100)
     click(command, "stationFilters")
     snap(command, "stations-filters")
     click(command, "applyFilters")

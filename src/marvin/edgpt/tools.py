@@ -21,6 +21,8 @@ from .contracts import (
     Scope,
     Short,
 )
+from marvin.core.station_search import SystemFilter
+from .atlas import AtlasPage
 from .guidance import Address, GuidanceState
 from .stations import Origin, Sort, StationFilter, StationPage
 from .knowledge import Notebook
@@ -99,18 +101,25 @@ def register(gateway, module):
 
     @gateway.guarded(GAME, annotations=READ)
     async def edgpt_search_galaxy(
-        kind: Literal["station"],
-        station: StationFilter,
+        kind: Literal["station", "system"],
+        station: StationFilter | None = None,
+        system: SystemFilter | None = None,
         scope: DefaultScope = "",
         origin: Origin | None = None,
         sort: Sort = "distance_ly",
         limit: Limit = 10,
         cursor: Cursor | None = None,
-    ) -> Result[StationPage]:
-        """Find stationary Elite Dangerous ports. Requires edgpt_game. Example {"kind":"station","station":{"trader":"raw","pad":"auto","max_ly":70}}. Omit origin for the current system or pass an exact system name. Pad auto uses the active ship. All services, trader and module must match one port. For a specific module use station.module={"name":"Frame Shift Drive","class":6,"rating":"A","variant":"SCO"}. Omit variant for standard FSD. Only matched_module with its own outfitting_updated_at indicates an observed offer, never guaranteed stock. The outfitting service alone does not confirm equipment. Pad compatibility does not check ship slots. Sort by straight-line distance_ly or arrival_ls from arrival star, verified matches first. Returns items, origin mode, ship, source times, eligibility, provider state and coverage limits. Empty/partial samples do not prove absence. Check permits in game. Repeat identical filters with next_cursor, restart on stale_cursor. Use data.revision and an eligible item’s string system_address and market_id for edgpt_set_guidance only on explicit user request. No route edits. Local Journal only unless the player explicitly enables Spansh for MCP in Command. Then sends only reference system and filters on demand. Errors/429 may return dated cache or local records."""
+    ) -> Result[StationPage | AtlasPage]:
+        """Search Elite Dangerous ports or a system atlas. Requires edgpt_game. kind=system defaults to current system. For example {"kind":"system","system":{"name":"Sol","body_type":"moon"}}. Omit station and origin for atlas. Use an exact system_address from candidates if ambiguous. items contain bodies with local body_id, parent_id, source, source_time, temperature_k, gravity_g, arrival_ls and observed composition. Null means unknown. Ports in the atlas are informational. Check limitations and known_bodies; never assume full coverage. With local consent, Spansh receives system name or ID. For stations use kind=station with station filters. station.ship takes an exact sale model e.g. Python Mk II or Python_NX. Verify matched_ship and shipyard_updated_at. Shipyard service alone does not establish availability. Example {"kind":"station","station":{"trader":"raw","pad":"auto","max_ly":70}}. Omit origin for the current system or pass an exact system name. Pad auto uses the active ship. All services, trader and module must match one port. For a specific module use station.module={"name":"Frame Shift Drive","class":6,"rating":"A","variant":"SCO"}. Omit variant for standard FSD. Only matched_module with its own outfitting_updated_at indicates an observed offer, never guaranteed stock. The outfitting service alone does not confirm equipment. Pad compatibility does not check ship slots. Sort by straight-line distance_ly or arrival_ls from arrival star, verified matches first. Returns items, origin mode, ship, source times, eligibility, provider state and coverage limits. Empty/partial samples do not prove absence. Check permits in game. Repeat identical filters with next_cursor, restart on stale_cursor. Use data.revision and an eligible item’s string system_address and market_id for edgpt_set_guidance only on explicit user request. No route edits. Local Journal only unless the player explicitly enables Spansh for MCP in Command. Then sends only reference system and filters on demand. Errors/429 may return dated cache or local records."""
         access = gateway.probe.access
         epoch = access.require(GAME)
-        page = await module.galaxy.search(station, scope=scope, origin=origin, sort=sort,
+        if kind == "system":
+            if station is not None or origin is not None or sort != "distance_ly":
+                raise ValueError("invalid_argument")
+            system = system or SystemFilter()
+        elif system is not None or station is None:
+            raise ValueError("invalid_argument")
+        page = await module.galaxy.search(station or StationFilter(), system=system, scope=scope, origin=origin, sort=sort,
             limit=limit, cursor=cursor, grant=access.generation(GAME),
             check_grant=lambda: gateway.probe.check(GAME, epoch))
         response = result(page, page.source, revision=page.revision)
@@ -142,7 +151,7 @@ def register(gateway, module):
     async def edgpt_set_guidance(
         search_revision: Id, system_address: Address, market_id: Address, expected_target_id: Id | None = None
     ) -> Result[GuidanceState]:
-        """Select one eligible station from edgpt_search_galaxy for the live session. Requires edgpt_game and edgpt_guidance. Use data.revision (search_revision) and both decimal string IDs from one item within five minutes. For replacement pass current target.target_id from edgpt_get_guidance or conflict. On stale_target search again. On success shows the target in Command/HUD and requests one automatic clipboard overwrite with the system name. Repeating the same current target does not copy again. Check clipboard status with edgpt_get_guidance. No game input, route edits or external queries."""
+        """Select one eligible station from edgpt_search_galaxy for the live session. Requires edgpt_game and edgpt_guidance. Use data.revision (search_revision) and both decimal string IDs from one item within five minutes. For replacement pass current target.target_id from edgpt_get_guidance or conflict. On stale_target search again. On success shows the target in Command/HUD and requests one automatic clipboard overwrite with the system name. Command keeps a private last-destination link across restarts without automatic guidance. Repeating the same current target does not copy again. Check clipboard status with edgpt_get_guidance. No game input, route edits or external queries."""
         check = guidance_check()
         state = await module.galaxy.guidance.set(search_revision, system_address, market_id, expected_target_id,
             grant=gateway.probe.access.generation(GAME), check=check)
@@ -150,7 +159,7 @@ def register(gateway, module):
 
     @gateway.guarded("edgpt_guidance", annotations=WRITE)
     async def edgpt_cancel_guidance(target_id: Id) -> Result[GuidanceState]:
-        """Clear the current session's EDGPT station target by target.target_id from edgpt_get_guidance. Requires edgpt_game and edgpt_guidance. Returns none if already clear, conflict for a different target. No change to clipboard, game or NavRoute."""
+        """Clear the current session's EDGPT station target by target.target_id from edgpt_get_guidance. Requires edgpt_game and edgpt_guidance. Returns none if already clear, conflict for a different target. Keeps Command's local last-destination link. No change to clipboard, game or NavRoute."""
         return guidance_result(await module.galaxy.guidance.cancel(target_id, guidance_check()))
 
     def section_tool(section, name):

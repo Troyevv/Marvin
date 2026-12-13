@@ -57,6 +57,8 @@ class RoutingTests(unittest.TestCase):
         for path in ("stations", "galaxy", "guidance", "spansh"):
             self.assertTrue(plan([f"src/marvin/edgpt/{path}.py"])["cockpit"])
         self.assertEqual(plan(["tests/test_edgpt_stations.py"])["domains"], route["domains"])
+        self.assertEqual(plan(["tests/test_edgpt_atlas.py"])["domains"], route["domains"])
+        self.assertEqual(plan(["tests/test_edgpt_library.py"])["domains"], route["domains"])
         self.assertTrue(plan(["src/marvin/edgpt/live.py"])["cockpit"])
         self.assertTrue(plan(["src/marvin/edgpt/flight_state.py"])["cockpit"])
         for path in ("src/marvin/ui/flight.py", "src/marvin/ui/qml/FlightCommand.qml",

@@ -1,12 +1,15 @@
-"""Trusted in-process decisions for a synthetic, single-step server operation."""
+"""Versioned single-step plans. Only the trusted owner boundary can decide."""
 
+from functools import lru_cache
 import time
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, TypeAdapter, field_serializer
 
 from marvin.core.config import Model
-from marvin.core.operations import Digest, Id, Operation, Operations
+from marvin.core.operations import Digest, Id, Operation, Operations, SAFE_ERRORS
+from marvin.core.storage import audit
+from .n8n.catalogue import Change, Head
 
 
 class Binding(Model, frozen=True):
@@ -14,7 +17,7 @@ class Binding(Model, frozen=True):
     instance_id: str
     profile: Digest
     operation_id: Id
-    grants: tuple[Literal["server_operations"], Literal["server_service_change"]]
+    grants: tuple[Literal["server_operations"], Literal["server_service_change"]] | tuple[Literal["server_operations"]]
     policy_epoch: int
     expires: int
 
@@ -29,11 +32,35 @@ class SyntheticStep(Model, frozen=True):
 
 class ServerPlan(Binding, frozen=True):
     version: Literal[1] = 1
+    grants: tuple[Literal["server_operations"], Literal["server_service_change"]]
     provider: Literal["linux"] = "linux"
     action: Literal["synthetic_transition"] = "synthetic_transition"
     risk: Literal["control"] = "control"
     steps: tuple[SyntheticStep]
     idempotency_key: Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class RegistrationStep(Model, frozen=True):
+    before: Head
+    change: Change
+    revision: int = Field(ge=0)
+    digest: Digest
+
+    @field_serializer("change")
+    def compact(self, value, info):
+        return value.model_dump(mode=info.mode, exclude_none=True)
+
+
+class RegistrationPlan(Binding, frozen=True):
+    version: Literal[1] = 1
+    provider: Literal["n8n"] = "n8n"
+    action: Literal["catalog_registration"] = "catalog_registration"
+    grants: tuple[Literal["server_operations"]] = ("server_operations",)
+    risk: Literal["control"] = "control"
+    source: Literal["management", "operator"]
+    principal: Digest
+    steps: tuple[RegistrationStep]
+    idempotency_key: Digest
 
 
 class Receipt(Binding, frozen=True):
@@ -50,7 +77,7 @@ class OwnerDecision(Binding, frozen=True):
 
 
 class ServerOperation(Operation):
-    plan: ServerPlan
+    plan: ServerPlan | RegistrationPlan
 
     def binding(self):
         return dict(self.plan.model_dump(include=set(Binding.model_fields)), digest=self.digest)
@@ -105,17 +132,36 @@ class SyntheticProvider:
         raise ValueError("unsupported")
 
 
+class PlanV1:
+    # Keep the model_validate_json boundary used by Core's version dispatcher.
+    adapter = TypeAdapter(
+        Annotated[ServerPlan | RegistrationPlan, Field(discriminator="action")]
+    )
+
+    def __init__(self):
+        # Eight reads per approved change. Reuse only the exact frozen plan,
+        # never the digest check, authorization, state or decision.
+        self.model_validate_json = lru_cache(maxsize=1)(self.adapter.validate_json)
+
+
 class ServerOperations(Operations):
-    plan_types = {1: ServerPlan}
+    safe_errors = SAFE_ERRORS | {"workflow_publication_changed", "workflow_publication_unverified",
+                                 "workflow_limit_exceeded", "catalogue_write_failed", "stale_revision",
+                                 "size_limit", "n8n_unavailable"}
     operation_type = ServerOperation
 
     def __init__(self, jobs, access, device_id, instance_id):
+        self.plan_types = {1: PlanV1()}
         super().__init__(jobs.core, None, lambda epoch: access.require("server_operations", epoch))
         self.jobs = jobs
         # The locked profile's /proc/self/fd number can change on each open.
         self.job_owner = jobs.owner = self.profile
         self.provider = SyntheticProvider(access, device_id, instance_id)
         self.register_provider("synthetic_transition", self.provider)
+        from .n8n.registration import RegistrationProvider
+
+        self.registration = RegistrationProvider(self)
+        self.register_provider("catalog_registration", self.registration)
 
     def _authorize(self, db, op, epoch):
         super()._authorize(db, op, epoch)
@@ -149,9 +195,11 @@ class ServerOperations(Operations):
     def receipt(self, oid: str) -> Receipt:
         with self.core.lock:
             op = self.get(oid, remote=True)
+            if not isinstance(op.plan, ServerPlan):
+                raise ValueError("unsupported")
             return Receipt(**op.binding(), state=op.state, error=op.error, task_id=op.task_id)
 
-    def decide(self, decision: OwnerDecision):
+    def decide(self, decision: OwnerDecision, *, operator_uid=None):
         # The caller is the trusted owner boundary. A receipt is never consent.
         if type(decision) is not OwnerDecision or type(decision.allow) is not bool:
             raise ValueError("invalid_decision")
@@ -159,6 +207,9 @@ class ServerOperations(Operations):
             op = self.get(decision.operation_id)
             if decision.model_dump(exclude={"allow"}) != op.binding():
                 raise ValueError("conflict")
+            if isinstance(op.plan, RegistrationPlan):
+                self.registration.require_operator(operator_uid)
+                self.core.run(audit, "catalogue.owner_request", f"{operator_uid}:{decision.operation_id}")
             super().decide(decision.operation_id, decision.digest, decision.allow)
         worker = self.jobs.worker
         if decision.allow and worker and not worker.done():

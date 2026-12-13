@@ -16,7 +16,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 from .file_plan import Hash, Identifier
 from .lifecycle_plan import Kind, Method
-from .station_search import ModuleFilter
+from .station_search import ModuleFilter, ShipName, SystemFilter
 from .catalog import CATALOG
 from .config import CodexRoute, Model, Settings, atomic_write
 
@@ -124,7 +124,13 @@ class CodexConnection(RetryComponent):
 
 class StationSearch(RetryComponent):
     op: Literal["edgpt_station_search"]
-    action: Literal["start", "read", "cancel", "access", "status", "guide", "release", "clipboard"]
+    action: Literal["start", "read", "cancel", "access", "status", "guide", "release", "clipboard",
+                    "library", "favorite", "forget", "verify", "refine"]
+    pilot: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
+    remember: bool = False
+    shelf: Literal["history", "favorite"] = "history"
+    entry: str | None = Field(None, pattern=r"^[1-9][0-9]{0,18}$")
+    offset: int = Field(0, ge=0)
     search_revision: Id | None = None
     target_id: Id | None = None
     system_address: str | None = Field(None, pattern=r"^[1-9][0-9]{0,19}$")
@@ -137,6 +143,8 @@ class StationSearch(RetryComponent):
     services: list[Annotated[str, Field(max_length=32)]] = Field(default_factory=list, max_length=10)
     trader: Literal["raw", "manufactured", "encoded"] | None = None
     module: ModuleFilter | None = None
+    ship: ShipName | None = None
+    system: SystemFilter | None = None
     pad: Literal["auto", "S", "M", "L"] = "auto"
     max_ly: float | None = Field(None, ge=0, le=100000, allow_inf_nan=False)
     max_ls: float | None = Field(None, ge=0, le=1e9, allow_inf_nan=False)

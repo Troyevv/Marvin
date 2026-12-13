@@ -76,6 +76,7 @@ def MarkerRegistry():
 
 
 class Operations:
+    safe_errors = SAFE_ERRORS
     plan_types = {1: Plan, 2: FilePlan, 3: LifecyclePlan, 4: CommandPlan}
     operation_type = Operation
 
@@ -712,7 +713,7 @@ class Operations:
             )
             self.core.run(self._finish, oid, state)
         except (ValueError, OSError, pysqlite3.Error) as exc:
-            error = str(exc) if str(exc) in SAFE_ERRORS else "needs_review"
+            error = str(exc) if str(exc) in self.safe_errors else "needs_review"
             state = (
                 "needs_review"
                 if error in {"needs_review", "local_action_required", "verification_timeout", "restart_required"}

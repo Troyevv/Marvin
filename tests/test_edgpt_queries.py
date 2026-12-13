@@ -774,6 +774,53 @@ class QueryWire(WireHarness):
             self.assertEqual(restored.structuredContent["data"]["provider"], "disabled")
             self.assertEqual(len(calls), 1)
 
+    async def test_atlas_and_shipyard_wire(self):
+        import httpx
+        from test_edgpt_stations import response, SOL
+        module = self.registry.modules["edgpt"]
+        scope = load(module,self.profile/"game")["scope"]
+        self.access.module("edgpt",True)
+        self.access.configure({"edgpt_game"})
+        name = "edgpt_search_galaxy"
+        calls = []
+        def serve(req):
+            calls.append(req)
+            module.galaxy.spansh.next_call = 0
+            if req.url.path.endswith("/"+str(SOL)):
+                data = {"record":dict(id64=SOL,name="Sol",body_count=1)}
+            elif req.url.path.endswith("/bodies/search"):
+                data = dict(count=1,results=[dict(id64=SOL,body_id=0,name="Sol",type="Star",system_id64=SOL)])
+            else:
+                data = response(ships=[dict(name="Python MkII",symbol="Python_NX")])
+            return httpx.Response(200,json=data)
+        module.galaxy.spansh.transport = httpx.MockTransport(serve)
+        chart = dict(kind="system",scope=scope,system=dict(system_address=str(SOL),body_type="star",body_id="0"))
+        yard = dict(kind="station",scope=scope,origin="Sol",station=dict(ship="Python Mk II"))
+        async with self.connect() as client:
+            tool = next(t for t in (await client.list_tools()).tools if t.name==name)
+            for consent in ("command","mcp"):
+                module.galaxy.configure(consent)
+                for query in (chart,yard):
+                    Draft202012Validator(tool.inputSchema).validate(query)
+                    answer = await client.call_tool(name,query)
+                    self.assertFalse(answer.isError,answer.content)
+                    Draft202012Validator(tool.outputSchema).validate(answer.structuredContent)
+                    page=answer.structuredContent["data"]
+                    if consent=="command":
+                        self.assertEqual(page["source"],"Journal")
+                        self.assertFalse(calls)
+                    elif query==chart:
+                        self.assertEqual(page["items"][0]["body_id"],"0")
+                    else:
+                        self.assertEqual(page["items"][0]["matched_ship"]["ed_symbol"],"Python_NX")
+                        self.assertEqual(page["items"][0]["eligibility"],"unverified")
+            self.assertEqual(len(calls),3)
+            self.assertTrue((await client.call_tool(name,dict(chart,station=yard["station"]))).isError)
+            self.access.configure(set())
+            for query in (chart,yard):
+                self.assertTrue((await client.call_tool(name,query)).isError)
+            self.assertEqual(len(calls),3)
+
     async def test_guidance_wire_requires_live_result_and_both_grants(self):
         import httpx
         from datetime import UTC, datetime

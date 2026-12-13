@@ -288,3 +288,54 @@ class Notebook:
                 if len(rows) > len(entries)
                 else None,
             }
+
+    def galaxy_save(self, kind, note, verify):
+        """Monotonic recency also gives deletion a compare-and-swap token."""
+        if kind == "history":
+            query = dict(note["filters"])
+            if "services" in query:
+                query["services"] = sorted(set(query["services"]))
+            identity = signature(normal(json.dumps(query, ensure_ascii=False, sort_keys=True)))
+        elif kind == "favorite":
+            identity = signature([note["system_address"], note["market_id"]])
+        else:
+            identity = "last"
+
+        def write(db):
+            db.execute("BEGIN IMMEDIATE")
+            scope = verify(db)
+            db.execute("""INSERT OR REPLACE INTO knowledge_galaxy(scope,kind,identity,content,updated)
+                          VALUES(?,?,?,?,?)""", (scope, kind, identity, json.dumps(note, ensure_ascii=False), now()))
+            if kind == "history":
+                db.execute("""DELETE FROM knowledge_galaxy WHERE seq IN (
+                    SELECT seq FROM knowledge_galaxy WHERE scope=? AND kind='history'
+                    ORDER BY seq DESC LIMIT -1 OFFSET 30)""", (scope,))
+        self.store.run(write)
+
+    def galaxy_remove(self, seq, verify):
+        def remove(db):
+            db.execute("BEGIN IMMEDIATE")
+            scope = verify(db)
+            if not db.execute("DELETE FROM knowledge_galaxy WHERE scope=? AND seq=?", (scope, seq)).rowcount:
+                raise ValueError("conflict")
+        self.store.run(remove)
+
+    @staticmethod
+    def galaxy_list(db, scope, shelf, offset=0, seq=None):
+        def entry(row):
+            return dict(json.loads(row["content"]), kind=row["kind"], updated=row["updated"], key=str(row["seq"]))
+
+        if seq:
+            row = db.execute("SELECT * FROM knowledge_galaxy WHERE scope=? AND seq=?", (scope, seq)).fetchone()
+            if not row:
+                raise ValueError("not_found")
+            return entry(row)
+        items = []
+        if shelf == "favorite" and not offset:
+            items.extend(entry(row) for row in db.execute(
+                "SELECT * FROM knowledge_galaxy WHERE scope=? AND kind='last'", (scope,)))
+        size = 30 if shelf == "history" else 20
+        rows = db.execute("""SELECT * FROM knowledge_galaxy WHERE scope=? AND kind=?
+            ORDER BY seq DESC LIMIT ? OFFSET ?""", (scope, shelf, size+1, offset)).fetchall()
+        items.extend(entry(row) for row in rows[:size])
+        return dict(items=items, more=len(rows)>size, offset=offset)

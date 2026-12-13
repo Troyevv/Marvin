@@ -41,6 +41,7 @@ class ServerRegistry(Registry):
         super().__init__(stores, bus, access)
         self.device_id = device_id
         self._gateway = None
+        self.workflow_problem = False
 
     @property
     def gateway(self):

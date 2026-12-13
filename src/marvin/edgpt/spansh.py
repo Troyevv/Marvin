@@ -9,10 +9,13 @@ from email.utils import parsedate_to_datetime
 
 import httpx
 
+from . import atlas, shipyard
+from .tracking import coordinate
 from .module_search import ModuleOffer, journal_offer
 from .stations import PORTS, SERVICES, Station, number, service_codes, text, trader_type, uid
 
-URL = "https://spansh.co.uk/api/stations/search"
+API = "https://spansh.co.uk/api/"
+URL = API + "stations/search"
 MAX_BYTES = 6 * 1024 * 1024
 SAMPLE = 12
 TYPES = {v: k for k, v in PORTS.items()}
@@ -26,6 +29,12 @@ class Unavailable(Exception):
 
 def payload(page, query):
     filters = {"type": {"value": list(TYPES)}}
+    if query.ship:
+        code = shipyard.symbol(query.ship)
+        name = shipyard.SHIPS[code][0]
+        if code in {"python_nx","panthermkii","krait_mkii","cobramkiii","cobramkiv","cobramkv","viper","viper_mkiv"}:
+            name = name.replace(" Mk ", " Mk")
+        filters["ships"] = [{"name":{"value":[name]}}]
     if query.module:
         item = query.module
         filters["modules"] = [{"name": {"value": [item.full_name]}, "class": {"value": [item.size]},
@@ -72,7 +81,7 @@ def matching_offer(modules, wanted):
         return ModuleOffer(**wanted.model_dump(), ed_symbol=symbol)
 
 
-def parse(body, origin, address, require_trader=False, module=None):
+def parse(body, origin, address, require_trader=False, module=None, ship=None):
     try:
         data = json.loads(body)
     except (ValueError, RecursionError):
@@ -95,6 +104,19 @@ def parse(body, origin, address, require_trader=False, module=None):
         offer = matching_offer(r.get("modules"), module) if module else None
         if module and not offer:
             continue
+        sold = None
+        if ship:
+            if r.get("has_shipyard") is False or r.get("is_closed") is True:
+                continue
+            if not isinstance(r.get("ships"), list):
+                raise Unavailable("schema_changed", 60)
+            for entry in r["ships"]:
+                if isinstance(entry, dict) and text(entry.get("name")):
+                    sold = shipyard.offer(ship, entry.get("symbol"), entry["name"])
+                    if sold:
+                        break
+            if not sold:
+                continue
         market, system = uid(r["market_id"]), uid(r["system_id64"])
         name, system_name = text(r["name"]), text(r["system_name"])
         if not all((market, system, name, system_name)) or number(r.get("distance")) is None:
@@ -113,9 +135,10 @@ def parse(body, origin, address, require_trader=False, module=None):
         rows[market] = Station(market_id=market, system_address=system, name=name, system=system_name,
             port_type=TYPES[kind], services=service_codes(r["services"]), trader=trader, pads=pads,
             distance_ly=number(r["distance"]), arrival_ls=number(r.get("distance_to_arrival")),
+            matched_ship=sold, shipyard_updated_at=text(r.get("shipyard_updated_at")) if sold else None,
             matched_module=offer, outfitting_updated_at=text(r.get("outfitting_updated_at")) if offer else None,
             source="Spansh", source_time=stamp, trader_time=stamp if trader else None, fetched_at=now)
-    if results and not rows and not module:
+    if results and not rows and not module and not ship:
         raise Unavailable("schema_changed")
     return list(rows.values()), count > len(rows)
 
@@ -142,13 +165,14 @@ class Spansh:
         self.blocked_until = self.next_call = 0
         self.failure = "rate_limited"
 
-    async def fetch(self, request, address, check, module=None):
+    async def fetch(self, endpoint, request, check, decode):
+        method = "GET" if request is None else "POST"
         try:
             async with asyncio.timeout(7):
                 async with httpx.AsyncClient(transport=self.transport, timeout=5, follow_redirects=False,
                         headers={"User-Agent": "Marvin-EDGPT/0.1 (personal lookup; github.com/Troyevv/Marvin)"}) as client:
                     check()
-                    async with client.stream("POST", URL, json=request) as reply:
+                    async with client.stream(method, endpoint, json=request) as reply:
                         if reply.status_code == 429 or reply.status_code >= 500:
                             reason = "rate_limited" if reply.status_code == 429 else "server_error"
                             raise Unavailable(reason, retry_after(reply.headers.get("retry-after")))
@@ -160,16 +184,38 @@ class Spansh:
                             if len(body) + len(chunk) > MAX_BYTES:
                                 raise Unavailable("response_too_large", 60)
                             body.extend(chunk)
-                return await asyncio.to_thread(parse, body, request["reference_system"], address,
-                                               "material_trader" in request["filters"], module)
+                try:
+                    return await asyncio.to_thread(decode, body)
+                except (KeyError, TypeError, AttributeError, ValueError, IndexError, OverflowError, RecursionError):
+                    raise Unavailable("schema_changed", 60) from None
         except (httpx.TimeoutException, TimeoutError):
             raise Unavailable("timeout", 15) from None
         except httpx.HTTPError:
             raise Unavailable("offline", 15) from None
-        except (KeyError, TypeError, AttributeError, UnicodeError, json.JSONDecodeError, RecursionError):
-            raise Unavailable("schema_changed", 60) from None
 
-    async def search(self, key, request, address, check, before_send=None, module=None):
+    async def search(self, key, request, address, check, before_send=None, module=None, ship=None):
+        def decode(body):
+            return parse(body, request["reference_system"], address, "material_trader" in request["filters"], module, ship)
+
+        return await self.cached(key, URL, request, check, before_send, decode)
+
+    async def atlas(self, scope, kind, value, check, before_send):
+        request = None
+        if kind == "names":
+            endpoint = httpx.URL(API + "search/systems", params={"q":value})
+        elif kind == "system":
+            endpoint = API + "system/" + value
+        else:
+            endpoint = API + "bodies/search"
+            request = dict(filters={"system_id64":{"value":[int(value)]}}, page=0, size=256,
+                           sort=[{"distance_to_arrival":{"direction":"asc"}}])
+
+        def decode(body):
+            return decode_atlas(kind, value, json.loads(body)), datetime.now(UTC).isoformat()
+
+        return await self.cached((scope, kind, value), endpoint, request, check, before_send, decode)
+
+    async def cached(self, key, endpoint, request, check, before_send, decode):
         # One in flight. Equal requests reuse its normalized answer, including an empty result.
         try:
             await asyncio.wait_for(self.lock.acquire(), timeout=2)
@@ -194,7 +240,7 @@ class Spansh:
                     await before_send()
                 check()
                 self.next_call = time.monotonic() + 1
-                result = await self.fetch(request, address, check, module)
+                result = await self.fetch(endpoint, request, check, decode)
                 check()
                 self.cache[key] = time.monotonic(), result
                 if len(self.cache) > self.CAPACITY:
@@ -209,3 +255,63 @@ class Spansh:
                 raise
         finally:
             self.lock.release()
+
+
+def system_card(row):
+    name, address = text(row["name"]), uid(row["id64"])
+    if not name or not address:
+        raise Unavailable("schema_changed")
+    def count(field):
+        v = row.get(field)
+        return v if type(v) is int and 0 <= v < 2**53 else None
+    return atlas.SystemCard(name=name, system_address=address, source="Spansh", source_time=text(row.get("updated_at")),
+        coordinates_ly=coordinate({"StarPos":[row.get(k) for k in "xyz"]}), region=text(row.get("region")),
+        needs_permit=atlas.truth(row.get("needs_permit")), population=count("population"), expected_bodies=count("body_count"))
+
+
+def decode_atlas(kind, value, data):
+    if kind == "system":
+        row = data["record"]
+        card = system_card(row)
+        if card.system_address != value:
+            raise Unavailable("ambiguous_origin")
+        ports = {}
+        for entry in row.get("stations", []):
+            port_type = TYPES.get(entry.get("type"))
+            key, name = uid(entry.get("market_id")), text(entry.get("name"))
+            if key and name and port_type and name not in ("System Colonisation Ship", "Stronghold Carrier"):
+                ports[key] = atlas.AtlasPort(name=name, market_id=key, port_type=port_type, source="Spansh",
+                    source_time=text(entry.get("updated_at")), arrival_ls=number(entry.get("distance_to_arrival")))
+        return card, ports
+    rows, count = data["results"], data["count"]
+    if not isinstance(rows, list) or len(rows)>256 or type(count) is not int or count<len(rows):
+        raise Unavailable("schema_changed")
+    if kind == "names":
+        return [system_card(r) for r in rows[:20]], count > min(20, len(rows))
+    ids = {}
+    for r in rows:
+        bid, ext = atlas.body_id(r["body_id"]), uid(r["id64"])
+        if (uid(r["system_id64"]) != value or not ext or bid is None or not text(r["name"])
+                or ext in ids or bid in ids.values()):
+            raise Unavailable("schema_changed")
+        ids[ext] = bid
+    bodies = {}
+    for r in rows:
+        ext = uid(r["id64"])
+        chain = r.get("parents") or []
+        parent = chain[0] if chain else {}
+        parent_id = ids.get(uid(parent.get("id64"))) if parent.get("type") in ("Planet","Star") else None
+        category = "unknown"
+        if r["type"] == "Star":
+            category = "star"
+        elif r["type"] == "Planet":
+            category = "moon" if parent.get("type") == "Planet" else "planet"
+        bodies[ids[ext]] = atlas.Body(body_id=ids[ext], external_id=ext, name=text(r["name"]), kind=category,
+            source="Spansh", source_time=text(r.get("updated_at")), parent_id=parent_id,
+            subtype=text(r.get("subtype")), arrival_ls=number(r.get("distance_to_arrival")),
+            temperature_k=number(r.get("surface_temperature")), gravity_g=number(r.get("gravity")),
+            atmosphere=text(r.get("atmosphere")), landable=atlas.truth(r.get("is_landable")),
+            composition_pct=atlas.shares(r.get("atmosphere_composition"), "name", "share"),
+            materials_pct=atlas.shares(r.get("materials"), "name", "share"),
+            limitations=["unresolved_parent"] if chain and parent_id is None else [])
+    return bodies, count

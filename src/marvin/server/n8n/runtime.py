@@ -1,0 +1,113 @@
+"""Opt-in private listeners in the Server event loop. No production POST capability."""
+
+import asyncio
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
+from ipaddress import IPv4Address, IPv4Network
+from pathlib import Path
+import socket
+
+from pydantic import Field
+import uvicorn
+
+from marvin.core.config import Model
+from marvin.core.storage import sql
+from ..operator import operator_socket
+from ..runtime import profile_path
+from .catalogue import WorkflowCatalogue
+from .history import read_file
+from .management import Management
+from .manifest import Identifier
+from .provider import WorkflowProvider
+from .publication import _decode
+from .registration import Publications
+
+
+class Settings(Model):
+    operator_uid: int = Field(gt=0)
+    operator_socket: str | None = None
+    management_host: str | None = None
+    management_peer: str | None = None
+    management_port: int = Field(default=0, ge=0, le=65535)
+    n8n_port: int = Field(default=5678, ge=1, le=65535)
+    allowed_ids: list[Identifier] = Field(min_length=1)
+    header_ids: dict[Identifier, Identifier] = Field(min_length=1)
+    max_registered_workflows: int = Field(default=32, ge=1, le=128)
+
+
+class PrivateServer(uvicorn.Server):
+    # SIGTERM/SIGINT belong to the main MCP listener.
+    def capture_signals(self):
+        return nullcontext()
+
+
+def private(address):
+    ip = IPv4Address(address)
+    if not any(ip in IPv4Network(cidr) for cidr in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
+        raise ValueError("invalid_argument")
+    return str(ip)
+
+
+@asynccontextmanager
+async def listener(reg, settings, read_token, propose_token):
+    host, peer = private(settings.management_host), private(settings.management_peer)
+    with socket.socket() as sock:
+        sock.bind((host, settings.management_port))
+        port = sock.getsockname()[1]
+        app = Management(reg, host=f"{host}:{port}", peer=peer, read_token=read_token,
+                         propose_token=propose_token)
+        server = PrivateServer(uvicorn.Config(app, proxy_headers=False, access_log=False,
+                                             log_level="warning", ws="none", lifespan="off",
+                                             limit_concurrency=16, timeout_graceful_shutdown=8))
+        task = asyncio.create_task(server.serve(sockets=[sock]))
+        try:
+            while not server.started:
+                if task.done():
+                    await task
+                    raise ValueError("source_unavailable")
+                await asyncio.sleep(0.01)
+            yield app, port
+        finally:
+            app.revoke()
+            server.should_exit = True
+            await task
+
+
+def configure(core, directory, provision):
+    directory = profile_path(directory / "settings.json").parent
+    settings = Settings.model_validate(_decode(read_file(directory / "settings.json")))
+    source = Publications(port=settings.n8n_port, read_key=read_file(directory / "workflow-read"),
+                          list_key=read_file(directory / "workflow-list"),
+                          allowed_ids=settings.allowed_ids, header_ids=settings.header_ids)
+    book = WorkflowCatalogue(core, credential_refs=frozenset(source.headers),
+                             max_registered_workflows=settings.max_registered_workflows)
+    book.connect(provision=provision)
+    reg = core.operations.registration
+    reg.attach(book, source, operator_uid=settings.operator_uid)
+    return settings, reg
+
+
+@asynccontextmanager
+async def workflows(core, directory, provision=False):
+    if directory is None:
+        yield None
+        return
+    async with AsyncExitStack() as stack:
+        try:
+            settings, reg = await asyncio.to_thread(configure, core, directory, provision)
+            if settings.operator_socket:
+                path = Path(settings.operator_socket)
+                if not path.is_absolute():
+                    raise ValueError("invalid_argument")
+                await stack.enter_async_context(operator_socket(reg, path))
+            endpoint = None
+            if settings.management_host or settings.management_peer:
+                endpoint = await stack.enter_async_context(listener(
+                    reg, settings, read_file(directory / "manage-read"), read_file(directory / "manage-propose")))
+            provider = await stack.enter_async_context(core.registry.provider(WorkflowProvider(reg.book)))
+            if provider.state != "running":
+                raise ValueError("source_unavailable")
+        except (ValueError, OSError, sql.Error):
+            await stack.aclose()
+            core.registry.workflow_problem = True
+            endpoint = None
+        yield endpoint
