@@ -1176,6 +1176,16 @@ def main():
         profile.is_relative_to(update_tx.PROFILE.parent) and (not managed or args.dev or profile != update_tx.PROFILE)
     ) or (args.dev and profile == default_profile(False).resolve()):
         parser.error("Установленный и dev-профили должны быть раздельными")
+    # Older supervisors could inherit a completed update from the panel.
+    # An active installed journal is still validated under entry.lock below.
+    if os.environ.get("MARVIN_UPDATE_PROBE"):
+        if not managed:
+            os.environ.pop("MARVIN_UPDATE_PROBE")
+        else:
+            try:
+                update_tx.JOURNAL.stat()
+            except FileNotFoundError:
+                os.environ.pop("MARVIN_UPDATE_PROBE")
     from .updates.admin import handoff
     if handoff(args, profile, managed):
         return

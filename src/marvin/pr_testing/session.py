@@ -169,6 +169,14 @@ def _startup(proc):
     raise ValueError(f"Не удалось открыть окно приёмки PR ({code}). Проверьте доступ к папке pr-testing.")
 
 
+def _launch_environment():
+    # A probe belongs to one installed update, never to a PR or its return.
+    env = os.environ.copy()
+    for key in ("CONTROL_PLANE_API_KEY", "MARVIN_UPDATE_PROBE", "MARVIN_UPDATE_RETURN"):
+        env.pop(key, None)
+    return env
+
+
 def open_window(theme, token):
     if not tx.installed():
         raise ValueError("Режим доступен в установленной версии Marvin")
@@ -178,7 +186,8 @@ def open_window(theme, token):
             return
         # Pass the capability privately. The return pipe only carries a short status.
         proc = subprocess.Popen([sys.executable, "-I", "-m", "marvin.pr_testing.window", theme],
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, creationflags=tx.CREATE_FLAGS)
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=_launch_environment(),
+                                creationflags=tx.CREATE_FLAGS)
         with proc.stdout:
             with proc.stdin:
                 proc.stdin.write(token.encode("ascii"))
@@ -293,8 +302,7 @@ def check_profile(build, bundle, *, active=False):
 
 
 def launch_test(bundle, profile, port):
-    env = os.environ.copy()
-    env.pop("CONTROL_PLANE_API_KEY", None)
+    env = _launch_environment()
     return WindowsChild([str(bundle / "Marvin.exe"), "--profile", str(profile), "--port", str(port)], env, bundle)
 
 
@@ -452,4 +460,4 @@ def run_session(first, incoming, token, notify):
 
 def launch_product(port):
     subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)], cwd=tx.CURRENT,
-                     creationflags=tx.CREATE_FLAGS)
+                     env=_launch_environment(), creationflags=tx.CREATE_FLAGS)
