@@ -4,11 +4,12 @@ import os
 import shutil
 from pathlib import Path
 import queue
+import re
 import subprocess
 import sys
 import tempfile
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from uuid import uuid4
 
 import psutil
@@ -53,15 +54,93 @@ def installed_entry():
     return False
 
 
+def diagnostic(stage, exc):
+    code = getattr(exc, "winerror", None) or getattr(exc, "errno", None) or 0
+    detail = f"{stage}/{type(exc).__name__}/{code}"
+    try:
+        # Never include paths, arguments, the panel capability or exception text.
+        tx.write(ROOT / "diagnostic.json", dict(time=time.time(), error=detail))
+    except OSError:
+        pass
+    return detail
+
+
+def cleanup(directory):
+    """Only under session.lock. Never follow a redirected workspace or touch a live profile."""
+    if directory.parent != ROOT or not re.fullmatch(r"session-[a-z0-9_]{8}", directory.name):
+        return ""
+    try:
+        tx.ordinary(directory)
+        for item in directory.iterdir():
+            if item.name == "profile":
+                tx.ordinary(item)
+                with tx.exclusive(item / "runtime.lock"):
+                    pass
+            elif not item.name.isdecimal():
+                return ""
+        shutil.rmtree(directory)
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError) as exc:
+        return diagnostic("cleanup", exc)
+    return ""
+
+
+@contextmanager
+def workspace():
+    # A failed cleanup must never replace a handoff result or prevent restoration.
+    directory = Path(tempfile.mkdtemp(prefix="session-", dir=ROOT))
+    try:
+        prepare_profile(directory)
+        yield directory
+    finally:
+        cleanup(directory)
+
+
+def _startup(proc):
+    # The supervisor outlives the installed panel, so only wait for the first
+    # Qt event. The read runs in the panel's existing worker pool.
+    deadline = time.monotonic() + 30
+    while proc.poll() is None:
+        if os.name == "nt":
+            import _winapi
+            import msvcrt
+            try:
+                available, _ = _winapi.PeekNamedPipe(msvcrt.get_osfhandle(proc.stdout.fileno()), 0)
+            except BrokenPipeError:
+                break
+        else:
+            import select
+            available = select.select([proc.stdout], [], [], 0)[0]
+        if available:
+            break
+        if time.monotonic() >= deadline:
+            raise TimeoutError("window")
+        time.sleep(.05)
+    reply = proc.stdout.readline(128).strip()
+    if reply == b"ready":
+        return
+    if reply == b"busy":
+        raise ValueError("Окно приёмки PR уже открыто или заблокировано. Проверьте окна Marvin (session.lock).")
+    code = reply.decode("ascii") if re.fullmatch(rb"[A-Za-z]+/[A-Za-z]+/[0-9]+", reply) else f"exit/{proc.poll()}"
+    raise ValueError(f"Не удалось открыть окно приёмки PR ({code}). Проверьте доступ к папке pr-testing.")
+
+
 def open_window(theme, token):
     if not tx.installed():
         raise ValueError("Режим доступен в установленной версии Marvin")
-    prepare_profile(ROOT)
-    # Pass the existing local panel capability privately to the installed UI only.
-    proc = subprocess.Popen([sys.executable, "-I", "-m", "marvin.pr_testing.window", theme],
-                            stdin=subprocess.PIPE, creationflags=tx.CREATE_FLAGS)
-    with proc.stdin:
-        proc.stdin.write(token.encode("ascii"))
+    try:
+        prepare_profile(ROOT)
+        # Pass the capability privately. The return pipe only carries a short status.
+        proc = subprocess.Popen([sys.executable, "-I", "-m", "marvin.pr_testing.window", theme],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, creationflags=tx.CREATE_FLAGS)
+        with proc.stdout:
+            with proc.stdin:
+                proc.stdin.write(token.encode("ascii"))
+            _startup(proc)
+    except OSError as exc:
+        detail = diagnostic("launch", exc)
+        raise ValueError(f"Не удалось запустить приёмку PR ({detail}). Проверьте доступ к папке pr-testing.") from None
 
 
 def local_only(bundle):
@@ -243,9 +322,8 @@ def run_session(first, incoming, token, notify):
             while current and not RETURN.exists():
                 build, bundle = current
                 started = time.monotonic()
-                with tempfile.TemporaryDirectory(prefix="session-", dir=ROOT) as tmp:
-                    prepare_profile(Path(tmp))
-                    profile = Path(tmp) / "profile"
+                with workspace() as tmp:
+                    profile = tmp / "profile"
                     notify("Копирование закрытого рабочего профиля")
                     size = copy_profile(tx.PROFILE, profile)
                     if RETURN.exists():

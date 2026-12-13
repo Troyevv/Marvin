@@ -1,0 +1,401 @@
+"""Deterministic surface tests. No game session or remote services required."""
+
+import json
+import math
+import unittest
+from datetime import timedelta
+
+from test_edgpt_science import BACT, FONT, cockpit, example, survey
+from test_edgpt_stations import ipc
+
+from marvin.edgpt.atlas import local_body
+from marvin.edgpt.edexo import catalogue, matches
+from marvin.edgpt.galaxy import GalaxySearch
+from marvin.edgpt.game import GameData
+from marvin.edgpt.projections import rebuild
+from marvin.edgpt.queries import Queries
+
+
+class Reference(unittest.TestCase):
+    def match(self, name, **fields):
+        row = next(s for g in catalogue()["genera"].values() for s in g["species"] if s["name"] == name)
+        scan = (
+            survey()[0][1]
+            | dict(
+                PlanetClass="Rocky body",
+                Atmosphere="thin carbon dioxide atmosphere",
+                AtmosphereType="CarbonDioxide",
+                SurfaceTemperature=190,
+            )
+            | fields
+        )
+        return matches(row["conditions"], local_body(scan, None), scan)
+
+    def test_edexo_edges(self):
+        self.assertTrue(
+            self.match(
+                "Tubus rosarium",
+                AtmosphereType="Ammonia",
+                Atmosphere="thin ammonia atmosphere",
+                SurfaceGravity=1.5,
+            )
+        )
+        self.assertFalse(
+            self.match(
+                "Tubus rosarium",
+                AtmosphereType="Ammonia",
+                Atmosphere="thin ammonia atmosphere",
+                SurfaceGravity=1.51,
+            )
+        )
+        self.assertTrue(self.match("Frutexa acus", SurfaceTemperature=195.4))
+        self.assertTrue(self.match("Frutexa acus", SurfaceTemperature=199, SurfaceGravity=0.4))
+        self.assertFalse(self.match("Frutexa acus", SurfaceTemperature=199, SurfaceGravity=1))
+        self.assertFalse(self.match("Frutexa acus", SurfacePressure=11000))
+
+    def test_gas_and_vents(self):
+        self.assertFalse(self.match("Recepta umbrux"))
+        self.assertTrue(self.match("Fungoida gelata", AtmosphereType="Ammonia", Volcanism="water geysers"))
+        self.assertFalse(self.match("Fungoida gelata", AtmosphereType="Ammonia", Volcanism="No volcanism"))
+        self.assertFalse(self.match("Clypeus speculumi", DistanceFromArrivalLS=3900))
+        self.assertTrue(
+            self.match("Clypeus speculumi", Parents=[{"Star": 0}], SemiMajorAxis=3000 * 299792458)
+        )
+        for pct, expected in [(0.99, False), (1, True)]:
+            self.assertEqual(
+                self.match(
+                    "Recepta umbrux", AtmosphereComposition=[{"Name": "SulphurDioxide", "Percent": pct}]
+                ),
+                expected,
+            )
+        self.assertTrue(self.match("Fumerola aquatis", Volcanism="minor water geysers", GeologicalSignals=1))
+        self.assertFalse(self.match("Fumerola aquatis", Volcanism="minor water geysers", GeologicalSignals=0))
+
+
+def event(stage, **fields):
+    return "ScanOrganic", dict(
+        SystemAddress=1,
+        Body=2,
+        Genus=FONT,
+        Species="$Codex_Ent_Fonticulus_06_Name;",
+        Species_Localised="Фонтикула Дигитос",
+        Variant="$Codex_Ent_Fonticulus_06_M_Name;",
+        ScanType=stage,
+    ) | fields
+
+
+def fix(f, metres, stage=None, *, taxon=None, **extra):
+    stamp = (f.clock + timedelta(seconds=1)).isoformat()
+    data = (
+        dict(
+            event="Status",
+            timestamp=stamp,
+            BodyName=survey()[0][1]["BodyName"],
+            Flags=1 << 21,
+            Flags2=17,
+            Latitude=0,
+            Longitude=math.degrees(metres / 1000000),
+            PlanetRadius=1000000,
+        )
+        | extra
+    )
+    f.module.source.write_text(json.dumps(data))
+    f.append(*([event(stage, **(taxon or {}))] if stage else []))
+
+
+class Surface(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.f = cockpit.Flight()
+        self.addCleanup(self.f.doCleanups)
+        self.f.setUp()
+        self.f.append(*example())
+        self.f.page()
+
+    def body(self, bid="2"):
+        return next(b for b in self.f.page()["flight"]["science"]["bodies"] if b["body_id"] == bid)
+
+    def test_cycle(self):
+        f = self.f
+        fix(f, 0, "Log")
+        self.assertEqual(self.body()["cycles"][0]["progress"], 1)
+        fix(f, 600, "Sample")
+        fix(f, 173.5)
+        b = self.body()
+        (c,) = b["cycles"]
+        self.assertEqual(
+            (c["name"], c["progress"], c["distance_m"], c["base_cr"]), ("Fonticulua digitos", 2, 500, 1804100)
+        )
+        self.assertEqual(b["separation"]["distances_m"], [173, 426])
+        self.assertEqual(b["separation"]["nearest_m"], 173)
+        f.module.game = GameData(f.store)
+        self.assertEqual(self.body(), b)
+        q = Queries(f.module.game).page("exploration", "", None, 10, view="science")
+        self.assertIn("Fonticulua digitos", json.dumps(q))
+        self.assertNotIn("Latitude", json.dumps(q))
+        self.assertNotIn("Longitude", json.dumps(q))
+        f.clock += timedelta(seconds=6)
+        self.assertEqual(self.body()["separation"], dict(reason="stale_status"))
+        fix(f, 1250, "Sample")
+        self.assertEqual(self.body()["cycles"][0]["state"], "collecting")
+        f.append(event("Analyse"), event("Analyse"))
+        f.append(event("Analyse"))
+        (c,) = self.body()["cycles"]
+        self.assertEqual((c["progress"], c["state"], len(c["steps"])), (3, "complete", 4))
+        rebuild(f.store)
+        self.assertEqual(self.body()["cycles"], [c])
+
+    def test_partial_switch_and_ledger(self):
+        f = self.f
+        f.append(event("Sample"), event("Sample"))
+        self.assertIsNone(self.body()["cycles"][0]["progress"])
+        f.append(event("Log", Genus=BACT, Species="$unknown;"))
+        a, b = self.body()["cycles"]
+        self.assertEqual(a["state"], "interrupted")
+        self.assertIsNone(b["distance_m"])
+        f.append(event("Log", Body=3))
+        self.assertFalse(any(c["current"] for c in self.body()["cycles"]))
+        self.assertEqual(self.body("3")["cycles"][0]["progress"], 1)
+        f.append(("LeaveBody", dict(SystemAddress=1, BodyID=3)))
+        self.assertFalse(self.body("3")["cycles"][0]["current"])
+        f.append(("FSDJump", dict(SystemAddress=2, StarSystem="Other")))
+        self.assertFalse(f.page()["flight"]["science"]["bodies"])
+        f.append(("FSDJump", dict(SystemAddress=1, StarSystem="Back")))
+        self.assertFalse(self.body("3")["cycles"][0]["current"])
+
+    def test_no_coordinates_or_mismatched_body(self):
+        f = self.f
+        f.append(event("Log"), event("Log"), event("Sample"), event("Sample"))
+        f.clock += timedelta(seconds=3)
+        fix(f, 801)
+        b = self.body()
+        self.assertEqual(b["cycles"][0]["progress"], 2)
+        self.assertEqual(b["separation"]["reason"], "missing_sample_position")
+        self.assertEqual(b["cycles"][0]["distance_m"], 500)
+
+    def test_ambiguous_fixes_and_dateline(self):
+        from marvin.edgpt.surface import distance
+
+        self.assertAlmostEqual(
+            distance((0, math.radians(179.9), 1000000), (0, math.radians(-179.9), 1000000)),
+            math.radians(0.2) * 1000000,
+            places=5,
+        )
+        f = self.f
+        fix(f, 0, "Log")
+        fix(f, 800, timestamp=f.clock.isoformat())
+        self.assertEqual(self.body()["separation"]["reason"], "missing_sample_position")
+
+    def test_position_validation(self):
+        f = self.f
+        fix(f, 0, "Log")
+        for change in [
+            dict(BodyName="Other"),
+            dict(BodyID=1),
+            dict(Flags=0),
+            dict(PlanetRadius=-1),
+            dict(Latitude=True),
+            dict(Longitude=181),
+            dict(SystemAddress=2),
+        ]:
+            fix(f, 100, **change)
+            self.assertNotIn("nearest_m", self.body()["separation"])
+        fix(f, 550.5)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 550)
+
+    async def test_private_marks(self):
+        g = GalaxySearch(self.f.module)
+        fields = dict(pilot=self.f.page()["flight"]["context"], body_id="2", system_address="1")
+        for genus in [BACT, "", BACT]:
+            await g.command(ipc("mark", **fields, genus=genus, skipped=True))
+        rebuild(self.f.store)
+        self.f.module.game = GameData(self.f.store)
+        self.assertEqual(self.body()["skipped_genera"], [BACT])
+        self.assertTrue(self.body()["skipped"])
+        self.assertFalse(self.body("3")["skipped"])
+        for bad in [
+            dict(pilot="f" * 64),
+            dict(body_id="7"),
+            dict(genus="$invalid;"),
+            dict(system_address="3"),
+        ]:
+            with self.assertRaises(ValueError):
+                await g.command(ipc("mark", **(fields | bad), skipped=True))
+        for genus in ["", BACT]:
+            await g.command(ipc("mark", **fields, genus=genus, skipped=False))
+        self.assertFalse(self.body()["skipped"])
+        self.assertFalse(self.body()["skipped_genera"])
+
+    def test_sampling_hud_and_threshold(self):
+        from marvin.ui.flight_state import FlightState
+
+        f = self.f
+        state = FlightState()
+
+        def render(reset=False):
+            page = f.page()
+            now = f.clock.timestamp()
+            state.accept(page["flight"], now=now, reset=reset)
+            state.admit(page["cards"], now=now, duration=5)
+            return state.view(now)["primary"]
+
+        render()
+        fix(f, 0, "Log")
+        card = render()
+        self.assertEqual(card["level"], 2)
+        self.assertEqual(card["instrument"]["value"], "1 / 3")
+        self.assertIn("500", card["instrument"]["state"])
+        fix(f, 426.5)
+        self.assertIn("74 м", render()["instrument"]["state"])
+        fix(f, 505)
+        self.assertIn("Порог", render()["instrument"]["state"])
+        fix(f, 510, Flags=0)
+        self.assertIsNone(render())
+        fix(f, 600, "Sample")
+        self.assertEqual(render()["instrument"]["value"], "2 / 3")
+        fix(f, 1120)
+        self.assertIsNone(render(reset=True))
+        self.assertIsNone(render())
+        f.append(event("Analyse"))
+        self.assertEqual(render()["instrument"]["value"], "3 / 3")
+
+    def test_reference_catalogue_and_article_allowlist(self):
+        from marvin.edgpt.edexo import article, identify, photographs
+
+        for genus, g in catalogue()["genera"].items():
+            for species in g["species"]:
+                self.assertTrue(species["appearance_ru"] and species["tokens"])
+                for symbol in species["tokens"]:
+                    self.assertIs(identify(dict(genus=genus, species=symbol.upper())), species)
+        self.assertIsNone(
+            identify(
+                dict(genus=FONT, species="$Codex_Ent_NotInReference_Name;", species_name="Fonticulua digitos")
+            )
+        )
+        self.assertEqual(article(FONT), "https://canonn.science/codex/fonticulua/")
+        self.assertIsNone(article("https://example.invalid"))
+        self.assertFalse(photographs(FONT, "fonticulua_fonticulua_digitos", ""))
+        self.assertFalse(photographs(FONT, "electricae_electricae_pluma", ""))
+        self.assertFalse(photographs(FONT, "", ""))
+        self.assertFalse(photographs(FONT, "../photos/gec-74-059.jpg", ""))
+
+    def test_exact_species_and_colour(self):
+        from marvin.edgpt.edexo import photographs
+
+        genus = "$Codex_Ent_Fungoids_Genus_Name;"
+        species = "fungoida_fungoida_gelata"
+        mulberry = "$Codex_Ent_Fungoids_04_Molybdenum_Name;"
+        direct, example = photographs(genus.lower(), species, mulberry)
+        self.assertTrue(direct["exact"])
+        self.assertEqual(direct["colour"], "Mulberry")
+        self.assertFalse(example["exact"])
+        self.assertFalse(any(p["exact"] for p in photographs(genus, species, "unknown")))
+        self.f.append(event("Log", Genus=genus, Species="$Codex_Ent_Fungoids_04_Name;", Variant=mulberry))
+        cycle = self.body()["cycles"][0]
+        self.assertEqual(cycle["id"], species)
+        self.assertEqual(photographs(cycle["genus"], cycle["id"], cycle["variant"])[0], direct)
+        mcp = Queries(self.f.module.game).page("exploration", "", None, 10, view="science")
+        for value in (self.body(), mcp):
+            self.assertNotIn("file:", json.dumps(value))
+            self.assertNotIn("gec-", json.dumps(value))
+
+    def test_bundled_photographs(self):
+        from hashlib import sha256
+        from pathlib import Path
+
+        from PySide6.QtGui import QImageReader
+
+        from marvin.edgpt import edexo
+
+        directory = Path(edexo.__file__).with_name("photos")
+        sources = catalogue()["photos"]
+        self.assertGreaterEqual(len({p["species_id"] for p in sources}), 28)
+        self.assertEqual(len({p["sha256"] for p in sources}), len(sources))
+        self.assertEqual({p.name for p in directory.iterdir()}, {p["file"] for p in sources})
+        for row in sources:
+            name = row["file"]
+            with self.subTest(name=name):
+                genus = row["genus_token"]
+                species = next(
+                    s for s in catalogue()["genera"][genus]["species"] if s["id"] == row["species_id"]
+                )
+                variant = row["variant_token"]
+                if variant:
+                    self.assertTrue(
+                        any(variant.startswith(t.removesuffix("name;")) for t in species["tokens"])
+                    )
+                files = edexo.photographs(genus, species["id"], variant or "")
+                path = directory / name
+                self.assertIn(path.as_uri(), [p["file"] for p in files])
+                self.assertEqual(sha256(path.read_bytes()).hexdigest(), row["sha256"])
+                self.assertTrue(row["source_url"].startswith("https://edastro.com/gec/view/"))
+                self.assertTrue(row["original"].startswith("https://edastro.com/"))
+                self.assertEqual(row["permission"], "CC BY-NC-SA 3.0")
+                self.assertTrue(row["author"] and row["title"])
+                self.assertFalse(QImageReader(str(path)).read().isNull())
+
+    def test_partial_log_and_scan_only_body_zero(self):
+        self.f.append(event("Analyse", Body=0, SystemAddress=23))
+        self.f.append(("FSDJump", dict(SystemAddress=23, StarSystem="Other")))
+        self.f.append(event("Log", Body=0, SystemAddress=23))
+        b = self.body("0")
+        self.assertEqual(b["cycles"][0]["state"], "complete")
+        self.assertIsNone(b["name"])
+
+    def test_no_live_distance_on_wrong_profile(self):
+        f = self.f
+        fix(f, 0, "Log")
+        fix(f, 700.5)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 700)
+        f.store.run(
+            lambda db: db.execute(
+                "UPDATE observations SET commander='other' WHERE seq=(SELECT max(seq) FROM observations WHERE kind='event')"
+            )
+        )
+        self.assertNotIn("nearest_m", self.body()["separation"])
+
+    def test_measurement_unknown_when_not_on_planet(self):
+        fix(self.f, 0, "Log", Flags2=1)
+        fix(self.f, 700)
+        self.assertEqual(self.body()["separation"]["reason"], "missing_sample_position")
+
+    def test_status_does_not_recalculate_planet_rules(self):
+        from unittest.mock import patch
+
+        fix(self.f, 0, "Log")
+        self.body()
+        with patch("marvin.edgpt.science.estimate", side_effect=AssertionError("unexpected recalculation")):
+            fix(self.f, 625.5)
+            self.assertEqual(self.body()["separation"]["nearest_m"], 625)
+
+
+class Upgrade(unittest.TestCase):
+    def test_v6_backup_private_marks_and_downgrade(self):
+        from contextlib import closing
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        import pysqlite3
+
+        from marvin.core.storage import Store
+        from marvin.edgpt.descriptor import SCHEMA
+
+        root = Path(self.enterContext(TemporaryDirectory()))
+        old = {"edgpt": (SCHEMA[0], SCHEMA[1][:6])}
+        with closing(Store(root, "edgpt", schemas=old)) as store:
+            store.run(
+                lambda db: db.execute("INSERT INTO knowledge_galaxy VALUES(1,'s','favorite','k','{}','t')")
+            )
+        with closing(Store(root, "edgpt")) as store:
+            self.assertEqual(store.db.execute("SELECT kind FROM knowledge_galaxy").fetchone()[0], "favorite")
+            store.run(lambda db: db.execute("INSERT INTO knowledge_surface VALUES('s','1','0','')"))
+        with closing(Store(root, "edgpt")) as store:
+            self.assertEqual(
+                store.db.execute("SELECT count(*) FROM knowledge_surface WHERE scope='s'").fetchone()[0], 1
+            )
+            self.assertEqual(
+                store.db.execute("SELECT count(*) FROM knowledge_surface WHERE scope='t'").fetchone()[0], 0
+            )
+        with closing(pysqlite3.connect(root / "backups/before-v6/edgpt.sqlite")) as backup:
+            self.assertEqual(backup.execute("pragma user_version").fetchone()[0], 6)
+        with self.assertRaises(ValueError):
+            Store(root, "edgpt", schemas=old)

@@ -51,6 +51,17 @@ class SearchFixture(QObject):
     def refine(self, query):
         self.panel.actions.append(("refine",query))
 
+    @Slot(str, str, str, result="QVariantList")
+    def organismPhotos(self, genus, species_id, variant):
+        from marvin.ui.stations import StationPanel
+        return StationPanel.organismPhotos(self, genus, species_id, variant)
+
+    surfaceMarked = Signal(bool)
+    @Slot(str,str,str,bool)
+    def markSurface(self,address,body,genus,skipped):
+        self.panel.actions.append(("mark",address,body,genus,skipped))
+        self.surfaceMarked.emit(True)
+
     saved = Signal(bool)
     libraryChanged = Signal()
     libraryState = Property("QVariantMap",lambda s:getattr(s,"book",{}),notify=libraryChanged)
@@ -393,6 +404,123 @@ def capture(profile, output):
     assert item(command, "atlasResearch").isVisible()
     click(command, "atlasResearch")
     assert panel.ui["section"] == "research"
+    from test_edgpt_surface import fix, FONT
+    fixture = cockpit.Flight()
+    try:
+        fixture.setUp()
+        fixture.append(*example())
+        fixture.page()
+        fix(fixture, 0, "Log")
+        fixture.page()
+        fix(fixture, 600, "Sample")
+        card = fixture.page()["cards"][0]
+        fix(fixture, 1026.5)
+        panel.view = dict(fixture.page()["flight"], primary=card)
+    finally:
+        fixture.doCleanups()
+    panel.flightChanged.emit()
+    snap(command, "surface-minimum")
+    assert item(command, "sampleRange").property("text")=="426 м"
+    assert item(command, "sampleProgress").property("text")=="2 из 3 образцов"
+    command.setProperty("availableWidth", 1651)
+    command.setProperty("availableHeight", 886)
+    snap(command, "surface")
+    click(command, "sampleGenus")
+    assert panel.actions[-1] == ("mark","1","2",FONT,True)
+    hud.show()
+    snap(hud, "surface-hud")
+    hud.hide()
+    assert item(command, "organismPhoto").property("source").isEmpty()
+    taxon = dict(Genus="$Codex_Ent_Electricae_Genus_Name;",Species="$Codex_Ent_Electricae_01_Name;",
+                 Variant="$Codex_Ent_Electricae_01_Tellurium_Name;",Variant_Localised="Electricae pluma · Red",
+                 Species_Localised="Electricae pluma")
+    fixture = cockpit.Flight()
+    try:
+        fixture.setUp()
+        events = example()
+        for kind, fields in events:
+            if kind == "Scan" and fields.get("BodyID")==2:
+                fields.update(Atmosphere="thin argon atmosphere",AtmosphereType="Argon")
+            if kind == "SAASignalsFound":
+                fields["Genuses"][0] = dict(Genus=taxon["Genus"])
+                fields["Genuses"] = fields["Genuses"][:2]
+        fixture.append(*events)
+        fixture.page()
+        for metres, stage in [(0, "Log"), (600, "Sample")]:
+            fix(fixture, metres, stage, taxon=taxon)
+            fixture.page()
+        fix(fixture, 1026.5)
+        panel.view = fixture.page()["flight"]
+    finally:
+        fixture.doCleanups()
+    panel.flightChanged.emit()
+    def photo_frame(name, file):
+        picture = item(command, "organismPhoto")
+        for _ in range(150):
+            QTest.qWait(20)
+            if picture.property("source").fileName()==file and picture.property("ready"):
+                break
+        assert picture.isVisible() and picture.property("ready"), messages
+        assert picture.property("source").isLocalFile() and picture.property("source").fileName()==file
+        assert item(command, "scienceSpecies").property("text")=="Electricae pluma"
+        snap(command, name)
+        assert not item(command, "photoCredit").property("truncated")
+        assert item(command, "sampleRange").property("text")=="426 м"
+    command.setProperty("availableWidth", 1920)
+    command.setProperty("availableHeight", 1080)
+    photo_frame("photo","gec-74-059.jpg")
+    command.setProperty("availableWidth", 914)
+    command.setProperty("availableHeight", 600)
+    photo_frame("photo-minimum","gec-74-059.jpg")
+    tile = item(command, "scienceTarget0")
+    distance = item(command, "targetDistance0")
+    bottom = distance.mapToItem(tile, QPointF(0, distance.height())).y()
+    assert bottom <= tile.height()-tile.property("bottomPadding")+1, (bottom, tile.height())
+    click(command,"photoNext")
+    photo_frame("photo-next","gec-201-241.jpg")
+    click(command,"photoZoom")
+    panel.flightChanged.emit()
+    photo_frame("photo-zoom","gec-201-241.jpg")
+    assert item(command,"photoZoom").property("selected")
+    click(command,"nextSpecies")
+    assert item(command,"scienceSpecies").property("text")!="Electricae pluma"
+    assert not item(command,"photoZoom").property("selected")
+    assert item(command,"organismPhoto").property("source").fileName()!="gec-201-241.jpg"
+    # Exercise every local frame and every unillustrated species at minimum size.
+    # An unconfirmed colour must be labelled as an example, even with no variant.
+    from marvin.edgpt.edexo import catalogue, habitat
+    db = catalogue()
+    body = panel.view["science"]["bodies"][0]
+    cycle = next(c for c in body["cycles"] if c["current"])
+    for genus, group in db["genera"].items():
+        for species in group["species"]:
+            rows = [p for p in db["photos"] if p["species_id"] == species["id"]]
+            body["cycles"] = [dict(cycle, genus=genus, id=species["id"], name=species["name"],
+                                   species=species["tokens"][0], species_name=species["name"],
+                                   variant=None, variant_name=None, appearance=species["appearance_ru"],
+                                   habitat=habitat(species["conditions"]), base_cr=species["base_cr"],
+                                   distance_m=species["distance_m"])]
+            panel.view["science"]["surface_revision"] = species["id"]
+            panel.flightChanged.emit()
+            QTest.qWait(8)
+            picture = item(command, "organismPhoto")
+            title = item(command, "scienceSpecies")
+            assert title.property("text")==species["name"], species["name"]
+            if not rows:
+                assert picture.property("source").isEmpty() and not picture.isVisible()
+            for index, row in enumerate(rows):
+                if index:
+                    click(command,"photoNext")
+                for _ in range(150):
+                    QTest.qWait(20)
+                    if picture.property("ready") and picture.property("source").fileName()==row["file"]:
+                        break
+                assert picture.isVisible() and picture.property("source").fileName()==row["file"]
+                credit = item(command, "photoCredit")
+                assert not credit.property("truncated") and not title.property("truncated"), row["file"]
+                assert row["author"] in credit.property("text")
+                if row["colour"]:
+                    assert "Пример" in credit.property("text")
     panel.view, panel.ui = before
     panel.flightChanged.emit()
     panel.flightUiChanged.emit()
@@ -746,7 +874,7 @@ def capture(profile, output):
     assert frame_swaps == hidden, "Hidden flight views keep requesting frames"
     failures = [message for message in messages if any(word in message for word in ("Error", "Unable", "Binding loop", "Cannot assign", "ReferenceError", "TypeError"))]
     result = {"profile": profile, "qml": "real Qt Quick", "facts": "synthetic fixture only", "timings": timings,
-              "checks": ["create", "HUD-A readings at 557 and 320", "P0 during transition", "route viewport excludes toolbar at zoom 1/3 and normal/minimum size", "zoom", "stable selection", "section round trip", "minimum", "short window", "150% scroll", "source disclosure", "unknown", "arrived", "passive instrument and registered-hotkey hint", "escape", "finite motion", "no hidden frame swaps"],
+              "checks": ["create", "local species, next frame, zoom, refresh and reset", "HUD-A readings at 557 and 320", "P0 during transition", "route viewport excludes toolbar at zoom 1/3 and normal/minimum size", "zoom", "stable selection", "section round trip", "minimum", "short window", "150% scroll", "source disclosure", "unknown", "arrived", "passive instrument and registered-hotkey hint", "escape", "finite motion", "no hidden frame swaps"],
               "animation": {"samples": motion, "settled_frame_swaps": settled_swaps,
                             "hidden_frame_swaps": {name: frame_swaps[name] - hidden[name] for name in windows},
                             "measurement": "observed Qt frameSwapped callbacks; grabWindow snapshots can request frames; not compositor or game FPS"},

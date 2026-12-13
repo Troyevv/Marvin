@@ -178,7 +178,7 @@ def register(gateway, module):
             description="Read "
             + DOMAINS[section]
             + ". Use view=current for projected records or activity for event history."
-            + (" Use view=science for current-system FSS, biological bodies, DSS genera, separate Journal observations and partial base CR estimates without bonuses. Never treat candidates as confirmed." if section == "exploration" else "")
+            + (" Use view=science for current-system FSS, biological bodies, DSS genera, separate Journal observations and partial base CR estimates without bonuses. ScanOrganic cycles, progress and skips are per body. Only Analyse completes a set. Use fresh position_time only. Never treat candidates as confirmed." if section == "exploration" else "")
             + PAGE_HELP,
         )(query)
 

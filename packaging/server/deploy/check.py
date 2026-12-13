@@ -16,7 +16,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from marvin.server.recovery import rotate
-from marvin.server.runtime import open_core
 
 
 TREE = Path(sys.executable).parents[2]
@@ -47,8 +46,6 @@ def check(root):
     creds.mkdir(mode=0o700)
     route, control = creds / "marvin-route", creds / "control-plane"
     device = rotate(profile, route)
-    with open_core(profile) as core:
-        core.set_policy("server_read", "always")
     control.write_bytes(secrets.token_hex(32).encode())
     keys = [route.read_bytes(), control.read_bytes()]
     for file in (route, control):
@@ -101,6 +98,8 @@ def check(root):
                 if not select.select([child.stdout], [], [], 15)[0] or json.loads(child.stdout.readline())["device_id"] != device:
                     raise RuntimeError("Нет ожидаемого Server")
                 subprocess.run([*PYTHON, TREE / "ready.py"], check=True, timeout=10)
+                ctl = [TREE / "marvin-serverctl", "--socket", root / "operator.sock", "policy"]
+                subprocess.run([*ctl, "grant", "server_read", "--scope", "always"], check=True, timeout=10)
                 with running(client, dict(env, CONTROL_PLANE_TUNNEL_ID="tunnel_" + "1" * 32), keys):
                     for method, params, marker in [
                         ("tools/list", {}, "marvin_server_get_info"),
@@ -117,6 +116,7 @@ def check(root):
                         if marker not in json.dumps(reply):
                             raise RuntimeError("Нет ожидаемого результата " + method)
                         print(method, "OK")
+                subprocess.run([*ctl, "revoke", "server_read"], check=True, timeout=10)
         finally:
             creds.chmod(0o700)
             peer.shutdown()

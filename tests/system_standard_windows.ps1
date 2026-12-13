@@ -1,11 +1,18 @@
 # CI only: packaged providers run under a disposable ordinary Windows account.
-param([Parameter(Mandatory)][string]$Python, [switch]$VolumeScan, [switch]$SnapshotProbe)
+param([Parameter(Mandatory)][string]$Python, [switch]$VolumeScan, [switch]$SnapshotProbe, [switch]$CompareWinDirStat, [switch]$MillionProbe)
+if ($MillionProbe -and !$SnapshotProbe) { throw 'Scale probe requires the isolated snapshot gate' }
 if ($SnapshotProbe -and $VolumeScan) { throw 'Native snapshot probe is an independent early gate' }
 $ErrorActionPreference = 'Stop'
 $work = Join-Path $env:RUNNER_TEMP ('analysis-tests-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $work | Out-Null
 if ($SnapshotProbe) {
     Copy-Item tests/native_snapshot_windows.py $work
+    $probeBuild = Join-Path $env:RUNNER_TEMP 'mit-probe-build'
+    cmake -S native/system-directory-scan -B $probeBuild -A x64 -DBUILD_TESTING=ON -DMARVIN_SNAPSHOT_PROBE=ON
+    if ($LASTEXITCODE) { throw 'Snapshot probe configuration failed' }
+    cmake --build $probeBuild --config Release --target MarvinDirectoryScan
+    if ($LASTEXITCODE) { throw 'Snapshot probe build failed' }
+    Copy-Item "$probeBuild/Release/MarvinSnapshotProbe.dll" $work
 } else {
     Copy-Item tests/test_system_commands.py, tests/test_system_diagnostics.py, tests/test_system_files.py, tests/test_system_lifecycle.py, tests/test_system_scan_cost.py $work
     Copy-Item tests/test_file_analytics.py, tests/test_native_file_snapshot.py, tests/test_native_directory_scan.py $work
@@ -21,7 +28,7 @@ New-Item -ItemType Directory $aliasRoot | Out-Null
 # is ordinary-token only and does not create/read a filesystem journal.
 $image = Join-Path $env:RUNNER_TEMP ('analysis-' + [guid]::NewGuid().ToString('N') + '.vhdx')
 $diskpart = Join-Path $work 'attach.txt'
-$sizeMiB = 512
+$sizeMiB = if ($MillionProbe) { 4096 } else { 512 }
 @("create vdisk file=`"$image`" maximum=$sizeMiB type=expandable", 'attach vdisk') | Set-Content $diskpart -Encoding ascii
 & diskpart.exe /s $diskpart | Out-Null
 if ($LASTEXITCODE) { throw 'Isolated VHDX attach failed' }
@@ -33,6 +40,12 @@ $part = New-Partition -DiskNumber $disk.Number -UseMaximumSize -AssignDriveLette
 $volume = Format-Volume -Partition $part -FileSystem NTFS -NewFileSystemLabel 'Marvin analysis QA' -Confirm:$false
 $drive = [string]$volume.DriveLetter + ':'
 if ($drive -eq $env:SystemDrive -or !(Get-Volume -DriveLetter $volume.DriveLetter).FileSystemLabel.Equals('Marvin analysis QA')) { throw 'Scratch volume identity mismatch' }
+if ($MillionProbe) {
+    $mounted = Get-Partition -DriveLetter $volume.DriveLetter
+    if ($drive -notmatch '^[A-Z]:$' -or $drive -in @('C:', 'D:') -or
+        $mounted.DiskNumber -ne $disk.Number -or $mounted.PartitionNumber -ne $part.PartitionNumber -or
+        $volume.FileSystem -ne 'NTFS') { throw 'Scale probe requires the newly created NTFS VHDX' }
+}
 $fixtureRoot = New-Item -ItemType Directory -Path (Join-Path ($drive + '\') 'permitted')
 $evidence = Join-Path $env:RUNNER_TEMP 'system-analysis-evidence'
 $log = Join-Path $work 'native.log'
@@ -62,6 +75,24 @@ $secret = ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aA1!') -AsP
 $account = New-LocalUser -Name $user -Password $secret
 $localImage = $null
 try {
+    # Run the same packaged DLL and System regressions on the disposable
+    # VHDX before granting the standard test account access to the scripts.
+    if (!$SnapshotProbe -and !$VolumeScan) {
+        New-Item -ItemType Directory -Path $evidence -Force | Out-Null
+        $adminLog = Join-Path $evidence 'admin.log'
+        $env:MARVIN_TEST_NTFS_ROOT = "$fixtureRoot"
+        $env:MARVIN_QA_ELEVATED = '1'
+        try {
+            & $Python -I -m unittest discover -s $work -p test_system_scan_cost.py -k ScanCost -v *> $adminLog
+            $adminExit = $LASTEXITCODE
+            Get-Content -LiteralPath $adminLog
+            if ($adminExit -ne 0 -or !(Select-String -LiteralPath $adminLog -SimpleMatch '"administrator"')) {
+                throw 'Elevated NTFS analysis failed'
+            }
+        } finally {
+            Remove-Item Env:MARVIN_QA_ELEVATED, Env:MARVIN_TEST_NTFS_ROOT -ErrorAction SilentlyContinue
+        }
+    }
     $sid = '*' + $account.SID.Value
     foreach ($directory in @((Split-Path -Parent $Python), $fixtureRoot, $aliasRoot, $work)) {
         $rights = if ($directory -eq (Split-Path -Parent $Python)) { 'RX' } else { 'M' }
@@ -76,6 +107,7 @@ try {
         return $child.ExitCode
     }
     if ($SnapshotProbe) {
+        $compareReference = if ($CompareWinDirStat) { '1' } else { '' }
         $snapshotScript = Join-Path $work 'snapshot.ps1'
         $snapshotLog = Join-Path $work 'snapshot.log'
         $snapshotResult = Join-Path $work 'native-snapshot.json'
@@ -148,13 +180,15 @@ try {
 `$env:PYTHONUTF8 = '1'
 `$env:MARVIN_TEST_NTFS_ROOT = '$fixtureRoot'
 `$env:MARVIN_TEST_LOCAL_FS_ROOT = '$localRoot'
+`$env:MARVIN_QA_COMPARE_WDS = '$compareReference'
 `$env:MARVIN_REQUIRE_STANDARD_DIAGNOSTICS = '1'
-& '$Python' -I '$work/native_snapshot_windows.py' --output '$snapshotResult' *> '$snapshotLog'
+& '$Python' -I '$work/native_snapshot_windows.py' --mit-probe --output '$snapshotResult' *> '$snapshotLog'
 exit `$LASTEXITCODE
 "@ | Set-Content $snapshotScript -Encoding utf8BOM
         try { $snapshotExit = Invoke-StandardProcess $snapshotScript 900000 }
         finally {
             New-Item -ItemType Directory -Path $snapshotEvidence -Force | Out-Null
+            Get-ChildItem -LiteralPath $work -Filter 'reference-?-*.png' -File | Copy-Item -Destination $snapshotEvidence
             foreach ($artifact in @($snapshotLog, $snapshotResult)) {
                 if (Test-Path -LiteralPath $artifact) { Copy-Item -LiteralPath $artifact -Destination $snapshotEvidence }
             }
@@ -162,6 +196,28 @@ exit `$LASTEXITCODE
         }
         if ($localSetupFailure) { throw $localSetupFailure }
         if ($snapshotExit -ne 0) { throw 'Early native RAM snapshot gate failed' }
+        if ($MillionProbe) {
+            $scaleScript = Join-Path $work 'million.ps1'
+            $scaleLog = Join-Path $work 'million.log'
+            $scaleResult = Join-Path $work 'million.json'
+            @"
+`$env:TEMP = '$work'
+`$env:TMP = '$work'
+`$env:PYTHONUTF8 = '1'
+`$env:MARVIN_TEST_NTFS_ROOT = '$fixtureRoot'
+`$env:MARVIN_REQUIRE_STANDARD_DIAGNOSTICS = '1'
+& '$Python' -I '$work/native_snapshot_windows.py' --mit-million --output '$scaleResult' *> '$scaleLog'
+exit `$LASTEXITCODE
+"@ | Set-Content $scaleScript -Encoding utf8BOM
+            try { $scaleExit = Invoke-StandardProcess $scaleScript 1800000 }
+            finally {
+                foreach ($artifact in @($scaleLog, $scaleResult)) {
+                    if (Test-Path -LiteralPath $artifact) { Copy-Item -LiteralPath $artifact -Destination $snapshotEvidence }
+                }
+                if (Test-Path -LiteralPath $scaleLog) { Get-Content -LiteralPath $scaleLog }
+            }
+            if ($scaleExit -ne 0 -or !(Test-Path -LiteralPath $scaleResult)) { throw 'Native million probe failed' }
+        }
         return
     }
     $waitMs = if ($VolumeScan) { 7200000 } else { 900000 }

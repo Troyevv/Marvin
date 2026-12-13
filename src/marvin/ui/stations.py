@@ -10,6 +10,7 @@ class StationPanel(QObject):
     atlasChanged = Signal()
     libraryChanged = Signal()
     saved = Signal(bool)
+    surfaceMarked = Signal(bool)
 
     def __init__(self, panel):
         super().__init__(panel)
@@ -245,6 +246,23 @@ class StationPanel(QObject):
     @Slot("QVariantMap", str)
     def reopen(self, filters, entry):
         self.search(filters, False, "", False, entry)
+
+    @Slot(str, str, str, bool)
+    def markSurface(self, address, body, genus, skipped):
+        self.context_changed()
+        token, pilot = uuid4().hex, self.identity
+
+        def receive(reply):
+            if self.identity == pilot:
+                self.surfaceMarked.emit(reply.get("status") == "saved")
+        self.panel.request("edgpt_station_search", dict(action="mark", intent=token, pilot=pilot,
+                           system_address=address, body_id=body, genus=genus, skipped=skipped),
+                           receive, key="station-" + token, trusted=True)
+
+    @Slot(str, str, str, result="QVariantList")
+    def organismPhotos(self, genus, species_id, variant):
+        from marvin.edgpt.edexo import photographs
+        return photographs(genus, species_id, variant)
 
     @Slot(int)
     def favorite(self, index):

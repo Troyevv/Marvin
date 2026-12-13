@@ -1,5 +1,6 @@
 """Locally selected volume boundary and handle checks shared by every file provider."""
 
+from collections.abc import MutableSet
 from contextlib import contextmanager, ExitStack
 from functools import cache
 import json
@@ -195,6 +196,36 @@ def volume_guid(path):
     return name.value if query(str(path.anchor), name, len(name)) else None
 
 
+class _PrivateRoots(MutableSet):
+    """Monotonic stamp, including a change immediately followed by restoration."""
+
+    def __init__(self, roots):
+        self._roots = frozenset(roots)
+        self.generation = 0
+        self._lock = threading.Lock()
+
+    def __contains__(self, root):
+        return root in self._roots
+
+    def __iter__(self):
+        return iter(self._roots)
+
+    def __len__(self):
+        return len(self._roots)
+
+    def add(self, root):
+        with self._lock:
+            if root not in self._roots:
+                self.generation += 1
+                self._roots = self._roots | {root}
+
+    def discard(self, root):
+        with self._lock:
+            if root in self._roots:
+                self.generation += 1
+                self._roots = self._roots - {root}
+
+
 class FileScope:
     def __init__(self, profile, *, persist=False):
         self.lock = threading.RLock()
@@ -218,7 +249,7 @@ class FileScope:
             if (p / ".git").exists() or (p / "Marvin.exe").exists()
         )
         self.os_roots = set()
-        self.private_roots = self.protected.copy()
+        self.private_roots = _PrivateRoots(self.protected)
         for var in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"):
             if os.environ.get(var):
                 directory = Path(os.environ[var]).resolve()

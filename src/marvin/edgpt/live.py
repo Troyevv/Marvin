@@ -387,7 +387,7 @@ class Cockpit:
                 or cmd.after < c["replay_revision"]
                 or cmd.after > c["revision"],
             )
-            summary, bodies, _ = game.science(db, c, scope, session["id"])
+            summary, bodies, _ = game.science(db, c, scope, session["id"], now)
             research = science.cockpit(summary, bodies)
             result["flight"]["science"] = research
             if cmd.dashboard:
@@ -421,6 +421,14 @@ class Cockpit:
                 (*base, session["id"], floor, c["revision"], *ACTIONS, *SECTIONS),
             ).fetchall()
             for row in reversed(rows):
+                if row["action"] == "ScanOrganic":
+                    from . import surface
+                    change = game.change(db, row)
+                    d = change["details"]
+                    if d.get("Species") and d.get("Genus") and "Body" in d and d.get("SystemAddress"):
+                        if fresh(change["provenance"]["source_time"], now) and (card := surface.episode(research, change)):
+                            result["cards"].append(card)
+                        continue
                 if fresh(game.provenance(db, row["seq"])["source_time"], now):
                     result["cards"].extend(
                         self.cards(db, c["active"], row, cmd, live=True)

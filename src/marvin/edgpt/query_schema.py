@@ -43,3 +43,9 @@ GALAXY_NOTES = (
        UNIQUE(scope,kind,identity))""",
     "CREATE INDEX knowledge_recent ON knowledge_galaxy(scope,kind,seq DESC)",
 )
+
+SURFACE_NOTES = (
+    """CREATE TABLE knowledge_surface (
+        scope TEXT NOT NULL, address TEXT NOT NULL, body TEXT NOT NULL, genus TEXT NOT NULL,
+        PRIMARY KEY(scope,address,body,genus)) WITHOUT ROWID""",
+)

@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import secrets
+import os
 import tempfile
 import time
 import unittest
@@ -402,7 +403,9 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         system.state = "running"
         system.bind_operations(self.ops)
         files = system.files
-        folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        from marvin.core.config import prepare_profile
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory(dir=Path.home() if os.name == "nt" else None))).resolve()
+        prepare_profile(folder)
         files.scope.select(str(folder))
         event = await self.event()
         proposal = self.engine.propose_probe(event, "Контрольный тест", "user", ["A"], 1)

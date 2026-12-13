@@ -16,7 +16,7 @@ public:
     explicit Impersonate(HANDLE token) { checked(ImpersonateLoggedOnUser(token) != FALSE); }
     ~Impersonate() { if (!RevertToSelf()) TerminateProcess(GetCurrentProcess(), ERROR_ACCESS_DENIED); }
 };
-Handle ordinary_token() {
+Handle restricted_token(bool protected_blocks) {
     HANDLE value{};
     if (OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &value)) {
         Handle unexpected(value);
@@ -31,8 +31,19 @@ Handle ordinary_token() {
     alignas(void*) unsigned char data[sizeof(TOKEN_MANDATORY_LABEL) + SECURITY_MAX_SID_SIZE]{};
     checked(GetTokenInformation(process.get(), TokenIntegrityLevel, data, sizeof(data), &bytes) != FALSE);
     auto sid = reinterpret_cast<const TOKEN_MANDATORY_LABEL*>(data)->Label.Sid;
-    if (!IsValidSid(sid) || !*GetSidSubAuthorityCount(sid) || elevated.TokenIsElevated ||
-        *GetSidSubAuthority(sid, *GetSidSubAuthorityCount(sid) - 1) >= SECURITY_MANDATORY_HIGH_RID) throw Error{ERROR_ACCESS_DENIED};
+    if (!IsValidSid(sid) || !*GetSidSubAuthorityCount(sid)) throw Error{ERROR_ACCESS_DENIED};
+    const DWORD level = *GetSidSubAuthority(sid, *GetSidSubAuthorityCount(sid) - 1);
+    if (elevated.TokenIsElevated || level >= SECURITY_MANDATORY_HIGH_RID) {
+        if (!protected_blocks || !elevated.TokenIsElevated || level != SECURITY_MANDATORY_HIGH_RID)
+            throw Error{ERROR_ACCESS_DENIED};
+        BYTE admins[SECURITY_MAX_SID_SIZE]{};
+        DWORD size = sizeof(admins);
+        BOOL member = FALSE;
+        checked(CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, admins, &size) != FALSE);
+        checked(CheckTokenMembership(nullptr, admins, &member) != FALSE);
+        if (!member) throw Error{ERROR_ACCESS_DENIED};
+    }
+    // Keep enabled group membership, never enable backup/restore privileges.
     checked(CreateRestrictedToken(process.get(), DISABLE_MAX_PRIVILEGE, 0, nullptr, 0, nullptr, 0, nullptr, &value) != FALSE);
     return Handle(value);
 }
@@ -176,7 +187,7 @@ template<class F> DWORD guard(F f) noexcept {
     catch (...) { return ERROR_GEN_FAILURE; }
 }
 }
-Handle restricted_snapshot_token() { return ordinary_token(); }
+Handle restricted_snapshot_token(bool protected_blocks) { return restricted_token(protected_blocks); }
 }
 using namespace marvin_scan;
 extern "C" unsigned marvin_scan_abi() noexcept { return 1; }
@@ -185,7 +196,7 @@ extern "C" DWORD marvin_scan_open(const wchar_t* root, const wchar_t* guid, U64 
     return guard([&]() -> DWORD {
         if (!out || !workers || workers > 8 || count > 256 || (count && !deny)) return ERROR_INVALID_PARAMETER;
         *out = nullptr;
-        Handle user = ordinary_token();
+        Handle user = restricted_token(false);
         Grant grant{bounded(root), bounded(guid, true), volume, {lo, hi}, {}};
         for (unsigned i = 0; i < count; ++i) grant.deny.push_back(bounded(deny[i]));
         auto pool = std::make_unique<Pool>(std::move(grant), std::move(user), workers);

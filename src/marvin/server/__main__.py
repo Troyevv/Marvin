@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 
-async def serve(core, port, systemd, directory=None, provision=False, admin=None):
+async def serve(core, port, systemd, directory=None, provision=False, admin=None, policy_socket=None):
     from contextlib import AsyncExitStack
     from .n8n.history import read_file
     from .n8n.runtime import Browser, browser_listener, workflows
@@ -26,7 +26,7 @@ async def serve(core, port, systemd, directory=None, provision=False, admin=None
             if not directory:
                 settings = Browser.model_validate_json(read_file(admin / "browser.json"))
                 await stack.enter_async_context(browser_listener(None, settings, admin, shell))
-        await stack.enter_async_context(workflows(core, directory, provision, shell))
+        await stack.enter_async_context(workflows(core, directory, provision, shell, policy_socket=policy_socket))
 
         def stop(*_):
             server.should_exit = True
@@ -71,7 +71,9 @@ def main():
 
     try:
         with open_core(args.profile, create=not args.systemd) as core:
-            asyncio.run(serve(core, port, args.systemd, args.workflows, args.provision_workflows, args.admin))
+            policy_socket = args.profile.absolute().parent / "operator.sock" if args.systemd else None
+            asyncio.run(serve(core, port, args.systemd, args.workflows, args.provision_workflows,
+                              args.admin, policy_socket))
     except BlockingIOError:
         parser.exit(1, "Профиль уже занят.\n")
     except (OSError, ValueError, RuntimeError, sql.Error) as exc:

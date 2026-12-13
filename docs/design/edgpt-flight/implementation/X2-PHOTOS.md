@@ -1,0 +1,125 @@
+# Матрица X2 · 117 видов
+
+На 13.12.2026 в сканере 33 кадра для **28 из 117** видов. У 89 видов нет включённой фотографии. В графе EDGPT ссылка ведёт на [публикацию GEC](https://edastro.com/gec/rules), число после GEC — номер публикации. Полный [список отдельных кадров, оригиналов и участников](../../../../src/marvin/edgpt/edexo/PHOTOS.md). Обозначение окраски относится к снимку. Прогноз не подтверждает наблюдение.
+
+Правые столбцы — кандидаты для получения разрешения. Это **не** покрытие сканера. В [EDEXO 571ee1a](https://github.com/bahuckel/EDEXO/tree/571ee1ab76da473b820116492e155d82621e59ce/data/species) посчитаны оригинальные JPG в *_photos по полному имени вида, без производных и миниатюр. Для Blatteum учтён Blatteum-Sinuous.jpg. Для [Canonn Codex](https://us-central1-canonn-api-236217.cloudfunctions.net/query/codex/ref) указаны число записей с image_cmdr и image_url и один пример entryid. Сравнение по точному английскому названию без суффикса окраски или токену. У Brain Tree и Sinuous Tubers в Codex определение стоит перед родом. Проверялись указатели на материалы, доступность и достоверность каждого стороннего файла не утверждаются.
+
+| № | Вид EDGPT | EDGPT · GEC | JPG EDEXO | Canonn · число и пример ID |
+|---:|---|---|---:|---|
+| 1 | Aleoida arcus | Нет | 1 | 12 · 2310101 |
+| 2 | Aleoida coronamus | Нет | 3 | 11 · 2310201 |
+| 3 | Aleoida gravis | Нет | 3 | 10 · 2310501 |
+| 4 | Aleoida laminiae | Нет | 1 | 12 · 2310401 |
+| 5 | Aleoida spica | Нет | 2 | 10 · 2310301 |
+| 6 | Amphora plant | Нет | 1 | 1 · 2101400 |
+| 7 | Luteolum Anemone | [GEC 184](https://edastro.com/gec/view/184) | 1 | 1 · 2100401 |
+| 8 | Croceum Anemone | Нет | 0 | 1 · 2100402 |
+| 9 | Puniceum Anemone | Нет | 0 | 1 · 2100403 |
+| 10 | Roseum Anemone | Нет | 0 | 1 · 2100404 |
+| 11 | Blatteum Bioluminescent Anemone | [GEC 206](https://edastro.com/gec/view/206) | 0 | 1 · 2100405 |
+| 12 | Rubeum Bioluminescent Anemone | Нет | 1 | 1 · 2100406 |
+| 13 | Prasinum Bioluminescent Anemone | Нет | 0 | 1 · 2100407 |
+| 14 | Roseum Bioluminescent Anemone | [GEC 692](https://edastro.com/gec/view/692) | 2 | 1 · 2100408 |
+| 15 | Bacterium acies | Нет | 3 | 6 · 2320401 |
+| 16 | Bacterium alcyoneum | Нет | 4 | 15 · 2320601 |
+| 17 | Bacterium bullaris | Нет | 4 | 6 · 2321001 |
+| 18 | Bacterium cerbrus | [GEC 235 Emerald](https://edastro.com/gec/view/235) | 5 | 15 · 2321201 |
+| 19 | Bacterium informem | [GEC 166](https://edastro.com/gec/view/166) | 5 | 6 · 2320801 |
+| 20 | Bacterium nebulus | Нет | 3 | 6 · 2320201 |
+| 21 | Bacterium omentum | Нет | 2 | 6 · 2321101 |
+| 22 | Bacterium scopulum | Нет | 1 | 6 · 2320301 |
+| 23 | Bacterium tela | Нет | 4 | 6 · 2320701 |
+| 24 | Bacterium verrata | Нет | 4 | 6 · 2321301 |
+| 25 | Bacterium vesicula | Нет | 4 | 6 · 2320501 |
+| 26 | Bacterium aurasus | Нет | 4 | 14 · 2320101 |
+| 27 | Bacterium volu | [GEC 268 Aquamarine](https://edastro.com/gec/view/268) | 2 | 6 · 2320901 |
+| 28 | Bark Mounds | [GEC 184](https://edastro.com/gec/view/184), [GEC 206](https://edastro.com/gec/view/206) | 2 | 1 · 2100301 |
+| 29 | Brain Tree Aureum | Нет | 0 | 1 · 2100206 |
+| 30 | Brain Tree Ostrinum | Нет | 0 | 1 · 2100203 |
+| 31 | Brain Tree Puniceum | Нет | 0 | 1 · 2100207 |
+| 32 | Brain Tree Lindigoticum | Нет | 0 | 1 · 2100208 |
+| 33 | Brain Tree Gypseeum | Нет | 1 | 1 · 2100202 |
+| 34 | Brain Tree Lividum | Нет | 0 | 1 · 2100205 |
+| 35 | Brain Tree Viride | Нет | 0 | 1 · 2100204 |
+| 36 | Brain Tree Roseum | Нет | 0 | 1 · 2100201 |
+| 37 | Cactoida cortexum | [GEC 74 Sage](https://edastro.com/gec/view/74) | 1 | 10 · 2330103 |
+| 38 | Cactoida pullulanta | Нет | 1 | 10 · 2330403 |
+| 39 | Cactoida lapis | [GEC 74 Sage](https://edastro.com/gec/view/74) | 3 | 12 · 2330201 |
+| 40 | Cactoida peperatis | [GEC 277](https://edastro.com/gec/view/277) | 4 | 9 · 2330503 |
+| 41 | Cactoida vermis | Нет | 1 | 11 · 2330301 |
+| 42 | Clypeus lacrimam | [GEC 729](https://edastro.com/gec/view/729) | 1 | 10 · 2340102 |
+| 43 | Clypeus margaritus | Нет | 2 | 10 · 2340202 |
+| 44 | Clypeus speculumi | [GEC 198](https://edastro.com/gec/view/198) | 2 | 7 · 2340302 |
+| 45 | Concha aureolas | [GEC 277](https://edastro.com/gec/view/277) | 4 | 8 · 2350201 |
+| 46 | Concha biconcavis | Нет | 1 | 6 · 2350401 |
+| 47 | Concha labiata | Нет | 2 | 10 · 2350301 |
+| 48 | Concha renibus | Нет | 2 | 6 · 2350101 |
+| 49 | Crystalline Shards | [GEC 163](https://edastro.com/gec/view/163) | 1 | 1 · 2101500 |
+| 50 | Electricae pluma | [GEC 74 Red](https://edastro.com/gec/view/74), [GEC 201 Red](https://edastro.com/gec/view/201) | 1 | 6 · 2360101 |
+| 51 | Electricae radialem | [GEC 373](https://edastro.com/gec/view/373), [GEC 772](https://edastro.com/gec/view/772) | 3 | 6 · 2360201 |
+| 52 | Fonticulua campestris | [GEC 789](https://edastro.com/gec/view/789) | 2 | 14 · 2370201 |
+| 53 | Fonticulua digitos | Нет | 2 | 12 · 2370602 |
+| 54 | Fonticulua fluctus | Нет | 1 | 10 · 2370502 |
+| 55 | Fonticulua lapida | [GEC 713](https://edastro.com/gec/view/713) | 2 | 14 · 2370401 |
+| 56 | Fonticulua segmentatus | [GEC 511 Mauve](https://edastro.com/gec/view/511), [GEC 511 Mauve](https://edastro.com/gec/view/511) | 1 | 11 · 2370103 |
+| 57 | Fonticulua upupam | Нет | 1 | 14 · 2370302 |
+| 58 | Frutexa flabellum | Нет | 1 | 10 · 2440101 |
+| 59 | Frutexa flammasis | Нет | 2 | 8 · 2440402 |
+| 60 | Frutexa metallicum | Нет | 2 | 8 · 2440302 |
+| 61 | Frutexa acus | Нет | 2 | 9 · 2440202 |
+| 62 | Frutexa fera | Нет | 1 | 8 · 2440502 |
+| 63 | Frutexa collum | Нет | 1 | 8 · 2440701 |
+| 64 | Frutexa sponsae | Нет | 1 | 8 · 2440602 |
+| 65 | Fumerola aquatis | [GEC 112 Orange](https://edastro.com/gec/view/112) | 1 | 6 · 2380401 |
+| 66 | Fumerola carbosis | Нет | 2 | 6 · 2380101 |
+| 67 | Fumerola extremus | [GEC 277](https://edastro.com/gec/view/277) | 1 | 6 · 2380201 |
+| 68 | Fumerola nitris | [GEC 336 Mulberry](https://edastro.com/gec/view/336) | 1 | 6 · 2380301 |
+| 69 | Fungoida bullarum | Нет | 3 | 6 · 2390301 |
+| 70 | Fungoida gelata | [GEC 277](https://edastro.com/gec/view/277), [GEC 198 Mulberry](https://edastro.com/gec/view/198) | 2 | 6 · 2390401 |
+| 71 | Fungoida setisis | [GEC 818](https://edastro.com/gec/view/818) | 4 | 6 · 2390101 |
+| 72 | Fungoida stabitis | Нет | 4 | 6 · 2390201 |
+| 73 | Osseus cornibus | [GEC 167 Turquoise](https://edastro.com/gec/view/167) | 1 | 7 · 2400502 |
+| 74 | Osseus discus | Нет | 2 | 6 · 2400201 |
+| 75 | Osseus fractus | Нет | 2 | 7 · 2400102 |
+| 76 | Osseus pellebantus | Нет | 3 | 7 · 2400602 |
+| 77 | Osseus pumice | Нет | 2 | 6 · 2400401 |
+| 78 | Osseus spiralis | Нет | 4 | 8 · 2400301 |
+| 79 | Recepta conditivus | Нет | 1 | 6 · 2410301 |
+| 80 | Recepta deltahedronix | Нет | 1 | 6 · 2410201 |
+| 81 | Recepta umbrux | Нет | 2 | 14 · 2410101 |
+| 82 | Sinuous Tubers Albidum | Нет | 0 | 1 · 2100503 |
+| 83 | Sinuous Tubers Blatteum | Нет | 1 | 1 · 2100505 |
+| 84 | Sinuous Tubers Caeruleum | Нет | 1 | 1 · 2100504 |
+| 85 | Sinuous Tubers Lindigoticum | Нет | 0 | 1 · 2100506 |
+| 86 | Sinuous Tubers Prasinum | Нет | 1 | 1 · 2100502 |
+| 87 | Sinuous Tubers Roseum | Нет | 1 | 0 |
+| 88 | Sinuous Tubers Violaceum | Нет | 0 | 0 |
+| 89 | Sinuous Tubers Viride | Нет | 0 | 0 |
+| 90 | Stratum araneamus | Нет | 1 | 1 · 2420401 |
+| 91 | Stratum cucumisis | Нет | 1 | 9 · 2420601 |
+| 92 | Stratum excutitus | Нет | 2 | 10 · 2420101 |
+| 93 | Stratum frigus | Нет | 1 | 8 · 2420801 |
+| 94 | Stratum laminamus | Нет | 1 | 8 · 2420301 |
+| 95 | Stratum limaxus | Нет | 2 | 9 · 2420501 |
+| 96 | Stratum paleas | [GEC 768 Emerald](https://edastro.com/gec/view/768) | 3 | 9 · 2420201 |
+| 97 | Stratum tectonicas | Нет | 5 | 9 · 2420701 |
+| 98 | Tubus sororibus | Нет | 1 | 11 · 2430202 |
+| 99 | Tubus rosarium | [GEC 277](https://edastro.com/gec/view/277) | 2 | 12 · 2430401 |
+| 100 | Tubus cavas | Нет | 4 | 9 · 2430302 |
+| 101 | Tubus compagibus | Нет | 2 | 12 · 2430502 |
+| 102 | Tubus conifer | Нет | 1 | 11 · 2430102 |
+| 103 | Tussock albata | Нет | 1 | 9 · 2450801 |
+| 104 | Tussock capillum | Нет | 1 | 8 · 2451501 |
+| 105 | Tussock caputus | Нет | 1 | 8 · 2451101 |
+| 106 | Tussock catena | Нет | 1 | 8 · 2450501 |
+| 107 | Tussock cultro | [GEC 74](https://edastro.com/gec/view/74) | 1 | 9 · 2450401 |
+| 108 | Tussock divisa | Нет | 1 | 8 · 2451001 |
+| 109 | Tussock ignis | Нет | 1 | 9 · 2450301 |
+| 110 | Tussock pennata | Нет | 1 | 9 · 2450101 |
+| 111 | Tussock pennatis | Нет | 1 | 7 · 2450601 |
+| 112 | Tussock propagito | Нет | 3 | 8 · 2450901 |
+| 113 | Tussock serrati | Нет | 1 | 8 · 2450701 |
+| 114 | Tussock stigmasis | Нет | 2 | 8 · 2451301 |
+| 115 | Tussock triticum | Нет | 2 | 8 · 2451201 |
+| 116 | Tussock ventusa | Нет | 1 | 9 · 2450201 |
+| 117 | Tussock virgam | Нет | 1 | 7 · 2451401 |

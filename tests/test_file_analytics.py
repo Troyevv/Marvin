@@ -115,6 +115,21 @@ class FileAnalyticsTests(unittest.IsolatedAsyncioTestCase):
     def snapshot(self, identifier):
         return self.analysis.snapshots[self.analysis.requests[identifier]]
 
+    async def test_local_failure_preserves_safe_diagnostic_after_discard(self):
+        class Failure(FakeSnapshot):
+            def status(self):
+                return dict(super().status(), state="failed", error=1260)
+
+        self.next_types.append(Failure)
+        identifier = await self.analysis.submit(".", "failure", self.selection, local=True)
+        await self.run_one()
+        value = self.analysis.report(identifier)
+        self.assertEqual(value["state"], "failed")
+        self.assertEqual(self.job(identifier)["error"], "source_unavailable")
+        self.assertEqual(value.get("diagnostic"), "native/1260")
+        self.assertIsNone(value["summary"])
+        self.assertFalse(value["items"])
+
     async def test_manual_admission_bypasses_activity_and_mcp_requires_the_separate_grant(self):
         self.idle("fullscreen")
         self.access.set_grant("system_file_analysis", False)
@@ -551,6 +566,71 @@ class FileAnalyticsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row["state"], "succeeded", row)
         self.assertEqual(row["result"]["state"], "resource_limit")
         self.assertNotEqual(row["error"], "source_unavailable")
+        self.assertEqual(self.analysis.completion_receipt(identifier)["state"], "resource_limit")
+
+    async def test_historical_paging_counts_only_accessible_matches(self):
+        class Historical(FakeSnapshot):
+            historical = True
+
+            def verify(self, node_id):
+                self._check()
+
+        self.next_types.append(Historical)
+        identifier = await self.complete()
+        snapshot = self.snapshot(identifier)
+
+        def hide_denied(page):
+            if any(row["path"].endswith("private.bin") for row in page["items"]):
+                page.update(items=[row for row in page["items"] if not row["path"].endswith("private.bin")],
+                            total=None, next_offset=None)
+                snapshot.guard.visibility = "partial"
+
+        snapshot.guard.on_rows = hide_denied
+        page = self.analysis.report(identifier, kind="files", name_contains=".bin", limit=1)
+        self.assertEqual([row["path"] for row in page["items"]], ["beta\\other.bin"])
+        self.assertIsNone(page["total_matches"])
+        self.assertEqual(page["next_offset"], 1)
+        second = self.analysis.report(identifier, kind="files", name_contains=".bin",
+                                      revision=page["revision"], offset=1, limit=1)
+        self.assertEqual([row["path"] for row in second["items"]], ["alpha\\small.bin"])
+        self.assertIsNone(second["next_offset"])
+        self.assertIsNone(second["total_matches"])
+        self.assertEqual(second["summary"]["logical_bytes"], 143)
+        self.assertFalse(snapshot.guard.invalidations)
+
+    async def test_block_open_pressure_and_external_denial_do_not_publish(self):
+        from marvin.mcp.gateway import Gateway
+        from marvin.system import file_tools
+
+        class Historical(RunningSnapshot):
+            historical = True
+
+        self.window.tunnel = self.window.journal = None
+        gateway = Gateway("analysis", probe=self.module.probe)
+        file_tools.register(gateway, self.files)
+        self.next_types.append(Historical)
+        identifier = await self.analysis.submit(".", "block-pressure", self.selection)
+        await self.jobs.start()
+        await self.wait(lambda: identifier in self.analysis.requests)
+        snapshot = self.snapshot(identifier)
+        for method, arguments in (("system_get_file_analysis", dict(request_id=identifier)),
+                                  ("system_find_files", dict(scan_id=identifier)),
+                                  ("system_get_file_index", {})):
+            reply = await gateway.call_tool(method, dict(scope_id=self.selection, **arguments))
+            self.assertEqual(reply.structuredContent["code"], "snapshot_visibility_unavailable")
+            self.assertNotIn("logical_bytes", reply.model_dump_json())
+        page = self.analysis.report(identifier)
+        self.assertFalse(page["items"])
+        self.assertIsNone(page["summary"])
+        self.assertIsNone(page["progress"])
+        self.assertFalse(snapshot.native.query_calls)
+        self.idle(available=64 * 1024**2)
+        with patch.object(self.analysis.activity, "sample", return_value="memory_pressure"):
+            await asyncio.to_thread(self.analysis.observe_load, {})
+        await self.wait(lambda: self.job(identifier)["state"] not in {"queued", "running"})
+        self.assertFalse(self.analysis.snapshots)
+        self.assertTrue(snapshot.native.closed and snapshot.guard.closed)
+        self.assertEqual(self.analysis.report(identifier)["state"], "resource_limit")
         self.assertEqual(self.analysis.completion_receipt(identifier)["state"], "resource_limit")
 
     async def test_scan_and_query_write_no_persistent_tree_or_native_records(self):

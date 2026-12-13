@@ -93,6 +93,53 @@ Observation scan(U64 job, const Grant& grant, const std::wstring& relative, Id i
 void complete(const Observation& page) {
     expect(page.error == 0 && page.done && page.rows == 1, "missing verified fixture row");
 }
+void historical_checks() {
+    Fixture test;
+    const auto middle = test.path / L"middle";
+    const auto leaf = middle / L"leaf";
+    create_leaf(leaf);
+    auto grant = identify(test.path);
+    grant.metadata_read = true;
+    validate(grant);
+    const auto leaf_id = identify(leaf).root_id;
+    const auto parent_id = identify(middle).root_id;
+    const Task task{1, L"middle\\leaf", leaf_id};
+    auto wrong = parent_id;
+    wrong.hi ^= 1;
+    bool stale = false;
+    try {
+        enumerate_blocks(grant, task, {leaf_id, wrong, grant.root_id}, [] {}, [](DirectoryBatch&&) {
+            throw std::runtime_error("unverified ancestor allowed a block");
+        });
+    } catch (const Error& e) { stale = e.code == ERROR_FILE_INVALID && !e.scope_lost; }
+    expect(stale, "ancestor high 64 bits were ignored");
+
+    auto replaced = grant;
+    replaced.root_id.hi ^= 1;
+    bool lost = false;
+    try {
+        enumerate_blocks(replaced, task, {leaf_id, parent_id, replaced.root_id}, [] {}, [](DirectoryBatch&&) {
+            throw std::runtime_error("unverified root allowed a block");
+        });
+    } catch (const Error& e) { lost = e.code == ERROR_FILE_INVALID && e.scope_lost; }
+    expect(lost, "loss of scope was a local skip");
+
+    bool prefix = false, rejected = false;
+    try {
+        enumerate_blocks(grant, task, {leaf_id, parent_id, grant.root_id}, [] {}, [&](DirectoryBatch&& batch) {
+            expect(!batch.done, "late profile marker did not prevent commit");
+            if (prefix || batch.entries.empty()) return;
+            prefix = true;
+            expect(batch.entries.front().name == L"entry", "unexpected fixture entry");
+            for (auto name : {L"core.sqlite", L"settings.json"}) {
+                Handle file(CreateFileW((middle / name).c_str(), GENERIC_WRITE, 0, nullptr,
+                                        CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+                checked(bool(file));
+            }
+        });
+    } catch (const Error& e) { rejected = e.code == ERROR_ACCESS_DISABLED_BY_POLICY; }
+    expect(prefix && rejected, "historical prefix survived a failed final gate");
+}
 void scenario() {
     Fixture test;
     const auto shared = test.path / L"common";
@@ -151,6 +198,7 @@ int main() {
             return 77;
         }
         scenario();
+        historical_checks();
         return 0;
     } catch (const Error& e) { std::cerr << "Win32 error " << e.code << '\n'; }
       catch (const std::exception& e) { std::cerr << e.what() << '\n'; }

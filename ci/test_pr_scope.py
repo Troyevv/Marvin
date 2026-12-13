@@ -59,6 +59,7 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(plan(["tests/test_edgpt_stations.py"])["domains"], route["domains"])
         self.assertEqual(plan(["tests/test_edgpt_atlas.py"])["domains"], route["domains"])
         self.assertEqual(plan(["tests/test_edgpt_science.py"])["domains"], route["domains"])
+        self.assertEqual(plan(["tests/test_edgpt_surface.py"])["domains"], route["domains"])
         self.assertEqual(plan(["tests/test_edgpt_library.py"])["domains"], route["domains"])
         self.assertTrue(plan(["src/marvin/edgpt/live.py"])["cockpit"])
         self.assertTrue(plan(["src/marvin/edgpt/flight_state.py"])["cockpit"])

@@ -1,4 +1,4 @@
-"""Local operator protocol limited to n8n registrations in the running Server."""
+"""Local policy and registration commands for the running Server."""
 
 import argparse
 import asyncio
@@ -18,6 +18,7 @@ from .n8n.publication import _decode
 from .operations import OwnerDecision, RegistrationPlan
 
 DEFAULT = Path("/run/marvin-server/operator.sock")
+POLICY_SOCKET = Path("/var/lib/marvin-server/operator.sock")
 
 
 def peer_uid(connection):
@@ -38,13 +39,44 @@ def check_directory(path, uid):
         raise PermissionError()
 
 
-def dispatch(reg, uid, command):
-    reg.require_operator(uid)
-    reg.ops.provider.access.require_module("n8n")
+def policy(core, action, args):
+    access = core.registry.access
+    with access.lock:
+        if access.policy_problem:
+            raise ValueError("needs_review")
+        if action == "policy.list" and not args:
+            return {name: dict(title=permission.title, active=bool(access.live[name].value),
+                               scope="always" if access.permanent[name].value else
+                               "session" if access.live[name].value else "denied")
+                    for name, permission in access.catalog.permissions.items()}
+        grant = args.get("grant")
+        if type(grant) is not str or grant not in access.catalog.permissions:
+            raise ValueError("invalid_argument")
+        if action == "policy.revoke" and set(args) == {"grant"}:
+            scope = "denied"
+        elif (action == "policy.grant" and set(args) == {"grant", "scope"}
+              and args["scope"] in ("always", "session")):
+            scope = args["scope"]
+        else:
+            raise ValueError("invalid_argument")
+        core.set_policy(grant, scope)
+        return dict(grant=grant, scope=scope)
+
+
+def dispatch(reg, uid, command, core=None):
     action = command.get("command")
     args = command.get("args")
-    if set(command) != {"command", "args"} or type(args) is not dict:
+    if set(command) != {"command", "args"} or type(args) is not dict or type(action) is not str:
         raise ValueError("invalid_argument")
+    if action.startswith("policy."):
+        # A delegated registration operator has no authority over Core policy.
+        if core is None or uid != os.geteuid():
+            raise ValueError("permission_denied")
+        return policy(core, action, args)
+    if reg is None:
+        raise ValueError("permission_denied")
+    reg.require_operator(uid)
+    reg.ops.provider.access.require_module("n8n")
     if action in ("apply", "validate", "disable", "enable", "remove"):
         item = proposal(json.dumps(args, ensure_ascii=False).encode())
         if action == "validate":
@@ -100,7 +132,7 @@ def bind_operator(listener, path):
 
 
 @asynccontextmanager
-async def operator_socket(reg, path):
+async def operator_socket(reg, path, *, core=None):
     check_directory(path, os.geteuid())
     clients = set()
 
@@ -108,9 +140,12 @@ async def operator_socket(reg, path):
         clients.add(asyncio.current_task())
         try:
             uid = peer_uid(writer.get_extra_info("socket"))
-            reg.require_operator(uid)
+            if core is None or uid != os.geteuid():
+                if reg is None:
+                    raise ValueError("permission_denied")
+                reg.require_operator(uid)
             raw = await asyncio.wait_for(reader.readuntil(b"\n"), 5)
-            result = await asyncio.to_thread(dispatch, reg, uid, _decode(raw))
+            result = await asyncio.to_thread(dispatch, reg, uid, _decode(raw), core)
             message = {"data": result}
         except Exception as exc:
             message = {"error": safe_error(exc)}
@@ -141,6 +176,8 @@ async def operator_socket(reg, path):
 
 def exchange(path, command, args):
     info = path.lstat()
+    if command.startswith("policy.") and info.st_uid != os.geteuid():
+        raise PermissionError()
     check_directory(path, info.st_uid)
     if not stat.S_ISSOCK(info.st_mode) or info.st_mode & 0o007:
         raise PermissionError()
@@ -157,11 +194,38 @@ def exchange(path, command, args):
     return result["data"]
 
 
+def policy_command(opts):
+    args = {}
+    if opts.command != "list":
+        args["grant"] = opts.grant
+    if opts.command == "grant":
+        args["scope"] = opts.scope
+    result = exchange(opts.socket or POLICY_SOCKET, "policy." + opts.command, args)
+    if opts.command == "list":
+        labels = {"always": "постоянно", "session": "до остановки службы", "denied": "закрыто"}
+        for name, item in result.items():
+            state = labels[item["scope"]]
+            if item["scope"] == "always" and not item["active"]:
+                state += ", приостановлено"
+            print(f"{name} · {item['title']} — {state}")
+    else:
+        print({"always": "Постоянное право выдано", "session": "Право выдано до остановки службы",
+               "denied": "Право отозвано"}[result["scope"]], result["grant"])
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Управление регистрациями Marvin Server")
-    parser.add_argument("--socket", type=Path, default=DEFAULT)
-    parser.add_argument("group", choices=["workflows", "operations"])
-    commands = parser.add_subparsers(dest="command", required=True)
+    parser = argparse.ArgumentParser(description="Права и регистрации Marvin Server")
+    parser.add_argument("--socket", type=Path)
+    groups = parser.add_subparsers(dest="group", required=True)
+    rights = groups.add_parser("policy", help="Права Core от имени пользователя службы")
+    actions = rights.add_subparsers(dest="command", required=True)
+    actions.add_parser("list", help="Показать права и срок действия")
+    grant = actions.add_parser("grant", help="Выдать одно право")
+    grant.add_argument("grant")
+    grant.add_argument("--scope", required=True, choices=["session", "always"],
+                       help="session заменяет постоянное право временным до остановки службы")
+    actions.add_parser("revoke", help="Отозвать одно право").add_argument("grant")
+    commands = groups.add_parser("workflows").add_subparsers(dest="command", required=True)
     for name in ("validate", "apply", "disable", "enable", "remove"):
         sub = commands.add_parser(name, help="JSON заявки через stdin")
         if name == "disable":
@@ -170,8 +234,11 @@ def main():
     page.add_argument("--query")
     page.add_argument("--limit")
     page.add_argument("--cursor")
-    for name in ("show", "drain", "approve", "deny"):
-        sub = commands.add_parser(name)
+    for name in ("show", "drain"):
+        commands.add_parser(name).add_argument("id")
+    operations = groups.add_parser("operations").add_subparsers(dest="command", required=True)
+    for name in ("show", "approve", "deny"):
+        sub = operations.add_parser(name)
         sub.add_argument("id")
         if name in ("approve", "deny"):
             sub.add_argument("--digest", required=True)
@@ -179,9 +246,10 @@ def main():
     action = opts.command
     if opts.group == "operations" and action == "show":
         action = "status"
-    if (action in ("approve", "deny", "status")) != (opts.group == "operations"):
-        parser.error("Неверная группа команды")
     try:
+        if opts.group == "policy":
+            return policy_command(opts)
+        opts.socket = opts.socket or DEFAULT
         if action in ("validate", "apply", "disable", "enable", "remove"):
             raw = sys.stdin.buffer.read(LIMIT + 1)
             if len(raw) > LIMIT:
@@ -205,6 +273,9 @@ def main():
                 result["drain"] = "pending"
         print(json.dumps(result, ensure_ascii=False))
     except (ValueError, OSError, KeyError, RecursionError) as exc:
+        if opts.group == "policy":
+            parser.exit(1, "Не удалось выполнить команду. Проверьте пользователя службы, путь сокета "
+                        "и состояние прав через policy list (" + safe_error(exc) + ").\n")
         parser.exit(1, safe_error(exc) + "\n")
 
 

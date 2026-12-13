@@ -41,6 +41,28 @@ def render(title, content, target, payload=""):
     </main><script nonce="{nonce}" data-message="{payload}">{script}</script></html>""", headers=headers)
 
 
+def protection(script):
+    pin = ""
+    if script.external_sha256:
+        pin = f"""<h2>Внешний скрипт</h2><p>SHA-256 совпал с переданным значением.
+        Сверьте его с независимым источником. Будет исполнен текст выше.</p>
+        <code>{script.external_sha256}</code>"""
+    guard = script.guard
+    if not guard:
+        return pin + '<p class="warn">Автоматического отката нет. Отклоните изменения доступа и запуск непроверенных внешних файлов.</p>'
+    names = {"network": "Сеть", "vpn": "VPN", "firewall": "Межсетевой экран", "ssh": "SSH",
+             "systemd": "Службы systemd", "marvin": "Управление Marvin"}
+    titles = ("До изменения", "Проверка после изменения", "Локальный откат", "Проверка восстановления")
+    scripts = "".join(f"<h3>{title}</h3><pre><code>{escape(text)}</code></pre><code>{sha(text)}</code>"
+                      for title, text in zip(titles, guard.scripts(), strict=True))
+    return pin + f"""<h2>{names[guard.target]} · защита доступа</h2>
+    <p>Одна подпись разрешает также следующие скрипты от root из / без аргументов.
+    Каждая проверка занимает до 20 с, откат до 60 с.</p>
+    <p class="warn">После проверки у агента будет 90 с для подтверждения доступа извне.
+    Без ответа или при сбое таймер запустит откат через {guard.delay(script.timeout_seconds)} с
+    с момента постановки. Перезагрузка удалит таймер. Проверьте резервный доступ.</p>{scripts}"""
+
+
 def review_page(review, target):
     plan, script = review.plan, review.command
     script.verify(plan)
@@ -59,6 +81,7 @@ def review_page(review, target):
     <p>Каталог · <code>{escape(json.dumps(script.cwd, ensure_ascii=False))}</code><br>
     Тайм-аут · {script.timeout_seconds} с</p>
     <h2>Аргументы по порядку</h2><pre>{escape(json.dumps(script.args, ensure_ascii=False))}</pre>
+    {protection(script)}
     <details><summary>Точные байты и SHA-256</summary>
     <p>Скрипт UTF-8 в записи JSON</p><code>{escape(canonical(script.script))}</code>
     <p>Параметры</p><code>{escape(script.parameters())}</code>

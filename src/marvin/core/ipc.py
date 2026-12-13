@@ -71,7 +71,7 @@ class RetryComponent(Model):
 
 class UpdateAction(RetryComponent):
     op: Literal["update_action"]
-    action: Literal["check", "channel", "later", "notified", "install", "restart", "cancel", "autostart", "history", "news_page", "news_seen"]
+    action: Literal["check", "channel", "later", "notified", "install", "restart", "cancel", "autostart", "admin", "history", "news_page", "news_seen"]
     value: Annotated[str, Field(max_length=192)] = ""
 
 
@@ -125,7 +125,10 @@ class CodexConnection(RetryComponent):
 class StationSearch(RetryComponent):
     op: Literal["edgpt_station_search"]
     action: Literal["start", "read", "cancel", "access", "status", "guide", "release", "clipboard",
-                    "library", "favorite", "forget", "verify", "refine"]
+                    "library", "favorite", "forget", "verify", "refine", "mark"]
+    body_id: str | None = Field(None, pattern=r"^(0|[1-9][0-9]{0,9})$")
+    genus: str = Field("", max_length=128)
+    skipped: bool | None = None
     pilot: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
     remember: bool = False
     shelf: Literal["history", "favorite"] = "history"

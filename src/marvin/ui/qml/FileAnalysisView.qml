@@ -53,10 +53,10 @@ ColumnLayout {
         : result.state === "resource_limit" ? "Достигнут лимит ресурсов"
         : result.state === "unverified" ? "Нужен новый анализ"
         : result.state === "failed" || result.error ? "Не удалось выполнить анализ" : ""
-    readonly property string stateDetail: working ? "Прошло " + duration(result.timings?.elapsed_seconds) + " · результаты дополняются"
+    readonly property string stateDetail: working ? "Прошло " + duration(result.timings?.elapsed_seconds) + " · проверяем область"
         : deferred ? ({user_active: "Начнём, когда вы закончите работу", fullscreen: "Ждём завершения игры или полноэкранного приложения",
             system_load: "Ждём снижения нагрузки", memory_pressure: "Недостаточно свободной памяти", load_unavailable: "Проверяем, свободен ли компьютер"})[result.reason] || "Запрос сохранён. Можно запустить сейчас или отменить."
-        : result.state === "cancelled" ? "Сохранена уже проверенная часть"
+        : result.state === "cancelled" ? "Обход остановлен"
         : partial ? "Доступны результаты по проверенной части" : "Доступная область проверена"
     readonly property string coverageText: {
         let parts = []
@@ -67,7 +67,7 @@ ColumnLayout {
         if (coverage.changed_entries || coverage.visibility_excluded) parts.push("изменившихся записей исключено: " + number((coverage.changed_entries || 0) + (coverage.visibility_excluded || 0)))
         if (coverage.io_errors) parts.push("ошибок чтения: " + number(coverage.io_errors))
         if (result.state === "cancelled") parts.unshift("Обход остановлен до завершения")
-        if (result.state === "resource_limit") parts.unshift("Показана часть области в пределах доступных ресурсов")
+        if (result.state === "resource_limit") parts.unshift("Для полного обхода не хватило ресурсов")
         return parts.length ? parts.join(" · ") + ". Пропущенные данные не включены в суммы." : ""
     }
     readonly property string unavailableText: !running ? "Подсистема System выключена."
@@ -76,9 +76,10 @@ ColumnLayout {
         : result.state === "expired" || result.error === "snapshot_expired" ? "Результаты этого сеанса уже освобождены. Запустите анализ снова."
         : result.state === "unverified" ? "Доступ или содержимое области изменились. Для безопасного просмотра нужен новый анализ."
         : result.error ? Theme.error(result.error)
-        : result.state === "failed" ? "Не удалось прочитать выбранную область. Проверьте доступ и повторите анализ."
-        : result.state === "cancelled" ? "Анализ отменён до появления результатов."
-        : "Крупные каталоги и файлы появятся по мере проверки выбранной области."
+        : result.state === "failed" ? "Анализ прерван. Код ошибки: " + (result.diagnostic || result.reason || "source_unavailable")
+        : result.state === "resource_limit" ? "Не хватило памяти. Выберите папку меньшего размера."
+        : result.state === "cancelled" ? "Анализ отменён."
+        : "Результаты появятся после проверки выбранной области."
     readonly property var categoryStyles: [
         {key: "applications", label: "Приложения", ink: Theme.blue},
         {key: "archives", label: "Архивы", ink: "#c2a9ff"},
@@ -128,6 +129,7 @@ ColumnLayout {
         if (!canStart || ticket) return
         directory = "."; offset = 0; revision = 0; query = ""; search.text = ""
         requestId = ""; pageNotice = ""; actionError = ""; retriedRevision = false
+        result = ({}); selectedPath = ""
         fetch("analyze")
     }
     function changeView(index) {
@@ -158,7 +160,7 @@ ColumnLayout {
     onSelectionChanged: reset()
     onFolderChanged: reset()
     onReadableChanged: if (initialized) { if (!readable) reset(); else refresh.restart() }
-    onShownChanged: if (initialized) { if (shown) refresh.restart(); else { ticket = ""; refresh.stop(); searchDelay.stop() } }
+    onShownChanged: if (initialized) { if (shown) refresh.restart(); else { ticket = ""; result = ({}); selectedPath = ""; refresh.stop(); searchDelay.stop() } }
     onScopesChanged: {
         const chosen = scopes.find(s => s.default)?.id || ""
         if (initialized && lastDefault && chosen && chosen !== lastDefault && scopes.some(s => s.id === lastDefault)) scopeChosen(chosen)
@@ -199,7 +201,7 @@ ColumnLayout {
         Txt { visible: view.width > 850; text: "Размеры и содержимое выбранной области"; color: Theme.muted; size: 13 }
         MarvinButton { objectName: "analysis-volumes"; text: "Накопители"; glyph: "hard-drives"; variant: "link"; typeSize: 13; onClicked: view.storageRequested() }
     }
-    Txt { text: "Диск или каталог"; color: Theme.muted; size: 13 }
+    Txt { text: panel.state?.updates?.elevated ? "Диск или каталог · Администратор" : "Диск или каталог"; color: Theme.muted; size: 13 }
     GridLayout {
         Layout.fillWidth: true; columns: view.width > 670 ? 3 : 1; columnSpacing: 10; rowSpacing: 8
         Choice {
@@ -394,7 +396,7 @@ ColumnLayout {
                         ToolTip.visible: hovered && view.width < 850; ToolTip.delay: 700; ToolTip.text: view.absolute(modelData.path)
                     }
                     Txt { anchors.centerIn: parent; width: parent.width - 36; visible: !view.rows.length; color: Theme.muted; horizontalAlignment: Text.AlignHCenter
-                        text: view.query ? "По этому имени ничего не найдено." : view.tab === 2 ? "Подходящих кандидатов в проверенной части нет." : view.working ? "Первые записи появятся по мере проверки." : "В этой области нет доступных записей." }
+                        text: view.query ? "По этому имени ничего не найдено." : view.tab === 2 ? "Подходящих кандидатов в проверенной части нет." : view.working ? "Проверяем выбранную область." : "В этой области нет доступных записей." }
                 }
                 RowLayout {
                     Layout.fillWidth: true; Layout.margins: 13; spacing: 10

@@ -416,9 +416,32 @@ class NativeApprovalTest(unittest.TestCase):
             for field in ("Риск", "До", "Повышение прав", "Откат", "HKCU"):
                 self.assertIn(field, text)
 
-        folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        from marvin.core.config import prepare_profile
+        from marvin.core.ordinary import ordinary_access
+
+        # An admin-created 0700 temp directory can be owned by Administrators.
+        # Model a user-writable selection separately from an admin-only file.
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory(dir=Path.home()))).resolve()
+        prepare_profile(folder)
+        with ordinary_access():
+            (folder / "probe").touch()
+            (folder / "probe").unlink()
+        import win32security as sec
+        private = folder / "admin-only.txt"
+        private.write_bytes(b"synthetic")
+        acl = sec.ACL()
+        admins = sec.CreateWellKnownSid(sec.WinBuiltinAdministratorsSid, None)
+        acl.AddAccessAllowedAceEx(sec.ACL_REVISION, 0, 0x1F01FF, admins)
+        sec.SetNamedSecurityInfo(str(private), sec.SE_FILE_OBJECT,
+                                 sec.DACL_SECURITY_INFORMATION | sec.PROTECTED_DACL_SECURITY_INFORMATION,
+                                 None, None, acl, None)
+        self.assertEqual(private.read_bytes(), b"synthetic")
+        with ordinary_access(), self.assertRaises(PermissionError):
+            private.read_bytes()
         (profile / "file-fixture").write_text(str(folder), encoding="utf-8")
         wait(lambda: (profile / "scope-ready").is_file())
+        denied = call("system_read_file", {"path": private.name, "offset": 0, "length": 3})
+        self.assertTrue(denied["isError"])
         execute(
             "system_prepare_file_changes",
             {

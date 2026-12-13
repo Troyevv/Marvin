@@ -403,6 +403,11 @@ ColumnLayout {
             columns: settings.width < 780 ? 1 : 2
             columnSpacing: 20
             rowSpacing: 16
+            UpdateCard {
+                Layout.fillWidth: true
+                Layout.columnSpan: parent.columns
+                visible: !!panel.state.updates?.enabled
+            }
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 737
@@ -433,6 +438,17 @@ ColumnLayout {
                             enabled: !!panel.state.updates?.enabled
                             checked: !!panel.state.updates?.autostart
                             onClicked: panel.updateAction("autostart", checked ? "on" : "off")
+                        }
+                    }
+                    SettingRow {
+                        Layout.fillWidth: true
+                        visible: !!panel.state.updates?.enabled
+                        title: "Запрашивать права администратора"
+                        description: "Со следующего запуска, включая вход в Windows. Каждый раз потребуется согласие UAC. При отказе Marvin запустится с обычными правами."
+                        Switcher {
+                            label: "Запрашивать права администратора"
+                            checked: !!panel.state.updates?.admin
+                            onClicked: panel.updateAction("admin", checked ? "on" : "off")
                         }
                     }
                     SettingRow {
@@ -508,7 +524,6 @@ ColumnLayout {
                 Layout.preferredWidth: 447
                 Layout.alignment: Qt.AlignTop
                 spacing: 18
-                UpdateCard { Layout.fillWidth: true; visible: !!panel.state.updates?.enabled }
                 Card {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 447
