@@ -12,6 +12,8 @@ var icons = {message:"chat-text", research:"magnifying-glass", finding:"magnifyi
 var titles = {message:"Сообщение Dot", research:"Исследование", finding:"Находка", codex:"Задача Codex", event:"Событие", operation:"Операция"}
 
 function operationTitle(op) {
+    if (op.plan.action === "windows_command")
+        return "Команда · " + op.plan.steps[0].shell
     if (op.plan.action === "application_lifecycle")
         return ({launch:"Запуск", close:"Закрытие", terminate:"Завершение", uninstall:"Удаление"})[op.plan.steps[0].method] + " · " + op.plan.steps[0].name
     if (op.plan.action === "file_changes")

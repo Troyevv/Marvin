@@ -276,7 +276,7 @@ class Jobs:
     def remote_page(self, cursor, limit, include_operations):
         def select(db):
             rows = db.execute(
-                "SELECT j.rowid,j.id,j.kind,j.params,j.state,j.checkpoint,j.updated,o.id AS operation_id FROM jobs j LEFT JOIN operations o ON o.task_id=j.id AND o.owner=? WHERE j.owner=? AND j.rowid>? AND (j.request_key LIKE 'mcp-%' OR (? AND o.id IS NOT NULL)) ORDER BY j.rowid LIMIT ?",
+                "SELECT j.rowid,j.id,j.kind,j.params,j.state,j.checkpoint,j.updated,o.id AS operation_id FROM jobs j LEFT JOIN operations o ON o.task_id=j.id AND o.owner=? WHERE j.owner=? AND j.rowid>? AND (j.request_key LIKE 'mcp-%' OR (? AND o.id IS NOT NULL AND o.kind!='windows_command')) ORDER BY j.rowid LIMIT ?",
                 (
                     self.operations.profile,
                     self.owner,

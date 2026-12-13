@@ -23,6 +23,7 @@ def exercise(out):
     ctypes.windll.msi.MsiEnableLogW(0x1fff, str(log), 0)
     try:
         assert package.change("install") == "installed"
+        assert package.pawn_version() in package.CURRENT, "Expected the packaged PawnIO release"
         # Exclude Administrators from all positive access checks for the actual read.
         original = sec.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_ALL_ACCESS)
         admins = sec.CreateWellKnownSid(sec.WinBuiltinAdministratorsSid, None)
@@ -41,6 +42,7 @@ def exercise(out):
                     raise AssertionError("An ordinary reader could reconfigure the service")
                 first = reader.observe()
                 assert "pid" in first and first["protocol"] == 1, first
+                assert first.get("issue") != "driver_unavailable", "Signed x64 image did not pass the service check"
                 time.sleep(5)
                 second = reader.observe()
                 if second.get("observed_at") == first["observed_at"]:

@@ -1,6 +1,7 @@
 """Measure the installed runtime and Qt client on a disposable Windows host."""
 
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -11,7 +12,7 @@ import traceback
 from unittest.mock import patch
 
 import psutil
-from PySide6.QtCore import QEventLoop, QPointF, QTimer
+from PySide6.QtCore import QEventLoop, QPointF, QTimer, Qt
 from PySide6.QtWidgets import QApplication
 from marvin.core import ipc
 from marvin.ui.panel import RuntimePanel
@@ -23,8 +24,16 @@ from control_center_capture import click, visual_item
 
 def wait_ms(ms):
     loop = QEventLoop()
-    QTimer.singleShot(ms, loop.quit)
-    loop.exec()
+    timer = QTimer()
+    timer.setTimerType(Qt.TimerType.PreciseTimer)
+    timer.setSingleShot(True)
+    timer.timeout.connect(loop.quit)
+    # QTimer can wake a little ahead of the performance counter on Windows.
+    # Complete the remaining interval on the same clock used by phase().
+    end = time.perf_counter() + ms / 1000
+    while (remaining := end - time.perf_counter()) > 0:
+        timer.start(math.ceil(remaining * 1000))
+        loop.exec()
 
 
 def until(check, description, timeout=90):
@@ -273,8 +282,43 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
         assert app
 
 
+def verify_measurements(directory):
+    # An empty output directory or an early return must fail even when the
+    # child shell exits successfully. Require the last UI verification too.
+    measured = json.loads((directory / "measurements.json").read_text())
+    verified = json.loads((directory / "verified.json").read_text())
+    for phase, minimum in (("hidden_system_off", 30), ("hidden_monitor", 70), ("open_processes", 35)):
+        row = measured[phase]
+        if not (row == verified[phase] and row["seconds"] >= minimum and row["rss_sampled_peak"] > 0):
+            raise AssertionError(f"Incomplete installed measurement: {phase}")
+        print(phase, row["seconds"], row["cpu_machine_percent"], row["rss_sampled_peak"], flush=True)
+    if "temperatures" not in verified["automatic"]:
+        raise AssertionError("Missing installed temperature page")
+
+
 if __name__ == "__main__":
-    with patch.object(audit, "operate", operate):
-        audit.main()
-    from installed_sensor_component import exercise
-    exercise(Path(sys.argv[1]))
+    if sys.argv[-1] == "--ordinary":
+        from marvin.system.native_directory_scan import require_ordinary_token
+        from marvin.updates.transaction import installed
+        from marvin.system.file_scope import FileScope
+        require_ordinary_token()
+        assert installed(), "Expected the ordinary user's installed runtime"
+        # Surface inaccessible install ancestors before Registry reduces the
+        # exception to a degraded module and the UI waits for startup.
+        FileScope(Path(sys.argv[1]))
+        sys.argv.pop()
+        with patch.object(audit, "operate", operate):
+            audit.main()
+    else:
+        import subprocess
+        from installed_sensor_component import exercise
+
+        out = Path(sys.argv[1]).resolve()
+        out.mkdir(parents=True, exist_ok=True)
+        script = Path(__file__).with_name("installed_system_account.ps1")
+        result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(script),
+                                 "-OutputDirectory", str(out / "monitor")])
+        # Exercise the signed package independently, retaining either failure.
+        exercise(out)
+        result.check_returncode()
+        verify_measurements(out / "monitor")

@@ -71,6 +71,31 @@ def ui():
     gc.collect()
     stats["rss_25_tabs_mib"] = round(rss()-before,3)
     stats["ui_rss_mib"] = round(rss(),2)
+    if "--x1" in sys.argv:
+        from test_edgpt_science import example
+        live = Flight()
+        try:
+            live.setUp()
+            live.append(*example())
+            fixture.view = live.page()["flight"]
+            fixture.flightChanged.emit()
+        finally:
+            live.doCleanups()
+        samples = []
+        for i in range(31):
+            fixture.selectFlightSection("missions")
+            frame()
+            if i == 6:
+                gc.collect()
+                before = rss()
+            start = clock()
+            fixture.selectFlightSection("research")
+            frame()
+            samples.append((clock()-start)*1000)
+            assert item(win,"scienceSpecies").property("text") == "Fonticulua digitos"
+        measure("science_ms", samples)
+        gc.collect()
+        stats["science_rss_25_mib"] = round(rss()-before, 3)
     if "--e3" in sys.argv:
         fixture.station_panel.large_system = 160
         def press(name):

@@ -5,6 +5,7 @@ import json
 import os
 from datetime import UTC, datetime
 
+from . import science
 from .flight_state import empty_flight, fit_reply, snapshot, stale_plan
 from .live_cards import (
     Card,
@@ -386,6 +387,9 @@ class Cockpit:
                 or cmd.after < c["replay_revision"]
                 or cmd.after > c["revision"],
             )
+            summary, bodies, _ = game.science(db, c, scope, session["id"])
+            research = science.cockpit(summary, bodies)
+            result["flight"]["science"] = research
             if cmd.dashboard:
                 result["dashboard"] = self.dashboard(db, base, session, cmd, now, c)
             if (
@@ -421,6 +425,23 @@ class Cockpit:
                     result["cards"].extend(
                         self.cards(db, c["active"], row, cmd, live=True)
                     )
+            if research["system_address"] and not result["reset"]:
+                # Separate limit: a burst of Scan records must not crowd out HUD-A events.
+                scans = db.execute(game.change_select() + """
+                    WHERE h.edition=? AND h.scope=? AND h.session=? AND h.seq>? AND h.seq<=?
+                    AND l.published=1 AND ((h.section='exploration' AND h.object>=? AND h.object<?
+                    AND h.action IN ('Scan','FSSBodySignals','FSSDiscoveryScan','FSSAllBodiesFound',
+                                     'SAASignalsFound','SAAScanComplete')) OR
+                    (h.section='visits' AND h.object=? AND h.action IN ('FSDJump','CarrierJump','Touchdown','ApproachBody')))
+                    ORDER BY CASE h.action WHEN 'Touchdown' THEN 0 WHEN 'SAASignalsFound' THEN 1
+                         WHEN 'FSSBodySignals' THEN 2 ELSE 3 END, h.seq DESC LIMIT 12""",
+                    (*base, session["id"], floor, c["revision"], research["system_address"]+"/",
+                     research["system_address"]+"0", research["system_address"]))
+                for scan in scans:
+                    change = game.change(db, scan)
+                    if fresh(change["provenance"]["source_time"], now) and (card := science.episode(research, change)):
+                        result["cards"].append(card)
+                        break
             # Retain high priorities during bursts and bound local IPC independently of the overlay queue.
             result["cards"] = sorted(
                 result["cards"],

@@ -165,7 +165,7 @@ def register(gateway, module):
     def section_tool(section, name):
         async def query(
             scope: DefaultScope = "",
-            view: VIEW = "current",
+            view: Literal["current", "activity", "science"] if section == "exploration" else VIEW = "current",
             cursor: Cursor | None = None,
             limit: Limit = 20,
         ) -> Result[GamePage]:
@@ -178,6 +178,7 @@ def register(gateway, module):
             description="Read "
             + DOMAINS[section]
             + ". Use view=current for projected records or activity for event history."
+            + (" Use view=science for current-system FSS, biological bodies, DSS genera, separate Journal observations and partial base CR estimates without bonuses. Never treat candidates as confirmed." if section == "exploration" else "")
             + PAGE_HELP,
         )(query)
 

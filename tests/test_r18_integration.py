@@ -100,6 +100,10 @@ class IntegratedProfile(unittest.TestCase):
             published = json.loads((self.source.parent / "docs/integration/system-tools.json").read_text(encoding="utf8"))
             self.assertEqual(diagnostics, set(published["tools"]))
             lifecycle = json.loads((self.source.parent / "docs/integration/lifecycle-tools.json").read_text(encoding="utf8"))
+            commands = json.loads((self.source.parent / "docs/integration/command-tools.json").read_text(encoding="utf8"))
+            for name, schema in commands["tools"].items():
+                self.assertEqual(catalogue[name], schema)
+                validate(commands["examples"][name], schema["inputSchema"])
             for name, schema in lifecycle["tools"].items():
                 self.assertEqual(catalogue[name], schema)
                 validate(lifecycle["examples"][name], schema["inputSchema"])
@@ -119,7 +123,7 @@ class IntegratedProfile(unittest.TestCase):
                     schema["outputSchema"] = edgpt_contract["outputSchemas"][schema.pop("outputSchemaRef")]
                 self.assertEqual(catalogue[name], schema, name)
                 validate(edgpt_contract["examples"][name], schema["inputSchema"])
-            self.assertEqual(len(catalogue.keys() - initiative - diagnostics - lifecycle["tools"].keys() - edgpt_contract["tools"].keys() - files["examples"].keys()), 41)
+            self.assertEqual(len(catalogue.keys() - initiative - diagnostics - commands["tools"].keys() - lifecycle["tools"].keys() - edgpt_contract["tools"].keys() - files["examples"].keys()), 41)
             transition = ipc.request(self.profile, "module", name="codex", running=False, wait=False)
             self.assertEqual(transition["state"], "stopping")
             self.assertNotIn("codex_analyze_screenshot", tools())

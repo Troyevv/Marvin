@@ -341,6 +341,12 @@ def fit_reply(reply):
     """Only reduce overview geometry when legacy history/event bursts need room."""
     flight = reply.get("flight") or {}
     route = flight.get("route")
+    science = flight.get("science")
+    if science and science["bodies"]:
+        size = len(json.dumps(reply, ensure_ascii=False, separators=(",", ":")).encode())
+        while science["bodies"] and size > REPLY_BUDGET:
+            size -= len(json.dumps(science["bodies"].pop(), ensure_ascii=False, separators=(",", ":")).encode())
+            science["truncated"] = True
     if not route:
         return reply
     nodes = route["nodes"]

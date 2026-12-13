@@ -1,0 +1,118 @@
+EDEXO data - Creative Commons BY-NC-SA 3.0
+==========================================
+
+EDEXO (formerly ED Exo Compare) is licensed in three parts:
+
+  * the source code         - PolyForm Noncommercial 1.0.0 with additional
+                              permissions, since 1.3.0 (MIT up to 1.2.20),
+                              see LICENSE;
+  * the data (this notice)  - Creative Commons Attribution-NonCommercial-
+                              ShareAlike 3.0 (CC BY-NC-SA 3.0);
+  * the species photographs - screenshots of Elite Dangerous: the game and its
+                              artwork belong to Frontier Developments plc and
+                              are under Frontier's terms, not either licence
+                              here (see LICENSE and NOTICE.md).
+
+WHAT "THE DATA" IS
+
+  * everything in the data/ folder, except the species photographs
+    (data/species/<genus>/<genus>_photos/) and data/exomastery/region-map.json,
+    which is Ben Peddell's, MIT-licensed, with its own notice in
+    data/exomastery/region-map.LICENSE.txt;
+  * the data table generated into the app's code: src/shared/nspModelData.ts.
+
+  Not the data: src/shared/gggCatalogue.ts is the edGGG catalogue of green gas
+  giants (https://ed-ggg.github.io/edggg/, CMDR Arcanic), included with credit.
+  It is edGGG's, under its author's terms - not this licence, nor MIT.
+
+  Not the data either: data/engineering/engineering.json is compiled from
+  EDSY (CC BY-NC 4.0), coriolis-data (MIT), EDDI (Apache-2.0), FDevIDs and
+  EDEngineer (MIT), and stays under their terms; the game data in it is
+  Frontier Developments'. NOTICE.md names what comes from each.
+  data/engineering/stations.json is built from Spansh's station dump
+  (credited in NOTICE.md); the trader and broker kinds in it are EDEXO's.
+
+THE LICENCE
+
+The data is licensed under CC BY-NC-SA 3.0:
+https://creativecommons.org/licenses/by-nc-sa/3.0/
+In short:
+  * Attribution - credit EDEXO and the sources named below and in
+    NOTICE.md, and link to the licence.
+  * NonCommercial - you may not use it for commercial purposes.
+  * ShareAlike - anything you build from it must be licensed under the same
+    terms.
+The licence text itself is the authority:
+https://creativecommons.org/licenses/by-nc-sa/3.0/legalcode
+
+WHY THIS LICENCE - DATA DERIVED FROM EDASTRO
+
+Part of the data is derived from content published by Elite Dangerous
+Astrometrics (EDAstro, https://edastro.com), made by CMDR Orvidius, which is
+licensed under CC BY-NC-SA 3.0. Those files are adaptations of EDAstro's
+content and must carry the same licence; the rest of the data carries it too,
+so the data has one licence. The EDAstro-derived files, and what was changed
+(not every release contains every file):
+
+  * data/exomastery/region-species.json
+      How often each species is recorded in each galactic region, counted
+      from EDAstro's codex-data.csv.
+  * data/exomastery/sector-map.json
+      Sector names from EDAstro's sector list, placed on a 1,280 ly grid.
+      (The names themselves are the game's.)
+  * data/exomastery/spatial-catalogue.json
+      Nebula coordinates from EDAstro's nebulae-coordinates.csv, and Guardian
+      site coordinates from EDAstro's edsmPOI.csv.
+  * data/rarity/extra/edastro-codex-*.json
+      Per species, how many systems have it logged, galaxy-wide and per
+      region, counted from EDAstro's codex-data.csv - only the species and
+      system pairs EDSM's codex dump does not have.
+  * data/rarity/body-share.json
+      The rarity tiers: the share of bio bodies of a species' planet types
+      that carry it, computed from Spansh's galaxy dump together with EDSM's
+      and EDAstro's codex data.
+  * src/shared/nspModelData.ts (from version 1.2.7)
+      Averages per galactic region and per main-star type for the notable
+      stellar phenomena prediction, fitted on EDAstro's codex-data.csv. No
+      system of EDAstro's is in it.
+  * data/galaxy/bio-index.bin (a separate download from the galaxy-index
+    release, not in the repository)
+      The galaxy map's index of systems with recorded biology: the species
+      EDAstro's codex-data.csv has in each system, joined with the systems
+      Spansh's galaxy dump shows with biological signals.
+  * data/exomastery/genus-body-split.json
+      Per Sinuous Tubers and Brain Tree species, counts of planet type,
+      volcanism, temperature band and atmosphere on the Spansh galaxy dump's
+      bodies where EDSM's and EDAstro's codex log exactly one species of the
+      genus in the system. No system of EDAstro's is in it.
+  * data/codex/variant-region-systems.json (from version 1.2.19)
+      Per biological colour variant, how many systems have it logged,
+      galaxy-wide and per region, counted from EDAstro's codex-data.csv.
+      No system of EDAstro's is in it.
+  * data/codex/variant-sites/*.json.gz (from version 1.2.19)
+      Per region and biological colour variant, systems EDAstro's
+      codex-data.csv lists for it, with their names and coordinates: all of
+      them for the rarer ones (25 systems or fewer in a region), else one per
+      1,000 ly cube where it is logged most (15 cubes at most).
+
+The other sources of the data are credited in NOTICE.md. Among them, the EDDN
+archive EDGalaxyData (https://edgalaxydata.space/EDDN/), by CMDR Bravada
+Cadelanne, which states no licence: data this project derives from it is under
+this licence, unless CMDR Bravada Cadelanne states other terms, in which case
+theirs apply.
+
+NOT PART OF THIS DISTRIBUTION
+
+Data the app downloads on your own machine when you ask it to (EDAstro's
+phenomena and codex data, carriers, points of interest, galactic records;
+EDSM and Spansh lookups) belongs to its source and is under that source's
+terms. It is fetched directly and is not included in any release.
+
+No endorsement by EDAstro, CMDR Orvidius or any other source is implied.
+
+EARLIER RELEASES
+
+This notice was added on 2026-10-01. Releases 1.1.0 to 1.2.7 contained the
+EDAstro-derived files listed above under the MIT notice by mistake: those files
+were always under CC BY-NC-SA 3.0, EDAstro's licence, and this notice applies
+to them.

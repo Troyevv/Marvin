@@ -1,0 +1,61 @@
+import QtQuick
+import QtQuick.Layouts
+
+ColumnLayout {
+    id: decision
+    required property var operation
+    readonly property var step: operation.plan?.steps?.[0] || ({})
+    readonly property var summary: operation.command_result || ({})
+    readonly property bool review: operation.kind === "plan"
+    spacing: 12
+    SectionTitle {
+        Layout.fillWidth: true
+        glyph: "shield-check"
+        title: (decision.step.shell === "cmd" ? "CMD" : "Windows PowerShell") + " · " + (decision.step.timeout || 0) + " с"
+    }
+    Notice {
+        Layout.fillWidth: true
+        visible: decision.review
+        warning: true
+        message: "Инициатор MCP не подтверждён. Команда получит ваши права Windows, включая доступ к файлам и сети. Подтверждение разрешает передать вывод через MCP. Текст команды останется в истории. Откат недоступен."
+    }
+    Txt { Layout.fillWidth: true; strong: true; text: "Рабочая папка" }
+    Txt { Layout.fillWidth: true; text: decision.step.cwd || ""; wrapMode: Text.WrapAnywhere }
+    Txt { Layout.fillWidth: true; strong: true; text: "Команда без повышения прав" }
+    Card {
+        Layout.fillWidth: true
+        Txt {
+            objectName: "commandPreview"
+            Layout.fillWidth: true
+            font.family: "Consolas"
+            text: decision.step.command || ""
+            wrapMode: Text.WrapAnywhere
+        }
+    }
+    Pair {
+        Layout.fillWidth: true
+        visible: decision.review
+        label: "Подтвердить до"
+        value: Theme.observationTime(new Date((decision.operation.plan?.expires || 0)*1000))
+    }
+    Fact {
+        Layout.fillWidth: true
+        visible: !decision.review
+        label: "Результат"
+        value: Theme.status(decision.operation.state)
+        glyph: "list-checks"
+    }
+    Txt {
+        Layout.fillWidth: true
+        visible: decision.summary.exit_code != null
+        text: "Код завершения " + decision.summary.exit_code
+    }
+    Txt {
+        Layout.fillWidth: true
+        visible: !!decision.operation.error
+        color: Theme.amber
+        text: ({"nonzero_exit":"Интерпретатор вернул ошибку.", "launch_failed":"Windows не запустила команду.",
+                "termination_unverified":"Завершение всех процессов не подтверждено.",
+                "timeout":"Время выполнения истекло."})[decision.operation.error] || Theme.error(decision.operation.error)
+    }
+}

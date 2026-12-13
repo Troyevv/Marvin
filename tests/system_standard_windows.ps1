@@ -7,7 +7,7 @@ New-Item -ItemType Directory $work | Out-Null
 if ($SnapshotProbe) {
     Copy-Item tests/native_snapshot_windows.py $work
 } else {
-    Copy-Item tests/test_system_diagnostics.py, tests/test_system_files.py, tests/test_system_lifecycle.py, tests/test_system_scan_cost.py $work
+    Copy-Item tests/test_system_commands.py, tests/test_system_diagnostics.py, tests/test_system_files.py, tests/test_system_lifecycle.py, tests/test_system_scan_cost.py $work
     Copy-Item tests/test_file_analytics.py, tests/test_native_file_snapshot.py, tests/test_native_directory_scan.py $work
     Copy-Item tests/test_snapshot_visibility.py, tests/test_snapshot_visibility_windows.py $work
     Copy-Item tests/test_file_analytics_migration.py, tests/test_volume_history.py, tests/test_file_analysis_security.py $work

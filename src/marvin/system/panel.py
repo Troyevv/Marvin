@@ -33,6 +33,26 @@ async def analysis_view(module, cmd):
     return value
 
 
+def temperature_page(db, identifier, category, offset, limit, name, level):
+    """Keep the summary tied to the selected snapshot even on filtered pages."""
+    from .collect import cpu_reading
+
+    result = history.page(db, identifier, category, offset, limit, name, level)
+    rows = result.items
+    if name or offset or result.next_offset is not None:
+        # LHM publishes one metric per row, at most 192 rows. Keep the normal UI page bounded.
+        records = db.execute(
+            """SELECT payload FROM diagnostic_rows WHERE snapshot=?
+               AND json_extract(payload,'$.metrics[0].name')='temperature'
+               ORDER BY ordinal LIMIT 1024""", (identifier,))
+        rows = [history.ROW.validate_json(payload) for (payload,) in records]
+    issues = next((r.issues for r in result.snapshot.sources if r.source == "lhm"), [])
+    gpu = next((dict(gpuTemp=m.value, gpuTempMeasuredAt=r.observed_at.timestamp())
+                for r in rows if r.source == "nvtemp" for m in r.metrics
+                if m.name == "temperature" and m.value is not None), {})
+    return dict(result.model_dump(mode="json"), cpuReading=cpu_reading(rows, issues), gpuReading=gpu)
+
+
 async def inspect(module, cmd):
     files = module.files
     if cmd.category == "files":
@@ -119,7 +139,7 @@ async def inspect(module, cmd):
         return {"state": "empty", "items": [], "monitoring": enabled}
     result = await module.read(
         cmd.category,
-        history.page,
+        temperature_page if cmd.category == "temperatures" else history.page,
         identifier,
         cmd.category,
         cmd.offset,
@@ -127,7 +147,8 @@ async def inspect(module, cmd):
         cmd.query,
         cmd.events.get("level") if cmd.events else None,
     )
-    return dict(result.model_dump(mode="json"), state="ready", snapshot_id=revision, monitoring=enabled,
+    page = result if cmd.category == "temperatures" else result.model_dump(mode="json")
+    return dict(page, state="ready", snapshot_id=revision, monitoring=enabled,
                 stale=stale or bool(failure), failed_attempt=failure.model_dump(mode="json") if failure else None)
 
 

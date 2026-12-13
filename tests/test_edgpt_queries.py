@@ -434,6 +434,21 @@ class PublicQueries(unittest.IsolatedAsyncioTestCase):
         self.access.configure({"edgpt_game"})
         await self.error("stale_cursor", "edgpt_get_state", cursor=state["next_cursor"])
 
+    async def test_science_wire_and_grant(self):
+        from test_edgpt_science import example
+
+        self.append_events(example(), 40)
+        tool = "edgpt_get_exploration"
+        head = await self.call(tool, view="science", limit=1)
+        self.assertEqual(head["rows"][0]["kind"], "science_summary")
+        self.assertEqual(head["rows"][0]["value"]["signals"], 6)
+        more = dict(view="science", cursor=head["next_cursor"])
+        self.assertEqual((await self.call(tool, **more))["rows"][0]["kind"], "science_body")
+        self.access.configure({"edgpt_read"})
+        await self.error("permission_denied", tool, **more)
+        self.access.configure({"edgpt_game"})
+        await self.error("stale_cursor", tool, **more)
+
     async def test_domains_catalog_history_and_limits(self):
         self.module.game_running = False
         for name in SECTION_TOOLS.values():

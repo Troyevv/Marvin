@@ -180,6 +180,17 @@ def capture(profile, dest):
                 dict(op, kind="result", state="succeeded", steps=["applied"])
             )
             shot(panel.consent, "result")
+            panel.set_dialog({})
+            command = "Write-Output '<literal> & Пример'\nGet-Date"
+            plan = dict(op["plan"], action="windows_command",
+                        steps=[dict(shell="powershell", cwd=r"C:\Windows", timeout=15, command=command)])
+            panel.set_dialog(dict(op, plan=plan))
+            shot(panel.consent, "command-approval")
+            assert visual_item(panel.consent, "commandPreview").property("text") == command
+            panel.set_dialog({})
+            panel.set_dialog(dict(op, plan=plan, kind="result", state="failed", error="nonzero_exit",
+                                  command_result={"exit_code": 7}))
+            shot(panel.consent, "command-result")
         finally:
             panel.close()
             app.processEvents()

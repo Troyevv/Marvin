@@ -7,11 +7,33 @@ from pathlib import Path
 from marvin.core.component import ComponentError, check_protection, verified_msi
 
 SERVICE = "MarvinSystemSensors"
-VERSION = "1.0.0"
-PRODUCT = "{784D994C-31F5-4243-A9BB-D1B4897306B1}"
+VERSION = "1.0.1"
+PRODUCT = "{CD3D604B-B447-4A0B-887C-73AA19B79A7C}"
+PREVIOUS_PRODUCT = "{784D994C-31F5-4243-A9BB-D1B4897306B1}"
+# Setup 2.2 only supports an in-place upgrade from 2.1. Never remove a shared driver.
+UPGRADABLE = ("2.1.0", "2.1.0.0")
+CURRENT = ("2.2.0", "2.2.0.0")
 UPGRADE = "{54650F30-A6BF-4F25-B399-672745265753}"
 PAWN_SHA256 = "1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032"
 BUNDLE = Path(__file__).with_name("components")
+
+
+def pawn_version():
+    if os.name != "nt":
+        return None
+    import winreg
+    try:
+        path = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO"
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+            return winreg.QueryValueEx(key, "DisplayVersion")[0] or "unknown"
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return "unknown"
+
+
+def pawn_compatible(version):
+    return version is None or version in (*UPGRADABLE, *CURRENT)
 
 
 def installed_product():
@@ -55,12 +77,14 @@ def change(action):
     wanted = tuple(map(int,VERSION.split(".")))
     if present and present[0] > wanted:
         raise ComponentError("component_incompatible")
+    if action == "install" and not pawn_compatible(pawn_version()):
+        raise ComponentError("driver_incompatible")
     previous = api.MsiSetInternalUI(2 | 0x200, None)
     try:
         if action == "remove":
             if not present:
                 return "removed"
-            if present[1].upper() != PRODUCT:
+            if present[1].upper() not in {PRODUCT, PREVIOUS_PRODUCT}:
                 raise ComponentError("component_incompatible")
             code = api.MsiConfigureProductExW(present[1], 0, 2, "REBOOT=ReallySuppress")
         elif action == "install":
@@ -105,7 +129,8 @@ class SensorPackage:
                 self.result = ""
                 self.task = asyncio.create_task(self.apply(action))
         present = await asyncio.to_thread(installed_product)
-        return dict(manage=self.allowed(), version=present[2] if present else "", offered=VERSION,
+        driver = await asyncio.to_thread(pawn_version)
+        return dict(driverCompatible=pawn_compatible(driver), manage=self.allowed(), version=present[2] if present else "", offered=VERSION,
                     busy=bool(self.task and not self.task.done()), result=self.result)
 
     async def apply(self, action):

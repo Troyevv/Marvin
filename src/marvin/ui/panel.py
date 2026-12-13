@@ -1753,6 +1753,11 @@ class RuntimePanel(QObject):
         self.flight.select_section(key)
         self.flight_host.publish()
 
+    @Slot(str, str)
+    def selectScienceBody(self, address, body):
+        self.flight.select_body(address, body)
+        self.flight_host.publish()
+
     @Slot(str)
     def selectFlightNode(self, key):
         self.flight.select_node(key)

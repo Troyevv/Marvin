@@ -245,6 +245,13 @@ RowLayout {
                         Rectangle {Layout.fillWidth:true;height:1;opacity:.45;color:FlightTheme.edge}
                     }
                 }
+                Action {
+                    objectName:"atlasResearch"
+                    visible:details.show && root.system.system_address===root.host.flight.science?.system_address &&
+                            !!root.host.flight.science?.bodies?.some(b=>b.body_id===details.body.body_id)
+                    text:"Биосигналы · FSS / DSS"
+                    onClicked:root.host.scienceRequested(details.body.body_id)
+                }
                 Txt {
                     objectName:"atlasObservation";Layout.fillWidth:true;size:13;color:FlightTheme.muted
                     readonly property var fact:details.show?details.body:root.system

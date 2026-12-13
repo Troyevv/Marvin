@@ -81,7 +81,7 @@ ColumnLayout {
             HardwareReadings { Layout.fillWidth: true; hardware: panel.hardware }
             StatusLabel {
                 Layout.fillWidth: true; glyph: "clock"
-                label: panel.hardware.measuredAt ? "Нагрузка измерена " + Theme.observationTime(panel.hardware.measuredAt*1000) : "Время измерения неизвестно"
+                label: panel.hardware.measuredAt ? (panel.hardware.sampleStale ? "Последнее измерение " : "Нагрузка измерена ") + Theme.observationTime(panel.hardware.measuredAt*1000) : "Время измерения неизвестно"
             }
             Disclosure {
                 visible: !!panel.state.system_snapshot?.completed_at; Layout.fillWidth: true

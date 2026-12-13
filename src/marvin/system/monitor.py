@@ -230,12 +230,31 @@ class Monitor:
         self.inspecting = category
         self.focus_until = time.monotonic() + 8
 
+    def reading(self):
+        """Project the same observation for both readers, without waking either sampler."""
+        data = dict(self.hardware)
+        if not self.settings.get("disks", True):
+            data.update(diskReadReason="disabled", diskWriteReason="disabled")
+            for key in ("disks", "disksMeasuredAt", "diskRead", "diskWrite"):
+                data.pop(key, None)
+        if not self.settings.get("temperatures", True):
+            data.update(cpuTemp=None, gpuTemp=None, cpuTempMeasuredAt=None, cpuTempReason="disabled", gpuTempReason="disabled")
+        elif self.cpu_sensor and self.permission("system_inventory") == self.cpu_sensor[0]:
+            _, sensor = self.cpu_sensor
+            data.update(sensor)
+        at = data.get("cpuTempMeasuredAt")
+        if at is not None and not 0 <= time.time() - at < 45:
+            data.update(cpuTemp=None, cpuTempReason="stale")
+        if data.get("measuredAt") is not None:
+            data["sampleStale"] = not 0 <= time.time() - data["measuredAt"] <= 8
+        return data
+
     def dashboard(self, period):
         self.period = period
         self.want_dashboard = time.monotonic() + 5
         if not self.hardware:
             self.wake.set()
-        result = dict(self.hardware)
+        result = self.reading()
         apps = self.module.lifecycle.snapshots.get("applications")
         if apps and self.permission("system_app_inventory") == apps.epoch:
             result["applicationRevision"] = apps.identifier
@@ -265,11 +284,8 @@ class Monitor:
                             self.settings.get("gpu", True),
                             self.settings.get("temperatures", True),
                             net_epoch is not None,
+                            self.settings.get("disks", True),
                         )
-                        sensor = self.cpu_sensor
-                        if (sensor and now - sensor[1] < 45 and self.settings.get("temperatures", True)
-                                and self.permission("system_inventory") == sensor[0]):
-                            self.hardware["cpuTemp"] = sensor[2]
                         self.sampled = now
                         if allowed:
                             for key, name, high, low in (
@@ -566,5 +582,7 @@ class Monitor:
             )
         )
         self.settings[category] = enabled
+        if category == "temperatures" and not enabled:
+            self.cpu_sensor = None
         self.inventory_wake.set()
         self.wake.set()

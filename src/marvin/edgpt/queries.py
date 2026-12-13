@@ -351,7 +351,14 @@ class Queries:
             return
         if not scope:
             return
-        if mode in SECTIONS and opts.get("view") == "activity":
+        if mode == "exploration" and opts.get("view") == "science":
+            session = self.game.scope_context(db, c, scope)["id"]
+            summary, bodies, sources = self.game.science(db, c, scope, session)
+            for item in [summary, *bodies][offset:offset+limit]:
+                key = item.get("body_id", "system")
+                yield row("science_summary" if key == "system" else "science_body", key, item,
+                          self.game.provenance(db, sources.get(key)), quality="partial")
+        elif mode in SECTIONS and opts.get("view") == "activity":
             sections = HISTORY.get(mode, (mode,))
             for change in self.game._history(
                 db, c, scope, sections, offset=offset, limit=limit
