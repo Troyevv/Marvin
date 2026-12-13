@@ -135,3 +135,100 @@ progress.main()
         self.assertEqual([json.loads(line)["stage"] for line in output.getvalue().splitlines()],
                          ["worker.start", "worker.viewer_failed", "worker.journal",
                           "worker.committed", "worker.exit"])
+
+    def test_replacement_uses_live_milestone_and_same_clock(self):
+        from unittest.mock import Mock
+        lost = Mock(pid=41)
+        options = dict(theme="covas", current="v1", target="v2")
+        journal = self.root / "transaction.json"
+        tx.write(journal, dict(phase="apply"))
+        with (patch.multiple(tx, JOURNAL=journal, _progress=lost, _stage=("migrate", 42.5)),
+              patch.object(tx.subprocess, "Popen", return_value=Mock(pid=42)) as launch):
+            tx._watch_viewer(lost, options)
+            self.assertEqual(launch.call_count, 2)
+            args = launch.call_args.args[0]
+            self.assertEqual(args[3:6], ["marvin.updates.progress", "covas", "migrate"])
+            self.assertEqual(json.loads(args[6]), options)
+            self.assertEqual(args[7], "42.5")
+            self.assertEqual(tx.read(journal), dict(phase="apply"))
+
+    def test_only_new_matching_receipt_finishes_viewer(self):
+        from marvin.updates.progress import Progress
+
+        path = self.root / "panel-return.json"
+        tx.write(path, dict(version="v2", state="visible"))
+        viewer = Progress("marvin", "returning", dict(target="v2", current="v1", receipt=str(path)))
+        viewer.check_return()
+        self.assertFalse(viewer.mayClose())
+        for version, state in (("v1", "visible"), ("v2", "unknown"), ("v2", "deferred")):
+            tx.write(path, dict(version=version, state=state))
+            os.utime(path, ns=(viewer.previous + 1000000000,) * 2)
+            viewer.check_return()
+            self.assertEqual(viewer.mayClose(), state == "deferred")
+
+    def test_viewer_identity_survives_path_aliases_but_not_other_runners(self):
+        from unittest.mock import Mock
+
+        txn = self.root / "Марвин QA"
+        exe = txn / "runner/python/python.exe"
+        exe.parent.mkdir(parents=True)
+        exe.touch()
+        process = Mock()
+        process.exe.return_value = str(exe)
+        process.cmdline.return_value = [str(exe), "-I", "-m", "marvin.updates.progress", "covas", "apply"]
+        self.assertTrue(tx._is_viewer_process(process, txn / "runner" / ".."))
+        if os.name == "nt":
+            import win32api
+            short = Path(win32api.GetShortPathName(str(txn)))
+            process.exe.return_value = str(short / exe.relative_to(txn))
+            self.assertTrue(tx._is_viewer_process(process, txn))
+            process.exe.return_value = str(exe)
+        decoy = self.root / "other" / exe.relative_to(txn)
+        decoy.parent.mkdir(parents=True)
+        os.link(exe, decoy)
+        process.exe.return_value = str(decoy)
+        self.assertFalse(tx._is_viewer_process(process, txn))
+        process.exe.return_value = str(exe)
+        process.cmdline.return_value = [str(exe), "-I", "-c", "pass", "marvin.updates.progress"]
+        self.assertFalse(tx._is_viewer_process(process, txn))
+
+    def test_handoff_stops_at_first_visible_window_or_worker_exit(self):
+        from unittest.mock import Mock
+
+        child = Mock()
+        with (patch.object(tx, "os", Mock(name="os")) as platform,
+              patch.object(tx, "viewer_window", return_value=42) as lookup,
+              patch.object(tx.time, "sleep") as sleep):
+            platform.name = "nt"
+            child.poll.return_value = None
+            tx.wait_for_viewer(self.root, child)
+            child.poll.return_value = 1
+            tx.wait_for_viewer(self.root, child)
+            lookup.assert_called_once_with(self.root)
+            sleep.assert_not_called()
+
+    def test_busy_reentry_never_dispatches_a_second_worker(self):
+        journal = self.root / "transaction.json"
+        tx.write(journal, dict(id="a" * 32))
+        with (patch.multiple(tx, JOURNAL=journal, WORK=self.root),
+              patch.object(tx, "restore_viewer", return_value=True) as restore,
+              patch.object(tx, "spawn_worker") as spawn):
+            tx.restart_pending()
+            restore.assert_called_once_with(self.root / ("a" * 32))
+            spawn.assert_not_called()
+
+    def test_background_stop_reply_does_not_erase_handoff(self):
+        from concurrent.futures import Future
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from marvin.ui.panel import RuntimePanel
+
+        for phase in ("ready", "install"):
+            panel = SimpleNamespace(pending={"events": None}, busy="", closed=False,
+                                    snapshot={"updates": {"phase": phase}}, dialog={},
+                                    changed=Mock(), error=Mock())
+            reply = Future()
+            reply.set_exception(ValueError("runtime_stopping"))
+            RuntimePanel.finish(panel, "events", reply, None)
+            self.assertEqual(panel.snapshot, {"updates": {"phase": phase}})
+            panel.error.assert_not_called()

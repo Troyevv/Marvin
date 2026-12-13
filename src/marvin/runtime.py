@@ -1037,6 +1037,10 @@ async def run(profile, headless, port):
             stack.push_async_callback(management.updates.close)
             management.updates.start()
             management.connect()
+            if candidate:
+                # Reuse the panel's existing open request only when full status
+                # is available. Probe replies intentionally contain no modules.
+                windows.focus.set()
             if not candidate:
                 if not headless:
                     await asyncio.to_thread(windows.open)
