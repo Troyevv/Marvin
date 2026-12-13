@@ -296,6 +296,27 @@ class SnapshotVisibilityTests(unittest.TestCase):
             self.assertEqual(self.guard.check()["visibility"], "verified")
         self.assertTrue(self.guard.end(self.guard.begin()))
 
+    def test_private_create_then_replace_coalesces_before_identity_check(self):
+        from unittest.mock import Mock
+
+        path = self.root.parent / "profile"
+        # A second change has already happened while the first notification
+        # was latched. FindNext can therefore signal immediately on rearm.
+        old, new = Signal(), Signal()
+        old.changed = True
+        old.rearm = lambda: None
+        self.guard.private_watches = [old]
+        self.guard.private = {path: (7, 50)}
+        self.guard.policy_generation = self.scope.private_roots.generation
+        self.guard.private_reader = Mock()
+        self.guard.private_reader.status.return_value = {"state": "completed"}
+        with patch.object(self.guard, "_private_binding", return_value=self.guard.private), \
+                patch.object(visibility, "_Signal", return_value=new):
+            self.assertFalse(self.guard._policy_changed())
+            self.assertTrue(old.closed)
+            self.assertFalse(new.closed)
+            self.guard.private_reader.verify_private.assert_called_once_with(path)
+
     def test_restored_private_policy_does_not_resurrect_generation(self):
         self.guard.prepare_historical()
         ticket = self.guard.begin()
