@@ -17,7 +17,11 @@ def capture(root):
     fixture = CatalogSources()
     fixture.setUp()
     try:
-        fixture.add(1)
+        fixture.add(1)[0]["body"] = (
+            "## Пользовательская приёмка\n"
+            "- [ ] Сверить модель процессора и объём памяти.\n"
+            "- [x] Проверить обновление показаний после паузы."
+        )
         fixture.add(2, "queued", None, None, False)
         fixture.add(3, "in_progress", None)
         fixture.add(4, conclusion="failure", package="failure", archive=False)
@@ -42,10 +46,17 @@ def capture(root):
             QTest.qWait(240)
             choice=visual_item(view,"prChoice")
             launch=visual_item(view,"confirmPr")
+            preview=visual_item(view,"prChecklistPreview")
             with patch.object(panel,"background") as background:
                 for i,scenario in enumerate(["ready","queued","early","failed","missing","failed-ci","expired","stale","offline"]):
                     choice.setProperty("currentIndex",i)
                     QTest.qWait(160)
+                    if scenario == "ready":
+                        assert preview.property("text") == "•  " + "\n•  ".join(rows[0]["checklist"])
+                    elif scenario == "offline":
+                        assert "нет сохранённого чек-листа" in preview.property("text")
+                    else:
+                        assert "нет пунктов" in preview.property("text")
                     assert launch.isEnabled() == (scenario in ["ready","offline"]), scenario
                     if not launch.isEnabled():
                         panel.accept(i)

@@ -17,6 +17,8 @@ from pydantic import Field, PositiveInt
 from marvin.core.config import Model, atomic_write
 from marvin.updates.feed import REPO, check_space, digest, github_proxy
 
+from . import checklist
+
 CI_STATUS = {"success": "пройден", "pending": "ожидает", "requested": "запрошен", "queued": "в очереди", "in_progress": "выполняется", "waiting": "ожидает",
              "failure": "ошибка", "cancelled": "отменена", "timed_out": "истекло время",
              "skipped": "пропущена", "action_required": "требуется действие"}
@@ -381,6 +383,7 @@ def catalog(root):
         if not official(pr):
             continue
         row = selection(pr)
+        row["checklist"] = checklist.items(pr.get("body"))
         local = by_pr.pop(pr["number"], {})
         if row["build"]:
             match = local.pop(Build.model_validate(row["build"]).identity, None)

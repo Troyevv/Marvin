@@ -129,6 +129,22 @@ ApplicationWindow {
                     text: "Сборка получит временную копию профиля с разрешениями. Dot Events и ручные запросы недоступны. Рабочие подписки могут истечь. Для старых сборок доступен только локальный режим."
                     color: Theme.muted
                 }
+                Card {
+                    visible: !!win.selected && !panel.complete && !win.returning
+                    Layout.fillWidth: true
+                    pad: 16; spacing: 8
+                    Txt { Layout.fillWidth: true; text: "Что проверить"; strong: true; size: 17 }
+                    Txt {
+                        objectName: "prChecklistPreview"
+                        Layout.fillWidth: true
+                        text: !win.selected ? "" : !win.selected.checklist
+                              ? "Для этой сборки нет сохранённого чек-листа."
+                              : win.selected.checklist.length
+                                ? "•  " + win.selected.checklist.join("\n•  ")
+                                : "В описании PR нет пунктов для пользовательской приёмки."
+                        color: win.selected?.checklist?.length ? Theme.text : Theme.muted
+                    }
+                }
             }
         }
         Txt {
