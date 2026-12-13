@@ -375,6 +375,12 @@ def exercise(scenario, profile, directory):
                     # The page has just been recreated by Loader. Flush geometry before
                     # hit-testing, then verify both the filtered model and visual delegate.
                     assert not command.grabWindow().isNull()
+                    frame=find(command,"stationSearchFrame")
+                    bounds=frame.mapRectToScene(frame.boundingRect())
+                    for name in ("preset_equipment","preset_ship","stationFilters"):
+                        button=find(command,name)
+                        rect=button.mapRectToScene(button.boundingRect())
+                        assert bounds.contains(rect), (profile,name,rect,bounds)
                     click(command,"preset_ship")
                     settle()
                     box=find(command,"shipName")

@@ -237,6 +237,7 @@ Item {
             ColumnLayout {
                 Layout.fillWidth:true;Layout.fillHeight:true;spacing:7
                 FlightFrame {
+                    objectName:"stationSearchFrame"
                     Layout.fillWidth:true;Layout.fillHeight:true
                     ColumnLayout {
                         anchors.fill:parent;anchors.margins:root.small?9:14;spacing:root.small?5:9
@@ -245,22 +246,41 @@ Item {
                             LabelLine { text:"ПОИСК ПУНКТА НАЗНАЧЕНИЯ";font.letterSpacing:1.1;color:FlightTheme.bright;Layout.fillWidth:true }
                             LabelLine { text:root.page.source==="Spansh"?"SPANSH":"JOURNAL";size:12;color:FlightTheme.muted }
                         }
-                        RowLayout {
-                            spacing:5;Layout.fillWidth:true
+                        FontMetrics {
+                            id:presetFont;font.family:Theme.family;font.pixelSize:root.small?13:14;font.weight:Font.DemiBold
+                        }
+                        GridLayout {
+                            id:presets;columnSpacing:5;rowSpacing:4;Layout.fillWidth:true
+                            // Fallback fonts can be much wider than Segoe UI, even on a wide screen.
+                            readonly property real available:parent.width
+                            readonly property bool compact:root.width<1250 || requiredWidth(false)>available
+                            readonly property bool wrap:compact && requiredWidth(true)>available
+                            readonly property var shortNames:({raw:"Сырьё",manufactured:"Пром.",encoded:"Данные",maintenance:"Сервис"})
+                            function title(code,shorten){
+                                if(shorten)return shortNames[code]
+                                if(code==="maintenance")return root.width<1320?"Сервис":"Ремонт и заправка"
+                                return root.traders[code]+(code==="raw" && root.width>=1320?" торговец":"")
+                            }
+                            function requiredWidth(shorten){
+                                const labels=Object.keys(shortNames).map(k=>title(k,shorten))
+                                labels.push(shorten?"Модули":"Оборудование","Корабль","Фильтры")
+                                return labels.reduce((w,t)=>w+Math.ceil(presetFont.advanceWidth(t))+16,35)
+                            }
+                            columns:wrap?4:8
                             Repeater {
                                 model:["raw","manufactured","encoded","maintenance"]
                                 SmallButton {
                                     required property string modelData
                                     objectName:"preset_"+modelData
                                     hint:root.traders[modelData]||"Ремонт и заправка"
-                                    text:root.width<1250?({raw:"Сырьё",manufactured:"Пром.",encoded:"Данные",maintenance:"Сервис"})[modelData]:modelData==="maintenance"?(root.width<1320?"Сервис":"Ремонт и заправка"):root.traders[modelData]+(modelData==="raw"&&root.width>=1320?" торговец":"")
+                                    text:presets.title(modelData,presets.compact)
                                     selected:root.trader===modelData || (modelData==="maintenance" && !root.trader && root.wanted.join()==="repair,refuel")
                                     onClicked:root.preset(modelData)
                                 }
                             }
-                            SmallButton {objectName:"preset_equipment";text:root.width<1000?"Модули":"Оборудование";hint:"Корабельное оборудование";selected:!!root.equipmentFilter;onClicked:root.openForm("equipment")}
+                            SmallButton {objectName:"preset_equipment";text:presets.compact?"Модули":"Оборудование";hint:"Корабельное оборудование";selected:!!root.equipmentFilter;onClicked:root.openForm("equipment")}
                             SmallButton {objectName:"preset_ship";text:"Корабль";hint:"Найти верфь по модели корабля";selected:!!root.shipFilter;onClicked:root.openForm("ship")}
-                            Item { Layout.fillWidth:true }
+                            Item { visible:!presets.wrap;Layout.fillWidth:true }
                             SmallButton { objectName:"stationFilters";text:"Фильтры";onClicked:root.openForm("filters") }
                         }
                         Rectangle {Layout.fillWidth:true;height:1;color:FlightTheme.edge}
