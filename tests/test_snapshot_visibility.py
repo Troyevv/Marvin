@@ -284,6 +284,17 @@ class SnapshotVisibilityTests(unittest.TestCase):
                 self.guard.revalidate_rows(None)
             opened.assert_not_called()
 
+    def test_empty_directory_added_during_historical_scan_only_marks_stale(self):
+        self.guard.prepare_historical()
+        (self.root / "new").mkdir()
+        self.names.notices = [(1, "new")]
+        result = self.guard.check()
+        self.assertFalse(result["fresh"])
+        self.assertEqual(result["visibility"], "verified", result)
+        (self.root / "new" / "unverified").mkdir()
+        self.names.notices = [(5, "new")]
+        self.assertEqual(self.guard.check()["visibility"], "unverified")
+
     def test_historical_acl_event_after_prior_staleness_rejects_ticket_without_hiding_totals(self):
         self.guard.prepare_historical()
         self.data.changed = True

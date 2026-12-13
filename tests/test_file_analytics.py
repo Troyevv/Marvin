@@ -115,6 +115,21 @@ class FileAnalyticsTests(unittest.IsolatedAsyncioTestCase):
     def snapshot(self, identifier):
         return self.analysis.snapshots[self.analysis.requests[identifier]]
 
+    async def test_local_failure_preserves_safe_diagnostic_after_discard(self):
+        class Failure(FakeSnapshot):
+            def status(self):
+                return dict(super().status(), state="failed", error=1260)
+
+        self.next_types.append(Failure)
+        identifier = await self.analysis.submit(".", "failure", self.selection, local=True)
+        await self.run_one()
+        value = self.analysis.report(identifier)
+        self.assertEqual(value["state"], "failed")
+        self.assertEqual(self.job(identifier)["error"], "source_unavailable")
+        self.assertEqual(value.get("diagnostic"), "native/1260")
+        self.assertIsNone(value["summary"])
+        self.assertFalse(value["items"])
+
     async def test_manual_admission_bypasses_activity_and_mcp_requires_the_separate_grant(self):
         self.idle("fullscreen")
         self.access.set_grant("system_file_analysis", False)
