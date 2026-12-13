@@ -198,12 +198,7 @@ class CockpitRead(RetryComponent):
     hull: Annotated[int, Field(ge=10, le=90)] = 40
 
 
-class FileAnalysisView(RetryComponent):
-    op: Literal["file_analysis"]
-    action: Literal["read", "analyze", "cancel", "release"] = "read"
-    scope_id: Id
-    key: Id
-    request_id: Id | None = None
+class AnalysisPage(Model):
     directory: str = Field(".", max_length=2048)
     view: Literal["children", "directories", "files"] = "directories"
     refresh: bool = False
@@ -211,6 +206,15 @@ class FileAnalysisView(RetryComponent):
     offset: int = Field(0, ge=0, le=2**53-1)
     query: str = Field("", max_length=128)
     candidates: bool = False
+
+
+class FileAnalysisView(RetryComponent, AnalysisPage):
+    op: Literal["file_analysis"]
+    elevated: bool = False
+    action: Literal["read", "analyze", "cancel", "release"] = "read"
+    scope_id: Id
+    key: Id
+    request_id: Id | None = None
 
 
 class MonitorRead(RetryComponent):
