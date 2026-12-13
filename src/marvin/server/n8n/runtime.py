@@ -135,18 +135,21 @@ def configure(core, directory, provision):
 
 
 @asynccontextmanager
-async def workflows(core, directory, provision=False, shell=None):
+async def workflows(core, directory, provision=False, shell=None, *, policy_socket=None):
     if directory is None:
-        yield None
+        async with operator_socket(None, policy_socket, core=core) if policy_socket else nullcontext():
+            yield None
         return
     async with AsyncExitStack() as stack:
+        shared = False
         try:
             settings, reg = await asyncio.to_thread(configure, core, directory, provision)
             if settings.operator_socket:
                 path = Path(settings.operator_socket)
                 if not path.is_absolute():
                     raise ValueError("invalid_argument")
-                await stack.enter_async_context(operator_socket(reg, path))
+                await stack.enter_async_context(operator_socket(reg, path, core=core if policy_socket else None))
+                shared = True
             endpoint = None
             if settings.management_host or settings.management_peer:
                 endpoint = await stack.enter_async_context(listener(
@@ -160,6 +163,9 @@ async def workflows(core, directory, provision=False, shell=None):
                 raise ValueError("source_unavailable")
         except (ValueError, OSError, sql.Error):
             await stack.aclose()
+            shared = False
             core.registry.workflow_problem = True
             endpoint = None
+        if policy_socket and not shared:
+            await stack.enter_async_context(operator_socket(None, policy_socket, core=core))
         yield endpoint

@@ -11,6 +11,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 from pathlib import Path
@@ -55,12 +56,13 @@ def unpack(bundle, expected, work):
 def validate(tree):
     server = "python/lib/python3.12/site-packages/marvin/server/"
     for name in (SERVER, TUNNEL, "REVISION", "uv.lock", "python/bin/python3.12", "tunnel-client",
-                 "ready.py", "backup.py", server + "__main__.py", server + "recovery.py"):
+                 "ready.py", "backup.py", "marvin-serverctl", server + "__main__.py",
+                 server + "operator.py", server + "recovery.py"):
         path = tree / name
         info = path.lstat()
         require(stat.S_ISREG(info.st_mode) and info.st_size and info.st_nlink == 1
                 and path.resolve() == path and info.st_mode & 0o004, "Неверный файл поставки " + name)
-        if name in ("python/bin/python3.12", "tunnel-client"):
+        if name in ("python/bin/python3.12", "tunnel-client", "marvin-serverctl"):
             require(info.st_mode & 0o001, "Нет права запуска " + name)
     require(re.fullmatch("[a-f0-9]{40}\n", (tree / "REVISION").read_text()), "Нет Git SHA")
     require(digest(tree / "tunnel-client") == CLIENT_SHA, "Неверный tunnel-client")
@@ -104,6 +106,46 @@ def private(path, uid=0):
 
 def as_server(*args, python=PYTHON):
     subprocess.run(["runuser", "-u", "marvin", "--", python, "-IB", *args], check=True)
+
+
+def initial_setup():
+    if not (sys.stdin.isatty() and sys.stdout.isatty()
+            and os.path.samestat(os.fstat(sys.stdin.fileno()), os.fstat(sys.stdout.fileno()))):
+        print("Нет интерактивной консоли. Права не выданы.")
+        return
+    print("""
+Первоначальная настройка Marvin Server
+  1  Подключить ChatGPT — разрешить чтение идентификатора, версии
+     и состояния сервера. Туннель подключается отдельно.
+  2  Использовать инструменты n8n — разрешить просмотр каталога и схем,
+     запуск зарегистрированных чтений и работу с заявками на операции.
+     Нужна настройка n8n. Регистрацию подтверждаете отдельно.
+  3  Обе возможности
+
+Права сохранятся после перезагрузки до отзыва. Изменения через workflow
+и доступ к Linux останутся закрыты.""")
+    try:
+        choice = input("Выберите 1, 2 или 3 (Enter — пропустить) > ").strip()
+        if choice not in ("1", "2", "3") or input(
+                "Выдать выбранные права постоянно? [да/yes, Enter — нет] > ").strip().casefold() not in ("да", "yes"):
+            print("Права не выданы.")
+            return
+    except (EOFError, KeyboardInterrupt):
+        print("\nНастройка отменена. Права не выданы.")
+        return
+
+    grants = []
+    if choice in ("1", "3"):
+        grants.append("server_read")
+    if choice in ("2", "3"):
+        grants.extend(("server_workflow_catalog", "server_workflow_read", "server_operations"))
+    try:
+        for grant in grants:
+            as_server("-m", "marvin.server.operator", "policy", "grant", grant, "--scope", "always")
+    except (OSError, subprocess.CalledProcessError, KeyboardInterrupt):
+        raise ValueError("Служба запущена. Часть прав могла сохраниться. Проверьте "
+                         "runuser -u marvin -- /opt/marvin-server/current/marvin-serverctl policy list") from None
+    print("Выбранные права сохранены.")
 
 
 def provision(uid, release):
@@ -254,6 +296,8 @@ def install(bundle, expected, work):
     publish(release, pending, retry, before, after)
     ctl("daemon-reload")
     activate(resume)
+    if fresh:
+        initial_setup()
     print("Marvin Server готов. Git SHA", (CURRENT / "REVISION").read_text().strip())
 
 
