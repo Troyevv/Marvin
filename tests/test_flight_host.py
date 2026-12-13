@@ -361,6 +361,17 @@ def exercise(scenario, profile, directory):
                     assert len(panel.stations.chart["items"])==43
                     assert find(command,"atlasSystem").property("text")=="Sol"
                     click(command,"stationSearchTab")
+                    # Retain the equipment handoff before exercising the yard-to-HUD path.
+                    assert panel.stations.page["items"][0]["matched_module"]["variant"]=="SCO"
+                    click(command, "stationGuide")
+                    settle()
+                    click(command, "confirmStation")
+                    settle()
+                    assert sample.g.guidance.target.market_id==str(BIG)
+                    panel.stations.release()
+                    assert sample.g.guidance.target is None
+                    panel.selectFlightSection("encyclopedia")
+                    settle()
                     click(command,"preset_ship")
                     settle()
                     find(command,"shipName").setProperty("text","Python")

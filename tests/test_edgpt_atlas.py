@@ -157,3 +157,49 @@ class Atlas(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await pending
         self.assertFalse(self.g.spansh.cache)
+
+    async def test_ambiguous_names_conflicts_and_context_during_fetch(self):
+        self.g.configure("command")
+        self.fixture.result=httpx.Response(200,json={"count":1,"results":[dict(name="Sol",id64=BIG)]})
+        result=await self.chart(name="Sol")
+        self.assertIsNone(result.system)
+        self.assertEqual({s.system_address for s in result.candidates},{str(SOL),str(BIG)})
+        self.assertEqual(len(self.fixture.calls),1)
+        self.g.spansh.next_call=0
+        async def switch(request):
+            self.f.append(("FSDJump",dict(StarSystem="Other",SystemAddress=42,StarPos=[6,7,8])))
+            return httpx.Response(200,json={"record":dict(name="Sol",id64=SOL)})
+        self.g.spansh.transport=httpx.MockTransport(switch)
+        with self.assertRaisesRegex(ValueError,"stale_cursor"):
+            await self.chart()
+        self.assertFalse(any(key[1]=="bodies" for key in self.g.spansh.cache))
+        self.g.spansh.next_call=0
+        async def revoke(request):
+            self.g.configure("off")
+            return httpx.Response(200,json={"record":dict(name="Other",id64=42)})
+        self.g.spansh.transport=httpx.MockTransport(revoke)
+        with self.assertRaisesRegex(ValueError,"permission_denied"):
+            await self.chart()
+        self.assertFalse(self.g.spansh.cache)
+
+    async def test_malformed_data_and_conflicting_body_facts(self):
+        from marvin.core.station_search import SystemFilter
+        from marvin.edgpt.atlas import assemble, AtlasPage, Body, SystemCard
+        from marvin.edgpt.spansh import decode_atlas, Unavailable
+        star=dict(system_id64=SOL,id64=SOL,type="Star",body_id=0,name="Sol")
+        for rows in ([star,star],[dict(star,system_id64=BIG)]):
+            with self.assertRaises(Unavailable):
+                decode_atlas("bodies",str(SOL),dict(count=len(rows),results=rows))
+        page=AtlasPage(origin_mode="manual",system=SystemCard(name="Sol",system_address=str(SOL),source="Journal"))
+        facts={"0":Body(body_id="0",name="Sol",kind="star",source="Journal",source_time=self.now),
+               "1":Body(body_id="1",name="Sol 1",parent_id="2",kind="planet",source="Journal",source_time=None),
+               "2":Body(body_id="2",name="Sol 2",parent_id="1",kind="moon",source="Journal",source_time=None)}
+        other={"0":Body(body_id="0",name="Wrong",kind="planet",source="Spansh",source_time=self.now)}
+        rows=assemble(page,SystemFilter(),(facts,{}),(other,{}))
+        self.assertIn("body_identity_conflict",page.limitations)
+        self.assertEqual(rows[0].name,"Sol")
+        self.assertTrue(all(r.parent_id is None for r in rows))
+        self.assertTrue(all("unresolved_parent" in r.limitations for r in rows[1:]))
+        self.g.configure("command")
+        self.fixture.result=httpx.Response(200,json={"record":dict(star,stations=[None])})
+        self.assertEqual((await self.chart()).provider,"schema_changed")

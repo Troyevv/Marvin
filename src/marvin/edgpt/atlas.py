@@ -119,9 +119,16 @@ def local_systems(db, base, query, address):
     if not base[1]:
         return []
     matches = {}
-    for row in db.execute("""SELECT h.details,o.source_time FROM game_history h
+    # Exact addresses use history_object. Names use the existing raw Journal dimension
+    # to prune rows before decoding. SQLite lower() only folds ASCII.
+    clause, param = ("h.object=?", address) if address else (
+        "(d.system IS NULL OR length(CAST(d.system AS BLOB))!=length(d.system) OR instr(lower(d.system),?))",
+        (query or "").casefold())
+    for row in db.execute(f"""SELECT h.details,o.source_time FROM game_history h
+            LEFT JOIN legacy_dimensions d ON d.seq=h.seq
             JOIN observations o ON o.seq=h.seq WHERE h.edition=? AND h.scope=? AND h.section='visits'
-            AND h.action IN ('Location','FSDJump','CarrierJump','Docked') ORDER BY h.ordering DESC""", base):
+            AND {clause} AND h.action IN ('Location','FSDJump','CarrierJump','Docked')
+            ORDER BY h.ordering DESC""", (*base,param)):
         data = json.loads(row["details"])
         key, name = uid(data.get("SystemAddress")), text(data.get("StarSystem"))
         if (not key or not name or key in matches or (address and key != address)
@@ -149,7 +156,9 @@ def local_facts(db, base, system):
         if body := local_body(data, row["source_time"]):
             bodies[body.body_id] = body
     for row in db.execute("""SELECT e.data,o.raw,o.source_time FROM entities e JOIN observations o ON o.seq=e.seq
-            WHERE e.edition=? AND e.scope=? AND e.section='stations'""", base):
+            WHERE e.edition=? AND e.scope=? AND e.section='stations'
+            AND e.seq IN (SELECT seq FROM game_history WHERE edition=? AND scope=?
+                          AND section='visits' AND object=?)""", (*base,*base,system.system_address)):
         data = json.loads(row["data"])
         if uid(data.get("SystemAddress")) != system.system_address:
             continue

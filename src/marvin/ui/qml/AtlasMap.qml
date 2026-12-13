@@ -111,16 +111,20 @@ Item {
             for(let i=1;i<8;i++){c.beginPath();c.arc(0,0,w*i*.058,0,Math.PI*2);c.stroke()}
             c.restore()
             c.save();c.translate(map.dx,map.dy);c.scale(map.zoom,map.zoom)
+            // Cull in world coordinates, leaving room for labels, glows and curved links.
+            const left=-map.dx/map.zoom-64,right=(w-map.dx)/map.zoom+64
+            const top=-map.dy/map.zoom-64,bottom=(h-map.dy)/map.zoom+64
             c.lineWidth=1.2/map.zoom
             for(const p of map.nodes){
                 const f=p.from
-                if(!f)continue
+                if(!f || p.x<left || f.x>right || (p.y<top && f.y<top) || (p.y>bottom && f.y>bottom))continue
                 c.strokeStyle=p.body.body_id===map.selected?.body_id?"#d9e9ff":map.warm?"#986031":"#6483a1"
                 c.beginPath();c.moveTo(f.x,f.y)
                 const lift=f.y===p.y?-Math.min(h<280?19:32,(p.x-f.x)*.12):0
                 c.bezierCurveTo(f.x+58,f.y+lift,p.x-42,p.y+lift,p.x,p.y);c.stroke()
             }
             for(const p of map.nodes){
+                if(p.x<left || p.x>right || p.y<top || p.y>bottom)continue
                 map.sphere(c,p.body,p.x,p.y,p.r)
                 const on=p.body.body_id===map.selected?.body_id
                 c.lineWidth=(on?2.7:1)/map.zoom

@@ -258,10 +258,21 @@ def journal_ports(db, base, page, loc, module=None, ship=None):
     visits, trades, systems = {}, {}, {}
     if not base[1] or not page.origin:
         return []
-    for row in db.execute("""SELECT h.action,h.details,o.raw,o.source_time FROM game_history h
+    # Only port systems and the reference system need coordinates. Keep the
+    # original ordering within each address (history_object), including late imports.
+    # Manual names still need every possible match for ambiguity detection.
+    targets = ""
+    params = base
+    if page.origin_mode != "manual":
+        targets = """AND h.object IN (
+            SELECT object FROM game_history WHERE edition=? AND scope=? AND section='visits'
+            AND action IN ('Location','Docked','CarrierJump') AND json_type(details,'$.MarketID') IS NOT NULL
+            UNION ALL SELECT ?)"""
+        params = (*base,*base,uid((loc or {}).get("SystemAddress")))
+    for row in db.execute(f"""SELECT h.action,h.details,o.raw,o.source_time FROM game_history h
             LEFT JOIN observations o ON o.seq=h.seq AND h.action!='FSDJump'
-            WHERE h.edition=? AND h.scope=? AND h.section='visits'
-            AND h.action IN ('Location','Docked','FSDJump','CarrierJump') ORDER BY h.ordering DESC""", base):
+            WHERE h.edition=? AND h.scope=? AND h.section='visits' {targets}
+            AND h.action IN ('Location','Docked','FSDJump','CarrierJump') ORDER BY h.ordering DESC""", params):
         visit = json.loads(row["details"])
         address = uid(visit.get("SystemAddress"))
         name = text(visit.get("StarSystem"))

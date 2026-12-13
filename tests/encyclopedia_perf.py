@@ -1,8 +1,8 @@
 """Isolated benchmark. Run with PYTHONPATH=src:tests and a fixed Qt backend."""
 import asyncio
+import cProfile
 import gc
 import json
-import cProfile
 import pstats
 import subprocess
 import statistics
@@ -122,12 +122,71 @@ def ui():
                 assert scene.property("zoom")>1
         stats["gpu_engine_peak_pct"]=gpu.communicate()[0].strip() or None if gpu else None
         stats["renderer"]=str(win.rendererInterface().graphicsApi())
+        if "--soak" in sys.argv:
+            stats["atlas_rss_mib"]=[]
+            for cycle in range(61):
+                if cycle:
+                    press("stationSearchTab")
+                    press("atlasTab")
+                if cycle%10==0:
+                    QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
+                    gc.collect()
+                    stats["atlas_rss_mib"].append(round(rss(),2))
     win.hide()
     QTest.qWait(100)
     cpu = time.process_time()
     QTest.qWait(1000)
     stats["hidden_cpu_ms_per_second"] = round((time.process_time()-cpu)*1000,2)
     win.close()
+
+async def delivery(g):
+    """Qt timer and real commands, excluding the OS socket and the QML paint."""
+    from marvin.core.ipc import StationSearch
+    from marvin.ui.stations import StationPanel
+    app=QCoreApplication([])
+    panel=FlightFixture("marvin")
+    control=StationPanel(panel)
+    events=[]
+    pending=[]
+    def request(op,fields,callback=None,**kwargs):
+        async def dispatch():
+            events.append(fields["action"])
+            cmd=StationSearch(op=op,panel_token="a"*64,**fields)
+            result=await g.command(cmd)
+            if callback:
+                callback(json.loads(json.dumps(result)))
+        pending.append(asyncio.create_task(dispatch()))
+    panel.request=request
+    async def lookup(external):
+        start=clock()
+        beats=[]
+        control.lookup({},external)
+        while control.atlas_phase=="loading" and clock()-start<30:
+            app.processEvents()
+            while pending and pending[0].done():
+                await pending.pop(0)
+            tick=clock()
+            await asyncio.sleep(.005)
+            beats.append((clock()-tick)*1000)
+        assert control.atlas_phase=="done" and len(control.chart["items"])==160
+        return (clock()-start)*1000, max(beats)
+    times=[]
+    for i in range(7):
+        value,_=await lookup(False)
+        times.append(value)
+    measure("panel_160_ms",times)
+    stats["local_commands"]=len(events)
+    events.clear()
+    async def outage(request):
+        await asyncio.sleep(.5)
+        raise httpx.ReadTimeout("synthetic")
+    g.configure("command")
+    g.spansh.transport=httpx.MockTransport(outage)
+    duration,stall=await lookup(True)
+    stats["timeout_fallback_ms"]=round(duration,2)
+    stats["heartbeat_max_ms"]=round(stall,2)
+    stats["fallback_commands"]=len(events)
+
 
 async def backend():
     f=Flight()
@@ -150,6 +209,8 @@ async def backend():
                 dict(PlanetClass="Icy body",Parents=[{"Star":i%2}],SurfaceGravity=1.5,Landable=True)))))
         f.append(*events)
         stats["db_bytes"]=f.store.db.execute("pragma page_count").fetchone()[0]*f.store.db.execute("pragma page_size").fetchone()[0]
+        if sys.argv[1]=="delivery":
+            return await delivery(g)
         intervals=[]
         async def heartbeat():
             while True:
