@@ -5,8 +5,10 @@ import os
 from pathlib import Path
 import re
 import secrets
+import select
 import socket
 import stat
+import subprocess
 import time
 from typing import Annotated
 import unicodedata
@@ -18,6 +20,7 @@ from pydantic import Field, field_validator, model_validator
 
 from marvin.core.config import Model
 from marvin.core.operations import Digest, canonical, sha
+from . import root_recovery as recovery
 from .operations import RootPlan
 from .shell_worker import Output, execute
 
@@ -27,11 +30,31 @@ WINDOW = 300
 DOMAIN = b"marvin-root-v1\n"
 
 
+# Catch common accidental shortcuts. Shell is a general language. These diagnostics
+# cannot classify arbitrary code or replace review of the complete signed input.
+MANAGEMENT = re.compile(
+    r"\b(?:nft|iptables|ip6tables|ufw|firewall-cmd|nmcli|networkctl|wg-quick|netplan|tailscale|"
+    r"wg\s+(?:set|sync)|ip\s+(?:-\S+\s+)*(?:route|link|addr|rule)|systemctl\s+(?!(?:is-active|is-enabled|status|show)\b)|service\s+\S+\s+(?:start|stop|re))"
+    r"|/etc/(?:network|systemd|ssh|wireguard|openvpn|nftables|NetworkManager|marvin-server)|/opt/marvin-server/"
+)
+DOWNLOAD_EXEC = re.compile(
+    r"\b(?:curl|wget)\b[^\n;]*\|\s*(?:sudo\s+)?(?:/[\w/]+/)?(?:ba|da|z|k)?sh\b"
+    r"|\b(?:ba|da|z|k)?sh\s+(?:-c\s+)?[\"']?(?:<|\$)\(\s*(?:curl|wget)\b"
+    r"|\b(?:curl|wget)\b.*(?:;|\n|&&)\s*(?:(?:ba|da|z|k)?sh\s+|chmod\s+\+x\b|\./)"
+    r"|\b(?:ba|da|z|k)?sh\s+(?:/tmp/|/var/tmp/|/var/lib/marvin-shell/|/dev/stdin\b|\./)"
+    r"|(?:^|[\n;&|])\s*(?:/tmp/|/var/tmp/|/var/lib/marvin-shell/|\./)\S+\.sh\b", re.S
+)
+
+
 class Script(Model, frozen=True):
     script: str = Field(min_length=1, max_length=16384)
     args: tuple[Annotated[str, Field(max_length=1024)], ...] = Field(max_length=32)
     cwd: str = Field(min_length=1, max_length=4096, pattern="^/")
     timeout_seconds: int = Field(ge=1, le=7200)
+    guard: recovery.Guard | None = None
+    external_sha256: Digest | None = Field(
+        default=None, description="For external scripts paste the exact reviewed UTF-8 snapshot into script "
+        "and supply its independently obtained lowercase SHA-256. No download at execution.")
 
     @field_validator("args", mode="before")
     @classmethod
@@ -40,19 +63,26 @@ class Script(Model, frozen=True):
 
     @model_validator(mode="after")
     def visible(self):
-        if not self.script.strip():
+        scripts = (self.script, *(self.guard.scripts() if self.guard else ()))
+        if self.external_sha256 is not None and sha(self.script) != self.external_sha256:
+            raise ValueError("conflict")
+        if self.guard and self.timeout_seconds > 120:
             raise ValueError("invalid_argument")
-        for value in (self.script, self.cwd, *self.args):
+        if not self.guard and MANAGEMENT.search(" ".join((self.script, *self.args))):
+            raise ValueError("guard_required")
+        for text in scripts:
+            if not text.strip() or DOWNLOAD_EXEC.search(text):
+                raise ValueError("invalid_argument")
+        for value in (*scripts, self.cwd, *self.args):
             if any(unicodedata.category(c) in {"Cc", "Cf", "Cs", "Zl", "Zp"} and c not in "\n\t" for c in value):
                 raise ValueError("invalid_argument")
         return self
 
     def parameters(self):
-        return canonical(dict(interpreter="/bin/sh", args=self.args, cwd=self.cwd,
-                              timeout_seconds=self.timeout_seconds))
+        return canonical(dict(interpreter="/bin/sh", **self.model_dump(exclude={"script"}, exclude_none=True)))
 
     def fingerprint(self):
-        return sha(canonical(self.model_dump()))
+        return sha(canonical(self.model_dump(exclude_none=True)))
 
     def verify(self, plan):
         if (plan.steps != (self.fingerprint(),) or plan.script_sha256 != sha(self.script)
@@ -116,6 +146,73 @@ def run_script(control, command):
         return execute(control, command, script_fd=file.fileno())
 
 
+def guarded(control, request, group, deadline):
+    command, oid = request.command, request.plan.operation_id
+    guard = command.guard
+
+    def check(text):
+        step = command.model_copy(update=dict(script=text, args=(), cwd="/", external_sha256=None,
+                                                timeout_seconds=recovery.CHECK_SECONDS))
+        return run_script(control, step)
+
+    if select.select([control], [], [], 0)[0]:
+        return Output(status="cancelled")
+    before = check(guard.precheck)
+    if before.exit_code != 0:
+        before.status = "precheck_failed"
+        return before
+    try:
+        verify(request, request.plan.challenge, deadline)
+        recovery.arm(oid, group, command)
+    except (InvalidSignature, ValueError, OSError, subprocess.SubprocessError):
+        return Output(status="guard_unavailable")
+    # Once armed, every exit except a fresh, timely acknowledgement leaves the
+    # local timer intact. Neither loss of the peer nor process death needs IPC.
+    try:
+        verify(request, request.plan.challenge, deadline)
+        if select.select([control], [], [], 0)[0]:
+            return Output(status="recovery_pending")
+        result = run_script(control, command)
+        if result.exit_code == 0:
+            health = check(guard.verify)
+            if health.exit_code != 0:
+                health.status = "verification_failed"
+                return health
+            token = secrets.token_hex(32)
+            until = time.monotonic() + recovery.ACCESS_SECONDS
+            control.settimeout(recovery.ACCESS_SECONDS)
+            control.sendall(b"access " + token.encode() + b"\n")
+            reply = bytearray()
+            while len(reply) < 65:
+                control.settimeout(max(0, until - time.monotonic()))
+                try:
+                    block = control.recv(65 - len(reply))
+                except (TimeoutError, BlockingIOError):
+                    break
+                if not block:
+                    break
+                reply.extend(block)
+            if (secrets.compare_digest(reply, token.encode() + b"\n")
+                    and time.monotonic() < until):
+                recovery.commit(oid)
+                return result
+        result.status = "recovery_pending"
+        return result
+    except (InvalidSignature, ValueError, OSError):
+        return Output(status="needs_review")
+
+
+def syntax_valid(command):
+    scripts = (command.script, *(command.guard.scripts() if command.guard else ()))
+    try:
+        for text in scripts:
+            subprocess.run(["/bin/sh", "-n"], input=text.encode(), check=True, timeout=2,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={})
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
+
+
 def serve(control, group):
     challenge = secrets.token_hex(32)
     deadline = time.monotonic() + WINDOW
@@ -128,10 +225,19 @@ def serve(control, group):
         try:
             request = SignedScript.model_validate_json(line)
             verify(request, challenge, deadline)
+            command = request.command
+            if recovery.DIRECTORY.exists():
+                result = Output(status="recovery_blocked")
+            elif (command.guard or command.external_sha256) and not syntax_valid(command):
+                result = Output(status="precheck_failed")
+            else:
+                if command.guard or command.external_sha256:
+                    verify(request, challenge, deadline)
+                result = None
         except (InvalidSignature, ValueError, OSError):
             result = Output(status="approval_invalid")
-        else:
-            result = run_script(control, request.command)
+        if result is None:
+            result = guarded(control, request, group, deadline) if command.guard else run_script(control, command)
         control.settimeout(5)
         control.sendall(result.model_dump_json().encode() + b"\n")
 

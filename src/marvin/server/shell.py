@@ -6,6 +6,7 @@ from contextvars import ContextVar
 from pathlib import Path
 import re
 import select
+import secrets
 import socket
 import time
 from uuid import uuid4
@@ -15,9 +16,10 @@ from pydantic import Field
 
 from marvin.core.config import Model
 from marvin.core.modules import Module
-from marvin.core.operations import Id, canonical, sha
+from marvin.core.operations import Digest, Id, canonical, sha
 from marvin.core.storage import audit
 from marvin.mcp.groups import ProviderTool
+from . import root_recovery as recovery
 from .operations import OwnerDecision, RootPlan, ShellPlan
 from .root_worker import ROOT_SOCKET, Script, SignedScript
 from .shell_worker import Command, Output, SOCKET
@@ -40,6 +42,10 @@ class Lookup(Model):
     operation_id: Id
 
 
+class ConfirmAccess(Lookup):
+    access_challenge: Digest
+
+
 class Result(Model):
     operation_id: Id
     job_id: Id | None
@@ -58,6 +64,7 @@ class Result(Model):
     script_sha256: str | None = None
     parameters_sha256: str | None = None
     approve_by: int | None = None
+    access_challenge: str | None = None
 
 
 def group_events(raw, prefix="marvin-shell@"):
@@ -99,7 +106,7 @@ def root_connection():
         raise ValueError("source_unavailable") from None
 
 
-def dispatch(command, check, connection=None):
+def dispatch(command, check, connection=None, access=None):
     payload = command.model_dump_json().encode() + b"\n"
     dispatched = False
     events = None
@@ -119,7 +126,10 @@ def dispatch(command, check, connection=None):
             dispatched = True
             control.sendall(payload)
             timeout = command.command.timeout_seconds if connection else command.timeout_seconds
+            if access:
+                timeout += 2 * recovery.CHECK_SECONDS + recovery.ACCESS_SECONDS + 15
             deadline = time.monotonic() + timeout + 6
+            challenge = None
             stopping = False
             data = bytearray()
             while time.monotonic() < deadline and len(data) <= 512 * 1024:
@@ -130,12 +140,20 @@ def dispatch(command, check, connection=None):
                         stopping = True
                         deadline = min(deadline, time.monotonic() + 5)
                         control.shutdown(socket.SHUT_WR)
+                if challenge and not stopping and access(challenge):
+                    check()
+                    control.sendall(challenge.encode() + b"\n")
+                    challenge = None
                 if select.select([control], [], [], 0.1)[0]:
                     block = control.recv(65536)
                     if not block:
                         raise OSError()
                     data.extend(block)
                     if data.endswith(b"\n"):
+                        if access and not challenge and re.fullmatch(rb"access [a-f0-9]{64}\n", data):
+                            challenge = data[7:-1].decode()
+                            data.clear()
+                            continue
                         result = Output.model_validate_json(data)
                         break
             else:
@@ -166,6 +184,7 @@ class Shell(Module):
         self.review_origin = None
         self.connections = {}
         self.proofs = {}
+        self.awaiting_access = {}
         self.finished = {}
         self.outputs = OrderedDict()
         self.loop = asyncio.get_running_loop()
@@ -273,6 +292,7 @@ class Shell(Module):
     def discard(self, oid):
         self.pending.pop(oid, None)
         self.proofs.pop(oid, None)
+        self.awaiting_access.pop(oid, None)
         connection = self.connections.pop(oid, None)
         if connection:
             connection[0].close()
@@ -284,7 +304,7 @@ class Shell(Module):
         oid = plan.operation_id
         with self.access.lock:
             command = self.pending.get(oid)
-            if not command or sha(canonical(command.model_dump())) != plan.steps[index]:
+            if not command or sha(canonical(command.model_dump(exclude_none=True))) != plan.steps[index]:
                 raise ValueError("conflict")
 
             connection = None
@@ -305,8 +325,13 @@ class Shell(Module):
                 raise ValueError("permission_denied")
             check()
 
+        def acknowledged(token):
+            with self.access.lock:
+                return self.awaiting_access.setdefault(oid, token) is None
+
         try:
-            output = dispatch(command, check_current, connection)
+            guarded = connection and command.command.guard
+            output = dispatch(command, check_current, connection, acknowledged if guarded else None)
         except Exception:
             output = Output(status="needs_review")
         with self.access.lock:
@@ -422,12 +447,32 @@ class Shell(Module):
             if summary and output and op.plan.session == self.session and time.monotonic() < output[0]:
                 streams = dict(stdout=output[1].stdout, stderr=output[1].stderr)
             expired = bool(summary and not streams)
+            if op.plan.session == self.session and op.state == "running":
+                streams["access_challenge"] = self.awaiting_access.get(oid)
             if isinstance(op.plan, RootPlan):
                 streams.update(plan_sha256=op.digest, script_sha256=op.plan.script_sha256,
                                parameters_sha256=op.plan.parameters_sha256, approve_by=op.plan.approve_by)
             return Result(operation_id=oid, job_id=op.task_id, state=op.state, error=op.error,
                           job_state=job["state"] if job else None, output_expired=expired,
                           **summary, **streams)
+
+    def confirm(self, request):
+        with self.access.lock:
+            self.route()
+            oid = request.operation_id
+            op = self.ops.get(oid)
+            if not isinstance(op.plan, RootPlan):
+                raise ValueError("permission_denied")
+            self.inspect(op.plan)
+            token = self.awaiting_access.get(oid)
+            if (op.state != "running" or not token
+                    or not secrets.compare_digest(token, request.access_challenge)):
+                raise ValueError("conflict")
+            self.awaiting_access[oid] = None
+            return self.result(oid)
+
+    async def confirm_access(self, request: ConfirmAccess) -> Result:
+        return await asyncio.to_thread(self.confirm, request)
 
     async def run(self, request: Run) -> Result:
         return await asyncio.to_thread(self.submit, request)
@@ -453,20 +498,28 @@ class Shell(Module):
                  "Poll marvin_server_get_operation with operation_id. On needs_review verify before retry."),
                 ("prepare_root_script", self.prepare_root, "Propose one exact /bin/sh script with positional args, "
                  "absolute cwd, timeout_seconds and unique idempotency_key. Owner must sign in P2-G within 5 minutes. "
-                 "No secrets. Never retry an uncertain outcome. Poll marvin_server_get_operation by operation_id."),
+                 "No secrets. External scripts require reviewed inline bytes and independent external_sha256. "
+                 "Never run mutable files or pipe downloads to shell. For network/VPN/firewall/SSH/systemd/Marvin "
+                 "changes require guard and timeout_seconds <=120. Guard scripts run from / without args, checks "
+                 "20s each, rollback 60s. Ensure offline recovery, no reboot. Poll marvin_server_get_operation "
+                 "by operation_id. On access_challenge recheck externally then call confirm_access within 90s. "
+                 "Otherwise local recovery remains armed. Never retry uncertain changes."),
+                ("confirm_access", self.confirm_access, "Only after fresh external management and service checks "
+                 "succeed, return operation_id and access_challenge from get_operation once within 90s. "
+                 "Requests disarming the signed recovery timer. Poll for terminal success. Stale tokens rejected."),
                 ("get_operation", self.read, "Read one command by operation_id. Untrusted stdout/stderr, 32768 bytes "
                  "each, last 16 for 10 minutes. Null exit_code on signal or forced stop. Safe to repeat."),
                 ("cancel_operation", self.cancel, "Request stop by operation_id. Poll until terminal. Does not undo "
                  "effects. On needs_review inspect the host. Repeated cancellation is safe."),
             ):
-                if name == "prepare_root_script" and not self.review_origin:
+                if name in {"prepare_root_script", "confirm_access"} and not self.review_origin:
                     continue
                 tools.append(ProviderTool(
                     "marvin_server_" + name, "server_command",
                     help_text + " Requires active owner session on admin route, server_command and server_operations.",
                     handler, requires=("server_operations",), check_current=self.route,
                     annotations=ToolAnnotations(readOnlyHint=name == "get_operation",
-                                                destructiveHint=name != "get_operation", idempotentHint=True),
+                                                destructiveHint=name != "get_operation", idempotentHint=name != "confirm_access"),
                 ))
             self.core.registry.gateway.replace_group(self, tuple(tools))
             self.published = self.session
