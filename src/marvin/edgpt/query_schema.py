@@ -33,3 +33,13 @@ MIGRATION = (
        PRIMARY KEY(report,section,kind,owner,object))""",
     "CREATE INDEX query_history_action ON game_history(edition,scope,action,ordering)",
 )
+
+# Private links are not knowledge_entries: the public notebook has no game scope.
+GALAXY_NOTES = (
+    """CREATE TABLE knowledge_galaxy (
+       seq INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL,
+       kind TEXT NOT NULL CHECK(kind IN ('history','favorite','last')),
+       identity TEXT NOT NULL, content TEXT NOT NULL, updated TEXT NOT NULL,
+       UNIQUE(scope,kind,identity))""",
+    "CREATE INDEX knowledge_recent ON knowledge_galaxy(scope,kind,seq DESC)",
+)

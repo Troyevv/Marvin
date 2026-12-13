@@ -23,6 +23,12 @@ RowLayout {
     property bool info:false
     property bool expanded:false
     spacing:9
+    Component.onCompleted:{
+        const q=host.atlasQuery
+        input.text=q.name || (q.system_address?"#"+q.system_address:"")
+        kind=q.body_type||""
+        term.text=q.body_name||(q.body_id?"#"+q.body_id:"")
+    }
     function tree(items){
         const all={},result=[]
         for(const b of items)all[b.body_id]={body:b,parent:null,children:[],depth:0}
@@ -52,6 +58,15 @@ RowLayout {
     function lookup(query){
         term.clear();kind="";choice="";listing=false;info=false
         host.showAtlas(query)
+    }
+    function refine(){
+        const q=Object.assign({},host.atlasQuery)
+        delete q.body_type;delete q.body_id;delete q.body_name
+        if(kind)q.body_type=kind
+        const t=term.text.trim()
+        if(/^#(0|[1-9][0-9]{0,9})$/.test(t))q.body_id=t.slice(1)
+        else if(t)q.body_name=t
+        panel.stations.refine(q)
     }
     function openName(){
         const name=input.text.trim()
@@ -151,14 +166,14 @@ RowLayout {
                 spacing:4
                 Field {id:term;objectName:"atlasFind";placeholderText:"Объект или #ID";Layout.fillWidth:true
                     onTextEdited:if(text)root.listing=true
-                    onAccepted:if(root.selected)root.choose(root.selected,true)}
+                    onAccepted:{root.refine();if(root.selected)root.choose(root.selected,true)}}
                 Repeater {
                     model:["star","planet","moon"]
                     Action {
                         required property string modelData
                         objectName:"atlasFilter_"+modelData;selected:root.kind===modelData
                         text:root.labels[modelData]+" · "+root.bodies.filter(b=>b.kind===modelData).length
-                        onClicked:{root.kind=selected?"":modelData;root.listing=!!root.kind}
+                        onClicked:{root.kind=selected?"":modelData;root.listing=!!root.kind;root.refine()}
                     }
                 }
                 Action {text:root.listing?"Схема":"Дерево тел";objectName:"atlasTree";onClicked:root.listing=!root.listing}

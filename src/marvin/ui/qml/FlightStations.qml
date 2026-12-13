@@ -28,11 +28,27 @@ Item {
     property bool atlasOpen:false
     property var atlasQuery:({})
     readonly property bool atlasBusy:atlasOpen && panel.stations.atlasState.phase==="loading"
-    function showAtlas(query) {
+    property string shelf:""
+    function browse(name) {
+        atlasOpen=false
+        form="";notice="";shelf=name
+        panel.stations.browse(name,0,"")
+    }
+    function reopen(note,verify) {
+        const f=note.filters
+        if(f.system){showAtlas(f.system,true);return}
+        shelf="";atlasOpen=false
+        panel.stations.reopen(f,verify?note.key:"")
+        restore()
+    }
+    function showAtlas(query,local=false) {
+        shelf=""
         if(busy || atlasBusy) panel.stations.cancel()
         atlasQuery=query
         atlasOpen=true
-        panel.stations.lookup(query,online)
+        const fields=Object.assign({},query)
+        delete fields.body_type;delete fields.body_id;delete fields.body_name
+        panel.stations.lookup(fields,!local && online,!local)
     }
     property var equipmentFilter:null
     property string origin:""
@@ -66,32 +82,43 @@ Item {
         ly=f.max_ly===undefined?"70":f.max_ly===null?"":String(f.max_ly)
         ls=f.max_ls===undefined?"1200":f.max_ls===null?"":String(f.max_ls)
     }
+    Connections {
+        target:panel.stations
+        function onSaved(ok){
+            root.notice=ok?"Станция в избранном":"Не сохранено · обновите поиск"
+            clear.restart()
+        }
+    }
     Component.onCompleted:{
         restore();ready=true
-        if(state.phase==="idle") run(false)
+        if(state.phase==="idle") run(false,"",false)
     }
     onStateChanged:{
         if (!ready) return
+        if(state.phase==="idle") {
+            form="";notice=""
+            if(shelf && !panel.stations.libraryState.phase) Qt.callLater(function(){if(root.shelf)root.browse(root.shelf)})
+        }
         if(state.phase==="idle" && visible && !atlasOpen) {
             restore()
-            Qt.callLater(function(){if(!root.atlasOpen && root.visible && root.state.phase==="idle") root.run(false)})
+            Qt.callLater(function(){if(!root.atlasOpen && root.visible && root.state.phase==="idle") root.run(false,"",false)})
         }
         if(!atlasOpen && state.phase==="expired"){form="";return}
         if(state.phase==="loading"){choice=0;compare=-1;form="";notice=""}
     }
     onVisibleChanged:{
         if(!ready)return
-        if(!atlasOpen && visible && state.phase==="idle")run(false)
+        if(!atlasOpen && visible && state.phase==="idle")run(false,"",false)
         if(!visible && (busy||atlasBusy))panel.stations.cancel()
     }
     Component.onDestruction:if((busy||atlasBusy) && panel)panel.stations.cancel()
-    function run(remote,cursor){
+    function run(remote,cursor,remember=true){
         form="";notice="";choice=0;compare=-1
         const q={origin:origin.trim()||null,services:wanted,trader:trader||null,pad:pad,
             max_ly:ly===""?null:Number(ly),max_ls:ls===""?null:Number(ls),sort:sort}
         if(shipFilter)q.ship=shipFilter
         if(equipmentFilter)q.module=equipmentFilter
-        panel.stations.search(q,remote,cursor||"")
+        panel.stations.search(q,remote,cursor||"",remember && !cursor)
     }
     function preset(code){
         equipmentFilter=null;shipFilter=""
@@ -140,6 +167,7 @@ Item {
         if(a.includes("check_ship"))return "Проверьте совместимость с кораблём"
         if(a.includes("check_date"))return "Сверьте сведения в игре перед вылетом"
         if(a.length)return "Дистанция не подтверждена"
+        if(state.verifying)return "Станция совпала по обоим идентификаторам"
         if(r.market_id!==items[0].market_id || !firstPage)return "Подходит по выбранным условиям"
         return sort==="distance_ly"?"Ближайшая к опоре среди подходящих в выборке":"Кратчайший перелёт от звезды в выборке"
     }
@@ -150,6 +178,7 @@ Item {
         if(state.phase==="expired")return "Срок выдачи истёк. Повторите поиск."
         if(state.phase==="cancelled")return "Поиск отменён"
         if(state.phase==="unavailable")return "Не удалось получить ответ EDGPT. Повторите поиск."
+        if(reasons.includes("saved_unconfirmed"))return "Нет свежего совпадения по станции и фильтрам. Повторите обычный поиск."
         if(reasons.includes("missing_origin"))return "Нет текущей системы. Укажите опору вручную."
         if(reasons.includes("ambiguous_origin"))return "Найдено несколько систем с таким названием"
         if(reasons.includes("unknown_origin"))return "Нет координат этой системы в журнале"
@@ -194,7 +223,7 @@ Item {
             StationArt { visible:!root.compact && (tile.lead||tile.width>470);kind:tile.port.port_type||"";Layout.preferredWidth:tile.lead?tile.width*.22:68;Layout.fillHeight:true }
             ColumnLayout {
                 spacing:tile.lead?5:2;Layout.fillWidth:true
-                LabelLine { visible:tile.lead && root.firstPage && tile.port.eligibility==="eligible";objectName:"stationCriterion"+tile.position;text:root.sort==="distance_ly"?"⊙  БЛИЖЕ ВСЕГО К ОПОРЕ В ВЫБОРКЕ":"⊙  БЛИЖЕ ВСЕГО К ЗВЕЗДЕ В ВЫБОРКЕ";color:FlightTheme.bright;size:13;font.letterSpacing:.8 }
+                LabelLine { visible:tile.lead && !root.state.verifying && root.firstPage && tile.port.eligibility==="eligible";objectName:"stationCriterion"+tile.position;text:root.sort==="distance_ly"?"⊙  БЛИЖЕ ВСЕГО К ОПОРЕ В ВЫБОРКЕ":"⊙  БЛИЖЕ ВСЕГО К ЗВЕЗДЕ В ВЫБОРКЕ";color:FlightTheme.bright;size:13;font.letterSpacing:.8 }
                 LabelLine { objectName:"stationName"+tile.position;text:tile.port.name||"";strong:true;size:tile.lead?28:root.small?17:19;Layout.fillWidth:true }
                 LabelLine { text:(tile.port.system||"")+" · "+(root.ports[tile.port.port_type]||"Порт");color:FlightTheme.muted;Layout.fillWidth:true }
                 LabelLine { text:root.match(tile.port)+" · "+root.freshness(tile.port);size:13;color:tile.port.eligibility==="eligible"?FlightTheme.good:FlightTheme.caution;Layout.fillWidth:true }
@@ -212,27 +241,34 @@ Item {
         anchors.fill:parent;spacing:root.small?5:9;enabled:!root.form
         RowLayout {
             Layout.fillWidth:true;spacing:7
-            SmallButton {objectName:"stationSearchTab";text:"Поиск";selected:!root.atlasOpen;onClicked:{
+            SmallButton {objectName:"stationSearchTab";text:"Поиск";selected:!root.atlasOpen && !root.shelf;onClicked:{
+                root.shelf=""
                 if(root.atlasBusy)panel.stations.cancel()
                 root.atlasOpen=false;root.restore();root.form=""
-                if(root.state.phase==="idle")root.run(false)
+                if(root.state.phase==="idle")root.run(false,"",false)
             }}
             SmallButton {objectName:"atlasTab";text:"Атлас";selected:root.atlasOpen;onClicked:if(!root.atlasOpen)root.showAtlas({})}
-            SmallButton {objectName:"stationProvider";text:root.online?(root.state.access==="mcp"?"Spansh + MCP":"Spansh"):"Только журнал";glyph:"database";onClicked:root.openForm("access")}
+            SmallButton {objectName:"historyTab";text:"История";selected:root.shelf==="history";onClicked:root.browse("history")}
+            SmallButton {objectName:"favoriteTab";text:"Избранное";selected:root.shelf==="favorite";onClicked:root.browse("favorite")}
+            SmallButton {objectName:"stationProvider";text:root.online?(root.state.access==="mcp"?"Spansh + MCP":"Spansh"):"Только журнал";glyph:root.small?"":"database";onClicked:root.openForm("access")}
             LabelLine { Layout.fillWidth:true;color:FlightTheme.good;text:root.notice }
             LabelLine {
-                Layout.maximumWidth:root.width*.26; text:(root.origin?"Опора  ":root.page.origin_mode==="last_known"?"Последняя  ":"Система  ")+(root.origin||root.page.origin||root.flight.system||"—")
+                visible:!root.small || !root.notice; Layout.minimumWidth:0;Layout.maximumWidth:root.width*.26; text:root.shelf||root.atlasOpen?("Система  "+(root.flight.system||"—")):(root.origin?"Опора  ":root.page.origin_mode==="last_known"?"Последняя  ":"Система  ")+(root.origin||root.page.origin||root.flight.system||"—")
                 strong:true
             }
-            LabelLine { objectName:"stationHull";Layout.maximumWidth:root.width*.18; text:(root.page.ship||"Корабль неизвестен")+" · "+(root.page.ship_pad||"?");color:FlightTheme.muted }
-            SmallButton {visible:!root.atlasOpen;objectName:"stationOrigin";text:"Сменить опору";onClicked:root.openForm("origin")}
+            LabelLine { objectName:"stationHull";Layout.minimumWidth:0;Layout.maximumWidth:root.width*.18; text:(root.page.ship||"Корабль неизвестен")+" · "+(root.page.ship_pad||"?");color:FlightTheme.muted }
+            SmallButton {visible:!root.atlasOpen && !root.shelf;objectName:"stationOrigin";text:root.small?"Опора":"Сменить опору";onClicked:root.openForm("origin")}
         }
         Loader {
             active:root.atlasOpen;visible:active;Layout.fillWidth:true;Layout.fillHeight:true
             sourceComponent:Component { FlightAtlas { host:root } }
         }
+        Loader {
+            active:!!root.shelf;visible:active;Layout.fillWidth:true;Layout.fillHeight:true
+            sourceComponent:Component { FlightLibrary { host:root } }
+        }
         RowLayout {
-            visible:!root.atlasOpen
+            visible:!root.atlasOpen && !root.shelf
             spacing:9;Layout.fillWidth:true;Layout.fillHeight:true
             ColumnLayout {
                 Layout.fillWidth:true;Layout.fillHeight:true;spacing:7
@@ -300,7 +336,7 @@ Item {
                             }
                             SmallButton {glyph:"file-text";hint:"Компактный список";selected:root.compact;onClicked:root.compact=!root.compact}
                             SmallButton {text:"Сравнить";enabled:root.items.length>1;onClicked:root.pair(root.choice)}
-                            SmallButton {glyph:root.busy?"x":"arrows-clockwise";hint:root.busy?"Отменить":"Повторить поиск";onClicked:root.busy?panel.stations.cancel():root.run(root.online)}
+                            SmallButton {objectName:"stationRepeat";glyph:root.busy?"x":"arrows-clockwise";hint:root.busy?"Отменить":"Повторить поиск";onClicked:root.busy?panel.stations.cancel():root.run(root.online)}
                         }
                         LabelLine {
                             visible:!!root.providerNote || root.stale
@@ -397,6 +433,7 @@ Item {
                         }
                         Flow {
                             visible:root.items.length>0;Layout.fillWidth:true;spacing:4;Layout.preferredHeight:implicitHeight
+                            SmallButton {objectName:"saveStation";glyph:"station-star";hint:"Добавить станцию в избранное";onClicked:panel.stations.favorite(root.choice)}
                             SmallButton {objectName:"copySystem";text:root.small?"Система":"Копировать систему";glyph:"copy";hint:"Копировать систему";onClicked:root.copy(root.choice,"system")}
                             SmallButton {objectName:"openSystem";text:"Атлас";hint:"Открыть систему станции";onClicked:root.showAtlas({name:root.selected.system,system_address:root.selected.system_address})}
                             SmallButton {objectName:"copyStation";text:"Станция";glyph:"copy";hint:"Копировать станцию";onClicked:root.copy(root.choice,"name")}
@@ -465,7 +502,7 @@ Item {
                                     required property string modelData
                                     objectName:"provider_"+modelData;selected:root.state.access===modelData
                                     text:({off:"Только журнал",command:"Разрешить в Command",mcp:"Разрешить в Command и MCP"})[modelData]
-                                    onClicked:{root.form="";root.atlasOpen=false;panel.stations.configure(modelData)}
+                                    onClicked:{root.form="";root.atlasOpen=false;root.shelf="";panel.stations.configure(modelData)}
                                 }
                             }
                         }

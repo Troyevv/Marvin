@@ -77,6 +77,16 @@ def ui():
             target=item(win,name)
             QTest.mouseClick(win,Qt.LeftButton,Qt.NoModifier,target.mapToScene(target.boundingRect().center()).toPoint())
             frame()
+        if "--e4" in sys.argv:
+            for shelf in ("history","favorite"):
+                samples=[]
+                for _ in range(16):
+                    start=clock()
+                    press(shelf+"Tab")
+                    samples.append((clock()-start)*1000)
+                    assert item(win,"libraryOpen").isVisible()
+                    press("stationSearchTab")
+                measure(shelf+"_switch_ms",samples)
         samples=[]
         for i in range(16):
             if i==5:
@@ -177,6 +187,21 @@ async def delivery(g):
     measure("panel_160_ms",times)
     stats["local_commands"]=len(events)
     events.clear()
+    if "--e4" in sys.argv:
+        times=[]
+        for _ in range(11):
+            start=clock()
+            control.search(dict(services=["repair"]),False,"")
+            while control.phase=="loading" and clock()-start<5:
+                app.processEvents()
+                while pending and pending[0].done():
+                    await pending.pop(0)
+                await asyncio.sleep(.005)
+            assert control.phase=="done" and control.page["total"]==125
+            times.append((clock()-start)*1000)
+        measure("panel_station_ms",times)
+        stats["station_commands"]=len(events)
+        events.clear()
     async def outage(request):
         await asyncio.sleep(.5)
         raise httpx.ReadTimeout("synthetic")
@@ -264,6 +289,22 @@ async def backend():
                     for sql in dict.fromkeys(trace):
                         if sql.lstrip().startswith("SELECT"):
                             print(sql.splitlines()[0], [r[3] for r in db.execute("EXPLAIN QUERY PLAN "+sql)],file=sys.stderr)
+        if "--e4" in sys.argv:
+            from test_edgpt_stations import ipc
+            pilot=f.page()["flight"]["context"]
+            for bound in range(30):
+                await g.command(ipc("start",pilot=pilot,remember=True,max_ls=bound))
+                await g.task
+                await g.command(ipc("read"))
+            times=[]
+            for _ in range(51):
+                start=clock()
+                result=await g.command(ipc("library",pilot=pilot))
+                size=len(json.dumps(result).encode())
+                times.append((clock()-start)*1000)
+                assert len(result["items"])==30
+            measure("history_ms",times)
+            stats["history_bytes"]=size
         calls=[]
         async def serve(req):
             calls.append(req)

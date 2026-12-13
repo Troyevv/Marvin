@@ -4,7 +4,10 @@ import json
 import time
 
 from . import atlas
+from .flight_state import digest
 from .guidance import Guidance
+from .knowledge import Notebook
+from .live import current_session
 from .page_views import PageView, PageViews
 from .player_labels import SHIPS
 from .paging import continuation, signature
@@ -47,9 +50,11 @@ class GalaxySearch:
         self.spansh.cache.clear()
         self.views.clear()
 
-    def read(self, scope, origin, station, sort, local=False, with_flight=False):
+    def read(self, scope, origin, station, sort, local=False, with_flight=False, pilot=None):
         with self.module.game.read() as (db, c):
             page, base, session, loc = context(self.module, db, c, scope, origin, station, sort)
+            if pilot:
+                self.pilot(db, pilot, base[1])
             address = uid((loc or {}).get("SystemAddress")) if not origin else None
             page.revision = signature([base, c["replay_revision"], str(self.module.source.parent),
                 session and session["id"], session and session["ship"], page.ship,
@@ -111,7 +116,7 @@ class GalaxySearch:
         expired = False
         if page.provider == "ready":
             request = payload(page, station)
-            key = signature([resolved, grant, epoch, request, address, station.module.model_dump() if station.module else None])
+            key = self.cache_key(page, grant, epoch, request, address, station)
             try:
                 rows, more, page.cached, issue = await self.spansh.search(
                     key, request, address, check, before_send, station.module, station.ship)
@@ -146,12 +151,12 @@ class GalaxySearch:
             page.limitations.append("no_matches_in_sample")
         return self.freeze(binding, resolved, page, items, args, grant, limit)
 
-    def freeze(self, binding, resolved, page, items, args, grant, limit):
+    def freeze(self, binding, resolved, page, items, args, grant, limit, *, deadline=None, saved=False):
         page.total = len(items)
         # Do not spool third-party data to disk. Continuations share the bounded
         # in-memory selection and expire with the projection/access binding.
         view = PageView(binding, resolved, {}, {}, {"rows": items, "page": page,
-            "expires": time.monotonic() + self.views.IDLE_SECONDS, "args": args,
+            "saved": saved, "expires": deadline or time.monotonic() + self.views.IDLE_SECONDS, "args": args,
             "grant": grant, "used": set(), "shown": set()})
         if items:
             self.views.remember(view)
@@ -177,9 +182,124 @@ class GalaxySearch:
         return page.model_copy(update=dict(revision=view.key, items=items,
             next_cursor=continuation(view.key, end) if end < len(rows) else None))
 
+    def pilot(self, db, token, expected=None):
+        control = db.execute("SELECT active FROM projection_control").fetchone()
+        directory, session = current_session(self.module, db, control)
+        if not session or self.module.state != "running":
+            raise ValueError("source_unavailable")
+        scope = session["scope"]
+        if (expected and scope != expected) or token != digest([directory, scope, session["id"]]):
+            raise ValueError("stale_target")
+        return scope
+
+    def library(self, cmd):
+        book = Notebook(self.module.store)
+        if cmd.action == "forget":
+            book.galaxy_remove(cmd.entry, lambda db: self.pilot(db, cmd.pilot))
+        with self.module.game.read() as (db, _):
+            scope = self.pilot(db, cmd.pilot)
+            return book.galaxy_list(db, scope, cmd.shelf, cmd.offset,
+                                    cmd.entry if cmd.action == "verify" else None)
+
+    def save_port(self, view, port, pilot, kind, check=None):
+        data = view.context
+        _, origin, query, sort = data["args"]
+        note = dict(filters=dict(query.model_dump(), origin=origin, sort=sort),
+                    anchor=data["page"].origin, name=port.name, system=port.system,
+                    system_address=port.system_address, market_id=port.market_id,
+                    port_type=port.port_type, source=port.source, source_time=port.source_time)
+
+        def verify(db):
+            scope = self.pilot(db, pilot, view.scope)
+            if check:
+                check()
+            if kind == "favorite" and (self.views.lookup(view.key) is not view
+                                       or time.monotonic() >= data["expires"]):
+                raise ValueError("stale_target")
+            return scope
+        Notebook(self.module.store).galaxy_save(kind, note, verify)
+
+    async def panel_search(self, cmd, station):
+        page = await self.search(station, origin=cmd.origin, sort=cmd.sort, cursor=cmd.cursor,
+                                 external=cmd.external, system=cmd.system, limit=40 if cmd.system else 10)
+        if cmd.remember and cmd.pilot and not cmd.cursor:
+            filters = (dict(system=cmd.system.model_dump(exclude_none=True)) if cmd.system else
+                       dict(station.model_dump(), origin=cmd.origin, sort=cmd.sort))
+            note = dict(filters=filters, anchor=page.origin)
+
+            await asyncio.to_thread(Notebook(self.module.store).galaxy_save, "history", note,
+                                    lambda db: self.pilot(db, cmd.pilot))
+        return page
+
+    async def verify_station(self, cmd):
+        # A bookmark contains intent, never evidence. No provider fetch on this path.
+        epoch = self.epoch
+        note = await asyncio.to_thread(self.library, cmd)
+        if note["kind"] not in ("favorite", "last"):
+            raise ValueError("invalid_argument")
+        fields = dict(note["filters"])
+        origin, sort = fields.pop("origin"), fields.pop("sort")
+        query = StationFilter(**fields)
+        args = ("", origin, query, sort)
+        page, scope, address, local = await asyncio.to_thread(self.read, *args, local=True)
+        if epoch != self.epoch:
+            raise ValueError("permission_denied")
+        with_origin = page.origin and page.origin_mode != "last_known"
+        def match(rows):
+            return [row for row in rows if row.system_address == note["system_address"]
+                    and row.market_id == note["market_id"] and row.name == note["name"]
+                    and row.system == note["system"]]
+
+        rows = match(local)
+        deadline = None
+        if (with_origin and self.access != "off" and scope and json.loads(scope)[0] == "live"):
+            key = self.cache_key(page, None, epoch, payload(page, query), address, query)
+            hit = self.spansh.cache.get(key)
+            if hit and time.monotonic() < hit[0] + self.spansh.TTL:
+                cached = match(hit[1][0])
+                if cached and (not rows or note["source"] == "Spansh"):
+                    rows = cached
+                    page.source, page.cached, page.provider = "Spansh", True, "ready"
+                    deadline = hit[0] + self.spansh.TTL
+        items = select_ports(rows, query, page)
+        if not items:
+            page.limitations.append("saved_unconfirmed")
+        elif not page.ship_pad or "last_known" in page.limitations:
+            items[0].eligibility = "unverified"
+            items[0].reasons.append("check_ship")
+        current, *_ = await asyncio.to_thread(self.read, *args, pilot=cmd.pilot)
+        if current.revision != page.revision or epoch != self.epoch:
+            raise ValueError("stale_target")
+        return self.freeze("", scope, page, items, args, None, 1, deadline=deadline, saved=True)
+
+    @staticmethod
+    def cache_key(page, grant, epoch, request, address, station):
+        return signature([page.revision, grant, epoch, request, address,
+                          station.module.model_dump() if station.module else None])
+
     async def command(self, cmd):
         # The shared local socket serializes commands. Never wait for a provider
         # or a large Journal read on this path. A single visible intent owns the result.
+        if cmd.action == "refine":
+            if not cmd.system or not cmd.pilot:
+                raise ValueError("invalid_argument")
+            page, *_ = await asyncio.to_thread(self.read, "", None, StationFilter(), "distance_ly", pilot=cmd.pilot)
+            note = dict(filters=dict(system=cmd.system.model_dump(exclude_none=True)), anchor=page.origin)
+            await asyncio.to_thread(Notebook(self.module.store).galaxy_save, "history", note,
+                                    lambda db: self.pilot(db, cmd.pilot))
+            return {"status": "saved"}
+        if cmd.action in ("library", "forget"):
+            return await asyncio.to_thread(self.library, cmd)
+        if cmd.action == "favorite":
+            view = self.views.lookup(cmd.search_revision)
+            if not view or view.context["grant"] is not None or cmd.market_id not in view.context["shown"]:
+                raise ValueError("stale_target")
+            port = next((r for r in view.context["rows"] if r.market_id == cmd.market_id
+                         and r.system_address == cmd.system_address), None)
+            if not port:
+                raise ValueError("stale_target")
+            await asyncio.to_thread(self.save_port, view, port, cmd.pilot, "favorite")
+            return {"status": "saved"}
         if cmd.action == "guide":
             return await self.guidance.set(cmd.search_revision, cmd.system_address, cmd.market_id, cmd.target_id)
         if cmd.action == "release":
@@ -191,6 +311,12 @@ class GalaxySearch:
         elif cmd.action == "cancel":
             if self.intent == cmd.intent:
                 self.cancel()
+        elif cmd.action == "verify":
+            if not cmd.entry:
+                raise ValueError("invalid_argument")
+            self.cancel()
+            self.intent = cmd.intent
+            self.task = asyncio.create_task(self.verify_station(cmd))
         elif cmd.action == "start":
             if cmd.system is not None and (cmd.module or cmd.ship or cmd.origin or cmd.services or cmd.trader
                     or cmd.pad != "auto" or cmd.max_ly is not None or cmd.max_ls is not None or cmd.sort != "distance_ly"):
@@ -199,9 +325,7 @@ class GalaxySearch:
             self.intent = cmd.intent
             station = StationFilter(module=cmd.module, ship=cmd.ship, services=cmd.services, trader=cmd.trader, pad=cmd.pad,
                                     max_ly=cmd.max_ly, max_ls=cmd.max_ls)
-            self.task = asyncio.create_task(self.search(station, origin=cmd.origin, sort=cmd.sort,
-                                                       cursor=cmd.cursor, external=cmd.external, system=cmd.system,
-                                                       limit=40 if cmd.system else 10))
+            self.task = asyncio.create_task(self.panel_search(cmd, station))
         elif cmd.action == "read":
             if not self.task or self.intent != cmd.intent:
                 return {"status": "cancelled", "access": self.access}
