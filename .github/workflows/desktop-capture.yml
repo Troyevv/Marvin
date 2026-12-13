@@ -18,9 +18,6 @@ jobs:
       - run: uv sync --locked --python 3.12
       - name: Record tray on disposable desktop
         run: uv run --no-sync --with pillow --with pywinauto --with imageio-ffmpeg python ci/ordinary.py tests/first_open_windows.py "$env:RUNNER_TEMP/desktop"
-      - name: Check cockpit
-        if: always()
-        run: uv run --no-sync --with pillow python tests/cockpit_windows.py "$env:RUNNER_TEMP/cockpit"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

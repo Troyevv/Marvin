@@ -65,7 +65,13 @@ $argv = $plan.argv
 $log = Join-Path $PSScriptRoot 'result.log'
 & $Python -I -c 'import ctypes; assert not ctypes.windll.shell32.IsUserAnAdmin()' *> $log
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-$ErrorActionPreference = 'Continue'
+if ($argv[0] -eq 'tests/first_open_windows.py') {
+    Start-Process "$env:SystemRoot\explorer.exe"
+    Start-Sleep 5
+    & $Python -c 'import win32gui as g,win32process as w,psutil as p; h=g.FindWindow("Shell_TrayWnd",None); e=p.Process(w.GetWindowThreadProcessId(h)[1]); print("QA new shell",e.pid,e.username()==p.Process().username()); assert e.username()==p.Process().username()'
+    if ($LASTEXITCODE) {exit 2}
+}
+$ErrorActionPreference = 'Continue' 
 & $Python @argv *>> $log
 exit $LASTEXITCODE
 '@ | Set-Content -LiteralPath $script -Encoding utf8BOM
@@ -73,16 +79,9 @@ exit $LASTEXITCODE
     $credential = [pscredential]::new("$env:COMPUTERNAME\$user", $password)
     $shell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
     if ($Arguments[0] -eq 'tests/first_open_windows.py') {
-        # Disposable hosted runner, only the shell in this job's own desktop.
-        $session = (Get-Process -Id $PID).SessionId
-        $explorer = @(Get-Process -Name explorer -IncludeUserName | Where-Object {
-            $_.SessionId -eq $session -and $_.UserName -eq [Security.Principal.WindowsIdentity]::GetCurrent().Name
-        })
-        if ($explorer.Count -ne 1 -or $session -eq 0) {throw 'Expected one disposable shell'}
-        $explorer | Stop-Process -ErrorAction Stop
-        Start-Process "$env:SystemRoot\explorer.exe" -Credential $credential -LoadUserProfile -WorkingDirectory $work
-        Start-Sleep 5
-        Get-Process -Name explorer -IncludeUserName | ForEach-Object { Write-Host "QA shell" $_.Id ($_.UserName -like "*\$user") }
+        # Ask only the shell of this disposable desktop to exit gracefully.
+        & $Python -c 'import win32gui as g,win32process as w,psutil as p; h=g.FindWindow("Shell_TrayWnd",None); e=p.Process(w.GetWindowThreadProcessId(h)[1]); assert e.name().lower()=="explorer.exe" and e.username()==p.Process().username(); g.PostMessage(h,0x400+436,0,0); print("QA shell exit",e.wait(10))'
+        if ($LASTEXITCODE) {throw 'Cannot release the disposable desktop'}
     }
     $child = Start-Process $shell -Credential $credential -LoadUserProfile -WorkingDirectory $checkout -PassThru -ArgumentList "-NoProfile -NonInteractive -File `"$script`" `"$Python`""
     if (!$child.WaitForExit(600000)) {
