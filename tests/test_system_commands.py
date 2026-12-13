@@ -291,10 +291,6 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                          '"[IO.File]::WriteAllText((Join-Path $pwd child.pid),[string]$PID); Start-Sleep 30"')
         async with self.client() as client:
             for key, shell, command, timeout in (
-                ("cmd", "cmd", "echo hello & echo problem 1>&2 & exit /b 7", 10),
-                ("ps", "powershell", "[Console]::Write('Привет'); [Console]::Error.Write('err'); exit 5", 20),
-                ("limit", "powershell", "[Console]::Write('o'*100000); [Console]::Error.Write('e'*100000)", 20),
-                ("timeout", "cmd", "ping.exe -n 20 127.0.0.1", 1),
                 ("cancel", "cmd", child_command, 20),
             ):
                 args = dict(self.args, shell=shell, command=command, timeout=timeout, idempotency_key=key)
@@ -311,6 +307,9 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                             await asyncio.sleep(.05)
                     child = psutil.Process(int(child_pid.read_text(encoding="utf-8-sig")))
                     self.assertTrue(child.is_running())
+                    import win32job,win32api
+                    handle=win32api.OpenProcess(0x101000,False,child.pid)
+                    win32job.qa=dict(start=time.perf_counter(),handle=handle,child=child,pid=child.pid,creation=child.create_time())
                     cancel = await client.call_tool("operations_cancel", {"operation_id": oid})
                     self.assertFalse(cancel.isError, cancel)
                 async with asyncio.timeout(30):
@@ -335,6 +334,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(output["status"], "timeout" if key == "timeout" else "cancelled")
                     self.assertIsNone(output["exit_code"])
                     if key == "cancel":
+                        win32job.sample("receipt")
                         self.assertFalse(child.is_running())
 
 

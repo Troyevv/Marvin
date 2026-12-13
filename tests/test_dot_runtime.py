@@ -62,6 +62,12 @@ class DotRuntimeTest(unittest.TestCase):
                     proc.kill()
                     proc.wait(5)
 
+        def evidence():
+            log.seek(0)
+            for line in log.read().decode("utf8","replace").splitlines():
+                if "QA_" in line or "Traceback" in line or "Error:" in line:
+                    print(line[:200],flush=True)
+        self.addCleanup(evidence)
         self.addCleanup(stop)
         eventually(lambda: ipc.request(profile, "status").get("ui_pid"), 30)
         client = self.enterContext(
@@ -184,4 +190,9 @@ class DotRuntimeTest(unittest.TestCase):
                 return reader.execute("""SELECT delivery FROM messages
                                       WHERE id LIKE 'local:alert-%'
                                       AND json_extract(payload,'$.origin')='local_rule'""").fetchall()
-            eventually(lambda: receipts() == [("displayed",)], 15)
+            import time
+            t=time.perf_counter()
+            try:
+                eventually(lambda: receipts() == [("displayed",)], 15)
+            finally:
+                print("QA_RECEIPTS",round(time.perf_counter()-t,3),receipts(),reader.execute("select event,count(*) from audit where event in ('dot.displayed','message.accept') group by event").fetchall(),flush=True)
