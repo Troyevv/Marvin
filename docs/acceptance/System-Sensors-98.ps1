@@ -6,7 +6,8 @@
     }
     Add-Type -AssemblyName System.ServiceProcess
     $win = [Environment]::GetFolderPath('Windows')
-    $base = [Environment]::GetFolderPath('ProgramFiles') + '\MarvinSystemSensors'
+    $programs = [Environment]::GetFolderPath('ProgramFiles')
+    $base = $programs + '\MarvinSystemSensors'
     $expected = 'FCA6E7D58B0CF38DBB913A2B9E532F48629145D395F454B16A9F58E97B8D3940'
     $since = (Get-Date).AddDays(-30)
     function Read-Failure($failure) {
@@ -51,6 +52,9 @@
             if ($name -eq 'PawnIO' -and $p.StartsWith("$win\", [StringComparison]::OrdinalIgnoreCase) -and
                 $p.Substring($win.Length) -match '^\\System32\\(drivers|DriverStore\\FileRepository\\pawnio\.inf_amd64_[a-f0-9]+)\\PawnIO\.sys$') {
                 $r.path = '%SystemRoot%' + $p.Substring($win.Length)
+                $r.image = Read-Binary $p $r.path
+            } elseif ($name -eq 'PawnIO' -and $p -eq "$programs\PawnIO\PawnIO.sys") {
+                $r.path = '%ProgramFiles%\PawnIO\PawnIO.sys'
                 $r.image = Read-Binary $p $r.path
             } elseif ($name -eq 'MarvinSystemSensors' -and $p -eq "$base\MarvinSystemSensors.exe") {
                 $r.path = '%ProgramFiles%\MarvinSystemSensors\MarvinSystemSensors.exe'
@@ -101,6 +105,9 @@
     }
     foreach ($file in 'MarvinSystemSensors.exe','LibreHardwareMonitorLib.dll','PawnIO_setup.exe') {
         $report.files += Read-Binary "$base\$file" "%ProgramFiles%\MarvinSystemSensors\$file"
+    }
+    if (!$report.driver.image) {
+        $report.files += Read-Binary "$programs\PawnIO\PawnIO.sys" '%ProgramFiles%\PawnIO\PawnIO.sys'
     }
     $report.files += Read-Binary "$win\System32\drivers\PawnIO.sys" '%SystemRoot%\System32\drivers\PawnIO.sys'
     try {
