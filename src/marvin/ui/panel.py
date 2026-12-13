@@ -241,6 +241,8 @@ class RuntimePanel(QObject):
             self.tray = QSystemTrayIcon(self)
             self.menu = QMenu()
             self.menu.addAction("Открыть центр управления", self.reveal)
+            self.tray_updates = self.menu.addAction("Обновления Marvin", self.openUpdates)
+            self.tray_updates.setVisible(False)
             self.menu.addAction("Скрыть в трей", self.hideCenter)
             self.menu.addSeparator()
             self.menu.addAction("Приостановить ввод · нет сеанса").setEnabled(False)
@@ -428,6 +430,15 @@ class RuntimePanel(QObject):
         else:
             self.request("status", callback=refreshed)
 
+    @Slot(float, result=int)
+    def updateElapsed(self, since):
+        return max(0, round(time.monotonic() - since)) if since else 0
+
+    @Slot()
+    def openUpdates(self):
+        self.reveal()
+        self.window.go("settings", "", 4)
+
     @Slot(str, str)
     def updateAction(self, action, value):
         self.request("update_action", dict(action=action, value=value), key="update-" + action, trusted=True)
@@ -547,7 +558,7 @@ class RuntimePanel(QObject):
                 callback(value)
         if key in {
             "decision",
-            "update-restart",
+            "update-restart", "update-install", "update-cancel", "update-later", "update-check", "update-channel",
             "module",
             "connect",
             "disconnect",
@@ -660,12 +671,8 @@ class RuntimePanel(QObject):
                 self.window.setProperty("returnedFromUpdate", not self.return_after_update)
             elif self.return_state != "deferred":
                 self.report_return("deferred")
-        if (self.tray and not self.prefs.dnd and update.get("phase") == "available" and update.get("target")
-                and update["target"] not in {update.get("notified"), getattr(self, "notified_version", "")}):
-            self.notified_version = update["target"]
-            self.tray_update = True
-            self.tray.showMessage("Обновление Marvin", "Версия " + update["target"] + " доступна в настройках.")
-            self.updateAction("notified", "")
+        if update.get("enabled"):
+            self.notify_update(update)
         for field in ("action_center", "pending_operation"):
             if data.get(field):
                 data[field] = file_decision_view(data[field])
@@ -687,11 +694,27 @@ class RuntimePanel(QObject):
         if self.problem.startswith("Нет связи с локальным runtime"):
             self.error("")
 
+    def notify_update(self, update):
+        target = update.get("target") or update.get("knownTarget")
+        if self.tray and hasattr(self, "tray_updates"):
+            self.tray_updates.setVisible(bool(update.get("enabled")))
+            self.tray_updates.setText("Обновления Marvin" + (" · " + target if target else ""))
+        shown = self.notification.property("offerVersion")
+        if shown and (shown != target or update.get("phase") not in {"available", "checking"}):
+            self.notification.hide()
+        if (not update.get("enabled") or self.prefs.dnd or self.notification.isVisible()
+                or update.get("phase") != "available" or not target
+                or target in {update.get("notified"), getattr(self, "notified_version", "")}):
+            return
+        self.notice_display = self.foreground_display()
+        self.place_overlay()
+        self.notification.presentOffer(update["current"], target, update["channel"])
+        self.position_popups()
+        self.notified_version = target
+        self.updateAction("notified", target)
+
     def open_tray_message(self):
         self.reveal()
-        if getattr(self, "tray_update", False):
-            self.window.go("settings", "", 4)
-            self.tray_update = False
 
     def update_metrics(self, data):
         self.metrics = data if self.system_on() else {}
@@ -1143,7 +1166,6 @@ class RuntimePanel(QObject):
             if added and self.tray and not self.prefs.dnd and (
                 not self.window.isVisible() or self.window.windowState() & Qt.WindowMinimized or not self.window.isActive()
             ):
-                self.tray_update = False
                 self.tray.showMessage("Marvin · Dot", "Откройте Marvin, чтобы проверить получателя событий Dot.")
         if "desktop" in data and self.desktop_info != data["desktop"]:
             self.desktop_info = data["desktop"]

@@ -78,7 +78,7 @@ class WindowsFrame(QAbstractNativeEventFilter):
                 return wc.HTCLIENT
             if button < margin <= 2 * button:
                 return wc.HTMAXBUTTON
-            if 2 * button < margin <= 3 * button:
+            if 2 * button < margin <= 3 * button + self.window.property("updateCaptionWidth") * scale:
                 return wc.HTCLIENT
             return wc.HTCAPTION
         return wc.HTCLIENT

@@ -337,6 +337,101 @@ class SignedUpdates(unittest.TestCase):
                 feed.check_space(Path("."), 31)
 
 
+class DownloadOffer(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.source = SignedUpdates()
+        self.source.setUp()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, MARVIN_DEV_RUN=""))
+        self.enterContext(patch.multiple(service.tx, WORK=root, CURRENT=root/"current", CACHE=root/"cache",
+                                       PROFILE=root/"profile", JOURNAL=root/"journal", installed=lambda: True,
+                                       autostart=lambda: False))
+        service.tx.CURRENT.mkdir()
+        service.tx.PROFILE.mkdir()
+        (service.tx.CURRENT / "update-key.txt").write_bytes(self.source.key)
+        self.enterContext(patch.object(service, "application_version", return_value="v0.0.8"))
+        self.enterContext(patch.object(service, "client", self.source.http))
+        self.begin = self.enterContext(patch.object(service.tx, "begin"))
+        self.addCleanup(self.begin.assert_not_called)
+
+    def start(self):
+        updater = service.Updates(Mock(profile=service.tx.PROFILE, closing=False), 8765)
+        updater.read_story = AsyncMock()  # No installed release notes in the disposable profile.
+        return updater
+
+    async def test_offer_survives_restart_offline_and_channel_roundtrip_without_new_consent(self):
+        updater = self.start()
+        for index in range(10):
+            await updater.check()
+            self.assertEqual(updater.view["target"], "v0.0.9")
+            if not index:
+                updater.action("notified", "v0.0.9")
+                updater.action("later", "v0.0.9")
+            self.assertEqual(updater.view["notified"], "v0.0.9")
+        updater = self.start()
+        with patch.object(service, "client", side_effect=httpx.ConnectError("secret")), self.assertLogs("marvin.updates.service"):
+            await updater.guard(updater.check())
+        self.assertEqual(updater.view["knownTarget"], "v0.0.9")
+        self.assertTrue(updater.view["checked"])
+        self.assertFalse(updater.view["consent"])
+        self.assertNotIn("secret", updater.view["diagnostic"])
+        await updater.check()
+        self.assertEqual(updater.view["notified"], "v0.0.9")
+        updater.action("channel", "Preview")
+        await updater.task
+        self.assertEqual(updater.view["target"], "v0.1.0-preview.10")
+        updater.action("later", "v0.0.9")
+        self.assertFalse(updater.view["notified"])
+        updater.action("notified", updater.view["target"])
+        updater.action("channel", "Stable")
+        await updater.task
+        self.assertEqual(updater.view["notified"], "v0.0.9")
+        updater.last_check -= 43201
+        updater.action("install", updater.view["consent"])
+        await updater.task
+        self.assertEqual(updater.view["phase"], "available")
+        self.assertFalse(service.tx.CACHE.exists())
+        service.tx.write(service.tx.WORK / "result.json", dict(message="Откат", failed=updater.view["consent"]))
+        self.assertFalse(self.start().view.get("knownTarget"))
+
+    async def test_cancel_space_permissions_network_and_bad_digest(self):
+        updater = self.start()
+        await updater.check()
+        updater.cancel.set()
+        await updater.guard(updater.install())
+        self.assertEqual(updater.view["phase"], "available")
+        self.assertFalse(updater.view.get("diagnostic"))
+        updater.cancel.clear()
+        with patch.object(feed.shutil, "disk_usage", return_value=Mock(free=0)), self.assertLogs("marvin.updates.service"):
+            await updater.guard(updater.install())
+        self.assertEqual(updater.view["failedPhase"], "preflight")
+        self.assertIn("доступно 0 МиБ", updater.view["message"])
+        with patch.object(service, "prepare_profile", side_effect=PermissionError("private")), self.assertLogs("marvin.updates.service"):
+            await updater.guard(updater.install())
+        self.assertIn("Нет доступа", updater.view["message"])
+        self.assertNotIn("private", updater.view["diagnostic"])
+
+        def interrupted():
+            yield b"x"*262144
+            raise httpx.ReadError("token")
+
+        with (patch.object(service, "client", return_value=httpx.Client(transport=httpx.MockTransport(
+                lambda _: httpx.Response(200, content=interrupted())))),
+              self.assertLogs("marvin.updates.service")):
+            await updater.guard(updater.install())
+        self.assertEqual(updater.view["received"], 262144)
+        self.assertEqual(updater.view["total"], len(self.source.body))
+        self.assertIn("Загрузка прервана", updater.view["message"])
+        self.assertNotIn("token", updater.view["diagnostic"])
+        release = updater.offer[0]
+        self.source.assets[feed.asset_url(release.version, release.filename)] = b"x"*release.size
+        with self.assertLogs("marvin.updates.service"):
+            await updater.guard(updater.install())
+        self.assertEqual(updater.view["failedPhase"], "verify")
+        self.assertIn("SHA-256", updater.view["message"])
+        self.assertFalse(updater.prepared or list(service.tx.CACHE.iterdir()))
+
+
 class ProfileSnapshot(unittest.TestCase):
     def test_preview31_policy_ids_survive_unrelated_session_grant_and_rollback_snapshot(self):
         from marvin.core.catalog import CATALOG

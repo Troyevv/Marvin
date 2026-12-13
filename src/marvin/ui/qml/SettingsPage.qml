@@ -403,6 +403,11 @@ ColumnLayout {
             columns: settings.width < 780 ? 1 : 2
             columnSpacing: 20
             rowSpacing: 16
+            UpdateCard {
+                Layout.fillWidth: true
+                Layout.columnSpan: parent.columns
+                visible: !!panel.state.updates?.enabled
+            }
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 737
@@ -508,7 +513,6 @@ ColumnLayout {
                 Layout.preferredWidth: 447
                 Layout.alignment: Qt.AlignTop
                 spacing: 18
-                UpdateCard { Layout.fillWidth: true; visible: !!panel.state.updates?.enabled }
                 Card {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 447
