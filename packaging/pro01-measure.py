@@ -37,7 +37,7 @@ theme = "marvin" if mode in {"keyboard","migratekill","on02","on04","on06","on08
 reenter = mode in {"close","min","kill","missing","probe","early","restore","main","cover","copy","migrate","killonly","keyboard","migratekill","killretry"}
 rollback = mode in {"rollback","restore"}
 lab = Path(os.environ["RUNNER_TEMP"]) / "pro01"
-out = lab / "evidence"
+out = lab / "evidence" if case.startswith("pair") else lab / "evidence" / case
 feed = lab / "feed"
 control = feed / "control"
 source = lab / arm
@@ -563,7 +563,7 @@ def observe(old, env):
 def main():
     assert not tx.ROOT.exists() and not tx.DATA.exists()
     assert os.environ.get("QT_QPA_PLATFORM","windows")=="windows"
-    out.mkdir()
+    out.mkdir(parents=True)
     feed.mkdir()
     control.mkdir()
     trace_dir.mkdir()
@@ -741,7 +741,34 @@ def main():
         assert hidden
 
 
+def pair():
+    order=case[4:6]
+    assert order in {"AB","BA"}
+    assert not tx.DATA.exists() and not tx.ROOT.exists()
+    out.mkdir()
+    for index,arm_id in enumerate(order):
+        label=("base" if arm_id=="A" else "current")+case[6:]+"Free"
+        proc=subprocess.run([sys.executable,"-I","-u",__file__,label],timeout=620)
+        assert proc.returncode==0, label
+        if index: break
+        def idle():
+            return not any(p.info["exe"] and (Path(p.info["exe"]).is_relative_to(tx.ROOT)
+                        or Path(p.info["exe"]).is_relative_to(tx.WORK))
+                    for p in psutil.process_iter(["exe"],ad_value=None))
+        wait("installed processes stopped", idle,90)
+        time.sleep(3)
+        assert idle() and not tx.JOURNAL.exists()
+        for path in [tx.ROOT,tx.DATA,feed/"v0.1.2",feed,trace_dir,lab/"qa"]:
+            dest=target if path==feed/"v0.1.2" else path.with_name(path.name+"-first")
+            assert not dest.exists()
+            path.rename(dest)
+        assert not tx.DATA.exists() and not tx.ROOT.exists()
+
+
 if __name__=="__main__":
+    if case.startswith("pair"):
+        pair()
+        sys.exit(0)
     try:
         main()
     finally:
