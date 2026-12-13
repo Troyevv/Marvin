@@ -142,9 +142,12 @@ def run(root):
     class Stopped(Exception):
         pass
     def cancel(b):
+        assert b.p.poll() is None and not b.live
         win32api.CloseHandle(b.job)
         b.job=None
-        assert b.p.wait(3)!=0
+        # KILL_ON_JOB_CLOSE can report zero. Require exit with no READY frame.
+        b.p.wait(3)
+        assert b.p.poll() is not None and b.p.stdout.read(1)==b"" and not b.live
         raise Stopped
     try:
         with Probe(root) as b:
