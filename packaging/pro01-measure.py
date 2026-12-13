@@ -140,7 +140,16 @@ def capture(item, phase):
     bottom = min(top+h, win32api.GetSystemMetrics(1))
     if right-x < 120 or bottom-y < 90:
         return
-    if ctypes.windll.user32.GetAncestor(gui.WindowFromPoint(((x+right)//2, (y+bottom)//2)),2) != hwnd:
+    root = ctypes.windll.user32.GetAncestor(gui.WindowFromPoint(((x+right)//2, (y+bottom)//2)),2)
+    if last.get("center-"+role) != root:
+        last["center-"+role] = root
+        if root:
+            pid=win32process.GetWindowThreadProcessId(root)[1]
+            with suppress(psutil.Error):
+                event("center", role=role, match=root==hwnd, pid=pid,hwnd=root,
+                      process=psutil.Process(pid).name(), cls=gui.GetClassName(root),
+                      rect=gui.GetWindowRect(root), is_wsl=gui.GetWindowText(root).lower().endswith("wsl.exe"))
+    if root != hwnd:
         return
     start = clock()
     frame = ImageGrab.grab(bbox=(x, y, right, bottom))
@@ -192,6 +201,8 @@ def observe(old, env):
     acted = None
     restored = False
     retry = None
+    visible_since = None
+    manual = None
     last_txn = None
     button = control / "qa-button-ns"
     button.unlink(missing_ok=True)
@@ -251,6 +262,12 @@ def observe(old, env):
                     event("action", name="restore")
                     gui.ShowWindow(item["hwnd"], wc.SW_RESTORE)
                     restored = True
+        if any(item["role"]=="new" and item["visible"] for item in rows) and not visible_since:
+            visible_since=clock()
+        if (case.endswith("Access") and visible_since and not manual and "new" not in seen
+                and tick-visible_since>5_000_000_000 and committed):
+            event("manual_reopen")
+            manual = subprocess.Popen([str(tx.CURRENT/"Marvin.exe")],env=env)
         if case in ("min","close","kill") and acted and not retry and tick-acted>600_000_000 and tx.JOURNAL.exists():
             try:
                 retry = subprocess.Popen([str(tx.CURRENT/"Marvin.exe")],env=env)
@@ -267,7 +284,7 @@ def observe(old, env):
             with suppress(OSError,ValueError):
                 last["button"] = int(button.read_text())
                 event("button", timestamp=last["button"])
-        if committed and (("new" in seen and tick-seen["new"]>1_500_000_000) or tick-committed>60_000_000_000):
+        if committed and (("new" in seen and tick-seen["new"]>2_500_000_000) or tick-committed>60_000_000_000):
             break
         if not has_journal and tick-start>40_000_000_000:
             raise RuntimeError("No transaction after restart request")
