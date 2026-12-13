@@ -1113,8 +1113,12 @@ class Requests(EventSubscription):
         """Park the direct consent and lease. Only the exact pairing may resume its own."""
         if self.isolated:
             return
+        paused = connected and not binding
+        if paused:
+            # Even offline, revocation must never select the parked direct lease.
+            binding = self.transport or "offline"
         for channel in (self, self.briefings, self.proactive):
-            if channel.transport == binding and channel.transport_paused == (connected and not binding):
+            if channel.transport == binding and channel.transport_paused == paused:
                 continue
             channel.transport_paused = True
             channel.cancel_pending("module_disabled")
@@ -1124,7 +1128,7 @@ class Requests(EventSubscription):
             channel.file.path = path.with_name(path.name + ".server-" + binding) if binding else path
             channel.load_consent()
             channel.parked = channel.saved_lease()
-            channel.transport_paused = connected and not binding
+            channel.transport_paused = paused
 
     def suspend(self):
         for channel in (self, self.briefings, self.proactive):

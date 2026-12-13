@@ -721,7 +721,7 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         gateway.requests, gateway.dot = requests, self.module.service
         register(gateway, gateway.dot, requests, probe)
         device = str(UUID(requests.device))
-        invite = SimpleNamespace(device_id=str(uuid4()), client=SimpleNamespace(device_id=device), link_token=uuid4().hex)
+        invite = SimpleNamespace(device_id=str(uuid4()), client=SimpleNamespace(device_id=device, label="PC"), link_token=uuid4().hex)
         link = Link(None, invite, None, str(uuid4()), gateway)
         link.session = str(uuid4())
         requests.server_mode(True, link.binding)
@@ -753,11 +753,54 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
                        arguments=arguments, revision=link.revision)
         wrong = dict(command, arguments=dict(arguments, device_id=uuid4().hex))
         self.assertEqual((await link.execute(wrong, lambda: True))["error"], "permission_denied")
-        answer = await link.execute(command, lambda: True)
-        self.assertFalse(answer["reply"]["isError"])
-        self.assertEqual(answer["reply"]["structuredContent"]["state"], "answered")
-        requests.server_mode(True)
+        # A real pending request and all three leases must survive the UI's
+        # refresh followed by a search, without another open or a new proof.
+        client = self.runtime.catalogue
+        client.connection = SimpleNamespace(invitation=invite)
+        client.key = link.key
+        client.connected_mode = True
+        client.snapshot = SimpleNamespace(device=None, devices=[], items=[])
+        client.task = asyncio.current_task()
+        client.observed = time.monotonic()
+        session, rev = link.session, link.revision
+        leases = [c.sub for c in self.channels]
+        child = SimpleNamespace(poll=Mock(return_value=None))
+        trace = []
+
+        async def exchange(action, **fields):
+            trace.append(action)
+            self.assertEqual((link.session, link.revision), (session, rev))
+            if action == "poll":
+                self.assertIsNone(fields["tools"])
+                self.assertEqual(fields["revision"], rev)
+                if trace.count("poll") == 1:
+                    for op in ("server_refresh", "server_catalogue"):
+                        await client.command(SimpleNamespace(op=op, query="dot", page=0, device=device))
+                else:
+                    await asyncio.sleep(0)
+                    self.assertTrue(all(c.sub is lease for c, lease in zip(self.channels, leases)))
+                    saved.assert_called_once_with("snapshot", client.snapshot)
+                    return dict(call=command)
+            if action == "reply":
+                answer = fields["result"]["reply"]
+                self.assertFalse(answer["isError"])
+                self.assertEqual(answer["structuredContent"]["state"], "answered")
+                child.poll.return_value = 1
+            return dict(addressed=True, devices=[])
+
+        with (patch.object(link, "exchange", side_effect=exchange),
+              patch.object(link, "check", return_value=True),
+              patch.object(client, "seal") as saved,
+              patch("marvin.desktop.catalogue.fetch", return_value=client.snapshot) as read):
+            async with asyncio.timeout(4):
+                await client.link_session(link, child, None)
+            read.assert_awaited_once()
+        self.assertEqual(trace, ["open", "poll", "poll", "reply"])
+        # The simulated transport exit, unlike the refresh, parks the leases.
         self.assertTrue(all(c.sub is None for c in self.channels))
+        self.assertTrue(all(c.transport == link.binding and c.transport_paused for c in self.channels))
+        self.assertTrue(all(c.file.path != c.direct_file for c in self.channels))
+        self.assertEqual((await link.execute(calls[0], lambda: True))["error"], "permission_denied")
         requests.server_mode(True, uuid4().hex)
         self.assertTrue(all(not c.describe()["subscribed"] for c in self.channels))
         requests.server_mode(True, link.binding)
