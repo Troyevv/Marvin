@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         vm: [windows-11-arm]
-        case: [keyboardFree, migratekillFree, killretryFree]
+        case: [coverreturnFree, backgroundreturnFree]
     steps:
       - uses: actions/checkout@v6
         with:

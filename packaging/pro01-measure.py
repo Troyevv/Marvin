@@ -31,7 +31,7 @@ from marvin.updates.feed import digest
 clock = time.monotonic_ns
 case = sys.argv[1]
 arm = "baseline" if case.startswith("base") else "instrumented"
-mode = case.removesuffix("Free")
+mode = case.removesuffix("Free").removesuffix("return")
 trace = not case.startswith("off")
 theme = "marvin" if mode in {"keyboard","migratekill","on02","on04","on06","on08","on10","min","kill","rollback","auto","off2"} else "covas"
 reenter = mode in {"close","min","kill","missing","probe","early","restore","main","cover","copy","migrate","killonly","keyboard","migratekill","killretry"}
@@ -320,7 +320,7 @@ def observe(old, env):
             event("desktop", windows=rows, foreground=fg, foreground_pid=fg_pid, shell=shell)
             before = state
         if mode=="background" and "button" in last and tick-last["button"]>1_000_000_000 and not manual:
-            manual=gui.CreateWindowEx(0,"STATIC","QA foreground",wc.WS_VISIBLE|wc.WS_OVERLAPPEDWINDOW,5,5,995,700,0,0,0,None)
+            manual=gui.CreateWindowEx(0,"EDIT","QA foreground",wc.WS_VISIBLE|wc.WS_OVERLAPPEDWINDOW,5,5,995,700,0,0,0,None)
             with suppress(pywintypes.error):
                 gui.SetForegroundWindow(manual)
             event("foreground_control",hwnd=manual,foreground=gui.GetForegroundWindow())
@@ -395,7 +395,7 @@ def observe(old, env):
                             retry=True
                             last["acted"]=acted
                     elif mode=="cover":
-                        h=gui.CreateWindowEx(0,"STATIC","QA foreground",wc.WS_VISIBLE|wc.WS_OVERLAPPEDWINDOW,5,5,995,700,0,0,0,None)
+                        h=gui.CreateWindowEx(0,"EDIT","QA foreground",wc.WS_VISIBLE|wc.WS_OVERLAPPEDWINDOW,5,5,995,700,0,0,0,None)
                         with suppress(pywintypes.error):
                             gui.SetForegroundWindow(h)
                         event("cover",hwnd=h,foreground=gui.GetForegroundWindow())
@@ -408,9 +408,10 @@ def observe(old, env):
             event("inspect_cover")
             clear_console()
             manual=True
-        if (case.endswith("Access") and visible_since and not manual and "new" not in seen
+        if (case.endswith("returnFree") and visible_since and not last.get("opened_panel") and "new" not in seen
                 and tick-visible_since>5_000_000_000 and committed):
-            event("manual_reopen")
+            last["opened_panel"]=clock()
+            event("manual_reopen",foreground=gui.GetForegroundWindow())
             manual = subprocess.Popen([str(tx.CURRENT/"Marvin.exe")],env=env)
         if mode=="background" and phase=="apply" and "viewer" not in seen and not retry:
             if tick-last.setdefault("buried",tick)>3_000_000_000:
@@ -600,6 +601,8 @@ def main():
         assert (reopened["pid"]!=action["pid"])==(mode in ("kill","killonly","migratekill","killretry"))
         if mode not in ("kill","killonly","cover","migratekill","killretry"):
             assert last.get("iconic")
+    if case.endswith("returnFree"):
+        assert "new" in seen and "viewer" in seen
     if mode=="dnd":
         assert last.get("return")=="deferred" and "new" not in seen
     ipc.request(tx.PROFILE,"shutdown")
