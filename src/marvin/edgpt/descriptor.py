@@ -2,7 +2,7 @@ from marvin.core.contract import Manifest, Permission
 from marvin.core.observations import EventKind, Facts
 
 from .projection_schema import MIGRATION as GAME_PROJECTIONS
-from .query_schema import GALAXY_NOTES, SURFACE_NOTES
+from .query_schema import EXPEDITION_NOTES, GALAXY_NOTES, SURFACE_NOTES
 from .query_schema import MIGRATION as GAME_QUERIES
 from .schema import MIGRATION
 from .session_events import MIGRATION as SESSION_EVENTS
@@ -19,6 +19,7 @@ SCHEMA = (
         SESSION_EVENTS,
         GALAXY_NOTES,
         SURFACE_NOTES,
+        EXPEDITION_NOTES,
     ),
 )
 

@@ -390,6 +390,8 @@ class Cockpit:
             summary, bodies, _ = game.science(db, c, scope, session["id"], now)
             research = science.cockpit(summary, bodies)
             result["flight"]["science"] = research
+            # Status snapshots alone never require a new expedition read.
+            result["flight"]["journal_key"] = f"{session['last_seq']}/{c['replay_revision']}"
             if cmd.dashboard:
                 result["dashboard"] = self.dashboard(db, base, session, cmd, now, c)
             if (

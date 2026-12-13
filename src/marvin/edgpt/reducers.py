@@ -273,6 +273,18 @@ def missions(e, d):
 
 def reduce_event(e, d):
     a = e.action
+    if a == "SellOrganicData" and e.row["source_time"]:
+        # A copied receipt must not change the balance, history or HUD a second time.
+        # Keep identical entries at different indices inside a genuine receipt.
+        prior = e.db.execute(
+            """SELECT 1 FROM observations o INDEXED BY observation_event
+               CROSS JOIN game_history h ON h.seq=o.seq
+               WHERE o.event=? AND o.source_time=? AND h.edition=? AND h.scope=?
+                 AND h.section='exploration' AND h.details=? LIMIT 1""",
+            (a, e.row["source_time"], *e.base, dump(select(d, "MarketID BioData"))),
+        ).fetchone()
+        if prior:
+            return
     if a in {"Commander", "NewCommander", "LoadGame"}:
         e.put(
             "commander",

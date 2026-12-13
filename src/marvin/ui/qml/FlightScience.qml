@@ -15,6 +15,7 @@ ColumnLayout {
     property string selected:""
     property int species:0
     property bool surface:false
+    property bool expedition:false
     readonly property string sampleRevision:String(dataSet.surface_revision||"")
     onSampleRevisionChanged:{
         if(sampleRevision){surface=true;selected=dataSet.surface_body;species=0}
@@ -86,14 +87,29 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth:true;spacing:7
         FlightButton { text:"Полёт";onClicked:panel.selectFlightSection("navigation") }
-        FlightButton { text:"FSS / DSS";selected:!root.surface;onClicked:{root.details=false;root.surface=false;root.species=0} }
-        FlightButton { objectName:"surfaceTab";text:"Поверхность";selected:root.surface;enabled:root.has;onClicked:{root.surface=true;root.species=0} }
+        FlightButton { text:"FSS / DSS";selected:!root.surface && !root.expedition;onClicked:{root.expedition=false;root.details=false;root.surface=false;root.species=0} }
+        FlightButton { objectName:"surfaceTab";text:"Поверхность";selected:root.surface && !root.expedition;enabled:root.has;onClicked:{root.expedition=false;root.surface=true;root.species=0} }
+        FlightButton { objectName:"expeditionTab";text:"Экспедиция";selected:root.expedition;onClicked:root.expedition=true }
         FlightButton { text:"Хронология";onClicked:panel.openFlightSectionDetail("research") }
         Item { Layout.fillWidth:true }
         Glyph {symbol:"planet";color:FlightTheme.bright;Layout.preferredWidth:18;Layout.preferredHeight:18}
-        Line { text:root.dataSet.system||"Система неизвестна";color:FlightTheme.muted;Layout.maximumWidth:root.width*.39 }
+        Line { text:root.dataSet.system||"Система неизвестна";color:FlightTheme.muted;Layout.minimumWidth:0;Layout.maximumWidth:root.width*.32;Layout.fillWidth:true;horizontalAlignment:Text.AlignRight }
+    }
+    Loader {
+        Layout.fillWidth:true;Layout.fillHeight:true;active:root.expedition;visible:active
+        sourceComponent:FlightExpedition {
+            flight:root.flight
+            onAtlasRequested:address=>root.atlasRequested({system_address:address})
+            onResumeRequested:(bodyId,token)=>{
+                root.selected=bodyId
+                root.surface=!!token
+                root.species=Math.max(0,root.fieldItems().findIndex(c=>c.species===token))
+                root.expedition=false
+            }
+        }
     }
     RowLayout {
+        visible:!root.expedition
         Layout.fillHeight:true;Layout.fillWidth:true;spacing:root.compact?6:10
         FlightFrame {
             Layout.fillHeight:true;Layout.preferredWidth:Math.max(202,root.width*.21)

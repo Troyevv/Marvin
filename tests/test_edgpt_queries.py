@@ -434,6 +434,23 @@ class PublicQueries(unittest.IsolatedAsyncioTestCase):
         self.access.configure({"edgpt_game"})
         await self.error("stale_cursor", "edgpt_get_state", cursor=state["next_cursor"])
 
+    async def test_expedition_wire_and_grant(self):
+        from test_edgpt_expedition import scan, SALE
+
+        tool = "edgpt_get_exploration"
+        self.append_events([scan(), ("SellOrganicData", dict(BioData=[SALE]))], 40)
+        first = await self.call(tool, view="expedition", limit=1)
+        self.assertEqual(first["rows"][0]["kind"], "expedition_summary")
+        more = dict(view="expedition", cursor=first["next_cursor"])
+        self.append_events([scan(body=7)], 44)
+        rows = (await self.call(tool, **more))["rows"]
+        self.assertEqual([r["value"]["body_id"] for r in rows if r["kind"] == "expedition_finding"], ["1"])
+        self.assertEqual(next(r for r in rows if r["kind"]=="expedition_sale")["value"]["paid_cr"], 12077500)
+        self.access.configure({"edgpt_read"})
+        await self.error("permission_denied", tool, **more)
+        self.access.configure({"edgpt_game"})
+        await self.error("stale_cursor", tool, **more)
+
     async def test_science_wire_and_grant(self):
         from test_edgpt_science import example
 
