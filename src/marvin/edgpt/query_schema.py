@@ -49,3 +49,12 @@ SURFACE_NOTES = (
         scope TEXT NOT NULL, address TEXT NOT NULL, body TEXT NOT NULL, genus TEXT NOT NULL,
         PRIMARY KEY(scope,address,body,genus)) WITHOUT ROWID""",
 )
+
+EXPEDITION_NOTES = (
+    """CREATE TABLE knowledge_expeditions (
+        id INTEGER PRIMARY KEY, scope TEXT NOT NULL, name TEXT NOT NULL,
+        started TEXT NOT NULL, ended TEXT, goal INTEGER CHECK(goal>0),
+        CHECK(ended IS NULL OR ended>=started))""",
+    "CREATE UNIQUE INDEX expedition_active ON knowledge_expeditions(scope) WHERE ended IS NULL",
+    "CREATE INDEX expedition_history ON knowledge_expeditions(scope,started)",
+)

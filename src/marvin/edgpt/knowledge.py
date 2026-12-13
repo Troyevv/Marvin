@@ -289,6 +289,35 @@ class Notebook:
                 else None,
             }
 
+    def expedition(self, cmd, verify):
+        """One immutable start and at most one end. Never write game facts here."""
+        def write(db):
+            db.execute("BEGIN IMMEDIATE")
+            scope = verify(db)
+            stamp = now()
+            latest = db.execute(
+                "SELECT id,started,ended FROM knowledge_expeditions WHERE scope=? ORDER BY started DESC LIMIT 1",
+                (scope,),
+            ).fetchone()
+            if cmd.action == "begin_expedition":
+                name = cmd.trip_name.strip()
+                if not name or not name.isprintable():
+                    raise ValueError("invalid_argument")
+                if latest and (not latest["ended"] or latest["ended"] > stamp):
+                    raise ValueError("conflict")
+                cursor = db.execute(
+                    "INSERT INTO knowledge_expeditions(scope,name,started,goal) VALUES(?,?,?,?)",
+                    (scope, name, stamp, cmd.goal_cr),
+                )
+                return str(cursor.lastrowid)
+            if (cmd.action != "end_expedition" or not latest or latest["ended"]
+                    or str(latest["id"]) != cmd.entry or latest["started"] > stamp):
+                raise ValueError("stale_target")
+            db.execute("UPDATE knowledge_expeditions SET ended=? WHERE scope=? AND id=?",
+                       (stamp, scope, latest["id"]))
+            return cmd.entry
+        return self.store.run(write)
+
     def mark_surface(self, cmd, verify):
         def write(db):
             db.execute("BEGIN IMMEDIATE")
