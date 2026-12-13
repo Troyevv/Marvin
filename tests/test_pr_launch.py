@@ -28,6 +28,8 @@ class LaunchEnvironment(unittest.TestCase):
             session.launch_test(self.root, self.root / "profile", 8765)
             session.launch_product(8765)
         self.assertEqual(len(start.call_args_list), 2)
+        self.assertIn("--pr-return", start.call_args.args[0])
+        self.assertNotIn("--pr-return", child.call_args.args[0])
         for env in [child.call_args.args[1], *(call.kwargs.get("env") for call in start.call_args_list)]:
             self.assertIsNotNone(env)
             self.assertEqual(env["KEEP"], "ok")
@@ -61,3 +63,47 @@ class LaunchEnvironment(unittest.TestCase):
                   patch.object(admin, "handoff", return_value=False), patch.object(runtime, "prepare_profile"),
                   self.assertRaisesRegex(ValueError, "Неизвестный сеанс проверки")):
                 runtime.main()
+
+    def test_return_checks_original_runtime_and_panel_not_just_the_port(self):
+        high = ("owner", 1, 2, True, 12288)
+        medium = ("owner", 1, 3, False, 8192)
+        restricted = ("owner", 1, 2, True, 8192)
+        status = dict(pid=30, ui_pid=31, updates={"enabled": True}, mcp="listening")
+        with patch.object(session.ipc, "request", return_value=status):
+            for original, runtime, panel, ok in (
+                    (high, high, high, True), (medium, medium, medium, True),
+                    (high, restricted, high, False), (restricted, restricted, restricted, False),
+                    (high, high, medium, False), (medium, high, high, False),
+                    (high, ("another", *high[1:]), high, False),
+                    (high, ("owner", 2, *high[2:]), high, False),
+                    (high, ("owner", 1, 1, True, 12288), high, False)):
+                with self.subTest(original=original, runtime=runtime, panel=panel), patch.object(
+                        session, "_launch_identity", side_effect={30: runtime, 31: panel}.__getitem__):
+                    self.assertEqual(session.product_ready(original), ok)
+            with patch.object(session, "_launch_identity", side_effect=PermissionError()):
+                self.assertFalse(session.product_ready(high))
+
+    def test_mixed_token_stops_before_handoff_and_cannot_relaunch_product(self):
+        high = ("owner", 1, 2, True, 12288)
+        restricted = ("owner", 1, 2, True, 8192)
+        with (patch.object(session, "_launch_identity", return_value=restricted),
+              patch.object(session, "local_only"), patch.object(session, "check_profile"),
+              patch.object(session.ipc, "request", return_value={"pid": 30, "ui_pid": 31}) as ipc,
+              patch.object(session, "launch_product") as launch):
+            with self.assertRaises(session.LaunchError):
+                session.run_session((Mock(), self.root), None, "panel", Mock())
+            ipc.assert_called_once_with(tx.PROFILE, "status")
+            with self.assertRaises(session.ReturnError):
+                session.restore_product(8765, high)
+            launch.assert_not_called()
+
+    def test_rejected_uac_does_not_run_or_log_an_unhandled_exception(self):
+        from marvin import _windows_launcher, runtime
+        from marvin.updates.admin import LaunchDenied
+        with (patch.dict(os.environ, LOCALAPPDATA=str(self.root)),
+              patch.object(_windows_launcher.multiprocessing, "set_executable"),
+              patch.object(_windows_launcher, "show_error") as show,
+              patch.object(runtime, "main", side_effect=LaunchDenied("UAC"))):
+            self.assertEqual(_windows_launcher.launch(), 67)
+            show.assert_called_once_with("UAC")
+            self.assertEqual((self.root / "Marvin/launcher.log").read_text().strip(), "UAC")

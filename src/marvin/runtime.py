@@ -1141,6 +1141,7 @@ def default_profile(dev):
 def main():
     multiprocessing.freeze_support()
     parser = argparse.ArgumentParser()
+    parser.add_argument("--pr-return", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--admin-owner", help=argparse.SUPPRESS)
     parser.add_argument("--test-parent", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--dev", action="store_true")

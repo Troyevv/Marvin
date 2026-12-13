@@ -238,6 +238,16 @@ class AdminLaunch(unittest.TestCase):
         self.assertFalse(service.admin.handoff(self.args, self.profile, True))
         self.start.assert_not_called()
 
+    def test_return_preserves_the_original_process_rights_even_after_declined_uac(self):
+        service.tx.write(self.root / "preferences.json", {"admin": True})
+        self.args.pr_return = True
+        self.assertFalse(service.admin.handoff(self.args, self.profile, True))
+        self.start.assert_not_called()
+        self.assertTrue(service.admin.requested())
+        self.args.admin_owner = "other"
+        with self.assertRaises(feed.UpdateError):
+            service.admin.handoff(self.args, self.profile, True)
+
     def test_pr_choice_is_temporary_and_requires_same_elevated_user(self):
         profile = self.root / "pr-testing/session-fixture/profile"
         profile.mkdir(parents=True)
@@ -429,8 +439,9 @@ class DownloadOffer(unittest.IsolatedAsyncioTestCase):
                 session.confirm_product()
             discover.assert_not_called()
             download.assert_not_called()
-            with patch.object(session.ipc, "request", side_effect=[dict(updates=dict(enabled=True),
-                    ui_pid=21,mcp="listening"),{}]):
+            with patch.object(session, "_launch_identity", return_value=("owner", 1, 3, False, 8192)), \
+                    patch.object(session.ipc, "request", side_effect=[dict(updates=dict(enabled=True),
+                    pid=20,ui_pid=21,mcp="listening"),{}]):
                 session.confirm_product()
             product = self.start()
             async def stop_after_first_check(waiter, delay):
