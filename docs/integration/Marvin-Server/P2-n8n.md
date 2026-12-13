@@ -22,14 +22,14 @@ docker volume ls
 cd packaging/server/n8n
 lab=$(mktemp -d /var/tmp/marvin-n8n.XXXXXXXX)
 export N8N_KEY_FILE="$lab/encryption_key"
-openssl rand -hex 32 > "$N8N_KEY_FILE"
+openssl rand -hex 32 | tr -d '\n' > "$N8N_KEY_FILE"
 chmod 0444 "$N8N_KEY_FILE"
 dc() { docker compose -f compose.yaml -p marvin-p2d "$@"; }
 dc config --quiet
 dc pull
 test "$(docker image inspect --format '{{.Id}}' "$(dc config --images)")" = \
   sha256:2a3d82aa9f8d94695ce6cfa51bc331b56e2ebe7d916fb12463bfefe205eaf440
-dc up -d --pull never --wait --wait-timeout 120
+dc up -d --pull never --wait --wait-timeout 150
 dc exec -T n8n n8n --version
 dc port n8n 5678
 curl --noproxy '*' -fsS http://127.0.0.1:5678/healthz/readiness
@@ -48,7 +48,9 @@ curl --noproxy '*' -fsS http://127.0.0.1:5678/healthz/readiness
 | Исполнение | На каждый пример отдельный Header Auth. Name точно `X-Marvin-Workflow-Key`, Value — независимо сгенерированное случайное значение (32 байта в hex). Сохранять в n8n Credentials и отдельно у тестового клиента по alias. |
 | Регистрация в будущем | Раздельные ограниченные права чтения статуса и подачи предложения n8n → Marvin. Сейчас не выдаются. Решение владельца, его секрет, сессия, CLI и Linux-права недоступны workflow. |
 
-API-ключи создать в Settings → n8n API с минимальным сроком. Не выдавать адаптеру publish, run или доступ к credentials. Ключи не помещать в Compose, URL, историю команд, шаблоны, pin data или логи. Отключено сохранение успешных, ошибочных и ручных выполнений и промежуточного прогресса. Не включать debug и не экспортировать рабочий граф.
+API-ключи создать в Settings → n8n API с минимальным сроком. Не выдавать адаптеру publish, run или доступ к credentials. Ключи не помещать в Compose, URL, историю команд, шаблоны, pin data или логи. Не включать debug и не экспортировать рабочий граф. Модуль `mcp-registry` отключён, иначе n8n при запуске сам запрашивает внешний каталог. Это не заменяет сетевую изоляцию.
+
+**Следы в SQLite.** Сохранение истории успешных, ошибочных и ручных выполнений и промежуточного прогресса отключено. В 3.5.6 даже при `none` после завершения в холодной копии обнаружены записи с `deletedAt` и синтетическими входами в `execution_data`. Это логическое удаление. Данные могут оставаться в БД, WAL и копиях. Значения проверенных ключей в записях исполнений и доступных логах не обнаружены. Не использовать конфиденциальные данные. До допуска установки отдельно проверить политику хранения и очистки.
 
 1. Создать два Header Auth в Credentials. В новом пустом workflow выбрать **Import from File** и один файл из таблицы. Повторить для второго в другом новом workflow. Импортируются только файлы из `workflows/`. В `manifests/` лежат отдельные контрактные примеры для тестов P2-A с вымышленными ID. Не копировать их в `workflows.json`.
 2. В Webhook 2.3 сверить POST, уникальный путь и Header Auth. Выбрать свой credential. Сверить режим **Using Respond to Webhook Node**, единственную связь с Respond to Webhook 1.5, JSON и HTTP 200. Не добавлять другие узлы. Сохранить и явно нажать **Publish** один раз.
@@ -82,7 +84,7 @@ API-ключи создать в Settings → n8n API с минимальным 
 
 ## Перезапуск и холодная копия
 
-После остановки новых запросов и сверки незавершённых выполнить `dc restart n8n`, затем `dc up -d --pull never --wait --wait-timeout 120`. Проверить readiness и те же опубликованные ID и fingerprint через GET. Политика `unless-stopped` восстанавливает процесс при сбое, явную остановку отменяет оператор. Grace period Compose 60 с превышает 45 с штатной остановки n8n. Не использовать `down -v` для сохраняемого проекта.
+После остановки новых запросов и сверки незавершённых выполнить `dc restart n8n`, затем `dc up -d --pull never --wait --wait-timeout 150`. Проверить readiness и те же опубликованные ID и fingerprint через GET. Политика `unless-stopped` восстанавливает процесс при сбое, явную остановку отменяет оператор. Grace period Compose 60 с превышает 45 с штатной остановки n8n. Не использовать `down -v` для сохраняемого проекта.
 
 Для копии остановить только n8n. Нужны GNU tar, GnuPG и sha256sum. Использовать защищённое место вне checkout, сильные пароли GPG вводить через pinentry, хранить отдельно от копии. Обе части зашифрованы, так как в томе могут быть и секреты. Сохранить проверенную версию Compose и контрольные суммы отдельно в доверенном месте.
 
@@ -97,7 +99,7 @@ gpg --symmetric --cipher-algo AES256 -o "$backup/key.gpg" "$N8N_KEY_FILE"
 (cd "$backup" && sha256sum *.gpg > SHA256SUMS && sha256sum -c SHA256SUMS)
 ```
 
-Обе суммы должны совпасть. При сбое не заменять прежнюю проверенную копию. Перенести архивы и суммы с временного диска в защищённое хранилище. Проверять восстановление отдельно, при остановленном исходном проекте и закрытом доступе к стенду. Выбрать ранее не использованное имя проекта и пустой том. Не запускать восстановленный n8n с рабочими credentials или доступом к внешним целям.
+Обе суммы должны совпасть. При сбое не заменять прежнюю проверенную копию. Перенести архивы и суммы с временного диска в защищённое хранилище. Проверять восстановление отдельно, при остановленном исходном проекте и закрытом доступе к стенду. Выбрать ранее не использованное имя проекта и пустой том. Использовать только свою доверенную копию, Python 3 и закрытый зашифрованный диск для временной распаковки. Не запускать восстановленный n8n с рабочими credentials или доступом к внешним целям.
 
 ```bash
 (cd "$backup" && sha256sum -c SHA256SUMS)
@@ -107,13 +109,28 @@ check=$(mktemp -d /var/tmp/marvin-check.XXXXXXXX)
   gpg -d "$backup/key.gpg" > "$N8N_KEY_FILE"
   chmod 0444 "$N8N_KEY_FILE"
   restore() { docker compose -f compose.yaml -p marvin-p2d-check "$@"; }
+  mkdir -m 700 "$check/offline"
+  gpg -d "$backup/data.tar.gpg" | tar -xf - -C "$check/offline"
+  python3 - "$check/offline/database.sqlite" <<'PYTHON'
+from pathlib import Path
+import sqlite3
+import sys
+db = sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True)
+if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+    raise SystemExit("integrity_check failed")
+if (db.execute("PRAGMA application_id").fetchone() != (0,)
+        or db.execute("SELECT count(*) FROM migrations").fetchone() != (386,)):
+    raise SystemExit("unexpected database version")
+PYTHON
   restore create --pull never n8n
   target=$(restore ps -aq n8n)
   test "$(docker inspect -f '{{.State.Status}}' "$target")" = created
   gpg -d "$backup/data.tar.gpg" | docker cp -a - "$target:/home/node/.n8n"
-  restore up -d --pull never --wait --wait-timeout 120
+  restore up -d --pull never --wait --wait-timeout 150
   restore port n8n 5678
 )
 ```
 
-Проверить чтение опубликованных версий и привязок. Только на изолированной копии синтетических примеров проверить расшифровку Header Auth новой тестовой пробой. Любое расхождение, потеря ключа или повреждение копии требует остановки. Не перезаписывать исходное состояние. Восстановленный снимок не доказывает актуальность истории. До независимой сверки ревизии и digest каталога в Core SQLite, использованных ID и путей и незавершённых запросов через Operations в P2-F регистрации остаются закрыты. Не переносить выданные права из резервной копии.
+Для чистой БД стенда 3.5.6 ожидаются `application_id=0` и 386 миграций. Сверить с исходным стендом до запуска, при расхождении остановиться. Каталог `offline` содержит незашифрованные данные. Проверить чтение опубликованных версий и привязок. Только на изолированной копии синтетических примеров проверить расшифровку Header Auth новой тестовой пробой. Любое расхождение, потеря ключа или повреждение копии требует остановки. Не перезаписывать исходное состояние. Восстановленный снимок не доказывает актуальность истории. До независимой сверки ревизии и digest каталога в Core SQLite, использованных ID и путей и незавершённых запросов через Operations в P2-F регистрации остаются закрыты. Не переносить выданные права из резервной копии.
+
+После сверки остановить проверочный проект командой `N8N_KEY_FILE="$check/encryption_key" docker compose -f compose.yaml -p marvin-p2d-check stop`. Удалить только временный стенд, его том и расшифрованные файлы после проверки принадлежности. Для исходного стенда использовать прежний ключ, проект и `dc up -d --pull never --wait --wait-timeout 150`.

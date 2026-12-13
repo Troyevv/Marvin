@@ -137,6 +137,7 @@ class ExampleTests(unittest.TestCase):
         self.assertEqual((volume["type"], volume["target"]), ("volume", "/home/node/.n8n"))
         env = service["environment"]
         self.assertNotIn("N8N_ENCRYPTION_KEY", env)
+        self.assertIn("mcp-registry", env.get("N8N_DISABLED_MODULES", "").split(","))
         self.assertEqual(env["N8N_ENCRYPTION_KEY_FILE"], "/run/secrets/encryption_key")
         self.assertEqual(env["EXECUTIONS_DATA_SAVE_ON_ERROR"], "none")
         self.assertEqual(env["EXECUTIONS_DATA_SAVE_ON_SUCCESS"], "none")
