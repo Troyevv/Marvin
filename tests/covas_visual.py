@@ -390,6 +390,9 @@ def capture(profile, output):
         node=item(command,name)
         bounds=node.mapRectToScene(node.boundingRect())
         assert node.isVisible() and bounds.right()<=914 and bounds.bottom()<=600, (name,bounds)
+    observed=item(command,"atlasObservation")
+    assert "2026-12-10" in observed.property("text")
+    assert observed.mapRectToScene(observed.boundingRect()).bottom()<=535
     click(command,"stationSearchTab")
     click(command,"preset_ship")
     item(command,"shipName").setProperty("text","Python")

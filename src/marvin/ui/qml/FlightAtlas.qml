@@ -76,7 +76,11 @@ RowLayout {
     }
     onSelectedChanged:{dossier.contentY=0;expanded=false}
     onStateChanged:if(state.phase==="idle" && visible)Qt.callLater(function(){
-        if(root.visible && state.phase==="idle")panel.stations.lookup({},false)
+        if(root.visible && state.phase==="idle"){
+            input.clear();term.clear();kind="";choice="";listing=false;info=false
+            host.atlasQuery={}
+            panel.stations.lookup({},false)
+        }
     })
     component Line:Txt {
         maximumLineCount:1;elide:Text.ElideRight;wrapMode:Text.NoWrap;size:root.small?13:15;color:FlightTheme.paper
@@ -226,15 +230,15 @@ RowLayout {
                         Rectangle {Layout.fillWidth:true;height:1;opacity:.45;color:FlightTheme.edge}
                     }
                 }
+                Txt {
+                    objectName:"atlasObservation";Layout.fillWidth:true;size:13;color:FlightTheme.muted
+                    readonly property var fact:details.show?details.body:root.system
+                    text:fact.source?fact.source+" · "+host.stamp(fact.source_time)+(root.page.fetched_at?"\nЗапрос · "+host.stamp(root.page.fetched_at):""):"Выберите систему"
+                }
                 Action {visible:details.show && !!root.parentNode;text:"К родителю";objectName:"atlasParent";onClicked:root.choose(root.parentNode.body,true)}
                 Action {visible:details.show;objectName:"atlasMaterials";text:(root.expanded?"▾":"▸")+"  Состав и материалы";onClicked:root.expanded=!root.expanded}
                 Txt {visible:root.expanded && details.show;Layout.fillWidth:true;color:FlightTheme.paper
                     text:"Атмосфера\n"+(root.percent(details.body.composition_pct)||"Нет данных")+"\nМатериалы\n"+(root.percent(details.body.materials_pct)||"Нет данных")}
-                Txt {
-                    Layout.fillWidth:true;size:13;color:FlightTheme.muted
-                    readonly property var fact:details.show?details.body:root.system
-                    text:fact.source?fact.source+" · "+host.stamp(fact.source_time)+(root.page.fetched_at?"\nЗапрос · "+host.stamp(root.page.fetched_at):""):"Выберите систему"
-                }
                 Txt {
                     visible:!details.show && !!root.page.system;Layout.fillWidth:true;size:14;color:FlightTheme.bright
                     text:"Стационарные порты · "+(root.page.ports||[]).length+"\nНеполная выборка. Доступ уточните в игре."
