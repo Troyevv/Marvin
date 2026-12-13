@@ -1,0 +1,35 @@
+name: Check PR 194 archive
+on:
+  push:
+    branches: [qa/194-verify-archive]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 4e8e7854cbca2a2b4b40017a5cf3e80e7975ca07
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --python 3.12
+      - name: Verify the signed-off workflow digest and embedded revision without executing the downloaded program
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .venv/bin/python - <<'PY'
+          import tempfile
+          from pathlib import Path
+          from marvin.pr_testing.artifacts import Build, prepare
+          b = Build(pr=194,title="QA",head="5f90f772a51ad33e121ff9da8a162b83ae46354d",merge="4e8e7854cbca2a2b4b40017a5cf3e80e7975ca07",revision="4e8e7854cbca2a2b4b40017a5cf3e80e7975ca07",
+                    run=49119611684,artifact=16678834019,checksum="sha256:e18f71a4144e106850ab28dfd5901193865aa0b4facc19cd82f0c05c5f482048",
+                    size=305705035,name="Marvin-v0.1.0-acceptance.676-Windows-x64-attempt-1",date="2026-12-13T14:25:14Z")
+          with tempfile.TemporaryDirectory() as td:
+              root = Path(td)
+              dest = root/"unpacked"
+              prepare(b,root,dest,print)
+              print(b.checksum, (dest/'REVISION.txt').read_text().strip(), (dest/'Marvin.exe').stat().st_size)
+          PY
