@@ -508,7 +508,7 @@ extern "C" std::uint32_t marvin_snapshot_open(const wchar_t* root, const wchar_t
 #endif
         if (!workers || workers > 8 || count > 256 || (count && !deny) || mode > 1 || limit < 8 * mib || limit > (1ULL << 40))
             return ERROR_INVALID_PARAMETER;
-        auto token = marvin_scan::restricted_snapshot_token();
+        auto token = marvin_scan::restricted_snapshot_token(protected_blocks);
         marvin_scan::Grant grant{bounded(root), bounded(guid, true), volume, {low, high}, {}};
         grant.metadata_read = true;
         for (unsigned i = 0; i < count; ++i) grant.deny.push_back(bounded(deny[i]));

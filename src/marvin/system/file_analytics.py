@@ -144,7 +144,7 @@ class FileAnalytics:
 
         def verify():
             try:
-                require_ordinary_token()
+                require_ordinary_token(local_snapshot=request["local"])
             except PermissionError as exc:
                 raise ValueError("ordinary_token_required") from exc
             self.authorize(request, work=True)

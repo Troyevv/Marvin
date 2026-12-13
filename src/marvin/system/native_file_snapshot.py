@@ -166,7 +166,7 @@ class NativeFileSnapshot:
     """Own one native snapshot; close joins its workers and frees all native data."""
 
     def __init__(self, scope, token, workers=4, memory_limit_bytes=1024**3, requested=True, *, directory=".", protected_roots=None):
-        require_ordinary_token()
+        require_ordinary_token(local_snapshot=protected_roots is not None)
         if type(workers) is not int or not 1 <= workers <= 8:
             raise ValueError("invalid_worker_count")
         if type(memory_limit_bytes) is not int or not 8 * 1024**2 <= memory_limit_bytes < 1 << 63:
@@ -210,7 +210,7 @@ class NativeFileSnapshot:
 
     @contextmanager
     def _using(self):
-        require_ordinary_token()
+        require_ordinary_token(local_snapshot=self.historical)
         self._check_grant()
         with self._cv:
             if self._closing or not self._handle:

@@ -235,7 +235,7 @@ class _Binding:
 
 
 def _capture_binding(scope, token, directory, authorize):
-    require_ordinary_token()
+    require_ordinary_token(local_snapshot=True)
     if os.name != "nt":
         raise OSError("snapshot_windows_required")
     with filesystem_errors(), _listing(scope, directory, token) as (root, handle):

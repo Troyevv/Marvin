@@ -75,6 +75,24 @@ $secret = ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aA1!') -AsP
 $account = New-LocalUser -Name $user -Password $secret
 $localImage = $null
 try {
+    # Run the same packaged DLL and three System regressions on the disposable
+    # VHDX before granting the standard test account access to the scripts.
+    if (!$SnapshotProbe -and !$VolumeScan) {
+        New-Item -ItemType Directory -Path $evidence -Force | Out-Null
+        $adminLog = Join-Path $evidence 'admin.log'
+        $env:MARVIN_TEST_NTFS_ROOT = "$fixtureRoot"
+        $env:MARVIN_QA_ELEVATED = '1'
+        try {
+            & $Python -I -m unittest discover -s $work -p test_system_scan_cost.py -k ScanCost -v *> $adminLog
+            $adminExit = $LASTEXITCODE
+            Get-Content -LiteralPath $adminLog
+            if ($adminExit -ne 0 -or !(Select-String -LiteralPath $adminLog -SimpleMatch '"administrator"')) {
+                throw 'Elevated NTFS analysis failed'
+            }
+        } finally {
+            Remove-Item Env:MARVIN_QA_ELEVATED, Env:MARVIN_TEST_NTFS_ROOT -ErrorAction SilentlyContinue
+        }
+    }
     $sid = '*' + $account.SID.Value
     foreach ($directory in @((Split-Path -Parent $Python), $fixtureRoot, $aliasRoot, $work)) {
         $rights = if ($directory -eq (Split-Path -Parent $Python)) { 'RX' } else { 'M' }

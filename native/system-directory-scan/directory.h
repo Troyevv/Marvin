@@ -77,7 +77,7 @@ template<class T> void append(Bytes& data, T value) {
 }
 void validate(Grant& grant);
 // Shared ordinary-token boundary for both the legacy reader and RAM sessions.
-Handle restricted_snapshot_token();
+Handle restricted_snapshot_token(bool protected_blocks);
 void enumerate(const Grant&, const Task&, Ancestors&, const Check&, const Reserve&, const Output&);
 // Expected identities run from the selected directory up to the
 // grant root. Nonterminal batches must stay private until the final callback.

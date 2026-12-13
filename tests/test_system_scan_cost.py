@@ -296,7 +296,19 @@ class ServiceFixture:
         from marvin.system.file_service import Files
         from marvin.system.native_directory_scan import require_ordinary_token
 
-        require_ordinary_token()
+        if os.getenv("MARVIN_QA_ELEVATED") == "1":
+            import ctypes
+            if not ctypes.windll.shell32.IsUserAnAdmin():
+                raise AssertionError("Expected an elevated Windows runner")
+            require_ordinary_token(local_snapshot=True)
+            try:
+                require_ordinary_token()
+            except PermissionError:
+                pass
+            else:
+                raise AssertionError("Legacy and remote scans must remain ordinary")
+        else:
+            require_ordinary_token()
         self.stores = {name: Store(profile, name) for name in ("core", "system")}
         self.access = LocalAccess()
         self.access.configure({"jobs", "system_file_metadata", "system_file_analysis"})
@@ -362,6 +374,9 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
         policy = fixture.files.scope.private_roots
         policy.add(inside)
         policy.add(outside)
+        if os.getenv("MARVIN_QA_ELEVATED") == "1":
+            with self.assertRaisesRegex(ValueError, "ordinary_token_required"):
+                await fixture.files.submit(".", "remote", fixture.token)
         identifier = await fixture.start()
         report = await fixture.complete(identifier)
         analysis = fixture.files.analysis
@@ -561,7 +576,8 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(Path(profile, "file-index.sqlite").exists())
                 measured = counters()
                 print("FILE_ANALYSIS_COST " + json.dumps(dict(
-                    permission_context="ordinary user", fixture="8192 files / 69 directories", shared_snapshot=True,
+                    permission_context="administrator" if os.getenv("MARVIN_QA_ELEVATED") == "1" else "ordinary user",
+                    fixture="8192 files / 69 directories", shared_snapshot=True,
                     first_useful_seconds=first, full_publication_seconds=complete,
                     traversal_seconds=report["timings"]["traversal_seconds"],
                     drilldown_median_ms=1000 * statistics.median(drilldown),
