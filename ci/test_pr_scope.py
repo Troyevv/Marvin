@@ -20,6 +20,7 @@ class RoutingTests(unittest.TestCase):
             self.assertFalse(workload["full"])
         self.assertFalse(ordinary_analysis_case("test_windows_updates.Tests.test_case"))
         self.assertFalse(ordinary_analysis_case("test_proactive.ProactiveTests.test_measurement_hysteresis_reordering_and_quiet_hours"))
+        self.assertTrue(ordinary_analysis_case("test_proactive.ProactiveTests.test_file_plan_and_dot_proposal_share_the_local_queue"))
         self.assertTrue(ordinary_analysis_case("test_system_files.FileTests.test_qt_panel_reopens_live_manual_scan"))
         self.assertIn("test_dot_file_analysis", DOMAIN_TESTS["dot"])
         dot = plan(["tests/test_dot_file_analysis.py"])
