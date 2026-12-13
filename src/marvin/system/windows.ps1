@@ -29,6 +29,8 @@ function Reported($value) {
 }
 function Positive($value) {
     if ($value -gt 0) { return $value }
+    # An empty pipeline can become {} inside a hashtable in Windows PowerShell 5.1.
+    return $null
 }
 function InventoryDate($value) {
     if ($value -is [datetime]) { return $value.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) }
@@ -187,20 +189,28 @@ try {
             }
             foreach ($device in ($devices | Sort-Object PNPClass,Description,DeviceID)) {
                 if ($device.PNPClass -eq 'Net' -or $device.ClassGuid -eq '{4d36e972-e325-11ce-bfc1-08002be10318}') { continue }
-                $driver = if ($device.DeviceID) { $drivers[$device.DeviceID] }
-                $reason = if (!$driver) {
-                    if ($driverIssue) { $driverIssue } else { 'not_reported' }
+                $driver = $null
+                $reason = $null
+                $provider = $null
+                $version = $null
+                $date = $null
+                $signed = $null
+                if ($device.DeviceID) { $driver = $drivers[$device.DeviceID] }
+                if ($driver) {
+                    $provider = Reported $driver.DriverProviderName
+                    $version = Reported $driver.DriverVersion
+                    $date = InventoryDate $driver.DriverDate
+                    $signed = $driver.IsSigned
+                } else {
+                    $reason = if ($driverIssue) { $driverIssue } else { 'not_reported' }
+                    Issue $reason
                 }
-                if ($reason) { Issue $reason }
-                $provider = if ($driver) { Reported $driver.DriverProviderName }
-                $version = if ($driver) { Reported $driver.DriverVersion }
-                $date = if ($driver) { InventoryDate $driver.DriverDate }
                 if ($null -eq $device.ConfigManagerErrorCode -or ($driver -and $null -eq $driver.IsSigned)) { Issue 'not_reported' }
                 Emit @{kind='computer';name=[string](Reported $device.Description)
                     manufacturer=(Reported $device.Manufacturer);version=$version
                     pnp=@{device_class=(Reported $device.PNPClass);status=(Reported $device.Status)
                         problem_code=$device.ConfigManagerErrorCode;driver_provider=$provider
-                        driver_date=$date;signed=$driver.IsSigned;driver_reason=$reason}}
+                        driver_date=$date;signed=$signed;driver_reason=$reason}}
             }
         }
         '^display$' {
@@ -233,7 +243,8 @@ try {
                 $health = [string]$_.HealthStatus
                 $reason = $null
                 if ($health -notin 'Healthy','Warning','Unhealthy') { $health=$null; $reason='not_reported' }
-                $number = if ($_.UniqueId -and $numbers.ContainsKey($_.UniqueId) -and $numbers[$_.UniqueId].Count -eq 1) { $numbers[$_.UniqueId][0] }
+                $number = $null
+                if ($_.UniqueId -and $numbers.ContainsKey($_.UniqueId) -and $numbers[$_.UniqueId].Count -eq 1) { $number = $numbers[$_.UniqueId][0] }
                 Emit @{kind='disk';disk_number=$number;device_id=$_.UniqueId;name=[string](Reported $_.FriendlyName)
                     physical=@{manufacturer=(Reported $_.Manufacturer);media_type=(Reported $_.MediaType)
                         bus_type=(Reported $_.BusType);firmware=(Reported $_.FirmwareVersion)}
