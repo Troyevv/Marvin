@@ -123,6 +123,7 @@ ColumnLayout {
             text: root.catalogue.action === "check" ? "Проверяем доступность инструментов через общий Gateway…"
                 : root.catalogue.action ? "Ждём подтверждения от сервера…"
                 : root.catalogue.problem === "upgrade" ? "Для переключения обновите сервер до версии с адресными вызовами."
+                : root.catalogue.problem === "catalogue" ? "Не удалось обновить каталог. Показаны последние доступные данные."
                 : root.catalogue.problem === "probe" ? "Безопасное чтение не прошло. Проверьте право чтения и доступность Gateway."
                 : root.catalogue.problem ? "Сервер не подтвердил действие. Проверьте состояние подключения."
                 : root.confirmMode ? (root.showServer
