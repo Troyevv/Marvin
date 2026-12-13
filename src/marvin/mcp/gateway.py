@@ -32,6 +32,13 @@ class Failure(BaseModel):
     code: str
     message: str
 
+    def as_result(self):
+        return CallToolResult(
+            isError=True,
+            content=[TextContent(type="text", text=self.model_dump_json(exclude_none=True))],
+            structuredContent=self.model_dump(exclude_none=True),
+        )
+
 
 class ServerFailure(Failure):
     device_id: str
@@ -149,6 +156,8 @@ class Gateway(FastMCP):
         access.require_module(binding.owner, binding.epoch)
         for grant in (binding.spec.grant, *binding.spec.requires):
             self.probe.check(grant, epoch)
+        if binding.spec.check_current is not None:
+            binding.spec.check_current()
 
     def replace_group(self, module, tools: tuple[ProviderTool, ...]):
         if self.device_id is None:
@@ -170,7 +179,10 @@ class Gateway(FastMCP):
             if spec.name in staged:
                 raise ValueError("duplicate_tool")
             item = compile_tool(owner, epoch, spec)
-            item.public.inputSchema = self.input_schema(item.public)
+            # A manifest already supplies a self-contained schema. Its property
+            # names (including "discriminator") are data, not schema keywords.
+            if owner != "n8n" or not spec.name.startswith("marvin_server_wf_") or "$defs" in item.public.inputSchema:
+                item.public.inputSchema = self.input_schema(item.public)
             staged[spec.name] = item
 
         with access.lock:
@@ -179,6 +191,8 @@ class Gateway(FastMCP):
             if previous is not self._groups.get(owner):
                 raise ValueError("conflict")
             for name, item in staged.items():
+                if item.spec.check_current is not None:
+                    item.spec.check_current()
                 for grant in (item.spec.grant, *item.spec.requires):
                     self.probe.check(grant, epoch)
                 if any(name in group for key, group in self._groups.items() if key != owner):
@@ -200,6 +214,8 @@ class Gateway(FastMCP):
         return sorted(visible, key=lambda item: item.spec.name)
 
     def catalogue_revision(self):
+        if self.device_id is not None and (provider := self.probe.workflow_provider):
+            provider.refresh_tools()
         schemas = [(item.public.model_dump(mode="json"), item.owner, item.spec.revision,
                     item.spec.grant, item.spec.requires) for item in self._visible()]
         return sha256(json.dumps(schemas, sort_keys=True).encode()).hexdigest()
@@ -213,6 +229,8 @@ class Gateway(FastMCP):
 
     async def list_tools(self):
         if self.device_id is not None:
+            if provider := self.probe.workflow_provider:
+                await asyncio.to_thread(provider.refresh_tools)
             return [item.public.model_copy(deep=True) for item in self._visible()]
         return [
             tool.model_copy(
@@ -238,12 +256,22 @@ class Gateway(FastMCP):
             if request is not None:
                 tag = request.headers.get("x-marvin-transport")
                 tunnel.request_received(tag, request_id, name)
+        provider = reply = None
         try:
             binding = None
             grant = self.grants.get(name)
             if self.device_id is not None:
+                workflows = self.probe.workflow_provider
+                if workflows is not None and name == "marvin_server_get_info":
+                    # Prepare the visible schemas off the event loop before hashing them.
+                    await asyncio.to_thread(workflows.refresh_tools)
+                if workflows is not None and workflows.handles(name):
+                    provider = workflows
+                    await asyncio.to_thread(provider.refresh_tools)
                 with self.probe.access.lock:
                     binding = next((group[name] for group in self._groups.values() if name in group), None)
+                    if binding is None and provider is not None:
+                        raise ValueError(provider.missing_code(name))
                 if binding is None:
                     raise ValueError("unsupported")
                 grant = binding.spec.grant
@@ -312,6 +340,8 @@ class Gateway(FastMCP):
                 )
             return reply
         except Exception as exc:  # noqa: BLE001 - Only stable codes cross the MCP boundary.
+            if provider is not None:
+                return provider.failure(exc, request_id, name, completed=reply is not None).as_result()
             code = "source_unavailable"
             cause = exc
             problem = ""
@@ -351,8 +381,4 @@ class Gateway(FastMCP):
             error = Failure(request_id=request_id, code=code, message=self.errors[code] + problem)
             if self.device_id is not None:
                 error = ServerFailure(**error.model_dump(), device_id=self.device_id)
-            return CallToolResult(
-                isError=True,
-                content=[TextContent(type="text", text=error.model_dump_json())],
-                structuredContent=error.model_dump(),
-            )
+            return error.as_result()

@@ -199,7 +199,8 @@ class Execution:
         except sql.Error:
             raise ValueError("needs_review") from None
 
-    def run(self, workflow_id: str, expected_revision: int, input: dict) -> WorkflowResult:
+    def run(self, workflow_id: str, expected_revision: int, input: dict, *,
+            check_current: Callable[[], None] | None = None) -> WorkflowResult:
         started = monotonic()
         attempt = _Attempt(call_id.get() or uuid4().hex, workflow_id)
         with self._lock:
@@ -220,6 +221,8 @@ class Execution:
             if self._target(workflow_id, expected_revision) is not row:
                 # A disable/enable cycle replaces the row even if the version did not change.
                 raise ValueError("stale_revision")
+            if check_current is not None:
+                check_current()
             remaining(deadline)
 
         @contextmanager
