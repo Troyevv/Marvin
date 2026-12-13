@@ -57,13 +57,43 @@ async def commands(manager):
                 mark(pid,dict(admin=high,outcome=out.get('status',data['state']),rc=out.get('exit_code'),ok=out.get('stdout','').strip()=='QA'))
     except Exception: mark(pid,traceback.format_exc())
     finally: (base/f'{pid}.done').touch()
+def token_probe():
+    from marvin.core import ordinary
+    import ctypes as c
+    from ctypes import wintypes as w
+    def details(t):
+        sid=s.GetTokenInformation(t,s.TokenIntegrityLevel)[0]
+        return dict(kind=s.GetTokenInformation(t,s.TokenType),type=s.GetTokenInformation(t,s.TokenElevationType), elevated=s.GetTokenInformation(t,s.TokenElevation),integrity=sid.GetSubAuthority(sid.GetSubAuthorityCount()-1),same_owner=s.ConvertSidToStringSid(s.GetTokenInformation(t,s.TokenUser)[0])==admin.owner(),session=s.GetTokenInformation(t,s.TokenSessionId))
+    pid=os.getpid()
+    try:
+        mark(pid,('self',facts(pid)))
+        if not admin.elevated(): return
+        with ordinary.primary() as t: mark(pid,('safer',details(t)))
+        with closing(s.OpenProcessToken(win32api.GetCurrentProcess(),10)) as process:
+            api=c.WinDLL('advapi32',use_last_error=True)
+            out=w.HANDLE()
+            n=w.DWORD()
+            if api.GetTokenInformation(w.HANDLE(int(process)),19,c.byref(out),c.sizeof(out),c.byref(n)):
+                try: mark(pid,('linked',details(out.value)))
+                finally: win32api.CloseHandle(out.value)
+            else: mark(pid,('linked fail',c.get_last_error()))
+    except Exception: mark(pid,traceback.format_exc())
 def instrument():
     from marvin import runtime, _windows_launcher
     import threading,asyncio
+    token_probe()
     runtime.Updates.start=lambda self:None
     _windows_launcher.show_error=lambda message:mark(os.getpid(),'error '+message)
     mark(os.getpid(),('launch',facts(os.getpid()),admin.elevated()))
     admin.choose_test=lambda:(base/'choose-admin').exists()
+    from marvin.system import command_uac as uac
+    ordinary=uac._ordinary
+    def observe(*args):
+        import win32process
+        proc=ordinary(*args)
+        mark(os.getpid(),('worker',facts(win32process.GetProcessId(proc))))
+        return proc
+    uac._ordinary=observe
     orig=runtime.Management.connect
     def connected(manager):
         orig(manager)
@@ -129,6 +159,14 @@ def run():
     from marvin.mcp.policy import PolicyFiles
     from marvin.core.catalog import CATALOG
     app=QCoreApplication([])
+    if facts(os.getpid())['type']==3:
+        from win32com.shell import shell,shellcon
+        import win32event, win32process
+        h=shell.ShellExecuteEx(fMask=shellcon.SEE_MASK_NOCLOSEPROCESS|0x100,lpVerb='runas',lpFile=sys.executable,lpParameters=subprocess.list2cmdline(['-I',str(Path(__file__).resolve())]),lpDirectory=str(base),nShow=1)['hProcess']
+        assert win32event.WaitForSingleObject(h,540000)==0
+        print((base/'outer.txt').read_text(encoding='utf-8'),flush=True)
+        assert not win32process.GetExitCodeProcess(h)
+        return
     print('QA ACCOUNT',facts(os.getpid()),flush=True)
     assert tx.installed() and base.name=='zips' and not tx.PROFILE.exists()
     for path in (tx.PROFILE,tx.WORK,session.ROOT): path.mkdir(parents=True)
@@ -198,5 +236,6 @@ def run():
         for f in [tx.DATA/'launcher.log',*base.glob('*.log')]:
             if f.exists(): print('QA log',f.name,f.read_text(encoding='utf8',errors='replace')[-2400:],flush=True)
 if __name__=='__main__':
-    sys.stdout.reconfigure(encoding='utf-8')
+    if admin.elevated(): sys.stdout=sys.stderr=(base/'outer.txt').open('w',encoding='utf-8')
+    else: sys.stdout.reconfigure(encoding='utf-8')
     run()
