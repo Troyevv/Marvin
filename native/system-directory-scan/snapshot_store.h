@@ -60,7 +60,9 @@ struct Node {
     // directories. next_pending stores the identity's visible-name count for
     // its representative file. This keeps directory-only costs off every file.
     Index parent{none}, name_length{}, flags{}, category{};
-    Index children{none}, next_pending{none}, open_children{}, unknown_allocations{};
+    Index children{none}, next_pending{none};
+    union { Index open_children{}; Index next_alias; }; // directories / historical files
+    Index unknown_allocations{};
     Index error{};
     bool enumeration_done{}, subtree_done{}, enqueued{}, allocation_conflict{};
     Rank rank[2]; // sibling ranking and global file/directory ranking
@@ -106,6 +108,7 @@ class Store {
     Index find_identity(Identity identity) const;
     void index_name(Index node);
     void index_identity(Index node);
+    void reconcile_link(Index first, Index alias);
     bool before(Index a, Index b) const;
     Index rank_count(Index id, unsigned which) const;
     void rank_update(Index id, unsigned which);

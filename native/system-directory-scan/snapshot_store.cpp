@@ -286,6 +286,7 @@ bool Store::add(Index parent, const Entry& e, Delta& delta) {
     if (!directory) {
         n.flags |= MARVIN_SNAPSHOT_COMPLETE; n.enumeration_done = n.subtree_done = true;
         n.next_pending = same == none ? 1 : 0;
+        if (reader_ == Reader::blocks) n.next_alias = none;
     }
     const Index id = Index(nodes_.size());
     for (auto ch : e.name) names_.append(ch);
@@ -321,25 +322,40 @@ bool Store::add(Index parent, const Entry& e, Delta& delta) {
             auto& first = nodes_[same];
             ++first.next_pending;
             ++status_.hardlink_names;
-            const bool mismatch = first.allocated != allocated || first.unknown_allocations != n.unknown_allocations;
-            if (reader_ == Reader::blocks && (mismatch || first.logical != logical)) {
-                // Keep per-name observations. Never select the first link's
-                // allocation as truth when another observation disagrees.
-                if (mismatch && !first.allocation_conflict) {
-                    status_.allocated_unique_bytes -= first.allocated;
-                    if (!first.unknown_allocations) ++status_.allocated_unknown_files;
-                    first.allocation_conflict = true;
-                }
-                for (auto at = first.parent; at != none; at = nodes_[at].parent)
-                    nodes_[at].flags = (nodes_[at].flags | MARVIN_SNAPSHOT_PARTIAL) & ~MARVIN_SNAPSHOT_COMPLETE;
-            }
-            if (mismatch || (reader_ == Reader::blocks && first.logical != logical)) {
+            if (reader_ == Reader::blocks) reconcile_link(same, id);
+            else if (first.allocated != allocated || first.unknown_allocations != n.unknown_allocations) {
                 ++status_.changed_entries;
                 for (auto ancestor = parent; ancestor != none; ancestor = nodes_[ancestor].parent) nodes_[ancestor].flags |= MARVIN_SNAPSHOT_PARTIAL;
             }
         }
     }
     return true;
+}
+void Store::reconcile_link(Index primary, Index alias) {
+    auto& first = nodes_[primary];
+    auto& current = nodes_[alias];
+    current.next_alias = first.next_alias;
+    first.next_alias = alias;
+    const bool mismatch = first.allocated != current.allocated ||
+                          first.unknown_allocations != current.unknown_allocations;
+    if (mismatch && !first.allocation_conflict) {
+        status_.allocated_unique_bytes -= first.allocated;
+        if (!first.unknown_allocations) ++status_.allocated_unknown_files;
+        first.allocation_conflict = true;
+    }
+    // A contradiction affects all aliases, including already finished peers.
+    // Walk earlier names once per ID, regardless of scheduling order.
+    Index start = alias;
+    if (!(first.flags & MARVIN_SNAPSHOT_PARTIAL)) {
+        if (!mismatch && first.logical == current.logical) return;
+        ++status_.changed_entries;
+        start = primary;
+    }
+    for (auto link = start; link != none; link = nodes_[link].next_alias) {
+        if (nodes_[link].flags & MARVIN_SNAPSHOT_PARTIAL) break;
+        for (auto at = link; at != none; at = nodes_[at].parent)
+            nodes_[at].flags = (nodes_[at].flags | MARVIN_SNAPSHOT_PARTIAL) & ~MARVIN_SNAPSHOT_COMPLETE;
+    }
 }
 void Store::apply(Index parent, const Delta& delta) {
     if (!(delta.logical || delta.allocated || delta.files || delta.directories || delta.unknown)) return;

@@ -1031,7 +1031,24 @@ def mit_fixture(root):
             tree.directory(directory)
         tree.file(f"{directory}/\u0434\u0430\u043d\u043d\u044b\u0435.bin", 5123)
     tree.link("branch-0/anchor.bin", "branch-7/alias.bin")
-    return tree.truth()
+    truth = tree.truth()
+    # Independent FileIdInfo checks on the static fixture, outside all timers.
+    import win32file
+
+    query = ctypes.WinDLL("kernel32", use_last_error=True, winmode=0x800).GetFileInformationByHandleEx
+    query.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+    query.restype = wintypes.BOOL
+    volume = root.stat().st_dev
+    for name, (_, _, identity) in truth["files"].items():
+        handle = win32file.CreateFile(str(root / name), 0x80, 7, None, 3, 0x00200000, None)
+        try:
+            data = ctypes.create_string_buffer(24)
+            require(query(int(handle), 18, data, len(data)), "FileIdInfo unavailable on fixture")
+            require(int.from_bytes(data.raw[:8], "little") == volume
+                    and int.from_bytes(data.raw[8:], "little") == int(identity) != 0, "NTFS identity mismatch")
+        finally:
+            handle.Close()
+    return truth
 
 
 def select_probe(backend):
@@ -1094,6 +1111,159 @@ def mit_partial(parent):
     finally:
         junction.rmdir()
 
+    # The bulk directory alone cannot fit in the remaining four MiB.
+    scope, token = owner(parent / "wide")
+    with NativeFileSnapshot(scope, token, workers=4, memory_limit_bytes=8 * MIB) as scan:
+        limited = wait_terminal(scan)
+        require(limited["state"] == "resource_limit" and limited["memory_peak_bytes"] <= 8 * MIB,
+                "unfinished directory was outside Budget")
+        try:
+            scan.summary()
+        except OSError as exc:
+            require(exc.winerror == 1223, "unexpected resource-limited read error")
+        else:
+            raise AssertionError("resource-limited historical snapshot remained readable")
+    with NativeFileSnapshot(scope, token, workers=1, requested=False) as scan:
+        scan.pause()
+        until = time.monotonic() + 10
+        while scan.status()["state"] != "paused":
+            require(time.monotonic() < until, "historical cursor did not pause")
+            time.sleep(.005)
+        scan.resume()
+        scan.cancel()
+        require(wait_terminal(scan)["state"] == "cancelled", "historical cancellation failed")
+
+
+def reference_exe():
+    """Only for the isolated comparison after the package has been built."""
+    import hashlib
+    import io
+    import urllib.request
+    import zipfile
+
+    if not os.environ.get("MARVIN_QA_COMPARE_WDS"):
+        return None
+    ordinary()
+    archive = "https://github.com/windirstat/windirstat/releases/download/release/v2.2.2/WinDirStat.zip"
+    with urllib.request.urlopen(archive, timeout=30) as response:
+        payload = response.read(64 * MIB)
+    require(hashlib.sha256(payload).hexdigest() == "8161876730eb80e56b34331bda633db83e44aec9897713a48713633cd6d672e5",
+            "reference archive checksum")
+    with zipfile.ZipFile(io.BytesIO(payload)) as bundle:
+        name, = [name for name in bundle.namelist() if name.replace("\\", "/").lower() == "x64/windirstat.exe"]
+        binary = bundle.read(name)
+    require(hashlib.sha256(binary).hexdigest() == "f33a85271b7ced0a191bc6edbd93db7235bd1150dee386c7db6ae102637c32d9",
+            "reference executable checksum")
+    path = Path(__file__).with_name("WinDirStat.exe")
+    with path.open("xb") as stream:
+        stream.write(binary)
+    return path
+
+
+def reference_evidence(hwnd, trial):
+    """Render only the benchmark list control on the disposable VM, never the desktop."""
+    from PySide6.QtGui import QImage
+    import win32gui
+
+    user = ctypes.WinDLL("user32")
+    gdi = ctypes.WinDLL("gdi32")
+    handle = wintypes.HANDLE
+    for func, args, result in (
+        (gdi.CreateCompatibleDC, [handle], handle),
+        (gdi.CreateDIBSection, [handle, ctypes.c_void_p, wintypes.UINT,
+                                ctypes.POINTER(ctypes.c_void_p), handle, wintypes.DWORD], handle),
+        (gdi.SelectObject, [handle, handle], handle),
+        (gdi.DeleteObject, [handle], wintypes.BOOL),
+        (gdi.DeleteDC, [handle], wintypes.BOOL),
+        (user.PrintWindow, [wintypes.HWND, handle, wintypes.UINT], wintypes.BOOL),
+    ):
+        func.argtypes, func.restype = args, result
+    _, _, width, height = win32gui.GetClientRect(hwnd)
+    width, height = min(2048, width), min(300, height)
+    if not width or not height:
+        return
+    dc = gdi.CreateCompatibleDC(None)
+    bits = ctypes.c_void_p()
+    # BITMAPINFOHEADER: top-down, uncompressed 32-bit image.
+    info = (ctypes.c_int32 * 10)(40, width, -height, (32 << 16) | 1)
+    bitmap = gdi.CreateDIBSection(dc, info, 0, ctypes.byref(bits), None, 0)
+    old = gdi.SelectObject(dc, bitmap)
+    try:
+        if bitmap and bits.value and user.PrintWindow(hwnd, dc, 1):
+            image = QImage(ctypes.string_at(bits.value, width * height * 4),
+                           width, height, QImage.Format.Format_RGB32)
+            image.save(str(Path(__file__).with_name(f"reference-{trial}.png")))
+    finally:
+        gdi.SelectObject(dc, old)
+        gdi.DeleteObject(bitmap)
+        gdi.DeleteDC(dc)
+
+
+def reference_window(exe, root, trial=0):
+    """Black-box UI milestone only. Counts of displayed rows cannot prove coverage."""
+    import win32gui
+    import win32process
+
+    ordinary()
+    require(root.name == "mit" and root.parent.parent == Path(os.environ["MARVIN_TEST_NTFS_ROOT"]),
+            "reference needs the generated NTFS fixture")
+    started = time.perf_counter()
+    process = subprocess.Popen([str(exe), str(root)], cwd=exe.parent)
+    previous = None
+    changed = started
+    try:
+        target = psutil.Process(process.pid)
+        while time.perf_counter() - started < 20:
+            require(process.poll() is None, "reference exited before displaying results")
+            windows = []
+
+            def collect(hwnd, _):
+                if win32process.GetWindowThreadProcessId(hwnd)[1] == process.pid and win32gui.IsWindowVisible(hwnd):
+                    windows.append(hwnd)
+                return True
+
+            win32gui.EnumWindows(collect, None)
+            sizes = []
+            trees = []
+            progress = False
+            for window in windows:
+                progress |= "%" in win32gui.GetWindowText(window)
+
+                def count(hwnd, _):
+                    if win32gui.GetClassName(hwnd).lower() == "syslistview32" and win32gui.IsWindowVisible(hwnd):
+                        # LVM_GETITEMCOUNT is a scalar query, with no cross-process pointers.
+                        result = ctypes.c_size_t()
+                        if ctypes.windll.user32.SendMessageTimeoutW(wintypes.HWND(hwnd), 0x1004, 0, 0,
+                                                                  2, 200, ctypes.byref(result)):
+                            sizes.append(result.value)
+                            if result.value == 9:
+                                trees.append((window, hwnd))
+                    return True
+
+                win32gui.EnumChildWindows(window, count, None)
+            now = time.perf_counter()
+            observation = (sorted(sizes), progress)
+            if observation != previous:
+                changed, previous = now, observation
+            if sizes and max(sizes) >= 9 and not progress and now - changed >= .5:
+                cpu = target.cpu_times()
+                result = dict(backend="windirstat", version="2.2.2", coverage="unverified",
+                              stable_lists_s=changed - started, displayed_counts=sorted(sizes),
+                              cpu_s=cpu.user + cpu.system, peak_ws=target.memory_info().peak_wset)
+                if trial and trees:
+                    frame, tree = trees[0]
+                    win32gui.MoveWindow(frame, 0, 0, 2000, 1000, True)
+                    time.sleep(.2)
+                    reference_evidence(tree, trial)
+                return result
+            time.sleep(.02)
+        return dict(backend="windirstat", version="2.2.2", coverage="unverified",
+                    stable_lists_s=None, displayed_counts=previous[0] if previous else [])
+    finally:
+        if process.poll() is None:
+            process.terminate()
+        process.wait(timeout=5)
+
 
 def mit_series(parent, trials):
     root = parent / "mit"
@@ -1101,11 +1271,30 @@ def mit_series(parent, trials):
     oracle = parent / "mit-truth.json"
     oracle.write_text(json.dumps(truth), encoding="utf-8")
     variants = ("snapshot", "lifo", "blocks")
+    reference = []
+    try:
+        exe = reference_exe()
+        if exe:
+            warmup = reference_window(exe, root)
+            emit(dict(mit_reference_warmup=warmup))
+            if warmup["stable_lists_s"] is not None:
+                variants += ("windirstat",)
+    except Exception as exc:
+        # The external reference is optional. Never use a different binary
+        # or block a self-contained Marvin build if the download is unavailable.
+        emit(dict(mit_reference_unavailable=type(exc).__name__))
     for backend in variants:
-        execute_child(backend, root, oracle)
+        if backend != "windirstat":
+            execute_child(backend, root, oracle)
     runs = []
     for trial in range(trials):
         for order, backend in enumerate(variants if trial % 2 == 0 else reversed(variants), 1):
+            if backend == "windirstat":
+                sample = reference_window(exe, root, trial + 1)
+                sample.update(trial=trial + 1, order=order)
+                reference.append(sample)
+                emit(dict(mit_reference=sample))
+                continue
             run = execute_child(backend, root, oracle)
             run.update(variant=backend, trial=trial + 1, order=order)
             runs.append(run)
@@ -1114,9 +1303,9 @@ def mit_series(parent, trials):
                 "allocated_unique_bytes", "first_useful_seconds", "traversal_seconds", "complete_seconds")}))
     medians = {backend: {key: statistics.median(run[key] for run in runs if run["variant"] == backend)
                          for key in ("first_useful_seconds", "traversal_seconds", "complete_seconds")}
-               for backend in variants}
+               for backend in variants if backend != "windirstat"}
     emit(dict(mit_warm_medians=medians))
-    return dict(cache="warm", runs=runs, medians=medians)
+    return dict(cache="warm", runs=runs, medians=medians, reference=reference)
 
 
 def child(backend, root, truth_path):

@@ -5,6 +5,7 @@
 #include "../snapshot_store.h"
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <iostream>
 #include <random>
 #include <vector>
@@ -238,6 +239,42 @@ void visibility_during_scan_and_hardlinks() {
     unsigned char buffer[256]; unsigned bytes;
     assert(store.query(1, 0, 0, 0, 10, buffer, sizeof(buffer), &bytes) == 2);
 }
+void scale(Reader reader, Index count) {
+    using Clock = std::chrono::steady_clock;
+    const auto start = Clock::now();
+    Store store({1, 0}, 1024ULL << 20, 4ULL << 20, reader);
+    assert(store.claim() == 0);
+    constexpr Index width = 4000;
+    const Index folders = count / width;
+    auto pending = store.pending();
+    auto populate = [&](Index parent, Index size) {
+        Delta delta;
+        for (Index i = 0; i < size; ++i) {
+            auto text = name(parent ? u'f' : u'd', i);
+            Entry row{text, {parent + 1, i + 1}, i % 1024, 4096, 0, 0,
+                      parent ? 0u : MARVIN_SNAPSHOT_DIRECTORY};
+            if (reader == Reader::blocks) store.stage(pending, row);
+            else {
+                assert(store.add(parent, row, delta));
+                if (i % 128 == 127) { store.apply(parent, delta); delta = {}; }
+            }
+        }
+        while (!pending.empty()) store.commit_block(parent, pending);
+        store.apply(parent, delta); store.finish(parent);
+    };
+    populate(0, folders);
+    for (auto id = store.claim(); id != none; id = store.claim()) populate(id, width);
+    const auto elapsed = std::chrono::duration<double>(Clock::now() - start).count();
+    MarvinSnapshotStatus status{}; store.fill(status);
+    U64 bytes = 0;
+    for (Index i = 0; i < width; ++i) bytes += i % 1024;
+    assert(status.files == count && status.directories_done == folders + 1 && !status.directories_pending);
+    assert(status.logical_bytes == bytes * folders && status.allocated_unique_bytes == U64(count) * 4096);
+    assert(!status.hardlink_names && (store.node(0).flags & MARVIN_SNAPSHOT_COMPLETE));
+    std::cout << "files=" << count << " reader=" << int(reader) << " seconds=" << elapsed
+              << " peak=" << status.memory_peak_bytes << " logical=" << status.logical_bytes
+              << " unique=" << status.allocated_unique_bytes << std::endl;
+}
 void directory_transaction() {
     Store store({1, 0}, 16ULL << 20, 1ULL << 20, Reader::blocks);
     assert(store.claim() == 0);
@@ -305,6 +342,28 @@ void contradictory_links() {
         assert(store.hide(0, 0) == 0);
         store.fill(status);
         assert(!status.allocated_unknown_files && !status.allocated_unique_bytes);
+    }
+}
+void aliases_across_finished_branches() {
+    for (unsigned changed : {1, 2, 3}) {
+        Store store({1, 0}, 8ULL << 20, 1ULL << 20, Reader::blocks);
+        assert(store.claim() == 0);
+        Delta folders;
+        for (Index i = 1; i <= 3; ++i) {
+            auto text = name(u'd', i);
+            assert(store.add(0, {text, {i, 1}, 0, -1, 0, 0, MARVIN_SNAPSHOT_DIRECTORY}, folders));
+        }
+        store.apply(0, folders); store.finish(0);
+        for (auto id = store.claim(); id != none; id = store.claim()) {
+            Delta files;
+            assert(store.add(id, {u"alias", {42, 0}, 7, id == changed ? 8192 : 4096}, files));
+            store.apply(id, files); store.finish(id);
+        }
+        MarvinSnapshotStatus status{}; store.fill(status);
+        assert(status.hardlink_names == 2 && status.changed_entries == 1 && status.allocated_unknown_files == 1);
+        assert(!status.allocated_unique_bytes && status.logical_bytes == 21 && store.node(0).allocated == 16384);
+        for (Index i = 0; i < 7; ++i)
+            assert((store.node(i).flags & MARVIN_SNAPSHOT_PARTIAL) && !(store.node(i).flags & MARVIN_SNAPSHOT_COMPLETE));
     }
 }
 void unfinished_directory_limit() {
@@ -378,8 +437,17 @@ void atomic_bounded_view() {
     assert(store.view(0, 1, 0, 0, 1, buffer, sizeof(buffer), &bytes, &summary, sizeof(summary) - 1) == 87 && !bytes);
 }
 }
-int main() {
-    directory_transaction(); contradictory_links(); unfinished_directory_limit();
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--scale") {
+        for (auto count : {1000000u, 2000000u})
+            for (int pass = 0; pass < 3; ++pass) {
+                scale(pass == 1 ? Reader::blocks : Reader::current, count);
+                scale(Reader::lifo, count);
+                scale(pass == 1 ? Reader::current : Reader::blocks, count);
+            }
+        return 0;
+    }
+    directory_transaction(); contradictory_links(); aliases_across_finished_branches(); unfinished_directory_limit();
     topology_and_pagination(); hardlinks_and_replay(); bounded_failure_keeps_accepted_rows(); overflow_has_no_phantom_entry();
     visibility_during_scan_and_hardlinks(); direct_node_boundaries(); atomic_bounded_view();
 }

@@ -78,11 +78,11 @@ void validate(Grant& grant);
 // Shared ordinary-token boundary for both the legacy reader and RAM sessions.
 Handle restricted_snapshot_token();
 void enumerate(const Grant&, const Task&, Ancestors&, const Check&, const Reserve&, const Output&);
-// Same production opens, ancestry, ACL and identity gate as enumerate(), without
-// encoding records for a Python consumer. The callback runs while page pins live.
 // QA only. Expected identities run from the selected directory up to the
 // grant root. Nonterminal batches must stay private until the final callback.
 void enumerate_blocks(const Grant&, const Task&, const std::vector<Id>& expected,
                       const Check&, const EntriesOutput&);
+// Same production opens, ancestry, ACL and identity gate as enumerate(), without
+// encoding records for a Python consumer. The callback runs while page pins live.
 void enumerate_entries(const Grant&, const Task&, Ancestors&, const Check&, const Reserve&, const EntriesOutput&);
 }

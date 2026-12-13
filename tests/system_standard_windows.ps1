@@ -1,5 +1,5 @@
 # CI only: packaged providers run under a disposable ordinary Windows account.
-param([Parameter(Mandatory)][string]$Python, [switch]$VolumeScan, [switch]$SnapshotProbe)
+param([Parameter(Mandatory)][string]$Python, [switch]$VolumeScan, [switch]$SnapshotProbe, [switch]$CompareWinDirStat)
 if ($SnapshotProbe -and $VolumeScan) { throw 'Native snapshot probe is an independent early gate' }
 $ErrorActionPreference = 'Stop'
 $work = Join-Path $env:RUNNER_TEMP ('analysis-tests-' + [guid]::NewGuid().ToString('N'))
@@ -82,6 +82,7 @@ try {
         return $child.ExitCode
     }
     if ($SnapshotProbe) {
+        $compareReference = if ($CompareWinDirStat -or $env:GITHUB_HEAD_REF -eq 'codex/120-mit-block-snapshot') { '1' } else { '' }
         $snapshotScript = Join-Path $work 'snapshot.ps1'
         $snapshotLog = Join-Path $work 'snapshot.log'
         $snapshotResult = Join-Path $work 'native-snapshot.json'
@@ -154,6 +155,7 @@ try {
 `$env:PYTHONUTF8 = '1'
 `$env:MARVIN_TEST_NTFS_ROOT = '$fixtureRoot'
 `$env:MARVIN_TEST_LOCAL_FS_ROOT = '$localRoot'
+`$env:MARVIN_QA_COMPARE_WDS = '$compareReference'
 `$env:MARVIN_REQUIRE_STANDARD_DIAGNOSTICS = '1'
 & '$Python' -I '$work/native_snapshot_windows.py' --mit-probe --output '$snapshotResult' *> '$snapshotLog'
 exit `$LASTEXITCODE
@@ -161,6 +163,7 @@ exit `$LASTEXITCODE
         try { $snapshotExit = Invoke-StandardProcess $snapshotScript 900000 }
         finally {
             New-Item -ItemType Directory -Path $snapshotEvidence -Force | Out-Null
+            Get-ChildItem -LiteralPath $work -Filter 'reference-?.png' -File | Copy-Item -Destination $snapshotEvidence
             foreach ($artifact in @($snapshotLog, $snapshotResult)) {
                 if (Test-Path -LiteralPath $artifact) { Copy-Item -LiteralPath $artifact -Destination $snapshotEvidence }
             }
