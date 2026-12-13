@@ -438,3 +438,64 @@ class NativeApprovalTest(unittest.TestCase):
             "system_read_file", {"path": "approved.txt", "offset": 1, "length": 4}
         )
         self.assertTrue(denied["isError"])
+
+
+@unittest.skipUnless(os.name == "nt" and os.getenv("MARVIN_TEST_MACHINE_MARKER") == "1"
+                     and os.getenv("GITHUB_ACTIONS") == "true" and sys.prefix == sys.base_prefix,
+                     "packaged Windows CI")
+class ElevatedCommandTest(unittest.TestCase):
+    def test_packaged_command_worker(self):
+        """The hosted runner is already elevated. It cannot attest an interactive UAC click."""
+        from contextlib import closing
+        from uuid import uuid4
+        import psutil
+        import pywintypes
+        import win32security as sec
+        from win32com.shell import shell
+        from marvin.core.command_plan import CommandPlan, CommandStep
+        from marvin.system import command_uac as uac
+
+        uac.require_admin()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        def plan(command, timeout=15, admin=True):
+            return CommandPlan(operation_id=uuid4().hex, profile="a"*64, expires=int(time.time())+120,
+                               elevation=admin, risk="admin_command" if admin else "user_command",
+                               steps=(CommandStep(shell="powershell", command=command,
+                                                  cwd=str(root), timeout=timeout),))
+
+        probe = ("[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())"
+                 ".IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)")
+        with patch.object(shell, "ShellExecuteEx", side_effect=pywintypes.error(1223, "runas", "cancelled")):
+            cancelled = uac._exchange(plan(probe), lambda: None, "admin")
+            self.assertEqual(cancelled.status, "uac_cancelled")
+        output = uac._exchange(plan(probe + "; [Console]::Error.Write('тест'); exit 7"), lambda: None, "admin")
+        self.assertEqual((output.status, output.exit_code), ("exited", 7), output)
+        self.assertIn("True", output.stdout)
+        self.assertIn("тест", output.stderr)
+        timeout = uac._exchange(plan("Start-Sleep 30", timeout=1), lambda: None, "admin")
+        self.assertEqual(timeout.status, "timeout", timeout)
+
+        children = []
+        def cancel():
+            if children:
+                raise ValueError("cancelled")
+            pid = root / "child.pid"
+            if pid.exists() and pid.stat().st_size:
+                children.append(psutil.Process(int(pid.read_text(encoding="utf-8-sig"))))
+                raise ValueError("cancelled")
+
+        stopped = uac._exchange(plan("$p = Start-Process ping.exe '-n 30 127.0.0.1' -PassThru -NoNewWindow; "
+                                     "[IO.File]::WriteAllText((Join-Path $pwd child.pid), [string]$p.Id); "
+                                     "Start-Sleep 30"), cancel, "admin")
+        self.assertEqual(stopped.status, "cancelled", stopped)
+        self.assertEqual(len(children), 1)
+        self.assertFalse(psutil.wait_procs(children, timeout=3)[1])
+        with closing(uac._token()) as token:
+            split = sec.GetTokenInformation(token, sec.TokenElevationType) == 2
+        ordinary = uac.dispatch(plan(probe, admin=False), lambda: None)
+        print("Command linked limited token available:", split, "outcome:", ordinary.status, flush=True)
+        if split:
+            self.assertEqual(ordinary.status, "exited", ordinary)
+            self.assertIn("False", ordinary.stdout)
+        else:
+            self.assertEqual(ordinary.status, "permission_denied", ordinary)

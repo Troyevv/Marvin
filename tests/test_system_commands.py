@@ -22,7 +22,7 @@ from marvin.core.operations import Operations
 from marvin.core.storage import Store
 from marvin.mcp.access import LocalAccess
 from marvin.mcp.probe import create_server
-from marvin.system import command_windows
+from marvin.system import command_uac, command_windows
 
 GRANTS = {"system_command", "operations", "jobs"}
 
@@ -127,13 +127,79 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                     denied = await client.call_tool("system_get_command_result", {"operation_id": oid})
                     self.assertTrue(denied.isError)
 
+    async def test_administrative_plan_over_http(self):
+        admin = "system_command_admin"
+        self.access.set_grant(admin, True)
+        async with self.client() as client:
+            for status, state in (("denied", "cancelled"), ("uac_cancelled", "cancelled"),
+                                  ("exited", "succeeded"), ("needs_review", "needs_review")):
+                args = dict(self.args, elevated=True, idempotency_key="admin-" + status)
+                with patch.object(command_uac, "_admin", return_value=False), patch.object(
+                    command_uac, "_exchange",
+                    return_value=CommandOutput(status=status if status != "denied" else "exited",
+                                               exit_code=0 if status == "exited" else None,
+                                               stdout="Пример", stderr="err"),
+                ) as launch:
+                    reply = await client.call_tool("system_prepare_command", args)
+                    self.assertFalse(reply.isError, reply)
+                    oid = reply.structuredContent["data"]["operation_id"]
+                    op = self.ops.get(oid)
+                    self.assertTrue(op.plan.elevation)
+                    self.assertEqual(op.plan.risk, "admin_command")
+                    self.assertEqual(op.plan.steps[0].command, args["command"])
+                    conflict = await client.call_tool("system_prepare_command", dict(args, elevated=False))
+                    self.assertTrue(conflict.isError)
+                    launch.assert_not_called()
+                    self.ops.decide(oid, op.digest, status != "denied")
+                    self.jobs.wake.set()
+                    async with asyncio.timeout(5):
+                        while self.ops.get(oid).state in ("approved", "running"):
+                            await asyncio.sleep(.02)
+                    result = await client.call_tool("system_get_command_result", {"operation_id": oid})
+                    data = result.structuredContent["data"]
+                    self.assertEqual(data["state"], state)
+                    if status == "denied":
+                        launch.assert_not_called()
+                        continue
+                    self.assertEqual(data["summary"]["status"], status)
+                    if status == "exited":
+                        self.assertEqual(data["output"]["stdout"], "Пример")
+                        self.assertEqual(data["output"]["stderr"], "err")
+                        self.assertEqual(data["output"]["exit_code"], 0)
+                    repeated = await client.call_tool("system_prepare_command", args)
+                    self.assertEqual(repeated.structuredContent["data"]["operation_id"], oid)
+                    launch.assert_called_once()
+                    self.assertEqual(launch.call_args.args[2], "admin")
+                    self.access.set_grant(admin, False)
+                    hidden = await client.call_tool("system_get_command_result", {"operation_id": oid})
+                    self.assertTrue(hidden.isError)
+                    self.access.set_grant(admin, True)
+
+    async def test_admin_revoked_and_ordinary_routing(self):
+        self.access.set_grant("system_command_admin", True)
+        op = await self.prepare(elevated=True)
+        self.ops.decide(op.plan.operation_id, op.digest, True)
+        self.access.set_grant("system_command_admin", False)
+        self.access.set_grant("system_command_admin", True)
+        with patch.object(command_uac, "_exchange") as launch:
+            self.ops.execute(self.ops.get(op.plan.operation_id).task_id)
+            launch.assert_not_called()
+        self.assertEqual(self.ops.get(op.plan.operation_id).error, "permission_denied")
+        ordinary = await self.prepare(idempotency_key="limited")
+        with patch.object(command_uac, "_admin", return_value=True), patch.object(
+                command_uac, "_exchange") as launch, patch.object(command_windows, "run") as direct:
+            for plan in (ordinary.plan, op.plan):
+                command_uac.dispatch(plan, lambda: None)
+                self.assertEqual(launch.call_args.args[2], "ordinary")
+            direct.assert_not_called()
+
     async def test_grants_validation_and_recovery(self):
         for grant in GRANTS:
             self.access.set_grant(grant, False)
             reply = await self.gateway.call_tool("system_prepare_command", self.args)
             self.assertTrue(reply.isError)
             self.access.set_grant(grant, True)
-        for params in ({"elevated": True}, {"cwd": ".."}, {"command": "echo\u202etest"},
+        for params in ({"elevated": True}, {"elevated": "true"}, {"cwd": ".."}, {"command": "echo\u202etest"},
                        {"timeout": 121}, {"command": "\x00"}, {"shell":"bash"}):
             reply = await self.gateway.call_tool("system_prepare_command", self.args | params)
             self.assertTrue(reply.isError)
@@ -356,3 +422,52 @@ class NativeCommandFailures(unittest.TestCase):
         if phase == "monitor":
             self.assertGreater(len(processes), 1, "ping.exe never started")
         return handles
+
+
+class CommandChannelTests(unittest.TestCase):
+    def setUp(self):
+        from marvin.core.command_plan import CommandPlan
+        from marvin.core.operations import canonical, sha
+
+        self.plan = CommandPlan(operation_id="a"*32, profile="b"*64, expires=int(time.time())+60,
+                                elevation=True, risk="admin_command",
+                                steps=(CommandStep(shell="cmd", command="echo approved", cwd="C:\\", timeout=2),))
+        text = canonical(self.plan.model_dump(mode="json"))
+        self.digest, self.wire = sha(text), text.encode()
+
+    def test_exact_plan_and_revocation_across_pipe(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from multiprocessing import Pipe
+
+        for revoke in (False, True):
+            checks = []
+            def authorize():
+                checks.append(True)
+                if revoke and len(checks) > 1:
+                    raise ValueError("permission_denied")
+
+            parent, child = Pipe()
+            with parent, child, ThreadPoolExecutor(1) as pool, patch.object(
+                    command_windows, "run", return_value=CommandOutput(status="exited", exit_code=0)) as run:
+                worker = pool.submit(command_uac._worker, child, "admin", self.digest)
+                result = command_uac._serve(parent, self.wire, authorize, self.plan.expires)
+                worker.result(timeout=5)
+                if revoke:
+                    self.assertEqual(result.status, "permission_denied")
+                    run.assert_not_called()
+                else:
+                    self.assertEqual(result.status, "exited")
+                    self.assertEqual(run.call_args.args[0], self.plan.steps[0])
+                    self.assertTrue(run.call_args.kwargs["elevated"])
+
+    def test_substitution_and_lost_result(self):
+        from unittest.mock import Mock
+        pipe = Mock()
+        pipe.recv_bytes.return_value = self.wire.replace(b"approved", b"changed")
+        with patch.object(command_windows, "run") as run, self.assertRaises(PermissionError):
+            command_uac._worker(pipe, "admin", self.digest)
+        run.assert_not_called()
+        pipe.recv_bytes.side_effect = [b"R", EOFError()]
+        result = command_uac._serve(pipe, self.wire, lambda: None, self.plan.expires)
+        self.assertEqual(result.status, "needs_review")
+        self.assertIsNone(result.exit_code)

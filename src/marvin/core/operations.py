@@ -407,7 +407,7 @@ class Operations:
                 if isinstance(op.plan, FilePlan):
                     title = f"Файловая операция · {len(op.plan.steps)}"
                 elif isinstance(op.plan, CommandPlan):
-                    title = "Команда · " + op.plan.steps[0].shell
+                    title = ("Администратор · " if op.plan.elevation else "Команда · ") + op.plan.steps[0].shell
                 elif isinstance(op.plan, LifecyclePlan):
                     step = op.plan.steps[0]
                     verb = {"launch": "Запуск", "close": "Закрытие", "terminate": "Завершение", "uninstall": "Удаление"}[step.method]
@@ -578,7 +578,7 @@ class Operations:
         if status == "exited":
             state = "succeeded" if result.exit_code == 0 else "failed"
             error = None if result.exit_code == 0 else "nonzero_exit"
-        elif status in ("cancelled", "permission_denied"):
+        elif status in ("cancelled", "permission_denied", "uac_cancelled"):
             state, error = "cancelled", status
         elif status in ("termination_unverified", "needs_review"):
             state, error = "needs_review", status

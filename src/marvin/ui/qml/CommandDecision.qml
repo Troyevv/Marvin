@@ -6,6 +6,7 @@ ColumnLayout {
     required property var operation
     readonly property var step: operation.plan?.steps?.[0] || ({})
     readonly property var summary: operation.command_result || ({})
+    readonly property bool admin: operation.plan?.elevation === true
     readonly property bool review: operation.kind === "plan"
     spacing: 12
     SectionTitle {
@@ -17,11 +18,13 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: decision.review
         warning: true
-        message: "Инициатор MCP не подтверждён. Команда получит ваши права Windows, включая доступ к файлам и сети. Подтверждение разрешает передать вывод через MCP. Текст команды останется в истории. Откат недоступен."
+        message: decision.admin
+                 ? "Инициатор MCP не подтверждён. После согласия Marvin запросит UAC для этой команды. Она получит права администратора и сможет изменить Windows. Вывод передаётся через MCP, текст остаётся в истории. Откат недоступен."
+                 : "Инициатор MCP не подтверждён. Команда получит ваши права Windows, включая доступ к файлам и сети. Подтверждение разрешает передать вывод через MCP. Текст команды останется в истории. Откат недоступен."
     }
     Txt { Layout.fillWidth: true; strong: true; text: "Рабочая папка" }
     Txt { Layout.fillWidth: true; text: decision.step.cwd || ""; wrapMode: Text.WrapAnywhere }
-    Txt { Layout.fillWidth: true; strong: true; text: "Команда без повышения прав" }
+    Txt { Layout.fillWidth: true; strong: true; text: decision.admin ? "Команда от имени администратора" : "Команда без повышения прав"; color: decision.admin ? Theme.amber : Theme.text }
     Card {
         Layout.fillWidth: true
         Txt {
@@ -54,7 +57,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: !!decision.operation.error
         color: Theme.amber
-        text: ({"nonzero_exit":"Интерпретатор вернул ошибку.", "launch_failed":"Windows не запустила команду.",
+        text: ({"uac_cancelled":"Запрос UAC отменён. Команда не запускалась.", "nonzero_exit":"Интерпретатор вернул ошибку.", "launch_failed":"Windows не запустила команду.",
                 "termination_unverified":"Завершение всех процессов не подтверждено.",
                 "timeout":"Время выполнения истекло."})[decision.operation.error] || Theme.error(decision.operation.error)
     }
