@@ -1,0 +1,20 @@
+name: PRO-01 isolated desktop
+on:
+  push:
+    branches: [qa/165-window-lab]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-11-arm
+    timeout-minutes: 5
+    steps:
+      - name: Verify fresh interactive Windows session
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber
+          Get-Process explorer | Select-Object ProcessName,SessionId
+          Add-Type -AssemblyName System.Windows.Forms
+          [Windows.Forms.Screen]::AllScreens | Select-Object Bounds,Primary
+          if (!(Get-Process explorer) -or !( [Environment]::UserInteractive )) { throw 'No interactive session' }
+          if ((Test-Path "$env:LOCALAPPDATA/MarvinApp") -or (Test-Path "$env:LOCALAPPDATA/Marvin")) { throw 'Not a clean VM' }
