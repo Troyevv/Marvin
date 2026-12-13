@@ -14,6 +14,7 @@ from uuid import uuid4
 from marvin.core.command_plan import CommandOutput, CommandPlan
 from marvin.core.elevation import wait_for_launch
 from marvin.core.operations import canonical
+from marvin.core.ordinary import create_process, elevated as _admin
 
 from . import command_windows
 
@@ -35,15 +36,6 @@ def _token():
     import win32security as sec
 
     return sec.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
-
-
-def _admin():
-    if os.name != "nt":
-        return False
-    import win32security as sec
-
-    with closing(_token()) as token:
-        return bool(sec.GetTokenInformation(token, sec.TokenElevation))
 
 
 def require_admin():
@@ -88,41 +80,15 @@ def _runas(exe, args):
 
 
 def _ordinary(exe, args):
-    """Start only our fixed worker with the same user's linked limited token."""
-    from ctypes import wintypes as w
-    import pywintypes
-    import win32security as sec
+    """Use the same ordinary primary token as the fixed providers in #175."""
+    import win32process
 
-    class Startup(ctypes.Structure):
-        _fields_ = [
-            ("cb", w.DWORD), ("reserved", w.LPWSTR), ("desktop", w.LPWSTR), ("title", w.LPWSTR),
-            ("geometry", w.DWORD * 7), ("flags", w.DWORD), ("show", w.WORD),
-            ("length", w.WORD), ("data", w.LPVOID), ("stdio", w.HANDLE * 3),
-        ]
-
-    class Process(ctypes.Structure):
-        _fields_ = [("process", w.HANDLE), ("thread", w.HANDLE), ("pid", w.DWORD), ("tid", w.DWORD)]
-
-    start = ctypes.WinDLL("advapi32", use_last_error=True).CreateProcessWithTokenW
-    start.argtypes = [w.HANDLE, w.DWORD, w.LPCWSTR, w.LPWSTR, w.DWORD, w.LPVOID, w.LPCWSTR,
-                      ctypes.POINTER(Startup), ctypes.POINTER(Process)]
-    start.restype = w.BOOL
-    try:
-        with closing(_token()) as current, closing(sec.GetTokenInformation(current, sec.TokenLinkedToken)) as limited:
-            if (_identity(current) != _identity(limited)
-                    or sec.GetTokenInformation(limited, sec.TokenElevation)
-                    or sec.GetTokenInformation(limited, sec.TokenElevationType) != 3):  # Limited
-                raise PermissionError("permission_denied")
-            si, pi = Startup(), Process()
-            si.cb = ctypes.sizeof(si)
-            line = ctypes.create_unicode_buffer(subprocess.list2cmdline([str(exe), *args]))
-            if not start(int(limited), 0, str(exe), line, subprocess.CREATE_NO_WINDOW, None,
-                         str(exe.parent), ctypes.byref(si), ctypes.byref(pi)):
-                raise ctypes.WinError(ctypes.get_last_error())
-            pywintypes.HANDLE(pi.thread).Close()
-            return pywintypes.HANDLE(pi.process)
-    except pywintypes.error as exc:
-        raise PermissionError("permission_denied") from exc
+    process, thread, _, _ = create_process(
+        str(exe), subprocess.list2cmdline([str(exe), *args]), None, None, False,
+        subprocess.CREATE_NO_WINDOW, None, str(exe.parent), win32process.STARTUPINFO(),
+    )
+    thread.Close()
+    return process
 
 
 @contextmanager
@@ -259,6 +225,12 @@ def _worker(pipe, mode, digest):
     try:
         authorize()
         if mode == "ordinary" and plan.elevation:
+            # Only the limited half of a split token can request fresh consent.
+            # A restricted token on a non-UAC host is for ordinary commands only.
+            import win32security as sec
+            with closing(_token()) as token:
+                if sec.GetTokenInformation(token, sec.TokenElevationType) != sec.TokenElevationTypeLimited:
+                    raise PermissionError
             result = _exchange(plan, authorize, "admin")
         else:
             result = command_windows.run(plan.steps[0], authorize, elevated=plan.elevation)

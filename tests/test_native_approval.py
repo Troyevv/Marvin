@@ -461,7 +461,8 @@ class ElevatedCommandTest(unittest.TestCase):
             return CommandPlan(operation_id=uuid4().hex, profile="a"*64, expires=int(time.time())+120,
                                elevation=admin, risk="admin_command" if admin else "user_command",
                                steps=(CommandStep(shell=interpreter, command=command,
-                                                  cwd=str(root), timeout=timeout),))
+                                                  cwd=str(root if admin else Path(sys.executable).parent),
+                                                  timeout=timeout),))
 
         probe = ("[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())"
                  ".IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)")
@@ -496,8 +497,8 @@ class ElevatedCommandTest(unittest.TestCase):
             split = sec.GetTokenInformation(token, sec.TokenElevationType) == 2
         ordinary = uac.dispatch(plan(probe, admin=False), lambda: None)
         print("Command linked limited token available:", split, "outcome:", ordinary.status, flush=True)
-        if split:
-            self.assertEqual(ordinary.status, "exited", ordinary)
-            self.assertIn("False", ordinary.stdout)
-        else:
-            self.assertEqual(ordinary.status, "permission_denied", ordinary)
+        self.assertEqual(ordinary.status, "exited", ordinary)
+        self.assertIn("False", ordinary.stdout)
+        if not split:
+            blocked = uac.dispatch(plan(probe), lambda: None)
+            self.assertEqual(blocked.status, "permission_denied", blocked)
