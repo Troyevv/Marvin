@@ -27,7 +27,7 @@ var observations = {absent:"Нет сведений", unavailable:"Источн�
                     stale:"Наблюдение устарело", fresh:"Наблюдение актуально"}
 
 function approvalText(lease) {
-    const reasons = {lifetime: "Получатель запрашивает подписку без срока", new_receiver: "Новый получатель", receiver_changed: "Адрес получателя изменился",
+    const reasons = {key_changed: "Ключ получателя изменился", lifetime: "Получатель запрашивает подписку без срока", new_receiver: "Новый получатель", receiver_changed: "Адрес получателя изменился",
         identity_changed: "Сохранённая подписка относится к другой идентичности устройства или канала",
         grant_changed: "Права изменились или сохранённое согласие требует обновления", expired: "Срок подписки истёк"}
     return (reasons[lease?.approval_reason] || "Подтвердите адрес") +
@@ -41,7 +41,7 @@ function verification(lease) {
 }
 var subscriptionStates = {
     pr_testing: isolated, challenge_failed: "Ошибка проверки получателя",
-    idle: "Ожидается запрос регистрации", revoked: "Согласие отозвано", waiting_approval: "Ожидается локальное подтверждение",
+    unsubscribed: "Получатель отменил подписку", idle: "Ожидается запрос регистрации", revoked: "Согласие отозвано", waiting_approval: "Ожидается локальное подтверждение",
     approved: "Получатель подтверждён · ожидаем регистрацию", verifying: "Проверяется обратное соединение",
     registered: "Подписка зарегистрирована", expired: "Срок подписки истёк", restore_required: "Требуется восстановление подписки",
     permission_error: "Нет доступа к событиям", delivery_error: "Ошибка доставки",
@@ -60,6 +60,8 @@ var registration = {
     "challenge.timeout":"Истёк срок проверки", "challenge.dns_error":"Ошибка разрешения адреса",
     "challenge.tls_error":"Ошибка защищённого соединения", "challenge.connection_error":"Соединение не установлено",
     "challenge.verified":"Получатель подтвердил проверку", "subscription.saved":"Подписка сохранена",
+    "consent.saved":"Согласие сохранено до отзыва", "consent.unreadable":"Не удалось прочитать согласие",
+    "approval.expired":"Срок предложения истёк", "approval.rejected":"Получатель отклонён",
     "subscription.resumed":"Сохранённая подписка восстановлена",
     "subscription.lifetime":"Запрошенный срок", "subscription.disconnected":"Причина прекращения подписки",
     "subscription.expired":"Срок аренды закончился",

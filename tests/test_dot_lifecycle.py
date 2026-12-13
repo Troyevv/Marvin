@@ -278,6 +278,95 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.module.requests.describe()["subscribed"])
 
 
+    async def test_update_and_rollback_preserve_expired_consent_and_live_leases(self):
+        from marvin.updates.transaction import duplicate_profile, migrate
+
+        self.channels[0].expire_lease(self.channels[0].sub.expires)
+        original = self.profile
+        expected = [c.file.load_consent() for c in self.channels]
+        saved = [c.file.load() for c in self.channels]
+        self.assertTrue(all(expected))
+        await self.module.stop()
+        candidate = Path(self.enterContext(tempfile.TemporaryDirectory())) / "trial"
+        await asyncio.to_thread(duplicate_profile, original, candidate)
+        await asyncio.to_thread(migrate, candidate)
+        for location in (candidate, original):
+            self.profile = location
+            self.stores = {name: Store(location, name) for name in ("core", "dot")}
+            for store in self.stores.values():
+                self.addCleanup(store.close)
+            self.open_runtime()
+            await self.registry.change("dot", self.registry.settings()["dot"])
+            self.access.restore_policy()
+            self.assertEqual([c.describe()["subscribed"] for c in self.channels], [False, True, True])
+            self.assertEqual([c.consent for c in self.channels], expected)
+            self.assertEqual([c.file.load() for c in self.channels], saved)
+            await self.module.stop()
+
+    async def test_primary_write_failure_cannot_leave_unrevocable_consent(self):
+        channel = self.channels[0]
+        channel.reset()
+        replace = Path.replace
+
+        def locked(source, dest):
+            if dest == channel.file.path:
+                raise PermissionError("locked primary")
+            return replace(source, dest)
+
+        with patch.object(Path, "replace", locked), self.assertRaisesRegex(ValueError, "storage_unavailable"):
+            await self.subscribe(channel)
+        self.assertFalse(channel.describe()["subscribed"])
+        self.assertTrue(channel.describe()["consent_saved"])
+        channel.reset()
+        self.assertIsNone(channel.file.load_consent())
+
+    async def test_refresh_does_not_consume_pending_replacement_decision(self):
+        channel = self.channels[0]
+        params = {"name": channel.name, "delivery": {"mode": "webhook", "url": "https://example.org/other",
+                  "secret": "whsec_" + base64.b64encode(b"B" * 32).decode()}}
+        channel.approval_seconds = .04
+        with self.assertRaisesRegex(ValueError, "approval_required"):
+            await channel.rpc("events/subscribe", params)
+        token = channel.describe()["proposal_token"]
+        await channel.rpc("events/subscribe", {"name": channel.name, "delivery": {
+            "mode": "webhook", "url": channel.sub.url,
+            "secret": "whsec_" + base64.b64encode(channel.sub.key).decode()}})
+        channel.approve(params["delivery"]["url"], token)
+        await channel.rpc("events/subscribe", params)
+        self.assertEqual(channel.sub.url, params["delivery"]["url"])
+
+    async def test_rejection_expiry_and_queued_rotation_cannot_replace_a_withdrawal(self):
+        for channel in self.channels:
+            url = channel.sub.url
+            params = {"name": channel.name, "delivery": {"url": url, "mode": "webhook",
+                      "secret": "whsec_" + base64.b64encode(b"N" * 32).decode()}}
+            for decision in ("reject", "expire", "unsubscribe"):
+                first = asyncio.create_task(channel.rpc("events/subscribe", params))
+                async with asyncio.timeout(3):
+                    while not channel.pending_url:
+                        await asyncio.sleep(.01)
+                token = channel.describe()["proposal_token"]
+                if decision == "reject":
+                    await self.runtime.handle(ipc.DotCommand(
+                        op="dot_panel", action="reject_receiver", key=url, panel_token=self.runtime.windows.panel_token,
+                        changes={"event_name": channel.name, "proposal_token": token}))
+                elif decision == "expire":
+                    channel.proposal_until = time.monotonic() - 1
+                    self.assertFalse(channel.describe()["pending_url"])
+                    first.cancel()
+                else:
+                    queued = asyncio.create_task(channel.rpc("events/subscribe", params))
+                    await asyncio.sleep(0)
+                    await channel.rpc("events/unsubscribe", params)
+                    with self.assertRaisesRegex(ValueError, "permission_denied"):
+                        await asyncio.wait_for(queued, 2)
+                with self.assertRaises((ValueError, asyncio.CancelledError)):
+                    await first
+                with self.assertRaisesRegex(ValueError, "stale_target"):
+                    channel.approve(url, token)
+                self.assertEqual(channel.describe()["subscribed"], decision != "unsubscribe")
+                self.assertEqual(channel.describe()["consent_saved"], decision != "unsubscribe")
+
     async def test_panel_decision_is_bound_to_the_presented_registration_attempt(self):
         channel = self.module.requests
         url = "https://test.invalid/replacement"
@@ -353,6 +442,7 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
 
         original = self.profile, self.stores
         registered = leases()
+        consent = [c.file.consent_path.read_bytes() for c in self.channels]
         device = self.module.requests.device
         self.module.service.configure({"frequency": "always"})
         self.module.requests.proactive.configure({"level": "active"})
@@ -388,6 +478,8 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         self.access.restore_policy()
         self.assertEqual(self.module.state, "running")
         self.assertEqual(leases(), registered)
+        self.assertEqual([c.file.consent_path.read_bytes() for c in self.channels], consent)
+        self.assertTrue(all(c.describe()["consent_saved"] for c in self.channels))
         self.assertEqual(self.module.requests.device, device)
         self.assertEqual(self.module.service.local_snapshot()["preferences"]["frequency"], "always")
         self.assertEqual(self.module.requests.proactive.snapshot()["policy"]["level"], "active")
@@ -551,6 +643,34 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
             await self.policy("dot_events", "denied")
             await self.policy("dot_events", "always")
             self.assertEqual([c.describe()["subscribed"] for c in self.channels], [False, False, True])
+
+    async def test_expired_consent_survives_restart_until_unsubscribe_or_revoke(self):
+        urls = [c.sub.url for c in self.channels]
+        deadline = max(c.sub.expires for c in self.channels)
+        self.module.service.configure({"frequency": "new"})
+        with patch("time.time", return_value=deadline + 1):
+            for c in self.channels:
+                self.assertEqual(c.describe()["state"], "expired")
+                self.assertTrue(c.describe()["consent_saved"])
+                self.assertFalse(c.file.path.exists())
+            await self.module.stop()
+            self.open_runtime()
+            await self.toggle(True)
+            self.access.restore_policy()
+            for c, url in zip(self.channels, urls, strict=True):
+                self.assertTrue(c.describe()["consent_saved"])
+                self.assertFalse(c.describe()["subscribed"])
+                args = {"name": c.name, "delivery": {"mode": "webhook", "url": url}}
+                await c.rpc("events/unsubscribe", dict(args, delivery=dict(args["delivery"], url=url+"x")))
+                self.assertTrue(c.describe()["consent_saved"])
+                for _ in range(2):
+                    self.assertEqual(await c.rpc("events/unsubscribe", args), {})
+                self.assertFalse(c.describe()["consent_saved"])
+                self.assertEqual(c.describe()["state"], "unsubscribed")
+                await self.subscribe(c)
+                self.assertTrue(c.describe()["consent_saved"])
+                c.reset()
+                self.assertFalse(c.describe()["consent_saved"])
 
     async def test_expiry_keeps_last_verified_times_without_restoring_credentials(self):
         c = self.channels[0]
