@@ -276,7 +276,13 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None):
 if __name__ == "__main__":
     if sys.argv[-1] == "--ordinary":
         from marvin.system.native_directory_scan import require_ordinary_token
+        from marvin.updates.transaction import installed
+        from marvin.system.file_scope import FileScope
         require_ordinary_token()
+        assert installed(), "Expected the ordinary user's installed runtime"
+        # Surface inaccessible install ancestors before Registry reduces the
+        # exception to a degraded module and the UI waits for startup.
+        FileScope(Path(sys.argv[1]))
         sys.argv.pop()
         with patch.object(audit, "operate", operate):
             audit.main()
@@ -288,7 +294,7 @@ if __name__ == "__main__":
         out.mkdir(parents=True, exist_ok=True)
         script = Path(__file__).with_name("installed_system_account.ps1")
         result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(script),
-                                 "-Python", sys.executable, "-OutputDirectory", str(out / "monitor")])
+                                 "-OutputDirectory", str(out / "monitor")])
         # Exercise the signed package independently, retaining either failure.
         exercise(out)
         result.check_returncode()
