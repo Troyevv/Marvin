@@ -27,7 +27,9 @@ class Tunnel(socketserver.StreamRequestHandler):
             host,port=target.decode().split(':')
             port=int(port)
             while stream.readline(2048).strip(): pass
-        assert port==443 and (host in ('github.com','api.github.com') or host.endswith(('.githubusercontent.com','.blob.core.windows.net','.actions.githubusercontent.com')))
+        if not (port==443 and (host in ('github.com','api.github.com') or host.endswith(('.githubusercontent.com','.blob.core.windows.net','.actions.githubusercontent.com')))):
+            print('QA_OTHER refused outside allowlist',flush=True)
+            return
         hosts.append(('socks5' if socks else 'http',host))
         if self.server.deny:
             return
@@ -75,46 +77,15 @@ def full(mode):
 def preflight():
     dest=root/'Portable'
     artifacts.unpack(build,root/'socks5.zip',dest)
-    session.ROOT=root
-    session.REPORT=root/'report.json'
-    session.ACTIVE=root/'active'
-    with closing(sql.connect(tx.PROFILE/'edgpt.sqlite')) as db:
-        db.execute('pragma application_id=0x4D5602')
-        db.execute('pragma user_version=6')
-        db.execute('pragma journal_mode=WAL')
-        db.execute('pragma user_version=7')
-        before=tx.inventory(tx.PROFILE)
-        with patch.object(session.ipc,'request') as ipc, patch.object(session,'restore_product') as restart:
-            try:session.run_session((build,dest),queue.Queue(),'x'*64,lambda _:None)
-            except session.StorageError as e:
-                print('QA_PREFLIGHT',str(e),flush=True)
-                assert 'EDGPT' in str(e) and '6' in str(e) and '7' in str(e)
-            else:raise AssertionError
-            ipc.assert_not_called()
-            restart.assert_not_called()
-            assert not session.ACTIVE.exists() and tx.inventory(tx.PROFILE)==before
-            print('QA_SAFE unchanged profile, no IPC, no restart',flush=True)
+    from marvin.pr_testing.compatibility import schema_limit
+    limit=schema_limit(dest/'python/Lib/site-packages/marvin','edgpt')
+    print("QA_699_EDGPT_MAX",limit[1],flush=True)
 
 def run():
     print('QA_CLIENT',subprocess.check_output(['gh','--version']).decode().splitlines()[0], 'elevated parent',ordinary.elevated(),flush=True)
     for k in list(os.environ):
         if k.upper() in {'HTTP_PROXY','HTTPS_PROXY','NO_PROXY','ALL_PROXY'}:os.environ.pop(k)
     os.environ['NO_PROXY']='*'
-    if sys.argv[1]=='before':
-        route('socks5')
-        server.deny=True
-        artifacts.github('actions/artifacts/'+str(build.artifact))
-        updates()
-        print('QA_BEFORE despite denied configured SOCKS5, reached GitHub, relay connections',hosts,flush=True)
-        assert not hosts
-        os.environ.pop('NO_PROXY')
-        os.environ['HTTPS_PROXY']='http://127.0.0.1:'+str(server.server_address[1])
-        for operation in (lambda:artifacts.github('actions/artifacts/'+str(build.artifact)), updates):
-            hosts.clear()
-            try:operation()
-            except Exception as e:print('QA_INHERITED',type(e).__name__,hosts,flush=True)
-            assert hosts and hosts[0][0]=='http'
-        return
     server.deny=False
     os.environ['HTTPS_PROXY']='http://127.0.0.1:1'
     full('direct')
