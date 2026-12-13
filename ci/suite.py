@@ -47,7 +47,7 @@ def ordinary_analysis_case(test_id):
         # current product pipeline. Preserve its original ordinary-token gate.
         return test_id != "test_system_index_status.IndexStatusTests.test_elevated_index_refusal_keeps_the_public_reason_and_hides_analytics"
     return module in {
-        "test_system_files", "test_file_analytics", "test_system_scan_cost", "test_native_file_snapshot", "test_native_directory_scan",
+        "test_system_commands", "test_system_files", "test_file_analytics", "test_system_scan_cost", "test_native_file_snapshot", "test_native_directory_scan",
         "test_snapshot_visibility", "test_snapshot_visibility_windows", "test_file_analytics_migration", "test_volume_history",
         "test_file_analysis_security",
     }
