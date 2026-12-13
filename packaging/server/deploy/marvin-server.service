@@ -7,6 +7,7 @@ Type=exec
 User=marvin
 Group=marvin
 LoadCredential=marvin-route:/etc/marvin-server/marvin-route
+EnvironmentFile=-/etc/marvin-server/administration.env
 ExecStart=/opt/marvin-server/current/python/bin/python3.12 -IB -m marvin.server --systemd --profile /var/lib/marvin-server/state
 ExecStartPost=/opt/marvin-server/current/python/bin/python3.12 -IB /opt/marvin-server/current/ready.py
 Restart=on-failure

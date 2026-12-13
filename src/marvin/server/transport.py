@@ -21,7 +21,8 @@ from marvin.core.modules import Module
 from marvin.mcp.groups import ProviderTool
 
 from .credentials import read_key, service_secret
-from .runtime import Core, check_device, server_policy
+from .runtime import Core, check_device, server_policy, profile_path
+from .shell import Shell, admin_session
 
 
 class Empty(Model):
@@ -100,8 +101,24 @@ class LocalMCP:
                 atomic_write(path, secrets.token_hex(32).encode())
             self.read_secret = partial(route_secret, path)
         self.key = self.read_secret()
+        self.shell = None
+        self.admin_key = None
         self.app = self.gateway.streamable_http_app()
         self.version = version("marvin-server")
+
+    def enable_admin(self, directory):
+        self.admin_path = profile_path(directory / "admin-route")
+        self.admin_key = route_secret(self.admin_path)
+        if secrets.compare_digest(self.key, self.admin_key):
+            raise ValueError("conflict")
+        self.shell = Shell(self.core)
+        return self.shell
+
+    def admin_valid(self):
+        try:
+            return secrets.compare_digest(self.admin_key, route_secret(self.admin_path))
+        except (ValueError, OSError):
+            return False
 
     def phase(self, name):
         if name == "n8n" and self.core.registry.workflow_problem:
@@ -164,14 +181,31 @@ class LocalMCP:
             response = JSONResponse(status.model_dump(), status_code=200 if status.ready else 503)
         elif path == "/mcp":
             keys = headers.getlist("x-marvin-origin")
-            if len(keys) != 1 or not secrets.compare_digest(keys[0].encode("latin-1"), self.key):
+            key = keys[0].encode("latin-1") if len(keys) == 1 else b""
+            admin = self.shell is not None and secrets.compare_digest(key, self.admin_key)
+            if admin and not await asyncio.to_thread(self.admin_valid):
+                self.shell.close("revoked")
+                response = Response(status_code=403)
+            elif not admin and not secrets.compare_digest(key, self.key):
                 response = Response(status_code=403)
             elif not (await self.status()).ready:
                 response = Response(status_code=503)
             else:
                 # The origin credential is for this boundary only.
                 scope = dict(scope, headers=[h for h in scope["headers"] if h[0] != b"x-marvin-origin"])
-                return await self.app(scope, receive, send)
+                if admin:
+                    self.shell.expire()
+                session = self.shell.session if admin else None
+                token = admin_session.set(session)
+                try:
+                    if session:
+                        try:
+                            self.shell.publish()
+                        except ValueError:
+                            return await Response(status_code=403)(scope, receive, send)
+                    return await self.app(scope, receive, send)
+                finally:
+                    admin_session.reset(token)
         else:
             response = Response(status_code=404)
         await response(scope, receive, send)

@@ -1,0 +1,38 @@
+[Unit]
+Description=Marvin Server administrative MCP tunnel
+After=network-online.target marvin-server.service
+Requires=marvin-server.service
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=marvin-admin-tunnel
+Group=marvin-admin-tunnel
+RuntimeDirectory=marvin-admin-tunnel
+RuntimeDirectoryMode=0700
+EnvironmentFile=/etc/marvin-server/admin-tunnel.env
+LoadCredential=admin-route:/etc/marvin-server/admin-route
+LoadCredential=control-plane:/etc/marvin-server/admin-control-plane
+ExecStartPre=/opt/marvin-server/current/python/bin/python3.12 -IB /opt/marvin-server/current/ready.py
+ExecStart=/opt/marvin-server/current/tunnel-client run \
+    --control-plane.api-key=file:%d/control-plane \
+    --mcp.server-url=http://127.0.0.1:8766/mcp \
+    "--mcp.extra-headers=X-Marvin-Origin: file:%d/admin-route" \
+    --mcp.oauth-discovery=disabled \
+    --health.unix-socket=/run/marvin-admin-tunnel/health.sock \
+    --admin-ui.enabled=false --log.http-raw-unsafe=false --log.format=json --log.level=warn
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=60s
+TimeoutStopSec=30s
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=/var/lib/marvin-server
+
+[Install]
+WantedBy=multi-user.target
