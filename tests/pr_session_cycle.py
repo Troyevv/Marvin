@@ -21,6 +21,8 @@ def legacy_tunnel(target):
     # Production still accepts only the original audited digest.
     from marvin.core import tunnel
     source = Path(tunnel.__file__).read_text(encoding="utf8")
+    source = source.replace("import threading", "import tempfile\nimport threading", 1)
+    source = source.replace(", client_workspace\n", "\n").replace("client_workspace(", "tempfile.TemporaryDirectory(")
     source = source.replace("        from .ordinary import create_process\n", "")
     target.write_text(source.replace("self.pid, _ = create_process(", "self.pid, _ = win32process.CreateProcess("),
                       encoding="utf8")

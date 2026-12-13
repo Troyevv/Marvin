@@ -1,5 +1,6 @@
 """Resolve an EDGPT-compatible executable and install the vetted fallback per profile."""
 
+from contextlib import contextmanager
 import hashlib
 import os
 import platform
@@ -47,6 +48,18 @@ class Client:
 def check_cancelled(cancel):
     if cancel.is_set():
         raise InterruptedError("Подключение отменено")
+
+
+@contextmanager
+def client_workspace(*, dir):
+    from .config import prepare_profile
+    from .ordinary import elevated
+    with tempfile.TemporaryDirectory(dir=dir) as tmp:
+        # On Windows 0700 can grant the owner (Administrators) but not the
+        # linked token. Use the same user-only inheritable ACL as the profile.
+        if elevated():
+            prepare_profile(Path(tmp))
+        yield tmp
 
 
 def cli(binary, args, env):

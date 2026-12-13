@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
 from marvin.core import tunnel
-from marvin.core.config import Route, Settings
+from marvin.core.config import Route, Settings, prepare_profile
 
 
 def command_for(method, params):
@@ -139,6 +139,8 @@ def forward(profile, port, method, params, *, proxy=False, on_client=None, on_qu
         if on_queue is not None:
             on_queue(requests)
         requests.put(command_for(method, params))
+        # Match runtime.main, including user-only access for the health URL.
+        prepare_profile(profile)
         client = tunnel.Tunnel(profile, port, "local-test-only")
         name = "tunnel-client.exe" if os.name == "nt" else "tunnel-client"
         edgpt_dir = profile / "Programs" / "EDGPT" / "bin"

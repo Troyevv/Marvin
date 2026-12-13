@@ -355,7 +355,7 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
         import ctypes
         import sys
         from marvin.core import ordinary
-        from marvin.core.tunnel_client import cli
+        from marvin.core.tunnel_client import cli, client_workspace
 
         high = os.getenv("MARVIN_QA_ELEVATED") == "1"
         self.assertEqual(ordinary.elevated(), high)
@@ -364,11 +364,15 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(ctypes.windll.shell32.IsUserAnAdmin())
                 raise ValueError("test")
         self.assertEqual(bool(ctypes.windll.shell32.IsUserAnAdmin()), high)
-        program = ("import ctypes,win32api,win32security as s;"
+        program = ("import ctypes,win32api,win32security as s,os,pathlib;"
+                   "pathlib.Path(os.environ['TUNNEL_CLIENT_PROFILE_DIR'],'proof').touch();"
                    "t=s.OpenProcessToken(win32api.GetCurrentProcess(),8);"
                    "sid=s.GetTokenInformation(t,s.TokenIntegrityLevel)[0];"
                    "print(ctypes.windll.shell32.IsUserAnAdmin(),sid.GetSubAuthority(sid.GetSubAuthorityCount()-1))")
-        code, data = await asyncio.to_thread(cli, sys.executable, ["-I", "-c", program], os.environ.copy())
+        with client_workspace(dir=os.environ["MARVIN_TEST_NTFS_ROOT"]) as tmp:
+            env = dict(os.environ, TUNNEL_CLIENT_PROFILE_DIR=tmp)
+            code, data = await asyncio.to_thread(cli, sys.executable, ["-I", "-c", program], env)
+            self.assertTrue((Path(tmp) / "proof").is_file(), data[:160])
         self.assertEqual(code, 0, data[:160])
         admin, level = map(int, data.split())
         self.assertEqual(admin, 0)
