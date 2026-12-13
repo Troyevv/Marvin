@@ -68,7 +68,8 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 if ($argv[0] -eq 'tests/first_open_windows.py') {
     Start-Process "$env:SystemRoot\explorer.exe"
     Start-Sleep 5
-    & $Python -c 'import win32gui as g,win32process as w,psutil as p; h=g.FindWindow("Shell_TrayWnd",None); e=p.Process(w.GetWindowThreadProcessId(h)[1]); print("QA new shell",e.pid,e.username()==p.Process().username()); assert e.username()==p.Process().username()'
+    $ErrorActionPreference = "Continue"
+    & $Python ci/desktop_test.py *>> $log
     if ($LASTEXITCODE) {exit 2}
 }
 $ErrorActionPreference = 'Continue' 
