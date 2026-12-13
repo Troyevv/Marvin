@@ -1,0 +1,38 @@
+name: Marvin 204 PR status Windows 11
+on:
+  push:
+    branches: [qa/169-build-status]
+permissions:
+  contents: read
+jobs:
+  visual:
+    runs-on: windows-11-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: bb2b40443cacb140551ebbc08b04ad948a9221e0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --no-install-project --python-platform x86_64-pc-windows-msvc --python "$env:pythonLocation/python.exe"
+      - name: Windows Qt · PR statuses and explicit confirmation
+        shell: pwsh
+        env:
+          QT_QUICK_BACKEND: software
+          PYTHONPATH: src
+        run: |
+          foreach ($scale in @("1","1.5","2")) {
+            $env:QT_SCALE_FACTOR = $scale
+            .\.venv\Scripts\python.exe tests/pr_status_capture.py "$env:RUNNER_TEMP/visual/$scale"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Marvin-204-Qt-Windows11
+          path: ${{ runner.temp }}/visual/
+
