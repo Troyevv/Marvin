@@ -1,7 +1,7 @@
 name: PRO-01 isolated packages
 on:
   push:
-    branches: [qa/166-windows-lab]
+    branches: [qa/166-stability]
     paths: [.github/workflows/pro01-lab.yml, packaging/pro01-pack.ps1]
 permissions:
   contents: read
@@ -15,7 +15,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          ref: 38a3a121153637e35d71ca6ee8c0876444e56807
+          ref: 4d82a22f9a314b065e2d4fc9835cc3865138585b
           path: baseline
           persist-credentials: false
       - uses: actions/checkout@v6

@@ -1,7 +1,7 @@
 # Diagnostic branch only. No publish, no production key.
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-if ($env:GITHUB_ACTIONS -ne 'true' -or $env:GITHUB_REF -ne 'refs/heads/qa/166-windows-lab') { throw 'Wrong lab' }
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:GITHUB_REF -ne 'refs/heads/qa/166-stability') { throw 'Wrong lab' }
 $env:UV_LINK_MODE = 'copy'
 $proof = Join-Path $env:RUNNER_TEMP 'pro01-input'
 $python = (Resolve-Path .venv/Scripts/python.exe).Path
@@ -11,7 +11,7 @@ $env:MARVIN_SIGNING_KEY = $secret
 $key = & $python -c "import os,base64;from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as K;print(base64.b64encode(K.from_private_bytes(base64.b64decode(os.environ['MARVIN_SIGNING_KEY'])).public_key().public_bytes_raw()).decode())"
 Remove-Item Env:MARVIN_SIGNING_KEY
 
-foreach ($arm in 'instrumented','target') {
+foreach ($arm in 'baseline','instrumented','target') {
     $isTarget = $arm -eq 'target'
     $repo = if ($isTarget) { 'instrumented' } else { $arm }
     $version = if ($isTarget) { 'v0.1.2' } else { 'v0.1.0' }
@@ -39,9 +39,9 @@ foreach ($arm in 'instrumented','target') {
     New-Item -Type Directory $out | Out-Null
     if (!$isTarget) {
         Copy-Item "$dest/*-Setup.exe" $out
-        & $python -c "import sys;sys.path.insert(0,'tests');import release_history_fixture as f; f.VERSIONS=['v0.1.0'];f.build(f.Path(sys.argv[1]),'v0.1.0',sys.argv[2])" $proof $rev
+        & $python -c "import sys;sys.path.insert(0,'tests');import release_history_fixture as f; f.VERSIONS=['v0.1.0'];f.build(f.Path(sys.argv[1]),'v0.1.0',sys.argv[2])" $out $rev
         $env:MARVIN_SIGNING_KEY = $secret
-        & $python packaging/update-manifest.py $dest $version $rev "$proof/v0.1.0/release-notes-v1.json"
+        & $python packaging/update-manifest.py $dest $version $rev "$out/v0.1.0/release-notes-v1.json"
         Remove-Item Env:MARVIN_SIGNING_KEY
         Copy-Item "$dest/release-notes-v1.json*" $out
     } else {
