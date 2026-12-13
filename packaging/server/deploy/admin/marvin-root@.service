@@ -1,0 +1,17 @@
+[Unit]
+Description=Marvin one-use signed script
+BindsTo=marvin-server.service
+After=marvin-server.service
+
+[Service]
+Type=exec
+User=root
+StandardInput=socket
+StandardOutput=null
+StandardError=null
+ExecStart=/opt/marvin-server/current/python/bin/python3.12 -IB -m marvin.server.root_worker
+KillMode=control-group
+TimeoutStopSec=2s
+RuntimeMaxSec=126min
+UMask=0077
+LimitCORE=0
