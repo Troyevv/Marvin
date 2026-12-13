@@ -56,3 +56,27 @@ Thanks,
 Владелец согласовал поиск по действию пользователя через существующее согласие Command или Command + MCP. Внешний доступ по умолчанию выключен. Для системы разрешены до трёх обращений к Spansh — `GET /search/systems?q=…`, `GET /system/{id64}`, `POST /bodies/search` с единственным `system_id64`. Для верфи разрешён прежний `POST /stations/search` с фильтром `ships.name`. За границы ПК выходят имя или ID системы и фильтры поиска. Фильтры тела применяются локально. Обход внешних страниц, фоновое обновление, запись ответов на диск и EDSM в E3 отсутствуют.
 
 Это решение владельца для личного тестирования. Официального разрешения поставщика на использование внутренних POST и распространение не установлено. Для выпуска сохраняется проверка выше. При прямом запрете внешние запросы прекращаются. Наблюдения и ограничения приведены в [протоколе E3](../../../integration/EDGPT-E3.md).
+
+## X2 · Canonn и фотографии организмов
+
+Проверка 13.12.2026. У [EDEXO](../../../../src/marvin/edgpt/edexo/LICENSE) разделы SCOPE и THE PHOTOGRAPHS исключают снимки из лицензий на данные и код. В [NOTICE, Species photographs](../../../../src/marvin/edgpt/edexo/NOTICE.md#species-photographs) перечислены 179 снимков авторов для EDEXO и 17 снимков ED-DSN. Договорённость владельца сети с EDEXO не распространяется на Marvin.
+
+У Canonn [статья Fonticulua](https://canonn.science/codex/fonticulua/) и [исходные материалы](https://github.com/canonn-science/canonn.science/tree/a9ac300de441880629e2bc480f8eb70a8e644216/content/articles/fonticulua) позволяют сверять вид, цвет и подписи. В [форме Codex Samples](https://docs.google.com/forms/d/e/1FAIpQLSdtS-78k6MDb_L2RodLnVGoB3r2958SA5ARnufAEZxLeoRbhA/viewform) указано «include them in our tools». Подтверждения права на передачу снимков стороннему приложению не найдено. Лицензии на код Bioforge, EDMC-Canonn и логотипы CanonnMedia такого права не подтверждают. У SrvSurvey ссылки на общую коллекцию. Повторное использование клиентом не доказывает права на оригинал. Прямой доступ к сайту Canonn из проверяющей среды завершился таймаутом. Для путей статей использован репозиторий Canonn. Доступность сайта в браузере владельца требует проверки.
+
+По решению владельца X2 разрешена кнопка внешней статьи рода. Она открывает адрес из фиксированного списка, без телеметрии, координат и идентификаторов игрока. Сайт видит обычный запрос браузера, включая выбранный род. Фоновой загрузки, встраивания и кэширования снимков нет. После получения разрешения отдельно проверить условия Frontier для игрового контента и объём разрешения каждого автора. Только затем добавлять снимки с подтверждённым соответствием и метаданными.
+
+### Единый запрос Canonn на английском языке · черновик, не отправлен
+
+**Subject — Permission for credited offline use of Canonn’s Elite Dangerous surface biology photographs in Marvin**
+
+Hello Canonn Research Group,
+
+I maintain Marvin, a personal, non-commercial desktop assistant for Elite Dangerous. I would like to help players recognise organisms on the surface using real in-game photographs. May I use the rights-cleared part of your Codex Samples surface biology collection in Marvin’s EDGPT field guide?
+
+Could you confirm which contributors have authorised this reuse, whether you can grant it on their behalf, and which files or authors must be excluded? I would appreciate a single approved manifest or export with stable identifiers, genus, species, exact variant where known, image URL, photographer credit, original source link and applicable terms. Please also indicate any required Frontier acknowledgement or permissions that I must obtain separately.
+
+I would like to keep a local offline copy and create resized previews. Please specify separately whether the permission covers private use, storage in the project repository, and packaging in non-commercial test builds or releases. If bundling is excluded, would a user-initiated download for local use be permitted, and under what caching and rate limits?
+
+The guide would display the photographer’s chosen credit and link to Canonn and the original source. I will honour exclusions, corrections and removal requests. I do not intend to sell the images, use them to train models or present Marvin as an official Canonn or Frontier product.
+
+Thank you for your time and for documenting these discoveries.

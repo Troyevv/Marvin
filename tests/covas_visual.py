@@ -51,6 +51,12 @@ class SearchFixture(QObject):
     def refine(self, query):
         self.panel.actions.append(("refine",query))
 
+    surfaceMarked = Signal(bool)
+    @Slot(str,str,str,bool)
+    def markSurface(self,address,body,genus,skipped):
+        self.panel.actions.append(("mark",address,body,genus,skipped))
+        self.surfaceMarked.emit(True)
+
     saved = Signal(bool)
     libraryChanged = Signal()
     libraryState = Property("QVariantMap",lambda s:getattr(s,"book",{}),notify=libraryChanged)
@@ -393,6 +399,32 @@ def capture(profile, output):
     assert item(command, "atlasResearch").isVisible()
     click(command, "atlasResearch")
     assert panel.ui["section"] == "research"
+    from test_edgpt_surface import fix, FONT
+    fixture = cockpit.Flight()
+    try:
+        fixture.setUp()
+        fixture.append(*example())
+        fixture.page()
+        fix(fixture, 0, "Log")
+        fixture.page()
+        fix(fixture, 600, "Sample")
+        card = fixture.page()["cards"][0]
+        fix(fixture, 1026.5)
+        panel.view = dict(fixture.page()["flight"], primary=card)
+    finally:
+        fixture.doCleanups()
+    panel.flightChanged.emit()
+    snap(command, "surface-minimum")
+    assert item(command, "sampleRange").property("text")=="426 м"
+    assert item(command, "sampleProgress").property("text")=="2 из 3 образцов"
+    command.setProperty("availableWidth", 1651)
+    command.setProperty("availableHeight", 886)
+    snap(command, "surface")
+    click(command, "sampleGenus")
+    assert panel.actions[-1] == ("mark","1","2",FONT,True)
+    hud.show()
+    snap(hud, "surface-hud")
+    hud.hide()
     panel.view, panel.ui = before
     panel.flightChanged.emit()
     panel.flightUiChanged.emit()
