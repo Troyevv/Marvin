@@ -1,4 +1,6 @@
 """Disposable local harness. The trusted caller substitutes for the UI and authenticated transport."""
+import ctypes as ct
+import win32api
 import json
 import secrets
 import subprocess
@@ -67,7 +69,13 @@ class Probe:
         check({p for p in self.binding0.policy if p.is_relative_to(self.root)} == {self.root/'policy'})
         volume, identity = self.binding0.root_identity
         with self.scope.metadata_listing('.', self.token):
-            self.job = win32job.CreateJobObject(None, None)
+            # pywin32 311 requires a name here. Pass a real NULL to the Windows API.
+            create = ct.WinDLL("kernel32", use_last_error=True).CreateJobObjectW
+            create.argtypes = [ct.c_void_p, ct.c_wchar_p]
+            create.restype = ct.c_void_p
+            self.job = create(None, None)
+            if not self.job:
+                raise ct.WinError(ct.get_last_error())
             info = win32job.QueryInformationJobObject(self.job, win32job.JobObjectExtendedLimitInformation)
             info['BasicLimitInformation']['LimitFlags'] |= (win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE |
                                                             win32job.JOB_OBJECT_LIMIT_PROCESS_MEMORY)
@@ -164,7 +172,8 @@ class Probe:
                     self.p.kill()
         finally:
             if self.job:
-                self.job.Close()
+                win32api.CloseHandle(self.job)
+                self.job = None
             if self.timeout:
                 self.timeout.cancel()
             if self.p:

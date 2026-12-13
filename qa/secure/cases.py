@@ -142,7 +142,7 @@ def run(root):
     class Stopped(Exception):
         pass
     def cancel(b):
-        b.job.Close()
+        win32api.CloseHandle(b.job)
         b.job=None
         assert b.p.wait(3)!=0
         raise Stopped
