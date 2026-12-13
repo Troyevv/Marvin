@@ -41,9 +41,53 @@ def _drain(pipe, buffer):
     return len(chunk)
 
 
-def _monitor(job, process, pipes, timeout, encoding, check):
+def _stop_tree(job, process, until):
+    """Job accounting can reach zero before the process objects are signalled."""
+    import pywintypes
+    import win32api
+    import win32con
     import win32event
     import win32job
+    import win32process
+
+    def accounting():
+        return win32job.QueryInformationJobObject(job, win32job.JobObjectBasicAccountingInformation)
+
+    with ExitStack() as children:
+        handles = [process]
+        verified = False
+        try:
+            total = accounting()["TotalProcesses"]
+            shell = win32process.GetProcessId(process)
+            pids = win32job.QueryInformationJobObject(job, win32job.JobObjectBasicProcessIdList)
+            for pid in pids:
+                if pid == shell:
+                    continue
+                handle = win32api.OpenProcess(
+                    win32con.SYNCHRONIZE | win32con.PROCESS_QUERY_LIMITED_INFORMATION, False, pid
+                )
+                children.callback(handle.Close)
+                if not win32job.IsProcessInJob(handle, job):
+                    break  # PID reuse. Never act on a process outside this job.
+                handles.append(handle)
+            else:
+                verified = True
+        except (OSError, pywintypes.error):
+            # Even a failed snapshot must not prevent termination of the job.
+            pass
+        win32job.TerminateJobObject(job, 1)
+        for handle in handles:
+            remaining = max(0, int((until - time.monotonic()) * 1000))
+            if win32event.WaitForSingleObject(handle, remaining) != win32event.WAIT_OBJECT_0:
+                return False
+        # A child started between enumeration and termination was killed by the
+        # job, but we have no handle to confirm its exit.
+        final = accounting()
+        return verified and final["TotalProcesses"] == total and not final["ActiveProcesses"]
+
+
+def _monitor(job, process, pipes, timeout, encoding, check):
+    import win32event
     import win32process
 
     buffers = [bytearray(), bytearray()]
@@ -75,13 +119,9 @@ def _monitor(job, process, pipes, timeout, encoding, check):
             status = "timeout"
             break
     # A shell can exit before its children or leave inherited pipe writers open.
-    win32job.TerminateJobObject(job, 1)
     until = time.monotonic() + 2
-    while win32job.QueryInformationJobObject(job, win32job.JobObjectBasicAccountingInformation)["ActiveProcesses"]:
-        if time.monotonic() >= until:
-            status = "termination_unverified"
-            break
-        time.sleep(0.01)
+    if not _stop_tree(job, process, until):
+        status = "termination_unverified"
     for index, pipe in enumerate(pipes):
         while time.monotonic() < until and (count := _drain(pipe, buffers[index])):
             sizes[index] += count

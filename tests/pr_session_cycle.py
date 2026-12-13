@@ -117,7 +117,7 @@ def exercise(root, crash):
     core = legacy / "python/Lib/site-packages/marvin/core"
     core.mkdir(parents=True)
     legacy_tunnel(core / "tunnel.py")
-    selections = [(SimpleNamespace(pr=n, head=s*40, revision=s*40, artifact=i), legacy if i == 2 else root)
+    selections = [(SimpleNamespace(pr=n, head=s*40, revision=s*40, artifact=i, version=f"acceptance.{i}"), legacy if i == 2 else root)
                   for i,(n,s) in enumerate([(11,'a'),(11,'b'),(12,'c')],1)]
     incoming = queue.Queue()
     seen = []
