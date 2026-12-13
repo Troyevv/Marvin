@@ -85,8 +85,8 @@ ColumnLayout {
                 glyph: root.viaServer ? "stack" : "plug"
                 titleSize: 17
                 title: "Режим подключения"
-                subtitle: root.viaServer ? "Активен Server Connected · прямой туннель приостановлен"
-                                         : "Активен Standalone · прямое подключение этого компьютера"
+                subtitle: root.viaServer ? "Через сервер · прямой туннель приостановлен"
+                                         : "Автономный · прямое подключение этого компьютера"
             }
             GridLayout {
                 Layout.fillWidth: root.compact
@@ -95,7 +95,7 @@ ColumnLayout {
                 columns: root.width < 310 ? 1 : 2
                 enabled: !root.working && !root.pairing
                 Repeater {
-                    model: ["Standalone", "Server Connected"]
+                    model: ["Автономный", "Через сервер"]
                     MarvinButton {
                         required property int index
                         required property string modelData
@@ -137,7 +137,7 @@ ColumnLayout {
                 objectName: "server-switch"
                 variant: "primary"
                 enabled: !root.working && (!root.showServer || root.catalogue.state === "connected")
-                text: root.confirmMode ? "Подтвердить" : !root.showServer ? "Вернуться в Standalone" :
+                text: root.confirmMode ? "Подтвердить" : !root.showServer ? "Включить автономный режим" :
                       root.catalogue.problem ? "Повторить проверку" : "Проверить и переключить"
                 onClicked: {
                     if (root.confirmMode) root.request("server_mode", {mode: root.showServer ? "server" : "standalone"})

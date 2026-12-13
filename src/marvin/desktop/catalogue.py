@@ -181,6 +181,9 @@ class Catalogue:
         invite = self.connection.invitation if self.connection else None
         device = self.snapshot.device if self.snapshot else None
         items = self.snapshot.items if self.snapshot else []
+        label = invite.client.label if invite else ""
+        if invite and self.snapshot:
+            label = next((row["label"] for row in self.snapshot.devices if row["device_id"] == invite.client.device_id), label)
         term = query.strip().casefold()
         matches = [row for row in items if not term or any(
             term in row[k].casefold() for k in ("name", "title", "description"))]
@@ -192,7 +195,7 @@ class Catalogue:
                     devices=self.snapshot.devices if self.snapshot else [],
                     retry=self.retry_delay, refreshing=self.refresh.is_set(),
                     server_id=invite.device_id if invite else "", label=device.label if device else "Marvin Server",
-                    client=invite.client.label if invite else "", client_id=invite.client.device_id if invite else "",
+                    client=label, client_id=invite.client.device_id if invite else "",
                     observed_at=device.observed_at if device else "", total=len(items), count=len(matches),
                     items=matches[page * size:(page + 1) * size], page=page, more=(page + 1) * size < len(matches))
 
@@ -211,7 +214,7 @@ class Catalogue:
                     return self.view()
                 if not self.connection or not self.connection.invitation.link_token or self.state != "connected":
                     raise ValueError
-                if cmd.op == "server_revoke" and self.connected_mode:
+                if cmd.op in ("server_revoke", "server_mode") and self.connected_mode:
                     raise ValueError
                 self.action = {"server_mode": "check", "server_rename": "rename", "server_revoke": "revoke"}[cmd.op]
                 self.rename = getattr(cmd, "label", "")
@@ -291,9 +294,13 @@ class Catalogue:
 
     async def forget(self):
         await self.stop()
+        self.clear_pair()
+
+    def clear_pair(self):
         for name in ("connection", "snapshot", "blocked"):
             (self.path / name).unlink(missing_ok=True)
         self.connection = self.snapshot = self.pending = self.candidate = None
+        self.problem = ""
         self.update("unpaired")
 
     def update(self, state, reason=""):
@@ -439,10 +446,7 @@ class Catalogue:
         if self.action == "revoke":
             await link.exchange("revoke")
             self.action = ""
-            for name in ("connection", "snapshot", "blocked"):
-                (self.path / name).unlink(missing_ok=True)
-            self.connection = self.snapshot = self.pending = self.candidate = None
-            self.update("unpaired")
+            self.clear_pair()
             return
         try:
             if self.action == "check" or self.connected_mode:
@@ -452,8 +456,10 @@ class Catalogue:
                         raise Degraded
                 elif not self.isolated:
                     self.problem = "preview"
-                elif not self.connected_mode:
-                    await self.switch(True)
+                else:
+                    self.problem = ""
+                    if not self.connected_mode:
+                        await self.switch(True)
                 self.action = ""
             self.update("connected")
             while child.poll() is None:

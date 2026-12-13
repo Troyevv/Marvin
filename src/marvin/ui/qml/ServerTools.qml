@@ -84,8 +84,16 @@ GridLayout {
                 Layout.fillWidth: true
                 pad: 12
                 spacing: 6
-                readonly property bool online: tools.connected && modelData.online
-                Txt { Layout.fillWidth: true; strong: true; text: modelData.label }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Txt { Layout.fillWidth: true; strong: true; text: modelData.label }
+                    Badge {
+                        objectName: "server-this-device"
+                        visible: modelData.device_id === tools.view.client_id
+                        text: "Это устройство"
+                        ink: Theme.blue
+                    }
+                }
                 Txt {
                     Layout.fillWidth: true
                     color: tools.connected && modelData.online ? Theme.green : Theme.muted
@@ -130,7 +138,7 @@ GridLayout {
             }
             Txt {
                 Layout.fillWidth: true
-                text: "Для отвязки вернитесь в Standalone. Если связи нет, отзовите доступ в консоли сервера."
+                text: "Для отвязки включите автономный режим. Если связи нет, отзовите доступ в консоли сервера."
                 size: 14
                 color: Theme.muted
             }

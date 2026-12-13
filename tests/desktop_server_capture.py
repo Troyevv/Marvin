@@ -87,6 +87,7 @@ def capture(output):
     def check_modes():
         card = item("mode-card")
         buttons = [item("mode-tab-" + str(i)) for i in range(2)]
+        assert [b.property("text") for b in buttons] == ["Автономный", "Через сервер"]
         for button in buttons:
             origin = button.mapToItem(card, QPointF())
             assert button.width() + 1 >= button.implicitWidth(), button.width()
@@ -140,6 +141,7 @@ def capture(output):
             for theme in ("marvin", "covas"):
                 panel.preference("assistant", theme)
                 shot(theme + "-connected")
+                assert item("this-device").property("text") == "Это устройство"
                 check_modes()
                 window.resize(470, 350)
                 QTest.qWait(240)
