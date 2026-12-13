@@ -11,6 +11,7 @@ from pathlib import Path
 
 async def serve(core, port, systemd, directory=None, provision=False, admin=None, policy_socket=None):
     from contextlib import AsyncExitStack
+    from .linux import Linux
     from .n8n.history import read_file
     from .n8n.runtime import Browser, browser_listener, workflows
     from .transport import local_server
@@ -20,7 +21,9 @@ async def serve(core, port, systemd, directory=None, provision=False, admin=None
         AsyncExitStack() as stack,
     ):
         shell = None
-        if admin:
+        if not admin:
+            await stack.enter_async_context(core.registry.provider(Linux(core)))
+        else:
             shell = server.config.app.enable_admin(admin)
             await stack.enter_async_context(core.registry.provider(shell))
             if not directory:

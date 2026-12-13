@@ -6,9 +6,19 @@ from dataclasses import dataclass
 from typing import get_type_hints
 
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from marvin.core.config import Model
 
 from .results import Result, result
+
+
+class Observed(Model):
+    """Provider observation, independent of the time the envelope is generated."""
+
+    source: str
+    observed_at: str
+    limitations: list[str] = Field(default_factory=list)
 
 
 class ServerResult[T](Result[T]):
@@ -50,7 +60,13 @@ class Binding:
             raise ValueError("source_unavailable")
         try:
             checked = self.outputs.model_validate(data.model_dump(by_alias=True, warnings="error"), strict=True)
-            envelope = result(checked, self.owner, revision=str(self.spec.revision))
+            if isinstance(checked, Observed):
+                envelope = result(checked, checked.source, checked.observed_at, str(self.spec.revision))
+                envelope.meta.limitations = checked.limitations
+                if checked.limitations:
+                    envelope.meta.completeness = "partial"
+            else:
+                envelope = result(checked, self.owner, revision=str(self.spec.revision))
             reply = ServerResult[self.outputs](data=checked, meta=envelope.meta,
                                                request_id=envelope.request_id, device_id=device_id)
             return CallToolResult(
