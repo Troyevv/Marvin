@@ -239,6 +239,11 @@ def capture(item, phase):
             pictures["viewer-install"]=frame
             event("install_capture",end=end)
     if role=="new" and end-seen[role]>2_000_000_000:
+        sec=(end-seen[role])//1_000_000_000
+        key="new-after-"+str(sec)
+        if key not in pictures:
+            pictures[key]=frame
+            event("after_launch",file=key,start=start,end=end)
         pictures["new-post"]=frame
 
 
@@ -430,11 +435,12 @@ def observe(old, env):
             with suppress(OSError,ValueError):
                 last["button"] = int(button.read_text())
                 event("button", timestamp=last["button"])
-        if committed and (("new" in seen and tick-seen["new"]>2_500_000_000) or tick-committed>60_000_000_000):
+        if committed and (("new" in seen and tick-seen["new"]>10_500_000_000) or tick-committed>60_000_000_000):
             break
         if not has_journal and tick-start>40_000_000_000:
             raise RuntimeError("No transaction after restart request")
-        time.sleep(max(.001,.035-(clock()-tick)/1e9))
+        period=.18 if "new" in seen and tick-seen["new"]>1_000_000_000 else .035
+        time.sleep(max(.001,period-(clock()-tick)/1e9))
     if isinstance(retry,subprocess.Popen):
         event("relaunch_exit",code=retry.poll())
     event("observed", first=seen, last=last)
