@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -44,7 +44,7 @@ def capture(output):
             assert len(fields["answer"]) == 1200
             return dict(id=server, fingerprint="SHA256:"+"x"*43)
         if op == "server_pair_confirm":
-            catalogue.connection = SimpleNamespace(invitation=SimpleNamespace(device_id=server, client=client))
+            catalogue.connection = SimpleNamespace(invitation=SimpleNamespace(device_id=server, client=client, link_token=True))
             catalogue.snapshot = Snapshot(device=Device(version=1, device_id=server, instance_id=str(uuid4()),
                                                         label="Beelink", state="connected", observed_at=now()),
                                           etag="test", items=[
@@ -52,9 +52,18 @@ def capture(output):
                      effect="read" if i != 3 else "change", permissions=["server_read"], inputs=[])
                 for i, (name, title, description) in enumerate(items)])
             catalogue.update("connected")
+        if op == "server_mode":
+            catalogue.connected_mode = fields["mode"] == "server"
+            catalogue.snapshot.devices = [
+                dict(device_id=client.device_id, label=client.label, online=True, tools=27, last_seen=now(),
+                     catalogue=[dict(name="marvin_get_status", title="Состояние модулей",
+                                     description="Доступность модулей на этом устройстве", inputs=[],
+                                     permissions=["read"], effect="read")]),
+                dict(device_id=str(uuid4()), label="Рабочий ПК", online=True, tools=35, last_seen=now())]
+            catalogue.update("connected")
         if op == "server_forget":
             catalogue.update("unpaired")
-        result = catalogue.view(fields.get("query", ""), fields.get("page", 0))
+        result = catalogue.view(fields.get("query", ""), fields.get("page", 0), fields.get("device", ""))
         if fields.get("query") == "журналы" and not paused.is_set():
             paused.set()
             assert release.wait(5)
@@ -78,6 +87,19 @@ def capture(output):
     def item(name):
         return visual_item(window, "server-" + name)
 
+    def check_modes():
+        card = item("mode-card")
+        buttons = [item("mode-tab-" + str(i)) for i in range(2)]
+        assert [b.property("text") for b in buttons] == ["Автономный", "Через сервер"]
+        for button in buttons:
+            origin = button.mapToItem(card, QPointF())
+            assert button.width() + 1 >= button.implicitWidth(), button.width()
+            assert 0 <= origin.x() <= card.width() - button.width() + 1, (origin, card.width(), button.width())
+            assert 0 <= origin.y() <= card.height() - button.height() + 1
+            left = button.mapToScene(QPointF()).x()
+            assert 0 <= left <= window.width() - button.width() + 1, (left, window.width(), button.width())
+        print("mode bounds", window.width(), window.devicePixelRatio(), [b.width() for b in buttons], flush=True)
+
     def press(name):
         target = item(name)
         assert target.isEnabled(), name
@@ -100,6 +122,9 @@ def capture(output):
             panel.changed.emit()
             window.go("settings", "", 0)
             shot("unpaired")
+            check_modes()
+            press("mode-tab-1")
+            QTest.qWait(250)
             press("connect")
             item("label").setProperty("text", client.label)
             press("begin")
@@ -107,12 +132,37 @@ def capture(output):
             shot("pair")
             item("address").setProperty("text", "192.168.1.25")
             app.clipboard().setText("abc"*400)
+            # Windows delivers the clipboard change to QML via its event loop.
+            wait(lambda: item("paste").isEnabled())
             press("paste")
             press("inspect")
             shot("verify")
             item("fingerprint").setProperty("text", "SHA256:"+"x"*43)
             press("confirm")
             panel.preference("assistant", "marvin")
+            press("switch")
+            press("switch")
+            window.resize(1330, 980)
+            for theme in ("marvin", "covas"):
+                panel.preference("assistant", theme)
+                shot(theme + "-connected")
+                assert item("this-device").property("text") == "Это устройство"
+                check_modes()
+                window.resize(470, 350)
+                QTest.qWait(240)
+                click(window, "server-mode-tab-1")
+                shot(theme + "-minimum")
+                check_modes()
+                window.resize(1330, 980)
+                QTest.qWait(240)
+            panel.preference("assistant", "marvin")
+            press("catalogue-" + client.device_id)
+            shot("device-tools")
+            press("catalogue-back")
+            press("mode-tab-0")
+            press("switch")
+            press("switch")
+            press("mode-tab-1")
             shot("connected")
             assert item("state").property("text") == "Подключён"
             item("search").setProperty("text", "журналы")

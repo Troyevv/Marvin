@@ -367,6 +367,7 @@ def create_server(
 
         register_dot(mcp, dot, requests, probe)
     mcp.dot = dot
+    mcp.requests = requests
     if registry is None and getattr(probe, "desktop", None) is not None:
         from .desktop_tools import register as register_desktop
 

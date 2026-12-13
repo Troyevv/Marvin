@@ -1,0 +1,337 @@
+"""Loopback peer of restricted OpenSSH clients. One live session per paired ID."""
+
+import asyncio
+import json
+import secrets
+import socket
+import time
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from uuid import uuid4
+
+from mcp.types import CallToolResult
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.serialization import load_ssh_public_key
+from starlette.datastructures import Headers
+from starlette.responses import Response
+
+from marvin.core.event_schema import EVENTS
+from marvin.mcp.dot_events import install_events
+from marvin.core.link import canonical, Frame, LIMIT, PATH, STATUS, encode, proof, revision
+from marvin.core.metadata import LINK_HOST, LINK_PORT
+from marvin.core.models import now
+from marvin.core.storage import audit
+from . import addressed
+from .n8n.runtime import serve
+from .pairing import devices
+from .shell import admin_session
+
+
+def record(db, row, action="", label=None):
+    """The owner file grants access. SQLite can narrow it, never grant it."""
+    name = "desktop." + row.device_id
+    stored = db.execute("SELECT value FROM local_preferences WHERE name=?", (name,)).fetchone()
+    data = json.loads(stored[0]) if stored else {}
+    if data.get("credential") != row.digest:
+        data = dict(device_id=row.device_id, label=row.label, credential=row.digest,
+                    admitted=True, last_seen=None)
+    if not data["admitted"]:
+        raise PermissionError
+    if action:
+        if action == "rename":
+            data["label"] = label
+        if action == "revoke":
+            data["admitted"] = False
+        data["last_seen"] = now()
+        db.execute("INSERT OR REPLACE INTO local_preferences VALUES (?,?)", (name, json.dumps(data)))
+        if action != "seen":
+            audit(db, "desktop." + action, row.device_id)
+    return data
+
+
+@dataclass
+class Session:
+    row: object
+    instance: str
+    label: str
+    version: int
+    session: str = field(default_factory=lambda: str(uuid4()))
+    seen: float = field(default_factory=time.monotonic)
+    last_seen: str = field(default_factory=now)
+    sequence: int = 0
+    tools: dict = field(default_factory=dict)
+    revision: str = ""
+    events: tuple = ()
+    checking: str = ""
+    verified: bool = False
+    active: bool = False
+    receiver: asyncio.Future | None = None
+    answer: asyncio.Future | None = None
+    request_id: str = ""
+
+    def fresh(self):
+        return time.monotonic() - self.seen < 15
+
+    def catalogue(self, frame):
+        if any(name not in EVENTS for name in frame.events):
+            raise ValueError
+        self.events = tuple(frame.events)
+        if frame.tools is not None:
+            for item in frame.tools:
+                if (set(item) != {"name", "read", "grant", "schema", "description"}
+                        or type(item["read"]) is not bool or not isinstance(item["schema"], dict)
+                        or not isinstance(item["schema"].get("properties", {}), dict)
+                        or any(not isinstance(item[k], str) for k in ("name", "grant", "description"))
+                        or not 1 <= len(item["name"]) <= 128 or len(item["grant"]) > 128):
+                    raise ValueError
+            tools = {item["name"]: item for item in frame.tools}
+            if len(tools) != len(frame.tools) or revision(frame.tools, self.session if self.version == 2 else None) != frame.revision:
+                raise ValueError
+            self.tools, self.revision = tools, frame.revision
+        if not self.revision or frame.revision != self.revision:
+            raise ValueError
+
+
+class Devices:
+    methods = addressed.METHODS
+
+    def check_events(self):
+        if self.app.gateway.devices is not self or admin_session.get() is not None:
+            raise ValueError("permission_denied")
+        return self.app.core.registry.check("server_read")
+
+    async def rpc(self, method, params, *, check_transport):
+        check_transport()
+        epoch = self.check_events()
+        if method == "events/list":
+            schema = dict(type="object", required=["device_id"], additionalProperties=False,
+                          properties={"device_id": {"type": "string", "format": "uuid"}})
+            return {"events": [dict(definition, inputSchema=schema) for definition in EVENTS.values()]}
+        args = params.get("arguments")
+        name = params.get("name")
+        if (method not in ("events/subscribe", "events/unsubscribe") or name not in EVENTS
+                or not isinstance(args, dict) or set(args) != {"device_id"} or not isinstance(args["device_id"], str)):
+            raise ValueError("invalid_argument")
+        try:
+            device = canonical(args["device_id"])
+        except ValueError:
+            raise ValueError("invalid_argument") from None
+        live = self.sessions.get(device)
+        if not live or not live.active or not live.fresh() or not self.valid(live.row):
+            raise ValueError("source_unavailable")
+        if name not in live.events:
+            raise ValueError("permission_denied")
+        request_id = uuid4().hex
+        self.store.run(audit, method, device + "/" + request_id)
+        call = dict(event_method=method, request_id=request_id, device_id=device,
+                    revision=live.revision, params=dict(params, arguments={}))
+        result = await self.forward(call, epoch)
+        self.app.core.registry.check("server_read", epoch)
+        return result
+
+    def public_tools(self):
+        return addressed.visible(self)
+
+    async def handle(self, name, arguments):
+        return await addressed.handle(self, name, arguments)
+
+    def __init__(self, app, clients=devices):
+        self.app, self.clients = app, clients
+        self.server = app.core.device_id
+        self.store = app.core.registry.core
+        self.sessions = {}
+
+    def valid(self, row):
+        return row in self.clients() and self.store.run(record, row)["admitted"]
+
+    def roster(self):
+        result = []
+        for row in self.clients():
+            if not row.link_digest:
+                continue
+            try:
+                entry = self.store.run(record, row)
+            except PermissionError:
+                continue
+            live = self.sessions.get(row.device_id)
+            online = bool(live and live.row == row and live.active and live.fresh())
+            result.append(dict(device_id=row.device_id, label=entry["label"], online=online,
+                               last_seen=live.last_seen if live and live.row == row else entry["last_seen"],
+                               tools=len(live.tools) if online else None))
+        return result
+
+    def dispatch(self, device_id, name, expected_revision, arguments, *, probe=False):
+        self.app.core.registry.check("server_read")
+        live = self.sessions.get(device_id)
+        if not live or not live.fresh() or not self.valid(live.row) or not (probe or live.active):
+            raise ValueError("source_unavailable")
+        if expected_revision != live.revision or name not in live.tools:
+            raise ValueError("stale_target")
+        if probe and (name != STATUS or arguments != {} or not live.tools[name]["read"]):
+            raise ValueError("permission_denied")
+        return dict(device_id=device_id, name=name, arguments=arguments,
+                    revision=expected_revision, request_id=uuid4().hex)
+
+    async def forward(self, call, epoch):
+        """Hand off once to the authenticated open poll. There is no offline queue."""
+        device = call["device_id"]
+        live = self.sessions[device]
+        if live.answer is not None:
+            raise ValueError("busy")
+        if not live.receiver or live.receiver.done():
+            raise ValueError("source_unavailable")
+        self.app.core.registry.check("server_read", epoch)
+        live.request_id = call["request_id"]
+        live.answer = asyncio.get_running_loop().create_future()
+        live.receiver.set_result(call)
+        try:
+            async with asyncio.timeout(42):
+                while not live.answer.done():
+                    await asyncio.wait((live.answer,), timeout=1)
+                    if self.sessions.get(device) is not live or not live.fresh() or not self.valid(live.row):
+                        raise ConnectionError
+                result = live.answer.result()
+                if "error" in result:
+                    raise ValueError(result["error"])
+                if "event_method" in call:
+                    return result["receipt"]
+                return CallToolResult.model_validate(result["reply"])
+        except (OSError, TimeoutError, KeyError):
+            if "event_method" in call or live.tools[call["name"]]["read"]:
+                raise ValueError("source_unavailable") from None
+            raise ValueError("needs_review") from None
+        finally:
+            live.answer = None
+            live.request_id = ""
+
+    async def accept(self, frame, row):
+        live = self.sessions.get(frame.device)
+        if frame.action == "open":
+            if frame.session or frame.sequence or live and live.fresh() and live.row == row:
+                return None
+            info = self.store.run(record, row, "open")
+            live = self.sessions[frame.device] = Session(row, frame.instance, info["label"], frame.version)
+        if (not live or live.version != frame.version or live.row != row or not live.fresh() or live.instance != frame.instance
+                or frame.action != "open" and frame.session != live.session
+                or frame.sequence != live.sequence):
+            return None
+        live.sequence += 1
+        live.seen, live.last_seen = time.monotonic(), now()
+        response = dict(server=self.server, device=frame.device, session=live.session, addressed=True)
+        if frame.action == "check":
+            live.catalogue(frame)
+            live.checking = ""
+            live.verified = live.active = False
+            if ((await self.app.status()).ready and STATUS in live.tools
+                    and self.app.core.registry.access.live["server_read"].value):
+                call = self.app.gateway.devices.dispatch(frame.device, STATUS, live.revision, {}, probe=True)
+                live.checking = call["request_id"]
+                response["call"] = call
+        elif frame.action == "reply":
+            result = frame.result or {}
+            if live.checking and result.get("request_id") == live.checking:
+                live.checking = ""
+                self.app.core.registry.check("server_read")
+                response["verified"] = live.verified = result.get("ok") is True
+            elif (live.active and live.answer and not live.answer.done()
+                  and result.get("request_id") == live.request_id):
+                live.answer.set_result(result)
+            else:
+                raise ValueError
+        elif frame.action == "poll":
+            if not live.verified or live.receiver or live.answer and not live.answer.done():
+                raise ValueError
+            self.app.core.registry.check("server_read")
+            live.catalogue(frame)
+            live.active = live.version == 2
+            live.receiver = asyncio.get_running_loop().create_future()
+            try:
+                response["call"] = await asyncio.wait_for(live.receiver, 3)
+                self.app.core.registry.check("server_read")
+            except TimeoutError:
+                pass
+            finally:
+                live.receiver = None
+        elif frame.action == "rename":
+            if not frame.label:
+                raise ValueError
+            self.store.run(record, row, "rename", frame.label)
+            live.label = frame.label
+        elif frame.action in ("revoke", "close"):
+            self.store.run(record, row, frame.action)
+            del self.sessions[frame.device]
+            return response
+        if self.sessions.get(frame.device) is not live or not self.valid(row):
+            raise PermissionError
+        response["devices"] = self.roster()
+        if live.active and frame.action == "poll" and not response.get("call"):
+            for entry in response["devices"]:
+                if entry["online"]:
+                    peer = self.sessions[entry["device_id"]]
+                    entry["catalogue"] = [dict(name=t["name"], title=t["name"], description=t["description"][:512],
+                                                effect="read" if t["read"] else "change", permissions=[t["grant"]],
+                                                inputs=list(t["schema"].get("properties", {}))[:32])
+                                          for t in peer.tools.values()]
+        return response
+
+    async def respond(self, scope, receive):
+        headers = Headers(scope=scope)
+        if (scope["client"][0] != "127.0.0.1" or scope["method"] != "POST"
+                or scope["raw_path"] != PATH.encode() or scope["query_string"]
+                or headers.getlist("host") != [LINK_HOST]
+                or any(k in {"forwarded", "origin", "x-real-ip"} or k.startswith(("x-forwarded-", "x-marvin-transport",
+                                                                                  "x-marvin-origin")) for k in headers)):
+            raise PermissionError
+        raw = bytearray()
+        async with asyncio.timeout(6):
+            while True:
+                message = await receive()
+                if message["type"] != "http.request":
+                    raise ValueError
+                raw.extend(message["body"])
+                if len(raw) > LIMIT:
+                    raise ValueError
+                if not message.get("more_body"):
+                    break
+        frame = Frame.model_validate_json(raw)
+        row = next((r for r in self.clients() if r.device_id == frame.device), None)
+        mac, = headers.getlist("x-marvin-link")
+        signature, = headers.getlist("x-marvin-proof")
+        if (not row or row.version != 2 or not row.link_digest or frame.server != self.server
+                or not secrets.compare_digest(mac, proof(row.link_digest, raw))):
+            raise PermissionError
+        load_ssh_public_key(row.key.encode()).verify(bytes.fromhex(signature), bytes(raw))
+        self.store.run(record, row)
+        result = await self.accept(frame, row)
+        if not result:
+            return Response(status_code=409)
+        data = encode(result)
+        return Response(data, media_type="application/json", headers={"X-Marvin-Link": proof(row.link_digest, data, raw)})
+
+    async def __call__(self, scope, receive, send):
+        token = admin_session.set(None)
+        try:
+            response = await self.respond(scope, receive)
+        except (InvalidSignature, PermissionError, FileNotFoundError):
+            response = Response(status_code=403)
+        except (TypeError, ValueError, KeyError, TimeoutError, RecursionError):
+            response = Response(status_code=400)
+        finally:
+            admin_session.reset(token)
+        response.headers["Cache-Control"] = "private, no-store"
+        await response(scope, receive, send)
+
+
+@asynccontextmanager
+async def listener(app, *, port=LINK_PORT, clients=devices):
+    with socket.socket() as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("127.0.0.1", port))
+        app.gateway.devices = Devices(app, clients)
+        app.events = install_events(app.app, app.gateway, app.gateway.devices)
+        try:
+            async with serve(app.gateway.devices, sock):
+                yield sock.getsockname()[1]
+        finally:
+            app.events = None
+            app.gateway.devices = None
