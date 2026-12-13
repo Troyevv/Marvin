@@ -257,7 +257,8 @@ int wmain(int argc,wchar_t** argv) {
     volume=_strtoui64(msg.c_str()+33,nullptr,10);
     fixture=msg.back();
     if (fixture<'0' || fixture>'4') return 5;
-    std::set_new_handler([]{ ExitProcess(71); });
+    // No unwinding, allocator use or DLL detach under multi-threaded exhaustion.
+    std::set_new_handler([]{ TerminateProcess(GetCurrentProcess(),71); std::abort(); });
     Node root;
     U start=tick();
     auto anchor=std::make_shared<Pin>();
