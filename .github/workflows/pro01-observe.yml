@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         vm: [windows-11-arm]
-        case: [pairAB01, pairBA02, pairAB03, pairBA04, pairAB05, pairBA06, pairAB07, pairBA08, pairAB09, pairBA10, pairAB11, pairBA12]
+        case: [repeatOld1Free, repeatOld2Free, repeatDiag1Free, repeatDiag2Free, repeatDiag3Free, repeatDiag4Free, pathsAliasFree, fixed2Free, natural3Free, natural4Free]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -24,7 +24,7 @@ jobs:
         with:
           name: disposable-lab-only
           github-token: ${{ github.token }}
-          run-id: 49091792854
+          run-id: ${{ startsWith(matrix.case, 'repeat') && '49085077839' || '49087049957' }}
           path: ${{ runner.temp }}/pro01
       - name: Prepare the hosted Windows 11 desktop for interactive shell tests
         timeout-minutes: 5
