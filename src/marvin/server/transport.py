@@ -104,6 +104,8 @@ class LocalMCP:
         self.version = version("marvin-server")
 
     def phase(self, name):
+        if name == "n8n" and self.core.registry.workflow_problem:
+            return "degraded"
         module = self.core.registry.modules.get(name)
         if module is None:
             return "not_configured"

@@ -11,7 +11,8 @@ from uuid import uuid4
 
 from marvin.core.config import Model
 from marvin.core.operations import Digest
-from marvin.core.storage import audit, sql
+from marvin.core.storage import sql
+from . import history
 from marvin.mcp.results import call_id
 
 from .manifest import Identifier, Slug
@@ -94,7 +95,7 @@ class Execution:
 
     def close_admission(self):
         # A file digest alone cannot prove continuity of consent or remote executions.
-        # No path to resume after load until the independent Core check in P2-F.
+        # Only a successful independent Core check may resume admission.
         with self._lock:
             self._reopened = True
 
@@ -192,11 +193,17 @@ class Execution:
             raise ValueError(blocked)
         return row
 
-    def _audit(self, request_id, manifest, event):
-        key = f"{manifest.id}:{manifest.revision}:{request_id}"
+    def _audit(self, request_id, manifest, event, attempt=None):
+        def write(db):
+            if event == CHANGED and self._catalogue._head:
+                self._catalogue._operations.registration.invalidate(db, manifest)
+            history.record(db, request_id, manifest, event,
+                           dispatched=bool(attempt and attempt.dispatched),
+                           unknown=bool(attempt and attempt.unknown))
         try:
-            self._registry.core.run(audit, "workflow." + event, key)
-        except sql.Error:
+            self._registry.core.run(write)
+        except (sql.Error, ValueError):
+            self.close_admission()
             raise ValueError("needs_review") from None
 
     def run(self, workflow_id: str, expected_revision: int, input: dict, *,
@@ -232,8 +239,9 @@ class Execution:
                 if post:
                     self._catalogue._verified_bytes()
                     self._audit(attempt.request_id, manifest, "dispatch")
-                    remaining(deadline)
+                    # From the durable handoff even a deadline is ambiguous.
                     attempt.dispatched = True
+                    remaining(deadline)
                 yield
 
         try:
@@ -258,7 +266,7 @@ class Execution:
                 if isinstance(result, DomainError):
                     attempt.domain_code = result.code
                     raise ValueError("workflow_failed")
-                self._audit(attempt.request_id, manifest, "ok")
+                self._audit(attempt.request_id, manifest, "ok", attempt)
                 return WorkflowResult(request_id=call.request_id, workflow_id=workflow_id,
                                       revision=expected_revision, data=result)
         except (ValueError, TimeoutError) as exc:
@@ -274,7 +282,7 @@ class Execution:
                 if attempt.unknown:
                     self._unknown.setdefault(workflow_id, set()).add(attempt.request_id)
                 try:
-                    self._audit(attempt.request_id, manifest, code + (".unknown" if attempt.unknown else ""))
+                    self._audit(attempt.request_id, manifest, code, attempt)
                 except ValueError:
                     code = "needs_review"
             fields = getattr(exc, "fields", ()) if code == "invalid_argument" else ()
