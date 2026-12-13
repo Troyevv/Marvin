@@ -77,7 +77,8 @@ class Session:
 
     async def close(self):
         self.stop.set()
-        await asyncio.shield(self.task)
+        if await asyncio.shield(self.task) == "analysis_shutdown":
+            raise ValueError("analysis_shutdown")
 
     async def read(self, cmd):
         if self.task.done():
@@ -117,6 +118,8 @@ class Session:
                 return str(exc)
         except PermissionError:
             return "permission_denied"
+        except TimeoutError as exc:
+            return "analysis_shutdown" if str(exc) == "analysis_shutdown" else "source_unavailable"
         except Exception:
             # No privileged names, OS messages, paths or query text in diagnostics.
             return "source_unavailable"
@@ -175,6 +178,8 @@ class Session:
             page = ipc.AnalysisPage(**cmd.model_dump(include=set(ipc.AnalysisPage.model_fields)))
             pipe.send_bytes(page.model_dump_json().encode())
             result = receive()
+            if not isinstance(result, dict):
+                raise ValueError("snapshot_visibility_unavailable")
             if "error" in result:
                 reply.set_exception(ValueError(result["error"]))
             else:
@@ -204,7 +209,9 @@ def _worker(pipe, digest):
         if not guard.binding:
             raise ValueError("snapshot_visibility_unavailable")
         roots = guard.prepare_historical()
-        with NativeFileSnapshot(scope, token, protected_roots=roots) as native:
+        from .scan_admission import Admission
+        with NativeFileSnapshot(scope, token, protected_roots=roots,
+                                memory_limit_bytes=Admission.budget()) as native:
             guard.verify_node, guard.private_reader = native.verify, native
             snapshot = Snapshot(uuid4().hex, plan["selection"], ".", 0, time.time(), native, guard)
             pipe.send_bytes(b'"ready"')
@@ -231,7 +238,7 @@ def _page(snapshot, plan, page):
         snapshot, status, plan["identifier"], dict(directory=".", selection=plan["selection"]),
         lambda: None, lambda: False, directory=page.directory, kind=page.view,
         revision=page.revision, offset=page.offset, name_contains=page.query, candidates_only=page.candidates)
-    if status["state"] == "running":
+    if result["state"] == "running":
         result["progress"] = {name: status[name] for name in ("entries", "files", "directories", "directories_done",
                                                                "directories_pending", "active_workers")}
     result["elevated"] = True

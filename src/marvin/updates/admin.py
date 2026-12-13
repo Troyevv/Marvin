@@ -39,6 +39,24 @@ def handoff(args, profile, installed):
                        "без «Запуска от имени администратора». Для отдельных операций Windows запросит подтверждение UAC.")
 
 
+def ordinary_shell():
+    """Never ask a different logon or an elevated shell to open the candidate."""
+    import ctypes
+    import win32process
+    from marvin.pr_testing.session import _launch_identity
+
+    hwnd = ctypes.windll.user32.GetShellWindow()
+    if not hwnd:
+        return False
+    try:
+        pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+        owner, session, kind, high, level = _launch_identity(pid)
+        return (not high and kind in (1, 3) and level == 0x2000 and
+                (owner, session) == _launch_identity(os.getpid())[:2])
+    except OSError:
+        return False
+
+
 def legacy_probe(nonce):
     """The old coordinator watches this launcher until the ordinary probe commits."""
     import subprocess
@@ -56,8 +74,9 @@ def legacy_probe(nonce):
     with marker.open("x", encoding="ascii") as output:
         output.write(nonce)
     try:
-        subprocess.Popen([str(Path(win32api.GetWindowsDirectory()) / "explorer.exe"),
-                          str(tx.CURRENT / "Marvin.exe")])
+        if ordinary_shell():
+            subprocess.Popen([str(Path(win32api.GetWindowsDirectory()) / "explorer.exe"),
+                              str(tx.CURRENT / "Marvin.exe")])
         deadline = time.monotonic() + 100
         while time.monotonic() < deadline and tx.JOURNAL.exists():
             if (txn / "abort").exists():
