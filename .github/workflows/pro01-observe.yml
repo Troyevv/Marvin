@@ -8,12 +8,12 @@ permissions:
   actions: read
 jobs:
   observe:
-    runs-on: windows-2022
+    runs-on: windows-11-arm
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        case: [baseX, offX, onX]
+        case: [on1, base1, off1]
     steps:
       - uses: actions/checkout@v6
         with:

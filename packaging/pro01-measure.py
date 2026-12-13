@@ -92,18 +92,32 @@ def windows(old):
     def visit(hwnd, _):
         try:
             title = gui.GetWindowText(hwnd)
-            if title == "Обновление Marvin":
+            pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+            cls = gui.GetClassName(hwnd)
+            rect = gui.GetWindowRect(hwnd)
+            large = rect[2]-rect[0] > 300 and rect[3]-rect[1] > 135
+            if pid==old and gui.IsWindowVisible(hwnd) and "pid"+str(hwnd) not in last:
+                last["pid"+str(hwnd)]=True
+                event("old_native",hwnd=hwnd,cls=cls,rect=rect,title=title[:55])
+            if "Обновление Marvin" in title:
                 role = "viewer"
-            elif title in ("MARVIN · Центр управления", "COVAS · Центр управления"):
+            elif "Центр управления" in title or (pid==old and large and gui.IsWindowVisible(hwnd) and cls.startswith("Qt")):
                 role = "panel"
             else:
-                return True
-            pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+                if not large or not cls.startswith("Qt") or not gui.IsWindowVisible(hwnd):
+                    return True
+                proc = psutil.Process(pid)
+                if Path(proc.exe()).is_relative_to(tx.WORK) and "marvin.updates.progress" in proc.cmdline():
+                    role="viewer"
+                elif Path(proc.exe()).is_relative_to(tx.CURRENT):
+                    role="panel"
+                else:
+                    return True
             if role == "panel":
                 role = "old" if pid == old else "new"
             result.append(dict(hwnd=hwnd, pid=pid, role=role, visible=bool(gui.IsWindowVisible(hwnd)),
                                iconic=bool(gui.IsIconic(hwnd)), rect=list(gui.GetWindowRect(hwnd))))
-        except pywintypes.error:
+        except (pywintypes.error,psutil.Error):
             pass
         return True
     gui.EnumWindows(visit, None)
@@ -126,7 +140,7 @@ def capture(item, phase):
     bottom = min(top+h, win32api.GetSystemMetrics(1))
     if right-x < 120 or bottom-y < 90:
         return
-    if gui.WindowFromPoint(((x+right)//2, (y+bottom)//2)) != hwnd:
+    if ctypes.windll.user32.GetAncestor(gui.WindowFromPoint(((x+right)//2, (y+bottom)//2)),2) != hwnd:
         return
     start = clock()
     frame = ImageGrab.grab(bbox=(x, y, right, bottom))
@@ -139,6 +153,9 @@ def capture(item, phase):
                  abs(r-12)+abs(g-18)+abs(b-26) < 12 or abs(r-32)+abs(g-28)+abs(b-24) < 12 or
                  abs(r-21)+abs(g-18)+abs(b-15) < 12))
     light = sum(n for n,(r,g,b) in hist if min(r,g,b)>65)
+    if "palette-"+role not in last:
+        last["palette-"+role]=True
+        event("palette",role=role,dark=dark,light=light)
     if dark < 850 or light < 4:
         return
     if role not in seen:
@@ -189,6 +206,9 @@ def observe(old, env):
         shell = shell_state()
         state = [rows,fg,fg_pid,shell]
         if state != before:
+            with suppress(psutil.Error):
+                if fg_pid:
+                    event("foreground_app",name=psutil.Process(fg_pid).name())
             event("desktop", windows=rows, foreground=fg, foreground_pid=fg_pid, shell=shell)
             before = state
         if tx.JOURNAL.exists():
@@ -288,8 +308,10 @@ def main():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0))
         port=sock.getsockname()[1]
+    from marvin.core.component import MSI_SHA256
+    tx.prepare_profile(tx.PROFILE)
+    (tx.PROFILE/"helper-install-declined").write_text(MSI_SHA256,encoding="ascii")
     if case=="dnd":
-        tx.prepare_profile(tx.PROFILE)
         tx.write(tx.PROFILE/"appearance.json",dict(version=1,dnd=True))
     child=subprocess.Popen([str(tx.CURRENT/"Marvin.exe"),"--port",str(port)],env=env)
     wait("first setup",lambda:read_status()["onboarding"]["mode"]=="new")
@@ -313,6 +335,9 @@ def main():
     for row in windows(old):
         if row["role"]=="old" and row["visible"]:
             x,y,r,b=row["rect"]
+            with suppress(pywintypes.error):
+                gui.SetForegroundWindow(row["hwnd"])
+            time.sleep(.4)
             point=((x+r)//2,y+12)
             if gui.WindowFromPoint(point)==row["hwnd"]:
                 win32api.SetCursorPos(point)
