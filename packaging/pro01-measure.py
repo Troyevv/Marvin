@@ -328,12 +328,21 @@ def main():
     from marvin.core.component import MSI_SHA256
     tx.prepare_profile(tx.PROFILE)
     (tx.PROFILE/"helper-install-declined").write_text(MSI_SHA256,encoding="ascii")
-    if case=="dnd":
-        tx.write(tx.PROFILE/"appearance.json",dict(version=1,dnd=True))
     child=subprocess.Popen([str(tx.CURRENT/"Marvin.exe"),"--port",str(port)],env=env)
     wait("first setup",lambda:read_status()["onboarding"]["mode"]=="new")
     press("finish-local")
     wait("local profile",lambda:read_status()["onboarding"]["mode"]=="local" and not cmd.exists())
+    if case.startswith("dnd"):
+        ipc.request(tx.PROFILE,"shutdown")
+        child.wait(timeout=60)
+        prefs=tx.PROFILE/"appearance.json"
+        settings=tx.read(prefs) if prefs.exists() else dict(version=1)
+        settings["dnd"]=True
+        tx.write(prefs,settings)
+        child=subprocess.Popen([str(tx.CURRENT/"Marvin.exe"),"--port",str(port)],env=env)
+        wait("local profile with DND",lambda:read_status()["onboarding"]["mode"]=="local")
+        press("check")
+        wait("explicit update check",lambda:not cmd.exists())
     marker=tx.PROFILE/"pro01-test.txt"
     marker.write_text("QA-only")
     wait("signed offer",lambda:read_status()["updates"]["phase"]=="available")
@@ -343,7 +352,7 @@ def main():
     assert status["updates"]["consent"]==checksum and status["updates"]["enabled"]
     preferences = tx.read(tx.PROFILE/"appearance.json")
     event("preferences",theme=preferences.get("assistant"),dnd=preferences.get("dnd",False))
-    assert preferences.get("dnd",False)==(case=="dnd")
+    assert preferences.get("dnd",False)==case.startswith("dnd")
     old=status["ui_pid"]
     event("ready",pid=old,version=status["updates"]["current"],shell=shell_state())
     assert child.poll() is None

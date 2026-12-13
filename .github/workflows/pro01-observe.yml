@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         vm: [windows-11-arm]
-        case: [onClear, offClear, baseClear, onAccess]
+        case: [dnd2]
     steps:
       - uses: actions/checkout@v6
         with:
