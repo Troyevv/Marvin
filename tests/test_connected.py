@@ -107,7 +107,10 @@ class Connected(unittest.IsolatedAsyncioTestCase):
                 self.manager.tunnel.stop.assert_called_once()
                 self.assertTrue(client.connected_mode)
                 self.assertTrue(Catalogue(self.path).path.joinpath("connected").exists())
-                child.poll.return_value = 1
+                if seen.count("poll") == 1:
+                    client.refresh.set()
+                else:
+                    child.poll.return_value = 1
             body = json.dumps(response).encode()
             return httpx.Response(200, stream=httpx.ByteStream(body), headers={"X-Marvin-Link": proof(link.digest, body, request.content)})
         async with httpx.AsyncClient(base_url="http://127.0.0.1", transport=httpx.MockTransport(respond)) as http:
@@ -118,7 +121,12 @@ class Connected(unittest.IsolatedAsyncioTestCase):
                 link = Link(http, invite, client.key, client.instance, self.gateway)
                 client.update("connected")
                 await client.command(SimpleNamespace(op="server_mode", mode="server"))
-                await client.link_session(link, child)
+                with patch("marvin.desktop.catalogue.fetch", return_value=client.snapshot) as fetch_catalogue:
+                    await client.link_session(link, child, http)
+                if granted:
+                    self.assertEqual(seen.count("poll"), 2)
+                    fetch_catalogue.assert_awaited_once()
+                    self.assertEqual(seen.count("open"), 2)  # denied attempt and successful session
                 self.assertEqual(client.connected_mode, granted)
             self.assertIn("reply", seen)
             with self.assertRaises(ValueError):
