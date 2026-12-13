@@ -1,0 +1,370 @@
+"""One independent read-only Server connection in a Desktop profile."""
+
+import asyncio
+import os
+import socket
+import time
+from ipaddress import ip_address, ip_network
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from marvin.core import tunnel
+from marvin.core.config import Model, atomic_write, prepare_profile, protect_key, read_key
+from marvin.core.metadata import (
+    ACCOUNT, HOST, Device, DeviceID, Invitation, Page, Request, fingerprint, proof, public_key,
+)
+from marvin.core.tunnel_client import client_workspace
+
+
+class Degraded(Exception):
+    """The authenticated Server currently cannot publish its catalogue."""
+
+
+class Mismatch(Exception):
+    """Stop reconnecting until an explicit new pairing."""
+
+
+class Identity(Model):
+    device_id: DeviceID
+    private: str
+
+
+class Connection(Model):
+    invitation: Invitation
+    address: str
+
+
+class Snapshot(Model):
+    device: Device
+    items: list[dict]
+    etag: str
+
+
+def private_address(value):
+    ip = ip_address(value.strip())
+    if not any(ip in ip_network(net) for net in ("10.0.0.0/8", "192.168.0.0/16", "172.16.0.0/12", "fc00::/7")):
+        raise ValueError("Требуется IP-адрес в частной сети")
+    return str(ip)
+
+
+def ssh_args(binary, address, port, local):
+    args = [str(binary), "-F", "none", "-N", "-T", "-n", "-E", "ssh.log",
+            "-p", str(port), "-i", "identity", "-L", f"127.0.0.1:{local}:{HOST}"]
+    for option in ("BatchMode=yes", "IdentitiesOnly=yes", "IdentityAgent=none", "ForwardAgent=no",
+                   "UserKnownHostsFile=known_hosts", "GlobalKnownHostsFile=none", "HostKeyAlias=marvin-server",
+                   "HostKeyAlgorithms=ssh-ed25519", "StrictHostKeyChecking=yes", "UpdateHostKeys=no",
+                   "PreferredAuthentications=publickey", "ExitOnForwardFailure=yes",
+                   "ConnectTimeout=8", "ServerAliveInterval=10", "ServerAliveCountMax=3"):
+        args.extend(["-o", option])
+    return [*args, "-l", ACCOUNT, address]
+
+
+def ssh_binary():
+    if os.name == "nt":
+        import win32api
+
+        return Path(win32api.GetSystemDirectory()) / "OpenSSH" / "ssh.exe"
+    return Path("/usr/bin/ssh")
+
+
+TITLES = {
+    "get_info": "Сведения о сервере", "system_summary": "Сводка системы",
+    "list_processes": "Процессы", "list_services": "Службы", "run_diagnostic": "Диагностика",
+    "read_logs": "Журналы служб", "network_summary": "Состояние сети", "list_ports": "Сетевые порты",
+    "list_containers": "Контейнеры Docker", "n8n_status": "Состояние n8n",
+    "read_config": "Параметры конфигурации", "find_workflows": "Поиск сценариев n8n",
+    "get_workflow_schema": "Параметры сценария", "run_workflow": "Запуск сценария чтения",
+    "prepare_workflow": "Подготовка изменения", "get_operation": "Состояние операции",
+    "list_operations": "Список операций", "cancel_operation": "Отмена операции",
+}
+
+
+def summary(tool):
+    name = tool.name.removeprefix("marvin_server_")
+    title = TITLES.get(name, tool.title)
+    if name.startswith("wf_") and title == tool.name:
+        title = tool.description.partition(". ")[0][:128] or name
+    return dict(name=tool.name, title=title, description=tool.description[:1200],
+                permissions=tool.permissions, effect=tool.effect,
+                inputs=list(tool.input_schema.get("properties", {}))[:32])
+
+
+async def fetch(http, invitation, key, previous):
+    client = invitation.client.device_id
+
+    async def get(target, etag=""):
+        stamp = str(int(time.time()))
+        message = proof(invitation.device_id, client, invitation.token, target, stamp)
+        headers = {"Host": HOST, "Authorization": "Bearer " + invitation.token, "X-Marvin-Desktop": client,
+                   "X-Marvin-Time": stamp, "X-Marvin-Proof": key.sign(message).hex(), "Accept-Encoding": "identity"}
+        if etag:
+            headers["If-None-Match"] = etag
+        async with http.stream("GET", target, headers=headers) as response:
+            if response.status_code == 403:
+                raise Mismatch("access")
+            if response.status_code == 503:
+                raise Degraded
+            if response.status_code in (304, 409):
+                return response.status_code, None, ""
+            response.raise_for_status()
+            raw = bytearray()
+            async for chunk in response.aiter_raw():
+                raw.extend(chunk)
+                if len(raw) > 4 * 1024 * 1024:
+                    raise ValueError
+            model = Device if target == "/v1/device" else Page
+            data = model.model_validate_json(raw)
+            if data.device_id != invitation.device_id:
+                raise Mismatch("device")
+            return 200, data, response.headers.get("etag", "")
+
+    _, device, _ = await get("/v1/device")
+    if device.state != "connected":
+        raise Degraded
+    for attempt in range(2):
+        cursor = revision = None
+        items = []
+        first_tag = ""
+        for _ in range(32):
+            target = "/v1/tools?limit=20" + ("&cursor=" + cursor if cursor else "")
+            cached = previous.etag if previous and not cursor and not attempt else ""
+            status, page, tag = await get(target, cached)
+            if status == 304 and cached:
+                return previous.model_copy(update={"device": device})
+            if status == 409:
+                break
+            if status != 200:
+                raise ValueError
+            if revision and page.catalogue_revision != revision:
+                break
+            if not cursor:
+                first_tag = tag
+            revision = page.catalogue_revision
+            items.extend(summary(tool) for tool in page.items)
+            cursor = page.next_cursor
+            if not cursor:
+                return Snapshot(device=device, items=items, etag=first_tag)
+        else:
+            raise ValueError
+    raise ConnectionError
+
+
+class Catalogue:
+    def __init__(self, profile):
+        self.path = profile / "server-catalogue"
+        self.connection = self.snapshot = self.task = None
+        self.pending = self.candidate = None
+        self.refresh = asyncio.Event()
+        self.state, self.reason = "unpaired", ""
+        self.generation = 0
+        self.retry_delay = 0
+
+    def view(self, query="", page=0):
+        invite = self.connection.invitation if self.connection else None
+        device = self.snapshot.device if self.snapshot else None
+        items = self.snapshot.items if self.snapshot else []
+        term = query.strip().casefold()
+        matches = [row for row in items if not term or any(
+            term in row[k].casefold() for k in ("name", "title", "description"))]
+        size = 8
+        page = min(page, max(0, (len(matches) - 1) // size))
+        return dict(state=self.state, reason=self.reason, generation=self.generation,
+                    retry=self.retry_delay, refreshing=self.refresh.is_set(),
+                    server_id=invite.device_id if invite else "", label=device.label if device else "Marvin Server",
+                    client=invite.client.label if invite else "", client_id=invite.client.device_id if invite else "",
+                    observed_at=device.observed_at if device else "", total=len(items), count=len(matches),
+                    items=matches[page * size:(page + 1) * size], page=page, more=(page + 1) * size < len(matches))
+
+    async def command(self, cmd):
+        # Management serializes panel requests. No network waits on that path.
+        try:
+            if cmd.op == "server_pair_begin":
+                return await asyncio.to_thread(self.begin, cmd.label)
+            if cmd.op == "server_pair_inspect":
+                return self.inspect(cmd.address, "".join(cmd.answer.splitlines()))
+            if cmd.op == "server_pair_confirm":
+                await self.confirm(cmd.fingerprint)
+            elif cmd.op == "server_forget":
+                await self.forget()
+            elif cmd.op in ("server_catalogue", "server_refresh"):
+                if cmd.op == "server_refresh" and self.task and not self.task.done() and self.state not in ("connecting", "reconnecting"):
+                    self.refresh.set()
+                return self.view(cmd.query, cmd.page)
+            else:
+                raise ValueError
+            return self.view()
+        except (OSError, tunnel.NativeError):
+            raise ValueError("Не удалось сохранить данные подключения в профиле Windows.") from None
+        except ValueError:
+            raise ValueError({
+                "server_pair_begin": "Начните название с буквы или цифры. Допустимы пробел, точка, дефис и подчёркивание.",
+                "server_pair_inspect": "Проверьте частный IP и полный ответ сервера для этого компьютера.",
+                "server_pair_confirm": "Проверьте отпечаток по доверенной консоли или начните сопряжение заново.",
+            }.get(cmd.op, "Не удалось прочитать данные подключения.")) from None
+
+    def seal(self, name, model):
+        atomic_write(self.path / name, protect_key(model.model_dump_json()))
+
+    def load(self, name, model):
+        return model.model_validate_json(read_key(self.path, "metadata", None, (self.path / name).read_bytes()))
+
+    def identity(self):
+        prepare_profile(self.path)
+        if not (self.path / "desktop").exists():
+            key = Ed25519PrivateKey.generate()
+            private = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH,
+                                        serialization.NoEncryption())
+            self.seal("desktop", Identity(device_id=str(uuid4()), private=private.decode()))
+        identity = self.load("desktop", Identity)
+        self.key = serialization.load_ssh_private_key(identity.private.encode(), password=None)
+        return identity.device_id
+
+    def begin(self, name):
+        self.pending = self.candidate = None
+        self.pending = Request(device_id=self.identity(), label=name.strip(), key=public_key(self.key.public_key()))
+        return {"request": self.pending.model_dump_json(), "id": self.pending.device_id,
+                "fingerprint": fingerprint(self.pending.key)}
+
+    def inspect(self, address, answer):
+        self.candidate = None
+        invitation = Invitation.model_validate_json(answer)
+        if self.pending is None or invitation.client != self.pending or invitation.device_id == self.pending.device_id:
+            raise ValueError("Ответ не соответствует этому компьютеру")
+        self.candidate = Connection(invitation=invitation, address=private_address(address))
+        return {"fingerprint": fingerprint(invitation.host_key), "id": invitation.device_id}
+
+    async def confirm(self, verified):
+        if not self.candidate or verified.strip() != fingerprint(self.candidate.invitation.host_key):
+            raise ValueError("Отпечаток не совпадает. Сверьте его по доверенной консоли сервера.")
+        await self.stop()
+        self.seal("connection", self.candidate)
+        (self.path / "blocked").unlink(missing_ok=True)
+        (self.path / "snapshot").unlink(missing_ok=True)
+        self.pending = self.candidate = self.snapshot = None
+        self.start()
+
+    async def forget(self):
+        await self.stop()
+        for name in ("connection", "snapshot", "blocked"):
+            (self.path / name).unlink(missing_ok=True)
+        self.connection = self.snapshot = self.pending = self.candidate = None
+        self.update("unpaired")
+
+    def update(self, state, reason=""):
+        self.state, self.reason = state, reason
+        self.retry_delay = 0
+        self.generation += 1
+
+    def start(self):
+        if not (self.path / "connection").exists():
+            return
+        try:
+            self.connection = self.load("connection", Connection)
+            invitation = self.connection.invitation
+            if (self.identity() != invitation.client.device_id or public_key(self.key.public_key()) != invitation.client.key
+                    or self.connection.address != private_address(self.connection.address)):
+                raise ValueError
+            if (self.path / "snapshot").exists():
+                try:
+                    snapshot = self.load("snapshot", Snapshot)
+                    if snapshot.device.device_id == invitation.device_id:
+                        self.snapshot = snapshot
+                except (ValueError, OSError):
+                    pass
+            if (self.path / "blocked").exists():
+                self.update("offline", (self.path / "blocked").read_text())
+                return
+            self.update("connecting")
+            self.task = asyncio.create_task(self.run())
+        except (ValueError, OSError, tunnel.NativeError):
+            self.update("offline", "profile")
+
+    async def stop(self):
+        self.refresh.clear()
+        if self.task:
+            self.task.cancel()
+            await asyncio.gather(self.task, return_exceptions=True)
+            self.task = None
+
+    async def run(self):
+        delay = 1
+        while True:
+            self.refresh.clear()
+            if self.state != "connecting":
+                self.update("reconnecting")
+            try:
+                await self.session()
+            except Mismatch as error:
+                self.refresh.clear()
+                self.update("offline", str(error))
+                try:
+                    atomic_write(self.path / "blocked", str(error).encode())
+                except OSError:
+                    (self.path / "connection").unlink(missing_ok=True)
+                return
+            except Degraded:
+                self.update("degraded", "server")
+            except (OSError, ValueError, httpx.HTTPError, tunnel.NativeError):
+                if self.state == "connected":
+                    delay = 1
+                self.update("offline", "network" if ssh_binary().is_file() else "openssh")
+            self.retry_delay = delay
+            try:
+                await asyncio.wait_for(self.refresh.wait(), timeout=delay)
+            except TimeoutError:
+                pass
+            delay = min(delay * 2, 60)
+
+    async def session(self):
+        invite = self.connection.invitation
+        with client_workspace(dir=self.path) as workspace:
+            root = Path(workspace)
+            atomic_write(root / "identity", self.key.private_bytes(
+                serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH, serialization.NoEncryption()))
+            atomic_write(root / "known_hosts", f"marvin-server {invite.host_key}\n".encode())
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                local = sock.getsockname()[1]
+            args = ssh_args(ssh_binary(), self.connection.address, invite.port, local)
+            child = tunnel.spawn(args, tunnel.client_environment(), root)
+            try:
+                async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{local}", timeout=5,
+                                             trust_env=False) as http:
+                    deadline = time.monotonic() + 12
+                    while child.poll() is None:
+                        try:
+                            async with asyncio.timeout(25):
+                                snapshot = await fetch(http, invite, self.key, self.snapshot)
+                        except httpx.ConnectError:
+                            if time.monotonic() >= deadline:
+                                raise
+                            await asyncio.sleep(.2)
+                            continue
+                        if child.poll() is not None:
+                            break
+                        (root / "identity").unlink(missing_ok=True)
+                        self.seal("snapshot", snapshot)
+                        self.snapshot = snapshot
+                        self.update("connected")
+                        while child.poll() is None:
+                            try:
+                                await asyncio.wait_for(self.refresh.wait(), timeout=1)
+                                self.refresh.clear()
+                                break
+                            except TimeoutError:
+                                pass
+            finally:
+                await asyncio.to_thread(tunnel.terminate, child)
+                if (root / "ssh.log").exists():
+                    errors = (root / "ssh.log").read_bytes()
+                    if any(marker in errors for marker in (b"Host key verification failed",
+                                                           b"HOST IDENTIFICATION HAS CHANGED",
+                                                           b"no matching host key type")):
+                        raise Mismatch("host")
+                    if b"Permission denied (publickey" in errors:
+                        raise Mismatch("access")
+            raise ConnectionError

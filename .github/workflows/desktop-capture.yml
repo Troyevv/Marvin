@@ -36,9 +36,8 @@ jobs:
             $dir=if ($kind -eq 'prod') {"$dest/MarvinApp/current"} else {"$dest/test"}
             [System.IO.Compression.ZipFile]::ExtractToDirectory($archive.FullName,$dir)
             $lib="$dir/python/Lib/site-packages/marvin"
-            foreach ($file in 'core/ipc.py','core/ordinary.py','core/tunnel_client.py','mcp/fixture.py','pr_testing/artifacts.py','pr_testing/session.py','runtime.py','system/collect.py','system/command_uac.py','system/lifecycle_msi.py','ui/qml/FileAnalysisView.qml','ui/qml/SettingsPage.qml','updates/admin.py','updates/service.py') {
-              Copy-Item "src/marvin/$file" "$lib/$file"
-            }
+            Copy-Item src/marvin/* "$lib/" -Recurse -Force
+            Set-Content "$dir/REVISION.txt" 'd19c845bd83d8c52a4d0e6c08db458da959a4928' -NoNewline
             Copy-Item tests/qa_launch.py "$lib/qa_launch.py"
             $entry="$lib/_windows_launcher.py"
             (Get-Content $entry -Raw).Replace('from .runtime import main', "from .qa_launch import instrument`n            from .runtime import main`n            instrument()") | Set-Content $entry -Encoding utf8
