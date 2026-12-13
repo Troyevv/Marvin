@@ -245,6 +245,13 @@ ApplicationWindow {
     property string page: "overview"
     property string moduleId: ""
     property int settingsTab: 0
+    readonly property var updateState: panel.state.updates || ({})
+    readonly property string updateTarget: updateState.enabled ? (updateState.target || updateState.knownTarget || "") : ""
+    readonly property real updateCaptionWidth: updateActions.visible ? updateActions.width + 10 : 0
+    function showChanges(scope) {
+        panel.updateAction("history", scope + "|||0|0")
+        go("releaseHistory", scope)
+    }
     property int period: 60
     property var modules: panel.state.modules || []
     property var jobs: panel.state.jobs || []
@@ -336,14 +343,37 @@ ApplicationWindow {
                     anchors.leftMargin: 23
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
-                    Brand { implicitWidth: 147; implicitHeight: 31 }
+                    Brand { implicitWidth: 147; implicitHeight: 31; visible: !shell.updateTarget || frame.width >= 385 }
                 }
                 Txt {
                     anchors.centerIn: parent
                     text: "Центр управления"
                     size: 13
                     color: Theme.muted
-                    visible: frame.width > 570
+                    visible: frame.width > 570 && !shell.updateTarget
+                }
+                Row {
+                    anchors.right: parent.right
+                    id: updateActions
+                    anchors.rightMargin: shell.captionButtonWidth * 3 + 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !!shell.updateTarget
+                    spacing: 5
+                    MarvinButton {
+                        objectName: "updateIndicator"
+                        glyph: "package"; selected: true
+                        text: frame.width > 790 ? (shell.updateState.current || "") + "  →  " + shell.updateTarget :
+                              frame.width > 607 ? shell.updateTarget : ""
+                        hint: "Обновление Marvin · " + (shell.updateState.current || "") + " → " + shell.updateTarget
+                        Accessible.name: hint
+                        onClicked: shell.go("settings", "", 4)
+                    }
+                    MarvinButton {
+                        objectName: "indicatorChanges"
+                        glyph: "list-checks"; hint: "Посмотреть изменения"
+                        visible: frame.width >= 425
+                        onClicked: shell.showChanges("offer")
+                    }
                 }
                 Row {
                     anchors.right: parent.right
@@ -392,7 +422,15 @@ ApplicationWindow {
                                 glyph: modelData[2]; hint:modelData[1]
                                 selected:(shell.page === "releaseHistory" ? "settings" : shell.page) === modelData[0]; variant:"ghost"
                                 ink:selected ? Theme.blue : Theme.muted
-                                onClicked:shell.go(modelData[0])
+                                readonly property bool offer: modelData[0] === "settings" && !!shell.updateTarget
+                                Accessible.name: hint + (offer ? ", доступно обновление " + shell.updateTarget : "")
+                                onClicked: offer ? shell.go("settings", "", 4) : shell.go(modelData[0])
+                                Rectangle {
+                                    objectName: link.offer ? "settingsUpdateDot" : ""
+                                    visible: link.offer
+                                    anchors.right: parent.right; anchors.rightMargin: 5; y: 5
+                                    width: 8; height: 8; radius: 4; color: Theme.blue
+                                }
                                 contentItem: RowLayout {
                                     spacing:10
                                     Glyph { symbol:link.glyph;color:link.ink;implicitWidth:18;implicitHeight:18 }

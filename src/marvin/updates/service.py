@@ -52,17 +52,34 @@ class Updates:
                     saved = tx.read(self.path)
                     if saved.get("channel", "Stable") not in {"Stable", "Preview"} or not isinstance(saved.get("offers", {}), dict):
                         raise UpdateError("Неподдерживаемые настройки")
+                    if not isinstance(saved.get("notifiedVersions", []), list):
+                        saved.pop("notifiedVersions")
                     self.preferences = saved
                     self.view["admin"] = saved.get("admin") is True
             except (ValueError, AttributeError):
                 self.path.replace(self.path.with_suffix(".previous"))
                 self.view["message"] = "Настройки канала восстановлены. Используется Stable."
             self.view.update(channel=self.preferences.get("channel", "Stable"), notified=self.preferences.get("notified", ""))
+            previous = self.preferences.get("historyTarget")
+            failed = None
             if (tx.WORK / "result.json").exists():
                 try:
-                    self.view["message"] = tx.read(tx.WORK / "result.json")["message"]
-                except (ValueError, KeyError):
+                    result = tx.read(tx.WORK / "result.json")
+                    self.view["message"] = result["message"]
+                    failed = result.get("failed")
+                except (ValueError, KeyError, TypeError):
                     self.view["message"] = "Не удалось прочитать результат предыдущего обновления"
+            if (isinstance(previous, str) and notes.VER.fullmatch(previous) and previous in self.preferences.get("offers", {})
+                    and self.preferences["offers"][previous] != failed and notes.VER.fullmatch(self.view["current"])
+                    and version_key(previous) > version_key(self.view["current"])
+                    and (self.view["channel"] == "Preview" or "-preview." not in previous)):
+                self.view.update(knownTarget=previous, checked=self.preferences.get("checked", ""))
+
+    def interval(self):
+        return 1800 if self.view["channel"] == "Preview" else 43200
+
+    def progress(self, phase, message, **fields):
+        self.view.update(phase=phase, since=time.monotonic(), message=message, **fields)
 
     def snapshot(self, core, ui, modules, tunnel):
         view = self.view.copy()
@@ -92,8 +109,7 @@ class Updates:
         await asyncio.sleep(random.uniform(5, 25))
         while True:
             if self.last_check is not None:
-                interval = 1800 if self.view["channel"] == "Preview" else 43200
-                remaining = self.last_check + (self.retry or interval) - time.monotonic()
+                remaining = self.last_check + (self.retry or self.interval()) - time.monotonic()
                 if remaining > 0:
                     self.deadline_changed.clear()
                     try:
@@ -113,6 +129,9 @@ class Updates:
         try:
             await operation
         except Exception as exc:
+            if isinstance(exc, InterruptedError) and self.cancel.is_set() and self.view["phase"] in {"preflight", "download", "verify"}:
+                self.view.update(phase="available", message="Загрузка отменена. Текущая версия продолжает работу.")
+                return
             logging.getLogger(__name__).exception("Update failed (%s)", type(exc).__name__)
             if isinstance(exc, InvalidSignature):
                 message = "Подпись обновления не прошла проверку."
@@ -125,7 +144,9 @@ class Updates:
             elif isinstance(exc, httpx.HTTPError):
                 message = "Не удалось связаться с GitHub. Проверьте соединение."
                 self.retry = 1800
-            elif isinstance(exc, (UpdateError, InterruptedError)):
+            elif isinstance(exc, PermissionError):
+                message = "Нет доступа к файлам. Проверьте права и закройте программы, использующие пакет."
+            elif isinstance(exc, UpdateError):
                 message = str(exc)[:300]
             else:
                 message = "Не удалось подготовить обновление. Подробности в локальном журнале Marvin."
@@ -135,11 +156,13 @@ class Updates:
             elif isinstance(exc, httpx.HTTPStatusError):
                 code = f"HTTP {exc.response.status_code}"
             phase = self.view["phase"]
-            report = diagnostic(dict(previous=self.view["current"], target=self.view["target"],
+            if phase == "download" and isinstance(exc, httpx.HTTPError):
+                message = "Загрузка прервана. " + message
+            report = diagnostic(dict(previous=self.view["current"], target=self.view["target"] or self.view.get("knownTarget"),
                                      channel=self.view["channel"], phase=phase, time=time.time(),
                                      outcome="unknown" if phase == "install" else "error", code=code),
                                 "Сохраните отчёт и проверьте причину ошибки перед повтором.")
-            self.view.update(phase="ready" if self.prepared else "error", message=message, diagnostic=report)
+            self.view.update(phase="ready" if self.prepared else "error", failedPhase=phase, message=message, diagnostic=report)
         finally:
             self.deadline_changed.set()
 
@@ -275,32 +298,32 @@ class Updates:
         self.set_story(scope, rows)
         if scope == "offer":
             self.view["historyTarget"] = self.preferences["historyTarget"] = version
-            tx.write(self.path, self.preferences)
 
     async def check(self):
         self.last_check = time.monotonic()
         self.deadline_changed.set()
         staged = self.prepared is not None
         if not staged:
-            self.view.update(phase="checking", message="Проверяем GitHub Releases", target="", consent="", changes=[])
+            self.progress("checking", "Проверяем выпуски на GitHub", target="", consent="", changes=[], received=0, total=0)
             self.offer = None
         def fetch():
             with client() as http:
                 return discover(http, self.view["current"], self.view["channel"], (tx.CURRENT / "update-key.txt").read_bytes(), self.metadata)
         await self.read_story("installed", self.view["current"])
         latest = await asyncio.to_thread(fetch)
-        self.view["checked"] = datetime.now().astimezone().strftime("%d.%m %H:%M")
+        self.view["checked"] = datetime.now().astimezone().strftime("%d.%m.%Y %H:%M")
         self.retry = None
         if staged:
             if latest and version_key(latest[0].version) > version_key(self.view["target"]):
                 self.view["message"] = f"Также доступна {latest[0].version}. Чтобы выбрать её, отмените подготовленное обновление."
             return
+        self.view.update(historyTarget="", offerNotice="")
         self.offer = latest
         if not self.offer:
             self.set_story("offer", [])
             self.preferences.pop("historyTarget", None)
             tx.write(self.path, self.preferences)
-            self.view.update(phase="current", message="Доступных обновлений нет")
+            self.view.update(phase="current", knownTarget="", message="Доступных обновлений нет")
             return
         release = self.offer[0]
         seen = self.preferences.setdefault("offers", {})
@@ -314,7 +337,8 @@ class Updates:
             tx.write(self.path, self.preferences)
         failed = (tx.WORK / "result.json")
         if failed.exists() and tx.read(failed).get("failed") == release.sha256:
-            self.view.update(phase="error", message="Эта версия ранее не прошла проверку запуска")
+            self.offer = None
+            self.view.update(phase="error", knownTarget="", failedPhase="checking", message="Эта версия ранее не прошла проверку запуска")
             return
         if self.preferences.get("historyTarget") != release.version:
             self.set_story("offer", [])
@@ -325,9 +349,12 @@ class Updates:
             rows = await asyncio.to_thread(store.legacy, release.version, supplied=self.offer[1:])
             self.set_story("offer", rows)
             self.preferences["historyTarget"] = self.view["historyTarget"] = release.version
-            tx.write(self.path, self.preferences)
             self.view["offerNotice"] = "Описание прежнего формата."
+        self.preferences["checked"] = self.view["checked"]
+        tx.write(self.path, self.preferences)
+        notified = release.version in self.preferences.get("notifiedVersions", []) or self.preferences.get("notified") == release.version
         self.view.update(phase="available", message="Доступно обновление", target=release.version,
+                         notified=release.version if notified else "", knownTarget=release.version,
                          consent=release.sha256, changes=[], total=release.size, received=0)
 
     def action(self, operation, value):
@@ -372,8 +399,11 @@ class Updates:
                 self.cancel.set()
             return
         if operation in {"later", "notified"}:
-            if self.view["phase"] not in {"available", "ready", "deferred"}:
+            if self.view["phase"] not in {"available", "ready", "deferred"} or value and value != self.view["target"]:
                 return
+            # Keep the same bounded lifetime as the signed offer records.
+            notified = [*self.preferences.get("notifiedVersions", []), self.preferences.get("notified"), self.view["target"]]
+            self.preferences["notifiedVersions"] = list(dict.fromkeys(v for v in notified if isinstance(v, str) and v))[-20:]
             self.preferences["notified"] = self.view["target"]
             self.view["notified"] = self.view["target"]
             if operation == "later" and self.prepared:
@@ -401,7 +431,7 @@ class Updates:
                 raise UpdateError("Неизвестный канал")
             self.clear_prepared()
             self.set_story("offer", [])
-            self.view["offerNotice"] = ""
+            self.view.update(offerNotice="", knownTarget="", historyTarget="", checked="", target="", consent="")
             self.preferences.pop("historyTarget", None)
             self.view["channel"] = self.preferences["channel"] = value
             tx.write(self.path, self.preferences)
@@ -410,32 +440,37 @@ class Updates:
         elif operation == "install":
             if self.prepared or not self.offer or not self.view["consent"] or value != self.view["consent"]:
                 raise UpdateError("Предложение изменилось, проверьте обновления снова")
+            if self.last_check is None or time.monotonic() - self.last_check >= self.interval():
+                self.launch(self.check())
+                return
             self.cancel.clear()
             self.launch(self.install())
 
     async def install(self):
         release, raw, sig = self.offer
+        self.progress("preflight", "Проверяем место для пакета и резервной копии", received=0)
         prepare_profile(tx.CACHE)
         for path in tx.CACHE.iterdir():
             if path.is_file() and (path.suffix in {".part", ".nupkg"} or path.name in {MANIFEST, MANIFEST + ".sig"}):
                 path.unlink()
-        self.view.update(phase="preflight", received=0, message="Проверяем место для пакета и резервной копии")
         def fetch():
             tx.check_space(tx.WORK, release.size + release.unpacked + tx.size(tx.CURRENT) + 2 * tx.size(tx.PROFILE, profile=True))
             with client() as http:
                 if notes.LEGACY_HINT in release.changes:
                     # Cache the complete signed interval before committing to an offline switch.
                     self.load_story("offer", release.version, http, notes.checksum(raw))
-                self.view.update(phase="download", message="Загрузка подписанного выпуска")
+                self.progress("download", "Получаем пакет для выбранной версии.")
                 package = download(http, release, tx.CACHE, lambda n: self.view.update(received=n), self.cancel,
-                                   verifying=lambda: self.view.update(phase="verify", message="Проверяем подпись и целостность пакета"))
+                                   verifying=lambda: self.progress("verify", "Сверяем подпись, контрольную сумму и состав."))
             if signed_release(raw, sig, (tx.CURRENT / "update-key.txt").read_bytes()) != release:
                 raise UpdateError("Предложение изменилось")
             tx.validate_package(package, release)
         await asyncio.to_thread(fetch)
+        if self.cancel.is_set():
+            raise InterruptedError("Загрузка отменена")
         atomic_write(tx.CACHE / MANIFEST, raw)
         atomic_write(tx.CACHE / (MANIFEST + ".sig"), sig)
-        self.view.update(phase="prepare", message="Подготовка локального пакета возврата")
+        self.progress("prepare", "Готовим локальную копию для возврата к текущей версии.")
         await self.stage(release, later=False)
 
     def clear_prepared(self):
@@ -463,7 +498,7 @@ class Updates:
         if previous_result.exists() and tx.read(previous_result).get("failed") == saved.get("sha256"):
             self.clear_prepared()
             return
-        self.view.update(phase="verify", message="Проверяем сохранённый пакет")
+        self.progress("verify", "Проверяем сохранённый пакет.")
         def load():
             raw = (tx.CACHE / MANIFEST).read_bytes()
             sig = (tx.CACHE / (MANIFEST + ".sig")).read_bytes()
@@ -480,7 +515,7 @@ class Updates:
             return release, raw, sig
         try:
             self.offer = await asyncio.to_thread(load)
-            self.view.update(phase="prepare", target=self.offer[0].version, message="Подготавливаем координатор установки")
+            self.progress("prepare", "Подготавливаем координатор установки.", target=self.offer[0].version)
             # Recreate from the current installed binaries and bind to this live PID and port.
             await self.stage(self.offer[0], saved.get("later") is True)
         except Exception:

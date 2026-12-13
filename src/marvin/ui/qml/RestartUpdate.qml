@@ -12,7 +12,7 @@ Popup {
         !window.modules.some(m => m.name === "edgpt" && m.game_running === true)
     parent: Overlay.overlay
     anchors.centerIn: parent
-    width: Math.min(490, window.width - 30)
+    width: Math.min(530, window.width - 30)
     padding: 21
     modal: handing
     focus: false
@@ -25,14 +25,15 @@ Popup {
         RowLayout {
             Layout.fillWidth: true
             Tile { glyph: prompt.handing ? "arrows-clockwise" : "check-circle"; ink: prompt.handing ? Theme.blue : Theme.green }
-            SectionTitle { Layout.fillWidth: true; title: prompt.handing ? "Передаём установку" : "Обновление готово"; subtitle: prompt.update.target || "" }
+            SectionTitle { Layout.fillWidth: true; title: prompt.handing ? "Передаём установку" : "Обновление готово"; subtitle: prompt.handing ? prompt.update.target || "" : (prompt.update.current || "") + " → " + (prompt.update.target || "") }
         }
         Txt { Layout.fillWidth: true; text: prompt.handing
                 ? "Открываем окно обновления. Если оно не появится, выберите «Восстановление Marvin» в меню «Пуск»."
-                : "Перезапустить Marvin для установки? Пакет сохранён на компьютере." }
-        RowLayout {
+                : "Пакет проверен и сохранён. Для установки Marvin временно закроется и запустится снова." }
+        Flow {
+            Layout.fillWidth: true; spacing: 8
             visible: !prompt.handing
-            MarvinButton { objectName: "acceptUpdateRestart"; text: "Перезапустить"; glyph: "arrows-clockwise"; variant: "primary"
+            MarvinButton { objectName: "acceptUpdateRestart"; text: "Перезапустить и установить"; glyph: "arrows-clockwise"; variant: "primary"
                 onClicked: panel.updateAction("restart", prompt.update.consent) }
             MarvinButton { objectName: "deferUpdateRestart"; text: "Позже"; onClicked: panel.updateAction("later", "") }
         }
