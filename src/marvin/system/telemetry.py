@@ -16,7 +16,7 @@ class Telemetry:
         self.inventory = {}
         self.previous_io = {}
         self.temperature_at = 0
-        self.cpu_temperature = None
+        self.cpu_temperature = self.cpu_temperature_at = None
         self.last_inventory = 0
         self.gpu = None
         self.initialized = False
@@ -64,7 +64,7 @@ class Telemetry:
         self.previous_io.clear()
         self.last_inventory = self.temperature_at = 0
         self.inventory.clear()
-        self.cpu_temperature = None
+        self.cpu_temperature = self.cpu_temperature_at = None
 
     def process_gpu(self, elapsed):
         """Driver samples are timestamped. No attribution across PID reuse or a gap."""
@@ -147,7 +147,7 @@ class Telemetry:
             return None
         return (counter-previous[1])/(stamp-previous[0])
 
-    def sample(self, period, graphics=True, thermal=True, network=False):
+    def sample(self, period, graphics=True, thermal=True, network=False, disks=True):
         timestamp = time.monotonic()
         if graphics or thermal:
             self.open_gpu()
@@ -156,12 +156,21 @@ class Telemetry:
         # Prime a real interval on the sensor worker, including after a hidden-window gap.
         cpu = psutil.cpu_percent(interval=0.1 if gap else None)
         timestamp = time.monotonic()
-        if timestamp - self.last_inventory >= 30 or not self.inventory:
-            self.inventory = {"disks": self.disks(), "disksMeasuredAt": time.time(), "processes": len(psutil.pids())}
+        measured = time.time()
+        due = timestamp - self.last_inventory >= 30 or not self.inventory
+        if due:
+            self.inventory["processes"] = len(psutil.pids())
             self.last_inventory = timestamp
+        if not disks:
+            for key in ("disks", "disksMeasuredAt"):
+                self.inventory.pop(key, None)
+            for key in ("diskRead", "diskWrite"):
+                self.previous_io.pop(key, None)
+        elif due or "disks" not in self.inventory:
+            self.inventory.update(disks=self.disks(), disksMeasuredAt=time.time())
         data = dict(
             self.inventory,
-            measuredAt=time.time(),
+            measuredAt=measured,
             cpu=cpu,
             cpuName=self.cpu_name,
             osName=platform.system() + " " + platform.release(),
@@ -177,7 +186,7 @@ class Telemetry:
             gpuTemp=None,
             cpuTemp=None,
         )
-        disk = psutil.disk_io_counters()
+        disk = psutil.disk_io_counters() if disks else None
         if disk:
             data["diskRead"] = self.rate("diskRead", lambda: disk.read_bytes, timestamp)
             data["diskWrite"] = self.rate("diskWrite", lambda: disk.write_bytes, timestamp)
@@ -194,13 +203,17 @@ class Telemetry:
             for field, direction in (("netRx", "rx"), ("netTx", "tx")):
                 rates = [r[direction] for r in data["interfaces"].values()]
                 data[field] = sum(rates) if rates and None not in rates else None
-        if thermal and timestamp-self.temperature_at >= 4 and hasattr(psutil, "sensors_temperatures"):
+        if not thermal:
+            self.cpu_temperature = self.cpu_temperature_at = None
+            self.temperature_at = 0
+        elif timestamp-self.temperature_at >= 4 and hasattr(psutil, "sensors_temperatures"):
             self.temperature_at = timestamp
             temps = psutil.sensors_temperatures()
             cores = temps.get("coretemp") or temps.get("k10temp") or []
-            if cores:
-                self.cpu_temperature = cores[0].current
-        data["cpuTemp"] = self.cpu_temperature if thermal else None
+            self.cpu_temperature = cores[0].current if cores else None
+            self.cpu_temperature_at = time.time() if self.cpu_temperature is not None else None
+        data["cpuTemp"] = self.cpu_temperature
+        data["cpuTempMeasuredAt"] = self.cpu_temperature_at
         if self.gpu is not None:
             readers = {
                 "gpuName": lambda: nv.nvmlDeviceGetName(self.gpu),

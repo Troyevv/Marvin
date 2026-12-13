@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from uuid import UUID, uuid5
 from xml.etree import ElementTree
 
-from marvin.system.sensor_package import PRODUCT, UPGRADE, VERSION, SERVICE, PAWN_SHA256
+from marvin.system.sensor_package import PRODUCT, UPGRADE, VERSION, SERVICE, PAWN_SHA256, UPGRADABLE, CURRENT
 
 
 def notices(assets, folder, project):
@@ -59,7 +59,13 @@ def build(folder, output, assets):
                       ("SensorsDir","ProgramFiles64Folder","MVSENSOR|"+SERVICE)])
     add("Feature", [("Sensors",None,"Marvin System Sensors",None,1,1,None,0)])
     add("Upgrade", [(UPGRADE,None,VERSION,None,1,None,"OLDER"), (UPGRADE,VERSION,None,None,2,None,"NEWER")])
-    add("LaunchCondition", [("NOT NEWER","A newer Marvin System Sensors is already installed."),
+    def matches(versions):
+        return " OR ".join(f'PAWN_VERSION = "{v}"' for v in versions)
+
+    add("LaunchCondition", [
+        (f"Installed OR NOT PAWN_VERSION OR {matches(UPGRADABLE + CURRENT)}",
+         "Incompatible PawnIO. Review the shared driver separately before installing Sensors."),
+        ("NOT NEWER","A newer Marvin System Sensors is already installed."),
                             ("VersionNT64 >= 603","Windows x64 is required.")])
     entries = []
     files = sorted(p for p in folder.iterdir() if p.suffix.lower() in {".dll",".config",".exe",".txt"})
@@ -91,7 +97,7 @@ def build(folder, output, assets):
     seq = {name:(condition,order) for name,condition,order in sequence.InstallExecuteSequence}
     seq.update({"FindRelatedProducts":(None,25), "AppSearch":(None,50), "LaunchConditions":(None,100),
                 "RemoveExistingProducts":("OLDER",1501), "StopServices":(None,1900), "DeleteServices":(None,2000),
-                "SignedDriver":('NOT Installed AND (NOT PAWN_VERSION OR PAWN_VERSION = "2.1.0")',5750),
+                "SignedDriver":(f"NOT Installed AND (NOT PAWN_VERSION OR {matches(UPGRADABLE)})",5750),
                 "InstallServices":(None,5800)})
     add("InstallExecuteSequence", [(k,*v) for k,v in seq.items()])
     with TemporaryDirectory() as tmp:
