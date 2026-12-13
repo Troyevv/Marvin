@@ -124,7 +124,13 @@ class CodexConnection(RetryComponent):
 
 class StationSearch(RetryComponent):
     op: Literal["edgpt_station_search"]
-    action: Literal["start", "read", "cancel", "access", "status", "guide", "release", "clipboard"]
+    action: Literal["start", "read", "cancel", "access", "status", "guide", "release", "clipboard",
+                    "library", "favorite", "forget", "verify", "refine"]
+    pilot: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
+    remember: bool = False
+    shelf: Literal["history", "favorite"] = "history"
+    entry: str | None = Field(None, pattern=r"^[1-9][0-9]{0,18}$")
+    offset: int = Field(0, ge=0)
     search_revision: Id | None = None
     target_id: Id | None = None
     system_address: str | None = Field(None, pattern=r"^[1-9][0-9]{0,19}$")

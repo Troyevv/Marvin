@@ -18,6 +18,7 @@ from marvin.core.storage import PermissionJournal, Store, audit, invalidate_rest
 from marvin.mcp.access import LocalAccess
 from marvin.mcp.policy import PolicyFiles
 
+from .n8n import history
 from .credentials import FINGERPRINT, fingerprint
 from .runtime import (
     CATALOG, RECOVERY_PREFIX, _PENDING, check_device, locked_profile, profile_path,
@@ -92,6 +93,8 @@ def _invalidate(db, mode, checksum, grants, digest, device_id):
     db.execute("DELETE FROM local_preferences WHERE name GLOB ?", (_PENDING + "*",))
     db.execute("UPDATE operation_steps SET state='observed_unknown' WHERE state='intent'")
     invalidate_restored_jobs(db)
+    # Even a consistent historical pair cannot prove continuity of later executions.
+    db.execute("INSERT OR REPLACE INTO local_preferences VALUES (?,?)", (history.HOLD, checksum))
     # A normal restart may already have moved an approved operation to review.
     db.execute("UPDATE operations SET decision_hash=NULL WHERE state='needs_review' AND decision_hash IS NOT NULL")
     audit(db, "recovery." + mode, checksum)
@@ -123,6 +126,11 @@ def _prepare(stage, backup, checksum, device_id, mode, current, output):
     with closing(Store(stage, "core", schemas=CATALOG.schemas)) as store:
         if output is not None:
             digest = _generate(output)
+        # Treat a companion file as evidence only. A legacy SQLite-only backup
+        # remains usable for Core, with workflow access locked.
+        companion = backup.with_name("workflows.json")
+        if store.run(lambda db: history.head(db, restoring=True)) and companion.exists():
+            store.run(history.backup_catalogue, backup.parent, stage)
         store.run(_invalidate, mode, checksum, grants, digest, device_id)
         # Recovery runs offline. Effective rights stay closed until normal startup.
         PermissionJournal(store, LocalAccess(catalog=CATALOG)).record()

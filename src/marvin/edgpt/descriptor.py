@@ -2,6 +2,7 @@ from marvin.core.contract import Manifest, Permission
 from marvin.core.observations import EventKind, Facts
 
 from .projection_schema import MIGRATION as GAME_PROJECTIONS
+from .query_schema import GALAXY_NOTES
 from .query_schema import MIGRATION as GAME_QUERIES
 from .schema import MIGRATION
 from .session_events import MIGRATION as SESSION_EVENTS
@@ -16,12 +17,13 @@ SCHEMA = (
         GAME_PROJECTIONS,
         GAME_QUERIES,
         SESSION_EVENTS,
+        GALAXY_NOTES,
     ),
 )
 
 DESCRIPTOR = Manifest(
     "edgpt",
-    5,
+    6,
     (
         "journal_source_health",
         "journal_ingest",

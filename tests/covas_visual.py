@@ -47,8 +47,34 @@ class SearchFixture(QObject):
         from marvin.ui.stations import StationPanel
         return StationPanel.ships(self, term)
 
+    @Slot("QVariantMap")
+    def refine(self, query):
+        self.panel.actions.append(("refine",query))
+
+    saved = Signal(bool)
+    libraryChanged = Signal()
+    libraryState = Property("QVariantMap",lambda s:getattr(s,"book",{}),notify=libraryChanged)
+
+    @Slot(str,int,str)
+    def browse(self, shelf, offset, remove):
+        common=dict(updated="2026-12-12T04:42:00Z",anchor="Altair",kind=shelf)
+        filters=dict(trader="raw",pad="auto",services=[],max_ly=70,max_ls=1200,sort="distance_ly")
+        if shelf=="favorite":
+            rows=[dict(common,key=str(i+1),source="Spansh",filters=filters,**row)
+                  for i,row in enumerate(self.data["page"]["items"])]
+            if rows:
+                rows[0]["kind"]="last"
+        else:
+            rows=[dict(common,key=str(i+1),filters=q) for i,q in enumerate([
+                filters,{"system":{"name":"61 Cygni"}},dict(filters,trader=None,ship="Python Mk II"),
+                dict(filters,trader=None,module={"name":"Frame Shift Drive","class":6,"rating":"A","variant":"SCO"}),
+                dict(filters,trader=None,services=["repair","refuel"],origin="Sol")])]
+        self.book=dict(phase="done",items=rows,offset=0,more=False)
+        self.libraryChanged.emit()
+
     @Slot("QVariantMap",bool)
-    def lookup(self, query, external):
+    @Slot("QVariantMap",bool,bool)
+    def lookup(self, query, external, remember=False):
         self.panel.actions.append(("atlas",query,external))
         system = query.get("name") or "Plaa Eurk WO-I d9-15"
         meta = dict(source="Spansh",source_time="2026-12-10T05:00:00Z")
@@ -80,7 +106,8 @@ class SearchFixture(QObject):
         return suggestions()
 
     @Slot("QVariantMap", bool, str)
-    def search(self, filters, external, cursor):
+    @Slot("QVariantMap",bool,str,bool)
+    def search(self, filters, external, cursor, remember=True):
         self.data["filters"]=filters
         self.panel.actions.append(("stations",filters,external))
         self.changed.emit()
@@ -339,6 +366,19 @@ def capture(profile, output):
     for action, hint in (("Guide","К сопровождению"), ("Copy","Копировать систему"), ("Compare","Сравнить с выбранной")):
         button = item(command, "station" + action + "Icon0")
         assert button.property("hint") == hint and button.property("hoverEnabled")
+    for tab in ("history","favorite"):
+        click(command,tab+"Tab")
+        snap(command,tab)
+        assert item(command,"libraryTitle").property("text")==("Сырьевой торговец" if tab=="history" else "Broglie Terminal")
+    click(command,"libraryRemove")
+    snap(command,"favorite-confirm")
+    panel.station_panel.book=dict(phase="done",items=[])
+    panel.station_panel.libraryChanged.emit()
+    snap(command,"favorite-empty")
+    panel.station_panel.book=dict(phase="error")
+    panel.station_panel.libraryChanged.emit()
+    snap(command,"favorite-error")
+    click(command,"stationSearchTab")
     click(command, "openSystem")
     assert panel.actions[-1]==("atlas",{"name":"61 Cygni","system_address":"20"},True)
     click(command, "atlasHere")
@@ -383,6 +423,13 @@ def capture(profile, output):
         node = item(command, name)
         bounds = node.mapRectToScene(node.boundingRect())
         assert node.isVisible() and bounds.right() <= 914 and bounds.bottom() <= 600, (name,bounds)
+    for tab in ("history","favorite"):
+        click(command,tab+"Tab")
+        snap(command,tab+"-minimum")
+        for key in ("libraryOpen","libraryRemove","libraryTitle"):
+            node=item(command,key)
+            bounds=node.mapRectToScene(node.boundingRect())
+            assert node.isVisible() and bounds.right()<=914 and bounds.bottom()<=600,(key,bounds)
     click(command,"atlasTab")
     item(command,"atlasFind").setProperty("text","B 1 c")
     snap(command,"atlas-minimum")

@@ -151,7 +151,7 @@ def register(gateway, module):
     async def edgpt_set_guidance(
         search_revision: Id, system_address: Address, market_id: Address, expected_target_id: Id | None = None
     ) -> Result[GuidanceState]:
-        """Select one eligible station from edgpt_search_galaxy for the live session. Requires edgpt_game and edgpt_guidance. Use data.revision (search_revision) and both decimal string IDs from one item within five minutes. For replacement pass current target.target_id from edgpt_get_guidance or conflict. On stale_target search again. On success shows the target in Command/HUD and requests one automatic clipboard overwrite with the system name. Repeating the same current target does not copy again. Check clipboard status with edgpt_get_guidance. No game input, route edits or external queries."""
+        """Select one eligible station from edgpt_search_galaxy for the live session. Requires edgpt_game and edgpt_guidance. Use data.revision (search_revision) and both decimal string IDs from one item within five minutes. For replacement pass current target.target_id from edgpt_get_guidance or conflict. On stale_target search again. On success shows the target in Command/HUD and requests one automatic clipboard overwrite with the system name. Command keeps a private last-destination link across restarts without automatic guidance. Repeating the same current target does not copy again. Check clipboard status with edgpt_get_guidance. No game input, route edits or external queries."""
         check = guidance_check()
         state = await module.galaxy.guidance.set(search_revision, system_address, market_id, expected_target_id,
             grant=gateway.probe.access.generation(GAME), check=check)
@@ -159,7 +159,7 @@ def register(gateway, module):
 
     @gateway.guarded("edgpt_guidance", annotations=WRITE)
     async def edgpt_cancel_guidance(target_id: Id) -> Result[GuidanceState]:
-        """Clear the current session's EDGPT station target by target.target_id from edgpt_get_guidance. Requires edgpt_game and edgpt_guidance. Returns none if already clear, conflict for a different target. No change to clipboard, game or NavRoute."""
+        """Clear the current session's EDGPT station target by target.target_id from edgpt_get_guidance. Requires edgpt_game and edgpt_guidance. Returns none if already clear, conflict for a different target. Keeps Command's local last-destination link. No change to clipboard, game or NavRoute."""
         return guidance_result(await module.galaxy.guidance.cancel(target_id, guidance_check()))
 
     def section_tool(section, name):

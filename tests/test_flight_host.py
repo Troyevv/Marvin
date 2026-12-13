@@ -314,7 +314,7 @@ def exercise(scenario, profile, directory):
                         assert op == "edgpt_station_search" and kw["trusted"]
                         cmd = StationSearch(op=op, panel_token="a"*64, **fields)
                         reply = runner.run(sample.g.command(cmd))
-                        if cmd.action == "start":
+                        if cmd.action in ("start","verify"):
                             runner.run(asyncio.wait_for(sample.g.task, 2))
                         if callback:
                             callback(reply)
@@ -400,6 +400,29 @@ def exercise(scenario, profile, directory):
                     QTest.qWait(240)
                     yard,=panel.stations.page["items"]
                     assert yard["matched_ship"]["ed_symbol"]=="Python_NX" and not sample.calls
+                    click(command, "saveStation")
+                    click(command, "historyTab")
+                    settle()
+                    assert panel.stations.library["items"][0]["filters"]["ship"]=="Python Mk II"
+                    click(command, "libraryOpen")
+                    QTest.qWait(240)
+                    assert panel.stations.filters["origin"]=="Sol" and not panel.stations.external
+                    assert panel.stations.page["items"][0]["matched_ship"]["ed_symbol"]=="Python_NX"
+                    click(command, "favoriteTab")
+                    settle()
+                    assert [row["kind"] for row in panel.stations.library["items"]]==["last","favorite"]
+                    click_delegate(command,"libraryEntry1")
+                    click(command, "libraryAtlas")
+                    QTest.qWait(240)
+                    assert panel.stations.chart["system"]["name"]=="Star 0"
+                    click(command,"favoriteTab")
+                    settle()
+                    click_delegate(command,"libraryEntry1")
+                    click(command, "libraryOpen")
+                    QTest.qWait(240)
+                    assert panel.stations.verifying and not sample.calls
+                    assert panel.stations.page["items"][0]["matched_ship"]["ed_symbol"]=="Python_NX"
+                    assert sample.g.guidance.target is None
                     click(command, "copyStation")
                     assert app.clipboard().text() == "Station 0"
                     click(command, "stationGuide")
