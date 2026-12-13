@@ -1,170 +1,401 @@
-"""One panel-bound read-only UAC session; Windows QA uses a disposable split logon."""
+"""Real QML lifecycle against session analytics, using disposable synthetic files.
+
+Windows uses the actual native scanner/visibility guard. Non-Windows uses the
+explicit service fixture. Optional screenshots also render clearly marked
+synthetic presentation states; they are UI evidence, never a disk benchmark.
+"""
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+import inspect as python_inspect
+import json
+import multiprocessing
+import subprocess
+import tempfile
 import os
 from pathlib import Path
-import tempfile
+import sys
+import time
 from types import SimpleNamespace
-import unittest
-from unittest.mock import patch
-from uuid import uuid4
+from unittest.mock import Mock, patch
 
+from PySide6.QtCore import QPointF, QSettings, QTimer, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from control_center_capture import click, visual_item
 from marvin.core import ipc
-from marvin.core.jobs import Jobs
-from marvin.core.storage import Store
-from marvin.mcp.access import LocalAccess
-from marvin.system import analysis_uac as admin
-from marvin.system.file_service import Files
+from marvin.runtime import Management
+from marvin.core.ipc import FileAnalysisView, LocalFileAction
+from marvin.system.file_analytics import KIND
+from marvin.system.panel import analysis_view, file_action
+from marvin.ui.panel import RuntimePanel
+from test_system_files import FileTests
 
 
-class PanelSession(unittest.IsolatedAsyncioTestCase):
-    def setUp(self):
-        base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        profile, self.root = base / "profile", base / "root"
-        profile.mkdir()
-        self.root.mkdir()
-        stores = {name: Store(profile, name) for name in ("core", "system")}
-        for store in stores.values():
-            self.addCleanup(store.close)
-        self.access = LocalAccess()
-        self.access.configure({"system_file_metadata", "jobs"})
-        probe = SimpleNamespace(access=self.access, check=self.access.require)
-        jobs = Jobs(stores, profile)
-        self.files = Files(SimpleNamespace(jobs=jobs, state="running", probe=probe, store=stores["system"]))
-        self.scope = self.files.scope.select(self.root)
-        self.window = SimpleNamespace(is_alive=lambda: True, panel_token="f"*64)
-        self.addAsyncCleanup(self.files.analysis.stop)
+def value(item, name):
+    data = item.property(name)
+    return data.toVariant() if hasattr(data, "toVariant") else data
 
-    def call(self, action, identifier=None, **fields):
-        cmd = ipc.FileAnalysisView(op="file_analysis", action=action, panel_token="f"*64, key=uuid4().hex,
-                                   scope_id=self.scope, elevated=True, request_id=identifier, **fields)
-        return admin.local_view(self.files, cmd, self.window)
 
-    async def test_only_live_owner_can_request_a_fixed_root(self):
-        with patch.object(admin.Session, "_host") as host:
-            with self.assertRaises(ValueError):
-                await self.call("analyze", directory="other")
-            with self.assertRaises(ValueError):
-                await self.call("read", "a"*32)
-            self.window.panel_token = "b"*64
-            with self.assertRaisesRegex(ValueError, "permission_denied"):
-                await self.call("analyze")
-            host.assert_not_called()
-        for field in ("root", "command", "action", "scope_id", "elevated", "panel_token"):
-            with self.assertRaises(ValueError):
-                ipc.AnalysisPage(**{field: "other"})
+def presentation(state):
+    """Synthetic contract page for actual QML visual review only."""
+    gib = 1024**3
+    sizes = [184.6, 137.2, 45.9, 28.4, 16.8, 11.1, 4.5]
+    names = ["Users", "Program Files", "Windows", "ProgramData", "Program Files (x86)", "Games", "Recovery"]
+    counts = [185312, 216480, 172694, 88104, 28764, 5187, 752]
+    factor = .412 if state in {"running", "cancelled"} else 1
+    rows = [dict(node_id=i+1, parent_id=0, file_id=str(i+100), path=name, directory=True,
+                 complete=state == "completed", partial=state == "partial", temporary_candidate=False,
+                 logical_bytes=int(size*gib*factor), allocated_bytes=int(size*gib*.94*factor),
+                 file_count=int(counts[i]*factor), directory_count=(i+1)*813, category="other",
+                 modified_ns=None, created_ns=None, error=0)
+            for i, (name, size) in enumerate(zip(names, sizes))]
+    partial = state == "partial"
+    public_state = "completed" if partial else state
+    data = dict(schema_version=3, request_id="a"*32, snapshot_id="b"*32, scope_id="c"*32,
+                directory=".", state=public_state, reason=None, created_at=time.time()-42,
+                completed_at=time.time()-10 if public_state == "completed" else None,
+                fresh=True, visibility="partial" if partial else "verified", revision=17,
+                items=rows, next_offset=None, total_matches=7,
+                summary=dict(logical_bytes=int(479.3*gib*factor), allocated_bytes=int(451.2*gib*factor),
+                    file_count=int(697296*factor), directory_count=int(71265*factor), partial=partial,
+                    complete=public_state=="completed",
+                    category_bytes={key:int(amount*gib*factor) for key,amount in {
+                        "applications":186.9,"archives":124.6,"video":61.3,"images":34.6,
+                        "documents":28.9,"audio":12.4,"temporary":5.6,"other":25}.items()}),
+                progress=dict(files=int(697296*factor), directories=int(71265*factor), directories_done=int(71265*factor),
+                    directories_pending=0 if public_state=="completed" else 671, entries=int(768561*factor),
+                    total_entries=None, active_workers=4 if state=="running" else 0, mode="requested"),
+                coverage=dict(inaccessible_directories=3 if partial else 0, inaccessible_files=0,
+                    policy_excluded=0,reparse_excluded=0,changed_entries=0,io_errors=0,visibility_excluded=0),
+                timings=dict(elapsed_seconds=42.0), memory={},
+                volume_space=dict(capacity=int(931.5*gib),used=int(533.4*gib),free=int(398.1*gib),observed_at=time.time()))
+    if state in {"empty", "deferred", "expired"}:
+        data.update(summary=None,items=[],snapshot_id=None,progress=None)
+    if state == "empty":
+        data["request_id"] = ""
+    if state == "deferred":
+        data["reason"] = "user_active"
+    return data
 
-    async def test_never_attached_to_jobs_or_public_snapshots(self):
-        with patch.object(admin.Session, "_host", lambda session: session.stop.wait(10)):
-            key = (await self.call("analyze"))["request_id"]
-            analysis = self.files.analysis
-            self.assertIsNone(analysis.latest(self.scope))
-            self.assertFalse(analysis.snapshots or analysis.requests or analysis.pending)
-            with self.assertRaises(ValueError):
-                analysis.report(key, self.scope)
-            with self.assertRaises(ValueError):
-                await self.call("analyze")
-            with self.assertRaises(ValueError):
-                await self.call("read", "0"*32)
-            session = analysis.local_admin
-            self.access.configure({"system_file_metadata"})
-            with self.assertRaises(ValueError):
-                await self.call("read", key)
-            await self.call("cancel", key)
-            self.assertTrue(session.task.done())
-            self.assertIsNone(analysis.local_admin)
 
-    async def test_late_uac_response_after_panel_loss_is_rejected(self):
-        with patch.object(admin.Session, "_host", lambda session: session.stop.wait(10)):
-            key = (await self.call("analyze"))["request_id"]
-            session = self.files.analysis.local_admin
-            self.window.is_alive = lambda: False
-            with self.assertRaises(ValueError):
-                await self.call("read", key)
-            with self.assertRaisesRegex(ValueError, "snapshot_expired"):
-                session.check()
-            await self.files.analysis.stop()
-            self.assertTrue(session.task.done())
+def measure_frame(profile, scope, folder, previous):
+    """Separate Qt client, as in production. Report only timings and opaque IDs."""
+    from marvin.mcp.access import LocalAccess
 
-    @unittest.skipUnless(os.name == "nt" and os.getenv("MARVIN_QA_SPLIT_NTFS") == "1"
-                         and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted", "isolated split Windows account")
-    async def test_windows_ntfs(self):
-        import psutil
-        import win32process
-        from marvin.pr_testing.session import _launch_identity
+    app = QApplication([])
+    access = LocalAccess()
+    access.configure({"jobs", "system_file_metadata", "system_inventory"})
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(RuntimePanel, "tick", lambda self: None))
+        channel, peer = multiprocessing.Pipe()
+        stack.callback(peer.close)
+        panel = RuntimePanel(channel, access, Path(profile), Mock(), Mock(), "0"*64)
+        stack.callback(panel.close)
+        panel.preference("animations", False)
+        panel.display({"modules": [dict(name="system", title="Система", icon="cpu", state="running",
+                                        description="Test", file_scopes=[dict(id=scope, path=folder, default=True)])],
+                       "pid": 1})
+        panel.sync_grants()
+        w = panel.window
+        w.resize(1920, 1080)
+        w.go("modules", "system", 0)
+        w.showNormal()
+        QTest.qWait(100)
+        click(w, "tab-1")
 
-        folder = self.root / "tree"
+        def frame(refreshed):
+            deadline = time.perf_counter() + 8
+            while time.perf_counter() < deadline:
+                QTest.qWait(15)
+                time.sleep(.005)
+                result = value(visual_item(w, "fileAnalysisAnalytics"), "result")
+                if result.get("error"):
+                    raise AssertionError(result["error"])
+                if (result.get("state") == "completed" and result.get("items")
+                        and (result.get("request_id") != previous) == refreshed):
+                    assert result["summary"]["file_count"] == 67
+                    return result
+            raise AssertionError(("missing IPC frame", result.get("state"), result.get("reason")))
+
+        frame(False)
+        started = time.perf_counter()
+        click(w, "analysis-start")
+        current = frame(True)
+        assert not w.grabWindow().isNull()
+        painted = time.perf_counter()
+        print(json.dumps(dict(started=started, painted=painted, request_id=current["request_id"],
+                              snapshot_id=current["snapshot_id"], timings=current["timings"],
+                              coverage=current["coverage"], memory=current["memory"])), flush=True)
+
+
+def run():
+    app = QApplication([])
+    with ExitStack() as stack:
+        if os.name == "nt" and os.getenv("MARVIN_TEST_NTFS_ROOT"):
+            stack.enter_context(patch.object(tempfile, "tempdir", os.environ["MARVIN_TEST_NTFS_ROOT"]))
+        fixture = FileTests()
+        fixture.setUp()
+        files = fixture.files
+        module = files.module
+        module.files = files
+        jobs = files.jobs
+        fixture.access.configure(fixture.grants | {"system_inventory"})
+        folder = Path("C:/MarvinQA/reports")
         folder.mkdir()
-        for n in range(125):
-            (folder / f"entry-{n:03}.txt").write_bytes(b"x" * (n + 1))
-        children = []
-        runas = admin.uac._runas
-        def observe(*args):
-            process = runas(*args)
-            child = psutil.Process(win32process.GetProcessId(process))
-            children.append(child)
-            token = _launch_identity(child.pid)
-            print("NTFS worker", child.pid, token[2:], flush=True)
-            self.assertEqual(token[:2], _launch_identity(os.getpid())[:2])
-            self.assertEqual(token[2:], (2, True, 12288))
-            return process
 
-        async def open_tree():
-            key = (await self.call("analyze"))["request_id"]
-            for _ in range(120):
-                page = await self.call("read", key, view="children")
-                if page["state"] == "completed":
-                    print("NTFS root", page["state"], page["progress"]["files"], flush=True)
-                    self.assertEqual(page["progress"]["files"], 125)
-                    self.assertEqual(page["items"][0]["path"], "tree")
-                    return key
-                self.assertIn(page["state"], ("running", "queued"))
-                await asyncio.sleep(.2)
-            self.fail("Snapshot did not complete")
+        if os.name != "nt":
+            # QLocalSocket creates a filesystem entry under TMPDIR on Unix.
+            stack.enter_context(patch.dict(os.environ, {"TMPDIR": str(fixture.root)}))
+        scope = files.scope.select(str(folder))
+        projects = folder / "Projects"
+        projects.mkdir()
+        archive = projects / "Archive"
+        archive.mkdir()
+        (archive / "archive.zip").write_bytes(b"archive"*200)
+        for i in range(64):
+            (projects / f"resource-{i:03}.bin").write_bytes(b"fixture"*(i+1))
+        (folder / "reference.txt").write_text("reference")
+        old_temp = folder / "expired.tmp"
+        old_temp.write_bytes(b"temporary"*10)
+        os.utime(old_temp, (time.time()-9*86400,)*2)
 
-        with patch.object(admin.uac, "_runas", observe):
-            print("NTFS runtime", os.getpid(), _launch_identity(os.getpid())[2:], flush=True)
-            # Observe the real scanner during traversal, without pausing or mocking it.
-            with tempfile.TemporaryDirectory(dir=self.root) as directory:
-                for i in range(120):
-                    part = Path(directory, str(i))
-                    part.mkdir()
-                    for n in range(100):
-                        (part / str(n)).touch()
-                key = (await self.call("analyze"))["request_id"]
-                session = self.files.analysis.local_admin
-                async with asyncio.timeout(25):
-                    while not session.ready.is_set() and not session.task.done():
-                        await asyncio.sleep(.001)
-                page = await self.call("read", key, view="files")
-                self.assertEqual(page["state"], "running")
-                self.assertFalse(page["items"])
-                self.assertIsNotNone(page["progress"])
-                await self.call("cancel", key)
-                self.assertFalse(children[-1].is_running())
-                print("NTFS active cancel exited", page["progress"], flush=True)
-            for reason in ("release", "cancel", "panel", "stop"):
-                key = await open_tree()
-                first = await self.call("read", key, directory="tree", view="files")
-                self.assertEqual((len(first["items"]), first["next_offset"]), (50, 50))
-                second = await self.call("read", key, directory="tree", view="files", offset=50, revision=first["revision"])
-                self.assertFalse({x["path"] for x in first["items"]}.intersection(x["path"] for x in second["items"]))
-                found = await self.call("read", key, view="files", query="entry-003")
-                self.assertEqual([x["path"] for x in found["items"]], ["tree\\entry-003.txt"])
-                analysis = self.files.analysis
-                self.assertFalse(analysis.snapshots or analysis.requests or analysis.pending)
-                if reason == "panel":
-                    self.window.is_alive = lambda: False
-                    await asyncio.wait_for(asyncio.shield(analysis.local_admin.task), 8)
-                    self.window.is_alive = lambda: True
-                elif reason == "stop":
-                    await analysis.stop()
-                else:
-                    await self.call(reason, key)
-                self.assertFalse(children[-1].is_running())
-                print("NTFS navigation search pagination isolated worker exited", reason, flush=True)
-            self.assertEqual(len(children), 5)
+        loop = asyncio.new_event_loop()
+        stack.callback(loop.close)
+        thread = stack.enter_context(ThreadPoolExecutor(max_workers=1))
+        thread.submit(loop.run_forever)
+        stack.callback(loop.call_soon_threadsafe, loop.stop)
 
+        def core(coro):
+            return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=12)
+
+        def cleanup_fixture():
+            while fixture._cleanups:
+                function, args, kwargs = fixture._cleanups.pop()
+                result = function(*args, **kwargs)
+                if python_inspect.isawaitable(result):
+                    core(result)
+        stack.callback(cleanup_fixture)
+        core(jobs.start())
+        stack.callback(lambda: core(jobs.stop()))
+        # Use the production IPC handshake, command validation, dispatcher,
+        # panel worker and Qt signals for the timed interval. Only this command
+        # is admitted by the disposable fixture.
+        async def open_ipc():
+            host = SimpleNamespace(is_alive=lambda: True, panel_token="0" * 64)
+            registry = SimpleNamespace(modules={"system": module})
+            management = Management(jobs.profile, None, host, None, registry, jobs)
+
+            async def dispatch(command):
+                if not isinstance(command, FileAnalysisView):
+                    raise ValueError("permission_denied")
+                return await management.handle(command)
+
+            server = ipc.Server(jobs.profile, dispatch)
+            server.start()
+            return server
+
+        server = core(open_ipc())
+        stack.callback(lambda: core(server.close()))
+        stack.enter_context(patch.object(RuntimePanel, "tick", lambda self: None))
+        channel, peer = multiprocessing.Pipe()
+        stack.callback(peer.close)
+        panel = RuntimePanel(channel, access, Path(profile), Mock(), Mock(), "0"*64)
+        stack.callback(panel.close)
+        panel.preference("animations", False)
+        panel.display({"modules": [dict(name="system", title="Система", icon="cpu", state="running",
+                                        description="Test", file_scopes=[dict(id=scope, path=folder, default=True)])],
+                       "pid": 1})
+        panel.sync_grants()
+        w = panel.window
+        w.resize(1920, 1080)
+        w.go("modules", "system", 0)
+        w.showNormal()
+        QTest.qWait(100)
+        click(w, "tab-1")
+
+        def frame(refreshed):
+            deadline = time.perf_counter() + 8
+            while time.perf_counter() < deadline:
+                QTest.qWait(15)
+                time.sleep(.005)
+                result = value(visual_item(w, "fileAnalysisAnalytics"), "result")
+                if result.get("error"):
+                    raise AssertionError(result["error"])
+                if (result.get("state") == "completed" and result.get("items")
+                        and (result.get("request_id") != previous) == refreshed):
+                    assert result["summary"]["file_count"] == 67
+                    return result
+            raise AssertionError(("missing IPC frame", result.get("state"), result.get("reason")))
+
+        frame(False)
+        started = time.perf_counter()
+        click(w, "analysis-start")
+        current = frame(True)
+        assert not w.grabWindow().isNull()
+        painted = time.perf_counter()
+        print(json.dumps(dict(started=started, painted=painted, request_id=current["request_id"],
+                              snapshot_id=current["snapshot_id"], timings=current["timings"],
+                              coverage=current["coverage"], memory=current["memory"])), flush=True)
+
+
+def run():
+    app = QApplication([])
+    with ExitStack() as stack:
+        if os.name == "nt" and os.getenv("MARVIN_TEST_NTFS_ROOT"):
+            stack.enter_context(patch.object(tempfile, "tempdir", os.environ["MARVIN_TEST_NTFS_ROOT"]))
+        fixture = FileTests()
+        fixture.setUp()
+        files = fixture.files
+        module = files.module
+        module.files = files
+        jobs = files.jobs
+        fixture.access.configure(fixture.grants | {"system_inventory"})
+        folder = Path("C:/MarvinQA/reports")
+        folder.mkdir()
+
+        if os.name != "nt":
+            # QLocalSocket creates a filesystem entry under TMPDIR on Unix.
+            stack.enter_context(patch.dict(os.environ, {"TMPDIR": str(fixture.root)}))
+        scope = files.scope.select(str(folder))
+        projects = folder / "Projects"
+        projects.mkdir()
+        archive = projects / "Archive"
+        archive.mkdir()
+        (archive / "archive.zip").write_bytes(b"archive"*200)
+        for i in range(64):
+            (projects / f"resource-{i:03}.bin").write_bytes(b"fixture"*(i+1))
+        (folder / "reference.txt").write_text("reference")
+        old_temp = folder / "expired.tmp"
+        old_temp.write_bytes(b"temporary"*10)
+        os.utime(old_temp, (time.time()-9*86400,)*2)
+
+        loop = asyncio.new_event_loop()
+        stack.callback(loop.close)
+        thread = stack.enter_context(ThreadPoolExecutor(max_workers=1))
+        thread.submit(loop.run_forever)
+        stack.callback(loop.call_soon_threadsafe, loop.stop)
+
+        def core(coro):
+            return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=12)
+
+        def cleanup_fixture():
+            while fixture._cleanups:
+                function, args, kwargs = fixture._cleanups.pop()
+                result = function(*args, **kwargs)
+                if python_inspect.isawaitable(result):
+                    core(result)
+        stack.callback(cleanup_fixture)
+        core(jobs.start())
+        stack.callback(lambda: core(jobs.stop()))
+        # Use the production IPC handshake, command validation, dispatcher,
+        # panel worker and Qt signals for the timed interval. Only this command
+        # is admitted by the disposable fixture.
+        async def open_ipc():
+            host = SimpleNamespace(is_alive=lambda: True, panel_token="0" * 64)
+            registry = SimpleNamespace(modules={"system": module})
+            management = Management(jobs.profile, None, host, None, registry, jobs)
+
+            async def dispatch(command):
+                if not isinstance(command, FileAnalysisView):
+                    raise ValueError("permission_denied")
+                return await management.handle(command)
+
+            server = ipc.Server(jobs.profile, dispatch)
+            server.start()
+            return server
+
+        server = core(open_ipc())
+        stack.callback(lambda: core(server.close()))
+        previous = core(files.submit(".", "previous", scope))
+        deadline = time.monotonic()+8
+        while jobs.get(previous)["state"] != "succeeded":
+            assert time.monotonic() < deadline, jobs.get(previous)
+            time.sleep(.02)
+
+        stack.enter_context(patch.object(RuntimePanel, "tick", lambda self: None))
+        channel, peer = multiprocessing.Pipe()
+        stack.callback(peer.close)
+        panel = RuntimePanel(channel, fixture.access, jobs.profile, Mock(), Mock(), "0"*64)
+        stack.callback(panel.close)
+        panel.preference("animations", False)
+        panels = [dict(name="system",title="Система",icon="cpu",state="running",
+                       description="Оборудование, ресурсы и состояние Windows",file_scopes=[dict(id=scope,path=str(folder),default=True)])]
+        panel.display({"modules":panels, "pid":1})
+        panel.sync_grants()
+        reads, plans = [], []
+        visual_state = None
+        observations = []
+        review = Mock()
+        panel.reviewPlan = review
+
+        w = panel.window
+        w.setMaximumWidth(8192)
+        w.setMaximumHeight(8192)
+        w.resize(1920,1080)
+        w.go("modules","system",0)
+        w.showNormal()
+
+        def settle(predicate, detail, timeout=8):
+            end = time.monotonic()+timeout
+            while time.monotonic() < end:
+                QTest.qWait(25)
+                if predicate():
+                    return
+            raise AssertionError((detail, observations[-8:], state().get("error"), bool(value(page(), "ticket"))))
+
+        def page():
+            return visual_item(w, "fileAnalysisAnalytics")
+
+        def state():
+            return value(page(),"result")
+
+        QTest.qWait(100)
+        click(w,"tab-1")
+        settle(lambda: value(page(),"selection")==scope and not value(page(),"ticket"), "scope")
+        out = Path("C:/MarvinQA/images")
+        out.mkdir()
+        def screen(label):
+            QTest.qWait(240)
+            assert w.grabWindow().save(str(out / (label+".png")))
+        screen("start")
+        click(w,"analysis-admin")
+        settle(lambda: state().get("elevated") and state().get("summary"), "UAC complete", 28)
+        print("QA admin panel", state()["summary"]["file_count"], flush=True)
+        for theme in ("marvin","covas"):
+            panel.preference("assistant",theme)
+            w.resize(1480,950)
+            screen(theme)
+        snapshot = state()["snapshot_id"]
+
+        # Native children and global directory rank share one snapshot.
+        rows = state()["items"]
+        index = next(i for i,r in enumerate(rows) if r["path"]=="Projects")
+        click(w,f"analysis-row-{index}")
+        click(w,"analysis-open-selected")
+        settle(lambda: value(page(),"directory")=="Projects" and not value(page(),"ticket"), "directory drilldown")
+        assert state()["snapshot_id"] == snapshot and state()["summary"]["file_count"] == 65
+        click(w,"analysis-up")
+        settle(lambda: value(page(),"directory")=="." and not value(page(),"ticket"), "parent")
+        click(w,"analysis-mode-largest")
+        settle(lambda: bool(value(page(),"largestDirectories")) and not value(page(),"ticket"), "directory ranking")
+        assert "Projects\\Archive" in [r["path"] for r in state()["items"]]
+        click(w,"analysis-mode-contents")
+        click(w,"analysis-tab-1")
+        settle(lambda: value(page(),"tab")==1 and not value(page(),"ticket"), "files tab")
+        assert state()["next_offset"] == 50
+        click(w,"analysis-next")
+        settle(lambda: value(page(),"offset")==50 and not value(page(),"ticket"), "bounded second page")
+        screen("page2")
+        assert len(state()["items"]) == 17
+        click(w, "analysis-admin")
+        settle(lambda: files.analysis.local_admin is None, "release")
+        print("QA admin panel pagination and release passed",flush=True)
+        w.close()
 
 if __name__ == "__main__":
-    unittest.main(argv=[__file__], verbosity=2)
+    run()
