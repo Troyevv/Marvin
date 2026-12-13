@@ -13,7 +13,7 @@ import time
 from contextlib import suppress
 
 assert (os.name == "nt" and os.environ.get("GITHUB_ACTIONS") == "true"
-        and os.environ.get("GITHUB_REF") == "refs/heads/qa/165-window-lab")
+        and os.environ.get("GITHUB_REF") == "refs/heads/qa/166-windows-lab")
 sys.path.insert(0, str(Path(sys.executable).parents[1] / "observer"))
 import psutil
 from PIL import ImageGrab
@@ -31,14 +31,18 @@ from marvin.updates.feed import digest
 clock = time.monotonic_ns
 case = sys.argv[1]
 arm = "baseline" if case.startswith("base") else "instrumented"
-trace = case.startswith(("on", "close", "min", "kill", "dnd"))
+mode = case.removesuffix("Free")
+trace = not case.startswith("off")
+theme = "marvin" if mode in {"on02","on04","on06","on08","on10","min","kill","rollback","auto","off2"} else "covas"
+reenter = mode in {"close","min","kill","missing","probe","early","restore","main","cover"}
+rollback = mode in {"rollback","restore"}
 lab = Path(os.environ["RUNNER_TEMP"]) / "pro01"
 out = lab / "evidence"
 feed = lab / "feed"
 control = feed / "control"
 source = lab / arm
 target = lab / "target"
-expected = "4d82a22f9a314b065e2d4fc9835cc3865138585b"
+expected = "9cfabb3f4f45496b8a614a13cdd596fb3e4e3769"
 baseline = "38a3a121153637e35d71ca6ee8c0876444e56807"
 trace_dir = lab / "trace"
 cmd = control / "panel-action"
@@ -207,6 +211,23 @@ def capture(item, phase):
     last[role] = end
     if role == "viewer":
         pictures["viewer-last"] = frame
+        if last.get("error_kind") and "viewer-rollback" not in pictures:
+            if end-last.setdefault("error_time",end) > 2_000_000_000:
+                pictures["viewer-rollback"]=frame
+                event("recovery_capture",end=end)
+        if last.get("acted") and end-last["acted"]>1_000_000_000 and "viewer-reopened" not in pictures:
+            pictures["viewer-reopened"]=frame
+            event("reopened",pid=item["pid"],end=end)
+    if role=="old" and phase=="waiting" and "old-handoff" not in pictures:
+        if end-last.setdefault("waiting_start",end) > 1_800_000_000:
+            pictures["old-handoff"]=frame
+            event("handoff_capture",end=end)
+    if role=="viewer" and phase=="apply" and "viewer-install" not in pictures:
+        if end-last.setdefault("apply_time",end)>2_000_000_000:
+            pictures["viewer-install"]=frame
+            event("install_capture",end=end)
+    if role=="new" and end-seen[role]>2_000_000_000:
+        pictures["new-post"]=frame
 
 
 def snapshot(path):
@@ -264,6 +285,7 @@ def observe(old, env):
     button = control / "qa-button-ns"
     button.unlink(missing_ok=True)
     while clock()-start < 180_000_000_000:
+        gui.PumpWaitingMessages()
         tick = clock()
         rows = windows(old)
         fg = gui.GetForegroundWindow()
@@ -285,6 +307,7 @@ def observe(old, env):
                 if state["id"] != last_txn:
                     last_txn = state["id"]
                     event("transaction_seen")
+                    assert sum(x["kind"]=="transaction_seen" for x in events)==1
                 if phase != state["phase"]:
                     phase = state["phase"]
                     event("journal", phase=phase)
@@ -310,23 +333,36 @@ def observe(old, env):
             if item["visible"] and not item["iconic"]:
                 with suppress(pywintypes.error, OSError):
                     capture(item, phase)
-            if item["role"] == "viewer" and "viewer" in seen and clock()-seen["viewer"] > 400_000_000:
-                if not acted and case in ("min","close","kill"):
+            if item["role"]=="viewer":
+                with suppress(pywintypes.error):
+                    assert not gui.GetWindowLong(item["hwnd"],wc.GWL_EXSTYLE) & wc.WS_EX_TOPMOST
+                if item["iconic"] and not last.get("iconic"):
+                    event("iconic",pid=item["pid"])
+                    last["iconic"]=True
+                when = "probe" if mode in ("main","probe","restore") else "waiting" if mode=="early" else "apply"
+                if (reenter and not acted and phase==when and "viewer" in seen and
+                        clock()-seen["viewer"] > 350_000_000 and
+                        (mode!="restore" or last.get("error_kind") and "viewer-rollback" in pictures)):
                     proc = psutil.Process(item["pid"])
                     if not Path(proc.exe()).is_relative_to(tx.WORK) or 'marvin.updates.progress' not in proc.cmdline():
                         raise RuntimeError("Unverified viewer")
+                    if mode=="missing":
+                        (tx.CURRENT/"Marvin.exe").rename(lab/"missing-launcher.exe")
+                        assert not (tx.CURRENT/"Marvin.exe").exists()
                     acted = clock()
-                    event("action", name=case, pid=proc.pid)
-                    if case == "min":
+                    event("action", name=mode, pid=proc.pid, phase=phase)
+                    if mode=="min":
                         gui.ShowWindow(item["hwnd"], wc.SW_MINIMIZE)
-                    elif case == "close":
-                        gui.PostMessage(item["hwnd"], wc.WM_CLOSE, 0, 0)
-                    else:
+                    elif mode=="kill":
                         proc.kill()
-                if case == "min" and acted and not restored and clock()-acted>800_000_000:
-                    event("action", name="restore")
-                    gui.ShowWindow(item["hwnd"], wc.SW_RESTORE)
-                    restored = True
+                    elif mode=="cover":
+                        h=gui.CreateWindowEx(0,"STATIC","QA foreground",wc.WS_VISIBLE|wc.WS_OVERLAPPEDWINDOW,5,5,995,700,0,0,0,None)
+                        with suppress(pywintypes.error):
+                            gui.SetForegroundWindow(h)
+                        event("cover",hwnd=h,foreground=gui.GetForegroundWindow())
+                    else:
+                        gui.PostMessage(item["hwnd"], wc.WM_CLOSE, 0, 0)
+        assert sum(r["role"]=="viewer" and r["visible"] for r in rows)<=1
         if any(item["role"]=="new" and item["visible"] for item in rows) and not visible_since:
             visible_since=clock()
         if case.endswith("Desk") and visible_since and not manual and "new" not in seen and tick-visible_since>5_000_000_000:
@@ -337,13 +373,19 @@ def observe(old, env):
                 and tick-visible_since>5_000_000_000 and committed):
             event("manual_reopen")
             manual = subprocess.Popen([str(tx.CURRENT/"Marvin.exe")],env=env)
-        if case in ("min","close","kill") and acted and not retry and tick-acted>600_000_000 and tx.JOURNAL.exists():
-            try:
-                retry = subprocess.Popen([str(tx.CURRENT/"Marvin.exe")],env=env)
-                event("relaunch",phase=phase,pid=retry.pid)
-            except OSError as err:
-                retry = True
-                event("relaunch_failed",phase=phase,code=err.winerror)
+        if reenter and acted and not retry and tick-acted>800_000_000 and tx.JOURNAL.exists():
+            last["acted"]=tick
+            if mode=="main":
+                retry=subprocess.Popen([str(tx.CURRENT/"Marvin.exe")],env=env)
+                event("relaunch",phase=phase,pid=retry.pid,main=True)
+            else:
+                from win32com.shell import shell, shellcon
+                programs=Path(shell.SHGetFolderPath(0,shellcon.CSIDL_PROGRAMS,None,0))
+                shortcut=programs/"Восстановление Marvin.lnk"
+                assert shortcut.is_file()
+                os.startfile(str(shortcut))
+                retry=True
+                event("relaunch",phase=phase,main=(tx.CURRENT/"Marvin.exe").exists(),shortcut=True)
         event("sample", start=tick, visible=[r["role"] for r in rows if r["visible"] and not r["iconic"]],
               painted=[role for role in seen if last[role] >= tick])
         if "restart" not in last and "old" in seen and tick-start > 400_000_000:
@@ -379,11 +421,18 @@ def main():
     target.rename(feed / "v0.1.2")
     (control / "offer").write_text("v0.1.2")
     env = dict(os.environ,MARVIN_QA_RELEASES=str(feed),MARVIN_QA_EVIDENCE=str(lab/"qa"))
+    env["QA_THEME"]=theme
+    if rollback:
+        env["QA_FAIL_PROBE"]="1"
+    if mode=="signature":
+        sig=feed/"v0.1.2/marvin-update.json.sig"
+        body=sig.read_bytes()
+        sig.write_bytes((b"A" if body[:1]!=b"A" else b"B")+body[1:])
     if trace:
         env["MARVIN_QA_PANEL_TRACE"]=str(trace_dir)
     setup, = source.glob("*-Setup.exe")
     checksum = tx.read(feed/"v0.1.2/marvin-update.json")["sha256"]
-    event("lab",case=case, os_arch=os.environ.get("PROCESSOR_ARCHITEW6432",os.environ.get("PROCESSOR_ARCHITECTURE")), trace=trace, build=sys.getwindowsversion().build,
+    event("lab",case=case,product=expected,observer=os.environ.get("GITHUB_SHA"),run=os.environ.get("GITHUB_RUN_ID"), os_arch=os.environ.get("PROCESSOR_ARCHITEW6432",os.environ.get("PROCESSOR_ARCHITECTURE")), trace=trace, build=sys.getwindowsversion().build,
           arch=platform.machine(), screen=[win32api.GetSystemMetrics(i) for i in (0,1)],
           monitors=len(win32api.EnumDisplayMonitors()), dpi=ctypes.windll.user32.GetDpiForSystem(),
           shell=shell_state(),setup=digest(setup),target=checksum)
@@ -414,6 +463,22 @@ def main():
         wait("local profile with DND",lambda:read_status()["onboarding"]["mode"]=="local")
         press("check")
         wait("explicit update check",lambda:not cmd.exists())
+    external=tx.DATA/"dev-166/user"
+    external.mkdir(parents=True)
+    guard=external/"dev-only.txt"
+    guard.write_text("dev-only")
+    if mode in {"auto","rollback","on01"}:
+        press("autostart")
+        wait("HKCU startup enabled",lambda:not cmd.exists() and tx.autostart())
+    startup=tx.autostart()
+    event("startup_before",enabled=startup)
+    if mode=="signature":
+        wait("bad signature rejected", lambda:read_status()["updates"]["phase"]=="error")
+        u=read_status()["updates"]
+        event("signature_rejected",message=u["message"],version=u["current"],journal=tx.JOURNAL.exists())
+        assert "подпис" in u["message"].lower() and u["current"]=="v0.1.0" and not tx.JOURNAL.exists()
+        ipc.request(tx.PROFILE,"shutdown")
+        return
     marker=tx.PROFILE/"pro01-test.txt"
     marker.write_text("QA-only")
     wait("signed offer",lambda:read_status()["updates"]["phase"]=="available")
@@ -424,6 +489,8 @@ def main():
     preferences = tx.read(tx.PROFILE/"appearance.json")
     event("preferences",theme=preferences.get("assistant"),dnd=preferences.get("dnd",False))
     assert preferences.get("dnd",False)==case.startswith("dnd")
+    previous=tx.read(tx.WORK/"installed.json")
+    assert preferences.get("assistant")==theme
     old=status["ui_pid"]
     event("ready",pid=old,version=status["updates"]["current"],shell=shell_state())
     assert child.poll() is None
@@ -450,10 +517,42 @@ def main():
           marker=marker.read_text()=="QA-only",local=state["onboarding"]["mode"]=="local",
           ui=state["ui_pid"],result=tx.read(tx.WORK/"result.json")["message"],
           duration_ms=(committed-last["button"])/1e6)
-    assert current=="v0.1.2" and (tx.CURRENT/"REVISION.txt").read_text().strip()==expected
+    assert current==("v0.1.0" if rollback else "v0.1.2") and (tx.CURRENT/"REVISION.txt").read_text().strip()==expected
     assert marker.read_text()=="QA-only" and state["onboarding"]["mode"]=="local"
-    assert tx.read(tx.WORK/"installed.json")["sha256"]==checksum
+    installed=tx.read(tx.WORK/"installed.json")
+    assert installed["sha256"]==(previous["sha256"] if rollback else checksum)
+    assert digest(tx.ROOT/"packages"/installed["filename"])==installed["sha256"]
+    assert tx.read(tx.WORK/"result.json")["failed"]==(checksum if rollback else "")
+    assert not tx.JOURNAL.exists()
+    assert guard.read_text()=="dev-only" and not (tx.PROFILE/guard.name).exists() and list(external.iterdir())==[guard]
+    assert tx.autostart()==startup
+    event("checks",sha256=installed["sha256"],startup=startup,isolated=True,transactions=sum(e["kind"]=="transaction_seen" for e in events))
+    if reenter:
+        action,=[e for e in events if e["kind"]=="action"]
+        reopened,=[e for e in events if e["kind"]=="reopened"]
+        assert (reopened["pid"]!=action["pid"])==(mode=="kill")
+        if mode not in ("kill","cover"):
+            assert last.get("iconic")
+    if mode=="dnd":
+        assert last.get("return")=="deferred" and "new" not in seen
     ipc.request(tx.PROFILE,"shutdown")
+    if mode=="auto":
+        psutil.wait_procs([psutil.Process(state["pid"])],timeout=60)
+        assert not psutil.pid_exists(state["pid"])
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
+            command=winreg.QueryValueEx(key,"MarvinApp")[0]
+        assert command==f'"{tx.ROOT / "Update.exe"}" start'
+        subprocess.Popen(command,env=env)
+        wait("registered startup",lambda:read_status()["ui_pid"])
+        time.sleep(10)
+        state=read_status()
+        assert state["onboarding"]["mode"]=="local" and state["updates"]["current"]==current
+        assert psutil.pid_exists(state["ui_pid"])
+        hidden=not any(w["visible"] and w["pid"]==state["ui_pid"] for w in windows(state["ui_pid"]))
+        event("autostart_result",hidden=hidden,ui=state["ui_pid"],version=current)
+        ipc.request(tx.PROFILE,"shutdown")
+        assert hidden
 
 
 if __name__=="__main__":
