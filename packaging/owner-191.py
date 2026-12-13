@@ -94,7 +94,7 @@ deferred=case in ("waiting","copy")
 assert op["outcome"]==("installed" if success else "deferred" if deferred else "restored")
 assert result["failed"]==("" if success or deferred else checksum)
 state=wait("readiness",lambda:status()["updates"]["result"])
-print(state,flush=True)
+print(json.dumps(state),flush=True)
 assert (state["status"]=="error")== (not success)
 assert state["current"]==tx.current_version()==("v0.1.2" if success else "v0.1.0")
 assert state["target"]=="v0.1.2"

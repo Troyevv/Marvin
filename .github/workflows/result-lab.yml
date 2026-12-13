@@ -7,70 +7,7 @@ permissions:
   contents: read
   actions: read
 jobs:
-  packages:
-    runs-on: windows-2022
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v6
-        with:
-          ref: bde4c2f1687662398dbf4ff07d8e202d323f4ca0
-          path: instrumented
-          persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - uses: astral-sh/setup-uv@v7
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '10.0.x'
-      - run: uv sync --locked --python 3.12
-      - name: Build clean test installers and signed common target
-        shell: pwsh
-        run: ./packaging/result-pack.ps1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Marvin-191-bde4c2f-VM
-          path: ${{ runner.temp }}/result-input/manual
-          retention-days: 14
-          compression-level: 0
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: vm-observer
-          path: ${{ runner.temp }}/result-input/observer.zip
-          retention-days: 1
-          compression-level: 0
-          if-no-files-found: error
-  visual:
-    runs-on: windows-2022
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: bde4c2f1687662398dbf4ff07d8e202d323f4ca0
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@v7
-      - run: uv sync --locked --python 3.12
-      - name: Test production QML with deterministic component states and Windows clipboard
-        shell: pwsh
-        env:
-          QT_QUICK_BACKEND: software
-        run: |
-          foreach ($scale in @("1","1.5","2")) {
-            $env:QT_SCALE_FACTOR = $scale
-            uv run --no-sync python tests/update_result_capture.py "$env:RUNNER_TEMP/visual/$scale"
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Marvin-191-Qt-Windows
-          path: ${{ runner.temp }}/visual/
   installed:
-    needs: packages
     strategy:
       fail-fast: false
       max-parallel: 4
@@ -84,10 +21,14 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: 49109717052
           name: Marvin-191-bde4c2f-VM
           path: ${{ runner.temp }}/lab/manual
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: 49109717052
           name: vm-observer
           path: ${{ runner.temp }}/lab
       - name: Compare receipt, screen, data and signed package
@@ -100,7 +41,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $p = Join-Path $env:RUNNER_TEMP lab
           tar.exe -xf "$p/observer.zip" -C $p
-          & "$p/python/python.exe" -I -u packaging/owner-191.py '${{ matrix.phase }}' 'bde4c2f1687662398dbf4ff07d8e202d323f4ca0'
+          & "$p/python/python.exe" -I -X utf8 -u packaging/owner-191.py '${{ matrix.phase }}' 'bde4c2f1687662398dbf4ff07d8e202d323f4ca0'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
