@@ -341,6 +341,33 @@ void enumerate_blocks(const Grant& g, const Task& task, const std::vector<Id>& e
 
 // FILE_READ_ATTRIBUTES may be satisfied by directory traversal even when
 // the object's DACL denies it. Check the descriptor of the very same handle.
+static bool explicit_denial(PSECURITY_DESCRIPTOR sd, HANDLE token, DWORD desired, GENERIC_MAPPING& mapping) {
+    // Windows may grant READ_CONTROL implicitly to the owner, even when
+    // a deny ACE names this user. Disclosure also respects that explicit veto.
+    BOOL present = FALSE, defaulted = FALSE;
+    PACL acl = nullptr;
+    if (!GetSecurityDescriptorDacl(sd, &present, &acl, &defaulted)) return true;
+    if (!present || !acl) return false;
+    for (DWORD i = 0; i < acl->AceCount; ++i) {
+        void* raw = nullptr;
+        if (!GetAce(acl, i, &raw)) return true;
+        const auto* header = static_cast<ACE_HEADER*>(raw);
+        if (header->AceFlags & INHERIT_ONLY_ACE) continue;
+        if (header->AceType != ACCESS_DENIED_ACE_TYPE) continue;
+        auto* ace = static_cast<ACCESS_DENIED_ACE*>(raw);
+        DWORD mask = ace->Mask;
+        MapGenericMask(&mask, &mapping);
+        if (!(mask & desired)) continue;
+        alignas(TOKEN_USER) unsigned char user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE]{};
+        DWORD bytes = 0;
+        BOOL member = FALSE;
+        if (!GetTokenInformation(token, TokenUser, user, sizeof(user), &bytes) ||
+            EqualSid(reinterpret_cast<TOKEN_USER*>(user)->User.Sid, &ace->SidStart) ||
+            !CheckTokenMembership(token, &ace->SidStart, &member) || member) return true;
+    }
+    return false;
+}
+
 static void access_allowed(HANDLE object, HANDLE token, DWORD desired) {
     PSECURITY_DESCRIPTOR sd = nullptr;
     const DWORD error = GetSecurityInfo(object, SE_FILE_OBJECT,
@@ -353,8 +380,10 @@ static void access_allowed(HANDLE object, HANDLE token, DWORD desired) {
     BOOL allowed = FALSE;
     const BOOL ok = AccessCheck(sd, token, desired, &mapping,
         reinterpret_cast<PRIVILEGE_SET*>(privileges), &bytes, &granted, &allowed);
+    const bool denied = !ok || !allowed || (granted & desired) != desired ||
+                        explicit_denial(sd, token, desired, mapping);
     LocalFree(sd);
-    if (!ok || !allowed || (granted & desired) != desired) throw Error{ERROR_ACCESS_DENIED};
+    if (denied) throw Error{ERROR_ACCESS_DENIED};
 }
 
 void verify_observation(const Grant& g, const Task& parent, const std::vector<Id>& expected,

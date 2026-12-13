@@ -376,7 +376,7 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
                          sum(row["allocated_bytes"] for row in report["items"] if row["path"] != "first.txt"))
         self.assertEqual((await fixture.report(identifier, kind="files", name_contains="alias"))["items"], [])
         for mask in (0x80, 0x20000):
-            with denied(ordinary, mask) as evidence:
+            with self.subTest(mask=mask), denied(ordinary, mask) as evidence:
                 self.assertTrue(evidence["matches"])
                 filtered = await fixture.report(identifier, kind="files")
                 self.assertEqual([row["path"] for row in filtered["items"]], ["public.txt"])
@@ -399,6 +399,21 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(reply.structuredContent["code"], "snapshot_visibility_unavailable", method)
             self.assertNotIn("public.txt", reply.model_dump_json())
             self.assertNotIn("logical_bytes", reply.model_dump_json())
+        # Ordinary atomic profile writes change names without contributing
+        # anything to this snapshot. A new protected alias is different.
+        (outside / "new.json").write_bytes(b"private")
+        os.replace(outside / "new.json", outside / "settings.json")
+        await asyncio.sleep(.1)
+        self.assertEqual((await fixture.report(identifier))["summary"], report["summary"])
+        os.link(ordinary, outside / "late-link")
+        await asyncio.sleep(.1)
+        self.assertIsNone((await fixture.report(identifier))["summary"])
+        self.assertNotIn(snapshot.identifier, analysis.snapshots)
+        await asyncio.gather(*fixture.tasks)
+        identifier = await fixture.start(key="policy-replacement", force=True)
+        report = await fixture.complete(identifier)
+        snapshot = analysis.snapshots[report["snapshot_id"]]
+        self.assertEqual(report["summary"]["logical_bytes"], 3)
         policy.discard(outside)
         policy.add(outside)
         revoked = await fixture.report(identifier)

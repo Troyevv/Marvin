@@ -85,6 +85,7 @@ def _snapshot_library():
             ("resolve", uint, (ptr, wide, number, c.POINTER(number), c.POINTER(number))),
             ("summary", uint, (ptr, number, number, c.POINTER(_Summary), uint)),
             ("verify", uint, (ptr, number)),
+            ("verify_private", uint, (ptr, uint)),
             ("hide", uint, (ptr, number, number)),
             ("control", uint, (ptr, uint)),
             ("close", None, (ptr,)),
@@ -178,6 +179,7 @@ class NativeFileSnapshot:
         self._scope_identity = scope.identity_for(token)
         self.historical = protected_roots is not None
         denied = sorted(map(str, protected_roots if self.historical else scope.private_roots))
+        self._private_paths = tuple(denied)
         self._cv = threading.Condition()
         self._query_lock = threading.Lock()
         self._buffer = c.create_string_buffer(_CAPACITY)
@@ -312,6 +314,11 @@ class NativeFileSnapshot:
         for name in ("category_bytes", "category_files"):
             result[name] = dict(zip(_CATEGORIES, getattr(value, name)))
         return result
+
+    def verify_private(self, path):
+        index = self._private_paths.index(str(path))
+        with self._using() as handle:
+            _error(self._lib.marvin_snapshot_verify_private(handle, index))
 
     def verify(self, node_id):
         with self._using() as handle:

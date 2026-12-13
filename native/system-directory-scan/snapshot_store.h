@@ -112,7 +112,6 @@ class Store {
     void prepare_table(std::pmr::vector<Index>& table, std::size_t count, bool identity);
     Index find_name(Index parent, std::u16string_view name, U64 hash) const;
     std::size_t identity_slot(Identity identity) const;
-    Index find_identity(Identity identity) const;
     void index_name(Index node);
     void index_identity(Index node);
     bool insert(Index parent, const Entry& entry, Delta& delta, Index* deferred_changes);
@@ -146,6 +145,8 @@ public:
     void commit_block(Index parent, Pending& pending);
     const Node& node(Index id) const;
     bool visible(Index id) const;
+    // Read-only membership proof for private namespace changes after READY.
+    Index find_identity(Identity identity) const;
     Index claim();
     void requeue(Index node);
     // Caller ingests one producer page and calls apply() once, including after

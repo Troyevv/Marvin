@@ -422,6 +422,25 @@ public:
         if (!readable()) return ERROR_CANCELLED;
         return store_.summary(id, expected, result, size);
     }
+    unsigned verify_private(unsigned root) {
+        if (!protected_blocks_ || root >= grant_.deny.size()) return ERROR_INVALID_PARAMETER;
+        auto ready = [this] {
+            std::lock_guard lock(mutex_);
+            if (state_ != MARVIN_SNAPSHOT_COMPLETED) throw Error{ERROR_CANCELLED};
+        };
+        ready();
+        User user(token_.get());
+        Grant policy{grant_.root, grant_.guid, grant_.volume, grant_.root_id, {grant_.deny[root]}, true};
+        // READY seals this tree. No new rows, hide or second identity index.
+        // The guard serializes checks, rearms before I/O and validates the
+        // root binding and absence of further changes after the last block.
+        private_files(policy, ready, [this](Id id) {
+            if (store_.find_identity({id.lo, id.hi}) != none)
+                throw Error{ERROR_ACCESS_DISABLED_BY_POLICY};
+        });
+        ready();
+        return ERROR_SUCCESS;
+    }
     unsigned verify(U64 value) {
         if (!protected_blocks_ || value >= none) return ERROR_INVALID_PARAMETER;
         std::vector<Id> expected;
@@ -548,6 +567,9 @@ extern "C" std::uint32_t marvin_snapshot_hide(void* handle, U64 id, U64 expected
 }
 extern "C" std::uint32_t marvin_snapshot_verify(void* handle, U64 node) noexcept {
     return guarded([&]() -> unsigned { return handle ? static_cast<Session*>(handle)->verify(node) : ERROR_INVALID_PARAMETER; });
+}
+extern "C" std::uint32_t marvin_snapshot_verify_private(void* handle, std::uint32_t root) noexcept {
+    return guarded([&]() -> unsigned { return handle ? static_cast<Session*>(handle)->verify_private(root) : ERROR_INVALID_PARAMETER; });
 }
 extern "C" std::uint32_t marvin_snapshot_control(void* handle, std::uint32_t command) noexcept {
     return guarded([&]() -> unsigned { return handle ? static_cast<Session*>(handle)->control(command) : ERROR_INVALID_PARAMETER; });

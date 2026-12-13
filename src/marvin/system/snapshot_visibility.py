@@ -293,6 +293,7 @@ class SnapshotVisibility:
         self.historical = False
         self.private_watches = []
         self.verify_node = None
+        self.private_reader = None
         self.security = self.attributes = self.names = self.data = None
         self.closed = False
         self.fresh = True
@@ -349,6 +350,19 @@ class SnapshotVisibility:
             return tuple(self.private)
 
     def _policy_changed(self):
+        if (self.policy_generation != self.scope.private_roots.generation
+                or self.private != self._private_binding()):
+            return True
+        if not any(watch.poll() for watch in self.private_watches):
+            return False
+        if self.private_reader is None or self.private_reader.status()["state"] != "completed":
+            # Leave the signal latched. The product DLL refuses all tree reads
+            # in this state, and begin() checks again after completion.
+            return False
+        for path, watch in zip(self.private, self.private_watches, strict=True):
+            if watch.poll():
+                watch.rearm()
+                self.private_reader.verify_private(path)
         return (self.policy_generation != self.scope.private_roots.generation
                 or self.private != self._private_binding()
                 or any(watch.poll() for watch in self.private_watches))

@@ -344,6 +344,7 @@ class FileAnalytics:
                                              memory_limit_bytes=budget, requested=requested, **options)
                 if options:
                     guard.verify_node = native.verify
+                    guard.private_reader = native
                 if self.stopping or (abandoned is not None and abandoned.is_set()):
                     raise ValueError("cancelled")
                 self.authorize(request, work=True)
