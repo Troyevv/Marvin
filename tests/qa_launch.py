@@ -1,3 +1,5 @@
+import sys, pathlib
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/"src"))
 import sys, os, subprocess, tempfile
 from pathlib import Path
 import win32api, win32security as s, win32event, win32process
@@ -34,11 +36,12 @@ def main():
     if detail['type']==2:
         try: print('TOKEN linked',facts(s.GetTokenInformation(t,19)))
         except Exception as e: print('TOKEN linked',str(e))
-    with tempfile.TemporaryDirectory() as d:
+    with tempfile.TemporaryDirectory(dir=os.getcwd()) as d:
         file=Path(d)/'facts.txt'
         child=WindowsChild([sys.executable,str(Path(__file__).resolve()),str(file),admin.owner(),'child'],os.environ.copy(),os.getcwd())
         try:
+            print("TOKEN child from handle",facts(s.OpenProcessToken(child.process,8)))
             print('TOKEN wait',win32event.WaitForSingleObject(child.process,30000),child.poll())
-            print(file.read_text())
+            print(file.read_text() if file.exists() else 'TOKEN no output')
         finally: child.stop()
 if __name__=='__main__': main()
