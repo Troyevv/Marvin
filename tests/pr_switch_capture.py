@@ -3,6 +3,8 @@ from pathlib import Path
 import os
 import psutil
 import sys
+import subprocess
+import time
 import tempfile
 from unittest.mock import Mock, patch
 
@@ -111,6 +113,24 @@ def capture(output):
                         press(control.window,"reopenPrTesting")
                         QTest.qWait(250)
                         assert view.isVisible() and view.visibility() != view.Visibility.Minimized
+                        # In a real session the button and supervisor have different PIDs.
+                        view.close()
+                        QTest.qWait(150)
+                        assert view.visibility() == view.Visibility.Minimized
+                        command = ("from marvin.pr_testing import session; from pathlib import Path; import sys; "
+                                   "session.ROOT = Path(sys.argv[1]); session.INSTALLED_PYTHON = Path(sys.argv[2]); "
+                                   "sys.exit(0 if session.reopen() else 1)")
+                        with subprocess.Popen([sys.executable, "-c", command, str(fixture.root),
+                                               str(session.INSTALLED_PYTHON)]) as proc:
+                            deadline = time.monotonic() + 30
+                            while proc.poll() is None and time.monotonic() < deadline:
+                                QTest.qWait(100)
+                            if proc.poll() is None:
+                                proc.kill()
+                            assert proc.wait() == 0
+                        QTest.qWait(250)
+                        assert view.isVisible() and view.visibility() != view.Visibility.Minimized
+                        print("PR_REOPEN", theme, "button and separate process OK", flush=True)
                 else:
                     view.showNormal()
                 control.window.hide()

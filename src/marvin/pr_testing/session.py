@@ -54,9 +54,14 @@ def reopen():
             return False
         found = []
         def visit(hwnd, _):
-            if (win32process.GetWindowThreadProcessId(hwnd)[1] == pid
-                    and win32gui.GetWindowText(hwnd) == "Marvin · Приёмка PR"):
-                found.append(hwnd)
+            try:
+                # Qt can append the application display name, e.g. " - COVAS".
+                if (win32process.GetWindowThreadProcessId(hwnd)[1] == pid
+                        and win32gui.IsWindowVisible(hwnd)
+                        and win32gui.GetWindowText(hwnd).partition(" - ")[0] == "Marvin · Приёмка PR"):
+                    found.append(hwnd)
+            except pywintypes.error:
+                pass  # An unrelated window disappeared during enumeration.
             return True
         win32gui.EnumWindows(visit, None)
         if found:
