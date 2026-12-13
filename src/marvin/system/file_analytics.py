@@ -510,6 +510,50 @@ class FileAnalytics:
                         and snapshot.guard.visibility == "unverified" and snapshot.completed is not None):
                     self._drop(snapshot)
 
+    def _visible_page(self, snapshot, kind, node, revision, offset, limit, filters):
+        # Expose only visible ordinals. Keep the native cursor local, including
+        # when all matches in an intermediate page fail current authorization.
+        # The caller holds a pin and checks its publication ticket after this.
+        if offset and not revision:
+            raise ValueError("snapshot_revision_required")
+        if type(offset) is not int or not 0 <= offset < 2**64 - 1 or type(limit) is not int or not 1 <= limit <= 256:
+            raise ValueError("invalid_snapshot_query")
+        guard = snapshot.guard
+        filtered = any(filters.values())
+        # Preserve indexed seeks for unfiltered pages before any access loss.
+        # Filtered counts require a checked prefix, even on a direct seek.
+        start = 0 if filtered or guard.visibility == "partial" else offset
+        while True:
+            cursor, skip = start, offset - start
+            rows = []
+            summary = None
+            while True:
+                count = min(256, max(32, limit + 1 - len(rows) + skip))
+                raw = snapshot.native.view(kind, node, revision, cursor, count, **filters)
+                revision = raw["revision"]
+                if summary is None:
+                    summary = raw["summary"]
+                following = raw["next_offset"]
+                checked = guard.revalidate_rows(raw)
+                if guard.visibility == "unverified" or checked["revision"] is None:
+                    return dict(items=[], total=None, next_offset=None, revision=revision, summary=summary)
+                if start and guard.visibility == "partial":
+                    # A denial changed the mapping. Replay from the same RAM
+                    # revision without retaining a second index of visible IDs.
+                    start = 0
+                    break
+                batch = checked["items"]
+                rows.extend(batch[skip:limit + 1 - len(rows) + skip])
+                skip = max(0, skip - len(batch))
+                more = len(rows) > limit
+                if more or following is None:
+                    total = raw["total"] if following is None and guard.visibility == "verified" else None
+                    return dict(items=rows[:limit], total=total, next_offset=offset + limit if more else None,
+                                revision=revision, summary=summary)
+                if following <= cursor:
+                    raise ValueError("invalid_snapshot_page")
+                cursor = following
+
     def report(self, identifier, selection=None, *, directory=None, kind="children", revision=0,
                offset=0, limit=50, name_contains="", min_bytes=0, candidates_only=False):
         request, plan = self._request(identifier, selection)
@@ -564,14 +608,22 @@ class FileAnalytics:
                         continue
                 try:
                     node, _ = snapshot.native.resolve(within(requested_directory, snapshot.directory))
-                    page = snapshot.native.view(kind, node, revision, offset, limit,
-                                                name_contains=name_contains, min_bytes=min_bytes, candidates_only=candidates_only)
-                    if node:
-                        directory_page = snapshot.native.query("node", node, page["revision"], limit=1)
-                        if not snapshot.guard.revalidate_rows(directory_page)["items"]:
-                            continue
-                    summary = page.pop("summary")
-                    page = snapshot.guard.revalidate_rows(page)
+                    filters = dict(name_contains=name_contains, min_bytes=min_bytes, candidates_only=candidates_only)
+                    if historical:
+                        if node:
+                            directory_page = snapshot.native.query("node", node, revision, limit=1)
+                            if not snapshot.guard.revalidate_rows(directory_page)["items"]:
+                                continue
+                        page = self._visible_page(snapshot, kind, node, revision, offset, limit, filters)
+                        summary = page.pop("summary")
+                    else:
+                        page = snapshot.native.view(kind, node, revision, offset, limit, **filters)
+                        if node:
+                            directory_page = snapshot.native.query("node", node, page["revision"], limit=1)
+                            if not snapshot.guard.revalidate_rows(directory_page)["items"]:
+                                continue
+                        summary = page.pop("summary")
+                        page = snapshot.guard.revalidate_rows(page)
                     current = snapshot.native.status()
                     publication = snapshot.guard.publication_state(ticket)
                     if historical and (current["state"] != "completed" or
