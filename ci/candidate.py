@@ -130,6 +130,13 @@ def main(action, root):
     source = identity(env["REVISION"], env["VERSION"], env.get("MARVIN_UPDATE_PUBLIC_KEY", ""),
                       env["INSTALLABLE"] == "true")
     attempt = int(env["GITHUB_RUN_ATTEMPT"])
+    if action == "receive":
+        expect("checkout", git("rev-parse", "HEAD"), source["revision"])
+        if source["event"] in ("pull_request", "merge_group"):
+            import tomllib
+            base = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+            expect("PR version", source["version"], f"v{base}-acceptance.{env['GITHUB_RUN_NUMBER']}")
+            expect("PR installer", env["INSTALLABLE"], "true")
     if action == "seal":
         expect("checkout", git("rev-parse", "HEAD"), source["revision"])
         tools = dict(image=env["ImageOS"], image_version=env["ImageVersion"], python=sys.version,

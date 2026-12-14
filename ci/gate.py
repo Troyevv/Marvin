@@ -53,6 +53,12 @@ def check_tree(revision, tree, base, event):
 if __name__ == "__main__":
     needs = json.loads(os.environ["NEEDS"])
     verify(needs)
+    if needs["package"]["result"] == "success":
+        import re
+        package = needs["package"]["outputs"]
+        if not (re.fullmatch("[1-9][0-9]*", package["artifact"])
+                and re.fullmatch("[0-9a-f]{64}", package["fingerprint"])):
+            raise ValueError("Missing or invalid candidate ID or SHA-256")
     scope = needs["scope"]["outputs"]
     check_tree(os.environ["REVISION"], scope["tree"], scope["base"],
                json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()))

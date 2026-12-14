@@ -65,12 +65,18 @@ jobs:
           dotnet-version: '10.0.405'
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: '3.12.14'
+          python-version: '3.12.10'
           architecture: x64
-      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+      - id: uv
+        uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
         with:
           version: '0.13.9'
           enable-cache: ${{ !inputs.cold_uv }}
+      - name: uv cache=${{ steps.uv.outputs.cache-hit || 'unknown' }}
+        shell: pwsh
+        run: |
+          Write-Host "Image=$env:ImageOS version=$env:ImageVersion arch=$env:RUNNER_ARCH"
+          uv --version
       - name: Install the locked test environment
         run: uv sync --locked --python 3.12.14
       - name: Qualify the original Windows test suite for historical release recovery
@@ -113,7 +119,7 @@ jobs:
       # Older revisions predate the installer. Their release artifact is portable only.
       - name: Build the Windows installer from the tested bundle
         id: installer
-        if: hashFiles('packaging/windows-installer.ps1') != '' && (inputs.version || github.event_name != 'workflow_dispatch' || github.workflow == 'PR CI')
+        if: (inputs.version || github.event_name != 'workflow_dispatch' || github.workflow == 'PR CI') && (!inputs.legacy_revision || hashFiles('packaging/windows-installer.ps1') != '')
         shell: pwsh
         env:
           MARVIN_UPDATE_PUBLIC_KEY: ${{ inputs.test_public_key || vars.MARVIN_UPDATE_PUBLIC_KEY }}
