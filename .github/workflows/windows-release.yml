@@ -1,4 +1,4 @@
-name: Windows x64 prerelease
+name: Windows x64 release
 
 on:
   push:
@@ -12,8 +12,8 @@ on:
       channel:
         description: Канал выпуска
         type: choice
-        options: [Preview, Stable]
-        default: Preview
+        options: [Stable, Preview]
+        default: Stable
       publish:
         description: 'Опубликовать после проверки (иначе только артефакт Actions)'
         required: true
@@ -50,7 +50,7 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_CHANNEL: ${{ inputs.channel || 'Preview' }}
+          RELEASE_CHANNEL: ${{ inputs.channel || 'Stable' }}
           PR_NUMBER: ${{ inputs.pr_number }}
           EVENT_MERGE_SHA: ${{ github.event_name == 'push' && github.event.after || '' }}
         run: python packaging/windows-release.py prepare

@@ -31,6 +31,69 @@ class MediaUI(unittest.TestCase):
             self.assertEqual(Preferences.model_validate_json(saved.model_dump_json()).mediaHotkey,chord)
         self.assertEqual(Preferences.model_validate_json(prefs.model_dump_json()),prefs)
 
+    def test_track_notifications_after_external_pause(self):
+        if __name__ != "__main__":
+            subprocess.run([sys.executable, __file__, "MediaUI.test_track_notifications_after_external_pause"],
+                           check=True, env=dict(os.environ,QT_QPA_PLATFORM="offscreen",QT_QUICK_BACKEND="software"))
+            return
+        app = QApplication.instance() or QApplication([])
+        profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(RuntimePanel,"request"))
+        panel = RuntimePanel(Mock(),LocalAccess(),profile,Mock(),Mock(),"a"*64)
+        self.addCleanup(panel.close)
+        panel.timer.stop()
+        host = panel.media
+        shown = []
+        present = host.show
+
+        def record(expanded, demo):
+            present(expanded, demo)
+            if not expanded and not demo:
+                shown.append(host.data["title"])
+
+        self.enterContext(patch.object(host,"show",side_effect=record))
+
+        def update(title, playing):
+            host.accept(dict(source="player", title=title, artist="Artist", playing=playing,
+                             status="PLAYING" if playing else "PAUSED", revision=host.revision+1))
+
+        def expect(title, sequence):
+            update(title, True)
+            update(title, True)
+            QTest.qWait(140)
+            self.assertEqual(shown, sequence)
+            self.assertTrue(host.toast.isVisible())
+            host.toast.hide()
+            for _ in range(3):
+                update(title, False)
+                update(title, True)
+            QTest.qWait(100)
+            self.assertEqual(shown, sequence)
+            self.assertFalse(host.toast.isVisible())
+
+        expect("A", ["A"])
+        expect("B", ["A","B"])
+        for title, sequence in (("C","ABC"), ("D","ABCD")):
+            # External playback status can change within the toast delay.
+            update(title, True)
+            update(title, False)
+            QTest.qWait(110)
+            self.assertFalse(host.toast.isVisible())
+            expect(title, list(sequence))
+        update("E", False)
+        QTest.qWait(100)
+        self.assertFalse(host.toast.isVisible())
+        expect("E", list("ABCDE"))
+        panel.preference("dnd", True)
+        update("F", True)
+        QTest.qWait(110)
+        panel.preference("dnd", False)
+        update("F", False)
+        update("F", True)
+        QTest.qWait(100)
+        self.assertEqual(shown, list("ABCDE"))
+        expect("G", list("ABCDEG"))
+
     def test_routing(self):
         # Other suites may own a QCoreApplication in the shared test runner.
         if __name__ != "__main__":

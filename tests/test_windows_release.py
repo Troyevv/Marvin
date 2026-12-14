@@ -52,6 +52,8 @@ class PlanTests(unittest.TestCase):
     def setUp(self):
         temporary = self.enterContext(tempfile.TemporaryDirectory())
         self.root = Path(temporary)
+        self.enterContext(patch.dict(os.environ))
+        os.environ.pop("RELEASE_CHANNEL", None)
         self.notes = self.root / "notes.md"
         self.git("init", "--initial-branch=main")
         self.git("config", "user.name", "CI")
@@ -120,6 +122,19 @@ class PlanTests(unittest.TestCase):
                          associated=associated)
         self.assertEqual(plan["revision"], self.first)
         self.assertEqual(plan["number"], "23")
+        self.assertEqual(plan["version"], "v0.1.2")
+
+    def test_same_base_version_advances_and_manual_preview_precedes_stable(self):
+        files = [[{"filename": "src/marvin/runtime.py"}]]
+        third = self.commit("Third change")
+        self.git("update-ref", "refs/remotes/origin/main", third)
+        with patch.dict(os.environ, RELEASE_CHANNEL="Stable"):
+            self.assertEqual(self.plan(self.second, files)["version"], "v0.2.3")
+            self.assertEqual(self.plan(third, files)["version"], "v0.2.4")
+        with patch.dict(os.environ, RELEASE_CHANNEL="Preview"):
+            self.assertEqual(self.plan(third, files)["version"], "v0.2.4-preview.4")
+        with patch.dict(os.environ, RELEASE_CHANNEL="unknown"), self.assertRaises(ValueError):
+            self.plan(third, files)
 
     def test_main_push_without_exact_match_skips_release(self):
         files = [[{"filename": "src/marvin/runtime.py"}]]
@@ -151,7 +166,7 @@ class PlanTests(unittest.TestCase):
             [{"filename": f"docs/guide-{index}.md"} for index in range(100)],
             [{"filename": "docs/archive.svg", "previous_filename": "docs/runtime.svg"}],
         ]
-        self.assertEqual(self.plan(self.first, pages)["version"], "v0.1.0-preview.2")
+        self.assertEqual(self.plan(self.first, pages)["version"], "v0.1.2")
         self.assertFalse(self.notes.exists())  # Content is composed under the publication lock.
 
     def test_publication_lock_assigns_fragment_once_and_preserves_old_release(self):
@@ -191,8 +206,8 @@ class PlanTests(unittest.TestCase):
         files = [[{"filename": "src/marvin/runtime.py"}]]
         earlier = self.plan(self.first, files, event_sha=self.first)
         later = self.plan(self.second, files, event_sha=self.second)
-        self.assertEqual(earlier["version"], "v0.1.0-preview.2")
-        self.assertEqual(later["version"], "v0.2.0-preview.3")
+        self.assertEqual(earlier["version"], "v0.1.2")
+        self.assertEqual(later["version"], "v0.2.3")
         self.assertEqual(self.plan(self.first, files), earlier)
 
     def test_rejects_unknown_revision_incomplete_diff_and_shallow_history(self):
@@ -231,12 +246,16 @@ class PublishTests(unittest.TestCase):
     def command(self, executable, resource, operation, version, *args):
         assert (executable, resource) == ("gh", "release")
         self.attempts.append((operation, version))
+        preview = "-preview." in version
+        if operation in ("create", "edit"):
+            self.assertIn("--prerelease" if preview else "--prerelease=false", args)
+            self.assertIn("--latest=false" if preview else "--latest", args)
         if operation == "create":
             assert version in self.tags and version not in self.releases
-            assert "--draft" in args and "--prerelease" in args and "--latest=false" in args
+            assert "--draft" in args
             notes = Path(args[args.index("--notes-file") + 1]).read_text(encoding="utf-8")
             self.releases[version] = {
-                "tag_name": version, "draft": True, "prerelease": True, "body": notes, "assets": [],
+                "tag_name": version, "draft": True, "prerelease": preview, "body": notes, "assets": [],
             }
         elif operation == "upload":
             assert self.releases[version]["draft"]
@@ -247,7 +266,7 @@ class PublishTests(unittest.TestCase):
                 {"name": path.name, "digest": f"sha256:{release.digest(path)}"} for path in paths
             ]
         elif operation == "edit":
-            assert "--draft=false" in args and "--prerelease" in args and "--latest=false" in args
+            assert "--draft=false" in args
             self.releases[version]["draft"] = False
         else:
             raise AssertionError(operation)
@@ -299,15 +318,24 @@ class PublishTests(unittest.TestCase):
         self.assertFalse(self.attempts)
 
     def test_signed_package_and_history_are_verified_before_tagging(self):
+        self.check_signed_package("v0.1.9-preview.9", "preview")
+
+    def test_stable_requires_signature_and_reaches_preview_installations(self):
+        with self.assertRaisesRegex(ValueError, "signed installable"):
+            release.publish(*self.bundle("v0.1.8", "b" * 40))
+        self.assertFalse(self.tags)
+        self.check_signed_package("v0.1.9", "stable")
+
+    def check_signed_package(self, version, channel):
         from cryptography.exceptions import InvalidSignature
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-        args = self.bundle("v0.1.0-preview.9", "a" * 40)
+        args = self.bundle(version, "a" * 40)
         _, version, revision, _, directory = args
         key = Ed25519PrivateKey.generate()
         public = base64.b64encode(key.public_key().public_bytes_raw())
-        package = directory / "MarvinApp-0.1.0-preview.9-preview-full.nupkg"
-        (directory / "MarvinApp-preview-Setup.exe").write_bytes(b"MZsetup")
+        package = directory / f"MarvinApp-{version[1:]}-{channel}-full.nupkg"
+        (directory / f"MarvinApp-{channel}-Setup.exe").write_bytes(b"MZsetup")
         with ZipFile(package, "w") as archive:
             archive.writestr("lib/app/VERSION.txt", version)
             archive.writestr("lib/app/REVISION.txt", revision)
@@ -329,6 +357,22 @@ class PublishTests(unittest.TestCase):
             release.publish(*args)
             self.assertFalse(self.releases[version]["draft"])
             self.assertEqual(len(self.releases[version]["assets"]), 9)
+
+        from marvin.updates import feed
+
+        def read_asset(http, url, limit, cache=None):
+            if url.startswith("https://api.github.com/"):
+                return json.dumps(list(self.releases.values())).encode()
+            return (directory / url.rsplit("/", 1)[1]).read_bytes()
+
+        with patch.object(feed, "small", side_effect=read_asset):
+            offer = feed.discover(None, "v0.1.0-preview.119", "Preview", public)[0]
+            self.assertEqual((offer.version, offer.channel), (version, channel.title()))
+            stable = feed.discover(None, "v0.1.0-preview.119", "Stable", public)
+            if channel == "stable":
+                self.assertEqual(stable[0], offer)
+            else:
+                self.assertIsNone(stable)
 
     def test_upload_failure_leaves_draft_and_retry_finishes(self):
         args = self.bundle("v0.1.0-preview.2", "a" * 40)
