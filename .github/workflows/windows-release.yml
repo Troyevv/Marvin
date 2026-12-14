@@ -31,7 +31,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     outputs:
+      mode: ${{ steps.plan.outputs.mode }}
       eligible: ${{ steps.plan.outputs.eligible }}
       legacy: ${{ steps.coverage.outputs.legacy }}
       revision: ${{ steps.plan.outputs.revision }}
@@ -70,7 +72,7 @@ jobs:
 
   regression:
     needs: prepare
-    if: needs.prepare.outputs.eligible == 'true'
+    if: needs.prepare.outputs.eligible == 'true' && needs.prepare.outputs.mode != 'package'
     permissions:
       contents: read
       actions: read  # Permission ceiling for the reusable gate. No shadow steps on release.
@@ -80,18 +82,49 @@ jobs:
       legacy_revision: ${{ needs.prepare.outputs.legacy == 'true' }}
       version: ${{ needs.prepare.outputs.version }}
 
+  package:
+    needs: prepare
+    if: needs.prepare.outputs.mode == 'package'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows-package.yml
+    with:
+      revision: ${{ needs.prepare.outputs.revision }}
+      version: ${{ needs.prepare.outputs.version }}
+      package_only: true
+
+  smoke:
+    needs: [prepare, package]
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/r18-acceptance.yml
+    with:
+      revision: ${{ needs.prepare.outputs.revision }}
+      version: ${{ needs.prepare.outputs.version }}
+      artifact: ${{ needs.package.outputs.artifact }}
+      fingerprint: ${{ needs.package.outputs.fingerprint }}
+      installable: true
+      frame: false
+      system: false
+
   publish:
-    needs: [prepare, regression]
+    needs: [prepare, regression, package, smoke]
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       REVISION: ${{ needs.prepare.outputs.revision }}
-      ARTIFACT_ID: ${{ needs.regression.outputs.artifact }}
-      FINGERPRINT: ${{ needs.regression.outputs.fingerprint }}
-      INSTALLABLE: ${{ needs.regression.outputs.installable }}
+      ARTIFACT_ID: ${{ needs.regression.outputs.artifact || needs.package.outputs.artifact }}
+      FINGERPRINT: ${{ needs.regression.outputs.fingerprint || needs.package.outputs.fingerprint }}
+      INSTALLABLE: ${{ needs.regression.outputs.installable || needs.package.outputs.installable }}
       MARVIN_UPDATE_PUBLIC_KEY: ${{ vars.MARVIN_UPDATE_PUBLIC_KEY }}
     if: >-
-      success() &&
-      (github.event_name == 'push' || inputs.publish)
+      !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.eligible == 'true' &&
+      (github.event_name == 'push' || inputs.publish) &&
+      ((needs.prepare.outputs.mode == 'full' && needs.regression.result == 'success' &&
+        needs.package.result == 'skipped' && needs.smoke.result == 'skipped') ||
+       (needs.prepare.outputs.mode == 'package' && needs.regression.result == 'skipped' &&
+        needs.package.result == 'success' && needs.package.outputs.installable == 'true' &&
+        needs.smoke.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:
@@ -111,7 +144,7 @@ jobs:
           python-version: '3.12.14'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          artifact-ids: ${{ needs.regression.outputs.artifact }}
+          artifact-ids: ${{ env.ARTIFACT_ID }}
           merge-multiple: true
           path: release
       - name: Verify trusted handoff before composing or signing
@@ -125,10 +158,10 @@ jobs:
           PR_NUMBER: ${{ needs.prepare.outputs.number }}
         run: python packaging/windows-release.py compose --notes release/release-notes.md
       - name: Install signature verifier
-        if: steps.history.outputs.ready == 'true' && needs.regression.outputs.installable == 'true'
+        if: steps.history.outputs.ready == 'true' && env.INSTALLABLE == 'true'
         run: python -m pip install 'cryptography==51.0.0'
       - name: Sign update manifest for the trusted build
-        if: steps.history.outputs.ready == 'true' && needs.regression.outputs.installable == 'true'
+        if: steps.history.outputs.ready == 'true' && env.INSTALLABLE == 'true'
         env:
           MARVIN_SIGNING_KEY: ${{ secrets.MARVIN_UPDATE_SIGNING_KEY }}
         run: |

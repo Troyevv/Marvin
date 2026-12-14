@@ -50,6 +50,12 @@ def check_tree(revision, tree, base, event):
         raise ValueError(f"Stale candidate: expected {expected}, observed {actual}")
 
 
+def full_profile(scope):
+    from pr_scope import plan
+    return (json.loads(scope["plan"]) == plan([])
+            and json.loads(scope["clients"]) == ["0.0.13", "0.0.21"])
+
+
 if __name__ == "__main__":
     needs = json.loads(os.environ["NEEDS"])
     verify(needs)
@@ -62,3 +68,6 @@ if __name__ == "__main__":
     scope = needs["scope"]["outputs"]
     check_tree(os.environ["REVISION"], scope["tree"], scope["base"],
                json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes()))
+    if os.environ["GITHUB_EVENT_NAME"] == "pull_request" and full_profile(scope):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print("full=true", file=output)
