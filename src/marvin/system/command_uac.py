@@ -14,7 +14,7 @@ from uuid import uuid4
 from marvin.core.command_plan import CommandOutput, CommandPlan
 from marvin.core.elevation import wait_for_launch
 from marvin.core.operations import canonical
-from marvin.core.ordinary import create_process, elevated as _admin
+from marvin.core.ordinary import elevated as _admin
 
 from . import command_windows
 
@@ -46,8 +46,7 @@ def require_admin():
 def dispatch(plan, check):
     check()
     if _admin():
-        # The UI may be elevated (#175). Never inherit that elevation for a command.
-        return _exchange(plan, check, "ordinary")
+        raise PermissionError("ordinary_token_required")
     if plan.elevation:
         def while_valid():
             if time.time() >= plan.expires:
@@ -77,18 +76,6 @@ def _runas(exe, args):
         raise OSError("launch_failed") from exc
     finally:
         pythoncom.CoUninitialize()
-
-
-def _ordinary(exe, args):
-    """Use the same ordinary primary token as the fixed providers in #175."""
-    import win32process
-
-    process, thread, _, _ = create_process(
-        str(exe), subprocess.list2cmdline([str(exe), *args]), None, None, False,
-        subprocess.CREATE_NO_WINDOW, None, str(exe.parent), win32process.STARTUPINFO(),
-    )
-    thread.Close()
-    return process
 
 
 @contextmanager
@@ -171,6 +158,8 @@ def _serve(pipe, wire, check, expires):
 def _exchange(plan, check, mode):
     import win32process
 
+    if mode != "admin" or not plan.elevation:
+        raise PermissionError("permission_denied")
     check()
     with closing(_token()) as token:
         sid, session = _identity(token)
@@ -181,13 +170,10 @@ def _exchange(plan, check, mode):
             sid, str(session), sha256(wire).hexdigest()]
     received = False
     try:
-        if mode == "admin":
-            process = wait_for_launch(lambda: _runas(exe, args), check)
-        else:
-            process = _ordinary(exe, args)
+        process = wait_for_launch(lambda: _runas(exe, args), check)
         with closing(process):
             check()
-            with _channel(name, win32process.GetProcessId(process), server=mode == "admin", check=check) as pipe:
+            with _channel(name, win32process.GetProcessId(process), server=True, check=check) as pipe:
                 result = _serve(pipe, wire, check, plan.expires)
                 received = True
                 return result
@@ -209,7 +195,7 @@ def _worker(pipe, mode, digest):
     if sha256(wire).hexdigest() != digest:
         raise PermissionError
     plan = CommandPlan.model_validate_json(wire)
-    if plan.expires > time.time() + 300 or (mode == "admin" and not plan.elevation):
+    if plan.expires > time.time() + 300 or mode != "admin" or not plan.elevation:
         raise PermissionError
 
     def authorize():
@@ -224,40 +210,26 @@ def _worker(pipe, mode, digest):
 
     try:
         authorize()
-        if mode == "ordinary" and plan.elevation:
-            # Only the limited half of a split token can request fresh consent.
-            # A restricted token on a non-UAC host is for ordinary commands only.
-            import win32security as sec
-            with closing(_token()) as token:
-                if sec.GetTokenInformation(token, sec.TokenElevationType) != sec.TokenElevationTypeLimited:
-                    raise PermissionError
-            result = _exchange(plan, authorize, "admin")
-        else:
-            result = command_windows.run(plan.steps[0], authorize, elevated=plan.elevation)
+        result = command_windows.run(plan.steps[0], authorize, elevated=True)
     except (ValueError, PermissionError) as exc:
         status = "cancelled" if str(exc) in ("cancelled", "expired_plan") else "permission_denied"
         result = CommandOutput(status=status)
     except OSError:
         result = CommandOutput(status="launch_failed")
     pipe.send_bytes(result.model_dump_json().encode())
-    # The ordinary relay is the pipe server. Do not discard an unread result
-    # when its last server handle closes.
     if pipe.poll(3):
         pipe.recv_bytes(1)
 
 
 def _main(mode, name, parent, sid, session, digest):
-    if mode not in ("ordinary", "admin") or not re.fullmatch("[a-f0-9]{32}", name):
+    if mode != "admin" or not re.fullmatch("[a-f0-9]{32}", name):
         raise ValueError
-    with _channel(name, int(parent), server=mode == "ordinary", check=lambda: None) as pipe:
+    with _channel(name, int(parent), server=False, check=lambda: None) as pipe:
         try:
             with closing(_token()) as token:
                 if _identity(token) != (sid, int(session)):
                     raise PermissionError
-            if mode == "admin":
-                require_admin()
-            else:
-                command_windows.require_ordinary_token()
+            require_admin()
         except PermissionError:
             pipe.send_bytes(b"D")
             return

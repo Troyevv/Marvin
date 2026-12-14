@@ -205,60 +205,23 @@ class InstalledCycleHarness(unittest.TestCase):
         self.assertFalse(signal.exists())
 
 
-class AdminLaunch(unittest.TestCase):
-    def setUp(self):
-        from argparse import Namespace
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.profile = self.root / "user"
-        self.profile.mkdir()
-        self.args = Namespace(admin_owner=None, test_parent=None, port=8765, audit=None, module=None,
-                              dev=False, status=False, stop=False, restore=None, headless=False)
-        self.enterContext(patch.multiple(service.tx, WORK=self.root, DATA=self.root, PROFILE=self.profile,
-                                         JOURNAL=self.root / "journal", installed=lambda: True, autostart=lambda: True))
-        self.enterContext(patch.object(service.admin, "os", Namespace(name="nt", environ={}, getpid=lambda: 42)))
-        self.enterContext(patch.object(service.admin, "elevated", return_value=False))
-        self.enterContext(patch.object(service.admin, "owner", return_value="owner"))
-        self.start = self.enterContext(patch.object(service.admin, "start", return_value=True))
-
-    def test_persistent_preference_is_opt_in_and_never_elevates_commands(self):
-        host = Mock(profile=self.profile)
-        with patch.object(service, "prepare_profile"):
-            settings = service.Updates(host, 8765)
-            self.assertFalse(service.admin.handoff(self.args, self.profile, True))
-            settings.action("admin", "on")
-            self.assertTrue(service.Updates(host, 8765).view["admin"])
-        self.assertTrue(service.admin.handoff(self.args, self.profile, True))
-        self.start.assert_called_once_with(service.tx.CURRENT, ["--port", "8765", "--admin-owner", "owner"], False)
-        self.start.reset_mock()
-        for name in ("dev", "status", "headless", "restore", "stop", "module", "audit"):
-            with patch.object(self.args, name, True):
-                self.assertFalse(service.admin.handoff(self.args, self.profile, True))
-        settings.action("admin", "off")
-        self.assertTrue(settings.view["autostart"])
-        self.assertFalse(service.admin.handoff(self.args, self.profile, True))
-        self.start.assert_not_called()
-
-    def test_pr_choice_is_temporary_and_requires_same_elevated_user(self):
-        profile = self.root / "pr-testing/session-fixture/profile"
-        profile.mkdir(parents=True)
-        (profile / ".pr-testing").touch()
-        (self.root / "Marvin.exe").touch()
-        self.enterContext(patch.object(service.admin, "sys", Mock(executable=str(self.root / "python/python.exe"))))
-        with patch.object(service.admin, "choose_test", side_effect=[False, True]):
-            self.assertFalse(service.admin.handoff(self.args, profile, False))
-            self.start.assert_not_called()
-            self.assertTrue(service.admin.handoff(self.args, profile, False))
-        self.assertTrue(self.start.call_args.args[-1])
-        self.assertIn(str(profile), self.start.call_args.args[1])
-        self.assertFalse(service.admin.requested())
-        self.args.admin_owner = "owner"
-        with self.assertRaises(feed.UpdateError):
-            service.admin.handoff(self.args, profile, False)
-        with patch.object(service.admin, "elevated", return_value=True):
-            self.assertFalse(service.admin.handoff(self.args, profile, False))
-            self.args.admin_owner = "another"
-            with self.assertRaises(feed.UpdateError):
-                service.admin.handoff(self.args, profile, False)
+class OrdinaryLaunch(unittest.TestCase):
+    def test_admin_setting_retired_without_changing_autostart_or_other_preferences(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        profile = root / "user"
+        for enabled in (False, True):
+            with (patch.multiple(service.tx, WORK=root, PROFILE=profile, installed=lambda: True),
+                  patch.object(service.tx, "autostart", return_value=enabled) as run,
+                  patch.object(service, "prepare_profile")):
+                path = root / "preferences.json"
+                expected = dict(channel="Preview", offers={}, notifiedVersions=["previous"])
+                service.tx.write(path, dict(expected, admin=True))
+                for _ in range(2):
+                    settings = service.Updates(Mock(profile=profile), 8765)
+                    self.assertEqual(service.tx.read(path), expected)
+                    self.assertNotIn("admin", settings.view)
+                    self.assertEqual(settings.view["autostart"], enabled)
+                self.assertEqual([call.args for call in run.call_args_list], [(), ()])
 
 
 class UpdateSchedule(unittest.IsolatedAsyncioTestCase):
@@ -414,6 +377,36 @@ class DownloadOffer(unittest.IsolatedAsyncioTestCase):
         updater = service.Updates(Mock(profile=service.tx.PROFILE, closing=False), 8765)
         updater.read_story = AsyncMock()  # No installed release notes in the disposable profile.
         return updater
+
+    async def test_pr_release_does_not_interrupt_test_or_failed_return(self):
+        from marvin.pr_testing import session
+        profile = service.tx.WORK / "pr-testing/session-aaaaaaaa/profile"
+        candidate = service.Updates(Mock(profile=profile), 8765)
+        with patch.object(service, "discover", wraps=service.discover) as discover, \
+                patch.object(service, "download") as download:
+            candidate.start()
+            self.assertIsNone(candidate.timer)
+            with self.assertRaises(feed.UpdateError):
+                candidate.action("install","")
+            with patch.object(session.ipc, "request", side_effect=ConnectionError()), self.assertRaises(session.ReturnError):
+                session.confirm_product()
+            discover.assert_not_called()
+            download.assert_not_called()
+            with patch.object(session, "_launch_identity", return_value=("owner", 1, 3, False, 8192)), \
+                    patch.object(session.ipc, "request", side_effect=[dict(updates=dict(enabled=True),
+                    pid=20,ui_pid=21,mcp="listening"),{}]):
+                session.confirm_product()
+            product = self.start()
+            async def stop_after_first_check(waiter, delay):
+                waiter.close()
+                raise asyncio.CancelledError
+            with patch.object(service.random,"uniform",return_value=0), \
+                    patch.object(service.asyncio,"wait_for",stop_after_first_check), self.assertRaises(asyncio.CancelledError):
+                await product.schedule()
+            discover.assert_called_once()
+            self.assertEqual(product.view["phase"],"available")
+            self.assertEqual(product.view["target"],"v0.0.9")
+            download.assert_not_called()
 
     async def test_offer_survives_restart_offline_and_channel_roundtrip_without_new_consent(self):
         updater = self.start()

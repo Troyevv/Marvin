@@ -113,6 +113,7 @@ class RuntimePanel(QObject):
     completed = Signal(str, object, object)
     selectedFile = Signal(str)
     connectionSaved = Signal()
+    serverResult = Signal(str, str, "QVariantMap")
     setupMoved = Signal("QVariantMap")
     info = Signal(str)
 
@@ -405,8 +406,28 @@ class RuntimePanel(QObject):
         self.problem = text
         self.errorChanged.emit()
 
+    @Property(str, constant=True)
+    def prTestLabel(self):
+        from marvin.pr_testing.isolation import MARKER, is_test_profile
+        if not is_test_profile(self.profile):
+            return ""
+        try:
+            import re
+            data = json.loads((self.profile / MARKER).read_bytes())
+            if (isinstance(data, dict) and type(data.get("pr")) is int
+                    and re.fullmatch(r"acceptance\.[0-9]+", str(data.get("version")))):
+                return f"Тестовый режим · PR #{data['pr']} · {data['version']}"
+        except (OSError, ValueError):
+            pass
+        return "Тестовый режим"
+
     @Slot()
     def openPrTesting(self):
+        if self.prTestLabel:
+            from marvin.pr_testing.session import reopen
+            if not reopen():
+                self.error("Откройте приёмку на панели задач. Для аварийного возврата используйте обычный ярлык Marvin.")
+            return
         if not self.snapshot.get("updates", {}).get("enabled"):
             self.error("Приёмка PR доступна в установленном Marvin.")
             return
@@ -478,6 +499,15 @@ class RuntimePanel(QObject):
             result.set_exception(exc)
         self.completed.emit(key, result, None)
 
+    @Slot(str, str, "QVariantMap")
+    def serverRequest(self, ticket, operation, fields):
+        if operation not in {"server_pair_begin", "server_pair_inspect", "server_pair_confirm",
+                             "server_catalogue", "server_refresh", "server_forget",
+                             "server_mode", "server_revoke", "server_rename"}:
+            return
+        self.request(operation, fields, lambda data: self.serverResult.emit(ticket, operation, data),
+                     key="server-" + ticket, trusted=True)
+
     def request(self, op, fields=None, callback=None, key=None, trusted=False):
         args = dict(fields or {})
         if trusted:
@@ -505,6 +535,10 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key.startswith("server-"):
+                callback({"error": str(exc) if isinstance(exc, ValueError) and str(exc).startswith(
+                    ("Начните", "Проверьте", "Не удалось")) else "Нет ответа от Marvin. Повторите действие."})
+                return
             if key.startswith("briefing-paint-"):
                 edition = key.removeprefix("briefing-paint-")
                 self.submitted_briefing_frames.discard(edition)
@@ -2380,6 +2414,8 @@ def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=Non
             raise ValueError("Неверный сеанс обновления")
         panel.window.contentItem().setEnabled(False)
         panel.timer.stop()
+        # The panel is a separate process. Its children must never inherit the probe.
+        os.environ.pop("MARVIN_UPDATE_PROBE")
         (tx.WORK / state["id"] / "panel-ready").touch()
         def await_commit():
             if not tx.JOURNAL.exists() and focus.is_set():

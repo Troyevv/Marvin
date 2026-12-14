@@ -31,6 +31,13 @@ async def serve(core, port, systemd, directory=None, provision=False, admin=None
                 await stack.enter_async_context(browser_listener(None, settings, admin, shell))
         await stack.enter_async_context(workflows(core, directory, provision, shell, policy_socket=policy_socket))
 
+        if systemd:
+            from .metadata import listener as metadata_listener
+            from .link import listener as link_listener
+
+            await stack.enter_async_context(metadata_listener(server.config.app))
+            await stack.enter_async_context(link_listener(server.config.app))
+
         def stop(*_):
             server.should_exit = True
 

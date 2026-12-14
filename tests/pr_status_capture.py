@@ -50,11 +50,16 @@ def capture(root):
                     if not launch.isEnabled():
                         panel.accept(i)
                     else:
+                        # The first explicit action starts preparation only.
                         launch.forceActiveFocus()
                         QTest.keyClick(view,Qt.Key_Space)
                         QTest.qWait(80)
-                        assert view.property("confirmed")==rows[i]["build"]["revision"]
-                        view.setProperty("confirmed","")
+                        background.assert_called_once()
+                        assert panel.canCancel and not panel.active and panel.incoming.empty()
+                        panel.cancel()
+                        panel.failure(artifacts.Cancelled())
+                        panel.display("Выберите сборку")
+                        background.reset_mock()
                     assert not background.called
                     QTest.qWait(160)
                     assert view.grabWindow().save(str(root/(theme+"-"+scenario+".png")))

@@ -11,7 +11,7 @@ from mcp.server.transport_security import (
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from marvin.dot.events import registration_attempt
+from marvin.core.event_schema import registration_attempt
 
 
 def install_events(app, gateway, requests):
@@ -23,10 +23,13 @@ def install_events(app, gateway, requests):
         ):
             return await app(scope, receive, send)
         request = Request(scope, receive)
-        tunnel = getattr(gateway.probe.window, "tunnel", None)
+        routed = getattr(gateway, "devices", None) is requests
+        tunnel = None if routed else getattr(gateway.probe.window, "tunnel", None)
         tag = request.headers.get("x-marvin-transport")
 
         def check_transport():
+            if routed:
+                return requests.check_events()
             if not tunnel or not tunnel.current_transport(tag):
                 raise ValueError("permission_denied")
 
@@ -69,13 +72,18 @@ def install_events(app, gateway, requests):
                          "data": {"reason": "permission_denied"}}
                 payload = {"jsonrpc": "2.0", "id": rpc["id"], "error": error}
                 return await JSONResponse(payload)(scope, receive, send)
-        elif not tunnel or not tunnel.current_transport(tag):
+        elif not routed and (not tunnel or not tunnel.current_transport(tag)):
             return await app(scope, replay, send)
-        channels = (requests, requests.briefings, requests.proactive)
-        if method == "initialize" and not requests.isolated:
+        channels = () if routed else (requests, requests.briefings, requests.proactive)
+        if method == "initialize" and (routed or not requests.isolated):
             try:
-                gateway.probe.check("dot_events")
+                if routed:
+                    check_transport()
+                else:
+                    gateway.probe.check("dot_events")
             except ValueError:
+                if routed:
+                    return await app(scope, replay, send)
                 try:
                     gateway.probe.check("dot_proactive")
                 except ValueError:
@@ -145,6 +153,7 @@ def install_events(app, gateway, requests):
                 "approval_required",
                 "permission_denied",
                 "challenge_failed",
+                "source_unavailable",
                 "timeout",
             }:
                 reason = "challenge_failed"

@@ -1,6 +1,7 @@
 """Bounded startup check for systemd. Never forward proxy environment or credentials."""
 
 import json
+import sys
 import time
 from http.client import HTTPConnection, HTTPException
 
@@ -22,7 +23,7 @@ def ready():
 
 
 if __name__ == "__main__":
-    deadline = time.monotonic() + 45
+    deadline = time.monotonic() + (120 if sys.argv[1:] == ["--cold-start"] else 45)
     while not ready():
         if time.monotonic() >= deadline:
             raise SystemExit("Marvin Server не готов на 127.0.0.1:8766")

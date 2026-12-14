@@ -83,6 +83,57 @@ def open_from_notification_area(assistant, windows):
     return False
 
 
+def check_tray(dest):
+    """Real Qt icon and Explorer gesture in the desktop owner's logon. No runtime."""
+    from types import SimpleNamespace
+    from PySide6.QtGui import QIcon
+    from PySide6.QtWidgets import QApplication, QSystemTrayIcon
+    from marvin.ui.panel import QML, RuntimePanel
+
+    app = QApplication([])
+    assert QSystemTrayIcon.isSystemTrayAvailable()
+    for name in ("marvin", "covas"):
+        icon = QIcon(str(QML.parent / "art" / (name + ".ico")))
+        assert not icon.isNull()
+        tray = QSystemTrayIcon(icon)
+        tray.setToolTip(name.upper() + " · CI")
+        opened = []
+        receiver = SimpleNamespace(reveal=lambda: opened.append(True))
+        tray.activated.connect(lambda reason: RuntimePanel.tray_activated(receiver, reason))
+        tray.show()
+        try:
+            # Explorer and Qt both need to dispatch events during the gesture.
+            with subprocess.Popen([sys.executable, __file__, "--click", str(os.getpid()), name]) as click:
+                deadline = time.monotonic() + 20
+                while time.monotonic() < deadline and (not opened or click.poll() is None):
+                    app.processEvents()
+                    time.sleep(.01)
+                if click.poll() is None:
+                    click.kill()
+                assert click.wait() == 0 and opened == [True], (name, opened)
+            (dest / (name + "-tray.json")).write_text(json.dumps({
+                "entry": "explorer-notification-icon", "double_click": True, "runtime": False,
+            }))
+        finally:
+            tray.hide()
+            app.processEvents()
+
+
+def click_tray(owner, name):
+    def owned_windows():
+        result = []
+        def observe(hwnd, _):
+            if win32process.GetWindowThreadProcessId(hwnd)[1] == owner:
+                result.append((hwnd, win32gui.GetWindowText(hwnd), win32gui.IsWindowVisible(hwnd)))
+            return True
+        win32gui.EnumWindows(observe, None)
+        return result
+    for _ in range(3):
+        if open_from_notification_area(name, owned_windows):
+            return
+    raise AssertionError(("Explorer did not expose the icon", name))
+
+
 def record(profile, target, assistant, on_open=None):
     bat = Path(__file__).resolve().parents[1] / "start_dev.bat"
     (profile / "appearance.json").write_text(
@@ -140,26 +191,33 @@ def record(profile, target, assistant, on_open=None):
                      if shown and title.startswith(assistant.upper() + " · Центр управления")), None)
 
     def open_and_wait():
-        for attempt in range(3):
-            open_from_notification_area(assistant, windows)
-            deadline = time.monotonic() + 1.3
-            while time.monotonic() < deadline:
-                if visible():
-                    return visible()
-                time.sleep(.04)
-        raise AssertionError(("The Explorer icon did not open the centre", assistant, windows()))
+        ipc.request(profile, "open_ui")
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            if hwnd := visible():
+                status = ipc.request(profile, "status")
+                assert (status["pid"], status["ui_pid"]) == (runtime_pid, ui_pid)
+                return hwnd
+            time.sleep(.04)
+        raise AssertionError(("IPC did not open the centre", assistant, windows()))
 
     try:
         end = time.monotonic() + 55
         while time.monotonic() < end:
             try:
-                ui_pid = ipc.request(profile, "status").get("ui_pid")
+                status = ipc.request(profile, "status")
+                ui_pid = status.get("ui_pid")
+                runtime_pid = status["pid"]
                 if ui_pid:
                     break
             except (OSError, ValueError):
                 pass
             time.sleep(0.15)
         assert ui_pid, "BAT did not start the production UI"
+        from marvin.pr_testing.session import _launch_identity
+        owner = _launch_identity(os.getpid())
+        assert not owner[3] and owner[4] == 8192
+        assert _launch_identity(runtime_pid) == _launch_identity(ui_pid) == owner
         time.sleep(7)
         assert not visible(), "Hidden launch unexpectedly exposed the centre"
 
@@ -181,7 +239,8 @@ def record(profile, target, assistant, on_open=None):
         stop.set()
         camera.join(5)
         (target / (assistant + "-scenario.json")).write_text(json.dumps({
-            "entry": "explorer-notification-icon", "restored_by": "explorer-notification-icon",
+            "entry": "ipc.open_ui", "restored_by": "ipc.open_ui",
+            "runtime_pid": runtime_pid, "ui_pid": ui_pid, "elevated": False,
             "hidden_first_seconds": 7, "first_exposure_s": round(start - ticks[0], 2),
             "elapsed_s": round(ticks[-1] - ticks[0], 2), "reopened": True
         }, indent=2))
@@ -212,6 +271,14 @@ if __name__ == "__main__":
             win32gui.ShowWindow(hwnd, win32con.SW_MINIMIZE)
         return True
     win32gui.EnumWindows(minimize_console, None)
+    if sys.argv[1] == "--click":
+        click_tray(int(sys.argv[2]), sys.argv[3])
+        sys.exit(0)
+    if sys.argv[1] == "--tray":
+        dest = Path(sys.argv[2])
+        dest.mkdir(parents=True, exist_ok=True)
+        check_tray(dest)
+        sys.exit(0)
     app = QCoreApplication([])
     dest = Path(sys.argv[1])
     dest.mkdir(parents=True, exist_ok=True)

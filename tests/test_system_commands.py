@@ -191,8 +191,9 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(command_uac, "_admin", return_value=True), patch.object(
                 command_uac, "_exchange") as launch, patch.object(command_windows, "run") as direct:
             for plan in (ordinary.plan, op.plan):
-                command_uac.dispatch(plan, lambda: None)
-                self.assertEqual(launch.call_args.args[2], "ordinary")
+                with self.assertRaises(PermissionError):
+                    command_uac.dispatch(plan, lambda: None)
+            launch.assert_not_called()
             direct.assert_not_called()
 
     async def test_grants_validation_and_recovery(self):
@@ -285,6 +286,10 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
     @unittest.skipUnless(os.name == "nt" and os.getenv("MARVIN_REQUIRE_STANDARD_DIAGNOSTICS"), "ordinary Windows CI")
     async def test_native_shells_and_stop(self):
         import psutil
+        import win32api
+        import win32con
+        import win32event
+        import win32process
 
         child_pid = self.folder / "child.pid"
         child_command = ('powershell.exe -NoProfile -NonInteractive -Command '
@@ -310,7 +315,14 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                                 self.fail(self.system.commands.read(oid))
                             await asyncio.sleep(.05)
                     child = psutil.Process(int(child_pid.read_text(encoding="utf-8-sig")))
+                    # Pin this specific PowerShell across cancellation, independent
+                    # of subsequent PID reuse or the state of the parent shell.
+                    child_handle = win32api.OpenProcess(
+                        win32con.SYNCHRONIZE | win32con.PROCESS_QUERY_LIMITED_INFORMATION, False, child.pid
+                    )
+                    self.addCleanup(child_handle.Close)
                     self.assertTrue(child.is_running())
+                    self.assertEqual(win32event.WaitForSingleObject(child_handle, 0), win32event.WAIT_TIMEOUT)
                     cancel = await client.call_tool("operations_cancel", {"operation_id": oid})
                     self.assertFalse(cancel.isError, cancel)
                 async with asyncio.timeout(30):
@@ -335,6 +347,8 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(output["status"], "timeout" if key == "timeout" else "cancelled")
                     self.assertIsNone(output["exit_code"])
                     if key == "cancel":
+                        self.assertEqual(win32event.WaitForSingleObject(child_handle, 0), win32event.WAIT_OBJECT_0)
+                        self.assertEqual(win32process.GetExitCodeProcess(child_handle), 1)
                         self.assertFalse(child.is_running())
 
 
@@ -346,9 +360,43 @@ class NativeCommandFailures(unittest.TestCase):
 
         step = CommandStep(shell="cmd", command="echo limited", cwd=tempfile.gettempdir(), timeout=10)
         plan = CommandPlan(operation_id="d"*32, profile="f"*64, steps=(step,), expires=int(time.time())+60)
-        result = command_uac._exchange(plan, lambda: None, "ordinary")
+        result = command_uac.dispatch(plan, lambda: None)
         self.assertEqual(result.status, "exited", result)
         self.assertEqual(result.stdout.strip(), "limited")
+
+    def test_unconfirmed_process_exit_never_reports_cancellation(self):
+        import win32event
+        import win32job
+
+        step = CommandStep(shell="cmd", command="ping.exe -n 30 127.0.0.1", cwd=tempfile.gettempdir(), timeout=10)
+        wait = win32event.WaitForSingleObject
+        terminate = win32job.TerminateJobObject
+        for failure in ("unsignalled", "late_child", "snapshot"):
+            with self.subTest(failure=failure):
+                query = win32job.QueryInformationJobObject
+
+                def snapshot(job, kind):
+                    if failure == "snapshot" and kind == win32job.JobObjectBasicProcessIdList:
+                        raise OSError("cannot inspect job")
+                    info = query(job, kind)
+                    if failure == "late_child" and kind == win32job.JobObjectBasicAccountingInformation and stop.called:
+                        info["TotalProcesses"] += 1
+                    return info
+
+                def observe(handle, timeout):
+                    if failure == "unsignalled" and stop.called:
+                        return win32event.WAIT_TIMEOUT
+                    return wait(handle, timeout)
+
+                with patch.object(win32job, "TerminateJobObject", wraps=terminate) as stop, \
+                     patch.object(win32job, "QueryInformationJobObject", snapshot), \
+                     patch.object(win32event, "WaitForSingleObject", observe):
+                    # Cancel at the first monitor check, after ResumeThread.
+                    checks = iter((None, None, ValueError("cancelled")))
+                    result = command_windows.run(step, unittest.mock.Mock(side_effect=checks))
+                    stop.assert_called_once()
+                self.assertEqual(result.status, "termination_unverified", result)
+                self.assertIsNone(result.exit_code)
 
     def test_resume_boundary_and_tree_cleanup(self):
         import gc

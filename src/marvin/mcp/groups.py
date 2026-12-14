@@ -118,10 +118,12 @@ def compile_tool(owner, epoch, spec):
             raise ValueError("invalid_tool_schema")
     schema = inputs.model_json_schema()
     stable_run = owner == "n8n" and spec.name == "marvin_server_run_workflow"
+    prepare = owner == "n8n" and spec.name == "marvin_server_prepare_workflow"
+    lookup = owner == "n8n" and spec.name == "marvin_server_get_operation"
     describe = owner == "n8n" and spec.name == "marvin_server_get_workflow_schema"
-    check_schema(schema, dynamic_field="input" if stable_run else None)
+    check_schema(schema, dynamic_field="input" if stable_run or prepare else None)
     check_schema(outputs.model_json_schema(mode="serialization"),
-                 dynamic_field="result" if stable_run else None, parameter_map=describe)
+                 dynamic_field="result" if stable_run or lookup else None, parameter_map=describe)
     public = Tool(
         name=spec.name, description=spec.description,
         inputSchema=schema,

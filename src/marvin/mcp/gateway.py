@@ -71,6 +71,7 @@ ERRORS = {
 class Gateway(FastMCP):
     def __init__(self, *args, probe, device_id=None, **kwargs):
         self.device_id = device_id
+        self.devices = None
         self._groups = {}
         self.probe = probe
         self.errors = ERRORS.copy()
@@ -153,6 +154,8 @@ class Gateway(FastMCP):
         access = self.probe.access
         if self._groups.get(binding.owner, {}).get(binding.spec.name) is not binding:
             raise ValueError("stale_target")
+        if self.probe.operation_owner(binding.spec.name) not in (None, binding.owner):
+            raise ValueError("permission_denied")
         access.require_module(binding.owner, binding.epoch)
         for grant in (binding.spec.grant, *binding.spec.requires):
             self.probe.check(grant, epoch)
@@ -195,7 +198,8 @@ class Gateway(FastMCP):
                     item.spec.check_current()
                 for grant in (item.spec.grant, *item.spec.requires):
                     self.probe.check(grant, epoch)
-                if any(name in group for key, group in self._groups.items() if key != owner):
+                if (self.probe.operation_owner(name) is None
+                        and any(name in group for key, group in self._groups.items() if key != owner)):
                     raise ValueError("duplicate_tool")
                 if previous and name in previous:
                     item.check_replacement(previous[name])
@@ -214,11 +218,16 @@ class Gateway(FastMCP):
         return sorted(visible, key=lambda item: item.spec.name)
 
     def catalogue_revision(self):
+        return self.catalogue_snapshot()[0]
+
+    def catalogue_snapshot(self):
+        """Hash exactly the bindings visible to this route at one point in time."""
         if self.device_id is not None and (provider := self.probe.workflow_provider):
             provider.refresh_tools()
+        visible = self._visible()
         schemas = [(item.public.model_dump(mode="json"), item.owner, item.spec.revision,
-                    item.spec.grant, item.spec.requires) for item in self._visible()]
-        return sha256(json.dumps(schemas, sort_keys=True).encode()).hexdigest()
+                    item.spec.grant, item.spec.requires) for item in visible]
+        return sha256(json.dumps(schemas, sort_keys=True).encode()).hexdigest(), visible
 
     async def _dispatch(self, binding, arguments, epoch):
         inputs = binding.inputs.model_validate(arguments, strict=True)
@@ -231,7 +240,8 @@ class Gateway(FastMCP):
         if self.device_id is not None:
             if provider := self.probe.workflow_provider:
                 await asyncio.to_thread(provider.refresh_tools)
-            return [item.public.model_copy(deep=True) for item in self._visible()]
+            ordinary = [item.public.model_copy(deep=True) for item in self._visible()]
+            return ordinary + (self.devices.public_tools() if self.devices else [])
         return [
             tool.model_copy(
                 update={
@@ -243,8 +253,10 @@ class Gateway(FastMCP):
             and self.probe.access.enabled(self.probe.access.catalog.owners[self.grants[tool.name]])
         ]
 
-    async def call_tool(self, name, arguments):
-        request_id = uuid4().hex
+    async def call_tool(self, name, arguments, *, request_id=None):
+        if self.devices and name in self.devices.methods:
+            return await self.devices.handle(name, arguments)
+        request_id = request_id or uuid4().hex
         window = getattr(self.probe, "window", None)
         tunnel = getattr(window, "tunnel", None)
         tag = None
@@ -265,11 +277,13 @@ class Gateway(FastMCP):
                 if workflows is not None and name == "marvin_server_get_info":
                     # Prepare the visible schemas off the event loop before hashing them.
                     await asyncio.to_thread(workflows.refresh_tools)
-                if workflows is not None and workflows.handles(name):
+                route = self.probe.operation_owner(name)
+                if workflows is not None and route != "linux" and workflows.handles(name):
                     provider = workflows
                     await asyncio.to_thread(provider.refresh_tools)
                 with self.probe.access.lock:
-                    binding = next((group[name] for group in self._groups.values() if name in group), None)
+                    binding = next((group[name] for owner, group in self._groups.items()
+                                    if name in group and route in (None, owner)), None)
                     if binding is None and provider is not None:
                         raise ValueError(provider.missing_code(name))
                 if binding is None:
@@ -341,7 +355,7 @@ class Gateway(FastMCP):
             return reply
         except Exception as exc:  # noqa: BLE001 - Only stable codes cross the MCP boundary.
             if provider is not None:
-                return provider.failure(exc, request_id, name, completed=reply is not None).as_result()
+                return provider.failure(exc, request_id, name, completed=reply).as_result()
             code = "source_unavailable"
             cause = exc
             problem = ""

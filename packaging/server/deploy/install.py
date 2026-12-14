@@ -108,10 +108,20 @@ def as_server(*args, python=PYTHON):
     subprocess.run(["runuser", "-u", "marvin", "--", python, "-IB", *args], check=True)
 
 
-def initial_setup():
+def initial_setup(*, desktop=False):
     if not (sys.stdin is not None and sys.stdout is not None and sys.stdin.isatty() and sys.stdout.isatty()
             and os.path.samestat(os.fstat(sys.stdin.fileno()), os.fstat(sys.stdout.fileno()))):
         print("Нет интерактивной консоли. Права не выданы.")
+        return
+    if desktop:
+        from marvin.server.pairing import console
+
+        identity = subprocess.check_output([
+            "runuser", "-u", "marvin", "--", PYTHON, "-IB", "-c",
+            "from pathlib import Path; from marvin.server.runtime import read_device; "
+            "print(read_device(Path('/var/lib/marvin-server/state/core.sqlite')))",
+        ], text=True).strip()
+        console(account, identity)
         return
     print("""
 Первоначальная настройка Marvin Server
@@ -321,8 +331,9 @@ def activate(resume):
 
 def main():
     parser = argparse.ArgumentParser(description="Установка и обновление Marvin Server")
-    parser.add_argument("bundle", type=Path)
-    parser.add_argument("sha256")
+    parser.add_argument("--desktop", action="store_true", help="Подключить Desktop или отозвать доступ")
+    parser.add_argument("bundle", type=Path, nargs="?")
+    parser.add_argument("sha256", nargs="?")
     args = parser.parse_args()
     require(os.geteuid() == 0 and platform.machine() == "x86_64"
             and platform.freedesktop_os_release()["ID"] == "debian"
@@ -331,10 +342,20 @@ def main():
     os.environ.clear()
     os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
     os.umask(0o022)
+    if args.desktop:
+        require(not args.bundle and not args.sha256 and CURRENT.is_symlink() and CURRENT.lstat().st_uid == 0,
+                "Требуется установленный Marvin Server")
+        if not PYTHON.samefile(sys.executable):
+            os.execv(PYTHON, [str(PYTHON), "-IB", str(Path(__file__).absolute()), "--desktop"])
+    else:
+        require(args.bundle and args.sha256, "Укажите архив и SHA-256")
     directory(BASE, 0, 0o755, True)
     fd = os.open(BASE, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if args.desktop:
+            initial_setup(desktop=True)
+            return
         with tempfile.TemporaryDirectory(dir=BASE) as work:
             install(args.bundle, args.sha256, Path(work))
     finally:
@@ -344,5 +365,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except (KeyboardInterrupt, EOFError):
+        raise SystemExit("Настройка прервана. Сверьте список подключённых устройств.") from None
     except (OSError, ValueError, subprocess.CalledProcessError, tarfile.TarError) as exc:
         raise SystemExit(f"Установка не завершена ({exc}). Проверьте состояние служб и снимок.") from None

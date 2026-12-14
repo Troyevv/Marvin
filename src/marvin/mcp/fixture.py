@@ -1,5 +1,6 @@
 """Single-owner synthetic fixture and message receipts. No caller-selected paths."""
 
+import os
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
@@ -23,7 +24,9 @@ class FixtureState(BaseModel):
 
 class Fixture:
     def __init__(self, directory: Path):
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # On Windows inherit the private profile ACL. A 0700 DACL created
+        # under UAC can grant Administrators but omit the actual user SID.
+        directory.mkdir(mode=0o777 if os.name == "nt" else 0o700, parents=True, exist_ok=True)
         self.path = directory / "probe.sqlite"
         with closing(sqlite3.connect(self.path)) as db, db:
             db.executescript("""

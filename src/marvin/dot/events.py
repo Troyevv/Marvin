@@ -14,13 +14,13 @@ import ssl
 import threading
 import time
 from collections import deque
-from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 from marvin.core.config import Route
+from marvin.core.event_schema import REQUEST as DEFINITION, REQUEST_NAME as NAME, registration_attempt
 from marvin.pr_testing.isolation import is_test_profile
 
 from .callback_route import connection
@@ -28,33 +28,10 @@ from .contracts import Contract, Key
 from .service import get, prefs, put
 from .subscription import SubscriptionFile
 
-registration_attempt = ContextVar("dot_registration_attempt", default=None)
 
 DEFAULT_TTL_MS = 30 * 86400 * 1000
 UTC_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 UTC_LIMIT = (datetime.max.replace(tzinfo=UTC) - UTC_EPOCH).days * 86400 + 86400
-NAME = "marvin.request.created"
-DEFINITION = {
-    "name": NAME,
-    "description": "A user submitted text from this Marvin device.",
-    "delivery": ["webhook"],
-    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-    "payloadSchema": {
-        "type": "object",
-        "additionalProperties": False,
-        "properties": {
-            k: {"type": "string"}
-            for k in ("request_id", "device_id", "text", "reply_token")
-        },
-        "required": ["request_id", "device_id", "text", "reply_token"],
-    },
-}
-
-
-DEFINITION["payloadSchema"]["properties"]["parent_event_id"] = {
-    "type":"string","pattern":"^[0-9a-f]{32}$","description":"Present only for an explicit local reply to a significant event."
-}
-
 
 class Response(Contract):
     request_id: Key
@@ -158,6 +135,8 @@ class EventSubscription:
     def __init__(self, service, check, name, sender=None, *, authority, generation):
         self.name = name
         self.authority, self.generation = authority, generation
+        self.transport_paused = False
+        self.transport = ""
         self.approval_reason = "new_receiver"
         self.service, self.check = service, check
         self.route = Route
@@ -198,6 +177,13 @@ class EventSubscription:
             return device
 
         self.device = service.store.run(identity)
+        self.receiver_generation = service.store.run(get, "receiver_generation", "")
+        self.direct_file = self.file.path
+        self.load_consent()
+
+    def load_consent(self):
+        service, name = self.service, self.name
+        self.consent = None
         try:
             self.consent = self.file.load_consent()
         except (OSError, ValueError, TypeError, RecursionError):
@@ -224,12 +210,15 @@ class EventSubscription:
             return None
 
     def permission_generation(self):
+        if self.transport_paused:
+            raise ValueError("permission_denied")
         generation = self.generation(self.permission)
         self.check(self.permission, generation)
         return generation
 
     def receiver_id(self, url):
-        return "sub_" + hashlib.sha256((self.device + self.name + url).encode()).hexdigest()[:32]
+        binding = self.transport + self.device + self.receiver_generation + self.name + url
+        return "sub_" + hashlib.sha256(binding.encode()).hexdigest()[:32]
 
     def cancel_expiry_timer(self):
         if self.expiry_timer is not None:
@@ -418,7 +407,7 @@ class EventSubscription:
         self.approval_changed.set()
 
     def authorize(self, sub):
-        if sub is None:
+        if self.transport_paused or sub is None:
             raise ValueError("permission_denied")
         self.check(self.permission, sub.epoch)
         if self.sub is not sub or sub.expired:
@@ -1119,6 +1108,27 @@ class Requests(EventSubscription):
         self.service.store.run(lambda db: db.execute(
             """UPDATE requests SET state=?,notice='history'
                WHERE state IN ('pending','sent','running')""", (terminal,)))
+
+    def server_mode(self, connected, binding=""):
+        """Park the direct consent and lease. Only the exact pairing may resume its own."""
+        if self.isolated:
+            return
+        paused = connected and not binding
+        if paused:
+            # Even offline, revocation must never select the parked direct lease.
+            binding = self.transport or "offline"
+        for channel in (self, self.briefings, self.proactive):
+            if channel.transport == binding and channel.transport_paused == paused:
+                continue
+            channel.transport_paused = True
+            channel.cancel_pending("module_disabled")
+            channel.reset(forget=False)
+            channel.transport = binding
+            path = channel.direct_file
+            channel.file.path = path.with_name(path.name + ".server-" + binding) if binding else path
+            channel.load_consent()
+            channel.parked = channel.saved_lease()
+            channel.transport_paused = paused
 
     def suspend(self):
         for channel in (self, self.briefings, self.proactive):

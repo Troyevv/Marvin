@@ -12,7 +12,7 @@ from starlette.responses import JSONResponse
 
 from marvin.core.operations import canonical, sha
 from ..operations import RegistrationPlan
-from .publication import _decode
+from .publication import _decode, deployment
 from .registration import Proposal
 
 PREFIX = "/v1/n8n-management/"
@@ -94,6 +94,9 @@ def readiness(reg, slug):
     row = snapshot.get(slug)
     if not row:
         raise ValueError("workflow_not_found")
+    if row.pause:
+        # A new publication is expected here. Do not compare it to the old fingerprint.
+        raise ValueError("conflict")
     reg.verify(row.manifest)
     with reg.ops.core.lock:
         if snapshot is not reg.book.snapshot:
@@ -174,10 +177,19 @@ class Management:
                 if row is None:
                     raise ValueError("workflow_not_found")
                 target = row.manifest
-                return dict(describe(self.reg, row), catalogue_revision=snapshot.revision,
+                data = dict(describe(self.reg, row), catalogue_revision=snapshot.revision,
                             description=target.description, published_version=target.n8n_published_version_id,
                             input_schema=target.input_schema.model_dump(exclude_none=True),
                             output_schema=target.output_schema.model_dump(exclude_none=True))
+            if (target.effect == "read" and self.reg.book.execution.read_enabled
+                    and not data["last_error_code"] and data["drain"] in (None, "drained")):
+                try:
+                    expected = row.pause.deployment if row.pause else target.deployment
+                    deployment(self.reg.source.port, self.reg.source.headers.get(target.credential_ref), expected)
+                    data["compatible_update"] = "refresh" if self.reg.paused(row) else "pause"
+                except ValueError:
+                    pass  # Strict update remains available even without a root worker.
+            return data
         if match := re.fullmatch(r"registrations/([a-z][a-z0-9_]{0,39})/readiness", path):
             return readiness(self.reg, match[1])
         raise ValueError("unsupported")

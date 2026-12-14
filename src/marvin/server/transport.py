@@ -105,6 +105,7 @@ class LocalMCP:
         self.shell = None
         self.admin_key = None
         self.app = self.gateway.streamable_http_app()
+        self.events = None
         self.version = version("marvin-server")
 
     def enable_admin(self, directory):
@@ -168,8 +169,12 @@ class LocalMCP:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        headers = Headers(scope=scope)
         path = scope["path"]
+        if path == "/mcp":
+            # Official tunnel discovery carries this ingress metadata. Never trust
+            # or forward it. The route credential below is still mandatory.
+            scope = dict(scope, headers=[h for h in scope["headers"] if h[0] != b"x-forwarded-client-cert"])
+        headers = Headers(scope=scope)
         if (headers.getlist("host") != [self.host]
                 or headers.getlist("origin") not in ([], ["http://" + self.host])
                 or any(name in ("x-marvin-transport", "forwarded", "x-real-ip")
@@ -196,7 +201,7 @@ class LocalMCP:
                 scope = dict(scope, headers=[h for h in scope["headers"] if h[0] != b"x-marvin-origin"])
                 if admin:
                     self.shell.expire()
-                session = self.shell.session if admin else None
+                session = (self.shell.session or "") if admin else None
                 token = admin_session.set(session)
                 try:
                     linux = self.core.registry.modules.get("linux")
@@ -207,6 +212,8 @@ class LocalMCP:
                             if session:
                                 return await Response(status_code=403)(scope, receive, send)
                             # Gateway rechecks grants even if publication raced a revoke.
+                    if not admin and self.events:
+                        return await self.events(scope, receive, send)
                     return await self.app(scope, receive, send)
                 finally:
                     admin_session.reset(token)

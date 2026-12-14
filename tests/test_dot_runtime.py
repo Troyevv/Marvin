@@ -63,7 +63,32 @@ class DotRuntimeTest(unittest.TestCase):
                     proc.wait(5)
 
         self.addCleanup(stop)
-        eventually(lambda: ipc.request(profile, "status").get("ui_pid"), 30)
+        def panel_started():
+            pid = ipc.request(profile, "status").get("ui_pid")
+            if not pid or platform != "windows":
+                return pid
+            # A spawned process can still be importing Qt. Charge this to the
+            # launch budget, not to the subsequent paint acknowledgement.
+            import pywintypes
+            import win32gui
+            import win32process
+
+            visible = []
+
+            def visit(hwnd, _):
+                try:
+                    if (win32gui.IsWindowVisible(hwnd)
+                            and win32process.GetWindowThreadProcessId(hwnd)[1] == pid
+                            and "Центр управления" in win32gui.GetWindowText(hwnd)):
+                        visible.append(hwnd)
+                except pywintypes.error:
+                    pass  # A window disappeared during enumeration.
+                return True
+
+            win32gui.EnumWindows(visit, None)
+            return visible
+
+        eventually(panel_started, 30)
         client = self.enterContext(
             httpx.Client(
                 base_url=f"http://127.0.0.1:{port}",
@@ -181,7 +206,14 @@ class DotRuntimeTest(unittest.TestCase):
         uri = (profile / "core.sqlite").resolve().as_uri() + "?mode=ro"
         with closing(pysqlite3.connect(uri, uri=True)) as reader:
             def receipts():
-                return reader.execute("""SELECT delivery FROM messages
-                                      WHERE id LIKE 'local:alert-%'
-                                      AND json_extract(payload,'$.origin')='local_rule'""").fetchall()
-            eventually(lambda: receipts() == [("displayed",)], 15)
+                return reader.execute("""
+                    SELECT m.delivery, (SELECT count(*) FROM audit a
+                        WHERE a.event='dot.displayed' AND a.object_id=m.id)
+                    FROM messages m WHERE m.id LIKE 'local:alert-%'
+                    AND json_extract(m.payload,'$.origin')='local_rule'
+                """).fetchall()
+
+            try:
+                eventually(lambda: receipts() == [("displayed", 1)], 15)
+            except AssertionError as exc:
+                self.fail(f"Expected one painted local alert, got (delivery, acknowledgements) {receipts()}: {exc}")

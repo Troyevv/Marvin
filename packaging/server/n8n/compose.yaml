@@ -12,6 +12,7 @@ services:
       - encryption_key
     environment:
       DB_TYPE: sqlite
+      N8N_USE_WORKFLOW_PUBLICATION_SERVICE: "false"
       N8N_ENCRYPTION_KEY_FILE: /run/secrets/encryption_key
       N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
       N8N_GRACEFUL_SHUTDOWN_TIMEOUT: "45"

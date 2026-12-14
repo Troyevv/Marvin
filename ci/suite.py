@@ -39,6 +39,8 @@ def cases(suite):
 
 
 def ordinary_analysis_case(test_id):
+    if test_id == "test_proactive.ProactiveTests.test_file_plan_and_dot_proposal_share_the_local_queue":
+        return True
     module = test_id.split(".")[0]
     if os.getenv("LEGACY_REVISION", "").lower() == "true" and (
         module.startswith("test_index_") or module in {"test_system_index", "test_system_index_status"}
@@ -49,7 +51,9 @@ def ordinary_analysis_case(test_id):
     return module in {
         "test_system_commands", "test_system_files", "test_file_analytics", "test_system_scan_cost", "test_native_file_snapshot", "test_native_directory_scan",
         "test_snapshot_visibility", "test_snapshot_visibility_windows", "test_file_analytics_migration", "test_volume_history",
-        "test_file_analysis_security",
+        "test_file_analysis_security", "test_bootstrap", "test_dev_profiles", "test_r18_integration",
+        "test_tunnel_client", "test_profile_relaunch", "test_pr_testing", "test_system_lifecycle",
+        "test_native_approval", "test_policy_crash", "test_dot_runtime", "test_pr_launch", "test_pr_preparation", "test_probe", "test_dot",
     }
 
 

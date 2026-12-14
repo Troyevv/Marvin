@@ -1,5 +1,6 @@
 """Installer invariants and real offline backups. No service manager or host changes."""
 
+from configparser import ConfigParser
 import hashlib
 import io
 import os
@@ -82,6 +83,28 @@ class DeploymentTests(unittest.TestCase):
         with patch.object(installer, "CURRENT", self.root / "absent"), patch.object(installer, "DATA", self.profile):
             with self.assertRaisesRegex(ValueError, "прежнюю установку"):
                 installer.install(None, None, self.work)
+
+    def test_bounded_cold_start_and_restart_budget(self):
+        for name in (installer.SERVER, installer.TUNNEL, "admin/marvin-admin-tunnel.service"):
+            with self.subTest(name=name):
+                unit = ConfigParser(interpolation=None, strict=False)
+                unit.read(DEPLOY / name)
+                service, limits = unit["Service"], unit["Unit"]
+                lines = (DEPLOY / name).read_text().splitlines()
+                for line in lines:
+                    if line.startswith("LoadCredential="):
+                        self.assertIn("AssertFileNotEmpty=" + line.split(":", 1)[1], lines)
+                    if line.startswith("EnvironmentFile=/"):
+                        self.assertIn("AssertFileNotEmpty=" + line.split("=", 1)[1], lines)
+                self.assertEqual(service["RestartPreventExitStatus"], "243")
+                timeout = int(service["TimeoutStartSec"].removesuffix("s"))
+                if name == installer.SERVER:
+                    self.assertGreater(timeout, 75)
+                delay = int(service["RestartSec"].removesuffix("s"))
+                burst = limits.getint("StartLimitBurst")
+                self.assertGreaterEqual(burst, 2)
+                self.assertGreater(int(limits["StartLimitIntervalSec"].removesuffix("s")),
+                                   burst * (timeout + delay))
 
     def test_unit_boundaries(self):
         for name, user in [(installer.SERVER, "marvin"), (installer.TUNNEL, "marvin-tunnel")]:

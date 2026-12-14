@@ -16,6 +16,8 @@ ColumnLayout {
     property string actionTicket: ""
     property string actionError: ""
     property string requestId: ""
+    property string adminScope: ""
+    readonly property bool elevated: !!adminScope
     property string directory: "."
     property int tab: 0
     property bool largestDirectories: false
@@ -32,7 +34,7 @@ ColumnLayout {
     function allowed(name) { return panel.grants.some(g => g.name === name && g.enabled) }
     readonly property bool readable: running && allowed("system_file_metadata")
     readonly property bool canStart: readable && !!selection && allowed("jobs")
-    readonly property bool canChange: readable && allowed("operations") && allowed("system_file_changes")
+    readonly property bool canChange: !elevated && readable && allowed("operations") && allowed("system_file_changes")
     readonly property bool active: ["queued", "running", "paused", "deferred"].includes(result.state)
     readonly property bool working: result.state === "running"
     readonly property bool deferred: ["queued", "paused", "deferred"].includes(result.state)
@@ -47,13 +49,13 @@ ColumnLayout {
     readonly property string kind: tab ? "files" : largestDirectories ? "directories" : "children"
     readonly property color statusInk: result.error || ["failed", "unverified"].includes(result.state) ? Theme.danger
         : partial || deferred ? Theme.amber : working ? Theme.blue : Theme.green
-    readonly property string stateText: working ? "Проверяем файлы" : deferred ? "Анализ отложен"
+    readonly property string stateText: result.prompting ? "Ожидаем подтверждения Windows" : working ? "Проверяем файлы" : deferred ? "Анализ отложен"
         : result.state === "completed" ? (partial ? "Завершено с пропусками" : "Анализ завершён")
         : result.state === "cancelled" ? "Остановлено"
         : result.state === "resource_limit" ? "Достигнут лимит ресурсов"
         : result.state === "unverified" ? "Нужен новый анализ"
         : result.state === "failed" || result.error ? "Не удалось выполнить анализ" : ""
-    readonly property string stateDetail: working ? "Прошло " + duration(result.timings?.elapsed_seconds) + " · проверяем область"
+    readonly property string stateDetail: result.prompting ? "Подтвердите UAC для выбранной области" : working ? "Прошло " + duration(result.timings?.elapsed_seconds) + " · проверяем область"
         : deferred ? ({user_active: "Начнём, когда вы закончите работу", fullscreen: "Ждём завершения игры или полноэкранного приложения",
             system_load: "Ждём снижения нагрузки", memory_pressure: "Недостаточно свободной памяти", load_unavailable: "Проверяем, свободен ли компьютер"})[result.reason] || "Запрос сохранён. Можно запустить сейчас или отменить."
         : result.state === "cancelled" ? "Обход остановлен"
@@ -121,12 +123,20 @@ ColumnLayout {
         if (!shown || !readable || !selection) return
         const data = {scope_id: selection, action: action || "read", directory: directory, view: kind,
             offset: offset, revision: offset ? revision : 0, query: query, candidates: tab === 2}
+        if (elevated) data.elevated = true
         if (requestId && action !== "analyze") data.request_id = requestId
         if (action === "analyze") data.refresh = true
         ticket = panel.inspectPage("file_analysis", data)
+        if (elevated && action === "analyze") requestId = ticket.slice(8)
     }
-    function analyze() {
-        if (!canStart || ticket) return
+    function releaseAdmin() {
+        if (!adminScope) return
+        if (requestId) panel.inspectPage("file_analysis", {scope_id: adminScope, action: "release", elevated: true, request_id: requestId})
+        adminScope = ""; requestId = ""; ticket = ""; result = ({}); selectedPath = ""
+    }
+    function analyze(asAdmin) {
+        if (!canStart || ticket || elevated) return
+        if (asAdmin) adminScope = selection
         directory = "."; offset = 0; revision = 0; query = ""; search.text = ""
         requestId = ""; pageNotice = ""; actionError = ""; retriedRevision = false
         result = ({}); selectedPath = ""
@@ -146,6 +156,7 @@ ColumnLayout {
     }
     function reset() {
         if (!initialized) return
+        releaseAdmin()
         refresh.stop(); searchDelay.stop(); ticket = ""; requestId = ""; result = ({})
         directory = "."; offset = 0; revision = 0; selectedPath = ""; pageNotice = ""; actionError = ""
         query = ""; search.text = ""; retriedRevision = false
@@ -158,9 +169,11 @@ ColumnLayout {
             scope_id: selection, path: selectedRow.path, scan: requestId})
     }
     onSelectionChanged: reset()
+    onVisibleChanged: if (initialized && !visible) releaseAdmin()
+    Component.onDestruction: if (initialized && adminScope) releaseAdmin()
     onFolderChanged: reset()
     onReadableChanged: if (initialized) { if (!readable) reset(); else refresh.restart() }
-    onShownChanged: if (initialized) { if (shown) refresh.restart(); else { ticket = ""; result = ({}); selectedPath = ""; refresh.stop(); searchDelay.stop() } }
+    onShownChanged: if (initialized) { if (shown) refresh.restart(); else { if (!Window.window || !Window.window.visible) releaseAdmin(); ticket = ""; result = ({}); selectedPath = ""; refresh.stop(); searchDelay.stop() } }
     onScopesChanged: {
         const chosen = scopes.find(s => s.default)?.id || ""
         if (initialized && lastDefault && chosen && chosen !== lastDefault && scopes.some(s => s.id === lastDefault)) scopeChosen(chosen)
@@ -188,6 +201,9 @@ ColumnLayout {
             }
             view.retriedRevision = false
             view.result = data
+            if (view.elevated && data.state === "cancelled") {
+                view.requestId = ""; view.adminScope = ""
+            }
             if (data.request_id) view.requestId = data.request_id
             view.revision = data.revision || 0
             if (!view.rows.some(r => r.path === view.selectedPath)) view.selectedPath = view.rows[0]?.path || ""
@@ -201,7 +217,17 @@ ColumnLayout {
         Txt { visible: view.width > 850; text: "Размеры и содержимое выбранной области"; color: Theme.muted; size: 13 }
         MarvinButton { objectName: "analysis-volumes"; text: "Накопители"; glyph: "hard-drives"; variant: "link"; typeSize: 13; onClicked: view.storageRequested() }
     }
-    Txt { text: panel.state?.updates?.elevated ? "Диск или каталог · Администратор" : "Диск или каталог"; color: Theme.muted; size: 13 }
+    RowLayout {
+        Layout.fillWidth: true
+        Txt { Layout.fillWidth: true; text: view.elevated ? "Локальный анализ с правами администратора" : "Диск или каталог"
+            color: view.elevated ? Theme.amber : Theme.muted; size: 13 }
+        MarvinButton { objectName: "analysis-admin"; visible: Qt.platform.os === "windows"
+            text: view.elevated ? "Завершить сеанс" : "Анализ с правами администратора"
+            glyph: "shield-check"; variant: "link"; typeSize: 13
+            enabled: view.elevated || (view.canStart && !view.ticket && !view.active)
+            hint: view.elevated ? "Освободить снимок и закрыть исполнитель" : "Windows запросит UAC только для анализа выбранной области NTFS. Снимок виден только здесь."
+            onClicked: view.elevated ? view.reset() : view.analyze(true) }
+    }
     GridLayout {
         Layout.fillWidth: true; columns: view.width > 670 ? 3 : 1; columnSpacing: 10; rowSpacing: 8
         Choice {
@@ -216,7 +242,7 @@ ColumnLayout {
             spacing: 8
             MarvinButton { objectName: "analysis-start"; glyph: "arrows-clockwise"; variant: "primary"
                 text: view.working ? "Идёт анализ…" : view.deferred ? "Анализировать сейчас" : view.summary ? "Анализировать снова" : "Анализировать"
-                enabled: view.canStart && !view.ticket && !view.working
+                enabled: !view.elevated && view.canStart && !view.ticket && !view.working
                 spinning: view.working; onClicked: view.analyze() }
             MarvinButton { objectName: "analysis-cancel"; visible: view.active; text: "Отменить"; enabled: !!view.requestId && !view.ticket
                 onClicked: view.fetch("cancel") }
@@ -434,7 +460,7 @@ ColumnLayout {
                     }
                     MarvinButton { objectName: "analysis-open-selected"; visible: !!view.selectedRow?.directory; Layout.fillWidth: true; text: "Открыть каталог"; glyph: "folder-open"; typeSize: 13
                         enabled: !view.ticket; onClicked: view.openDirectory(view.selectedRow.path) }
-                    MarvinButton { objectName: "analysis-cleanup-selected"; visible: !!view.selectedRow?.temporary_candidate; Layout.fillWidth: true; text: "Проверить для очистки"; glyph: "shield-check"; typeSize: 13
+                    MarvinButton { objectName: "analysis-cleanup-selected"; visible: !view.elevated && !!view.selectedRow?.temporary_candidate; Layout.fillWidth: true; text: "Проверить для очистки"; glyph: "shield-check"; typeSize: 13
                         enabled: view.canChange && !view.actionTicket && view.result.state === "completed"; onClicked: view.prepareCandidate() }
                     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border; Layout.topMargin: 4 }
                     Txt { Layout.fillWidth: true; text: "По категориям · текущая область"; size: 12 }
