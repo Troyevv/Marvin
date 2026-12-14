@@ -87,6 +87,7 @@ class MediaHost(QObject):
     state = Property("QVariantMap", lambda s: s.data, notify=changed)
     revision = -2
     previous = None
+    pending_track = None
     target = None
     ticket = ""
 
@@ -174,17 +175,24 @@ class MediaHost(QObject):
         self.data = data
         self.changed.emit()
         track = tuple(data.get(k) for k in ("source","title","artist","album"))
-        if not data.get("source") or (self.previous and track[0] != self.previous[0] and not data.get("playing")):
+        if not track[0] or (self.previous and track[0] != self.previous[0] and not data.get("playing")):
             self.previous = None
-            self.alert.stop()
             self.toast.hide()
-        if data.get("title") and data.get("playing") and track != self.previous:
-            self.previous = track
+        if not track[0] or not track[1] or not data.get("playing") or track == self.previous:
+            self.alert.stop()
+            self.pending_track = None
+        elif track != self.pending_track or not self.alert.isActive():
+            self.pending_track = track
             self.alert.start(45)
 
     def announce(self):
+        # A pause can cancel the delay. Only consume a stable playing track,
+        # including intentional suppression, so resume never replays a toast.
+        if self.pending_track is None:
+            return
+        self.previous, self.pending_track = self.pending_track, None
         prefs = self.panel.prefs
-        if (prefs.mediaSeconds and not prefs.dnd and self.data.get("playing")
+        if (prefs.mediaSeconds and not prefs.dnd
                 and (prefs.mediaGames or not self.data.get("game")) and not self.player.isVisible()):
             self.show(False, False)
 
