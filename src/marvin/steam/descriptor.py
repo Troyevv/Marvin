@@ -65,7 +65,7 @@ SCHEMA = (
             """CREATE TABLE achievement(scope TEXT,app INTEGER,source TEXT,body TEXT,observed REAL,
         PRIMARY KEY(scope,app,source))""",
             """CREATE TABLE prices(scope TEXT,app INTEGER,country TEXT,currency TEXT,at REAL,last_seen REAL,
-        body TEXT,episode TEXT,PRIMARY KEY(scope,app,country,currency,at))""",
+        body TEXT,episode TEXT,checks TEXT,PRIMARY KEY(scope,app,country,currency,at))""",
             """CREATE TABLE news(scope TEXT,app INTEGER,gid TEXT,published REAL,body TEXT,seen INTEGER DEFAULT 0,
         PRIMARY KEY(scope,app,gid))""",
             """CREATE TABLE sessions(scope TEXT,device TEXT,id TEXT PRIMARY KEY,app INTEGER,state TEXT,

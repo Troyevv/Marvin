@@ -223,6 +223,19 @@ class Steam(Module):
                 "profile": c.profile.model_dump(mode="json") if c else None,
             }
         self.current(c)
+        if cmd.action == "fx":
+            from .fx import Preferences
+
+            prefs = Preferences.model_validate(options)
+            updated = c.model_copy(
+                update={"configured": time.time(), "profile": c.profile.model_copy(update={"fx": prefs})}
+            )
+            # Changing the display projection must not reset price baselines or pending alerts.
+            await asyncio.to_thread(profile.save, self.store.path.parent, updated)
+            self.connection = updated
+            await self.halt()
+            self.launch()
+            return {"mode": prefs.mode}
         if cmd.action == "key":
             updated = c.model_copy(update={"sealed": cmd.sealed, "generation": uuid4().hex})
             if cmd.sealed:

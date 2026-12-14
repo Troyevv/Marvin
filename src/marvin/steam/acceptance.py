@@ -24,7 +24,9 @@ def key():
 
 def main():
     parser = argparse.ArgumentParser(description="Проверка Steam в активной копии Marvin PR Testing")
-    parser.add_argument("action", choices=["connect", "key", "disconnect", "clear", "sync", "view", "detect"])
+    parser.add_argument(
+        "action", choices=["connect", "key", "fx", "disconnect", "clear", "sync", "view", "detect"]
+    )
     parser.add_argument("target", nargs="?", default="steam_status")
     parser.add_argument("--app", type=int, default=0)
     parser.add_argument("--options", default="{}", help="JSON с параметрами чтения")
@@ -66,6 +68,8 @@ def main():
         if not yes("Сохранить выбор в тестовой копии и начать сбор?"):
             return
         result = request("connect", options=options, sealed=key() if library else None)
+    elif args.action == "fx":
+        result = request("fx", options=json.loads(args.options))
     elif args.action == "key":
         result = request("key", sealed=key())
     elif args.action == "sync":

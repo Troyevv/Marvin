@@ -56,8 +56,8 @@ class Wishlist(Page):
 
 
 class Window(Empty):
-    start: AwareDatetime = Field(alias="from")
-    to: AwareDatetime
+    start: AwareDatetime = Field(alias="from", description="Inclusive ISO 8601 UTC timestamp")
+    to: AwareDatetime = Field(description="Exclusive ISO 8601 UTC timestamp, up to 366 days after from")
 
 
 class History(Window, Page):
@@ -154,6 +154,8 @@ def register(gateway, service):
         params = []
         for field, info in query.model_fields.items():
             annotation = info.rebuild_annotation()
+            if info.description:
+                annotation = Annotated[annotation, Field(description=info.description)]
             if info.alias:
                 annotation = Annotated[annotation, Field(alias=info.alias)]
             params.append(

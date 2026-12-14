@@ -141,11 +141,11 @@ def history(db, c, q, start, end, paginate):
         if first >= end or last < start:
             continue
         price = m.Price.model_validate_json(row["body"])
-        spans.append((first, last + 2 * sync.HOUR))
-        if first >= start:
-            points.append(price)
-        elif last < end:
-            points.append(price.model_copy(update={"observed_at": utc(last)}))
+        # A compressed run can straddle both ends. Only count actual checks inside the window.
+        checks = [t for t in json.loads(row["checks"]) if start <= t < end]
+        if checks:
+            spans.extend((stamp, stamp + 2 * sync.HOUR) for stamp in checks)
+            points.append(price.model_copy(update={"observed_at": utc(checks[0])}))
     low = min(points, key=lambda x: x.current.minor, default=None)
     minimum = (
         m.Minimum(amount=low.current, observed_at=low.observed_at, **{"from": q.start}, to=q.to)
@@ -309,8 +309,9 @@ def project(db, c, device, name, q, rights, now, secret, local):
         return result(data)
     if isinstance(q, tools.History):
         require(WISHLIST)
-        if not p.store or not visible(state("wishlist")):
+        if not p.store:
             return result(None)
+        state("store", q.app_id)
         data, cursor = history(db, c, q, start, end, paginate)
         partial = bool(data.gaps)
         return result(data if data.retained_from else None)
@@ -361,10 +362,12 @@ def project(db, c, device, name, q, rights, now, secret, local):
                 last_played_at=fact(utc(member["last"]) if member.get("last") else None, web),
             )
         price = m.Price.model_validate_json(row["price"]) if row and row["price"] else None
-        added = json.loads(wished[a]["body"]).get("added")
-        wish = Evidence(
-            source="steam_wishlist", observed_at=source_status(db, c, "wishlist", now).observed_at
-        )
+        added = wish = None
+        if a in wished:
+            added = json.loads(wished[a]["body"]).get("added")
+            wish = Evidence(
+                source="steam_wishlist", observed_at=source_status(db, c, "wishlist", now).observed_at
+            )
         extra = {"display_estimate": fx.estimate(price, display)} if display else {}
         return m.WishlistGame(
             metadata=meta,
@@ -380,17 +383,17 @@ def project(db, c, device, name, q, rights, now, secret, local):
             require(LIBRARY)
         if q.include_price:
             require(WISHLIST)
-        if app not in owned and app not in wished:
+        if app not in owned and app not in wished and not (WISHLIST in rights and app in store):
             raise ValueError("not_found")
         library = game(app, True) if app in owned else None
         if library:
             state("library")
-        else:
+        elif app in wished:
             state("wishlist")
         state("store", app)
         extra = {}
         if q.include_price:
-            wish = game(app, False) if app in wished else None
+            wish = game(app, False) if app in store else None
             extra["price"] = wish.price if wish else fact(reason="not_observed")
             if display:
                 extra["display_estimate"] = wish.display_estimate if wish else None

@@ -1,6 +1,8 @@
 """Synthetic Steam responses. No Steam account, key or live HTTP required."""
 
+import base64
 import json
+import os
 import tempfile
 import time
 import unittest
@@ -107,6 +109,33 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         result = reply[1] if isinstance(reply, tuple) else reply.structuredContent
         self.assertNotIn(self.c.profile.steam_id, json.dumps(result))
         return result
+
+    @unittest.skipUnless(os.name == "nt", "Windows DPAPI")
+    async def test_protected_connection(self):
+        from marvin.core.config import protect_key
+        from marvin.steam import profile
+
+        key = "synthetic-test-key"
+        sealed = base64.b64encode(protect_key(key)).decode()
+        profile.save(self.root, self.c.model_copy(update={"sealed": sealed}))
+        self.assertNotIn(key.encode(), profile.settings_path(self.root).read_bytes())
+        self.assertEqual(profile.load(self.root).secret(), key)
+        profile.save(self.root, None)
+        self.assertIsNone(profile.load(self.root))
+
+    async def test_store_only_no_membership_or_alert(self):
+        self.access.configure({WISHLIST})
+        self.c = self.c.model_copy(update={"profile": self.c.profile.model_copy(update={"wishlist": False})})
+        self.service.connection = self.c
+        self.apply("store", store_item(), 620)
+        self.apply("store", store_item(507200, 20), 620, 4)
+        args = dict(game_key="steam:620", include_price=True)
+        card = (await self.call("get_game", args))["data"]
+        self.assertIsNone(card.get("library"))
+        self.assertEqual(card["price"]["value"]["current"]["minor"], 507200)
+        history = (await self.call("get_price_history", dict(self.window, app_id=620)))["data"]
+        self.assertEqual(len(history["points"]), 2)
+        self.assertEqual(self.db.db.execute("SELECT count(*) FROM observation_outbox").fetchone()[0], 0)
 
     async def test_catalogue_permissions_and_cursor(self):
         catalog = {t.name: t for t in await self.server.list_tools()}
@@ -296,3 +325,32 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
                 await self.service.request(self.c, "wishlist", 0, True)
         self.assertEqual(len(self.db.run(sync.members, self.c, "wishlist")), 1)
         self.assertIsNone((await self.call("list_wishlist"))["data"])
+
+    async def test_restore_withdraws_delivery_and_rechecks_personal_data(self):
+        self.apply("store", store_item(), 620)
+        self.apply("store", store_item(507200, 20), 620, 4)
+        backup = self.root / "backup.sqlite"
+        self.db.backup(backup)
+        self.db.restore(backup)
+        self.assertEqual(self.db.db.execute("SELECT COUNT(*) FROM prices").fetchone()[0], 2)
+        self.assertEqual(self.db.db.execute("SELECT status FROM observation_outbox").fetchone()[0], "revoked")
+        self.assertIsNone((await self.call("list_library"))["data"])
+        self.assertIsNone((await self.call("list_wishlist"))["data"])
+
+    async def test_minimum_inside_a_compressed_price_run(self):
+        for delta in (0, 10, 20):
+            self.apply("store", store_item(), 620, delta)
+        window = {"from": utc(self.now + 1).isoformat(), "to": utc(self.now + 19).isoformat()}
+        result = await self.call("get_price_history", dict(window, app_id=620))
+        self.assertEqual(result["data"]["minimum_observed"]["amount"]["minor"], 634000)
+        self.assertEqual(len(result["data"]["points"]), 1)
+
+    async def test_release_and_drop_replay_and_new_account(self):
+        self.apply("store", store_item(soon=True), 620)
+        self.apply("store", store_item(), 620, 2)
+        self.apply("store", store_item(soon=True), 620, 3)
+        self.apply("store", store_item(), 620, 4)
+        self.assertEqual(self.db.db.execute("SELECT count(*) FROM observation_outbox").fetchone()[0], 1)
+        self.service.connection = self.c.model_copy(update={"scope": "other", "generation": "new"})
+        self.service.drain(self.service.connection)
+        self.assertEqual(self.stores["core"].db.execute("SELECT count(*) FROM messages").fetchone()[0], 0)

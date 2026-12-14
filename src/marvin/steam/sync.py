@@ -178,7 +178,7 @@ def save_store(db, c, app, now, raw, grant):
             evidence=ev,
         )
     price = None
-    if offer and tracked:
+    if offer:
         currency = CURRENCIES[p.country]
         series = (c.scope, app, p.country, currency)
         row = db.execute(
@@ -204,18 +204,20 @@ def save_store(db, c, app, now, raw, grant):
             same
             and prior.reference == price.reference
             and prior.discount_pct == price.discount_pct
+            and now - row["at"] <= DAY
             and now - row["last_seen"] <= 4 * HOUR
         ):
             db.execute(
-                "UPDATE prices SET last_seen=? WHERE scope=? AND app=? AND country=? AND currency=? AND at=?",
-                (now, *series, row["at"]),
+                """UPDATE prices SET last_seen=?,checks=json_insert(checks,'$[#]',?)
+                   WHERE scope=? AND app=? AND country=? AND currency=? AND at=?""",
+                (now, now, *series, row["at"]),
             )
         else:
             start = prior and prior.discount_pct == 0 and price.discount_pct > 0
             episode = uuid4().hex if start or not prior else row["episode"]
             db.execute(
-                "INSERT INTO prices VALUES (?,?,?,?,?,?,?,?)",
-                (*series, now, now, price.model_dump_json(), episode),
+                "INSERT INTO prices VALUES (?,?,?,?,?,?,?,?,json_array(?))",
+                (*series, now, now, price.model_dump_json(), episode, now),
             )
             if prior and baseline:
                 subject = f"{app}.{p.country}.{currency}"
