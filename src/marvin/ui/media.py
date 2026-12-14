@@ -2,12 +2,12 @@
 
 import base64
 import os
-from functools import lru_cache
+from collections import OrderedDict
 from ctypes.wintypes import MSG
 from uuid import uuid4
 
-from PySide6.QtCore import QAbstractNativeEventFilter, QObject, Property, QRect, QRectF, QSize, QThreadPool, QTimer, Qt, Signal, Slot
-from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtCore import QAbstractNativeEventFilter, QObject, Property, QRect, QSize, QTimer, Signal, Slot
+from PySide6.QtGui import QImage
 from PySide6.QtQuick import QQuickImageProvider, QQuickWindow
 
 from marvin.core import ipc
@@ -15,46 +15,18 @@ from .flight_hotkey import parse_hotkey
 from .placement import foreground_screen, notification_point
 
 
-@lru_cache(maxsize=4)
-def grain(width, height):
-    """Same seed, speck count, positions and alpha as the original Canvas."""
-    if not (0 < width <= 1536 and 0 < height <= 3400):
-        return QImage()
-    image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
-    image.fill(0)
-    seed = 113
-    rects = ([], [])
-    for i in range(min(19000, (width*height+13)//14)):
-        seed = (seed*16807) % 2147483647
-        x = seed/2147483647
-        seed = (seed*16807) % 2147483647
-        rects[i%2].append(QRectF(x*width, seed/2147483647*height, 1.4, 1.4))
-    with QPainter(image) as painter:
-        painter.setPen(Qt.NoPen)
-        for group, color in zip(rects, ("#0b000000", "#06ffffff")):
-            painter.setBrush(QColor(color))
-            painter.drawRects(group)
-    return image
-
-
 class Covers(QQuickImageProvider):
-    def __init__(self, panel):
-        super().__init__(QQuickImageProvider.Image, QQuickImageProvider.ForceAsynchronousImageLoading)
-        self.profile, self.token = panel.profile, panel.token
+    """Only hand off decoded pixels. Never run IPC under a Qt pixmap lock."""
+
+    def __init__(self):
+        super().__init__(QQuickImageProvider.Image)
+        self.images = OrderedDict()
 
     def requestImage(self, digest, size, requested):
-        try:
-            if digest.startswith("grain/"):
-                _, w, h = digest.split("/")
-                image = grain(int(w), int(h))
-            else:
-                result = ipc.request(self.profile, "media", action="cover", digest=digest, panel_token=self.token)
-                image = QImage.fromData(base64.b64decode(result["jpeg"]))
-            size.setWidth(image.width())
-            size.setHeight(image.height())
-            return image
-        except Exception:
-            return QImage()
+        image = self.images.get(digest, QImage())
+        size.setWidth(image.width())
+        size.setHeight(image.height())
+        return image
 
 
 class Shortcut(QAbstractNativeEventFilter):
@@ -109,6 +81,7 @@ def foreground():
 class MediaHost(QObject):
     changed = Signal()
     results = Signal("QVariantMap")
+    coverReady = Signal(str)
     profiles = Signal("QVariantMap")
     feedback = Signal(str)
     state = Property("QVariantMap", lambda s: s.data, notify=changed)
@@ -121,7 +94,7 @@ class MediaHost(QObject):
         super().__init__(panel)
         self.panel = panel
         self.data = {}
-        self.prepared = False
+        self.covers = Covers()
         self.key = Shortcut(self)
         self.alert = QTimer(self)
         self.alert.setSingleShot(True)
@@ -166,6 +139,30 @@ class MediaHost(QObject):
         except ValueError as exc:
             self.feedback.emit(str(exc))
 
+    @Slot(str, result=bool)
+    def prepareCover(self, digest):
+        images = self.covers.images
+        if digest in images:
+            images.move_to_end(digest)
+            return True
+
+        def decode():
+            reply = ipc.request(self.panel.profile, "media", action="cover", digest=digest,
+                                panel_token=self.panel.token)
+            return QImage.fromData(base64.b64decode(reply["jpeg"]))
+
+        def ready(image):
+            if images is self.covers.images and isinstance(image, QImage) and not image.isNull():
+                # Bound decoded memory to twelve 512 x 512 covers (12 MiB).
+                images[digest] = image
+                if len(images) > 12:
+                    images.popitem(last=False)
+                self.coverReady.emit(digest)
+
+        # The panel coalesces equal keys. Transport commands outrank artwork.
+        self.panel.schedule("media-cover-"+digest, decode, ready, priority=-1)
+        return False
+
     def sync(self, revision):
         if revision != self.revision:
             self.panel.request("media", {"action":"view"}, self.accept, key="media-view", trusted=True)
@@ -175,11 +172,6 @@ class MediaHost(QObject):
         if self.data == data:
             return
         self.data = data
-        if data.get("source") and not self.prepared:
-            self.prepared = True
-            # The two fixed masks have no track data. Build once before the
-            # first shortcut, never re-run on progress or while switching songs.
-            QThreadPool.globalInstance().start(lambda: (grain(368, 90), grain(820, 346)))
         self.changed.emit()
         track = tuple(data.get(k) for k in ("source","title","artist","album"))
         if not data.get("source"):
@@ -216,6 +208,7 @@ class MediaHost(QObject):
                 self.profiles.emit(reply["games"])
             else:
                 if action == "delete" and "error" not in reply:
+                    self.covers.images = OrderedDict()
                     self.results.emit({})
                     self.feedback.emit("История удалена")
                 self.revision = -2

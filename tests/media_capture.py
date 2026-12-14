@@ -41,6 +41,15 @@ def bright(shot,x,y):
 def measure(shot,x,y,w,h,foreground):
     lightest=max(bright(shot,x0,y0) for x0 in range(x,x+w,3) for y0 in range(y,y+h,3))
     return lum(QColor(foreground).getRgb())/lightest
+def visual_child(root,name):
+    # Repeater delegates belong to the visual, not the QObject parent tree.
+    if root.objectName()==name:
+        return root
+    for child in root.childItems():
+        if match:=visual_child(child,name):
+            return match
+
+
 def audit(panel,view,variants):
     """Sample the background under labels and controls over pure white at 85%."""
     view.rootObject().setProperty("tab",0)
@@ -80,13 +89,23 @@ def audit(panel,view,variants):
                         test("seek",110,64,200,6,ink)
                         test("bars",327,45,19,29,ink)
                     else:
-                        x,y,u,w=(351,65,.51,433) if window is player else (620,170,1,835)
-                        test("text",x,y,int(440*u),int(136*u),fg)
-                        test("album",x,y+int(140*u),int(235*u),int(34*u),ink)
-                        test("clock",x,y+int(243*u),int(53*u),int(22*u),fg)
-                        test("seek",x,y+int(223*u),w,4,ink)
-                        test("play",x+int(365*u),y+int(285*u),int(100*u),int(98*u),ink)
-                        test("volume",x+int(124*u),y+int(414*u),int(570*u),4,ink)
+                        # The page now reflows independently of the overlay.
+                        # Probe actual logical bounds, including the movable transport.
+                        def bounds(name):
+                            item=visual_child(surface,name)
+                            return item.mapRectToScene(item.boundingRect()).toAlignedRect()
+                        title=bounds("mediaTrackTitle")
+                        album=bounds("mediaAlbum")
+                        clock=bounds("mediaClock")
+                        play=bounds("mediaTransport2")
+                        assert title.width()>0 and album.width()>0 and clock.width()>0
+                        test("text",title.left(),title.top(),title.width(),album.top()-title.top(),fg)
+                        test("album",album.left(),album.top(),album.width(),album.height(),ink)
+                        test("clock",clock.left(),clock.top(),clock.width(),clock.height(),fg)
+                        for name,control in [("seek","mediaSeek"),("volume","mediaVolume")]:
+                            rect=bounds(control)
+                            test(name,rect.left(),rect.center().y()-2,rect.width(),4,ink)
+                        test("play",play.left(),play.top(),play.width(),play.height(),ink)
 
     for name in sorted({v[1] for v in results}):
         print(name,min(r for r in results if r[1]==name))
@@ -264,6 +283,15 @@ def capture(folder, extra=False):
             page.setProperty("chapter",chapter)
             page.setProperty("tab",tab)
             wait(550 if tab==0 else 300)
+            def missing(node):
+                if node.objectName()=="mediaPicture" and node.isVisible() and node.property("key"):
+                    if node.property("paintedKey")!=node.property("key"):
+                        return True
+                return any(missing(child) for child in node.childItems())
+            deadline=time.monotonic()+3
+            while missing(page):
+                assert time.monotonic()<deadline, f"Unpainted cover on {name}"
+                wait(20)
             shot=view.grabWindow()
             assert shot.size()==view.size()
             assert shot.save(str(folder/f"{name}.png"))

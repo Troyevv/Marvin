@@ -109,6 +109,15 @@ Item {
             mist(.73,.38,.38,"#04080c",.48)
             // Keep the reflected light on the rim and underneath the artwork.
             // At 85% opacity the game behind the labels can be pure white.
+            if(!overlay && !scene.story && !scene.quiet) {
+                // Keep the halo behind the artwork as metadata moves left.
+                let veil=c.createLinearGradient(0,0,w,0)
+                veil.addColorStop(0,"transparent")
+                veil.addColorStop(.24,"transparent")
+                veil.addColorStop(.34,"#42040810")
+                veil.addColorStop(.60,"transparent")
+                c.fillStyle=veil;c.fillRect(0,0,w,h)
+            }
             if(overlay) {
                 let shade=c.createLinearGradient(0,0,w,0)
                 shade.addColorStop(tiny?.22:.38,"transparent")
@@ -133,15 +142,10 @@ Item {
     Field { id:upper;opacity:0 }
     Canvas {
         anchors.fill:parent
-        // Grain is independent of the palette. Generate it once per size on
-        // the async provider thread, composite inside the existing clip.
-        property string grain:width>0 && height>0?"image://media/grain/"+Math.round(width)+"/"+Math.round(height):""
-        property string texture:""
-        onGrainChanged:{
-            if(texture)unloadImage(texture)
-            texture=grain
-            if(texture)loadImage(texture)
-        }
+        // Original seeded grain, precomputed by tests/media_grain.py.
+        // Resizing changes the clip, never the texture request.
+        readonly property string texture:Qt.resolvedUrl("media/grain-"+(scene.compact?"toast":scene.player?"player":"page")+".png").toString()
+        onTextureChanged:loadImage(texture)
         onImageLoaded:requestPaint()
         onPaint:{
             let c=getContext("2d")

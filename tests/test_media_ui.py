@@ -1,6 +1,8 @@
 """Offscreen interaction with the shipped scene, no Windows transport required."""
 
 import os
+import base64
+import threading
 import subprocess
 import sys
 import tempfile
@@ -163,6 +165,39 @@ class MediaUI(unittest.TestCase):
                     choice.clicked.emit()
                     self.assertEqual(request.call_args.args[1],dict(action="select",source=switch))
                     QTest.qWait(80)
+                # Hold one IPC read while changing tracks. Loading the old
+                # cover must never block the UI or repaint it over the new one.
+                from marvin.ui.panel import QML
+                release=threading.Event()
+                started=threading.Event()
+                old,new="a"*64,"b"*64
+                jpeg=base64.b64encode((QML/"media/demo.jpg").read_bytes()).decode()
+                calls=[]
+                def fetch(*args,digest,**kwargs):
+                    calls.append((digest,threading.get_ident()))
+                    if digest==old:
+                        started.set()
+                        release.wait(5)
+                    return {"jpeg":jpeg}
+                with patch("marvin.core.ipc.request",side_effect=fetch):
+                    try:
+                        panel.media.accept(dict(panel.media.data,cover=old))
+                        self.assertTrue(started.wait(2))
+                        panel.media.accept(dict(panel.media.data,cover=new))
+                        self.assertFalse(panel.media.prepareCover(new))
+                        self.assertEqual(len(calls),1)
+                        self.assertNotEqual(calls[0][1],threading.get_ident())
+                        art=find(player.contentItem(),"mediaArtwork")
+                        self.assertEqual(art.property("current"),new)
+                    finally:
+                        release.set()
+                    for _ in range(100):
+                        QTest.qWait(20)
+                        if new in panel.media.covers.images:
+                            break
+                    self.assertTrue(panel.media.prepareCover(new))
+                    self.assertEqual([digest for digest,_ in calls],[old,new])
+                    self.assertEqual(art.property("current"),new)
                 panel.media.restore()
                 self.assertFalse(any(c.args and c.args[0]=="media" and c.args[1]["action"] in
                                      {"collect","play","volume","delete"} for c in request.call_args_list))

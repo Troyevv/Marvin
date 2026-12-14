@@ -16,28 +16,27 @@ Item {
     readonly property var demo:M.demo()
     readonly property string anchorKey:expanded?"mediaPlayerAnchor":"mediaToastAnchor"
     readonly property string sizeKey:expanded?"mediaPlayerSize":"mediaToastSize"
-    readonly property bool small:controller.narrow
+    readonly property real margin:controller.gutter
+    readonly property real start:controller.headerBottom+14
+    readonly property real room:width-2*margin
+    readonly property bool small:room<808
+    readonly property bool stacked:room<340
+    readonly property real listWidth:small?room:Math.min(510,Math.round(room*.43))
+    readonly property real previewX:small?margin:2*margin+listWidth
+    readonly property real previewY:small?gameButton.y+gameButton.height+32:start
     objectName:"mediaSettings"
-    implicitHeight:Math.max(gameButton.y+gameButton.height+36,(small?1010:0)+1008)
+    implicitHeight:Math.max(gameButton.y+gameButton.height,previewY+preview.implicitHeight)+28
     Component.onCompleted:if(!controller.testing)panel.media.send("games",{})
     Connections { target:panel.media;function onProfiles(value){s.games=value} }
     MediaScene { anchors.fill:parent;quiet:true }
-    Rectangle { visible:!s.small;x:666;y:112;width:1;height:890;color:"#51779092" }
-    MediaText { x:56;y:s.small?162:117;px:47;strong:true;text:"Настройки" }
-    Item { x:s.small?-685:0;y:s.small?1010:0
-    MediaText { x:706;y:117;px:47;strong:true;text:"Предпросмотр" }
-    Row {
-        x:710;y:190;spacing:5
-        MediaButton { text:"Смена трека";chosen:!s.expanded;width:215;onClicked:s.expanded=false }
-        MediaButton { text:"Плеер";chosen:s.expanded;width:165;onClicked:s.expanded=true }
-    }
-    }
+    Rectangle { visible:!s.small;x:s.previewX-s.margin/2;y:s.start;width:1;height:parent.height-y-26;color:"#51779092" }
+    MediaText { x:s.margin;y:s.start;px:28;strong:true;text:"Настройки" }
     component RowTitle:Item {
         property string label:""
         property string glyph:""
-        width:573;height:56
-        Glyph { y:12;width:34;height:32;symbol:parent.glyph;color:Theme.text }
-        MediaText { x:64;height:parent.height;text:parent.label;px:25 }
+        width:s.listWidth;height:s.stacked?72:38
+        Glyph { y:8;width:21;height:21;symbol:parent.glyph;color:Theme.text }
+        MediaText { x:32;height:36;text:parent.label;px:15 }
     }
     component Select:MediaButton {
         id:pick;objectName:field+"Button"
@@ -45,12 +44,13 @@ Item {
         property var labels:values
         property string field
         property int selected:values.indexOf(s.prefs[field])
-        x:347;width:228;height:46;px:22
-        MediaText { x:14;width:parent.width-50;px:21;height:parent.height;text:pick.labels[pick.selected]??"Активный" }
-        Glyph { x:188;y:12;width:23;height:23;symbol:"caret-down";color:s.ink }
+        anchors.right:parent.right;y:s.stacked?36:2
+        width:s.stacked?parent.width:Math.min(220,parent.width-190);height:34;px:14
+        MediaText { x:12;width:parent.width-41;px:14;height:parent.height;text:pick.labels[pick.selected]??"Активный" }
+        Glyph { x:parent.width-25;y:10;width:14;height:14;symbol:"caret-down";color:s.ink }
         onClicked:menu.open()
         MediaMenu {
-            id:menu;trigger:pick;accent:s.ink;textSize:21
+            id:menu;trigger:pick;accent:s.ink;textSize:14
             objectName:pick.field+"Menu";prefix:pick.field+"Option"
             labels:pick.labels;current:pick.selected
             onChosenAt:i=>panel.preference(pick.field,pick.values[i])
@@ -58,24 +58,24 @@ Item {
     }
     component Toggle:MediaButton {
         property bool checkedState:false
-        x:506;width:68;height:43;flatInk:true
+        anchors.right:parent.right;y:5;width:44;height:27;flatInk:true
         background:Rectangle {
             radius:22;color:parent.checkedState?s.ink:"#48545a";border.width:parent.visualFocus?3:1;border.color:"white"
             Rectangle {
-                x:parent.parent.checkedState?30:4;y:4;width:35;height:35;radius:18;color:"#fafafa"
+                x:parent.parent.checkedState?19:3;y:3;width:21;height:21;radius:18;color:"#fafafa"
                 Behavior on x { NumberAnimation { duration:s.prefs.mediaMotion&&s.prefs.animations?140:0 } }
             }
         }
     }
     Column {
-        id:settingsList;x:60;y:s.small?256:218;spacing:s.small?10:5
+        id:settingsList;x:s.margin;y:s.start+54;spacing:4
         RowTitle {
             glyph:"key";label:"Горячая клавиша"
             MediaButton {
-                x:365;width:210;height:46;hint:s.prefs.mediaHotkey
+                anchors.right:parent.right;y:s.stacked?36:2;width:150;height:34;hint:s.prefs.mediaHotkey
                 MediaText {
                     anchors.centerIn:parent;width:parent.width-18;horizontalAlignment:Text.AlignHCenter
-                    text:s.capture?"Нажмите…":s.prefs.mediaHotkey;px:22;fontSizeMode:Text.HorizontalFit;minimumPixelSize:16
+                    text:s.capture?"Нажмите…":s.prefs.mediaHotkey;px:14;fontSizeMode:Text.HorizontalFit;minimumPixelSize:12
                 }
                 onClicked:{s.capture=true;forceActiveFocus()}
                 onActiveFocusChanged:if(!activeFocus)s.capture=false
@@ -95,23 +95,31 @@ Item {
         RowTitle { glyph:"desktop";label:"Размер";Select { field:s.sizeKey;values:[75,85,100,115,125,150];labels:values.map(x=>x+"%") } }
         RowTitle {
             glyph:"circle";label:"Непрозрачность"
-            MediaScale { x:313;width:185;height:50;line:9;accent:s.ink;value:(s.prefs.mediaOpacity-85)/15;onSetValue:f=>panel.preference("mediaOpacity",85+Math.round(15*f)) }
-            MediaText { x:520;y:10;text:s.prefs.mediaOpacity+"%";px:23 }
+            MediaScale { x:s.stacked?0:181;y:s.stacked?36:0;width:parent.width-x-50;height:36;line:6;accent:s.ink;value:(s.prefs.mediaOpacity-85)/15;onSetValue:f=>panel.preference("mediaOpacity",85+Math.round(15*f)) }
+            MediaText { anchors.right:parent.right;y:s.stacked?44:8;text:s.prefs.mediaOpacity+"%";px:14 }
         }
         RowTitle { glyph:"timer";label:"Время показа";Select { field:"mediaSeconds";values:[0,3,5,8,10];labels:values.map(v=>v?v+" с":"Выкл.") } }
-        RowTitle { glyph:"pulse";label:"Анимации";Toggle { hint:parent.label;checkedState:s.prefs.mediaMotion;onClicked:panel.preference("mediaMotion",!checkedState) } }
-        RowTitle { glyph:"media-games";label:"Показывать в играх";Toggle { hint:parent.label;checkedState:s.prefs.mediaGames;onClicked:panel.preference("mediaGames",!checkedState) } }
-        Rectangle { width:575;height:1;color:"#507997af" }
-        MediaText { height:83;px:42;strong:true;text:"История" }
+        RowTitle { height:38;glyph:"pulse";label:"Анимации";Toggle { hint:parent.label;checkedState:s.prefs.mediaMotion;onClicked:panel.preference("mediaMotion",!checkedState) } }
+        RowTitle { height:38;glyph:"media-games";label:"Показывать в играх";Toggle { hint:parent.label;checkedState:s.prefs.mediaGames;onClicked:panel.preference("mediaGames",!checkedState) } }
+        Rectangle { width:s.listWidth;height:1;color:"#507997af" }
+        MediaText { height:52;px:24;strong:true;text:"История" }
         RowTitle {
-            glyph:"clock-counter-clockwise";label:"Сохранять историю"
+            height:38;glyph:"clock-counter-clockwise";label:"Сохранять историю"
             Toggle { hint:parent.label;checkedState:!!s.controller.session.collecting;onClicked:panel.media.send("collect",{value:checkedState?0:1}) }
         }
-        MediaButton { objectName:"clearMusic";x:-13;text:"Удалить историю";flatInk:true;ink:s.ink;symbol:"trash";onClicked:confirm.open() }
+        MediaButton { objectName:"clearMusic";x:-10;px:14;height:36;text:"Удалить историю";flatInk:true;ink:s.ink;symbol:"trash";onClicked:confirm.open() }
     }
-    Item { x:s.small?-685:0;y:s.small?1010:0
+    Column {
+        id:preview;objectName:"mediaPreview";x:s.previewX;y:s.previewY
+        width:s.width-x-s.margin;spacing:14
+        MediaText { px:28;strong:true;text:"Предпросмотр" }
+        Flow {
+            width:parent.width;spacing:6
+            MediaButton { text:"Смена трека";chosen:!s.expanded;px:14;height:36;onClicked:s.expanded=false }
+            MediaButton { text:"Плеер";chosen:s.expanded;px:14;height:36;onClicked:s.expanded=true }
+        }
     Item {
-        x:700;y:270;width:790;height:260;clip:true
+        width:parent.width;height:Math.max(150,Math.min(248,width*.35));clip:true
         Image { anchors.fill:parent;source:"media/space.jpg";fillMode:Image.PreserveAspectCrop }
         Rectangle { anchors.fill:parent;radius:18;border.color:s.ink;color:"#26071421" }
         Item {
@@ -125,32 +133,36 @@ Item {
             }
         }
     }
-    MediaText { x:710;y:548;px:21;text:s.prefs.mediaScreen&&!panel.screens.includes(s.prefs.mediaScreen)?"Монитор отключён. Используется экран активного окна.":"";color:s.ink }
-    Rectangle { x:700;y:585;width:785;height:1;color:"#557997af" }
-    MediaText { x:710;y:600;px:38;strong:true;text:"Цветовая палитра" }
+    MediaText {
+        visible:!!s.prefs.mediaScreen&&!panel.screens.includes(s.prefs.mediaScreen)
+        width:parent.width;px:14;wrapMode:Text.Wrap;color:s.ink
+        text:"Монитор отключён. Используется экран активного окна."
+    }
+    Rectangle { width:parent.width;height:1;color:"#557997af" }
+    MediaText { width:parent.width;wrapMode:Text.Wrap;px:23;strong:true;text:"Цветовая палитра" }
     Column {
-        x:704;y:663;spacing:3
+        width:parent.width;spacing:3
         Repeater {
             model:["Палитра обложки","Палитра темы","Фон обложки + акценты темы"]
             MediaButton {
                 required property int index
                 required property string modelData
-                width:730;height:55;flatInk:true;hint:modelData
+                width:parent.width;height:Math.max(36,paletteLabel.implicitHeight+8);flatInk:true;hint:modelData
                 Rectangle {
-                    x:9;y:10;width:33;height:33;radius:17;color:"transparent";border.width:2;border.color:s.prefs.mediaPalette===index?s.ink:"white"
-                    Rectangle { anchors.centerIn:parent;width:19;height:19;radius:10;color:s.ink;visible:s.prefs.mediaPalette===index }
+                    x:6;anchors.verticalCenter:parent.verticalCenter;width:21;height:21;radius:11;color:"transparent";border.width:1.5;border.color:s.prefs.mediaPalette===index?s.ink:"white"
+                    Rectangle { anchors.centerIn:parent;width:12;height:12;radius:6;color:s.ink;visible:s.prefs.mediaPalette===index }
                 }
-                MediaText { x:64;height:parent.height;px:26;text:modelData }
+                MediaText { id:paletteLabel;x:40;width:parent.width-x;height:parent.height;wrapMode:Text.Wrap;px:16;text:modelData }
                 onClicked:panel.preference("mediaPalette",index)
             }
         }
     }
-    Rectangle { x:700;y:866;width:785;height:1;color:"#557997af" }
-    MediaButton { x:915;y:904;width:360;height:64;text:"Показать пример";symbol:"play";onClicked:panel.media.show(s.expanded,true) }
+    Rectangle { width:parent.width;height:1;color:"#557997af" }
+    MediaButton { objectName:"mediaExample";anchors.horizontalCenter:parent.horizontalCenter;width:Math.min(234,parent.width);height:40;px:15;text:"Показать пример";symbol:"play";onClicked:panel.media.show(s.expanded,true) }
     }
     MediaButton {
         id:gameButton;objectName:"manageGames"
-        x:60;y:settingsList.y+settingsList.implicitHeight+12;width:564;height:60
+        x:s.margin;y:settingsList.y+settingsList.implicitHeight+12;width:s.listWidth;height:40;px:15
         symbol:"media-games";text:"Игры для статистики";onClicked:profiles.open()
     }
     component Sheet:MediaPopup {

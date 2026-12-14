@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QSize
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from marvin.mcp.access import LocalAccess
@@ -155,6 +155,120 @@ def exercise(panel, output):
             wait(60)
             panel.media.profiles.emit({})
     print("Media layout OK",dpi,flush=True)
+    faulthandler.dump_traceback_later(90,exit=True)
+    # Hosted Win32 desktops may maximize to only 1028 logical pixels.
+    # Also exercise a larger real client area, without changing the desktop DPI.
+    original=w.minimumSize()
+    rows=[dict(id=str(n).zfill(32),name="Иллюминатор "+str(n),artist="Joker James",
+               count=2,ms=73000,cover="demo") for n in range(25)]
+    report=dict(count=50,unique=25,history=rows[:5],ms=26000000,years=[2025,2024],
+                tracks=rows[:3],artists=rows[:1],albums=rows[:1],rows=rows,size=25,
+                weekdays=list(range(7)),hours=list(range(24)),months=list(range(12)),
+                games=[dict(name="Elite Dangerous",ms=94000)],
+                records=[dict(date="2025-01-02",ms=94000)]*2)
+
+    def resize(width,height):
+        w.showNormal()
+        w.setMinimumSize(original)
+        w.setMinimumSize(QSize(width,height))
+        w.resize(width,height)
+        wait(155)
+        assert w.width()>=width and w.height()>=height,w.size()
+
+    def fits(*names):
+        scroll=item("pageScroll")
+        for name in names:
+            node=item(name)
+            rect=node.mapRectToItem(page,node.boundingRect())
+            assert rect.left()>=-1 and rect.right()<=page.width()+1,(name,rect,page.width())
+            assert rect.bottom()<=page.implicitHeight()+1,(name,rect,page.implicitHeight())
+            if w.width()>=1900:
+                visible=node.mapRectToItem(scroll,node.boundingRect())
+                assert visible.top()>=-1 and visible.bottom()<=scroll.height()+1,(name,visible,scroll.height())
+
+    def statistics(mode,section,**kwargs):
+        page.setProperty("mode",mode)
+        page.setProperty("section",section)
+        page.setProperty("caption","Очень длинное название альбома или исполнителя "*4)
+        panel.media.results.emit(report|dict(section=section)|kwargs)
+        wait(100)
+
+    for theme in ("marvin","covas"):
+        panel.preference("assistant",theme)
+        page.choose(0)
+        panel.media.accept(data|dict(title="Иллюминатор",artist="Joker James"))
+        panel.media.results.emit(report|dict(section="history"))
+        sizes=[(1268,924),(2048,1152)]
+        if dpi==100:
+            sizes.extend([(3440,1440),(1920,850)])
+        sizes.extend([(510,410),(2048,1152)])
+        for width,height in sizes:
+            resize(width,height)
+            state=f"client{width}"
+            fits("mediaTab0","mediaTab2","mediaSource","mediaControls","mediaRecent")
+            tab=item("mediaTab0")
+            assert 32<=tab.mapRectToScene(tab.boundingRect()).height()<=42
+            assert 13<=tab.property("px")<=16
+            assert item("mediaArtwork").width()<=380
+            assert item("mediaTransport2").width()<=70
+            assert not item("mediaTrackTitle").property("truncated")
+            if width>=1900:
+                assert item("mediaRecent").property("columns")>=5
+                inside("mediaRecent4")
+            if width==2048 and height==1152:
+                inside("mediaRecent9")
+            if dpi==100 or width==2048:
+                shot("density")
+            print("Media client",theme,dpi,w.size(),page.implicitHeight(),flush=True)
+        page.choose(2)
+        wait(150)
+        fits("manageGames","mediaPreview","mediaExample")
+        shot("settings")
+        page.choose(1)
+        statistics("summary","tracks")
+        fits("mediaPeriods","mediaRankLinks","mediaYearButton")
+        shot("summary")
+        for name in ("artists","albums","tracks","history","games"):
+            statistics("list",name)
+            fits("mediaFilters","mediaRow0","mediaRow7")
+            if name=="artists":
+                shot("ranking")
+        statistics("detail","albums")
+        period=page.property("period")
+        row=item("mediaRow1")
+        for width,height in ((510,410),(1268,924),(2048,1152)):
+            resize(width,height)
+            assert page.property("period")==period and page.property("mode")=="detail"
+            assert item("mediaRow1") is row
+            fits("mediaFilters","mediaRow0","mediaRow1")
+        shot("detail")
+        statistics("rhythm","tracks")
+        fits("mediaRecords")
+        shot("rhythm")
+        page.setProperty("anchor","2025-01-01")
+        statistics("year","tracks")
+        for chapter in range(4):
+            page.setProperty("chapter",chapter)
+            wait(100)
+            fits("yearReturn","mediaYearFooter","mediaYearNext")
+            if dpi==100:
+                shot(f"year{chapter}")
+        resize(510,410)
+        fits("mediaYearFooter","mediaYearNext")
+        bottom("pageScroll")
+        inside("mediaYearNext")
+        w.setMinimumSize(original)
+        w.showMaximized()
+        wait(140)
+        fits("mediaYearFooter","mediaYearNext")
+        assert page.property("chapter")==3
+        w.showNormal()
+        page.setProperty("mode","summary")
+        page.setProperty("anchor","")
+        page.setProperty("chapter",0)
+        page.choose(0)
+    print("Media density OK",dpi,flush=True)
+
 
 
 if __name__=="__main__":
@@ -163,7 +277,8 @@ if __name__=="__main__":
     folder=Path(sys.argv[1])
     folder.mkdir(exist_ok=True,parents=True)
     with tempfile.TemporaryDirectory() as tmp, patch.object(RuntimePanel,"request"):
-        (Path(tmp)/MARKER).write_text('{"pr":225,"version":"acceptance.773"}')
+        version=os.environ.get("GITHUB_RUN_NUMBER","773")
+        (Path(tmp)/MARKER).write_text('{"pr":225,"version":"acceptance.'+version+'"}')
         panel=RuntimePanel(Mock(),LocalAccess(),Path(tmp),Mock(),Mock(),"a"*64)
         try:
             exercise(panel,folder)

@@ -57,7 +57,7 @@ from .hotkey import EmergencyKey
 from .placement import defer_update_panel, anchor_point, display_keys, foreground_screen, game_client_area, notification_point
 from .preferences import Preferences
 from .gameplay import Gameplay
-from .media import Covers, MediaHost
+from .media import MediaHost
 from .flight_state import FlightState
 from .flight import FlightHost
 from .flight_hotkey import normalize_hotkey
@@ -195,7 +195,7 @@ class RuntimePanel(QObject):
         self.media_dirty = media_dirty
         self.media_host = MediaHost(self)
         self.engine = QQmlApplicationEngine()
-        self.engine.addImageProvider("media", Covers(self))
+        self.engine.addImageProvider("media", self.media_host.covers)
         self.engine.rootContext().setContextProperty("panel", self)
         self.engine.rootContext().setContextProperty("marvinVersion", application_version())
         startup_trace.mark("qml.load.begin")
@@ -491,12 +491,12 @@ class RuntimePanel(QObject):
     def clearError(self):
         self.error("")
 
-    def schedule(self, key, fn, callback=None):
+    def schedule(self, key, fn, callback=None, *, priority=0):
         if key in self.pending or self.closed:
             return
         self.pending[key] = callback
         if key != "export":
-            self.ipc_pool.start(lambda: self.run_ipc(key, fn))
+            self.ipc_pool.start(lambda: self.run_ipc(key, fn), priority)
             return
         job = self.export_worker.submit(fn)
         job.add_done_callback(lambda done: self.completed.emit(key, done, None))

@@ -22,27 +22,41 @@ Item {
     onCoverChanged:swap()
     component Picture: Canvas {
         anchors.fill:parent
+        id:picture
+        objectName:"mediaPicture"
+        property string paintedKey:""
+        onAvailableChanged:if(available)requestPaint()
         property string key:""
         property string url:M.art(key).toString()
         property string loaded:""
-        onUrlChanged: {
-            if(loaded && loaded!==url) unloadImage(loaded)
-            loaded=url
-            if(url) loadImage(url)
+        onUrlChanged:{
+            if(loaded && loaded!==url)unloadImage(loaded)
+            loaded=""
+            if(url && (!url.startsWith("image://media/") || panel.media.prepareCover(key))) display()
             requestPaint()
+        }
+        function display(){
+            loaded=url
+            loadImage(url)
+            requestPaint()
+        }
+        Connections {
+            target:panel.media
+            function onCoverReady(digest){if(digest===picture.key)picture.display()}
         }
         onImageLoaded:requestPaint()
         onPaint:{
             var ctx=getContext("2d"),r=art.curve
             ctx.reset()
-            if(!url || !isImageLoaded(url)) return
+            if(!loaded || !isImageLoaded(loaded)) return
             ctx.save();ctx.beginPath();ctx.roundedRect(0,0,width,height,r,r);ctx.clip()
             var img={width:(key==="elite"||key==="forza")?210:1,height:(key==="elite"||key==="forza")?79:1}
             if(img.width>1){
                 let zoom=Math.max(width/img.width,height/img.height)
-                ctx.drawImage(url,(width-img.width*zoom)/2,(height-img.height*zoom)/2,img.width*zoom,img.height*zoom)
-            } else ctx.drawImage(url,0,0,width,height)
+                ctx.drawImage(loaded,(width-img.width*zoom)/2,(height-img.height*zoom)/2,img.width*zoom,img.height*zoom)
+            } else ctx.drawImage(loaded,0,0,width,height)
             ctx.restore()
+            paintedKey=key
         }
     }
     Rectangle {

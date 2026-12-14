@@ -14,7 +14,7 @@ Canvas {
         c.font="italic bold 380px '"+Theme.family+"'"
         c.textBaseline="alphabetic"
         var w=c.measureText(year).width
-        c.scale((width-90)/Math.max(1,w),1)
+        c.scale(width*.92/Math.max(1,w),height/365)
         var g=c.createLinearGradient(0,0,45,height)
         g.addColorStop(0,"#bde6fc")
         g.addColorStop(.24,warm?"#677884":"#2d637b")

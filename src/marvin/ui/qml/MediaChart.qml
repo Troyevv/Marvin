@@ -26,7 +26,7 @@ Item {
                     }
                     Behavior on height { enabled:panel.preferences.animations && panel.preferences.mediaMotion;NumberAnimation {duration:300;easing.type:Easing.OutCubic} }
                 }
-                MediaText { y:parent.height-30;px:chart.values.length>15?17:22;anchors.horizontalCenter:parent.horizontalCenter;text:chart.labels[parent.index]??parent.index }
+                MediaText { y:parent.height-32+(chart.width<430 && chart.values.length>15?parent.index%2*14:0);px:chart.values.length>15?11:14;anchors.horizontalCenter:parent.horizontalCenter;text:chart.labels[parent.index]??parent.index }
             }
         }
     }
