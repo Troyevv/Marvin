@@ -290,6 +290,9 @@ async def _trace_command(context, use_session, active):
 
 def register(gateway, commands):
     testing = is_test_profile(commands.module.jobs.profile)
+    if testing:
+        from marvin.pr_testing.command_context import command_observer
+        gateway.command_observer = command_observer()
     required = (("always", "operations", "additional"), ("always", "jobs", "additional"))
 
     @gateway.guarded("system_command", conditions=required + (

@@ -355,6 +355,52 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("incoming=present sdk=True check=mismatch", log)
         self.assertIn("incoming=present sdk=True check=validated", log)
 
+    async def test_pr_context_labels_never_authorize_commands(self):
+        import httpx
+        from marvin.pr_testing.isolation import MARKER
+
+        self.assertIsNone(self.gateway.command_observer)
+        (self.jobs.profile / MARKER).touch()
+        probe = self.system.probe
+        probe.window.tunnel = SimpleNamespace(
+            current_transport=lambda tag: tag in ("test-route-a", "test-route-b"),
+            request_received=lambda *args: None, request_finished=lambda *args: None,
+        )
+        self.gateway = create_server(probe, self.port, self.jobs, self.ops, self.registry)
+        meta = {"openai/session": "conversation-one", "openai/subject": "user-one",
+                "openai/organization": "organization-one", "openai/userAgent": "example-agent"}
+        headers = {"x-marvin-transport": "test-route-a", "authorization": "Bearer private-test"}
+        with self.assertLogs("marvin.pr_testing.command_context", level="INFO") as captured, patch.object(
+                command_windows, "run", return_value=CommandOutput(status="exited", exit_code=0)) as shell:
+            async with self.client() as client:
+                first = await client.call_tool("system_prepare_command", self.args, meta=meta)
+                oid = first.structuredContent["data"]["operation_id"]
+                self.ops.decide(oid, self.ops.get(oid).digest, True, start_session=True)
+                self.jobs.wake.set()
+                async with httpx.AsyncClient(headers=headers) as http, streamable_http_client(
+                    f"http://127.0.0.1:{self.port}/mcp", http_client=http
+                ) as (read, write, _), ClientSession(read, write) as other:
+                    await other.initialize()
+                    args = dict(self.args, use_session=True, idempotency_key="second")
+                    for chat in ("conversation-one", "conversation-two"):
+                        rejected = await other.call_tool("system_prepare_command", args,
+                                                         meta=meta | {"openai/session": chat})
+                        self.assertEqual(rejected.structuredContent["code"], "permission_denied")
+                    http.headers["x-marvin-transport"] = "test-route-b"
+                    await other.call_tool("marvin_get_status", {}, meta=meta)
+                async with asyncio.timeout(5):
+                    while self.ops.get(oid).state in ("approved", "running"):
+                        await asyncio.sleep(.02)
+                shell.assert_called_once()
+        log = "\n".join(captured.output)
+        for value in (*meta.values(), "test-route-a", "private-test", first.meta[SESSION_META], self.args["command"]):
+            self.assertFalse(value in log)
+        self.assertIn("route=0 subject=1 chat=1", log)
+        self.assertIn("route=1 subject=1 chat=1", log)
+        self.assertIn("route=1 subject=1 chat=2", log)
+        self.assertIn("route=2 subject=1 chat=1", log)
+        self.assertIn("auth=1", log)
+
     async def test_session_queue_and_restart(self):
         from marvin.system.commands import Commands
 

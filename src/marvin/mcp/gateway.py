@@ -83,6 +83,7 @@ class Gateway(FastMCP):
         self.parameters = {}
         self.conditions = {}
         self.dot_calls = deque()
+        self.command_observer = None
         super().__init__(*args, **kwargs)
 
     def streamable_http_app(self):
@@ -274,6 +275,8 @@ class Gateway(FastMCP):
             if request is not None:
                 tag = request.headers.get("x-marvin-transport")
                 tunnel.request_received(tag, request_id, name)
+                if self.command_observer is not None:
+                    self.command_observer(name, request_id, self.get_context().request_context, tunnel, tag)
         provider = reply = None
         try:
             binding = None
