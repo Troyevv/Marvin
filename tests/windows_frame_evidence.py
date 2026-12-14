@@ -19,7 +19,7 @@ if recorder_lib.is_dir():
     sys.path.insert(0, str(recorder_lib))
 
 sys.path.insert(0, str(recorder_lib.parent))
-from frame_target import PanelTarget, owner
+from frame_target import PanelTarget, first_open_complete, owner
 import imageio_ffmpeg
 import psutil
 import pywintypes
@@ -213,7 +213,7 @@ def check_monitors(target):
     return results
 
 
-def record(profile, output, assistant, peer_hwnd):
+def record(profile, output, assistant, peer, peer_hwnd):
     (profile / "helper-install-declined").write_text(MSI_SHA256)
     (profile / "appearance.json").write_text(json.dumps({"assistant": assistant}))
     with socket.socket() as port_probe:
@@ -261,9 +261,14 @@ def record(profile, output, assistant, peer_hwnd):
         pid, created = until(panel_pid, 60)
         info["ui_pid_after_s"] = round(time.monotonic() - started, 3)
         target = PanelTarget(psutil.Process(pid), created, process, win32gui, win32process, info)
-        info["phase"] = "caption_interactive"
+        info["phase"] = "first_open"
 
         def caption_interactive(handle):
+            if info["phase"] == "first_open":
+                if not first_open_complete(trace_dir, pid, info["launch_monotonic_ns"]):
+                    return False
+                info["phase"] = "caption_interactive"
+                info["first_open_s"] = round(time.monotonic() - started, 3)
             point = win32gui.ClientToScreen(handle, (50, 23))
             return (target.current(handle) and
                     win32gui.SendMessage(handle, wc.WM_NCHITTEST, 0, win32api.MAKELONG(*point)) == wc.HTCAPTION)
@@ -288,7 +293,7 @@ def record(profile, output, assistant, peer_hwnd):
         ctypes.windll.user32.SetForegroundWindow(wintypes.HWND(target.require()))
         win32gui.SetWindowPos(target.require(), wc.HWND_TOPMOST, left + 50, top + 50,
                               min(960, right-left-120), min(660, bottom-top-90), wc.SWP_SHOWWINDOW)
-        # No gesture yet. A replacement needs the same style, DPI and geometry checks.
+        # Once the monitor checks start, the selected HWND must remain valid.
         if not caption_interactive(target.require()):
             raise AssertionError("Caption lost interactivity after positioning")
         def panel_click(point):
@@ -335,11 +340,15 @@ def record(profile, output, assistant, peer_hwnd):
         # This is fixture setup. Taskbar restore and Alt+Tab below use single gestures.
         peer_left, peer_top, _, _ = win32gui.GetWindowRect(peer_hwnd)
         peer_point = (peer_left + 60, peer_top + 60)
-        def activate_peer():
+        activated = False
+        def peer_active():
+            nonlocal activated
+            if peer.poll() is not None or owner(peer_hwnd, win32gui, win32process) != peer.pid:
+                raise RuntimeError("Companion window lost before activation")
             if win32gui.GetForegroundWindow() == peer_hwnd:
                 return True
-            under = win32gui.WindowFromPoint(peer_point)
-            if ctypes.windll.user32.GetAncestor(under, 2) == peer_hwnd:
+            if not activated and ctypes.windll.user32.GetAncestor(win32gui.WindowFromPoint(peer_point), 2) == peer_hwnd:
+                activated = True
                 win32api.keybd_event(wc.VK_MENU, 0, 0, 0)
                 win32api.keybd_event(wc.VK_MENU, 0, wc.KEYEVENTF_KEYUP, 0)
                 ctypes.windll.user32.SetForegroundWindow(wintypes.HWND(peer_hwnd))
@@ -347,7 +356,7 @@ def record(profile, output, assistant, peer_hwnd):
                     click(peer_point)
             return win32gui.GetForegroundWindow() == peer_hwnd
         try:
-            until(activate_peer)
+            until(peer_active)
         except TimeoutError:
             front = win32gui.GetForegroundWindow()
             info["peer_foreground_timeout"] = {"hwnd": front, "expected": peer_hwnd,
@@ -365,16 +374,11 @@ def record(profile, output, assistant, peer_hwnd):
             if app_id.casefold() == "appid: troyevv.marvin.controlcenter":
                 candidates.append(item)
         info["taskbar_items"] = [(item.window_text(), item.element_info.automation_id) for item in candidates]
-        for item in candidates:
-            target.require()
-            item.click_input()
-            try:
-                until(lambda: not win32gui.IsIconic(target.require()) and win32gui.GetForegroundWindow() == hwnd)
-            except TimeoutError:
-                continue
-            break
-        else:
-            raise AssertionError("Taskbar could not restore and activate Marvin")
+        if len(candidates) != 1:
+            raise AssertionError(f"Expected one Marvin taskbar item: {info['taskbar_items']}")
+        target.require()
+        candidates[0].click_input()
+        until(lambda: not win32gui.IsIconic(target.require()) and win32gui.GetForegroundWindow() == hwnd)
         info["taskbar_restore"] = True
         info["phase"] = "alt_tab"
         info["switch_to_peer"] = {}
@@ -587,7 +591,7 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as tmp:
             try:
                 wait_for_hosted_wsl_prompt()
-                record(Path(tmp), output, assistant, peer_hwnd)
+                record(Path(tmp), output, assistant, peer, peer_hwnd)
             except Exception as error:
                 import traceback
                 traceback.print_exc()

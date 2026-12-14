@@ -44,3 +44,45 @@ class PanelGeneration(unittest.TestCase):
         self.assertEqual(editor_window([8], "editor", child, gui, api), (8, child))
         child.is_running = lambda: False
         self.assertIsNone(editor_window([7, 8], "editor", launcher, gui, api))
+
+    def test_caption_before_first_open_is_not_ready(self):
+        import subprocess
+        import sys
+        import os
+        subprocess.run([sys.executable, __file__], check=True,
+                       env=dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software"))
+
+
+if __name__ == "__main__":
+    import os
+    import tempfile
+    from pathlib import Path
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtQml import QQmlApplicationEngine
+    from marvin.ui import startup_trace
+    from frame_target import first_open_complete
+
+    app = QApplication([])
+    engine = QQmlApplicationEngine()
+    engine.loadData(b'''import QtQuick
+    Window {
+        property bool firstExposure: true
+        property bool booting: false
+    }''')
+    window = engine.rootObjects()[0]
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        os.environ["MARVIN_QA_PANEL_TRACE"] = temp
+        startup_trace.begin_update()
+        startup_trace.observe_window(window)
+        pid = os.getpid()
+        # WindowsFrame already advertises HTCAPTION when booting is initially false.
+        assert not first_open_complete(root, pid, 0)
+        window.setProperty("booting", True)
+        window.setProperty("firstExposure", False)
+        assert not first_open_complete(root, pid, 0)
+        window.setProperty("booting", False)
+        assert first_open_complete(root, pid, 0)
+        assert not first_open_complete(root, pid, 10**20)
+        assert not first_open_complete(root, pid + 1, 0)
+        startup_trace._events.close()

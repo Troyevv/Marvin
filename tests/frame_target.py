@@ -65,3 +65,19 @@ def editor_window(handles, title, launcher, gui, api):
             if gui.GetWindowText(handle) == title and owner(handle, gui, api) == process.pid:
                 return handle, process
     return None
+
+
+def first_open_complete(directory, pid, started_ns):
+    """The caption can report HTCAPTION even before QML enters its opening animation."""
+    import json
+    try:
+        lines = (directory / f"{pid}.jsonl").read_bytes().splitlines(keepends=True)
+    except FileNotFoundError:
+        return False
+    for line in lines:
+        if line.endswith(b"\n"):
+            event = json.loads(line)
+            if (event["stage"] == "window.first_open_complete" and event["pid"] == pid
+                    and event["monotonic_ns"] >= started_ns):
+                return True
+    return False
