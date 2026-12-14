@@ -99,13 +99,16 @@ async def investigate(gateway, engine, correlation, evidence, checks):
             response = await run(name, row)
             meta = response["meta"]
             status = meta["completeness"]
-            if response["data"] in (None, {}, []):
+            data = response["data"]
+            if name == "operation" and data:
+                data = {key: data[key] for key in ("state", "error", "steps") if key in data}
+            if not data or isinstance(data, dict) and data.get("next_offset") is not None:
                 status = "partial"
             stamp = meta.get("source_time") or meta.get("observed_at")
             if stamp and (datetime.now(UTC) - datetime.fromisoformat(stamp)).total_seconds() > 900:
                 status = "partial"
                 output.append(dict(name=prefix + ".limitation", value="last_known"))
-            for fact in fields({"meta": meta, "data": response["data"]}, prefix):
+            for fact in fields({"meta": meta, "data": data}, prefix):
                 if len(output) >= 100 or len(fact["name"]) > 180 or len(str(fact["value"])) > 1500:
                     status = "partial"
                     output.append(dict(name=prefix + ".limitation", value="size_limit"))

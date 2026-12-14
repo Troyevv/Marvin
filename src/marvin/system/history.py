@@ -103,7 +103,7 @@ def inventory_row(row):
     return row
 
 
-def save(db, identifier, category, reports, rows, authorize, changes=()):
+def save(db, identifier, category, reports, rows, authorize, changes=(), baselines=()):
     authorize()
     status = "complete"
     if any(r.issues for r in reports):
@@ -133,6 +133,8 @@ def save(db, identifier, category, reports, rows, authorize, changes=()):
     for row in rows:
         item = evidence(row)
         if item is not None:
+            if item.kind == "system.volume_space" and item.subject_id in baselines:
+                item = item.model_copy(update={"historical": True})
             db.execute(
                 "INSERT INTO diagnostic_evidence VALUES(?,?,?)",
                 (identifier, ordinal, item.model_dump_json()),

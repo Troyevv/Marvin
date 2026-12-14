@@ -74,6 +74,7 @@ class EDGPT(Module):
             return session["scope"]
 
     def authorize_observation(self, kind, subject):
+        self.probe.check("edgpt_game")
         self.flight_scope(subject)
 
     def session_authority(self):

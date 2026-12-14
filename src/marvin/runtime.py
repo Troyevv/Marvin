@@ -966,6 +966,8 @@ async def run(profile, headless, port):
             lambda epoch: probe.check("operations", epoch),
             imported_from=default_profile(False) if profile == update_tx.PROFILE else None,
         )
+        from .core.initiative import review
+        operations.review_observation = review
         jobs.operations = operations
         for module in registry.modules.values():
             if bind := getattr(module, "bind_operations", None):

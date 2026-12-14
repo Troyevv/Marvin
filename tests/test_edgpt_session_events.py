@@ -105,6 +105,46 @@ class SessionProducerTests(JournalFixture, unittest.TestCase):
     def setUp(self):
         self.setup_game()
 
+    def test_flight_events_follow_live_projection_without_cockpit(self):
+        self.login()
+        self.append(("FSDJump", dict(StarSystem="Alpha", FuelLevel=5.0)))
+        self.scan()
+        self.append(("FSDJump", dict(StarSystem="Beta", FuelLevel=1.5)),
+                    ("FSDJump", dict(StarSystem="Gamma", FuelLevel=1.2)),
+                    ("HullDamage", dict(PlayerPilot=True, Health=.2, Fighter=False)),
+                    ("MissionAccepted", dict(MissionID=123, Name="Mission_Delivery")),
+                    ("MissionRedirected", dict(MissionID=123, NewDestinationSystem="Beta")))
+        self.scan()
+        self.assertEqual([item.kind for item in self.received],
+                         ["edgpt.session","edgpt.navigation_risk","edgpt.navigation_risk","edgpt.mission_attention"])
+        self.assertEqual(self.received[1].facts["value"], 1.5)
+        self.assertEqual(self.received[2].facts["value"], 20)
+        subject = self.received[-1].subject_id
+        self.module.flight_scope(subject)
+        rebuild(self.game_store)
+        self.scan()
+        self.assertEqual(len(self.received), 4)
+        self.append(("Shutdown", {}))
+        self.scan()
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.module.flight_scope(subject)
+
+    def test_deadline_crossing_and_stale_status_only_once(self):
+        self.access.set_grant("edgpt_read", True)
+        self.login()
+        now = datetime.now(UTC)
+        self.append(("MissionAccepted", dict(MissionID=123, Name="Mission_Delivery",
+                     Expiry=(now + timedelta(seconds=910)).isoformat())))
+        self.scan()
+        flight = self.module.flight_events
+        flight.last_status = now - timedelta(seconds=175)
+        for seconds in (11, 12):
+            self.game_store.run(lambda db: flight.observe(self.module, db, now + timedelta(seconds=seconds)))
+        self.scan()
+        self.assertEqual([item.kind for item in self.received],
+                         ["edgpt.session", "edgpt.source_degraded", "edgpt.mission_attention"])
+        self.assertEqual(self.received[-1].facts["reason"], "deadline")
+
     def test_module_publishes_only_fresh_session_once(self):
         self.assertEqual(self.received, [])
         self.login()
@@ -423,6 +463,30 @@ class SessionDotDeliveryTests(JournalFixture, unittest.IsolatedAsyncioTestCase):
         self.access.set_grant("edgpt_game", False)
         with self.assertRaisesRegex(ValueError, "permission_denied"):
             self.engine.investigate(correlation)
+
+    async def test_scoped_fallback_reads_real_game_pages_then_rejects_closed_session(self):
+        from marvin.dot.proactive import Correlation
+        from marvin.mcp.probe import create_server
+        self.engine.flight_scope = self.module.flight_scope
+        server = create_server(self.probe, dot=self.requests.service, requests=self.requests)
+        self.module.register_tools(server)
+        await self.subscribe()
+        self.login()
+        await self.deliver_one()
+        args = dict(correlation={k: self.delivered[0]["data"][k] for k in Correlation.model_fields},
+                    checks=["navigation", "ship", "missions", "source"])
+        response = await server.call_tool("dot_investigate_event", args)
+        facts = {f["name"]: f["value"] for f in response[1]["facts"]}
+        for check in ("navigation", "ship", "missions"):
+            self.assertIn(f"checks.{check}.meta.completeness", facts)
+        self.assertEqual(facts["checks.source.limitation"], "permission_denied")
+        self.access.set_grant("edgpt_read", True)
+        result = await server.call_tool("dot_investigate_event", args)
+        self.assertIn("checks.source.meta.completeness", {f["name"] for f in result[1]["facts"]})
+        self.append(("Shutdown", {}))
+        self.scan()
+        result = await server.call_tool("dot_investigate_event", args)
+        self.assertIn({"name":"checks.ship.status", "value":"partial"}, result[1]["facts"])
 
     async def test_close_supersedes_waiting_start_without_a_farewell(self):
         await self.subscribe()

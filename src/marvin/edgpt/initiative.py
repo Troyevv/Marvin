@@ -24,7 +24,7 @@ class Stale(Facts):
     age_seconds: int = Field(ge=180)
 
 
-KINDS = tuple(EventKind("edgpt." + name, "games", "edgpt_game", ("point",), facts, scoped=True)
+KINDS = tuple(EventKind("edgpt." + name, "games", "edgpt_read" if name == "source_degraded" else "edgpt_game", ("point",), facts, scoped=True)
               for name, facts in (("navigation_risk", Risk), ("mission_attention", Attention),
                                   ("source_degraded", Stale)))
 
@@ -61,7 +61,11 @@ class FlightEvents:
         key = (*base, session["id"], stream["subject"], grant, c["replay_revision"])
         previous, after = self.previous, self.after
         self.previous, self.after = now, c["revision"]
-        status_at = stamp(module.telemetry()["source_time"])
+        try:
+            module.probe.check("edgpt_read")
+            status_at = stamp(module.telemetry()["source_time"])
+        except ValueError:
+            status_at = self.last_status = None
         if key != self.context or previous is None or not 0 < (now - previous).total_seconds() <= 30:
             self.context = key
             self.last_status = status_at if status_at and 0 <= (now-status_at).total_seconds() < 180 else None

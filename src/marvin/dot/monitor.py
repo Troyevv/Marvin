@@ -85,9 +85,7 @@ class LocalMonitor:
                 # requests. No remote queries or subscription operations.
                 try:
                     await asyncio.to_thread(self.service.flush_request_results)
-                    if self.lifecycle:
-                        await asyncio.to_thread(self.lifecycle.sample)
-                        # Also drain operation receipts committed since the last tick.
+                    if self.lifecycle and await asyncio.to_thread(self.lifecycle.sample):
                         self.signal()
                 except (OSError, ValueError, pysqlite3.Error) as exc:
                     logging.getLogger(__name__).warning("Request history unavailable (%s)", type(exc).__name__)

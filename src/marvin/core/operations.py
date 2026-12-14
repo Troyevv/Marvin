@@ -89,6 +89,7 @@ class Operations:
             self.backend = backend or MarkerRegistry()
         self.job_owner = core.path.parent.name
         self.proposal_check = None
+        self.review_observation = None
         self.profile = sha(str(core.path.parent.resolve()))
         self.history_profile = sha(str(imported_from.resolve())) if imported_from else self.profile
 
@@ -361,9 +362,8 @@ class Operations:
             (task_state, error, now(), oid),
         )
         audit(db, "operation." + state, oid)
-        if state == "needs_review":
-            from .initiative import Review, stage
-            stage(db, "core.operation_needs_review", oid, oid, Review(operation_id=oid))
+        if state == "needs_review" and self.review_observation:
+            self.review_observation(db, oid)
 
     def center(self, compact=False, before=0, *, pending_only=False):
         def read(db):

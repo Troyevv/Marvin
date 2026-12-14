@@ -346,9 +346,12 @@ class Updates:
         if new_offer and getattr(self.host, "requests", None):
             from marvin.core.initiative import Release, stage
             channel = self.view["channel"]
-            if await asyncio.to_thread(self.host.jobs.core.run, stage, "core.update_available",
-                                       release.sha256, channel, Release(version=release.version, channel=channel)):
-                self.host.requests.proactive.signal()
+            try:
+                if await asyncio.to_thread(self.host.jobs.core.run, stage, "core.update_available",
+                                           release.sha256, channel, Release(version=release.version, channel=channel)):
+                    self.host.requests.proactive.signal()
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Update observation unavailable (%s)", type(exc).__name__)
         if self.preferences.get("historyTarget") != release.version:
             self.set_story("offer", [])
         if notes.LEGACY_HINT in release.changes:

@@ -67,6 +67,168 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.sink = CATALOG.events.bind("codex", self.engine.receive)
         self.addAsyncCleanup(self.requests.close)
 
+    async def test_desktop_sources_correlation_grants_and_sliding_budget(self):
+        await self.subscribe()
+        self.access.configure(self.grants | {"system_inventory", "system_app_inventory", "system_network"})
+        before = self.engine.snapshot()["policy"]
+        self.assertNotIn("network", before["sources"])
+        self.assertNotIn("desktop", before["sources"])
+        sub = self.engine.sub
+        self.engine.configure(dict(categories=["system"], per_day=1))
+        publish = CATALOG.events.bind("system", self.engine.receive)
+        network = self.observation(kind="system.network_degraded", transition="entered",
+                                   facts={"reason":"gateway", "consecutive":3})
+        publish(network)
+        self.assertEqual(self.engine.snapshot()["history"][0]["skip"], "source")
+        self.engine.configure({"sources":["network", "resources"]})
+        self.assertIs(sub, self.engine.sub)
+        self.assertEqual(self.engine.snapshot()["policy"]["interval"], before["interval"])
+        self.assertIsNone(self.store.run(self.engine.claim, sub))
+        ram = self.observation(kind="system.resource_alert", transition="entered", facts={
+            "metric":"ram_percent", "value":96., "threshold":95., "duration_seconds":60.})
+        growth = self.observation(kind="system.process_growth", transition="entered", subject_id="proc", facts={
+            "metric":"memory_growth_mib_s", "value":24., "threshold":16., "duration_seconds":60.})
+        publish(ram)
+        publish(growth)
+        event = self.store.run(self.engine.claim, sub)
+        token = Correlation(**{k:event["data"][k] for k in Correlation.model_fields})
+        self.assertNotIn("facts", event["data"])
+        self.assertIn("system.process_growth.value", [f["name"] for f in self.engine.investigate(token)["facts"]])
+        self.access.set_grant("system_app_inventory", False)
+        self.assertNotIn("system.process_growth.value", [f["name"] for f in self.engine.investigate(token)["facts"]])
+        publish(network.model_copy(update={"position":2, "source_event_id":"another"}))
+        self.assertIsNone(self.store.run(self.engine.claim, sub))
+        self.assertEqual(self.engine.snapshot()["used"], 1)
+        self.assertEqual(self.engine.snapshot()["history"][0]["skip"], "budget")
+        self.engine.configure({"sources":[]})
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.engine.investigate(token)
+
+    async def test_storage_episode_and_real_gateway_fallback(self):
+        from types import SimpleNamespace
+        from marvin.system import history, tools
+        from marvin.system.contracts import Disk, SourceReport
+        from marvin.system.module import SystemDiagnostics
+        await self.subscribe()
+        self.access.configure(self.grants | {"system_inventory"})
+        self.engine.configure(dict(categories=["system"], low_bytes=10, recovered_bytes=20))
+        store = Store(self.store.path.parent, "system")
+        self.addCleanup(store.close)
+        system = SystemDiagnostics(SimpleNamespace(stores={"system":store}, jobs=None, bus=None, probe=self.probe))
+        system.jobs = SimpleNamespace(core=self.core)
+        system.state = "running"
+        tools.register(self.server, system)
+        at = datetime.now(UTC)
+        disk = Disk(name="Local", source="volumes", observed_at=at, kind="volume", device_id="volume",
+                    volume_role="system", drive_letter="C:", metrics=[
+                        dict(name="capacity",value=200,unit="bytes"), dict(name="free",value=9,unit="bytes")])
+        snap = uuid4().hex
+        store.run(history.save, snap, "storage", [SourceReport(source="volumes", coverage="test",
+                  observed_at=at, rows=1, issues=[])], [disk], lambda:None)
+        measure = Observation.model_validate(history.evidence(disk).model_dump(mode="json"))
+        publish = CATALOG.events.bind("system", self.engine.receive)
+        publish(measure.model_copy(update={"kind":"system.free_space_drop", "source_event_id":"loss",
+            "transition":"point", "facts":measure.facts | {"lost_bytes":50, "interval_seconds":120.}}))
+        publish(measure)
+        event = self.store.run(self.engine.claim, self.engine.sub)
+        self.assertEqual(event["data"]["priority"], "critical")
+        self.assertEqual(len(self.engine.snapshot()["history"]), 1)
+        args = dict(correlation={k:event["data"][k] for k in Correlation.model_fields})
+        async def investigate(**opts):
+            return await self.server.call_tool("dot_investigate_event", args | opts)
+        original = (await investigate())[1]
+        self.assertFalse(any(f["name"].startswith("checks.") for f in original["facts"]))
+        with patch.object(self.server, "call_tool", wraps=self.server.call_tool) as calls:
+            answer = (await investigate(checks=["storage"]))[1]
+            self.assertEqual([x.args[0] for x in calls.await_args_list],
+                             ["dot_investigate_event","system_list_snapshots","system_get_snapshot"])
+        facts = {f["name"]:f["value"] for f in answer["facts"]}
+        self.assertEqual(facts["checks.storage.data.snapshot.snapshot_id"], snap)
+        self.assertEqual(facts["checks.storage.data.items[0].metrics[1].value"], 9)
+        for bad in (["modules"],["storage"]*5,["storage","storage"],["system_prepare_command"],[{"scope":"C:"}]):
+            self.assertEqual((await investigate(checks=bad)).structuredContent["code"], "invalid_argument")
+        self.assertEqual((await investigate(checks=["displays"])).structuredContent["code"], "permission_denied")
+        self.engine.configure({"sources":["storage","desktop"]})
+        self.assertIn({"name":"checks.displays.status","value":"partial"},
+                      (await investigate(checks=["displays"]))[1]["facts"])
+        for _ in range(5):
+            direct = await self.server.call_tool("system_get_snapshot",dict(category="storage",snapshot_id=snap))
+            self.assertEqual(direct[1]["data"]["snapshot"]["snapshot_id"], snap)
+        self.access.set_grant("system_inventory", False)
+        self.access.set_grant("system_inventory", True)
+        self.assertEqual((await investigate(checks=["storage"])).structuredContent["code"], "permission_denied")
+
+    async def test_network_fallback_reports_local_gateway_and_missing_adapter_page(self):
+        from types import SimpleNamespace
+        from marvin.system import history, tools
+        from marvin.system.contracts import Network, SourceReport
+        from marvin.system.module import SystemDiagnostics
+        await self.subscribe()
+        self.access.configure(self.grants | {"system_inventory", "system_network"})
+        self.engine.configure(dict(categories=["system"], sources=["network"]))
+        store = Store(self.store.path.parent, "system")
+        self.addCleanup(store.close)
+        system = SystemDiagnostics(SimpleNamespace(stores={"system":store}, jobs=None, bus=None, probe=self.probe))
+        system.jobs = SimpleNamespace(core=self.core)
+        system.state = "running"
+        tools.register(self.server, system)
+        at = datetime.now(UTC)
+        rows = [Network(kind="ping", name=address, state=state, source="ping", observed_at=at)
+                for address, state in (("127.0.0.1", "Success"), ("192.0.2.1", "TimedOut"))]
+        store.run(history.save, uuid4().hex, "reachability", [SourceReport(source="ping", coverage="test",
+                  observed_at=at, rows=2, issues=[])], rows, lambda: None)
+        CATALOG.events.bind("system", self.engine.receive)(self.observation(
+            kind="system.network_degraded", transition="entered", facts={"reason":"gateway", "consecutive":3}))
+        event = self.store.run(self.engine.claim, self.engine.sub)
+        result = await self.server.call_tool("dot_investigate_event", dict(
+            correlation={k:event["data"][k] for k in Correlation.model_fields}, checks=["adapters","reachability"]))
+        facts = {f["name"]:f["value"] for f in result[1]["facts"]}
+        self.assertEqual(facts["checks.reachability.data.items[1].state"], "TimedOut")
+        self.assertEqual(facts["checks.adapters.status"], "partial")
+        self.assertEqual(facts["checks.adapters.limitation"], "source_unavailable")
+
+    async def test_core_transitions_use_shared_outbox_and_only_after_running(self):
+        from marvin.core.initiative import Lifecycle, Release, stage
+        from marvin.core.observations import drain_outbox
+
+        await self.subscribe()
+        self.access.configure(self.grants | {"read"})
+        self.engine.configure(dict(categories=["system"], sources=["core"]))
+        host = Mock(maintenance=False, closing=False, observed=None)
+        host.registry.modules = {"system": object()}
+        host.jobs.core = self.core
+        host.updates.view = {"phase": "idle"}
+        host.updates.operation = None
+        component = {"name": "system", "state": "degraded"}
+        host.module_status.return_value = component
+        lifecycle = Lifecycle(host)
+        for state in ("degraded", "running", "stopping", "degraded", "running"):
+            component["state"] = state
+            self.assertFalse(lifecycle.sample())
+        component["state"] = "degraded"
+        self.assertTrue(lifecycle.sample())
+        self.assertFalse(lifecycle.sample())
+        host.maintenance = True
+        self.assertFalse(lifecycle.sample())
+        host.maintenance = False
+        op = dict(id=uuid4().hex, outcome="restored", previous="1.0", time=time.time(), channel="Stable")
+        host.updates.operation = op
+        host.updates.snapshot.return_value = dict(current="1.0", result=dict(status="error"))
+        self.assertTrue(lifecycle.sample())
+        self.assertFalse(Lifecycle(host).sample())
+        op.update(id=uuid4().hex, outcome="installed")
+        host.updates.snapshot.return_value["result"]["status"] = "partial"
+        self.assertFalse(lifecycle.sample())
+        lifecycle.partial = op["id"], time.time() - 61
+        self.assertTrue(lifecycle.sample())
+        self.assertFalse(lifecycle.sample())
+        offer = Release(version="2.0", channel="Stable")
+        for expected in (True, False):
+            self.assertEqual(self.core.run(stage, "core.update_available", "signature", "Stable", offer), expected)
+        self.assertEqual(drain_outbox(self.core, CATALOG.events.bind("core", self.engine.receive)), 4)
+        self.assertEqual({e["kind"] for e in self.engine.snapshot()["history"]},
+                         {"core.component_failed", "core.readiness_degraded", "core.update_available", "core.update_rollback"})
+
     async def test_connected_github_catalog_and_durable_project_selection(self):
         modules = {}
         query = ProjectQuery(revision="account-1", query="engine", cursor="next")

@@ -26,13 +26,11 @@ from .sources import LEGACY, PERMISSIONS, SOURCE, Source, companion
 
 
 CONNECTION_PROMPT = (
-    "Проверь существующую событийную задачу Dot для marvin.context.significant_event. "
-    "Запроси регистрацию через events/subscribe в этой задаче без создания дубля. "
-    "Обновление текста задачи не подтверждает подписку. Если регистрация недоступна, сообщи об этом. "
-    "Начинай с dot_investigate_event, используй доступные профильные чтения этого устройства. "
-    "При ограниченном каталоге используй checks. Отделяй факты и время от гипотез, укажи пробелы, "
-    "рекомендацию и следующий шаг в Rich Response через marvin_show_message с initiative. "
-    "Используй триггер без расписания. Для подключения не запускай Codex или операции."
+    "Проверь задачу Dot для marvin.context.significant_event. Запроси events/subscribe в ней без дубля "
+    "и расписания. Изменение текста не подтверждает подписку. Сообщи, если регистрация недоступна. "
+    "При подключении не запускай Codex или операции. По событию начни с dot_investigate_event, "
+    "используй профильные чтения этого устройства, при их отсутствии — checks. Верни факты со временем, "
+    "пробелы и рекомендацию через marvin_show_message с initiative и Rich Response."
 )
 
 Effort = Literal["low", "medium", "high", "xhigh"]
@@ -197,7 +195,7 @@ class SignificantEvents(EventSubscription):
                 if old["digest"] != digest:
                     raise ValueError("conflict")
                 return Receipt(status="duplicate", event_id=old["id"])
-            live = advance(db, owner, obs)
+            live = advance(db, owner, obs) and obs.kind != "system.log_error"
             if obs.observed_at.timestamp() > now + 5:
                 raise ValueError("invalid_event")
             cfg = policy(db)
@@ -262,7 +260,7 @@ class SignificantEvents(EventSubscription):
                     reason = "priority"
                 elif not allowed:
                     reason = "quiet"
-            allowed = allowed and obs.kind != "system.log_error" and (obs.kind not in SOURCE or SOURCE[obs.kind] in cfg.sources)
+            allowed = allowed and (obs.kind not in SOURCE or SOURCE[obs.kind] in cfg.sources)
             # This transition closes the pending start above; ending a flight
             # does not itself ask Dot to send a farewell or start new work.
             if transition == "cleared" and obs.kind != "system.volume_space":
@@ -683,6 +681,8 @@ class SignificantEvents(EventSubscription):
                 )
 
             if not self.permitted_row(cfg, row, now):
+                db.execute("UPDATE significant_events SET body=? WHERE id=?",
+                           (json.dumps({"skip": "paused" if now < cfg.paused_until else "quiet"}), row["id"]))
                 terminal("suppressed")
                 continue
             if row["first_sent"] is None and not requested_completion(row):
@@ -691,6 +691,8 @@ class SignificantEvents(EventSubscription):
                     (now - 86400,),
                 ).fetchone()
                 if count >= cfg.per_day or latest and latest + cfg.interval > now:
+                    db.execute("UPDATE significant_events SET body=? WHERE id=?",
+                               (json.dumps({"skip": "budget" if count >= cfg.per_day else "interval"}), row["id"]))
                     terminal("rate_limited")
                     continue
             if row["receiver"] and (row["receiver"], row["grant_id"]) != (

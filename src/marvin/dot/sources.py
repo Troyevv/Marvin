@@ -8,7 +8,7 @@ PERMISSIONS = {
     "resources": ("system_inventory", "system_app_inventory", "system_event_metadata"),
     "storage": ("system_inventory", "system_file_metadata"),
     "network": ("system_inventory", "system_network"),
-    "edgpt": ("edgpt_game",),
+    "edgpt": ("edgpt_game", "edgpt_read"),
     "core": ("read", "operations"),
     "desktop": ("desktop_metadata",),
     "codex": ("codex_observations",),

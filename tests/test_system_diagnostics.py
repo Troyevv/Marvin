@@ -1161,3 +1161,99 @@ foreach ($key in 'board','bios','dimm','monitor','pnp','denied') {
         self.assertIsNone(ambiguous.version)
         self.assertEqual(ambiguous.pnp.driver_reason, "not_reported")
         self.assertEqual([r.pnp.driver_reason for r in records["denied"]], ["access_denied"] * 2)
+
+
+class InitiativeTransitions(unittest.TestCase):
+    def setUp(self):
+        from marvin.system.transitions import Changes
+        self.changes = Changes()
+        self.at = datetime.now(UTC)
+
+    def sample(self, category, rows, issues=(), epoch=1, elapsed=60):
+        self.at += timedelta(seconds=elapsed)
+        report = SimpleNamespace(issues=issues, observed_at=self.at)
+        return self.changes.observe(category, [report], rows, epoch)
+
+    def test_gateway_loss_recovery_and_resets(self):
+        loop = SimpleNamespace(name="127.0.0.1", state="Success")
+
+        def ping(ok=True, adapter=7, **args):
+            row = SimpleNamespace(name="192.0.2.1", interface_index=adapter, state="Success" if ok else "TimedOut")
+            return self.sample("reachability", [loop, row], **args)
+        for _ in range(4):
+            self.assertFalse(ping(False))
+        self.assertFalse(ping())
+        for _ in range(2):
+            self.assertFalse(ping(False))
+        self.assertFalse(ping(False, issues=["timeout"]))
+        self.assertFalse(ping())
+        self.assertFalse(ping(False))
+        self.assertFalse(ping(False, elapsed=900))
+        self.assertFalse(ping())
+        self.assertFalse(ping(False, adapter=8))
+        self.assertFalse(ping())
+        self.assertFalse(ping(False))
+        self.assertFalse(ping(False))
+        event, = ping(False)
+        self.assertEqual((event.kind,event.transition,event.facts["reason"]), ("system.network_degraded","entered","gateway"))
+        self.assertFalse(ping(False))
+        self.assertFalse(ping())
+        recovered, = ping()
+        self.assertEqual((recovered.transition,recovered.subject_id), ("cleared",event.subject_id))
+        losses = [self.sample("reachability",[loop],["not_reported"]) for _ in range(3)]
+        self.assertEqual([len(x) for x in losses],[0,0,1])
+        self.assertEqual(losses[-1][0].facts["reason"],"route")
+        self.assertNotIn("192.0.2.1", event.canonical())
+
+    def test_folder_growth_requires_matching_complete_fresh_roots(self):
+        from unittest.mock import Mock
+        from marvin.system.file_analytics import FileAnalytics
+        files = Mock()
+        analytics = FileAnalytics(files)
+        snapshot = SimpleNamespace(selection="a"*32, epoch=1, completed=time.time(),
+                                   directory=".", identifier="b"*32)
+        request = dict(directory=".", origin="mcp")
+        summary = dict(complete=True, partial=False, logical_bytes=0)
+        page = dict(summary=summary, fresh=True, visibility="verified", coverage={"io_errors":0})
+        analytics.snapshot_page = Mock(return_value=page)
+        def compare():
+            snapshot.completed += 1
+            summary["logical_bytes"] += 2**30
+            return analytics._growth(snapshot, {}, "id", request)
+        self.assertFalse(compare())
+        page["coverage"]["io_errors"] = 1
+        self.assertFalse(compare())
+        page["coverage"]["io_errors"] = 0
+        self.assertFalse(compare())
+        snapshot.epoch += 1
+        self.assertFalse(compare())
+        request["origin"] = "dot"
+        self.assertFalse(compare())
+        request["origin"] = "mcp"
+        self.assertTrue(compare())
+        files.store.run.assert_called_once()
+
+    def test_cluster_counts_unique_recent_headers_only(self):
+        def error(number, provider="Test", code=42):
+            return SimpleNamespace(name=provider, record_id=number, level=2, event_id=code,
+                                   event_time=self.at+timedelta(seconds=number))
+        rows = [error(1),error(2)]
+        self.assertFalse(self.sample("events", rows))
+        self.assertFalse(self.sample("events", rows + [rows[1],error(3,"other"),error(4,code=4)]))
+        rows.append(error(5))
+        event, = self.sample("events", rows)
+        self.assertEqual((event.kind, event.facts["count"]), ("system.log_error_cluster",3))
+        self.assertFalse(self.sample("events", rows + [error(6)]))
+        self.assertFalse(self.sample("events", rows, epoch=2))
+
+    def test_disk_requires_healthy_baseline_and_confirmation(self):
+        def sample(value):
+            return self.sample("storage", [SimpleNamespace(kind="disk", source="physical", device_id="serial",
+                                observed_at=self.at, health=value)])
+        for value in ("Warning","Warning","Healthy","Warning","Healthy","Warning"):
+            self.assertFalse(any(item.transition=="entered" for item in sample(value)))
+        event, = sample("Unhealthy")
+        self.assertEqual((event.kind,event.transition), ("system.disk_health_degraded","entered"))
+        self.assertNotIn("serial", event.canonical())
+        self.assertFalse(sample("Warning"))
+        self.assertEqual(sample("Healthy")[0].transition,"cleared")

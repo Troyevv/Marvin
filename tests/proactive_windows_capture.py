@@ -437,6 +437,24 @@ def capture(dest):
                             assert max(starts)-min(starts) <= 1, (width, starts)
                     scroll_to(win,"initiativeTabs")
                     assert win.grabWindow().save(str(target / (name + ".png")))
+                policy = initiative["policy"]
+                before = list(policy["sources"])
+                initiative.update(blocked={"network":["system_network"]}, used=policy["per_day"])
+                panel.dotChanged.emit()
+                QTest.qWait(120)
+                click(win,"initiative-source-network")
+                QTest.qWait(100)
+                assert policy["sources"] == before
+                assert visual_item(win,"initiative-blocked-network").property("text") == "Доступ к сети закрыт"
+                for width in (1920,470):
+                    win.resize(width,1080)
+                    QTest.qWait(150)
+                    scroll_to(win, "initiativeTabs")
+                    assert win.grabWindow().save(str(target / f"sources-{width}.png"))
+                click(win,"initiativeSave")
+                assert policy["sources"] == before + ["network"]
+                win.resize(1920,1080)
+                QTest.qWait(150)
                 def hidden(name):
                     try:
                         visual_item(win,name)

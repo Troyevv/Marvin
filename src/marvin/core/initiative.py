@@ -45,6 +45,10 @@ def stage(db, kind, key, subject, facts, at=None):
     return True
 
 
+def review(db, oid):
+    stage(db, "core.operation_needs_review", oid, oid, Review(operation_id=oid))
+
+
 class Lifecycle:
     def __init__(self, host):
         self.host = host

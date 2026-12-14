@@ -103,6 +103,8 @@ class OperationTest(unittest.TestCase):
         )
 
     def test_unverified_effect_requires_review_and_is_never_replayed(self):
+        from marvin.core.initiative import review
+        self.ops.review_observation = review
         for failure in ("mismatch", "unreadable"):
             with self.subTest(failure=failure):
                 plan = self.plan(failure)
@@ -120,6 +122,9 @@ class OperationTest(unittest.TestCase):
                     (op.state, op.steps), ("needs_review", ["intent", "pending"])
                 )
                 self.assertEqual(self.ops.activity()[0]["verified"], 0)
+                self.assertEqual(self.core.run(lambda db: db.execute("""SELECT count(*) FROM observation_outbox
+                    WHERE json_extract(observation,'$.kind')='core.operation_needs_review'
+                    AND json_extract(observation,'$.facts.operation_id')=?""", (plan.plan.operation_id,)).fetchone()[0]), 1)
 
     def test_stop_and_revoke_between_steps(self):
         for which in ("stop", "revoke"):
