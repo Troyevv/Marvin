@@ -259,8 +259,11 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
         (root / ("unrelated-" + stage)).touch()
         wait(lambda: p.snapshot.get("tunnel", {}).get("setup_check") == "succeeded")
         # End the simulated panel flow explicitly. Human chat confirmation is a separate acceptance case.
+        revision = p.snapshot["onboarding"]["revision"]
         p.setupStep("ready", "confirm")
-        wait(lambda: p.snapshot.get("onboarding", {}).get("mode") == "connected")
+        # On relaunch the saved mode may already be connected while confirm is still pending.
+        wait(lambda: not p.action and p.snapshot.get("onboarding", {}).get("mode") == "connected"
+             and p.snapshot["onboarding"]["revision"] > revision)
         if stage == "write":
             journal = root / "journals"
             journal.mkdir()
