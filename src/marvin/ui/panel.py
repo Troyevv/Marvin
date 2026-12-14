@@ -1,5 +1,8 @@
 """Native Qt Quick client. Runtime-owned data only crosses authenticated local IPC."""
 
+from marvin.core.language import descriptor
+from marvin.ui.language import qt_tr
+
 from . import startup_trace
 
 startup_trace.mark("panel.import.begin")
@@ -100,7 +103,7 @@ class RuntimePanel(QObject):
             self.tray.setToolTip(self.prefs.assistant.upper() + " · " + self.window.property("connectionLabel"))
         self.last_status = self.last_recent = 0
         self.changed.emit()
-        self.accessChanged.emit()
+        self.sync_grants(blocking=False)
         self.dotChanged.emit()
         self.flightChanged.emit()
         self.gameplayChanged.emit()
@@ -108,9 +111,9 @@ class RuntimePanel(QObject):
     def translate_menu(self):
         update = self.snapshot.get("updates", {})
         target = update.get("target") or update.get("knownTarget")
-        labels = ("Открыть центр управления", "Обновления Marvin" + (" · " + target if target else ""),
-                  "Скрыть в трей", "", "Приостановить ввод · нет сеанса",
-                  "Отключить удалённый доступ", "Завершить приложение")
+        labels = (qt_tr("ui.panel", "Open Control Center"), qt_tr("ui.panel", "Marvin updates") + (" · " + target if target else ""),
+                  qt_tr("ui.panel", "Hide in tray"), "", qt_tr("ui.panel", "Pause input · no session"),
+                  qt_tr("ui.panel", "Disable remote access"), qt_tr("ui.panel", "Exit application"))
         for action, label in zip(self.menu.actions(), labels, strict=True):
             action.setText(label)
 
@@ -161,7 +164,7 @@ class RuntimePanel(QObject):
         self.channel, self.access, self.profile = channel, access, profile
         self.focus_event, self.shutdown_event, self.token = focus, shutdown, panel_token
         self.app = QApplication.instance()
-        install(languages.resolve(profile))
+        install(languages.resolve(profile) if (profile / languages.FILE).exists() else "ru")
         self.app.setQuitOnLastWindowClosed(False)
         # QLocalSocket needs a Qt-owned worker thread, including on UI relaunch.
         self.ipc_pool = QThreadPool(self)
@@ -211,7 +214,7 @@ class RuntimePanel(QObject):
                     self.prefs_path.read_bytes()
                 )
             except (OSError, ValueError):
-                self.problem = "Параметры оформления повреждены. Использованы значения по умолчанию."
+                self.problem = qt_tr("ui.panel", "Appearance settings damaged. Using defaults.")
         # Disk writes must not queue behind IPC, exports, or tunnel diagnostics.
         self.preference_worker = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="appearance"
@@ -239,7 +242,7 @@ class RuntimePanel(QObject):
         self.engine.load(QUrl.fromLocalFile(str(QML / "Main.qml")))
         startup_trace.mark("qml.load.end")
         if not self.engine.rootObjects():
-            raise RuntimeError("Не удалось загрузить центр управления QML")
+            raise RuntimeError(qt_tr("ui.panel", "Could not load QML Control Center"))
         self.window = self.engine.rootObjects()[0]
         startup_trace.observe_window(self.window)
         self.native_frame = None
@@ -287,14 +290,14 @@ class RuntimePanel(QObject):
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray = QSystemTrayIcon(self)
             self.menu = QMenu()
-            self.menu.addAction("Открыть центр управления", self.reveal)
-            self.tray_updates = self.menu.addAction("Обновления Marvin", self.openUpdates)
+            self.menu.addAction(qt_tr("ui.panel", "Open Control Center"), self.reveal)
+            self.tray_updates = self.menu.addAction(qt_tr("ui.panel", "Marvin updates"), self.openUpdates)
             self.tray_updates.setVisible(False)
-            self.menu.addAction("Скрыть в трей", self.hideCenter)
+            self.menu.addAction(qt_tr("ui.panel", "Hide in tray"), self.hideCenter)
             self.menu.addSeparator()
-            self.menu.addAction("Приостановить ввод · нет сеанса").setEnabled(False)
-            self.menu.addAction("Отключить удалённый доступ", self.stopAccess)
-            self.menu.addAction("Завершить приложение", self.quitRuntime)
+            self.menu.addAction(qt_tr("ui.panel", "Pause input · no session")).setEnabled(False)
+            self.menu.addAction(qt_tr("ui.panel", "Disable remote access"), self.stopAccess)
+            self.menu.addAction(qt_tr("ui.panel", "Exit application"), self.quitRuntime)
             self.tray.setContextMenu(self.menu)
             self.tray.activated.connect(self.tray_activated)
             self.tray.messageClicked.connect(self.open_tray_message)
@@ -463,23 +466,23 @@ class RuntimePanel(QObject):
             data = json.loads((self.profile / MARKER).read_bytes())
             if (isinstance(data, dict) and type(data.get("pr")) is int
                     and re.fullmatch(r"acceptance\.[0-9]+", str(data.get("version")))):
-                return f"Тестовый режим · PR #{data['pr']} · {data['version']}"
+                return qt_tr("ui.panel", "Test mode · PR #{0} · {1}").format(data['pr'], data['version'])
         except (OSError, ValueError):
             pass
-        return "Тестовый режим"
+        return qt_tr("ui.panel", "Test mode")
 
     @Slot()
     def openPrTesting(self):
         if self.prTestLabel:
             from marvin.pr_testing.session import reopen
             if not reopen():
-                self.error("Откройте приёмку на панели задач. Для аварийного возврата используйте обычный ярлык Marvin.")
+                self.error(qt_tr("ui.panel", "Open PR Testing on the taskbar. Use the normal Marvin shortcut for emergency return."))
             return
         if not self.snapshot.get("updates", {}).get("enabled"):
-            self.error("Приёмка PR доступна в установленном Marvin.")
+            self.error(qt_tr("ui.panel", "PR Testing requires installed Marvin."))
             return
         if "pr-window" in self.pending:
-            self.error("Окно приёмки PR уже запускается.")
+            self.error(qt_tr("ui.panel", "PR Testing already starting."))
             return
         if not self.flush_preferences():
             return
@@ -492,7 +495,7 @@ class RuntimePanel(QObject):
             except ValueError:
                 raise
             except Exception as exc:
-                raise ValueError(f"Не удалось запустить приёмку PR ({type(exc).__name__}).") from None
+                raise ValueError(qt_tr("ui.panel", "Could not start PR Testing ({0}).").format(type(exc).__name__)) from None
         self.schedule("pr-window", launch)
 
     @Slot(str, result=bool)
@@ -505,7 +508,7 @@ class RuntimePanel(QObject):
     def refreshUpdateResult(self):
         def refreshed(data):
             self.display(data)
-            self.info.emit("Состояние компонентов обновлено")
+            self.info.emit(qt_tr("ui.panel", "Component status updated"))
         if "status" in self.pending:
             self.pending["status"] = refreshed
         else:
@@ -586,14 +589,14 @@ class RuntimePanel(QObject):
         except Exception as exc:
             if key == "ui_language":
                 self.languageChanged.emit()
-                self.error("Не удалось сохранить язык. Проверьте права записи в папку профиля.")
+                self.error(qt_tr("ui.panel", "Could not save language. Check write permissions on the profile folder."))
                 return
             if key.startswith("media-"):
-                callback({"error": "Нет ответа от музыкального плеера."})
+                callback({"error": qt_tr("ui.panel", "No response from music player.")})
                 return
             if key.startswith("server-"):
                 callback({"error": str(exc) if isinstance(exc, ValueError) and str(exc).startswith(
-                    ("Начните", "Проверьте", "Не удалось")) else "Нет ответа от Marvin. Повторите действие."})
+                    (qt_tr("ui.panel", "Start"), qt_tr("ui.panel", "Check"), qt_tr("ui.panel", "Could not"))) else qt_tr("ui.panel", "No response from Marvin. Try again.")})
                 return
             if key.startswith("briefing-paint-"):
                 edition = key.removeprefix("briefing-paint-")
@@ -633,7 +636,7 @@ class RuntimePanel(QObject):
                     self.changed.emit()
                 if self.dialog.get("kind") == "plan":
                     self.set_dialog({})
-                self.error("Нет связи с локальным runtime · " + str(exc))
+                self.error(qt_tr("ui.panel", "Local runtime disconnected · ") + str(exc))
             elif key == "gameplay":
                 self.gameplay.clear()
                 self.gameplay.revision = -1
@@ -641,7 +644,7 @@ class RuntimePanel(QObject):
                 self.gameplayChanged.emit()
             elif key == "dot-initiative_settings":
                 self.initiativeSaveFailed.emit()
-                self.error("Настройки инициативы не сохранены. Повторите попытку.")
+                self.error(qt_tr("ui.panel", "Initiative settings not saved. Try again."))
             elif key == "dot-read":
                 self.dot_read_failed = True
                 self.dotChanged.emit()
@@ -650,7 +653,7 @@ class RuntimePanel(QObject):
                 self.desktop_inventory_state = "unavailable"
                 self.desktopChanged.emit()
             elif key == "appearance":
-                self.error("Не удалось сохранить appearance.json в профиле Marvin.")
+                self.error(qt_tr("ui.panel", "Could not save appearance.json in Marvin profile."))
             elif not key.startswith("paint-"):
                 self.error(str(exc))
             if key.startswith("paint-"):
@@ -801,14 +804,14 @@ class RuntimePanel(QObject):
                 )
         if not self.system_on() and self.metrics:
             self.update_metrics({})
-        if self.problem.startswith("Нет связи с локальным runtime"):
+        if self.problem.startswith(qt_tr("ui.panel", "Local runtime disconnected")):
             self.error("")
 
     def notify_update(self, update):
         target = update.get("target") or update.get("knownTarget")
         if self.tray and hasattr(self, "tray_updates"):
             self.tray_updates.setVisible(bool(update.get("enabled")))
-            self.tray_updates.setText("Обновления Marvin" + (" · " + target if target else ""))
+            self.tray_updates.setText(qt_tr("ui.panel", "Marvin updates") + (" · " + target if target else ""))
         shown = self.notification.property("offerVersion")
         if shown and (shown != target or update.get("phase") not in {"available", "checking"}):
             self.notification.hide()
@@ -852,7 +855,7 @@ class RuntimePanel(QObject):
             return [
                 dict(
                     name=g,
-                    title=self.access.catalog.permissions[g].title,
+                    title=descriptor(self.access.catalog.permissions[g].title),
                     enabled=bool(self.access.live[g].value),
                     available=self.access.enabled(self.access.catalog.owners[g]),
                     owner=self.access.catalog.owners[g],
@@ -888,7 +891,7 @@ class RuntimePanel(QObject):
             self.access.set_policy(name, scope)
         except (OSError, ValueError):
             self.error(
-                "Не удалось сохранить правило доступа. Проверьте доступ к профилю и повторите действие."
+                qt_tr("ui.panel", "Could not save access rule. Check profile access and retry.")
             )
         if name in {"dot_events", "dot_proactive"}:
             # Authority is already updated in process-shared LocalAccess. Wake the
@@ -905,10 +908,10 @@ class RuntimePanel(QObject):
             self.access.revoke_policy()
         except (OSError, ValueError):
             self.error(
-                "Доступ остановлен в этом сеансе. Не удалось записать отзыв в профиль."
+                qt_tr("ui.panel", "Access stopped for this session. Could not save revocation to profile.")
             )
         else:
-            self.info.emit("Удалённый доступ отключён")
+            self.info.emit(qt_tr("ui.panel", "Remote access disabled"))
         self.sync_grants()
         self.current_plan = None
         self.set_dialog({})
@@ -926,7 +929,7 @@ class RuntimePanel(QObject):
     def module(self, name, running):
         if self.start_action("module"):
             self.module_transition = {
-                name: "Включается…" if running else "Отключается…"
+                name: qt_tr("ui.panel", "Enabling…") if running else qt_tr("ui.panel", "Disabling…")
             }
             self.busyChanged.emit()
             self.request("module", dict(name=name, running=running, wait=False), key="module", trusted=True)
@@ -958,31 +961,31 @@ class RuntimePanel(QObject):
         except ValidationError as exc:
             labels = {
                 "tunnel_id": "Tunnel ID",
-                "client_path": "Путь к клиенту",
-                "route.port": "Порт прокси",
-                "route.host": "Адрес прокси",
-                "route.mode": "Маршрут",
+                "client_path": qt_tr("ui.panel", "Client path"),
+                "route.port": qt_tr("ui.panel", "Proxy port"),
+                "route.host": qt_tr("ui.panel", "Proxy address"),
+                "route.mode": qt_tr("ui.panel", "Route"),
             }
             reasons = {
-                "tunnel_id": "ожидается идентификатор вида tunnel_…",
-                "client_path": "нужна строка от 1 до 1024 символов",
-                "route.port": "введите целое число от 1 до 65535",
-                "route.host": "введите IP-адрес или имя узла без схемы и пути",
-                "route.mode": "выберите прямое подключение, HTTP или SOCKS5",
+                "tunnel_id": qt_tr("ui.panel", "expected ID starting with tunnel_…"),
+                "client_path": qt_tr("ui.panel", "enter 1 to 1024 characters"),
+                "route.port": qt_tr("ui.panel", "enter an integer between 1 and 65535"),
+                "route.host": qt_tr("ui.panel", "enter an IP address or host name without scheme or path"),
+                "route.mode": qt_tr("ui.panel", "choose direct connection, HTTP or SOCKS5"),
             }
             fields_in_error = [
                 ".".join(map(str, e["loc"])) for e in exc.errors(include_input=False)
             ]
             self.error(
                 "\n".join(
-                    f"{labels.get(k, 'Параметры подключения')} — {reasons.get(k, 'неподдерживаемое поле или значение')}."
+                    labels.get(k, qt_tr("ui.panel", "Connection settings")) + " — " + reasons.get(k, qt_tr("ui.panel", "unsupported field or value")) + "."
                     for k in fields_in_error
                 )
             )
             return
         if not settings.tunnel_id:
             self.error(
-                "Tunnel ID — в сохранённом профиле нет идентификатора. Введите Tunnel ID."
+                qt_tr("ui.panel", "Tunnel ID missing from saved profile. Enter Tunnel ID.")
             )
             return
         if self.start_action("connect"):
@@ -1015,7 +1018,7 @@ class RuntimePanel(QObject):
     @Slot()
     def browseClient(self):
         path, _ = QFileDialog.getOpenFileName(
-            None, "Выберите официальный tunnel-client"
+            None, qt_tr("ui.panel", "Choose official tunnel-client")
         )
         if path:
             self.selectedFile.emit(path)
@@ -1025,15 +1028,15 @@ class RuntimePanel(QObject):
         try:
             route = Route(mode=mode, host=host, port=port)
         except ValueError:
-            self.error("Проверьте адрес и порт прокси.")
+            self.error(qt_tr("ui.panel", "Check proxy address and port."))
             return
 
         def check():
             if route.mode == "direct":
                 status = ipc.request(self.profile, "status")
-                return "Локальный MCP: " + status["mcp"] + ". Маршрут без прокси."
+                return qt_tr("ui.panel", "Local MCP: ") + status["mcp"] + qt_tr("ui.panel", ". Direct route without proxy.")
             with socket.create_connection((route.host, route.port), timeout=2):
-                return "TCP-порт прокси доступен. Авторизацию проверяет tunnel-client при подключении."
+                return qt_tr("ui.panel", "Proxy TCP port available. tunnel-client checks authentication on connection.")
 
         self.schedule("test-route", check, self.info.emit)
 
@@ -1092,9 +1095,9 @@ class RuntimePanel(QObject):
 
     @Slot()
     def chooseFiles(self):
-        path = QFileDialog.getExistingDirectory(None, "Папка или диск для файловых операций")
+        path = QFileDialog.getExistingDirectory(None, qt_tr("ui.panel", "Folder or drive for file operations"))
         if path:
-            self.request("file_folder", {"path": path}, lambda r: self.info.emit("Область файлов: " + r["folder"]),
+            self.request("file_folder", {"path": path}, lambda r: self.info.emit(qt_tr("ui.panel", "File location: ") + r["folder"]),
                          key="files-folder", trusted=True)
 
     @Slot(str)
@@ -1105,9 +1108,9 @@ class RuntimePanel(QObject):
     def allowFixedDisks(self):
         def confirm(result):
             paths = result["paths"]
-            if paths and QMessageBox.question(None, "Доступ к локальным дискам",
-                    "Разрешить работу в следующих областях?\n" + "\n".join(paths)
-                    + "\nРазрешения на содержимое и изменения проверяются отдельно.",
+            if paths and QMessageBox.question(None, qt_tr("ui.panel", "Local drive access"),
+                    qt_tr("ui.panel", "Allow access to the following locations?\n") + "\n".join(paths)
+                    + qt_tr("ui.panel", "\nContent and modification permissions are checked separately."),
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                     QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
                 self.request("file_fixed_confirm",{"paths":paths},key="confirm-fixed",trusted=True)
@@ -1115,12 +1118,12 @@ class RuntimePanel(QObject):
 
     @Slot()
     def revokeFiles(self):
-        self.request("file_folder", {"path": ""}, lambda _: self.info.emit("Область файлов отозвана"),
+        self.request("file_folder", {"path": ""}, lambda _: self.info.emit(qt_tr("ui.panel", "File location access revoked")),
                      key="files-folder", trusted=True)
 
     @Slot()
     def chooseJournal(self):
-        path = QFileDialog.getExistingDirectory(None, "Папка журналов Elite Dangerous")
+        path = QFileDialog.getExistingDirectory(None, qt_tr("ui.panel", "Elite Dangerous Journal folder"))
         if path:
             self.request(
                 "journal_folder",
@@ -1150,12 +1153,12 @@ class RuntimePanel(QObject):
     @Slot(str, str)
     def setupCodex(self, action, value):
         if action == "browse":
-            value = QFileDialog.getExistingDirectory(None, "Выберите рабочий каталог")
+            value = QFileDialog.getExistingDirectory(None, qt_tr("ui.panel", "Choose working directory"))
             if not value:
                 return
             action = "select"
         if action == "file":
-            value, _ = QFileDialog.getOpenFileName(None, "Выберите фрагмент для предпросмотра", value)
+            value, _ = QFileDialog.getOpenFileName(None, qt_tr("ui.panel", "Choose snippet to preview"), value)
             if not value:
                 return
             action = "preview"
@@ -1289,7 +1292,7 @@ class RuntimePanel(QObject):
             if added and self.tray and not self.prefs.dnd and (
                 not self.window.isVisible() or self.window.windowState() & Qt.WindowMinimized or not self.window.isActive()
             ):
-                self.tray.showMessage("Marvin · Dot", "Откройте Marvin, чтобы проверить получателя событий Dot.")
+                self.tray.showMessage("Marvin · Dot", qt_tr("ui.panel", "Open Marvin to verify the Dot event recipient."))
         if "desktop" in data and self.desktop_info != data["desktop"]:
             self.desktop_info = data["desktop"]
             self.desktopChanged.emit()
@@ -1300,7 +1303,7 @@ class RuntimePanel(QObject):
                 reading = (self.window.isVisible() and not self.window.windowState() & Qt.WindowMinimized
                            and self.window.property("page") == "briefing" and not self.window.property("selectedBriefing"))
                 if not reading:
-                    self.info.emit("Dot · Брифинг готов. Его можно открыть с обзора системы.")
+                    self.info.emit(qt_tr("ui.panel", "Dot · Briefing ready. Open it from Overview."))
             self.request("dot_panel", {"action":"briefing_noticed","key":receipt["id"]},
                          key="briefing-noticed", trusted=True)
         if self.follow_id and self.dialog.get("kind") == "result":
@@ -1371,7 +1374,7 @@ class RuntimePanel(QObject):
             window = loader.property("item")
             if not isinstance(window, QQuickWindow):
                 loader.setProperty("active", False)
-                self.error("Не удалось открыть окно локального решения.")
+                self.error(qt_tr("ui.panel", "Could not open local approval window."))
                 raise ValueError("source_unavailable")
             window.setIcon(self.window.icon())
             window.screenChanged.connect(self.request_dialog_fit)
@@ -1717,7 +1720,7 @@ class RuntimePanel(QObject):
             lambda: atomic_write(
                 Path(dest), json.dumps(report, ensure_ascii=False, indent=2).encode()
             ),
-            lambda _: self.info.emit("Отчёт сохранён"),
+            lambda _: self.info.emit(qt_tr("ui.panel", "Report saved")),
         )
 
     @Slot(str)
@@ -1769,7 +1772,7 @@ class RuntimePanel(QObject):
                 Path(temporary).unlink(missing_ok=True)
 
         self.schedule(
-            "export", export, lambda _: self.info.emit("История экспортирована")
+            "export", export, lambda _: self.info.emit(qt_tr("ui.panel", "History exported"))
         )
 
     @Slot(str, int)
@@ -1825,7 +1828,7 @@ class RuntimePanel(QObject):
                     changes["gameplayAnchor"] = value
             updated = Preferences.model_validate(self.prefs.model_dump() | changes)
         except ValueError:
-            self.error("Проверьте значение параметра оформления.")
+            self.error(qt_tr("ui.panel", "Check appearance setting."))
             return
         self.apply_preferences(updated)
 
@@ -1912,7 +1915,7 @@ class RuntimePanel(QObject):
         self.cancelFlightHotkeyCapture()
         self._flight_capture_error()
         if self.flight_host is None:
-            self._flight_capture_error("Игровое сочетание пока недоступно. Повторите назначение.")
+            self._flight_capture_error(qt_tr("ui.panel", "Game shortcut unavailable. Assign again."))
             return False
         return self.flight_host.try_hotkey(value)
 
@@ -2052,7 +2055,7 @@ class RuntimePanel(QObject):
             except OSError:
                 # A later quit can retry the current snapshot after a transient lock.
                 self.preference_timer.start()
-                self.error("Не удалось сохранить appearance.json в профиле Marvin.")
+                self.error(qt_tr("ui.panel", "Could not save appearance.json in Marvin profile."))
                 return False
         return True
 
@@ -2101,7 +2104,7 @@ class RuntimePanel(QObject):
     @Slot(str)
     def copy(self, value):
         self.app.clipboard().setText(value)
-        self.info.emit("Скопировано")
+        self.info.emit(qt_tr("ui.panel", "Copied"))
 
     def screen_changed(self, *_):
         if self.closed:
@@ -2208,7 +2211,7 @@ class RuntimePanel(QObject):
 
     @Slot()
     def previewNotification(self):
-        self.present_notification("Предпросмотр уведомления")
+        self.present_notification(qt_tr("ui.panel", "Notification preview"))
 
     def present_notification(self, message):
         if self.closed or self.prefs.dnd or not message:
@@ -2295,8 +2298,8 @@ class RuntimePanel(QObject):
     previewContent = Property(
         "QVariantMap",
         lambda s: dict(
-            title="Предпросмотр ответа",
-            content_markdown="**Короткий ответ** на выбранном мониторе.\n\nРазмер, положение и оформление меняются вместе с настройками.",
+            title=qt_tr("ui.panel", "Response preview"),
+            content_markdown=qt_tr("ui.panel", "**Short response** on the selected monitor.\n\nSize, position and appearance reflect your settings."),
             persistent=False,
         ),
         constant=True,
@@ -2346,7 +2349,7 @@ class RuntimePanel(QObject):
             ]
             for w in state.windows:
                 hwnd = handles[w.window_id]
-                name = "Тестовое окно Marvin" if hwnd == fixture else w.process
+                name = qt_tr("ui.panel", "Marvin test window") if hwnd == fixture else w.process
                 try:
                     icon = class_icon(hwnd, icons)
                 except OSError:
@@ -2367,11 +2370,7 @@ class RuntimePanel(QObject):
     def longPreviewContent(self):
         sample = dict(self.previewContent)
         sample["content_markdown"] = (
-            "## Параметры окна\n\n| Параметр | Значение |\n| --- | --- |\n"
-            f"| Ширина | {self.prefs.width} px |\n| Отступ | {self.prefs.offset} px |\n"
-            f"| Размер текста | {self.prefs.font} px |\n| Непрозрачность | {self.prefs.opacity}% |\n\n"
-            "1. **Закрепить** оставляет ответ на экране.\n2. **Скопировать** сохраняет исходный Markdown.\n\n"
-            "> Предпросмотр использует текущие настройки профиля.\n\n"
+            qt_tr("ui.panel", "## Window settings\n\n| Setting | Value |\n| --- | --- |\n| Width | {0} px |\n| Margin | {1} px |\n| Text size | {2} px |\n| Opacity | {3}% |\n\n1. **Pin** keeps the response on screen.\n2. **Copy** saves the original Markdown.\n\n> Preview uses current profile settings.\n\n").format(self.prefs.width, self.prefs.offset, self.prefs.font, self.prefs.opacity)
             + "```json\n"
             + self.prefs.model_dump_json(indent=2)
             + "\n```"
@@ -2494,7 +2493,7 @@ def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=Non
         from marvin.updates import transaction as tx
         state = tx.read(tx.JOURNAL)
         if state["nonce"] != os.environ["MARVIN_UPDATE_PROBE"]:
-            raise ValueError("Неверный сеанс обновления")
+            raise ValueError(qt_tr("ui.panel", "Invalid update session"))
         panel.window.contentItem().setEnabled(False)
         panel.timer.stop()
         # The panel is a separate process. Its children must never inherit the probe.

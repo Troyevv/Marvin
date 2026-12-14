@@ -1,5 +1,7 @@
 """Local controls and the only widget the probe may capture."""
 
+from marvin.core.language import tr
+
 import base64
 import multiprocessing as mp
 import secrets
@@ -63,32 +65,32 @@ class LocalPanel(QWidget):
         self.access = access
         self.prompt = None
         self.window_id = uuid4().hex
-        self.setWindowTitle("Marvin · Локальные разрешения")
+        self.setWindowTitle(tr("mcp.window", "Marvin · Local permissions"))
         controls = QVBoxLayout(self)
-        controls.addWidget(QLabel("Кто отправил запрос через туннель, неизвестно."))
+        controls.addWidget(QLabel(tr("mcp.window", "The identity of the tunnel requester is unknown.")))
         self.boxes = {}
         for grant, label in [
-            ("read", "Чтение тестового маркера"),
-            ("write", "Изменение тестового маркера"),
-            ("message", "Доставка текста и чтение квитанций"),
-            ("image", "Запрашивать снимок тестового окна"),
+            ("read", tr("mcp.window", "Read test marker")),
+            ("write", tr("mcp.window", "Modify test marker")),
+            ("message", tr("mcp.window", "Deliver text and read receipts")),
+            ("image", tr("mcp.window", "Request test window screenshot")),
         ]:
             box = QCheckBox(label)
             self.boxes[grant] = box
             controls.addWidget(box)
             box.toggled.connect(self.apply_grants)
-        stop = QPushButton("Отключить удалённый доступ")
+        stop = QPushButton(tr("mcp.window", "Disable remote access"))
         stop.clicked.connect(self.disable)
         controls.addWidget(stop)
 
         self.fixture = QWidget()
-        self.fixture.setWindowTitle("Marvin R1.1 · Тестовое окно")
+        self.fixture.setWindowTitle(tr("mcp.window", "Marvin R1.1 · Test window"))
         self.fixture.setFixedSize(480, 260)
         layout = QVBoxLayout(self.fixture)
         self.badge = badge = QLabel("Marvin R1.1")
         badge.setStyleSheet("font-size: 24px; font-weight: bold")
         layout.addWidget(badge)
-        self.title = QLabel("Проверка доставки")
+        self.title = QLabel(tr("mcp.window", "Delivery check"))
         self.title.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.title)
         self.body = MessageView()
@@ -172,8 +174,8 @@ class LocalPanel(QWidget):
         dialog.setWindowTitle(title)
         dialog.setTextFormat(Qt.TextFormat.PlainText)
         dialog.setText(text)
-        allow = dialog.addButton("Разрешить", QMessageBox.ButtonRole.AcceptRole)
-        deny = dialog.addButton("Отклонить", QMessageBox.ButtonRole.RejectRole)
+        allow = dialog.addButton(tr("mcp.window", "Allow"), QMessageBox.ButtonRole.AcceptRole)
+        deny = dialog.addButton(tr("mcp.window", "Deny"), QMessageBox.ButtonRole.RejectRole)
         dialog.setDefaultButton(deny)
         dialog.setEscapeButton(deny)
         return dialog, allow
@@ -189,10 +191,8 @@ class LocalPanel(QWidget):
     def ask_capture(self, request_id, epoch, deadline):
         self.badge.setText("Marvin R1.1  ·  " + secrets.token_hex(6).upper())
         dialog, allow = self.consent_dialog(
-            "Marvin · Разрешение на один снимок",
-            f"Передать вызывающему клиенту снимок окна «Marvin R1.1 · Тестовое окно» "
-            f"вместе с видимым текстом? Один PNG, ширина 480 пикселей, до {MAX_PNG // 1024} КиБ.\n\n"
-            f"Запрос {request_id}\nРазрешение действует один раз. На ответ до {max(0, int(deadline - time.monotonic()))} с."
+            tr("mcp.window", "Marvin · One screenshot permission"),
+            tr("mcp.window", "Share a screenshot of “Marvin R1.1 · Test window”, including visible text, with the requesting client? One PNG, 480 pixels wide, up to {0} KiB.\n\nRequest {1}\nPermission applies once. Respond within {2} s.").format(MAX_PNG // 1024, request_id, max(0, int(deadline - time.monotonic())))
         )
         self.prompt = dialog
 

@@ -1,4 +1,6 @@
 """Read release history by package. Only authenticated bytes reach the panel."""
+
+from marvin.core.language import tr
 import base64
 import json
 
@@ -42,7 +44,7 @@ class History:
             if http is None:
                 raise
         if http is None:
-            raise UpdateError("Сохранённое описание недоступно")
+            raise UpdateError(tr("updates.history", "Saved description unavailable"))
         raw = small(http, self.locate(version, notes.ASSET), notes.LIMIT)
         sig = None if digest else small(http, self.locate(version, notes.ASSET + ".sig"), 128)
         doc = verify(raw, sig)
@@ -108,7 +110,7 @@ class History:
             entries = []
             message = ""
             if doc is None:
-                message = "Для этой версии нет подробного описания."
+                message = tr("updates.history", "No detailed description for this version.")
             else:
                 wanted = set(doc["active"]) - seen
                 for origin in sorted({doc["owners"][i][0] for i in wanted}, key=notes.version_key):
@@ -116,7 +118,7 @@ class History:
                 notes.require({e["id"] for e in entries} == wanted)
                 seen.update(wanted)
                 if not entries:
-                    message = "Новых пользовательских изменений нет."
+                    message = tr("updates.history", "No new user-facing changes.")
             groups.append((tag, sorted(entries, key=notes.priority), message))
         return list(reversed(groups))
 

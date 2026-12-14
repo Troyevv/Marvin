@@ -1,5 +1,7 @@
 """Standard-token Windows providers. All effect entry points accept a frozen step."""
 
+from marvin.core.language import messages, tr
+
 import asyncio
 from contextlib import contextmanager, closing, ExitStack
 import ctypes
@@ -21,7 +23,13 @@ from .lifecycle_inventory import target
 
 # These GUI utilities have a reviewed, empty argument vector. Discovery cannot
 # introduce an interpreter, document handler, URI, alternate cwd or environment.
-INBOX = {"charmap.exe": "Таблица символов", "winver.exe": "Сведения о Windows"}
+
+
+@messages
+def INBOX():
+    return {"charmap.exe": tr("system.lifecycle_windows", "Character Map"), "winver.exe": tr("system.lifecycle_windows", "About Windows")}
+
+
 DESKTOP_APPS = {
     "Mozilla Firefox": ("Mozilla Firefox", "firefox.exe"),
     "Google Chrome": ("Google", "Chrome", "Application", "chrome.exe"),

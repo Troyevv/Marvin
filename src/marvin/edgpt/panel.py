@@ -1,5 +1,9 @@
 """Read the control centre's active tab from one committed game edition."""
 
+from marvin.core.language import current, tr
+from .player_labels import material_names
+from marvin.core.language import messages
+
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -10,11 +14,15 @@ from .outfitting import catalogue, display_module, GROUPS
 from .ranks import rank_badge, rank_name
 
 SIZE = 20
-CATEGORIES = {
-    "Raw": "Сырьё",
-    "Manufactured": "Промышленные",
-    "Encoded": "Закодированные",
-}
+
+
+@messages
+def CATEGORIES():
+    return {
+        "Raw": tr("edgpt.panel", "Raw"),
+        "Manufactured": tr("edgpt.panel", "Manufactured"),
+        "Encoded": tr("edgpt.panel", "Encoded"),
+    }
 
 
 def local_time(stamp):
@@ -26,11 +34,11 @@ def local_time(stamp):
 
 def duration(seconds):
     if seconds is None:
-        return "Длительность неизвестна"
+        return tr("edgpt.panel", "Unknown duration")
     minutes = int(seconds) // 60
     if not minutes:
-        return "< 1 мин" if seconds else "0 мин"
-    return f"{minutes // 60} ч {minutes % 60} мин" if minutes >= 60 else f"{minutes} мин"
+        return tr("edgpt.panel", "< 1 min") if seconds else tr("edgpt.panel", "0 min")
+    return tr("edgpt.panel", "{0} h {1} min").format(minutes // 60, minutes % 60) if minutes >= 60 else tr("edgpt.panel", "{0} min").format(minutes)
 
 
 def observed_interval(begin, finish):
@@ -104,14 +112,14 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
             ship_rows = items("ships")
             ship = first(ship_rows, "ships")
             symbol = str(ship.get("Ship") or ship.get("ShipType") or "").casefold()
-            model, manufacturer = SHIPS.get(symbol, ("Неизвестная модель", None))
+            model, manufacturer = SHIPS.get(symbol, (tr("edgpt.panel", "Unknown model"), None))
             callsign = ship.get("UserShipName") or ship.get("ShipName")
             ident = ship.get("UserShipId") or ship.get("ShipIdent")
             ship_name = callsign or model
             instruments = first(ship_rows, "instruments")
             fuel = instruments.get("FuelLevel")
             shields = instruments.get("ShieldsUp")
-            shield_text = ("Подняты" if shields else "Опущены") if type(shields) is bool else None
+            shield_text = (tr("edgpt.panel", "Up") if shields else tr("edgpt.panel", "Down")) if type(shields) is bool else None
             hull = ship.get("HullHealth")
             hull_text = (
                 number(hull * 100, " %") if isinstance(hull, (int, float)) else "—"
@@ -137,18 +145,18 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
                 location={
                     "value": location.get("StarSystem"),
                     "subtitle": next((v for v in (location.get("StationName"), location.get("Body"))
-                                      if v and v != location.get("StarSystem")), "Межзвёздная навигация"),
+                                      if v and v != location.get("StarSystem")), tr("edgpt.panel", "Interstellar navigation")),
                 },
                 ship={"value": model, "detail": " · ".join(dict.fromkeys(v for v in (callsign, ident) if v and v != model))},
                 credits={"value": number(amounts[0] if amounts else None, " CR")},
-                fuel={"value": number(fuel, " т")},
+                fuel={"value": number(fuel, tr("edgpt.panel", " t"))},
                 missionsCount={
                     "value": str(len(missions)),
-                    "detail": "Активные в журнале",
+                    "detail": tr("edgpt.panel", "Active in Journal"),
                 },
                 lastSession={
                     "active_since": session["first"]["source_time"] if session_time is not None and game.session_live(ctx, env["collector"]) else None,
-                    "title": "Текущая сессия" if game.session_live(ctx, env["collector"]) else "Последняя сессия",
+                    "title": tr("edgpt.panel", "Current session") if game.session_live(ctx, env["collector"]) else tr("edgpt.panel", "Last session"),
                     "stats": [
                         shown_time,
                         number(session["known_net_credits"], " CR"),
@@ -162,17 +170,17 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
                 condition={
                     "silhouette": symbol if symbol in SHIPS else "unknown", "model": model,
                     "fields": fields(
-                        hull_text, shield_text, number(fuel, " т"), number(instruments.get("Cargo"), " т")
+                        hull_text, shield_text, number(fuel, tr("edgpt.panel", " t")), number(instruments.get("Cargo"), tr("edgpt.panel", " t"))
                     )
                 },
             )
             capacity = ship.get("FuelCapacity")
             capacity = capacity.get("Main") if isinstance(capacity, dict) else capacity
             if type(fuel) in (float, int) and type(capacity) in (int, float) and capacity > 0:
-                sections["condition"]["fields"][2].update(text=number(fuel) + " / " + number(capacity, " т"), percent=100 * fuel / capacity)
+                sections["condition"]["fields"][2].update(text=number(fuel) + " / " + number(capacity, tr("edgpt.panel", " t")), percent=100 * fuel / capacity)
             cargo_used, cargo_max = instruments.get("Cargo"), ship.get("CargoCapacity")
             if type(cargo_used) in (int, float) and type(cargo_max) in (int, float) and cargo_max > 0:
-                sections["condition"]["fields"][3].update(text=number(cargo_used) + " / " + number(cargo_max, " т"), percent=100*cargo_used/cargo_max)
+                sections["condition"]["fields"][3].update(text=number(cargo_used) + " / " + number(cargo_max, tr("edgpt.panel", " t")), percent=100*cargo_used/cargo_max)
             if type(hull) in (float, int):
                 sections["condition"]["fields"][0]["percent"] = hull * 100
             ranks = first(pilot, "commander", "Rank")
@@ -180,18 +188,18 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
             coverage = [
                 {"kind": "rank", "category": key, "label": label, "detail": rank_name(key, ranks[key]),
                  "progress": progress.get(key), "glyph": rank_badge(key, ranks[key]),
-                 "foot": number(progress[key], " %") if key in progress else "Звание"}
-                for key, label in (("Combat","Бой"),("Trade","Торговля"),("Explore","Исследования"),
-                                   ("CQC","CQC"),("Soldier","Наёмничество"),("Exobiologist","Экзобиология"),("Empire","Империя"),("Federation","Федерация"))
+                 "foot": number(progress[key], " %") if key in progress else tr("edgpt.panel", "Rank")}
+                for key, label in (("Combat",tr("edgpt.panel", "Combat")),("Trade",tr("edgpt.panel", "Trade")),("Explore",tr("edgpt.panel", "Exploration")),
+                                   ("CQC","CQC"),("Soldier",tr("edgpt.panel", "Mercenary")),("Exobiologist",tr("edgpt.panel", "Exobiology")),("Empire",tr("edgpt.panel", "Empire")),("Federation",tr("edgpt.panel", "Federation")))
                 if key in ranks
             ]
             for group, field, caption, unit in (
-                ("Exploration","Total_Hyperspace_Distance","Расстояние полётов"," св. л."),
-                ("Exploration","Systems_Visited","Посещено систем",""),
-                ("Exploration","Greatest_Distance_From_Start","Дальше всего от старта"," св. л."),
-                ("Trading","Goods_Sold","Продано товаров"," т"),
-                ("Combat","Bounties_Claimed","Получено наград за голову",""),
-                ("Mining","Mining_Profits","Доход от добычи"," CR"),
+                ("Exploration","Total_Hyperspace_Distance",tr("edgpt.panel", "Distance travelled"),tr("edgpt.panel", " ly")),
+                ("Exploration","Systems_Visited",tr("edgpt.panel", "Systems visited"),""),
+                ("Exploration","Greatest_Distance_From_Start",tr("edgpt.panel", "Furthest from start"),tr("edgpt.panel", " ly")),
+                ("Trading","Goods_Sold",tr("edgpt.panel", "Commodities sold"),tr("edgpt.panel", " t")),
+                ("Combat","Bounties_Claimed",tr("edgpt.panel", "Bounties claimed"),""),
+                ("Mining","Mining_Profits",tr("edgpt.panel", "Mining earnings")," CR"),
             ):
                 value = first(pilot, "statistics", group).get(field)
                 if type(value) in (int, float):
@@ -200,7 +208,7 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
                 "cards": coverage,
                 "title": commander.get("Commander")
                 or commander.get("Name")
-                or "Данные командира",
+                or tr("edgpt.panel", "Commander data"),
             }
         elif tab == 1:
             sections["loadout"] = {
@@ -224,13 +232,13 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
             fleet = [r["value"] for r in fleet_rows if r["kind"] == "fleet"]
             snapshot = first(fleet_rows, "fleet_snapshot")
             sections["fleet"] = {
-                "subtitle": ("Кораблей на хранении нет" if not fleet else "По сведениям верфи")
-                    if snapshot else "История флота неполна" if fleet else "Игра ещё не передала список кораблей",
+                "subtitle": (tr("edgpt.panel", "No ships in storage") if not fleet else tr("edgpt.panel", "From Shipyard"))
+                    if snapshot else tr("edgpt.panel", "Incomplete fleet history") if fleet else tr("edgpt.panel", "No ship list from game yet"),
                 "rows": [
                     [
-                        v.get("Name") or SHIPS.get(str(v.get("ShipType") or "").casefold(), ("Неизвестная модель",))[0],
+                        v.get("Name") or SHIPS.get(str(v.get("ShipType") or "").casefold(), (tr("edgpt.panel", "Unknown model"),))[0],
                         v.get("StarSystem") or "—",
-                        "Хранение",
+                        tr("edgpt.panel", "Retention"),
                     ]
                     for v in page(fleet)
                 ]
@@ -243,9 +251,9 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
             cargo_names = next((r["value"].get("localised", {}) for r in stock
                                if r["kind"] == "stock_snapshot" and r["key"].startswith("cargo/")), {})
             sections["cargo"] = {
-                "subtitle": "Отсек пуст" if instruments.get("Cargo") == 0 else None,
+                "subtitle": tr("edgpt.panel", "Hold empty") if instruments.get("Cargo") == 0 else None,
                 "rows": [
-                    [cargo_names.get(r["item"]) or catalogue("commodities").get(r["item"].lower(), "Товар без перевода"), number(r["value"], " т"), "Груз"] for r in page(cargo)
+                    [(cargo_names.get(r["item"]) if current() == "ru" else None) or catalogue("commodities").get(r["item"].lower(), tr("edgpt.panel", "Unknown commodity")), number(r["value"], tr("edgpt.panel", " t")), tr("edgpt.panel", "Cargo")] for r in page(cargo)
                 ]
             }
         elif tab == 2:
@@ -261,14 +269,16 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
                 for r in stock
                 if r["kind"] == "stock" and r["container"] == "materials"
                 and (not material_type or categories.get(r["item"]) == CATEGORIES.get(material_type))
-                and query.strip().casefold() in " ".join((r["item"], material(r["item"]) or "")).casefold()
+                and query.strip().casefold() in " ".join(
+                    [r["item"], *(material_names(code).get(r["item"].casefold(), "") for code in ("ru", "en"))]
+                ).casefold()
             ]
             sections["materials"] = {
                 "rows": [
                     [
-                        material(r["item"]) or "Материал без перевода",
+                        material(r["item"]) or tr("edgpt.panel", "Unknown material"),
                         categories.get(r["item"], "—"),
-                        number(r["value"], " ед."),
+                        number(r["value"], tr("edgpt.panel", " units")),
                     ]
                     for r in page(rows)
                 ]
@@ -284,7 +294,7 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
                 p = m.get("objective_progress") or {}
                 have, total = p.get("confirmed"), p.get("required")
                 known = isinstance(have, int) and isinstance(total, int) and total > 0
-                title = mission_name(m) or "Задание командира"
+                title = mission_name(m) or tr("edgpt.panel", "Commander mission")
                 symbol = str(m.get("Name") or "").casefold()
                 combat = "massacre" in symbol or "assassin" in symbol or m.get("KillCount") is not None
                 delivery = "delivery" in symbol or "collect" in symbol or bool(m.get("Commodity"))
@@ -293,8 +303,8 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
                 interval = observed_interval(reference, expiry)
                 cards.append(dict(
                     title=title, icon="crosshair" if combat else "package" if delivery else "flag",
-                    category="Боевые операции" if combat else "Снабжение" if delivery else "Задание",
-                    status="Готова к сдаче" if m.get("status") == "complete" else "В работе",
+                    category=tr("edgpt.panel", "Combat operations") if combat else tr("edgpt.panel", "Supply") if delivery else tr("edgpt.panel", "Mission"),
+                    status=tr("edgpt.panel", "Ready to turn in") if m.get("status") == "complete" else tr("edgpt.panel", "In progress"),
                     goal=mission_goal(m), system=m.get("NewDestinationSystem") or m.get("DestinationSystem"),
                     station=m.get("NewDestinationStation") or m.get("DestinationStation") or m.get("DestinationSettlement"),
                     percent=min(100, 100 * have / total) if known else None,
@@ -358,7 +368,7 @@ def session_page(game, db, c, scope, ctx, env, offset, period):
                      earned, str(jumps)])
         chart.append({"seconds": seconds_seen, "start": rows[-1][0], "jumps": jumps,
                       "income": earned, "duration": rows[-1][1],
-                      "credit_basis": "Между остатками" if delta is not None else "По учтённым операциям"})
+                      "credit_basis": tr("edgpt.panel", "Between balances") if delta is not None else tr("edgpt.panel", "Based on recorded operations")})
     distance = aggregate("sum(json_extract(h.details,'$.JumpDist'))", "game_history",
                          "h.section='jumps' AND json_type(h.details,'$.JumpDist') IN ('real','integer')")
     jump_count = aggregate("count(*)", "game_history", "h.section='jumps'")
@@ -385,13 +395,13 @@ def session_page(game, db, c, scope, ctx, env, offset, period):
         period_bins.append({"label": stamp, "jumps": jumps})
     sections = dict(
         sessions={"rows": rows, "chart": chart, "activity": period_bins,
-                  "subtitle": "Наблюдаемые сессии · местное время"},
+                  "subtitle": tr("edgpt.panel", "Observed sessions · local time")},
         timePlayed={"value": ("≥ " if partial_time and seconds is not None else "") + duration(seconds)
-                    if seconds is not None else "—", "detail": "В пределах выбранного периода"},
+                    if seconds is not None else "—", "detail": tr("edgpt.panel", "Within selected period")},
         balance={"value": number(sum(expenses) if expenses else credits, " CR"),
-                 "detail": "Между наблюдениями баланса" if expenses else "По учтённым операциям"},
-        distance={"value": number(distance, " св. л."), "detail": "По измеренным прыжкам"},
+                 "detail": tr("edgpt.panel", "Between balance observations") if expenses else tr("edgpt.panel", "Based on recorded operations")},
+        distance={"value": number(distance, tr("edgpt.panel", " ly")), "detail": tr("edgpt.panel", "Based on measured jumps")},
         visited={"value": str(jump_count) if count else "—"},
-        playtime={"value": str(count), "detail": "В доступной истории"},
+        playtime={"value": str(count), "detail": tr("edgpt.panel", "In available history")},
     )
     return sections, more

@@ -4,6 +4,8 @@ This is a local read contract, not a second tracker. All progress and distances
 come from the existing EDGPT projection. View selection never changes NavRoute.
 """
 
+from marvin.core.language import messages, tr
+
 import hashlib
 import json
 import math
@@ -18,22 +20,26 @@ MAP_NODES = 96
 HUD_NODES = 7
 # Leave room for the IPC response envelope. Geometry yields before event cards.
 REPLY_BUDGET = 120 * 1024
-REASONS = {
-    "module_unavailable": "EDGPT недоступен",
-    "module_stopped": "Сбор EDGPT приостановлен",
-    "no_session": "Нет подтверждённой игровой сессии",
-    "session_closed": "Игровая сессия завершена",
-    "game_stopped": "Elite Dangerous не запущена",
-    "game_unknown": "Состояние игры пока неизвестно",
-    "session_mismatch": "Ожидается журнал текущей игровой сессии",
-    "source_unavailable": "Игровой источник недоступен",
-    "source_unknown": "Доступность игрового источника пока неизвестна",
-    "projection_pending": "Игровое состояние ещё обновляется",
-    "stale_plan": "План маршрута устарел · ожидается актуальный маршрут",
-    "missing_route_snapshot_or_origin": "Начало маршрута не подтверждено",
-    "missing_route_geometry": "Число прыжков известно · геометрия маршрута недоступна",
-    "clear_pending": "Маршрут очищен · ожидается исход полёта",
-}
+
+
+@messages
+def REASONS():
+    return {
+        "module_unavailable": tr("edgpt.flight_state", "EDGPT unavailable"),
+        "module_stopped": tr("edgpt.flight_state", "EDGPT collection paused"),
+        "no_session": tr("edgpt.flight_state", "No confirmed game session"),
+        "session_closed": tr("edgpt.flight_state", "Game session ended"),
+        "game_stopped": tr("edgpt.flight_state", "Elite Dangerous is not running"),
+        "game_unknown": tr("edgpt.flight_state", "Game status unknown"),
+        "session_mismatch": tr("edgpt.flight_state", "Waiting for current session Journal"),
+        "source_unavailable": tr("edgpt.flight_state", "Game source unavailable"),
+        "source_unknown": tr("edgpt.flight_state", "Game source availability unknown"),
+        "projection_pending": tr("edgpt.flight_state", "Game state still updating"),
+        "stale_plan": tr("edgpt.flight_state", "Route plan stale · awaiting current route"),
+        "missing_route_snapshot_or_origin": tr("edgpt.flight_state", "Route start unconfirmed"),
+        "missing_route_geometry": tr("edgpt.flight_state", "Jump count known · route geometry unavailable"),
+        "clear_pending": tr("edgpt.flight_state", "Route cleared · flight outcome pending"),
+    }
 
 
 def digest(value):
@@ -62,7 +68,7 @@ def empty_flight(reason="no_session", revision=0):
         "status": "no_session" if reason == "no_session" else "unavailable",
         "reason": reason,
         "reason_text": REASONS[reason],
-        "commander": "Командир",
+        "commander": tr("edgpt.flight_state", "Commander"),
         "system": "",
         "source_time": None,
         "observed_at": None,
@@ -156,9 +162,8 @@ def measurement(value):
 
 
 def jump_unit(value):
-    if value is None or 11 <= value % 100 <= 14:
-        return "прыжков"
-    return "прыжок" if value % 10 == 1 else "прыжка" if 2 <= value % 10 <= 4 else "прыжков"
+    from marvin.core.language import plural
+    return plural("edgpt.flight_state", "jump", "jumps", value or 0)
 
 
 def hud_context(db, base, session, location, location_seq):
@@ -242,7 +247,7 @@ def snapshot(module, db, control, session, directory):
         "status": "current" if reason is None else "last_known",
         "reason": reason,
         "reason_text": REASONS.get(reason, ""),
-        "commander": name(info.get("Commander") or info.get("Name")) or "Командир",
+        "commander": name(info.get("Commander") or info.get("Name")) or tr("edgpt.flight_state", "Commander"),
         "system": label(location.get("StarSystem")),
         "system_address": str(location.get("SystemAddress") or ""),
         "location_time": (source or {}).get("source_time"),
@@ -317,13 +322,13 @@ def snapshot(module, db, control, session, directory):
         display = route_card(raw | ({"remaining_jumps": None, "jump_index": None,
                                     "remaining_route_ly": None, "direct_to_destination_ly": None}
                                    if stale else {}))
-        display.title = route["destination"] or ROUTE.get(route_status, "Навигация")
-        display.instrument.caption = "ОСТАЛОСЬ"
+        display.title = route["destination"] or ROUTE.get(route_status, tr("edgpt.flight_state", "Navigation"))
+        display.instrument.caption = tr("edgpt.flight_state", "REMAINING")
         display.instrument.value = number(remaining)
         display.instrument.unit = jump_unit(remaining)
-        display.instrument.state = REASONS.get(route_reason) or ROUTE.get(route_status, "Маршрут")
+        display.instrument.state = REASONS.get(route_reason) or ROUTE.get(route_status, tr("edgpt.flight_state", "Route"))
         display.instrument.nodes = map_nodes(frame, raw.get("revision_id"), current, HUD_NODES)
-        display.instrument.readings = [fact("Следующая", next_name)] if next_name else []
+        display.instrument.readings = [fact(tr("edgpt.flight_state", "Next"), next_name)] if next_name else []
         if stale:
             display.current = None
             display.instrument.tone = "caution"

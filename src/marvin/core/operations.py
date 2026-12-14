@@ -1,5 +1,7 @@
 """Durable approved operations. A committed intent always precedes an effect."""
 
+from marvin.core.language import tr
+
 import hashlib
 import json
 import time
@@ -405,7 +407,7 @@ class Operations:
                 except ValueError:
                     items.append(
                         {
-                            "title": "Системная операция",
+                            "title": tr("core.operations", "System operation"),
                             "state": "needs_review",
                             "verified": 0,
                             "total": None,
@@ -413,15 +415,15 @@ class Operations:
                         }
                     )
                     continue
-                goal = "Откат" if op.plan.rollback_of else "Изменение"
+                goal = tr("core.operations", "Rollback") if op.plan.rollback_of else tr("core.operations", "Modify")
                 hive = "HKLM" if op.plan.elevation else "HKCU"
                 if isinstance(op.plan, FilePlan):
-                    title = f"Файловая операция · {len(op.plan.steps)}"
+                    title = tr("core.operations", "File operation · {0}").format(len(op.plan.steps))
                 elif isinstance(op.plan, CommandPlan):
-                    title = ("Администратор · " if op.plan.elevation else "Команда · ") + op.plan.steps[0].shell
+                    title = (tr("core.operations", "Administrator · ") if op.plan.elevation else tr("core.operations", "Command · ")) + op.plan.steps[0].shell
                 elif isinstance(op.plan, LifecyclePlan):
                     step = op.plan.steps[0]
-                    verb = {"launch": "Запуск", "close": "Закрытие", "terminate": "Завершение", "uninstall": "Удаление"}[step.method]
+                    verb = {"launch": tr("core.operations", "Start"), "close": tr("core.operations", "Close"), "terminate": tr("core.operations", "End"), "uninstall": tr("core.operations", "Removal")}[step.method]
                     title = f"{verb} · {step.name}"
                 else:
                     slots = ", ".join(step.slot for step in op.plan.steps)

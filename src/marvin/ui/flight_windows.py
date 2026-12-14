@@ -4,6 +4,8 @@ HUD is passive. Command completes its own keyboard/mouse input before returning
 focus; a short Qt timer exists only while an explicit handoff is pending.
 """
 
+from marvin.ui.language import qt_tr
+
 import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass
@@ -203,13 +205,13 @@ class FlightNative(QAbstractNativeEventFilter):
         if not self.api.RegisterHotKey(None, identifier, modifiers | 0x4000, key):
             error = ctypes.get_last_error()
             if error == 1409:
-                return f"{canonical} уже занято другим приложением или действием Marvin. Выберите другое сочетание."
-            return f"Не удалось зарегистрировать {canonical}: ошибка Windows {error}."
+                return qt_tr("ui.flight_windows", "{0} is already used by another app or Marvin action. Choose another shortcut.").format(canonical)
+            return qt_tr("ui.flight_windows", "Could not register {0}: Windows error {1}.").format(canonical, error)
         previous = self.identifier
         if previous is not None and not self.api.UnregisterHotKey(None, previous):
             error = ctypes.get_last_error()
             self.api.UnregisterHotKey(None, identifier)
-            return f"Не удалось заменить сочетание: ошибка Windows {error}. Предыдущее назначение сохранено."
+            return qt_tr("ui.flight_windows", "Could not change shortcut: Windows error {0}. Previous assignment retained.").format(error)
         self.identifier, self.active_hotkey = identifier, canonical
         self.modifiers, self.key = modifiers, key
         self.pending_toggle = None

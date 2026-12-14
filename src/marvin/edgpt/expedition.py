@@ -1,3 +1,4 @@
+from .player_labels import localised
 """X3. Derive a journal from one committed edition and local Notebook intervals."""
 
 from bisect import bisect_right
@@ -46,7 +47,7 @@ def species(data):
     obs = {k.lower(): text(data.get(k)) for k in ("Species", "Genus", "Variant")}
     obs["species_name"] = text(data.get("Species_Localised"))
     ref = identify(obs) or {}
-    return dict(**obs, name=ref.get("name") or obs["species_name"], base_cr=ref.get("base_cr"))
+    return dict(**obs, name=ref.get("name") or localised(obs["species_name"]), base_cr=ref.get("base_cr"))
 
 
 def taxon(item):

@@ -1,5 +1,7 @@
 """Local owner of dot.sqlite. Only typed, allowlisted aggregates leave the runtime."""
 
+from marvin.core.language import tr
+
 import hashlib
 import json
 import re
@@ -179,7 +181,7 @@ def display_links(card):
     """Keep legacy plain text verbatim and expose its web references on user action."""
     links = list(card.get("links", []))
     known = {link["url"] for link in links}
-    candidates = [(card["provenance"], "Открыть источник")]
+    candidates = [(card["provenance"], tr("dot.service", "Open source"))]
     for match in re.finditer(r"""https?://[^\s<>"']+""", card["text"], re.IGNORECASE):
         url = match.group().rstrip(".,;:!?»]")
         while url.endswith(")") and url.count(")") > url.count("("):
@@ -546,23 +548,23 @@ class Service:
             ).fetchall()
 
         titles = {
-            "answered": "Ответ Dot",
-            "expired": "Dot · время ожидания истекло",
-            "failed": "Dot · ошибка доставки",
-            "interrupted": "Dot · запрос прерван",
-            "lease_expired": "Dot · подписка истекла",
-            "revoked": "Dot · доступ отозван",
-            "module_disabled": "Dot · запрос остановлен",
-            "recipient_changed": "Dot · получатель изменился",
+            "answered": tr("dot.service", "Dot response"),
+            "expired": tr("dot.service", "Dot · timed out"),
+            "failed": tr("dot.service", "Dot · delivery failed"),
+            "interrupted": tr("dot.service", "Dot · request interrupted"),
+            "lease_expired": tr("dot.service", "Dot · subscription expired"),
+            "revoked": tr("dot.service", "Dot · access revoked"),
+            "module_disabled": tr("dot.service", "Dot · request stopped"),
+            "recipient_changed": tr("dot.service", "Dot · recipient changed"),
         }
         details = {
-            "expired": "Ответ не поступил до окончания срока ожидания.",
-            "failed": "Получатель не подтвердил доставку запроса.",
-            "interrupted": "Сеанс Marvin завершился до получения ответа.",
-            "lease_expired": "Срок регистрации получателя истёк до получения ответа.",
-            "revoked": "Разрешение или согласие на доставку отозвано. Исходный запрос отменён.",
-            "module_disabled": "Dot остановлен до получения ответа. Запрос не будет отправлен повторно.",
-            "recipient_changed": "Согласие получателя изменилось. Для нового подключения нужен новый запрос.",
+            "expired": tr("dot.service", "No reply arrived before timeout."),
+            "failed": tr("dot.service", "Recipient did not confirm request delivery."),
+            "interrupted": tr("dot.service", "Marvin session ended before reply."),
+            "lease_expired": tr("dot.service", "Recipient registration expired before reply."),
+            "revoked": tr("dot.service", "Delivery permission or consent revoked. Original request cancelled."),
+            "module_disabled": tr("dot.service", "Dot stopped before reply. Request will not be resent."),
+            "recipient_changed": tr("dot.service", "Recipient consent changed. New connection requires a new request."),
         }
         for row in self.store.run(read):
             state = row["state"]
@@ -656,7 +658,7 @@ class Service:
                 source="local_test",
                 severity="info",
                 observed=time.time(),
-                summary="Локальная проверка " + key[-8:],
+                summary=tr("dot.service", "Local check ") + key[-8:],
             )
             prune(db)
 
@@ -679,9 +681,9 @@ class Service:
                     source="edgpt",
                     severity="info" if available else "warning",
                     observed=observed,
-                    summary="Status.json доступен"
+                    summary=tr("dot.service", "Status.json available")
                     if available
-                    else "Источник недоступен",
+                    else tr("dot.service", "Source unavailable"),
                     revision=revision,
                     ttl=60,
                 )
@@ -700,7 +702,7 @@ class Service:
                     source="local_monitor",
                     severity="info",
                     observed=timestamp,
-                    summary=f"Оперативная память занята на {percent:g}%",
+                    summary=tr("dot.service", "Memory usage {0}%").format(f'{percent:g}'),
                     value=percent,
                 )
                 put(db, "ram_bucket", bucket)
@@ -722,7 +724,7 @@ class Service:
                     and timestamp >= state.get("next", 0)
                 ):
                     key = "alert-" + uuid4().hex
-                    body = f"Оперативная память занята на {percent:g}% при пороге {rule.threshold}%."
+                    body = tr("dot.service", "Memory usage {0}% exceeds the {1}% threshold.").format(f'{percent:g}', rule.threshold)
                     append(
                         db,
                         event_id=key,
@@ -749,8 +751,8 @@ class Service:
             ).fetchall()
         ):
             payload = {
-                "title": "Критическое предупреждение",
-                "source": "Локальный мониторинг",
+                "title": tr("dot.service", "Critical warning"),
+                "source": tr("dot.service", "Local monitoring"),
                 "content_markdown": body,
                 "origin": "local_rule",
                 "priority": "critical",

@@ -1,3 +1,5 @@
+
+from marvin.core.language import tr
 from hashlib import sha256
 
 from .contracts import Bound, ByDisplay, ByWindow, Region
@@ -33,7 +35,7 @@ def bind(target, inventory):
         selected = [d for d in displays if bounds.intersection(d.bounds)]
         kind = "region"
         source_id = identifier(revision + bounds.model_dump_json())
-        label = "Область рабочего стола"
+        label = tr("desktop.targets", "Desktop area")
     else:
         if window:
             selected = [d for d in displays if d.display_id == window.display_id]
@@ -46,7 +48,7 @@ def bind(target, inventory):
         d = selected[0]
         if window and target.kind != "active_window_display":
             kind, bounds, source_id = "window", window.bounds, window.window_id
-            label = f"Окно {window.process} · PID {window.pid} · {source_id[:10]}"
+            label = tr("desktop.targets", "Window {0} · PID {1} · {2}").format(window.process, window.pid, source_id[:10])
         else:
             kind, bounds, source_id = "display", d.bounds, d.display_id
             label = d.name

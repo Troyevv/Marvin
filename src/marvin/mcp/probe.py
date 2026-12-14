@@ -1,5 +1,7 @@
 """R1.1 Streamable HTTP adapter, derived from EDGPT bin/mcp_server.py (MIT)."""
 
+from marvin.core.language import tr
+
 import argparse
 import asyncio
 import base64
@@ -271,7 +273,7 @@ def create_server(
             message_id = "notify:" + hashlib.sha256(message_id.encode()).hexdigest()
             payload.update(
                 origin="remote_notification",
-                source="Удалённое уведомление MCP",
+                source=tr("mcp.probe", "Remote MCP notification"),
                 priority=notification.priority,
                 expires_at=notification.expires_at.timestamp(),
                 category=notification.category,

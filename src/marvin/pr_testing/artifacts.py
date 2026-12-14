@@ -1,4 +1,6 @@
 """Read immutable acceptance artifacts from the official pull-request workflows."""
+
+from marvin.core.language import messages, tr
 import hashlib
 import json
 import os
@@ -18,9 +20,11 @@ from marvin.updates.feed import REPO, check_space, digest, github_proxy
 
 from . import checklist
 
-CI_STATUS = {"success": "пройден", "pending": "ожидает", "requested": "запрошен", "queued": "в очереди", "in_progress": "выполняется", "waiting": "ожидает",
-             "failure": "ошибка", "cancelled": "отменена", "timed_out": "истекло время",
-             "skipped": "пропущена", "action_required": "требуется действие"}
+@messages
+def CI_STATUS():
+    return {"success": tr("pr_testing.artifacts", "passed"), "pending": tr("pr_testing.artifacts", "pending"), "requested": tr("pr_testing.artifacts", "requested"), "queued": tr("pr_testing.artifacts", "queued"), "in_progress": tr("pr_testing.artifacts", "running"), "waiting": tr("pr_testing.artifacts", "pending"),
+                 "failure": tr("pr_testing.artifacts", "failed"), "cancelled": tr("pr_testing.artifacts", "cancelled"), "timed_out": tr("pr_testing.artifacts", "timed out"),
+                 "skipped": tr("pr_testing.artifacts", "skipped"), "action_required": tr("pr_testing.artifacts", "action required")}
 
 SHA = r"^[0-9a-f]{40}$"
 PACKAGE = ".github/workflows/windows-package.yml"
@@ -98,7 +102,7 @@ class Transfer:
     def write(self, block):
         self.check()
         if self.received + len(block) > self.total:
-            raise ValueError("Размер ZIP превышает заявленный в Actions.")
+            raise ValueError(tr("pr_testing.artifacts", "ZIP larger than reported by Actions."))
         size = self.file.write(block)
         self.received += size
         if not self.reported or self.received == self.total or self.received - self.reported >= 256 * 1024:
@@ -140,14 +144,14 @@ def receive_zip(child, transfer):
         guard.join()
     transfer.check()
     if stalled:
-        raise GithubError("Загрузка прервана. От GitHub 10 минут не поступали данные. Проверьте сеть и прокси.")
+        raise GithubError(tr("pr_testing.artifacts", "Download interrupted. No data from GitHub for 10 minutes. Check network and proxy."))
     return subprocess.CompletedProcess([], code, None, b"")
 
 
 def github(path, output=None):
     gh = shutil.which("gh.exe" if os.name == "nt" else "gh")
     if not gh:
-        raise ValueError("Для доступа к Actions artifacts требуется GitHub CLI (gh).")
+        raise ValueError(tr("pr_testing.artifacts", "GitHub CLI (gh) required for Actions artifacts."))
     from marvin.core.ordinary import elevated
     if elevated():
         raise PermissionError("ordinary_token_required")
@@ -176,7 +180,7 @@ def github(path, output=None):
         # gh diagnostics may include authenticated download URLs.
         status = re.search(rb"HTTP (\d{3})", result.stderr)
         detail = f" (HTTP {status[1].decode()})" if status else ""
-        raise GithubError(f"GitHub CLI не получил ответ{detail}. Проверьте сеть, прокси, вход gh и доступ к Actions.")
+        raise GithubError(tr("pr_testing.artifacts", "GitHub CLI received no response{0}. Check network, proxy, gh login and Actions access.").format(detail))
     if output is None:
         return json.loads(result.stdout)
 
@@ -279,7 +283,7 @@ def selection(pr):
     row = dict(pr=number, title=pr["title"], head=head, merge=None, currentMerge=pr.get("merge_commit_sha"),
                branch=pr["head"].get("ref"), prState=pr_state(pr), ci="unknown", package="unknown",
                freshness="unknown", acceptance="unreviewed", build=None, cached=False, ready=False,
-               canLaunch=False, reason="Нет запуска PR с подтверждённой ревизией")
+               canLaunch=False, reason=tr("pr_testing.artifacts", "No PR run with verified revision"))
     if not official(pr) or not isinstance(head, str) or not re.fullmatch(SHA, head):
         return row
     runs = {}
@@ -303,7 +307,7 @@ def selection(pr):
             revision = wf.get("sha") or ""
             if (len(workflows) != 1 or wf.get("ref") != f"refs/pull/{number}/merge"
                     or not re.fullmatch(SHA, revision) or not wf["path"].endswith("@" + revision)):
-                row["reason"] = "Не удалось подтвердить ревизию упаковки"
+                row["reason"] = tr("pr_testing.artifacts", "Could not verify package revision")
                 return row
             run = gate
             row["merge"] = revision
@@ -317,15 +321,15 @@ def selection(pr):
         else:
             package, build = ("waiting" if ci in WAITING else "missing"), None
     except READ_ERRORS:
-        row["reason"] = "Данные Actions недоступны. Обновите список."
+        row["reason"] = tr("pr_testing.artifacts", "Actions data unavailable. Refresh list.")
         return row
 
     row["package"] = package
-    message = CI_STATUS.get(ci, "статус неизвестен")
+    message = CI_STATUS.get(ci, tr("pr_testing.artifacts", "status unknown"))
     row["reason"] = f"CI · {message} · " + {
-        "failed": "сбой упаковки", "missing": "ZIP недоступен", "expired": "срок хранения ZIP истёк",
-        "invalid": "неверные данные ZIP или SHA-256", "unknown": "сборка не подтверждена",
-        "ready": "ZIP готов", "waiting": "ожидание сборки"
+        "failed": tr("pr_testing.artifacts", "packaging failed"), "missing": tr("pr_testing.artifacts", "ZIP unavailable"), "expired": tr("pr_testing.artifacts", "ZIP expired"),
+        "invalid": tr("pr_testing.artifacts", "invalid ZIP or SHA-256"), "unknown": tr("pr_testing.artifacts", "build unverified"),
+        "ready": tr("pr_testing.artifacts", "ZIP ready"), "waiting": tr("pr_testing.artifacts", "waiting for build")
     }[package]
     if not build:
         if package in {"failed", "missing", "expired"}:
@@ -334,7 +338,7 @@ def selection(pr):
     freshness = "current"
     if build.merge and build.merge != row["currentMerge"]:
         freshness = "previous" if row["currentMerge"] else "unknown"
-        row["reason"] += " · " + ("прежняя ревизия" if row["currentMerge"] else "актуальность не подтверждена")
+        row["reason"] += " · " + (tr("pr_testing.artifacts", "earlier revision") if row["currentMerge"] else tr("pr_testing.artifacts", "freshness unverified"))
     ready = (ci == "success" and state(run) == "success" and freshness == "current"
              and row["prState"] in ("open", "draft"))
     row.update(build=build.model_dump(), artifactAttempt=build.attempt, expires=build.expires,
@@ -359,12 +363,12 @@ def cached_row(build, pr=None):
     status = pr_state(pr or {})
     previous = pr and (pr["head"]["sha"] != build.head or
                        build.merge and pr.get("merge_commit_sha") and pr["merge_commit_sha"] != build.merge)
-    label = {"closed": "PR закрыт", "merged": "PR слит", "unknown": "Статус PR неизвестен"}.get(status, "Локальный архив")
+    label = {"closed": tr("pr_testing.artifacts", "PR closed"), "merged": tr("pr_testing.artifacts", "PR merged"), "unknown": tr("pr_testing.artifacts", "PR status unknown")}.get(status, tr("pr_testing.artifacts", "Local archive"))
     return dict(pr=build.pr, title=build.title, head=build.head, merge=build.merge, cached=True,
                 build=build.model_dump(), prState=status, ci="unknown", package="cached",
                 acceptance="unreviewed", freshness="previous" if previous else "unknown",
                 artifactAttempt=build.attempt, canLaunch=True, ready=False,
-                reason=label + (" · прежняя ревизия" if previous else " · актуальность не подтверждена"))
+                reason=label + (tr("pr_testing.artifacts", " · earlier revision") if previous else tr("pr_testing.artifacts", " · freshness unverified")))
 
 
 def catalog(root):
@@ -374,7 +378,7 @@ def catalog(root):
         opened = list(pages("pulls?state=open"))
     except READ_ERRORS:
         if not saved:
-            raise ValueError("GitHub недоступен. Проверьте подключение и вход gh.") from None
+            raise ValueError(tr("pr_testing.artifacts", "GitHub unavailable. Check connection and gh login.")) from None
         return [cached_row(build) for build in saved]
     by_pr = {}
     for build in saved:
@@ -390,7 +394,7 @@ def catalog(root):
             if match:
                 row["cached"] = True
                 row["package"] = "cached"
-                row["reason"] = row["reason"].replace("ZIP готов", "ZIP в кеше")
+                row["reason"] = row["reason"].replace(tr("pr_testing.artifacts", "ZIP ready"), tr("pr_testing.artifacts", "ZIP cached"))
         rows.append(row)
         rows.extend(cached_row(item, pr) for item in local.values())
     # Pagination, a missing PR or a failed lookup never prove closure.
@@ -408,10 +412,10 @@ def catalog(root):
 def recheck(build):
     pr = github(f"pulls/{build.pr}")
     if pr["number"] != build.pr or not official(pr):
-        raise SelectionChanged("Не удалось подтвердить источник PR. Обновите список.")
+        raise SelectionChanged(tr("pr_testing.artifacts", "Could not verify PR source. Refresh list."))
     current = selection(pr)
     if not current["ready"] or Build.model_validate(current["build"]) != build:
-        raise SelectionChanged("Сборка изменилась или её готовность не подтверждена. Обновите список.")
+        raise SelectionChanged(tr("pr_testing.artifacts", "Build changed or readiness unconfirmed. Refresh list."))
 
     return checklist.items(pr.get("body"))
 
@@ -419,14 +423,14 @@ def recheck(build):
 def safe_members(archive):
     entries = archive.infolist()
     if len(entries) > 100_000 or sum(e.file_size for e in entries) > MAX_UNPACKED:
-        raise ValueError("Превышен размер распакованного Portable ZIP")
+        raise ValueError(tr("pr_testing.artifacts", "Portable ZIP exceeds extraction size limit"))
     names = set()
     for entry in entries:
         parts = entry.orig_filename.rstrip("/").split("/")
         if (any(p in ("", ".", "..") or re.search(r'[<>:"\\|?*\x00-\x1f]', p)
                 or p.endswith((" ", ".")) or PureWindowsPath(p).is_reserved() for p in parts)
                 or stat.S_ISLNK(entry.external_attr >> 16) or entry.filename.casefold() in names):
-            raise ValueError("Недопустимый путь в Portable ZIP")
+            raise ValueError(tr("pr_testing.artifacts", "Invalid path in portable ZIP"))
         names.add(entry.filename.casefold())
     return entries
 
@@ -443,16 +447,16 @@ def copy_stream(source, destination, transfer, payload=None):
 def unpack(build, cached, target, transfer=None):
     """Extract only into a new private directory. Verify both nested archives."""
     if cached.stat().st_size != build.size or "sha256:" + digest(cached) != build.checksum:
-        raise ValueError("SHA-256 артефакта не совпадает с GitHub Actions")
+        raise ValueError(tr("pr_testing.artifacts", "Artifact SHA-256 differs from GitHub Actions"))
     filename = build.name.rsplit("-attempt-", 1)[0] + ".zip"
     with ZipFile(cached) as outer:
         entries = safe_members(outer)
         if ({e.filename for e in entries} != {filename, "REVISION.txt", "SHA256SUMS.txt"}
                 or outer.getinfo("SHA256SUMS.txt").file_size > 1024 or outer.getinfo("REVISION.txt").file_size > 128):
-            raise ValueError("Неверный состав артефакта")
+            raise ValueError(tr("pr_testing.artifacts", "Invalid artifact contents"))
         revision = outer.read("REVISION.txt")
         if revision.decode("ascii").strip() != build.revision:
-            raise ValueError("Собранная ревизия не совпадает с выбранной")
+            raise ValueError(tr("pr_testing.artifacts", "Build revision differs from selection"))
         check_space(target.parent, outer.getinfo(filename).file_size)
         with tempfile.TemporaryFile(dir=target.parent) as nested, outer.open(filename) as source:
             copy_stream(source, nested, transfer)
@@ -460,12 +464,12 @@ def unpack(build, cached, target, transfer=None):
             expected = [f"{hashlib.file_digest(nested, 'sha256').hexdigest()}  {filename}",
                         f"{hashlib.sha256(revision).hexdigest()}  REVISION.txt"]
             if outer.read("SHA256SUMS.txt").decode("ascii").splitlines() != expected:
-                raise ValueError("Контрольные суммы Portable ZIP не совпадают")
+                raise ValueError(tr("pr_testing.artifacts", "Portable ZIP checksums differ"))
             with ZipFile(nested) as bundle:
                 entries = safe_members(bundle)
                 if (bundle.getinfo("REVISION.txt").file_size > 128 or bundle.read("REVISION.txt") != revision
                         or bundle.getinfo("Marvin.exe").file_size == 0):
-                    raise ValueError("Неверная ревизия или отсутствует Marvin.exe")
+                    raise ValueError(tr("pr_testing.artifacts", "Invalid revision or missing Marvin.exe"))
                 check_space(target.parent, sum(e.file_size for e in entries))
                 target.mkdir()
                 # Canonical stream: UTF-8 relative path and raw file bytes, each
@@ -493,8 +497,8 @@ def prepare(build, root, target, notify, *, cached_only=False, transfer=None):
     cached = directory / (build.checksum[7:] + ".zip")
     if not cached.exists() or cached.stat().st_size != build.size or "sha256:" + digest(cached) != build.checksum:
         if cached_only:
-            raise ValueError("Архив в кеше недоступен или не прошёл проверку SHA-256. Обновите список.")
-        notify("Скачивание Portable ZIP из GitHub Actions")
+            raise ValueError(tr("pr_testing.artifacts", "Cached archive unavailable or failed SHA-256 verification. Refresh list."))
+        notify(tr("pr_testing.artifacts", "Downloading portable ZIP from GitHub Actions"))
         check_space(directory, build.size)
         with tempfile.NamedTemporaryFile(dir=directory, delete=False) as out:
             temp = Path(out.name)
@@ -505,9 +509,9 @@ def prepare(build, root, target, notify, *, cached_only=False, transfer=None):
                 github(f"actions/artifacts/{build.artifact}/zip", download)
             if transfer:
                 transfer.check()
-            notify("Проверка SHA-256 архива")
+            notify(tr("pr_testing.artifacts", "Verifying archive SHA-256"))
             if temp.stat().st_size != build.size or "sha256:" + digest(temp) != build.checksum:
-                raise ValueError("Скачанный артефакт не прошёл проверку SHA-256")
+                raise ValueError(tr("pr_testing.artifacts", "Downloaded artifact failed SHA-256 verification"))
             if transfer:
                 transfer.check()
             os.replace(temp, cached)
@@ -515,10 +519,10 @@ def prepare(build, root, target, notify, *, cached_only=False, transfer=None):
             temp.unlink(missing_ok=True)
     if transfer:
         transfer.check()
-    notify("Проверка ревизии и распаковка Portable ZIP")
+    notify(tr("pr_testing.artifacts", "Checking revision and extracting portable ZIP"))
     try:
         payload = unpack(build, cached, target, transfer)
     except (BadZipFile, KeyError, UnicodeDecodeError) as exc:
-        raise ValueError("Portable ZIP повреждён или не содержит файлов выбранной сборки") from exc
+        raise ValueError(tr("pr_testing.artifacts", "Portable ZIP damaged or missing selected build files")) from exc
     atomic_write(cached.with_suffix(".json"), build.model_dump_json().encode())
     return payload

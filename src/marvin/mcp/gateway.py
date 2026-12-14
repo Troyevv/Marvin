@@ -1,5 +1,7 @@
 """One catalogue and authorization boundary for every runtime tool."""
 
+from marvin.core.language import messages, tr
+
 import asyncio
 import inspect
 import json
@@ -44,28 +46,30 @@ class ServerFailure(Failure):
     device_id: str
 
 
-ERRORS = {
-    "quota_unknown": "Доступный остаток квоты Codex неизвестен.",
-    "briefing_changed": "Вышел новый брифинг. Перечитайте его и пересмотрите изменяемые карточки.",
-    "stale_observation": "В карточке уже есть наблюдение того же времени или новее.",
-    "expired": "Срок актуальности события истёк.",
-    "size_limit": "Выберите меньшую область в физических пикселях.",
-    "permission_denied": "Проверьте разрешение в локальной панели.",
-    "approval_required": "Marvin ожидает решения в открывающемся локальном окне.",
-    "conflict": "Сверьте сохранённый план и ключ повтора.",
-    "stale_target": "Цель изменилась. Подготовьте новый план.",
-    "expired_plan": "Срок истёк. Подготовьте новый план.",
-    "invalid_argument": "Проверьте параметры по схеме инструмента.",
-    "unsupported": "Действие недоступно в этой среде.",
-    "source_unavailable": "Проверьте состояние источника в Marvin.",
-    "needs_review": "Сверьте фактическое состояние перед новым запросом.",
-    "timeout": "Истёк срок запроса. Проверьте состояние в Marvin.",
-    "quiet_hours": "Действуют тихие часы.",
-    "busy": "Дождитесь ответа на предыдущий запрос.",
-    "queue_full": "Завершите ожидающие операции.",
-    "cancelled": "Операция остановлена.",
-    "helper_unavailable": "Посмотрите состояние исполнителя в панели Marvin. При необходимости выберите «Повторить подготовку».",
-}
+@messages
+def ERRORS():
+    return {
+        "quota_unknown": tr("mcp.gateway", "Remaining Codex quota unknown."),
+        "briefing_changed": tr("mcp.gateway", "New briefing available. Read it again and review the cards being changed."),
+        "stale_observation": tr("mcp.gateway", "This card has an observation at the same or a later time."),
+        "expired": tr("mcp.gateway", "Event expired."),
+        "size_limit": tr("mcp.gateway", "Choose a smaller area in physical pixels."),
+        "permission_denied": tr("mcp.gateway", "Check permission in the local panel."),
+        "approval_required": tr("mcp.gateway", "Marvin is waiting for a decision in a local window."),
+        "conflict": tr("mcp.gateway", "Check saved plan and retry key."),
+        "stale_target": tr("mcp.gateway", "Target changed. Prepare a new plan."),
+        "expired_plan": tr("mcp.gateway", "Expired. Prepare a new plan."),
+        "invalid_argument": tr("mcp.gateway", "Check parameters against the tool schema."),
+        "unsupported": tr("mcp.gateway", "Action unavailable in this environment."),
+        "source_unavailable": tr("mcp.gateway", "Check source status in Marvin."),
+        "needs_review": tr("mcp.gateway", "Verify actual state before requesting again."),
+        "timeout": tr("mcp.gateway", "Request expired. Check status in Marvin."),
+        "quiet_hours": tr("mcp.gateway", "Quiet hours active."),
+        "busy": tr("mcp.gateway", "Wait for the previous reply."),
+        "queue_full": tr("mcp.gateway", "Finish pending operations."),
+        "cancelled": tr("mcp.gateway", "Operation stopped."),
+        "helper_unavailable": tr("mcp.gateway", "Check worker status in Marvin. Choose Retry preparation if needed."),
+    }
 
 
 class Gateway(FastMCP):
@@ -76,8 +80,8 @@ class Gateway(FastMCP):
         self.probe = probe
         self.errors = ERRORS.copy()
         if device_id is not None:
-            self.errors.update(permission_denied="Проверьте локальные права сервера.",
-                               stale_target="Инструмент изменился. Обновите список инструментов.")
+            self.errors.update(permission_denied=tr("mcp.gateway", "Check local server permissions."),
+                               stale_target=tr("mcp.gateway", "Tool changed. Refresh tool list."))
         self.registering = None
         self.grants = {}
         self.parameters = {}

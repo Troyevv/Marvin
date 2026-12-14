@@ -7,6 +7,7 @@ Wants=network-online.target
 Type=exec
 User=marvin-review
 Group=marvin-review
+LoadCredential=ui-language.json:/var/lib/marvin-server/state/ui-language.json
 LoadCredential=review.json:/etc/marvin-server/review.json
 LoadCredential=review.key:/etc/marvin-server/review.key
 LoadCredential=review.crt:/etc/marvin-server/review.crt

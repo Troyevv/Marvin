@@ -1,4 +1,6 @@
 """Verified per-profile distribution of the Windows Codex text-analysis runtime."""
+
+from marvin.core.language import tr
 import os
 import platform
 import tarfile
@@ -45,7 +47,7 @@ def installed_binary(profile):
 
 def unpack(bundle, destination, cancel):
     if digest(bundle) != ARCHIVE:
-        raise ValueError("Контрольная сумма пакета Codex не совпала.")
+        raise ValueError(tr("codex.installation", "Codex package checksum mismatch."))
     found = set()
     with tarfile.open(bundle, mode="r|gz") as archive:
         for member in archive:
@@ -53,7 +55,7 @@ def unpack(bundle, destination, cancel):
             if member.name not in FILES:
                 continue
             if member.name in found or not member.isfile() or not 0 < member.size < 512 * 1024**2:
-                raise ValueError("Повреждён состав пакета Codex.")
+                raise ValueError(tr("codex.installation", "Damaged Codex package contents."))
             target = destination / member.name
             target.parent.mkdir(parents=True, exist_ok=True)
             with archive.extractfile(member) as source, target.open("xb") as out:
@@ -61,15 +63,15 @@ def unpack(bundle, destination, cancel):
                     check_cancelled(cancel)
                     out.write(chunk)
             if digest(target) != FILES[member.name]:
-                raise ValueError("Не удалось проверить файл Codex.")
+                raise ValueError(tr("codex.installation", "Could not verify Codex file."))
             found.add(member.name)
     if found != FILES.keys():
-        raise ValueError("В пакете Codex отсутствуют необходимые компоненты.")
+        raise ValueError(tr("codex.installation", "Required Codex components missing."))
 
 
 def install(profile, route, cancel, report):
     if os.name != "nt" or platform.machine().lower() not in {"amd64", "x86_64"}:
-        raise ValueError("Автоматическая установка доступна в Windows x64.")
+        raise ValueError(tr("codex.installation", "Automatic installation requires Windows x64."))
     root = client_folder(profile)
     root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root) as temp:

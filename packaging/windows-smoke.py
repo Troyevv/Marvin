@@ -1,5 +1,6 @@
 """Validate the unpacked distribution from a disposable native Windows desktop."""
 
+from marvin.core import language
 import hashlib
 import ctypes
 import os
@@ -40,6 +41,9 @@ def check_bundle(root, version, revision):
     assert {"core", "system", "desktop", "edgpt", "dot", "codex", "media"} <= set(CATALOG.modules)
     assert hashlib.sha256(PACKAGE.read_bytes()).hexdigest() == MSI_SHA256
     assert pysqlite3.sqlite_version
+    package = Path(marvin.__file__).parent
+    for path in ("core/locale/ru/LC_MESSAGES/marvin.mo", "ui/marvin_ru.qm", "edgpt/locales/outfitting.en.json"):
+        assert (package / path).is_file(), path
     # Load only the library shipped with this installed System package. The full
     # VHDX acceptance exercises its scan API with an ordinary account.
     scanner_path = Path(marvin.__file__).parent / "system" / "MarvinDirectoryScan.dll"
@@ -65,12 +69,13 @@ def check_bundle(root, version, revision):
 
 def visible_panel(pid):
     windows = []
+    expected = "MARVIN · " + ("Центр управления" if language.system_language() == "ru" else "Control Center")
 
     def visit(hwnd, _):
         if (
             win32gui.IsWindowVisible(hwnd)
             and win32process.GetWindowThreadProcessId(hwnd)[1] == pid
-            and win32gui.GetWindowText(hwnd) == "MARVIN · Центр управления"
+            and win32gui.GetWindowText(hwnd) == expected
         ):
             windows.append(hwnd)
         return True
@@ -104,6 +109,7 @@ def check_startup(root):
                 time.sleep(0.25)
             else:
                 raise RuntimeError("No native Marvin window after launching the EXE")
+            assert language.resolve(profile) == language.system_language()
             assert status["onboarding"]["mode"] == "new"
             assert not status["settings"]["tunnel_id"] and not status["settings"]["connect_at_start"]
             assert not list(profile.glob("*.dpapi"))

@@ -1,5 +1,7 @@
 """Single-owner Linux bootstrap. No implicit profile or Windows composition."""
 
+from marvin.core.language import tr
+
 import fcntl
 import os
 import re
@@ -61,7 +63,7 @@ class Core:
             return
         access = self.registry.access
         if not pending <= access.catalog.owners.keys():
-            raise ValueError("Неизвестное право в незавершённом решении")
+            raise ValueError(tr("server.runtime", "Unknown permission in pending decision"))
         self._remove_permanent(pending)
         store.run(finish_change, pending, "policy.recovered", pending)
 
@@ -108,7 +110,7 @@ class Core:
                     self._journal.record()
             except sql.Error:
                 access.configure(set())
-                access.policy_problem = "Журнал разрешений недоступен"
+                access.policy_problem = tr("server.runtime", "Permission log unavailable")
                 raise
 
     def set_policy(self, grant: str, scope: str):
@@ -131,10 +133,10 @@ RECOVERY_PREFIX = ".marvin-recovery-"
 
 def profile_path(profile: Path):
     if os.geteuid() == 0:
-        raise PermissionError("Запуск от root запрещён")
+        raise PermissionError(tr("server.runtime", "Running as root is prohibited"))
     profile = profile.absolute()
     if not profile.name or ".." in profile.parts:
-        raise ValueError("Нужен прямой путь к профилю")
+        raise ValueError(tr("server.runtime", "Direct profile path required"))
     # Check from the filesystem root down. In a sticky directory (e.g. /tmp)
     # other users cannot rename the next component owned by root or this UID.
     for parent in reversed(profile.parents):
@@ -143,7 +145,7 @@ def profile_path(profile: Path):
         info = parent.lstat()
         if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, os.geteuid())
                 or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX)):
-            raise PermissionError("Недоверенный родительский каталог профиля")
+            raise PermissionError(tr("server.runtime", "Untrusted profile parent directory"))
     return profile
 
 
@@ -156,10 +158,10 @@ def locked_profile(profile: Path, *, create=True):
     try:
         info = os.fstat(fd)
         if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
-            raise PermissionError("Требуется собственный каталог с правами 0700")
+            raise PermissionError(tr("server.runtime", "Owned directory with permissions 0700 required"))
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if not os.path.samestat(info, profile.lstat()):
-            raise PermissionError("Путь профиля изменился при блокировке")
+            raise PermissionError(tr("server.runtime", "Profile path changed during locking"))
         # PolicyFiles and Store take paths. Keep them relative to the locked
         # directory even if its original name is replaced after validation.
         locked = Path("/proc/self/fd") / str(fd)
@@ -167,7 +169,7 @@ def locked_profile(profile: Path, *, create=True):
             info = path.lstat()
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
                     or info.st_nlink != 1 or info.st_mode & 0o077):
-                raise PermissionError("Небезопасный файл профиля")
+                raise PermissionError(tr("server.runtime", "Unsafe profile file"))
         yield locked, fd
     finally:
         os.close(fd)
@@ -184,15 +186,15 @@ def read_device(path: Path) -> str:
 def check_device(db) -> str:
     if (db.execute("PRAGMA application_id").fetchone()[0] != CORE_SCHEMA[0]
             or db.execute("PRAGMA user_version").fetchone()[0] != len(CORE_SCHEMA[1])):
-        raise ValueError("Несовместимая схема Core")
+        raise ValueError(tr("server.runtime", "Incompatible Core schema"))
     # SQLite quick_check alone also succeeds after a table is dropped.
     tables = {name for name, in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
     if not {"audit", "local_preferences", "module_policy", "observed_grants",
             "jobs", "operations", "operation_steps"} <= tables:
-        raise ValueError("Неполная схема Core")
+        raise ValueError(tr("server.runtime", "Incomplete Core schema"))
     row = db.execute("SELECT value FROM local_preferences WHERE name='server.device_id'").fetchone()
     if not row or not isinstance(row[0], str) or UUID(row[0]).version != 4:
-        raise ValueError("Нет идентификатора сервера")
+        raise ValueError(tr("server.runtime", "Server ID missing"))
     return row[0]
 
 
@@ -211,25 +213,25 @@ def validate_policy(disk: PolicyFiles):
             or len(saved.allowed) != len(allowed) or len(saved.inactive) != len(inactive)
             or set(saved.bindings) != allowed or set(saved.grant_ids) != allowed
             or len(identities) != len(allowed)):
-        raise ValueError("Несовместимые файлы политики")
+        raise ValueError(tr("server.runtime", "Incompatible policy files"))
     # Let LocalAccess park well-formed but obsolete bindings in inactive.
     for binding in saved.bindings.values():
         if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}/[1-9][0-9]*/[a-z][a-z0-9_]*", binding):
-            raise ValueError("Повреждена привязка разрешения")
+            raise ValueError(tr("server.runtime", "Damaged permission binding"))
     for value in identities:
         identity = UUID(value)
         if identity.version != 4 or identity.hex != value:
-            raise ValueError("Повреждён идентификатор разрешения")
+            raise ValueError(tr("server.runtime", "Damaged permission ID"))
 
 
 def server_policy(path: Path):
     # Portable Desktop grants do not belong to a server profile.
     disk = PolicyFiles(path, CATALOG.bindings)
     if disk.raw is None:
-        raise ValueError("Нет политики доступа")
+        raise ValueError(tr("server.runtime", "Missing access policy"))
     base = GrantPolicy.model_validate_json(disk.raw)
     if base.model_fields_set != {"version", "allowed"} or base.allowed:
-        raise ValueError("Чужая или неполная политика доступа")
+        raise ValueError(tr("server.runtime", "Foreign or incomplete access policy"))
     validate_policy(disk)
     return disk
 
@@ -237,7 +239,7 @@ def server_policy(path: Path):
 @contextmanager
 def open_core(profile: Path, *, create=True):
     if profile.absolute().name.startswith(RECOVERY_PREFIX):
-        raise PermissionError("Запуск из рабочего каталога восстановления запрещён")
+        raise PermissionError(tr("server.runtime", "Cannot run from recovery working directory"))
     with locked_profile(profile, create=create) as (profile, fd):
         fresh = create and not any(profile.iterdir())
         database = profile / "core.sqlite"
@@ -252,7 +254,7 @@ def open_core(profile: Path, *, create=True):
 
         access = LocalAccess(profile, catalog=CATALOG)
         if access.policy_problem:
-            raise ValueError("Повреждена политика доступа")
+            raise ValueError(tr("server.runtime", "Damaged access policy"))
         # Policy changes write to Core under access.lock. Operation transactions
         # check access while writing. Use one reentrant lock in both directions.
         with closing(Store(profile, "core", schemas=CATALOG.schemas, lock=access.lock)) as store:
@@ -278,6 +280,6 @@ def open_core(profile: Path, *, create=True):
             finally:
                 with access.lock:
                     access.configure(set())
-                    access.policy_problem = "Серверный профиль закрыт"
+                    access.policy_problem = tr("server.runtime", "Server profile closed")
                     journal.record()
                     store.run(audit, "server.stopped", instance_id)

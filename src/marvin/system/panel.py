@@ -1,5 +1,7 @@
 """Local panel adapter. System owns snapshots and exact scan selection; Core owns jobs."""
 
+from marvin.core.language import tr
+
 import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
@@ -162,7 +164,7 @@ async def file_action(module, cmd):
             cmd.path,
             cmd.offset,
             cmd.length,
-            recipient="Предпросмотр в локальной панели Marvin",
+            recipient=tr("system.panel", "Preview in local Marvin panel"),
             scope_id=token,
         )
     epoch = files.check("system_file_changes")

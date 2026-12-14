@@ -1,5 +1,7 @@
 """Player-facing vocabulary for normalized EDGPT facts."""
 
+from marvin.core.language import messages, tr
+
 import json
 from marvin.core.language import current
 from datetime import UTC, datetime
@@ -51,20 +53,22 @@ def material(value):
     )
 
 
-MISSION_KINDS = {
-    "massacre": "Боевое задание",
-    "assassinate": "Устранение цели",
-    "delivery": "Доставка груза",
-    "courier": "Доставка данных",
-    "collect": "Поиск товаров",
-    "mining": "Добыча ресурсов",
-    "sightseeing": "Туристический рейс",
-    "passenger": "Перевозка пассажиров",
-    "salvage": "Поиск груза",
-    "smuggle": "Доставка контрабанды",
-    "scan": "Сканирование",
-    "hack": "Взлом терминала",
-}
+@messages
+def MISSION_KINDS():
+    return {
+        "massacre": tr("edgpt.player_labels", "Combat mission"),
+        "assassinate": tr("edgpt.player_labels", "Assassination"),
+        "delivery": tr("edgpt.player_labels", "Cargo delivery"),
+        "courier": tr("edgpt.player_labels", "Data delivery"),
+        "collect": tr("edgpt.player_labels", "Source commodities"),
+        "mining": tr("edgpt.player_labels", "Mining"),
+        "sightseeing": tr("edgpt.player_labels", "Sightseeing"),
+        "passenger": tr("edgpt.player_labels", "Passenger transport"),
+        "salvage": tr("edgpt.player_labels", "Salvage"),
+        "smuggle": tr("edgpt.player_labels", "Smuggling"),
+        "scan": tr("edgpt.player_labels", "Scanning"),
+        "hack": tr("edgpt.player_labels", "Hack terminal"),
+    }
 
 
 def localised(value):
@@ -80,9 +84,9 @@ def mission_name(d):
         return local
     tokens = str(d.get("Name") or "").strip("$;").casefold().split("_")
     if "massacrewing" in tokens:
-        return "Боевое задание крыла"
+        return tr("edgpt.player_labels", "Wing massacre mission")
     if "conflict" in tokens and "war" in tokens:
-        return "Бой в зоне конфликта"
+        return tr("edgpt.player_labels", "Conflict Zone combat")
     return next((MISSION_KINDS[t] for t in tokens if t in MISSION_KINDS), "")
 
 
@@ -98,7 +102,7 @@ def mission_goal(d):
     }
     count = d.get("KillCount")
     if type(count) is int and count >= 0:
-        goal = "Уничтожить пиратов" if pirates else "Уничтожить цели"
+        goal = tr("edgpt.player_labels", "Destroy pirates") if pirates else tr("edgpt.player_labels", "Destroy targets")
         goal += f" · {count}"
     else:
         goal = ""
@@ -108,10 +112,10 @@ def mission_goal(d):
         goal = " · ".join(filter(None, (goal, name(d.get(field)))))
     if not goal and type(d.get("TotalItemsToDeliver", d.get("Count"))) is int:
         goal = (
-            ("Доставить груз · " if "TotalItemsToDeliver" in d else "Требуется · ")
+            (tr("edgpt.player_labels", "Deliver cargo · ") if "TotalItemsToDeliver" in d else tr("edgpt.player_labels", "Required · "))
             + str(d.get("TotalItemsToDeliver", d.get("Count")))
-            + " ед."
+            + tr("edgpt.player_labels", " units")
         )
     if not goal and type(d.get("PassengerCount")) is int:
-        goal = "Перевезти пассажиров · " + str(d["PassengerCount"])
+        goal = tr("edgpt.player_labels", "Transport passengers · ") + str(d["PassengerCount"])
     return goal

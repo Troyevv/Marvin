@@ -1,5 +1,7 @@
 """Packaged Windows entry point for the shared application bootstrap."""
 
+from marvin.core.language import tr
+
 import ctypes
 import multiprocessing
 import os
@@ -37,12 +39,12 @@ def launch():
         except SystemExit as exc:
             if not exc.code:
                 return 0
-            show_error(f"Проверьте параметры запуска.\n\n{log_path}")
+            show_error(tr("_windows_launcher", "Check launch options.\n\n{0}").format(log_path))
             return 68
         except Exception:
             traceback.print_exc(file=log)
             if not os.environ.get("MARVIN_UPDATE_PROBE"):
-                show_error(f"Не удалось запустить Marvin.\n\n{log_path}")
+                show_error(tr("_windows_launcher", "Could not start Marvin.\n\n{0}").format(log_path))
             return 67
     return 0
 

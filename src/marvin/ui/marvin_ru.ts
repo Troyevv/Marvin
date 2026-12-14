@@ -15874,4 +15874,939 @@ Parameters · </source>
         <translation> с</translation>
     </message>
 </context>
+<context>
+    <name>pr_testing.review_panel</name>
+    <message>
+        <source>Test file damaged or format unknown. File left unchanged.</source>
+        <translation>Файл приёмки повреждён или имеет неизвестный формат. Файл сохранён без изменений.</translation>
+    </message>
+    <message>
+        <source>File unavailable</source>
+        <translation>Файл недоступен</translation>
+    </message>
+    <message>
+        <source>History on this PC · build unavailable</source>
+        <translation>История на этом компьютере · сборка недоступна</translation>
+    </message>
+    <message>
+        <source>Could not save PR changes </source>
+        <translation>Не удалось сохранить изменения для PR </translation>
+    </message>
+    <message>
+        <source>Saving…</source>
+        <translation>Сохранение…</translation>
+    </message>
+    <message>
+        <source>Changes saved on this PC</source>
+        <translation>Изменения сохранены на этом компьютере</translation>
+    </message>
+    <message>
+        <source>Retest required</source>
+        <translation>Требуется повторная проверка</translation>
+    </message>
+    <message>
+        <source>Draft</source>
+        <translation>Черновик</translation>
+    </message>
+</context>
+<context>
+    <name>pr_testing.window</name>
+    <message>
+        <source>PR catalogue</source>
+        <translation>Каталог PR</translation>
+    </message>
+    <message>
+        <source>Step · </source>
+        <translation>Этап · </translation>
+    </message>
+    <message>
+        <source>Result · </source>
+        <translation>Итог · </translation>
+    </message>
+    <message>
+        <source>Next · </source>
+        <translation>Дальше · </translation>
+    </message>
+    <message>
+        <source>Copying</source>
+        <translation>Копирование</translation>
+    </message>
+    <message>
+        <source>Starting test build</source>
+        <translation>Запуск тестовой</translation>
+    </message>
+    <message>
+        <source>Test mode</source>
+        <translation>Тестовый режим</translation>
+    </message>
+    <message>
+        <source>Switching</source>
+        <translation>Переключение</translation>
+    </message>
+    <message>
+        <source>Shutting down</source>
+        <translation>Завершение работы</translation>
+    </message>
+    <message>
+        <source>Preparation cancelled. Current session retained.</source>
+        <translation>Подготовка отменена. Текущий сеанс сохранён.</translation>
+    </message>
+    <message>
+        <source>Return unconfirmed.</source>
+        <translation>Возврат пока не подтверждён.</translation>
+    </message>
+    <message>
+        <source>Insufficient space</source>
+        <translation>Недостаточно места</translation>
+    </message>
+    <message>
+        <source>Not enough space. Free space and retry.</source>
+        <translation>Недостаточно места для подготовки. Освободите место и повторите.</translation>
+    </message>
+    <message>
+        <source>{0} Current session retained.</source>
+        <translation>{0} Текущий сеанс сохранён.</translation>
+    </message>
+    <message>
+        <source>Could not list PRs. Check network, proxy and GitHub CLI sign-in.</source>
+        <translation>Не удалось получить список PR. Проверьте сеть, прокси и вход в GitHub CLI.</translation>
+    </message>
+    <message>
+        <source>Preparation incomplete. Current session retained.</source>
+        <translation>Подготовка не завершена. Текущий сеанс сохранён.</translation>
+    </message>
+    <message>
+        <source>Refresh list and choose a suitable build.</source>
+        <translation>Обновите список и выберите подходящую сборку.</translation>
+    </message>
+    <message>
+        <source>Preparing PR</source>
+        <translation>Подготовка PR</translation>
+    </message>
+    <message>
+        <source>Choose build</source>
+        <translation>Выберите сборку</translation>
+    </message>
+    <message>
+        <source>No open PRs from official repository</source>
+        <translation>Нет открытых PR из официального репозитория</translation>
+    </message>
+    <message>
+        <source>Reading open PRs and CI results…</source>
+        <translation>Чтение открытых PR и результатов CI…</translation>
+    </message>
+    <message>
+        <source>Previous session cleanup deferred ({0}). You can select a build.</source>
+        <translation>Очистка прошлого сеанса отложена ({0}). Можно выбрать сборку.</translation>
+    </message>
+    <message>
+        <source>Verifying selected revision</source>
+        <translation>Проверка выбранной ревизии</translation>
+    </message>
+    <message>
+        <source>Checking isolation and storage compatibility</source>
+        <translation>Проверка изоляции и совместимости хранилищ</translation>
+    </message>
+    <message>
+        <source>{0} ready to launch. </source>
+        <translation>{0} готова к запуску. </translation>
+    </message>
+    <message>
+        <source>Current test will stop.</source>
+        <translation>Текущий тест будет остановлен.</translation>
+    </message>
+    <message>
+        <source>Production Marvin will stop.</source>
+        <translation>Рабочий Marvin будет остановлен.</translation>
+    </message>
+    <message>
+        <source>Cancelling preparation…</source>
+        <translation>Отмена подготовки…</translation>
+    </message>
+    <message>
+        <source>Launch cancelled. Current session retained.</source>
+        <translation>Запуск отменён. Текущий сеанс сохранён.</translation>
+    </message>
+    <message>
+        <source>Rechecking revision and storage</source>
+        <translation>Повторная сверка ревизии и хранилищ</translation>
+    </message>
+    <message>
+        <source>Archive or revision changed. Prepare build again.</source>
+        <translation>Архив или ревизия изменились. Подготовьте сборку заново.</translation>
+    </message>
+    <message>
+        <source>Launch conditions changed. Prepare build again.</source>
+        <translation>Условия запуска изменились. Подготовьте сборку заново.</translation>
+    </message>
+    <message>
+        <source>Local testing only</source>
+        <translation>Только локальная проверка</translation>
+    </message>
+    <message>
+        <source>PR #{0} · {1} cannot isolate Dot Events. Local features and interface will be available in the copy. ChatGPT tunnel and Dot Events will remain disabled until you return to production. Continue?</source>
+        <translation>PR #{0} · {1} не поддерживает изоляцию Dot Events. В копии будут доступны локальные функции и интерфейс. Туннель ChatGPT и Dot Events будут отключены до возврата к рабочей версии. Продолжить?</translation>
+    </message>
+    <message>
+        <source>Launch cancelled. Choose another build.</source>
+        <translation>Запуск отменён. Выберите другую сборку.</translation>
+    </message>
+    <message>
+        <source>Switching to </source>
+        <translation>Переключение на </translation>
+    </message>
+    <message>
+        <source>Production Marvin started.</source>
+        <translation>Рабочий Marvin запущен.</translation>
+    </message>
+    <message>
+        <source>Test build failed to confirm readiness.</source>
+        <translation>Тестовая сборка не подтвердила работу.</translation>
+    </message>
+    <message>
+        <source> Production Marvin available.</source>
+        <translation> Рабочий Marvin доступен.</translation>
+    </message>
+    <message>
+        <source>Starting test</source>
+        <translation>Запуск теста</translation>
+    </message>
+    <message>
+        <source>Select another build in PR Testing.</source>
+        <translation>Выберите другую сборку в окне приёмки.</translation>
+    </message>
+    <message>
+        <source>Open the standard Marvin shortcut and retry.</source>
+        <translation>Откройте штатный ярлык Marvin и повторите проверку.</translation>
+    </message>
+    <message>
+        <source>Returning to production</source>
+        <translation>Возврат к рабочей версии</translation>
+    </message>
+    <message>
+        <source>Open the standard shortcut and check the return.</source>
+        <translation>Откройте штатный ярлык и проверьте возврат.</translation>
+    </message>
+    <message>
+        <source>Checking production Marvin</source>
+        <translation>Проверка рабочего Marvin</translation>
+    </message>
+    <message>
+        <source>Return confirmed via standard shortcut</source>
+        <translation>Подтверждён возврат через штатный ярлык</translation>
+    </message>
+    <message>
+        <source>Returning to production…</source>
+        <translation>Возврат к рабочей версии…</translation>
+    </message>
+    <message>
+        <source>Installed Marvin required</source>
+        <translation>Требуется установленный Marvin</translation>
+    </message>
+    <message>
+        <source>Could not open PR Testing</source>
+        <translation>Не удалось открыть окно приёмки</translation>
+    </message>
+</context>
+<context>
+    <name>ui.flight</name>
+    <message>
+        <source>Command shortcut requires Windows.</source>
+        <translation>Горячая клавиша Command доступна в Windows.</translation>
+    </message>
+</context>
+<context>
+    <name>ui.flight_hotkey</name>
+    <message>
+        <source>Press Ctrl or Alt and a main key.</source>
+        <translation>Нажмите сочетание с Ctrl или Alt и основной клавишей.</translation>
+    </message>
+    <message>
+        <source>Windows key shortcuts are reserved. Use Ctrl or Alt.</source>
+        <translation>Сочетания с Windows зарезервированы системой. Используйте Ctrl или Alt.</translation>
+    </message>
+    <message>
+        <source>Escape closes Command and cancels assignment. Choose another key.</source>
+        <translation>Escape закрывает Command и отменяет назначение. Выберите другую клавишу.</translation>
+    </message>
+    <message>
+        <source>Use Ctrl or Alt, optionally Shift, and a letter, number, function or navigation key.</source>
+        <translation>Используйте Ctrl или Alt, при необходимости Shift, и букву, цифру, F-клавишу или клавишу навигации.</translation>
+    </message>
+    <message>
+        <source>Each modifier can appear only once.</source>
+        <translation>Каждый модификатор можно указать только один раз.</translation>
+    </message>
+    <message>
+        <source>Add Ctrl or Alt to keep ordinary keys available for games and apps.</source>
+        <translation>Добавьте Ctrl или Alt: обычные клавиши должны оставаться доступными игре и приложениям.</translation>
+    </message>
+    <message>
+        <source>Windows reserves F12 for debugging. Choose another key.</source>
+        <translation>F12 зарезервирована Windows для отладчика. Выберите другую клавишу.</translation>
+    </message>
+</context>
+<context>
+    <name>ui.flight_state</name>
+    <message>
+        <source>TOTAL · {0}</source>
+        <translation>СУММА · {0}</translation>
+    </message>
+    <message>
+        <source>Plot a route to the system in game</source>
+        <translation>Проложите маршрут к системе в игре</translation>
+    </message>
+    <message>
+        <source>Game route leads to another system</source>
+        <translation>Игровой маршрут ведёт в другую систему</translation>
+    </message>
+    <message>
+        <source>System matches game route</source>
+        <translation>Система совпадает с игровым маршрутом</translation>
+    </message>
+    <message>
+        <source>In system · select a station in game</source>
+        <translation>Вы в системе · выберите станцию в игре</translation>
+    </message>
+    <message>
+        <source>Docking confirmed in Journal</source>
+        <translation>Стыковка подтверждена журналом</translation>
+    </message>
+    <message>
+        <source>Game session unconfirmed</source>
+        <translation>Нет подтверждения игровой сессии</translation>
+    </message>
+    <message>
+        <source>Docking</source>
+        <translation>Стыковка</translation>
+    </message>
+    <message>
+        <source>In system</source>
+        <translation>В системе</translation>
+    </message>
+    <message>
+        <source>Different route</source>
+        <translation>Другой путь</translation>
+    </message>
+    <message>
+        <source>En route</source>
+        <translation>В пути</translation>
+    </message>
+    <message>
+        <source>Target selected</source>
+        <translation>Цель выбрана</translation>
+    </message>
+    <message>
+        <source>System not copied · </source>
+        <translation>Система не скопирована · </translation>
+    </message>
+    <message>
+        <source>System copied · plot a route in game</source>
+        <translation>Система скопирована · проложите маршрут в игре</translation>
+    </message>
+    <message>
+        <source>Target</source>
+        <translation>Цель</translation>
+    </message>
+    <message>
+        <source>GUIDANCE</source>
+        <translation>СОПРОВОЖДЕНИЕ</translation>
+    </message>
+    <message>
+        <source>System</source>
+        <translation>Система</translation>
+    </message>
+    <message>
+        <source>Exploration target</source>
+        <translation>Цель исследования</translation>
+    </message>
+    <message>
+        <source>Body </source>
+        <translation>Тело </translation>
+    </message>
+    <message>
+        <source>FROM ARRIVAL</source>
+        <translation>ОТ ПРИБЫТИЯ</translation>
+    </message>
+    <message>
+        <source>ls</source>
+        <translation>св. с.</translation>
+    </message>
+    <message>
+        <source>Select body in game · </source>
+        <translation>Выберите тело в игре · </translation>
+    </message>
+    <message>
+        <source>Sample distance</source>
+        <translation>Разнесение проб</translation>
+    </message>
+    <message>
+        <source>EDGPT disconnected. Showing last observations.</source>
+        <translation>Нет связи с EDGPT. Показаны последние наблюдения.</translation>
+    </message>
+    <message>
+        <source>Move another {0} m away</source>
+        <translation>Ещё отойти на {0} м</translation>
+    </message>
+    <message>
+        <source>Threshold reached · check scanner</source>
+        <translation>Порог достигнут · сверьте сканер</translation>
+    </message>
+    <message>
+        <source>FROM SAMPLE</source>
+        <translation>ОТ ПРОБЫ</translation>
+    </message>
+    <message>
+        <source>m</source>
+        <translation>м</translation>
+    </message>
+    <message>
+        <source> · required {0} m</source>
+        <translation> · норма {0} м</translation>
+    </message>
+</context>
+<context>
+    <name>ui.flight_windows</name>
+    <message>
+        <source>{0} is already used by another app or Marvin action. Choose another shortcut.</source>
+        <translation>{0} уже занято другим приложением или действием Marvin. Выберите другое сочетание.</translation>
+    </message>
+    <message>
+        <source>Could not register {0}: Windows error {1}.</source>
+        <translation>Не удалось зарегистрировать {0}: ошибка Windows {1}.</translation>
+    </message>
+    <message>
+        <source>Could not change shortcut: Windows error {0}. Previous assignment retained.</source>
+        <translation>Не удалось заменить сочетание: ошибка Windows {0}. Предыдущее назначение сохранено.</translation>
+    </message>
+</context>
+<context>
+    <name>ui.formatting</name>
+    <message>
+        <source>Frame transfer to Codex allowed</source>
+        <translation>Разрешена передача кадра Codex</translation>
+    </message>
+    <message>
+        <source>External Codex accepted request</source>
+        <translation>Запрос принят внешним Codex</translation>
+    </message>
+    <message>
+        <source>Module enabled</source>
+        <translation>Модуль включён</translation>
+    </message>
+    <message>
+        <source>Module disabled</source>
+        <translation>Модуль выключен</translation>
+    </message>
+    <message>
+        <source>Access granted</source>
+        <translation>Доступ разрешён</translation>
+    </message>
+    <message>
+        <source>Access disabled</source>
+        <translation>Доступ отключён</translation>
+    </message>
+    <message>
+        <source>Response saved</source>
+        <translation>Ответ сохранён</translation>
+    </message>
+    <message>
+        <source>Task created</source>
+        <translation>Задача создана</translation>
+    </message>
+    <message>
+        <source>Cancellation requested</source>
+        <translation>Запрошена отмена</translation>
+    </message>
+    <message>
+        <source>Task complete</source>
+        <translation>Задача завершена</translation>
+    </message>
+    <message>
+        <source>Task cancelled</source>
+        <translation>Задача отменена</translation>
+    </message>
+    <message>
+        <source>Task failed</source>
+        <translation>Ошибка задачи</translation>
+    </message>
+    <message>
+        <source>Decision required</source>
+        <translation>Требуется решение</translation>
+    </message>
+    <message>
+        <source>Execution started</source>
+        <translation>Начато выполнение</translation>
+    </message>
+    <message>
+        <source>Some changes complete</source>
+        <translation>Часть изменений выполнена</translation>
+    </message>
+    <message>
+        <source>Review required</source>
+        <translation>Требуется сверка</translation>
+    </message>
+    <message>
+        <source>Operation denied</source>
+        <translation>Операция отклонена</translation>
+    </message>
+    <message>
+        <source>Plan prepared</source>
+        <translation>План подготовлен</translation>
+    </message>
+    <message>
+        <source>Plan approved</source>
+        <translation>План подтверждён</translation>
+    </message>
+    <message>
+        <source>Autonomous session opened</source>
+        <translation>Автономная сессия открыта</translation>
+    </message>
+    <message>
+        <source>Command allowed in session</source>
+        <translation>Команда разрешена в сессии</translation>
+    </message>
+    <message>
+        <source>Autonomous session stopped</source>
+        <translation>Автономная сессия остановлена</translation>
+    </message>
+    <message>
+        <source>Autonomous session expired</source>
+        <translation>Время автономной сессии истекло</translation>
+    </message>
+    <message>
+        <source>Result verified</source>
+        <translation>Результат проверен</translation>
+    </message>
+    <message>
+        <source>Operation cancelled</source>
+        <translation>Операция отменена</translation>
+    </message>
+    <message>
+        <source>Execution error</source>
+        <translation>Ошибка выполнения</translation>
+    </message>
+    <message>
+        <source>Plan expired</source>
+        <translation>Срок плана истёк</translation>
+    </message>
+    <message>
+        <source>MODULE</source>
+        <translation>МОДУЛЬ</translation>
+    </message>
+    <message>
+        <source>Change started</source>
+        <translation>Начато изменение</translation>
+    </message>
+    <message>
+        <source>Value verified</source>
+        <translation>Значение проверено</translation>
+    </message>
+    <message>
+        <source>Step {0} · {1}</source>
+        <translation>Шаг {0} · {1}</translation>
+    </message>
+    <message>
+        <source>Response via MCP</source>
+        <translation>Ответ через MCP</translation>
+    </message>
+    <message>
+        <source> · system operation</source>
+        <translation> · системная операция</translation>
+    </message>
+    <message>
+        <source> · background task</source>
+        <translation> · фоновая задача</translation>
+    </message>
+    <message>
+        <source>Your question</source>
+        <translation>Ваш вопрос</translation>
+    </message>
+    <message>
+        <source> s</source>
+        <translation> с</translation>
+    </message>
+    <message>
+        <source>Processing </source>
+        <translation>Обработка </translation>
+    </message>
+    <message>
+        <source>Time to response </source>
+        <translation>От отправки до ответа </translation>
+    </message>
+    <message>
+        <source>Response</source>
+        <translation>Ответ</translation>
+    </message>
+    <message>
+        <source>Request status</source>
+        <translation>Статус запроса</translation>
+    </message>
+</context>
+<context>
+    <name>ui.gameplay</name>
+    <message>
+        <source>TOTAL</source>
+        <translation>СУММА</translation>
+    </message>
+</context>
+<context>
+    <name>ui.hotkey</name>
+    <message>
+        <source>Global shortcut requires Windows.</source>
+        <translation>Глобальная клавиша доступна в Windows.</translation>
+    </message>
+    <message>
+        <source>Shortcut in use. Choose another.</source>
+        <translation>Сочетание занято. Выберите другое.</translation>
+    </message>
+</context>
+<context>
+    <name>ui.media</name>
+    <message>
+        <source>{0} in use or unavailable in Windows. Choose another shortcut.</source>
+        <translation>{0} занято или недоступно в Windows. Выберите другое сочетание.</translation>
+    </message>
+    <message>
+        <source>Could not change shortcut.</source>
+        <translation>Не удалось заменить сочетание.</translation>
+    </message>
+    <message>
+        <source>History deleted</source>
+        <translation>История удалена</translation>
+    </message>
+</context>
+<context>
+    <name>ui.panel</name>
+    <message>
+        <source>Open Control Center</source>
+        <translation>Открыть центр управления</translation>
+    </message>
+    <message>
+        <source>Marvin updates</source>
+        <translation>Обновления Marvin</translation>
+    </message>
+    <message>
+        <source>Hide in tray</source>
+        <translation>Скрыть в трей</translation>
+    </message>
+    <message>
+        <source>Pause input · no session</source>
+        <translation>Приостановить ввод · нет сеанса</translation>
+    </message>
+    <message>
+        <source>Disable remote access</source>
+        <translation>Отключить удалённый доступ</translation>
+    </message>
+    <message>
+        <source>Exit application</source>
+        <translation>Завершить приложение</translation>
+    </message>
+    <message>
+        <source>Appearance settings damaged. Using defaults.</source>
+        <translation>Параметры оформления повреждены. Использованы значения по умолчанию.</translation>
+    </message>
+    <message>
+        <source>Could not load QML Control Center</source>
+        <translation>Не удалось загрузить центр управления QML</translation>
+    </message>
+    <message>
+        <source>Test mode · PR #{0} · {1}</source>
+        <translation>Тестовый режим · PR #{0} · {1}</translation>
+    </message>
+    <message>
+        <source>Test mode</source>
+        <translation>Тестовый режим</translation>
+    </message>
+    <message>
+        <source>Open PR Testing on the taskbar. Use the normal Marvin shortcut for emergency return.</source>
+        <translation>Откройте приёмку на панели задач. Для аварийного возврата используйте обычный ярлык Marvin.</translation>
+    </message>
+    <message>
+        <source>PR Testing requires installed Marvin.</source>
+        <translation>Приёмка PR доступна в установленном Marvin.</translation>
+    </message>
+    <message>
+        <source>PR Testing already starting.</source>
+        <translation>Окно приёмки PR уже запускается.</translation>
+    </message>
+    <message>
+        <source>Could not start PR Testing ({0}).</source>
+        <translation>Не удалось запустить приёмку PR ({0}).</translation>
+    </message>
+    <message>
+        <source>Component status updated</source>
+        <translation>Состояние компонентов обновлено</translation>
+    </message>
+    <message>
+        <source>Could not save language. Check write permissions on the profile folder.</source>
+        <translation>Не удалось сохранить язык. Проверьте права записи в папку профиля.</translation>
+    </message>
+    <message>
+        <source>No response from music player.</source>
+        <translation>Нет ответа от музыкального плеера.</translation>
+    </message>
+    <message>
+        <source>Start</source>
+        <translation>Начните</translation>
+    </message>
+    <message>
+        <source>Check</source>
+        <translation>Проверьте</translation>
+    </message>
+    <message>
+        <source>Could not</source>
+        <translation>Не удалось</translation>
+    </message>
+    <message>
+        <source>No response from Marvin. Try again.</source>
+        <translation>Нет ответа от Marvin. Повторите действие.</translation>
+    </message>
+    <message>
+        <source>Local runtime disconnected · </source>
+        <translation>Нет связи с локальным runtime · </translation>
+    </message>
+    <message>
+        <source>Initiative settings not saved. Try again.</source>
+        <translation>Настройки инициативы не сохранены. Повторите попытку.</translation>
+    </message>
+    <message>
+        <source>Could not save appearance.json in Marvin profile.</source>
+        <translation>Не удалось сохранить appearance.json в профиле Marvin.</translation>
+    </message>
+    <message>
+        <source>Local runtime disconnected</source>
+        <translation>Нет связи с локальным runtime</translation>
+    </message>
+    <message>
+        <source>Could not save access rule. Check profile access and retry.</source>
+        <translation>Не удалось сохранить правило доступа. Проверьте доступ к профилю и повторите действие.</translation>
+    </message>
+    <message>
+        <source>Access stopped for this session. Could not save revocation to profile.</source>
+        <translation>Доступ остановлен в этом сеансе. Не удалось записать отзыв в профиль.</translation>
+    </message>
+    <message>
+        <source>Remote access disabled</source>
+        <translation>Удалённый доступ отключён</translation>
+    </message>
+    <message>
+        <source>Enabling…</source>
+        <translation>Включается…</translation>
+    </message>
+    <message>
+        <source>Disabling…</source>
+        <translation>Отключается…</translation>
+    </message>
+    <message>
+        <source>Client path</source>
+        <translation>Путь к клиенту</translation>
+    </message>
+    <message>
+        <source>Proxy port</source>
+        <translation>Порт прокси</translation>
+    </message>
+    <message>
+        <source>Proxy address</source>
+        <translation>Адрес прокси</translation>
+    </message>
+    <message>
+        <source>Route</source>
+        <translation>Маршрут</translation>
+    </message>
+    <message>
+        <source>expected ID starting with tunnel_…</source>
+        <translation>ожидается идентификатор вида tunnel_…</translation>
+    </message>
+    <message>
+        <source>enter 1 to 1024 characters</source>
+        <translation>нужна строка от 1 до 1024 символов</translation>
+    </message>
+    <message>
+        <source>enter an integer between 1 and 65535</source>
+        <translation>введите целое число от 1 до 65535</translation>
+    </message>
+    <message>
+        <source>enter an IP address or host name without scheme or path</source>
+        <translation>введите IP-адрес или имя узла без схемы и пути</translation>
+    </message>
+    <message>
+        <source>choose direct connection, HTTP or SOCKS5</source>
+        <translation>выберите прямое подключение, HTTP или SOCKS5</translation>
+    </message>
+    <message>
+        <source>Connection settings</source>
+        <translation>Параметры подключения</translation>
+    </message>
+    <message>
+        <source>unsupported field or value</source>
+        <translation>неподдерживаемое поле или значение</translation>
+    </message>
+    <message>
+        <source>Tunnel ID missing from saved profile. Enter Tunnel ID.</source>
+        <translation>Tunnel ID — в сохранённом профиле нет идентификатора. Введите Tunnel ID.</translation>
+    </message>
+    <message>
+        <source>Choose official tunnel-client</source>
+        <translation>Выберите официальный tunnel-client</translation>
+    </message>
+    <message>
+        <source>Check proxy address and port.</source>
+        <translation>Проверьте адрес и порт прокси.</translation>
+    </message>
+    <message>
+        <source>Local MCP: </source>
+        <translation>Локальный MCP: </translation>
+    </message>
+    <message>
+        <source>. Direct route without proxy.</source>
+        <translation>. Маршрут без прокси.</translation>
+    </message>
+    <message>
+        <source>Proxy TCP port available. tunnel-client checks authentication on connection.</source>
+        <translation>TCP-порт прокси доступен. Авторизацию проверяет tunnel-client при подключении.</translation>
+    </message>
+    <message>
+        <source>Folder or drive for file operations</source>
+        <translation>Папка или диск для файловых операций</translation>
+    </message>
+    <message>
+        <source>File location: </source>
+        <translation>Область файлов: </translation>
+    </message>
+    <message>
+        <source>Local drive access</source>
+        <translation>Доступ к локальным дискам</translation>
+    </message>
+    <message>
+        <source>Allow access to the following locations?
+</source>
+        <translation>Разрешить работу в следующих областях?
+</translation>
+    </message>
+    <message>
+        <source>
+Content and modification permissions are checked separately.</source>
+        <translation>
+Разрешения на содержимое и изменения проверяются отдельно.</translation>
+    </message>
+    <message>
+        <source>File location access revoked</source>
+        <translation>Область файлов отозвана</translation>
+    </message>
+    <message>
+        <source>Elite Dangerous Journal folder</source>
+        <translation>Папка журналов Elite Dangerous</translation>
+    </message>
+    <message>
+        <source>Choose working directory</source>
+        <translation>Выберите рабочий каталог</translation>
+    </message>
+    <message>
+        <source>Choose snippet to preview</source>
+        <translation>Выберите фрагмент для предпросмотра</translation>
+    </message>
+    <message>
+        <source>Open Marvin to verify the Dot event recipient.</source>
+        <translation>Откройте Marvin, чтобы проверить получателя событий Dot.</translation>
+    </message>
+    <message>
+        <source>Dot · Briefing ready. Open it from Overview.</source>
+        <translation>Dot · Брифинг готов. Его можно открыть с обзора системы.</translation>
+    </message>
+    <message>
+        <source>Could not open local approval window.</source>
+        <translation>Не удалось открыть окно локального решения.</translation>
+    </message>
+    <message>
+        <source>Report saved</source>
+        <translation>Отчёт сохранён</translation>
+    </message>
+    <message>
+        <source>History exported</source>
+        <translation>История экспортирована</translation>
+    </message>
+    <message>
+        <source>Check appearance setting.</source>
+        <translation>Проверьте значение параметра оформления.</translation>
+    </message>
+    <message>
+        <source>Game shortcut unavailable. Assign again.</source>
+        <translation>Игровое сочетание пока недоступно. Повторите назначение.</translation>
+    </message>
+    <message>
+        <source>Copied</source>
+        <translation>Скопировано</translation>
+    </message>
+    <message>
+        <source>Notification preview</source>
+        <translation>Предпросмотр уведомления</translation>
+    </message>
+    <message>
+        <source>Response preview</source>
+        <translation>Предпросмотр ответа</translation>
+    </message>
+    <message>
+        <source>**Short response** on the selected monitor.
+
+Size, position and appearance reflect your settings.</source>
+        <translation>**Короткий ответ** на выбранном мониторе.
+
+Размер, положение и оформление меняются вместе с настройками.</translation>
+    </message>
+    <message>
+        <source>Marvin test window</source>
+        <translation>Тестовое окно Marvin</translation>
+    </message>
+    <message>
+        <source>## Window settings
+
+| Setting | Value |
+| --- | --- |
+| Width | {0} px |
+| Margin | {1} px |
+| Text size | {2} px |
+| Opacity | {3}% |
+
+1. **Pin** keeps the response on screen.
+2. **Copy** saves the original Markdown.
+
+&gt; Preview uses current profile settings.
+
+</source>
+        <translation>## Параметры окна
+
+| Параметр | Значение |
+| --- | --- |
+| Ширина | {0} px |
+| Отступ | {1} px |
+| Размер текста | {2} px |
+| Непрозрачность | {3}% |
+
+1. **Закрепить** оставляет ответ на экране.
+2. **Скопировать** сохраняет исходный Markdown.
+
+&gt; Предпросмотр использует текущие настройки профиля.
+
+</translation>
+    </message>
+    <message>
+        <source>Invalid update session</source>
+        <translation>Неверный сеанс обновления</translation>
+    </message>
+</context>
+<context>
+    <name>ui.stations</name>
+    <message>
+        <source>Target or data changed. Check selection and retry.</source>
+        <translation>Цель или данные изменились. Проверьте выбор и повторите.</translation>
+    </message>
+</context>
+<context>
+    <name>ui.vision_probe</name>
+    <message>
+        <source>Local pixel check</source>
+        <translation>Локальная проверка пикселей</translation>
+    </message>
+</context>
 </TS>

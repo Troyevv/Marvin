@@ -1,5 +1,7 @@
 """Bootstrap of the machine-wide component. Only Windows Installer requests elevation."""
 
+from marvin.core.language import messages, tr
+
 import hashlib
 import os
 import platform
@@ -21,19 +23,21 @@ PRODUCT = "{F45A4468-A1D6-4DC5-B269-671147BD6F8A}"
 EXE_SIZE = 127488
 MSI_SIZE = 131072
 
-MESSAGES = {
-    "checking": "Проверяется исполнитель машинных операций.",
-    "installing": "Windows устанавливает компонент. Подтвердите штатный запрос UAC.",
-    "ready": "Исполнитель машинных операций готов.",
-    "optional": "Для машинных операций можно установить дополнительный компонент Windows.",
-    "declined": "Установка отменена. Пользовательские операции доступны.",
-    "unsafe": "Windows не подтвердила защищённость каталога или файла исполнителя.",
-    "package_invalid": "Проверка целостности встроенного пакета Marvin не прошла.",
-    "verify_failed": "После установки файл не прошёл проверку версии или целостности.",
-    "unsupported": "Машинные операции поддерживаются на Windows x64.",
-    "unavailable": "Не удалось проверить или установить компонент.",
-    "busy": "Windows Installer выполняет другую установку.",
-}
+@messages
+def MESSAGES():
+    return {
+        "checking": tr("core.component", "Checking machine operation worker."),
+        "installing": tr("core.component", "Windows is installing the component. Approve the Windows UAC prompt."),
+        "ready": tr("core.component", "Machine operation worker ready."),
+        "optional": tr("core.component", "An optional Windows component is available for machine operations."),
+        "declined": tr("core.component", "Installation cancelled. User operations remain available."),
+        "unsafe": tr("core.component", "Windows could not verify worker directory or file security."),
+        "package_invalid": tr("core.component", "Bundled Marvin package integrity check failed."),
+        "verify_failed": tr("core.component", "Installed file failed version or integrity check."),
+        "unsupported": tr("core.component", "Machine operations require Windows x64."),
+        "unavailable": tr("core.component", "Could not verify or install component."),
+        "busy": tr("core.component", "Windows Installer is installing another package."),
+    }
 
 
 class ComponentError(ValueError):
@@ -247,4 +251,4 @@ class Components:
                     pass
         except Exception as exc:  # noqa: BLE001 - this optional component cannot stop the runtime
             code = getattr(exc, "winerror", None) or getattr(exc, "errno", None)
-            self._status("unavailable", f" Код Windows: {code}." if code else "")
+            self._status("unavailable", tr("core.component", " Windows code: {0}.").format(code) if code else "")

@@ -1,5 +1,7 @@
 """Core-owned passive HUD and focusable Command over one presentation model."""
 
+from marvin.ui.language import qt_tr
+
 import os
 import time
 
@@ -71,7 +73,7 @@ class FlightHost(QObject):
         except ValueError as exc:
             self.hotkey_error = str(exc)
         else:
-            self.hotkey_error = self.native.configure_hotkey(canonical) if self.native else "Горячая клавиша Command доступна в Windows."
+            self.hotkey_error = self.native.configure_hotkey(canonical) if self.native else qt_tr("ui.flight", "Command shortcut requires Windows.")
             if self.native:
                 self.active_hotkey = self.native.active_hotkey
             if not self.hotkey_error:

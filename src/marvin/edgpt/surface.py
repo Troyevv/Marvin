@@ -1,4 +1,7 @@
+from .player_labels import localised
 """Project the current sampler from ordered Journal evidence, never saved UI state."""
+
+from marvin.core.language import tr
 
 import json
 import math
@@ -177,7 +180,7 @@ def cycles(db, base, session, address, start, facts, sources):
                 progress=None,
                 current=current,
                 has_article=bool(article(obs["genus"])),
-                name=ref.get("name") or obs["species_name"],
+                name=ref.get("name") or localised(obs["species_name"]),
                 base_cr=ref.get("base_cr"),
                 distance_m=ref.get("distance_m"),
                 id=ref.get("id"),
@@ -228,28 +231,28 @@ def episode(science, change):
     if (b["skipped"] or c["genus"] in b["skipped_genera"]) and c["state"] != "complete":
         return
     if c["state"] == "complete":
-        message = "Анализ завершён"
+        message = tr("edgpt.surface", "Analysis complete")
         if c["base_cr"]:
-            message += " · база " + number(c["base_cr"], " CR")
+            message += tr("edgpt.surface", " · base ") + number(c["base_cr"], " CR")
     elif progress == 3:
-        message = "Ожидается анализ"
+        message = tr("edgpt.surface", "Awaiting analysis")
     elif progress is None:
-        message = "Проба взята · начало цикла неизвестно"
+        message = tr("edgpt.surface", "Sample taken · cycle start unknown")
     else:
-        message = "Проба взята"
+        message = tr("edgpt.surface", "Sample taken")
         if c["distance_m"]:
-            message += f" · отойдите на {c['distance_m']} м"
+            message += tr("edgpt.surface", " · move {0} m away").format(c['distance_m'])
     value = f"{progress} / 3" if progress else "—"
     instrument = Instrument(
         "scan",
         "pulse",
-        "ОБРАЗЦЫ",
+        tr("edgpt.surface", "SAMPLES"),
         value,
         state=message,
         tone="success" if c["state"] == "complete" else "normal",
     )
     card = Card(
-        "exploration", c["name"] or "Органический образец", message, priority=2, instrument=instrument
+        "exploration", c["name"] or tr("edgpt.surface", "Organic sample"), message, priority=2, instrument=instrument
     ).wire(change)
     return dict(
         card,

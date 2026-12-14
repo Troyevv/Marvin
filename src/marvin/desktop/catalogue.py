@@ -1,5 +1,7 @@
 """One outbound SSH connection for the catalogue and authorized Desktop calls."""
 
+from marvin.core.language import messages, tr
+
 import asyncio
 import os
 import socket
@@ -47,7 +49,7 @@ class Snapshot(Model):
 def private_address(value):
     ip = ip_address(value.strip())
     if not any(ip in ip_network(net) for net in ("10.0.0.0/8", "192.168.0.0/16", "172.16.0.0/12", "fc00::/7")):
-        raise ValueError("Требуется IP-адрес в частной сети")
+        raise ValueError(tr("desktop.catalogue", "Private network IP address required"))
     return str(ip)
 
 
@@ -73,16 +75,18 @@ def ssh_binary():
     return Path("/usr/bin/ssh")
 
 
-TITLES = {
-    "get_info": "Сведения о сервере", "system_summary": "Сводка системы",
-    "list_processes": "Процессы", "list_services": "Службы", "run_diagnostic": "Диагностика",
-    "read_logs": "Журналы служб", "network_summary": "Состояние сети", "list_ports": "Сетевые порты",
-    "list_containers": "Контейнеры Docker", "n8n_status": "Состояние n8n",
-    "read_config": "Параметры конфигурации", "find_workflows": "Поиск сценариев n8n",
-    "get_workflow_schema": "Параметры сценария", "run_workflow": "Запуск сценария чтения",
-    "prepare_workflow": "Подготовка изменения", "get_operation": "Состояние операции",
-    "list_operations": "Список операций", "cancel_operation": "Отмена операции",
-}
+@messages
+def TITLES():
+    return {
+        "get_info": tr("desktop.catalogue", "Server details"), "system_summary": tr("desktop.catalogue", "System summary"),
+        "list_processes": tr("desktop.catalogue", "Processes"), "list_services": tr("desktop.catalogue", "Services"), "run_diagnostic": tr("desktop.catalogue", "Diagnostics"),
+        "read_logs": tr("desktop.catalogue", "Service logs"), "network_summary": tr("desktop.catalogue", "Network status"), "list_ports": tr("desktop.catalogue", "Network ports"),
+        "list_containers": tr("desktop.catalogue", "Docker containers"), "n8n_status": tr("desktop.catalogue", "n8n status"),
+        "read_config": tr("desktop.catalogue", "Configuration settings"), "find_workflows": tr("desktop.catalogue", "Find n8n workflows"),
+        "get_workflow_schema": tr("desktop.catalogue", "Workflow settings"), "run_workflow": tr("desktop.catalogue", "Run read-only workflow"),
+        "prepare_workflow": tr("desktop.catalogue", "Prepare change"), "get_operation": tr("desktop.catalogue", "Operation status"),
+        "list_operations": tr("desktop.catalogue", "List operations"), "cancel_operation": tr("desktop.catalogue", "Cancel operation"),
+    }
 
 
 def summary(tool):
@@ -245,13 +249,13 @@ class Catalogue:
                 raise ValueError
             return self.view()
         except (OSError, tunnel.NativeError):
-            raise ValueError("Не удалось сохранить данные подключения в профиле Windows.") from None
+            raise ValueError(tr("desktop.catalogue", "Could not save connection details in Windows profile.")) from None
         except ValueError:
             raise ValueError({
-                "server_pair_begin": "Начните название с буквы или цифры. Допустимы пробел, точка, дефис и подчёркивание.",
-                "server_pair_inspect": "Проверьте частный IP и полный ответ сервера для этого компьютера.",
-                "server_pair_confirm": "Проверьте отпечаток по доверенной консоли или начните сопряжение заново.",
-            }.get(cmd.op, "Не удалось прочитать данные подключения.")) from None
+                "server_pair_begin": tr("desktop.catalogue", "Start with a letter or digit. Spaces, dots, hyphens and underscores are allowed."),
+                "server_pair_inspect": tr("desktop.catalogue", "Check the private IP and full server response for this PC."),
+                "server_pair_confirm": tr("desktop.catalogue", "Verify the fingerprint in the trusted console or pair again."),
+            }.get(cmd.op, tr("desktop.catalogue", "Could not read connection details."))) from None
 
     def seal(self, name, model):
         atomic_write(self.path / name, protect_key(model.model_dump_json()))
@@ -282,13 +286,13 @@ class Catalogue:
         self.candidate = None
         invitation = Invitation.model_validate_json(answer)
         if self.pending is None or invitation.client != self.pending or invitation.device_id == self.pending.device_id:
-            raise ValueError("Ответ не соответствует этому компьютеру")
+            raise ValueError(tr("desktop.catalogue", "Response does not match this PC"))
         self.candidate = Connection(invitation=invitation, address=private_address(address))
         return {"fingerprint": fingerprint(invitation.host_key), "id": invitation.device_id}
 
     async def confirm(self, verified):
         if not self.candidate or verified.strip() != fingerprint(self.candidate.invitation.host_key):
-            raise ValueError("Отпечаток не совпадает. Сверьте его по доверенной консоли сервера.")
+            raise ValueError(tr("desktop.catalogue", "Fingerprint mismatch. Check the trusted server console."))
         await self.stop()
         self.seal("connection", self.candidate)
         self.problem = ""

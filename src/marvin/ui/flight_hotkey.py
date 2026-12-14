@@ -1,5 +1,7 @@
 """Portable spelling and Win32 values for the user-assigned Command shortcut."""
 
+from marvin.ui.language import qt_tr
+
 DEFAULT_HOTKEY = "Ctrl+F10"
 MODIFIERS = {"Ctrl": 2, "Alt": 1, "Shift": 4}
 KEYS = {
@@ -19,24 +21,24 @@ _NAMES.update({"control": "Ctrl", "return": "Enter", "pgup": "PageUp",
 def parse_hotkey(value):
     """Return (modifier mask, virtual key, canonical spelling), or a UI reason."""
     if not isinstance(value, str) or not value.strip():
-        raise ValueError("Нажмите сочетание с Ctrl или Alt и основной клавишей.")
+        raise ValueError(qt_tr("ui.flight_hotkey", "Press Ctrl or Alt and a main key."))
     parts = [part.strip() for part in value.split("+")]
     if parts[-1].casefold() == "backtab" and not any(part.casefold() == "shift" for part in parts[:-1]):
         parts.insert(0, "Shift")
     if any(part.casefold() in {"win", "meta", "super"} for part in parts):
-        raise ValueError("Сочетания с Windows зарезервированы системой. Используйте Ctrl или Alt.")
+        raise ValueError(qt_tr("ui.flight_hotkey", "Windows key shortcuts are reserved. Use Ctrl or Alt."))
     if any(part.casefold() in {"esc", "escape"} for part in parts):
-        raise ValueError("Escape закрывает Command и отменяет назначение. Выберите другую клавишу.")
+        raise ValueError(qt_tr("ui.flight_hotkey", "Escape closes Command and cancels assignment. Choose another key."))
     names = [_NAMES.get(part.casefold(), "") for part in parts]
     if not all(names) or not names or names[-1] not in KEYS or any(name not in MODIFIERS for name in names[:-1]):
-        raise ValueError("Используйте Ctrl или Alt, при необходимости Shift, и букву, цифру, F-клавишу или клавишу навигации.")
+        raise ValueError(qt_tr("ui.flight_hotkey", "Use Ctrl or Alt, optionally Shift, and a letter, number, function or navigation key."))
     modifiers, key = names[:-1], names[-1]
     if len(set(modifiers)) != len(modifiers):
-        raise ValueError("Каждый модификатор можно указать только один раз.")
+        raise ValueError(qt_tr("ui.flight_hotkey", "Each modifier can appear only once."))
     if not {"Ctrl", "Alt"}.intersection(modifiers):
-        raise ValueError("Добавьте Ctrl или Alt: обычные клавиши должны оставаться доступными игре и приложениям.")
+        raise ValueError(qt_tr("ui.flight_hotkey", "Add Ctrl or Alt to keep ordinary keys available for games and apps."))
     if key == "F12":
-        raise ValueError("F12 зарезервирована Windows для отладчика. Выберите другую клавишу.")
+        raise ValueError(qt_tr("ui.flight_hotkey", "Windows reserves F12 for debugging. Choose another key."))
     ordered = [name for name in MODIFIERS if name in modifiers]
     return sum(MODIFIERS[name] for name in ordered), KEYS[key], "+".join((*ordered, key))
 

@@ -1,5 +1,7 @@
 """Render the exact synthetic PNG shown locally for one Dot Vision request."""
 
+from marvin.ui.language import qt_tr
+
 import base64
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRect, Qt
@@ -65,7 +67,7 @@ def render_challenge(code, profile):
         painter.drawText(
             QRect(16, 178, 448, 42),
             Qt.AlignmentFlag.AlignCenter,
-            "Локальная проверка пикселей",
+            qt_tr("ui.vision_probe", "Local pixel check"),
         )
     finally:
         painter.end()

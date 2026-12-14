@@ -1,4 +1,6 @@
 """Collector lifecycle and source preferences owned by EDGPT."""
+
+from marvin.core.language import tr
 import asyncio
 import os
 import time
@@ -284,7 +286,7 @@ class EDGPT(Module):
 
     async def set_journal_folder(self, core, folder):
         if not folder.is_absolute() or not await asyncio.to_thread(folder.is_dir):
-            raise ValueError("Папка журналов недоступна")
+            raise ValueError(tr("edgpt.module", "Journal folder unavailable"))
         await asyncio.to_thread(
             core.run,
             lambda db: db.execute(

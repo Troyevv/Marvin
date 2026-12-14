@@ -1,4 +1,6 @@
 """One station search for trusted Command and the guarded EDGPT MCP adapter."""
+
+from marvin.core.language import tr
 import asyncio
 import json
 import time
@@ -368,7 +370,7 @@ class GalaxySearch:
                 self.task = self.intent = None
                 page = await asyncio.to_thread(task.result().model_dump)
                 if page["ship"]:
-                    page["ship"] = SHIPS.get(page["ship"].casefold(), ("Неизвестная модель",))[0]
+                    page["ship"] = SHIPS.get(page["ship"].casefold(), (tr("edgpt.galaxy", "Unknown model"),))[0]
                 return {"status": "done", "access": self.access, "page": page}
         return {"status": "loading" if self.task else "idle", "access": self.access}
 

@@ -1,5 +1,7 @@
 """Versioned profile settings. Only the runtime replaces settings.json."""
 
+from marvin.core.language import tr
+
 import ipaddress
 import json
 import os
@@ -31,7 +33,7 @@ class Route(Model):
                 re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
                 for label in value.split(".")
             ):
-                raise ValueError("Введите IP-адрес или имя узла без схемы и пути")
+                raise ValueError(tr("core.config", "Enter an IP address or host name without scheme or path"))
             return value
 
     def url(self):
@@ -113,14 +115,14 @@ def repair_settings(profile, confirm, revoke):
         StoredSettings.model_validate_json(backup)
     except (FileNotFoundError, ValueError):
         backup = None
-    action = ("Восстановить предыдущие параметры подключения в отключённом состоянии?" if backup is not None
-              else "Запустить Marvin в локальном режиме и настроить подключение заново?")
+    action = (tr("core.config", "Restore previous connection settings while disconnected?") if backup is not None
+              else tr("core.config", "Start Marvin locally and set up the connection again?"))
     previous = json.loads(backup) if backup is not None else {}
     if previous.get("tunnel_id"):
-        action += " Для безопасности прежние разрешения подключения будут отозваны. Вы сможете выдать их снова."
-    if not confirm("Не удалось прочитать настройки подключения. " + action +
-                   " Повреждённый файл будет сохранён. История и настройки модулей доступны в профиле."):
-        raise ValueError("Восстановление подключения отложено.")
+        action += tr("core.config", " Previous connection permissions will be revoked for safety. You can grant them again.")
+    if not confirm(tr("core.config", "Could not read connection settings. ") + action +
+                   tr("core.config", " The damaged file will be kept. History and module settings remain in the profile.")):
+        raise ValueError(tr("core.config", "Connection recovery deferred."))
     atomic_write(profile / f"settings.damaged-{uuid4().hex}.json", damaged)
     if previous.get("tunnel_id"):
         revoke()
@@ -132,7 +134,7 @@ def prepare_profile(profile: Path):
     profile.mkdir(mode=0o700, parents=True, exist_ok=True)
     if os.name != "nt":
         if profile.stat().st_uid != os.getuid():
-            raise PermissionError("Профиль принадлежит другому пользователю")
+            raise PermissionError(tr("core.config", "Profile belongs to another user"))
         profile.chmod(0o700)
         return
     import ntsecuritycon
@@ -161,7 +163,7 @@ def key_path(profile, tunnel_id):
 
 def protect_key(key):
     if os.name != "nt":
-        raise ValueError("На этом стенде задайте CONTROL_PLANE_API_KEY до запуска")
+        raise ValueError(tr("core.config", "Set CONTROL_PLANE_API_KEY before starting in this environment"))
     import win32crypt
 
     import pywintypes
@@ -170,7 +172,7 @@ def protect_key(key):
         return win32crypt.CryptProtectData(key.encode(), "Marvin", None, None, None, 1)
     except (pywintypes.error, OSError) as exc:
         raise ValueError(
-            "Ключ туннеля — не удалось защитить или сохранить ключ в текущем профиле Windows."
+            tr("core.config", "Tunnel key — could not protect or save the key in this Windows profile.")
         ) from exc
 
 
@@ -192,8 +194,8 @@ def read_key(profile, tunnel_id, fallback, sealed=None):
             )[1].decode()
         except (pywintypes.error, OSError, UnicodeError) as exc:
             raise ValueError(
-                "Ключ туннеля — Windows не смогла открыть сохранённый ключ текущего пользователя."
+                tr("core.config", "Tunnel key — Windows could not open this user’s saved key.")
             ) from exc
     if not fallback:
-        raise ValueError("Введите ключ туннеля в настройках")
+        raise ValueError(tr("core.config", "Enter tunnel key in Settings"))
     return fallback

@@ -1,5 +1,8 @@
 """Current-system read model over the same Journal facts as the Encyclopedia atlas."""
 
+from marvin.core.language import tr
+from .player_labels import localised
+
 import json
 from collections import defaultdict
 
@@ -202,7 +205,7 @@ def describe(bid, facts, address):
         landable=body.landable if body else None,
         gravity_g=body.gravity_g if body else None,
         temperature_k=body.temperature_k if body else None,
-        atmosphere=text(scan.get("Atmosphere")) if scan.get("Atmosphere") != "" else "Без атмосферы",
+        atmosphere=text(scan.get("Atmosphere")) if scan.get("Atmosphere") != "" else tr("edgpt.science", "No atmosphere"),
         discovered=truth(scan.get("WasDiscovered")),
         mapped=truth(scan.get("WasMapped")),
         footfalled=truth(scan.get("WasFootfalled")),
@@ -231,15 +234,15 @@ def recommend(bodies):
         distant = (b["arrival_ls"] or 0) >= 10000
         high = (b["estimate"] or {}).get("min_cr", 0) >= 10000000
         if b["landable"] is not True:
-            rank, note = 4, "Посадка невозможна" if b["landable"] is False else "Уточните возможность посадки"
+            rank, note = 4, tr("edgpt.science", "Cannot land") if b["landable"] is False else tr("edgpt.science", "Check landability")
         elif high:
-            rank, note = 0, "Высокая базовая оценка · от 10 млн CR по модели"
+            rank, note = 0, tr("edgpt.science", "High estimated base value · at least 10 M CR")
         elif b["siblings"]:
-            rank, note = 1, f"У одной планеты · {len(related)} · можно совместить"
+            rank, note = 1, tr("edgpt.science", "Same planet · {0} · combine visits").format(len(related))
         elif distant:
-            rank, note = 3, "Дальний перелёт · можно пропустить"
+            rank, note = 3, tr("edgpt.science", "Long trip · optional")
         else:
-            rank, note = 2, "Сравните виды после DSS" if not b["dss"] else "Сравните базовую ценность видов"
+            rank, note = 2, tr("edgpt.science", "Compare species after DSS") if not b["dss"] else tr("edgpt.science", "Compare base species values")
         b.update(
             rank=rank,
             reason=note,
@@ -276,7 +279,7 @@ def episode(science, change):
     address = science["system_address"]
     current = [b for b in bodies if not b["previous_visit"]]
     names = []
-    readings = [fact("Система", science["system"])]
+    readings = [fact(tr("edgpt.science", "System"), science["system"])]
     if action in ("Touchdown", "ApproachBody"):
         if action == "Touchdown" and change["details"].get("PlayerControlled") is not True:
             return
@@ -287,8 +290,8 @@ def episode(science, change):
         if not b:
             return
         key = action + "/" + bid
-        heading = b["name"] or "Цель исследования"
-        message = "Касание поверхности" if action == "Touchdown" else "Подлёт к цели"
+        heading = b["name"] or tr("edgpt.science", "Exploration target")
+        message = tr("edgpt.science", "Touchdown") if action == "Touchdown" else tr("edgpt.science", "Approaching target")
         value = number(b["signals"])
     elif action in ("FSDJump", "CarrierJump"):
         from datetime import datetime
@@ -303,27 +306,27 @@ def episode(science, change):
                 return
         except (TypeError, ValueError):
             return
-        key, heading = "arrival", "Ранее отмечены биосигналы"
-        value, message = str(len(bodies)), bodies[0]["name"] or "Проверьте в FSS"
+        key, heading = "arrival", tr("edgpt.science", "Previous biological signals")
+        value, message = str(len(bodies)), bodies[0]["name"] or tr("edgpt.science", "Check FSS")
     elif action in ("SAASignalsFound", "SAAScanComplete"):
         bid = body_id(change["details"].get("BodyID"))
         b = next((b for b in current if b["body_id"] == bid), None)
         if b is None:
             return
-        names = [g["localized"] or g["name"] or "Род неизвестен" for g in b["genera"]]
+        names = [localised(g["localized"]) or g["name"] or tr("edgpt.science", "Unknown genus") for g in b["genera"]]
         key = "dss/" + bid + "/" + ",".join(sorted(g["token"] for g in b["genera"]))
         heading = "DSS · " + (b["name"] or bid)
         value = str(len(names)) if names else number(b["signals"])
         if names and b["signals"] is not None:
-            readings = [fact("Биосигналы", number(b["signals"]))]
-        message = " · ".join(names[:3]) if names else "Карта готова · роды неизвестны"
+            readings = [fact(tr("edgpt.science", "Biological signals"), number(b["signals"]))]
+        message = " · ".join(names[:3]) if names else tr("edgpt.science", "Mapped · genera unknown")
     elif action == "FSSBodySignals":
         if not current or not biological(change["details"]):
             return
         key = "bio/" + str(sorted((b["body_id"], b["signals"]) for b in current))
-        heading, value = "FSS · биосигналы", number(science["signals"])
+        heading, value = tr("edgpt.science", "FSS · biological signals"), number(science["signals"])
         lead = current[0]
-        message = (lead["name"] or "Тело " + lead["body_id"]) + " · " + number(lead["arrival_ls"], " св. с.")
+        message = (lead["name"] or tr("edgpt.science", "Body ") + lead["body_id"]) + " · " + number(lead["arrival_ls"], tr("edgpt.science", " ls"))
     elif (
         action == "Scan"
         and current
@@ -332,7 +335,7 @@ def episode(science, change):
     ):
         lead = current[0]
         key = f"lead/{lead['body_id']}/{lead['rank']}"
-        heading = "Биоцель · " + (lead["name"] or lead["body_id"])
+        heading = tr("edgpt.science", "Biological target · ") + (lead["name"] or lead["body_id"])
         value, message = number(lead["signals"]), lead["reason"]
     else:
         if not science.get("fss_observed") or science["state"] == "unobserved":
@@ -340,23 +343,23 @@ def episode(science, change):
         seen, total = science["scanned"], science["total"]
         done = science["state"] in ("empty", "complete")
         key = "fss/" + str(4 if done else min(3, 4 * (seen or 0) // (total or 1)))
-        heading, value = "FSS · исследование", number(seen) + " / " + number(total)
+        heading, value = tr("edgpt.science", "FSS · exploration"), number(seen) + " / " + number(total)
         message = (
-            "Биосигналов не найдено"
+            tr("edgpt.science", "No biological signals found")
             if science["state"] == "empty"
-            else (f"Биоцелей · {len(bodies)}" if bodies else "Сканирование не завершено")
+            else (tr("edgpt.science", "Biological targets · {0}").format(len(bodies)) if bodies else tr("edgpt.science", "Scan incomplete"))
         )
     priority = 1 if key == "arrival" or key.startswith("lead/") or action == "ApproachBody" else 2
     instrument = Instrument(
         "discovery",
         "planet",
-        "ТЕЛА"
+        tr("edgpt.science", "BODIES")
         if key.startswith("fss/")
-        else "РОДЫ"
+        else tr("edgpt.science", "GENERA")
         if key.startswith("dss/") and names
-        else "БИОЦЕЛИ"
+        else tr("edgpt.science", "BIOLOGICAL TARGETS")
         if key == "arrival"
-        else "СИГНАЛЫ",
+        else tr("edgpt.science", "SIGNALS"),
         value,
         state=message,
         readings=readings,

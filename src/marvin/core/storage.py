@@ -1,5 +1,7 @@
 """One serialized connection per store. Online backups include committed WAL pages."""
 
+from marvin.core.language import tr
+
 import hashlib
 import os
 import tempfile
@@ -31,12 +33,12 @@ def legacy_identity(db, name, actual, version):
         return True
     if name == "dot" and {"settings", "events"} <= tables and "turns" not in tables:
         return False
-    raise ValueError("Несовместимая база Codex/Dot. Выберите копию профиля соответствующего модуля.")
+    raise ValueError(tr("core.storage", "Incompatible Codex/Dot database. Choose a profile copy for the corresponding module."))
 
 
 def verified(db):
     if db.execute("pragma quick_check").fetchall()[0][0] != "ok":
-        raise ValueError("Ошибка целостности SQLite")
+        raise ValueError(tr("core.storage", "SQLite integrity error"))
 
 
 def snapshot(db, path):
@@ -63,7 +65,7 @@ class Store:
     def __init__(self, profile: Path, name: str, *, migration_backup=True, schemas=None, lock=None):
         if sql.sqlite_version_info < (3, 51, 3):
             raise RuntimeError(
-                f"Требуется SQLite 3.51.3+; обнаружена {sql.sqlite_version}"
+                tr("core.storage", "SQLite 3.51.3+ required. Found {0}").format(sql.sqlite_version)
             )
         if schemas is None:
             from .catalog import CATALOG
@@ -85,9 +87,9 @@ class Store:
             foreign = actual != ident and (actual or version or populated)
             migrate_id = legacy_identity(self.db, name, actual, version)
             if (foreign and not migrate_id) or version > len(migrations):
-                raise ValueError(f"Несовместимая схема {name}; исходная БД сохранена")
+                raise ValueError(tr("core.storage", "Incompatible schema {0}. Original database retained").format(name))
             if self.db.execute("pragma journal_mode=WAL").fetchone()[0] != "wal":
-                raise RuntimeError("Для профиля требуется поддержка SQLite WAL")
+                raise RuntimeError(tr("core.storage", "Profile requires SQLite WAL support"))
             self.db.execute("pragma synchronous=FULL")
             if name == "edgpt":
                 self.db.execute("pragma foreign_keys=ON")
@@ -131,7 +133,7 @@ class Store:
     def restore(self, source):
         # Work on a private staged copy before touching the live database.
         if not source.is_file():
-            raise ValueError("Копия не найдена")
+            raise ValueError(tr("core.storage", "Backup missing"))
         with self.lock, tempfile.TemporaryDirectory(dir=self.path.parent) as tmp:
             with closing(
                 sql.connect(source.resolve().as_uri() + "?mode=ro", uri=True)
@@ -141,7 +143,7 @@ class Store:
                 actual = src.execute("pragma application_id").fetchone()[0]
                 migrate_id = legacy_identity(src, self.name, actual, version)
                 if (actual != ident and not migrate_id) or not 1 <= version <= len(migrations):
-                    raise ValueError("Копия другой БД или неизвестной версии схемы")
+                    raise ValueError(tr("core.storage", "Backup belongs to another database or an unknown schema version"))
                 snapshot(src, Path(tmp) / self.path.name)
             # Reuse the normal migration path on the staged copy.
             with closing(Store(Path(tmp), self.name, schemas=self.schemas)) as staged:

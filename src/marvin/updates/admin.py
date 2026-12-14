@@ -1,5 +1,7 @@
 """Refuse privileged runtimes before profile initialization."""
 
+from marvin.core.language import tr
+
 import os
 import time
 
@@ -35,8 +37,7 @@ def handoff(args, profile, installed):
                 return True
         except (OSError, ValueError, KeyError, TypeError):
             pass
-    raise LaunchDenied("Marvin работает только с обычными правами. Откройте его обычным двойным щелчком "
-                       "без «Запуска от имени администратора». Для отдельных операций Windows запросит подтверждение UAC.")
+    raise LaunchDenied(tr("updates.admin", "Marvin requires standard privileges. Double-click normally without Run as administrator. Windows will request UAC approval for individual operations."))
 
 
 def ordinary_shell():
@@ -68,7 +69,7 @@ def legacy_probe(nonce):
     with tx.exclusive(tx.WORK / "entry.lock", 45000):
         state = tx.read(tx.JOURNAL)
         if state["phase"] != "probe" or state["nonce"] != nonce or UUID(hex=nonce).hex != nonce:
-            raise LaunchDenied("Неизвестный сеанс проверки обновления.")
+            raise LaunchDenied(tr("updates.admin", "Unknown update verification session."))
         txn = tx.WORK / UUID(hex=state["id"]).hex
         marker = txn / "ordinary-probe"
         with marker.open("x", encoding="ascii") as output:
@@ -92,9 +93,8 @@ def legacy_probe(nonce):
                 import ctypes
                 import threading
                 threading.Thread(target=ctypes.windll.user32.MessageBoxW, daemon=True, args=(
-                    None, "Чтобы завершить обновление, откройте Marvin обычным двойным щелчком "
-                    "в той же учётной записи Windows, без запуска от администратора.",
-                    "Marvin · Обновление", 0x40)).start()
+                    None, tr("updates.admin", "To finish the update, double-click Marvin normally in the same Windows account without administrator privileges."),
+                    tr("updates.admin", "Marvin · Update"), 0x40)).start()
                 hint_at = None
             time.sleep(.15)
     finally:
@@ -117,7 +117,7 @@ def resume_probe(args):
     except FileNotFoundError:
         return
     if nonce != state["nonce"] or UUID(hex=nonce).hex != nonce:
-        raise LaunchDenied("Неизвестный сеанс проверки обновления.")
+        raise LaunchDenied(tr("updates.admin", "Unknown update verification session."))
     marker.unlink()
     args.port = state["port"]
     os.environ["MARVIN_UPDATE_PROBE"] = nonce

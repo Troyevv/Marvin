@@ -1,5 +1,7 @@
 """Local cockpit presentation contract. Inputs are committed R2.2 projection facts."""
 
+from marvin.core.language import messages, tr
+
 import hashlib
 import json
 from dataclasses import asdict, dataclass, field
@@ -7,7 +9,7 @@ from typing import Literal
 
 from .domains import organic_receipt
 from .player_labels import SHIPS, material, mission_goal, mission_name, utc_time
-from .player_labels import name as display_name
+from .player_labels import localised, name as display_name
 
 Category = Literal[
     "missions",
@@ -29,22 +31,26 @@ CATEGORIES = (
     "station",
     "commander",
 )
-LABELS = dict(
-    zip(
-        CATEGORIES,
-        (
-            "Миссии",
-            "Навигация",
-            "Предупреждения",
-            "Бой",
-            "Материалы",
-            "Исследования",
-            "Станции",
-            "Командир",
-        ),
-        strict=True,
+
+
+@messages
+def LABELS():
+    return dict(
+        zip(
+            CATEGORIES,
+            (
+                tr("edgpt.live_cards", "Missions"),
+                tr("edgpt.live_cards", "Navigation"),
+                tr("edgpt.live_cards", "Warnings"),
+                tr("edgpt.live_cards", "Combat"),
+                tr("edgpt.live_cards", "Materials"),
+                tr("edgpt.live_cards", "Exploration"),
+                tr("edgpt.live_cards", "Stations"),
+                tr("edgpt.live_cards", "Commander"),
+            ),
+            strict=True,
+        )
     )
-)
 
 
 def label(value, limit=96):
@@ -122,73 +128,79 @@ class Card:
         }
 
 
-STATUS = {
-    "active": "В работе",
-    "complete": "Готова к сдаче",
-    "completed": "Миссия сдана",
-    "failed": "Миссия провалена",
-    "abandoned": "Отказ от миссии",
-    "no_longer_active": "Вне списка активных",
-}
-ROUTE = {
-    "plotted": "Маршрут проложен",
-    "unverified_origin": "Начало маршрута не подтверждено",
-    "cleared": "Маршрут отменён",
-    "arrived": "Конечная точка достигнута",
-    "clear_pending": "Маршрут очищен · ожидается исход полёта",
-    "jump_interrupted": "Прыжок прерван",
-    "en_route": "На маршруте",
-    "off_route": "Отклонение от маршрута",
-    "relocated": "Маршрут прерван перемещением",
-    "stale_plan": "План маршрута устарел",
-    "ship_changed": "Маршрут прерван сменой корабля",
-}
+@messages
+def STATUS():
+    return {
+        "active": tr("edgpt.live_cards", "In progress"),
+        "complete": tr("edgpt.live_cards", "Ready to turn in"),
+        "completed": tr("edgpt.live_cards", "Mission turned in"),
+        "failed": tr("edgpt.live_cards", "Mission failed"),
+        "abandoned": tr("edgpt.live_cards", "Mission abandoned"),
+        "no_longer_active": tr("edgpt.live_cards", "No longer active"),
+    }
+
+
+@messages
+def ROUTE():
+    return {
+        "plotted": tr("edgpt.live_cards", "Route plotted"),
+        "unverified_origin": tr("edgpt.live_cards", "Route start unconfirmed"),
+        "cleared": tr("edgpt.live_cards", "Route cancelled"),
+        "arrived": tr("edgpt.live_cards", "Destination reached"),
+        "clear_pending": tr("edgpt.live_cards", "Route cleared · flight outcome pending"),
+        "jump_interrupted": tr("edgpt.live_cards", "Jump aborted"),
+        "en_route": tr("edgpt.live_cards", "On route"),
+        "off_route": tr("edgpt.live_cards", "Off route"),
+        "relocated": tr("edgpt.live_cards", "Route interrupted by relocation"),
+        "stale_plan": tr("edgpt.live_cards", "Route plan stale"),
+        "ship_changed": tr("edgpt.live_cards", "Route interrupted by ship change"),
+    }
 
 
 def mission_card(data, action="", previous=None):
     progress = data.get("objective_progress") or {}
     title = mission_name(data) or (
-        "Боевое задание" if data.get("KillCount") is not None else "Задание командира"
+        tr("edgpt.live_cards", "Combat mission") if data.get("KillCount") is not None else tr("edgpt.live_cards", "Commander mission")
     )
     current, total = progress.get("confirmed"), progress.get("required")
-    status = STATUS.get(data.get("status"), "Обновление миссии")
+    status = STATUS.get(data.get("status"), tr("edgpt.live_cards", "Mission update"))
     if action == "MissionAccepted":
-        status = "Миссия принята"
+        status = tr("edgpt.live_cards", "Mission accepted")
     elif action == "MissionRedirected":
-        status = "Новое назначение"
+        status = tr("edgpt.live_cards", "New destination")
     elif action == "CargoDepot" and current is not None:
-        status = "Цель поставки выполнена" if current == total else "Поставка"
+        status = tr("edgpt.live_cards", "Delivery target met") if current == total else tr("edgpt.live_cards", "Delivery")
     goal = mission_goal(data)
-    facts = [fact("Цель", goal)] if goal else []
+    facts = [fact(tr("edgpt.live_cards", "Target"), goal)] if goal else []
     if total is not None:
         confirmed = number(current)
         if previous is not None and previous.get("confirmed") is not None:
             confirmed = number(previous["confirmed"]) + " → " + confirmed
         facts += [
-            fact("Зачтено / цель", confirmed + " / " + number(total)),
-            fact("Осталось", number(progress.get("remaining"))),
+            fact(tr("edgpt.live_cards", "Credited / target"), confirmed + " / " + number(total)),
+            fact(tr("edgpt.live_cards", "Remaining"), number(progress.get("remaining"))),
         ]
     if progress.get("reason") == "journal_has_no_per_kill_mission_credit" and data.get("status") == "active":
-        status += " · Journal не сообщает зачёт убийств"
+        status += tr("edgpt.live_cards", " · Journal does not confirm kill credit")
     for name, value in (
         (
-            "Назначение",
+            tr("edgpt.live_cards", "Destination"),
             data.get("NewDestinationSystem") or data.get("DestinationSystem"),
         ),
         (
-            "Станция назначения",
+            tr("edgpt.live_cards", "Destination station"),
             data.get("NewDestinationStation")
             or data.get("DestinationStation")
             or data.get("DestinationSettlement"),
         ),
         (
-            "Награда",
+            tr("edgpt.live_cards", "Reward"),
             number(data["Reward"], " CR") if type(data.get("Reward")) is int and data["Reward"] >= 0 else None,
         ),
-        ("Сдача", data.get("observed_handover")),
-        ("Срок", utc_time(data.get("Expiry")) or None),
+        (tr("edgpt.live_cards", "Turn in"), data.get("observed_handover")),
+        (tr("edgpt.live_cards", "Deadline"), utc_time(data.get("Expiry")) or None),
     ):
-        if name in {"Назначение", "Станция назначения", "Сдача"}:
+        if name in {tr("edgpt.live_cards", "Destination"), tr("edgpt.live_cards", "Destination station"), tr("edgpt.live_cards", "Turn in")}:
             value = display_name(value)
         if value:
             facts.append(fact(name, value))
@@ -199,28 +211,28 @@ def mission_card(data, action="", previous=None):
             "success" if mode in {"complete", "completed"} or (current is not None and current == total)
             else "caution" if unknown else "normal")
     fields = {f["label"]: f for f in facts}
-    order = ("Сдача", "Награда") if finished else ("Цель", "Станция назначения", "Назначение", "Награда")
-    caption, value, unit = "МИССИЯ", "", ""
+    order = (tr("edgpt.live_cards", "Turn in"), tr("edgpt.live_cards", "Reward")) if finished else (tr("edgpt.live_cards", "Target"), tr("edgpt.live_cards", "Destination station"), tr("edgpt.live_cards", "Destination"), tr("edgpt.live_cards", "Reward"))
+    caption, value, unit = tr("edgpt.live_cards", "MISSION"), "", ""
     state = status.split(" · ")[0]
     if finished:
-        value = {"completed": "Сдана", "failed": "Провал", "abandoned": "Отказ"}.get(mode, "")
+        value = {"completed": tr("edgpt.live_cards", "Turned in"), "failed": tr("edgpt.live_cards", "Failed"), "abandoned": tr("edgpt.live_cards", "Abandoned")}.get(mode, "")
         if mode != "completed":
-            order = ("Цель",)
+            order = (tr("edgpt.live_cards", "Target"),)
     elif total is not None:
-        caption, value, unit = "ЗАЧТЕНО", "?" if unknown else number(current), "/ " + number(total)
+        caption, value, unit = tr("edgpt.live_cards", "CREDITED"), "?" if unknown else number(current), "/ " + number(total)
         if unknown:
-            state += " · зачёт неизвестен"
+            state += tr("edgpt.live_cards", " · progress unknown")
         elif progress.get("unit") == "items":
-            caption, value, unit = "ПОСТАВКА", number(current) + " / " + number(total), "ед."
-            order = ("Изменение", "Станция назначения", "Награда", "Назначение")
+            caption, value, unit = tr("edgpt.live_cards", "DELIVERY"), number(current) + " / " + number(total), tr("edgpt.live_cards", "units")
+            order = (tr("edgpt.live_cards", "Modify"), tr("edgpt.live_cards", "Destination station"), tr("edgpt.live_cards", "Reward"), tr("edgpt.live_cards", "Destination"))
             if action == "CargoDepot":
                 prior = (previous or {}).get("confirmed")
                 if current > 0 and (prior is None or current > prior):
-                    fields["Изменение"] = fact("Изменение", "Груз зачтён")
+                    fields[tr("edgpt.live_cards", "Modify")] = fact(tr("edgpt.live_cards", "Modify"), tr("edgpt.live_cards", "Cargo credited"))
                 if progress.get("remaining"):
-                    state = "Осталось доставить " + number(progress["remaining"], " ед.")
+                    state = tr("edgpt.live_cards", "Left to deliver ") + number(progress["remaining"], tr("edgpt.live_cards", " units"))
     elif action in {"MissionAccepted", "MissionRedirected"}:
-        value = "Принята" if action == "MissionAccepted" else "Новая цель"
+        value = tr("edgpt.live_cards", "Accepted") if action == "MissionAccepted" else tr("edgpt.live_cards", "New target")
     readings = [fields[k] for k in order if k in fields][:2]
     hud = Instrument("objective", "crosshair" if progress.get("unit") == "kills" else "flag",
                      caption, value, unit, state, tone, readings)
@@ -276,31 +288,31 @@ def route_card(data, jump=False):
     title = (
         system
         if jump and system
-        else ROUTE.get(status, "Гиперпрыжок" if jump else "Маршрут")
+        else ROUTE.get(status, tr("edgpt.live_cards", "Hyperspace jump") if jump else tr("edgpt.live_cards", "Route"))
     )
-    detail = ROUTE.get(status, "Гиперпрыжок") if jump else dest
+    detail = ROUTE.get(status, tr("edgpt.live_cards", "Hyperspace jump")) if jump else dest
     facts = []
     if jump:
-        facts.append(fact("Прыжок", number(data.get("JumpDist"), " св. л.")))
+        facts.append(fact(tr("edgpt.live_cards", "Jump"), number(data.get("JumpDist"), tr("edgpt.live_cards", " ly"))))
     current, total = data.get("jump_index"), data.get("total_jumps")
     if jump or total is not None:
         facts.extend(
             [
-                fact("Прыжок / всего", number(current) + " / " + number(total)),
-                fact("Осталось прыжков", number(data.get("remaining_jumps"))),
+                fact(tr("edgpt.live_cards", "Jump / total"), number(current) + " / " + number(total)),
+                fact(tr("edgpt.live_cards", "Jumps remaining"), number(data.get("remaining_jumps"))),
             ]
         )
     if jump or data.get("destination"):
         facts.extend(
             [
-                fact("Пройдено", number(data.get("flown_ly"), " св. л.")),
+                fact(tr("edgpt.live_cards", "Travelled"), number(data.get("flown_ly"), tr("edgpt.live_cards", " ly"))),
                 fact(
-                    "По маршруту осталось",
-                    number(data.get("remaining_route_ly"), " св. л."),
+                    tr("edgpt.live_cards", "Remaining on route"),
+                    number(data.get("remaining_route_ly"), tr("edgpt.live_cards", " ly")),
                 ),
                 fact(
-                    "Напрямую до цели",
-                    number(data.get("direct_to_destination_ly"), " св. л."),
+                    tr("edgpt.live_cards", "Direct to target"),
+                    number(data.get("direct_to_destination_ly"), tr("edgpt.live_cards", " ly")),
                 ),
             ]
         )
@@ -310,9 +322,9 @@ def route_card(data, jump=False):
     elif dest and jump:
         detail += " · " + dest
     if data.get("route_length_ly") is not None:
-        facts.append(fact("Длина плана", number(data["route_length_ly"], " св. л.")))
+        facts.append(fact(tr("edgpt.live_cards", "Planned distance"), number(data["route_length_ly"], tr("edgpt.live_cards", " ly"))))
     if data.get("FuelLevel") is not None:
-        facts.append(fact("Топливо", number(data["FuelLevel"], " т")))
+        facts.append(fact(tr("edgpt.live_cards", "Fuel"), number(data["FuelLevel"], tr("edgpt.live_cards", " t"))))
     metric = (
         number(current)
         if total is not None
@@ -320,7 +332,7 @@ def route_card(data, jump=False):
         if jump
         else ""
     )
-    unit = "/ " + number(total) if total is not None else "св. л." if jump else ""
+    unit = "/ " + number(total) if total is not None else tr("edgpt.live_cards", "ly") if jump else ""
     tone = (
         "success"
         if status == "arrived"
@@ -338,28 +350,28 @@ def route_card(data, jump=False):
     )
     telemetry = []
     for key, name, suffix in (
-        ("remaining_route_ly", "Осталось", " св. л."),
-        ("flown_ly", "Пройдено", " св. л."),
-        ("FuelLevel", "Топливо", " т"),
-        ("direct_to_destination_ly", "Напрямую", " св. л."),
-        ("route_length_ly", "Длина плана", " св. л."),
-        ("JumpDist", "Прыжок", " св. л."),
+        ("remaining_route_ly", tr("edgpt.live_cards", "Remaining"), tr("edgpt.live_cards", " ly")),
+        ("flown_ly", tr("edgpt.live_cards", "Travelled"), tr("edgpt.live_cards", " ly")),
+        ("FuelLevel", tr("edgpt.live_cards", "Fuel"), tr("edgpt.live_cards", " t")),
+        ("direct_to_destination_ly", tr("edgpt.live_cards", "Direct"), tr("edgpt.live_cards", " ly")),
+        ("route_length_ly", tr("edgpt.live_cards", "Planned distance"), tr("edgpt.live_cards", " ly")),
+        ("JumpDist", tr("edgpt.live_cards", "Jump"), tr("edgpt.live_cards", " ly")),
     ):
         if data.get(key) is not None:
             telemetry.append(fact(name, number(data[key], suffix)))
     hud = Instrument(
         "route",
         "flag" if status == "arrived" else "rocket-launch",
-        "ПРЫЖОК" if total is not None else "ДАЛЬНОСТЬ" if jump else "",
+        tr("edgpt.live_cards", "JUMP") if total is not None else tr("edgpt.live_cards", "RANGE") if jump else "",
         metric,
         unit,
-        ROUTE.get(status, "Гиперпрыжок"),
+        ROUTE.get(status, tr("edgpt.live_cards", "Hyperspace jump")),
         tone,
         telemetry,
         route_nodes(data.get("stops"), current),
     )
     if data.get("remaining_jumps") is not None and status != "arrived":
-        hud.state += " · осталось " + number(data["remaining_jumps"])
+        hud.state += tr("edgpt.live_cards", " · remaining ") + number(data["remaining_jumps"])
     hud.destination = dest
     return Card("navigation", title, detail, facts, current, total, 2, hud)
 
@@ -371,35 +383,35 @@ def activity_card(change):
         if type(amount) is not int or not 0 <= amount <= 2**53 - 1:
             amount = None
         candidates = d.get("candidate_missions", [])
-        facts = [fact("Награда", number(amount, " CR"))]
+        facts = [fact(tr("edgpt.live_cards", "Reward"), number(amount, " CR"))]
         target = str(d.get("Target") or "").casefold()
         model = SHIPS.get(target, (None,))[0] or {"cobra": "Cobra"}.get(target)
         if model:
-            facts.append(fact("Тип цели", model))
+            facts.append(fact(tr("edgpt.live_cards", "Target type"), model))
         if display_name(d.get("VictimFaction")):
-            facts.append(fact("Фракция цели", display_name(d["VictimFaction"])))
+            facts.append(fact(tr("edgpt.live_cards", "Target faction"), display_name(d["VictimFaction"])))
         readings = facts[1:3]
         links = [fact(title, goal) for title, goal in d.get("named_candidates", ())]
         facts.extend(links)
         status = (
-            "Зачёт в миссию не подтверждён"
+            tr("edgpt.live_cards", "Mission credit unconfirmed")
             if candidates
-            else "Награда зарегистрирована"
+            else tr("edgpt.live_cards", "Reward recorded")
         )
         hud = Instrument(
             "bounty",
             "crosshair",
-            "НАЧИСЛЕНО" if amount is not None else "НАГРАДА",
-            number(amount) if amount is not None else "Учтена",
-            "CR · ваучер" if amount is not None else "Сумма неизвестна",
+            tr("edgpt.live_cards.variant", "CREDITED") if amount is not None else tr("edgpt.live_cards", "REWARD"),
+            number(amount) if amount is not None else tr("edgpt.live_cards", "Recorded"),
+            tr("edgpt.live_cards", "CR · voucher") if amount is not None else tr("edgpt.live_cards", "Amount unknown"),
             status,
             "caution" if candidates else "normal",
             readings,
         )
         if len(links) > 2:
-            hud.state += f" · ещё в хронологии: {len(links) - 2}"
+            hud.state += tr("edgpt.live_cards", " · more in timeline: {0}").format(len(links) - 2)
         hud.quantity = amount if type(amount) in (float, int) else None
-        return Card("combat", "Боевая награда", status, facts, instrument=hud)
+        return Card("combat", tr("edgpt.live_cards", "Combat reward"), status, facts, instrument=hud)
     if (
         section == "inventory"
         and d.get("container", "").startswith("materials")
@@ -409,23 +421,23 @@ def activity_card(change):
         if type(delta) is not int or not delta:
             return None
         count = d.get("count")
-        stock = fact("В запасе", number(count, " ед.") if type(count) is int and count >= 0 else "Неизвестно")
+        stock = fact(tr("edgpt.live_cards", "In stock"), number(count, tr("edgpt.live_cards", " units")) if type(count) is int and count >= 0 else tr("edgpt.live_cards", "Unknown"))
         hud = Instrument(
             "stock",
             "cube",
-            "ПОЛУЧЕНО" if delta > 0 else "ИЗРАСХОДОВАНО",
+            tr("edgpt.live_cards", "RECEIVED") if delta > 0 else tr("edgpt.live_cards", "USED"),
             ("+" if delta > 0 else "") + number(delta),
-            "ед.",
-            "Материалы пополнены" if delta > 0 else "Материалы израсходованы",
+            tr("edgpt.live_cards", "units"),
+            tr("edgpt.live_cards", "Materials collected") if delta > 0 else tr("edgpt.live_cards", "Materials consumed"),
             "success" if delta > 0 else "normal",
             [stock],
         )
         hud.quantity = delta
         return Card(
             "inventory",
-            material(d.get("item")) or "Материал",
-            "Материалы",
-            [fact("Изменение", number(delta)), stock],
+            material(d.get("item")) or tr("edgpt.live_cards", "Material"),
+            tr("edgpt.live_cards", "Materials"),
+            [fact(tr("edgpt.live_cards", "Modify"), number(delta)), stock],
             instrument=hud,
         )
     if section == "exploration" and a in {
@@ -435,10 +447,10 @@ def activity_card(change):
     }:
         if a == "ScanOrganic":
             state = {
-                "Log": "Первый образец",
-                "Sample": "Образец взят",
-                "Analyse": "Анализ завершён",
-            }.get(d.get("ScanType"), "Органическое сканирование")
+                "Log": tr("edgpt.live_cards", "First sample"),
+                "Sample": tr("edgpt.live_cards", "Sample taken"),
+                "Analyse": tr("edgpt.live_cards", "Analysis complete"),
+            }.get(d.get("ScanType"), tr("edgpt.live_cards", "Organic scan"))
             hud = Instrument(
                 "scan",
                 "pulse",
@@ -447,39 +459,39 @@ def activity_card(change):
             )
             return Card(
                 "exploration",
-                display_name(d.get("Species_Localised")) or "Органический образец",
+                localised(d.get("Species_Localised")) or tr("edgpt.live_cards", "Organic sample"),
                 state,
                 instrument=hud,
             )
         if a == "SellOrganicData":
             receipt = organic_receipt(d)
             if receipt is None:
-                hud = Instrument("discovery", "planet", "ПРОДАЖА", "Учтена",
-                                 state="Сумма неизвестна · неполные данные", tone="caution")
+                hud = Instrument("discovery", "planet", tr("edgpt.live_cards", "SALE"), tr("edgpt.live_cards", "Recorded"),
+                                 state=tr("edgpt.live_cards", "Unknown amount · incomplete data"), tone="caution")
             else:
                 base, bonus = receipt
                 hud = Instrument(
-                    "discovery", "planet", "ПОЛУЧЕНО", number(base + bonus), "CR",
-                    "Продажа подтверждена · наборов " + str(len(d["BioData"])), "success",
-                    [fact("Базовая выплата", number(base, " CR")), fact("Фактический бонус", number(bonus, " CR"))],
+                    "discovery", "planet", tr("edgpt.live_cards", "RECEIVED"), number(base + bonus), "CR",
+                    tr("edgpt.live_cards", "Sale confirmed · sets ") + str(len(d["BioData"])), "success",
+                    [fact(tr("edgpt.live_cards", "Base payout"), number(base, " CR")), fact(tr("edgpt.live_cards", "Actual bonus"), number(bonus, " CR"))],
                 )
-            return Card("exploration", "Проданы биоданные", hud.state, hud.readings, priority=2, instrument=hud)
+            return Card("exploration", tr("edgpt.live_cards", "Biological data sold"), hud.state, hud.readings, priority=2, instrument=hud)
         return Card(
             "exploration",
-            "Запись Кодекса",
-            display_name(d.get("Name_Localised")),
+            tr("edgpt.live_cards", "Codex entry"),
+            localised(d.get("Name_Localised")),
             instrument=Instrument(
                 "discovery",
                 "planet",
-                state=display_name(d.get("Name_Localised")) or "Наблюдение записано",
+                state=localised(d.get("Name_Localised")) or tr("edgpt.live_cards", "Observation recorded"),
                 tone="success",
             ),
         )
     if section == "visits" and a in {"Docked", "Undocked", "CarrierJump"}:
         state = {
-            "Docked": "Стыковка завершена",
-            "Undocked": "Выход со станции",
-            "CarrierJump": "Перемещение авианосцем",
+            "Docked": tr("edgpt.live_cards", "Docked"),
+            "Undocked": tr("edgpt.live_cards", "Undocked"),
+            "CarrierJump": tr("edgpt.live_cards", "Fleet Carrier transfer"),
         }[a]
         title = (
             display_name(d.get("StationName"))
@@ -501,7 +513,7 @@ def activity_card(change):
     if a == "Promotion" and section == "state":
         return Card(
             "commander",
-            "Повышение ранга",
-            instrument=Instrument("rank", "flag", state="Новый ранг", tone="success"),
+            tr("edgpt.live_cards", "Promotion"),
+            instrument=Instrument("rank", "flag", state=tr("edgpt.live_cards", "New rank"), tone="success"),
         )
     return None

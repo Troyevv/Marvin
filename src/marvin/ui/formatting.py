@@ -1,3 +1,7 @@
+
+from marvin.core.language import descriptor
+from marvin.ui.language import qt_tr
+from marvin.core.language import messages
 from marvin.core.catalog import CATALOG
 from markdown_it import MarkdownIt
 
@@ -11,36 +15,44 @@ MARKDOWN.renderer.rules["table_open"] = lambda *args: (
 MARKDOWN.renderer.rules["th_open"] = lambda *args: '<th bgcolor="#303746">'
 
 MODULES = {k: m.ui for k, m in CATALOG.modules.items() if m.ui}
-GRANT_LABELS = {k: p.title for k, p in CATALOG.permissions.items()}
-EVENTS = {
-    "codex.transfer_authorized": "Разрешена передача кадра Codex",
-    "codex.turn_accepted": "Запрос принят внешним Codex",
-    "module.enabled": "Модуль включён",
-    "module.disabled": "Модуль выключен",
-    "grant.enabled": "Доступ разрешён",
-    "grant.disabled": "Доступ отключён",
-    "message.accept": "Ответ сохранён",
-    "job.submit": "Задача создана",
-    "job.cancel": "Запрошена отмена",
-    "job.succeeded": "Задача завершена",
-    "job.cancelled": "Задача отменена",
-    "job.failed": "Ошибка задачи",
-    "operation.awaiting_approval": "Требуется решение",
-    "operation.running": "Начато выполнение",
-    "operation.partially_succeeded": "Часть изменений выполнена",
-    "operation.needs_review": "Требуется сверка",
-    "operation.denied": "Операция отклонена",
-    "operation.prepared": "План подготовлен",
-    "operation.approved": "План подтверждён",
-    "operation.session_started": "Автономная сессия открыта",
-    "operation.session_authorized": "Команда разрешена в сессии",
-    "operation.session_revoked": "Автономная сессия остановлена",
-    "operation.session_expired": "Время автономной сессии истекло",
-    "operation.succeeded": "Результат проверен",
-    "operation.cancelled": "Операция отменена",
-    "operation.failed": "Ошибка выполнения",
-    "operation.expired": "Срок плана истёк",
-}
+
+
+@messages
+def GRANT_LABELS():
+    return {k: descriptor(p.title) for k, p in CATALOG.permissions.items()}
+
+
+@messages
+def EVENTS():
+    return {
+        "codex.transfer_authorized": qt_tr("ui.formatting", "Frame transfer to Codex allowed"),
+        "codex.turn_accepted": qt_tr("ui.formatting", "External Codex accepted request"),
+        "module.enabled": qt_tr("ui.formatting", "Module enabled"),
+        "module.disabled": qt_tr("ui.formatting", "Module disabled"),
+        "grant.enabled": qt_tr("ui.formatting", "Access granted"),
+        "grant.disabled": qt_tr("ui.formatting", "Access disabled"),
+        "message.accept": qt_tr("ui.formatting", "Response saved"),
+        "job.submit": qt_tr("ui.formatting", "Task created"),
+        "job.cancel": qt_tr("ui.formatting", "Cancellation requested"),
+        "job.succeeded": qt_tr("ui.formatting", "Task complete"),
+        "job.cancelled": qt_tr("ui.formatting", "Task cancelled"),
+        "job.failed": qt_tr("ui.formatting", "Task failed"),
+        "operation.awaiting_approval": qt_tr("ui.formatting", "Decision required"),
+        "operation.running": qt_tr("ui.formatting", "Execution started"),
+        "operation.partially_succeeded": qt_tr("ui.formatting", "Some changes complete"),
+        "operation.needs_review": qt_tr("ui.formatting", "Review required"),
+        "operation.denied": qt_tr("ui.formatting", "Operation denied"),
+        "operation.prepared": qt_tr("ui.formatting", "Plan prepared"),
+        "operation.approved": qt_tr("ui.formatting", "Plan approved"),
+        "operation.session_started": qt_tr("ui.formatting", "Autonomous session opened"),
+        "operation.session_authorized": qt_tr("ui.formatting", "Command allowed in session"),
+        "operation.session_revoked": qt_tr("ui.formatting", "Autonomous session stopped"),
+        "operation.session_expired": qt_tr("ui.formatting", "Autonomous session expired"),
+        "operation.succeeded": qt_tr("ui.formatting", "Result verified"),
+        "operation.cancelled": qt_tr("ui.formatting", "Operation cancelled"),
+        "operation.failed": qt_tr("ui.formatting", "Execution error"),
+        "operation.expired": qt_tr("ui.formatting", "Plan expired"),
+    }
 
 
 def module_rows(modules):
@@ -48,15 +60,15 @@ def module_rows(modules):
     for m in modules:
         name = m["name"]
         title, short, description, category, icon = m.get("ui") or MODULES.get(
-            name, (name, name, name, "МОДУЛЬ", "cube")
+            name, (name, name, name, qt_tr("ui.formatting", "MODULE"), "cube")
         )
         rows.append(
             dict(
                 m,
-                title=title,
-                short=short,
-                description=description,
-                category=category,
+                title=descriptor(title),
+                short=descriptor(short),
+                description=descriptor(description),
+                category=descriptor(category),
                 icon=icon,
             )
         )
@@ -72,10 +84,10 @@ def history_rows(page):
         row["subject"] = GRANT_LABELS.get(row["object_id"], row["object_id"])
         if row["event"].startswith("step."):
             _, ordinal, phase = row["event"].split(".")
-            label = {"intent": "Начато изменение", "applied": "Значение проверено"}.get(
+            label = {"intent": qt_tr("ui.formatting", "Change started"), "applied": qt_tr("ui.formatting", "Value verified")}.get(
                 phase, phase
             )
-            row["title"] = f"Шаг {int(ordinal) + 1} · {label}"
+            row["title"] = qt_tr("ui.formatting", "Step {0} · {1}").format(int(ordinal) + 1, label)
             row["module"] = "system"
         module = MODULES.get(row["module"], ("Marvin",))[0]
         if row["event"].startswith("grant."):
@@ -83,12 +95,12 @@ def history_rows(page):
         elif row["event"].startswith("module."):
             summary = MODULES.get(row["object_id"], (row["object_id"],))[0]
         elif row["kind"] == "message":
-            summary = "Ответ через MCP"
+            summary = qt_tr("ui.formatting", "Response via MCP")
         else:
             summary = module + (
-                " · системная операция"
+                qt_tr("ui.formatting", " · system operation")
                 if row["event"].startswith(("operation.", "step."))
-                else " · фоновая задача"
+                else qt_tr("ui.formatting", " · background task")
             )
         if "command" in row:
             row["title"] = "CMD" if row["title"] == "cmd" else "Windows PowerShell"
@@ -246,7 +258,7 @@ def dot_response_blocks(rich, answer, request):
         return escape(text).replace("\n", "<br>")
 
     blocks = [
-        {"type": "heading", "level": 3, "html": "Ваш вопрос"},
+        {"type": "heading", "level": 3, "html": qt_tr("ui.formatting", "Your question")},
         {"type": "quote", "html": plain(request["question"])},
     ]
     completed = request.get("answered_at")
@@ -255,20 +267,20 @@ def dot_response_blocks(rich, answer, request):
         sent = request.get("created")
 
         def duration(seconds):
-            return display_number(round(seconds, 1)) + " с"
+            return display_number(round(seconds, 1)) + qt_tr("ui.formatting", " s")
 
         times = []
         if started is not None and completed >= started:
-            times.append("Обработка " + duration(completed - started))
+            times.append(qt_tr("ui.formatting", "Processing ") + duration(completed - started))
         if sent is not None and completed >= sent:
-            times.append("От отправки до ответа " + duration(completed - sent))
+            times.append(qt_tr("ui.formatting", "Time to response ") + duration(completed - sent))
         if times:
             blocks.append({"type": "text", "html": plain(" · ".join(times))})
     blocks.append(
         {
             "type": "heading",
             "level": 3,
-            "html": "Ответ" if request["state"] == "answered" else "Статус запроса",
+            "html": qt_tr("ui.formatting", "Response") if request["state"] == "answered" else qt_tr("ui.formatting", "Request status"),
         }
     )
     if answer:
@@ -282,7 +294,7 @@ def response_text(message):
     rich = message.get("rich_response")
     if message.get("origin") == "dot_reply":
         parts = [
-            "Ваш вопрос",
+            qt_tr("ui.formatting", "Your question"),
             message["dot_request"]["question"],
             message.get("content_markdown", ""),
         ]

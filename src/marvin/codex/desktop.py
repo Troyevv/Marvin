@@ -1,4 +1,6 @@
 """Bind one Desktop consent and its transfer checks to one Codex task."""
+
+from marvin.core.language import tr
 import time
 from uuid import uuid4
 
@@ -11,7 +13,7 @@ class DesktopRecipient:
         self.providers = providers
         self.provider = provider
         self.check = check
-        self.destination = Destination("vision_provider", uuid4().hex, "OpenAI Codex · анализ снимка")
+        self.destination = Destination("vision_provider", uuid4().hex, tr("codex.desktop", "OpenAI Codex · screenshot analysis"))
 
     def require_available(self):
         self.check()

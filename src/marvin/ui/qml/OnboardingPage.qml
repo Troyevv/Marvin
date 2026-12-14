@@ -87,11 +87,11 @@ ColumnLayout {
             }
         }
     }
+    LanguageChoice { visible: wizard.step === "welcome"; Layout.maximumWidth: 960 }
     Heading { id: headline; Layout.fillWidth: true; title: wizard.titles[wizard.step]; subtitle: wizard.hints[wizard.step] }
     Card {
         Layout.maximumWidth: 960; Layout.fillWidth: true; spacing: 14
         visible: wizard.step === "welcome"
-        LanguageChoice {}
         Notice { Layout.fillWidth: true; visible: !!message; warning: true; message: panel.state.onboarding?.problem || "" }
         MarvinButton { visible: !!panel.state.onboarding?.problem; text: qsTranslate("OnboardingPage", "Restart setup"); onClicked: panel.setupStep("welcome", "restart") }
         Pair { Layout.fillWidth: true; label: qsTranslate("OnboardingPage", "System"); value: panel.state.onboarding?.system || qsTranslate("OnboardingPage", "Checking…") }

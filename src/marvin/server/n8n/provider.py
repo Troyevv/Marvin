@@ -1,5 +1,7 @@
 """Explicit, in-process n8n provider for the existing ServerRegistry."""
 
+from marvin.core.language import messages, tr
+
 import asyncio
 from threading import Lock
 from typing import Annotated, Literal
@@ -93,28 +95,30 @@ class WorkflowFailure(ServerFailure):
     domain_code: Literal["invalid_domain_input"] | None = None
 
 
-_MESSAGES = {
-    "conflict": "Ключ уже связан с другим запросом.",
-    "queue_full": "Дождитесь решения по предыдущим операциям.",
-    "workflow_not_found": "Workflow не найден.",
-    "workflow_disabled": "Workflow отключён.",
-    "stale_revision": "Редакция изменилась. Получите актуальную схему.",
-    CHANGED: "Публикация изменилась. Требуется новая редакция.",
-    UNVERIFIED: "Не удалось проверить опубликованную редакцию.",
-    "n8n_unavailable": "Источник n8n недоступен.",
-    "workflow_auth_failed": "Ошибка авторизации workflow.",
-    "workflow_endpoint_unavailable": "Опубликованный обработчик недоступен.",
-    "workflow_timeout": "Истёк срок выполнения workflow.",
-    "workflow_invalid_response": "Ответ workflow не прошёл проверку.",
-    "workflow_failed": "Workflow сообщил об ошибке.",
-    "size_limit": "Превышен допустимый размер данных workflow.",
-    "busy": "Достигнут лимит одновременных вызовов.",
-    "invalid_argument": "Проверьте параметры по схеме workflow.",
-    "needs_review": "Требуется сверка состояния.",
-    "permission_denied": "Проверьте локальные права сервера.",
-    "stale_target": "Набор инструментов изменился.",
-    "source_unavailable": "Не удалось получить результат workflow.",
-}
+@messages
+def _MESSAGES():
+    return {
+        "conflict": tr("server.n8n.provider", "Key already bound to another request."),
+        "queue_full": tr("server.n8n.provider", "Wait for decisions on previous operations."),
+        "workflow_not_found": tr("server.n8n.provider", "Workflow not found."),
+        "workflow_disabled": tr("server.n8n.provider", "Workflow disabled."),
+        "stale_revision": tr("server.n8n.provider", "Revision changed. Get current schema."),
+        CHANGED: tr("server.n8n.provider", "Publication changed. New revision required."),
+        UNVERIFIED: tr("server.n8n.provider", "Could not verify published revision."),
+        "n8n_unavailable": tr("server.n8n.provider", "n8n source unavailable."),
+        "workflow_auth_failed": tr("server.n8n.provider", "Workflow authorisation error."),
+        "workflow_endpoint_unavailable": tr("server.n8n.provider", "Published handler unavailable."),
+        "workflow_timeout": tr("server.n8n.provider", "Workflow timed out."),
+        "workflow_invalid_response": tr("server.n8n.provider", "Workflow response failed verification."),
+        "workflow_failed": tr("server.n8n.provider", "Workflow reported an error."),
+        "size_limit": tr("server.n8n.provider", "Workflow data size limit exceeded."),
+        "busy": tr("server.n8n.provider", "Concurrent call limit reached."),
+        "invalid_argument": tr("server.n8n.provider", "Check parameters against workflow schema."),
+        "needs_review": tr("server.n8n.provider", "State review required."),
+        "permission_denied": tr("server.n8n.provider", "Check local server permissions."),
+        "stale_target": tr("server.n8n.provider", "Tool set changed."),
+        "source_unavailable": tr("server.n8n.provider", "Could not get workflow result."),
+    }
 
 
 class WorkflowProvider(Module):
@@ -163,7 +167,7 @@ class WorkflowProvider(Module):
                     domain = "invalid_domain_input"
         message = _MESSAGES[code]
         if unknown:
-            message += " Исход неизвестен. До сверки повтор запрещён."
+            message += tr("server.n8n.provider", " Outcome unknown. Do not retry before verification.")
         return WorkflowFailure(request_id=request_id, device_id=self.registry.device_id,
                                code=code, message=message, dispatched=dispatched, unknown=unknown,
                                domain_code=domain)

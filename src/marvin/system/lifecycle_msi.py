@@ -1,5 +1,7 @@
 """Limited Windows Installer provider for a single current-user product registration."""
 
+from marvin.core.language import tr
+
 import ctypes
 from ctypes import wintypes
 from pathlib import Path
@@ -125,7 +127,7 @@ def registration(product):
     return target(
         material=before.model_dump(),
         name=name,
-        source="Windows Installer · пользователь",
+        source=tr("system.lifecycle_msi", "Windows Installer · user"),
         identity=product,
         version=get("VersionString"),
         publisher=get("Publisher"),

@@ -1,5 +1,7 @@
 """Core Audio in the runtime MTA. Never touch the endpoint/master volume."""
 
+from marvin.core.language import tr
+
 import ctypes as c
 from contextlib import ExitStack
 from uuid import UUID
@@ -163,20 +165,20 @@ def mixer(app, action="", value=0, expected=None, *, reasons=None):
         with ExitStack() as stack:
             found = list(candidates(stack, app))
             if not found:
-                return reject("Нет активного отдельного аудиопотока приложения. Включите воспроизведение.")
+                return reject(tr("media.audio", "No separate active application audio stream. Start playback."))
             if len(found) != 1:
-                return reject("У приложения несколько активных аудиопотоков. Оставьте один источник вывода.")
+                return reject(tr("media.audio", "Multiple audio streams active. Leave one output source."))
             volume, identity, pid = found[0]
             if action:
                 if (expected != identity or not matches(app, pid)
                         or psutil.Process(pid).create_time() != identity[2]):
-                    return reject("Устройство или процесс сменился. Дождитесь обновления громкости.")
+                    return reject(tr("media.audio", "Device or process changed. Wait for volume refresh."))
                 if action == "volume":
                     invoke(volume, 3, Float(value/100), Ptr())
                 elif action == "mute":
                     invoke(volume, 5, UInt(bool(value)), Ptr())
             return identity, round(100*out(volume, 4, kind=Float).value), bool(out(volume, 6, kind=UInt).value)
     except SharedAudio:
-        return reject("Общий поток нескольких процессов. Отдельная громкость недоступна.")
+        return reject(tr("media.audio", "Several processes share this stream. Separate volume unavailable."))
     except (OSError, ValueError, psutil.Error):
-        return reject("Windows не предоставила доступ к микшеру приложения.")
+        return reject(tr("media.audio", "Windows denied access to the application mixer."))

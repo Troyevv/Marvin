@@ -1,5 +1,7 @@
 """Presentation and input only. All listening state belongs to the runtime."""
 
+from marvin.ui.language import qt_tr
+
 import base64
 import os
 from collections import OrderedDict
@@ -43,10 +45,10 @@ class Shortcut(QAbstractNativeEventFilter):
             api = ctypes.windll.user32
             ident = 0x4101 if self.identifier != 0x4101 else 0x4102
             if not api.RegisterHotKey(None, ident, modifiers | 0x4000, key):
-                raise ValueError(f"{chord} занято или недоступно в Windows. Выберите другое сочетание.")
+                raise ValueError(qt_tr("ui.media", "{0} in use or unavailable in Windows. Choose another shortcut.").format(chord))
             if self.identifier and not api.UnregisterHotKey(None, self.identifier):
                 api.UnregisterHotKey(None, ident)
-                raise ValueError("Не удалось заменить сочетание.")
+                raise ValueError(qt_tr("ui.media", "Could not change shortcut."))
             self.identifier = ident
         return chord
 
@@ -218,7 +220,7 @@ class MediaHost(QObject):
                 if action == "delete" and "error" not in reply:
                     self.covers.images = OrderedDict()
                     self.results.emit({})
-                    self.feedback.emit("История удалена")
+                    self.feedback.emit(qt_tr("ui.media", "History deleted"))
                 self.revision = -2
                 self.panel.last_events = 0
 

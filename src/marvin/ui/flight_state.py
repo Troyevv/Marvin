@@ -5,6 +5,9 @@ module owns only the reading position and short-lived display admission;
 it never writes a game projection or calculates a game result.
 """
 
+from marvin.ui.language import qt_tr
+from marvin.core.language import messages
+
 from collections import OrderedDict
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -59,34 +62,36 @@ def combine(old, card):
     count = old.get("grouped", 1) + 1
     value = f"{total:+,}" if b["kind"] == "stock" else f"{total:,}"
     return dict(card, grouped=count, instrument=dict(b, quantity=total, value=value.replace(",", " "),
-                                                     caption=f"СУММА · {count}"))
+                                                     caption=qt_tr("ui.flight_state", "TOTAL · {0}").format(count)))
 
 
-GUIDE_NOTES = {
-    "awaiting_route": "Проложите маршрут к системе в игре",
-    "other_route": "Игровой маршрут ведёт в другую систему",
-    "en_route": "Система совпадает с игровым маршрутом",
-    "in_system": "Вы в системе · выберите станцию в игре",
-    "docked": "Стыковка подтверждена журналом",
-    "unavailable": "Нет подтверждения игровой сессии",
-}
+@messages
+def GUIDE_NOTES():
+    return {
+        "awaiting_route": qt_tr("ui.flight_state", "Plot a route to the system in game"),
+        "other_route": qt_tr("ui.flight_state", "Game route leads to another system"),
+        "en_route": qt_tr("ui.flight_state", "System matches game route"),
+        "in_system": qt_tr("ui.flight_state", "In system · select a station in game"),
+        "docked": qt_tr("ui.flight_state", "Docking confirmed in Journal"),
+        "unavailable": qt_tr("ui.flight_state", "Game session unconfirmed"),
+    }
 
 
 def station_card(guide):
     target, status = guide["target"], guide["status"]
     arrived = status == "docked"
-    hero = {"docked": "Стыковка", "in_system": "В системе", "other_route": "Другой путь",
-            "en_route": "В пути"}.get(status, "Цель выбрана")
+    hero = {"docked": qt_tr("ui.flight_state", "Docking"), "in_system": qt_tr("ui.flight_state", "In system"), "other_route": qt_tr("ui.flight_state", "Different route"),
+            "en_route": qt_tr("ui.flight_state", "En route")}.get(status, qt_tr("ui.flight_state", "Target selected"))
     note = GUIDE_NOTES.get(status, "")
     if target["clipboard"] == "failed":
-        note = "Система не скопирована · " + note
+        note = qt_tr("ui.flight_state", "System not copied · ") + note
     elif target["clipboard"] == "copied" and status == "awaiting_route":
-        note = "Система скопирована · проложите маршрут в игре"
+        note = qt_tr("ui.flight_state", "System copied · plot a route in game")
     return dict(semantic_key="guide/" + target["target_id"] + "/" + status, category="navigation",
-                category_name="Цель", level=2, current=True, title=target["name"],
-                instrument=dict(kind="dock", glyph="flag", caption="СОПРОВОЖДЕНИЕ", value=hero,
+                category_name=qt_tr("ui.flight_state", "Target"), level=2, current=True, title=target["name"],
+                instrument=dict(kind="dock", glyph="flag", caption=qt_tr("ui.flight_state", "GUIDANCE"), value=hero,
                                 tone="success" if arrived else "normal", state=note,
-                                readings=[dict(label="Система", value=target["system"])]))
+                                readings=[dict(label=qt_tr("ui.flight_state", "System"), value=target["system"])]))
 
 
 class FlightState:
@@ -200,13 +205,13 @@ class FlightState:
                 stamp = datetime.fromtimestamp(now).astimezone().isoformat()
                 key = "selected/" + research["system_address"] + "/" + b["body_id"] + "/" + stamp
                 distance = b["arrival_ls"]
-                self.admit([dict(semantic_key=key, category="exploration", category_name="Цель исследования",
+                self.admit([dict(semantic_key=key, category="exploration", category_name=qt_tr("ui.flight_state", "Exploration target"),
                                  live=True, scope=self.scope[0], session=self.scope[1], effective_at=stamp,
                                  science=research["system_address"], selected_body=b["body_id"], level=3,
-                                 title=b["name"] or "Тело " + b["body_id"],
-                                 instrument=dict(kind="discovery", glyph="planet", caption="ОТ ПРИБЫТИЯ",
+                                 title=b["name"] or qt_tr("ui.flight_state", "Body ") + b["body_id"],
+                                 instrument=dict(kind="discovery", glyph="planet", caption=qt_tr("ui.flight_state", "FROM ARRIVAL"),
                                                  value="—" if distance is None else f"{distance:,.0f}".replace(",", " "),
-                                                 unit="св. с.", state="Выберите тело в игре · " + b["reason"]))],
+                                                 unit=qt_tr("ui.flight_state", "ls"), state=qt_tr("ui.flight_state", "Select body in game · ") + b["reason"]))],
                            duration=duration, now=now)
         self.science_pending = False
         if self.confirm_on_close and self.navigation_enabled and self.connected:
@@ -242,9 +247,9 @@ class FlightState:
             return
         key = f'science/spacing/{cycle["revision"]}/{ready}'
         card = dict(semantic_key=key, science=self.snapshot["system_address"], spacing=True,
-                    category="exploration", category_name="Разнесение проб", level=2, live=True,
+                    category="exploration", category_name=qt_tr("ui.flight_state", "Sample distance"), level=2, live=True,
                     sample=cycle["revision"], scope=self.scope[0], session=self.scope[1],
-                    effective_at=pos["position_time"], title=cycle.get("name") or "Разнесение проб")
+                    effective_at=pos["position_time"], title=cycle.get("name") or qt_tr("ui.flight_state", "Sample distance"))
         self.admit([card], duration=duration, now=now)
 
     def accept(self, snapshot, *, monotonic=None, duration=5, now=None, reset=False):
@@ -443,7 +448,7 @@ class FlightState:
         value["active"] = self.connected and bool(value.get("active"))
         if not self.connected and self.snapshot:
             value.update(status="unavailable", reason="ipc_unavailable",
-                         reason_text="Нет связи с EDGPT. Показаны последние наблюдения.")
+                         reason_text=qt_tr("ui.flight_state", "EDGPT disconnected. Showing last observations."))
         self._expire(now)
         # Let late SAASignalsFound refine the same map before its first visible frame.
         candidates = [c for c in self.transients.values()
@@ -479,9 +484,9 @@ class FlightState:
             if not norm or not -1 <= now - stamp <= 5:
                 value["primary"] = None
             else:
-                state = f"Ещё отойти на {norm - metres} м" if metres < norm else "Порог достигнут · сверьте сканер"
+                state = qt_tr("ui.flight_state", "Move another {0} m away").format(norm - metres) if metres < norm else qt_tr("ui.flight_state", "Threshold reached · check scanner")
                 value["primary"] = dict(winner.card, instrument=dict(kind="scan", glyph="pulse",
-                    caption="ОТ ПРОБЫ", value=str(metres), unit="м", state=state + f" · норма {norm} м"))
+                    caption=qt_tr("ui.flight_state", "FROM SAMPLE"), value=str(metres), unit=qt_tr("ui.flight_state", "m"), state=state + qt_tr("ui.flight_state", " · required {0} m").format(norm)))
         return value
 
     def target(self):

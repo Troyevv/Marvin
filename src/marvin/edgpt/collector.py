@@ -1,5 +1,7 @@
 """Incremental directory reconciliation with bounded pages of persisted source names."""
 
+from marvin.core.language import tr
+
 import hashlib
 import os
 import time
@@ -64,7 +66,7 @@ def sidecar(db, source, path):
         stamp = signature(info)
         # Equal size and timestamps do not imply equal bytes on Windows.
         if info.st_size > MAX_RECORD:
-            raise InputError("Превышен предел размера снимка")
+            raise InputError(tr("edgpt.collector", "Snapshot exceeds size limit"))
         with path.open("rb") as stream:
             raw = stream.read(info.st_size + 1)
             if (
@@ -72,12 +74,12 @@ def sidecar(db, source, path):
                 or signature(os.fstat(stream.fileno())) != stamp
                 or signature(path.stat()) != stamp
             ):
-                raise InputError("Идёт перезапись")
+                raise InputError(tr("edgpt.collector", "Rewrite in progress"))
         current = hashlib.sha256(raw).digest()
         if current != digest:
             data = parse(raw)
             if not data:
-                raise InputError("Пустой снимок")
+                raise InputError(tr("edgpt.collector", "Empty snapshot"))
             latest = db.execute(
                 """INSERT INTO observations(kind,source,filename,event,source_time,observed_at,raw)
                    VALUES('snapshot',?,?,?,?,?,?)""",

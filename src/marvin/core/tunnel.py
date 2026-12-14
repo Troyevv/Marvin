@@ -1,5 +1,7 @@
 """Own the official EDGPT-compatible client. Only its control plane uses the route."""
 
+from marvin.core.language import tr
+
 from datetime import datetime, timezone
 import http.client
 import json
@@ -75,7 +77,7 @@ def init_client_profile(binary, settings, port, profile):
         generated = Path(staging) / "marvin.yaml"
         if code or not generated.is_file():
             raise ValueError(
-                f"Команда init не создала профиль Marvin (код {code}). Проверьте Tunnel ID и права записи в профиль."
+                tr("core.tunnel", "The init command failed to create a Marvin profile (code {0}). Check Tunnel ID and profile write permissions.").format(code)
             )
         os.replace(generated, directory / "marvin.yaml")
     return directory
@@ -267,7 +269,7 @@ def verify_socks(binary, settings, directory, profile, cancel):
                 code = child.poll()
                 if code is not None:
                     raise ValueError(
-                        f"локальная проверка SOCKS5 завершилась с кодом {code}"
+                        tr("core.tunnel", "local SOCKS5 check exited with code {0}").format(code)
                     )
                 try:
                     peer, _ = listener.accept()
@@ -283,7 +285,7 @@ def verify_socks(binary, settings, directory, profile, cancel):
                 break
         finally:
             terminate(child)
-        raise ValueError("не подтверждена передача через HTTPS_PROXY по SOCKS5")
+        raise ValueError(tr("core.tunnel", "SOCKS5 transfer via HTTPS_PROXY unconfirmed"))
 
 
 class Tunnel:
@@ -322,10 +324,10 @@ class Tunnel:
         if cancel is None:
             cancel = threading.Event()
         self.user_disconnected = False
-        self.stage = "Проверка совместимости tunnel-client…"
+        self.stage = tr("core.tunnel", "Checking tunnel-client compatibility…")
         try:
             if not settings.tunnel_id:
-                raise ValueError("Укажите Tunnel ID")
+                raise ValueError(tr("core.tunnel", "Enter Tunnel ID"))
             key = read_key(self.profile, settings.tunnel_id, self.fallback_key, sealed)
             self.client, self.notices = resolve(
                 settings,
@@ -360,7 +362,7 @@ class Tunnel:
         except (ValueError, RuntimeError) as exc:
             self.error = str(exc)
         except (NativeError, OSError, subprocess.SubprocessError) as exc:
-            self.error = f"Ошибка запуска tunnel-client ({type(exc).__name__})"
+            self.error = tr("core.tunnel", "Could not start tunnel-client ({0})").format(type(exc).__name__)
 
         finally:
             self.stage = None
@@ -415,7 +417,7 @@ class Tunnel:
             "proxy": proxy,
             "configured": bool(settings.tunnel_id),
             "automatic": settings.connect_at_start,
-            "admin_probe": "Ожидание запуска клиента",
+            "admin_probe": tr("core.tunnel", "Waiting for client startup"),
             "process": "stopped",
             "pid": None,
             "stage": self.stage,
@@ -434,14 +436,14 @@ class Tunnel:
             if code is not None:
                 result.update(
                     process="exited",
-                    error=f"tunnel-client {self.client.version} завершился с кодом {code}. Проверьте Tunnel ID, ключ и выбранный маршрут, затем повторите подключение.",
+                    error=tr("core.tunnel", "tunnel-client {0} exited with code {1}. Check Tunnel ID, key and route, then reconnect.").format(self.client.version, code),
                 )
             else:
                 result["process"] = "running"
                 result["pid"] = self.child.pid
                 try:
                     result["admin_probe"] = (
-                        "Клиент ещё не опубликовал адрес диагностики"
+                        tr("core.tunnel", "Client has not published diagnostics address yet")
                     )
                     url = urlsplit(self.health.read_text(encoding="utf-8-sig").strip())
                     if (
@@ -451,9 +453,9 @@ class Tunnel:
                     ):
                         result["client_readiness"] = readiness(url.port)
                         result["admin_probe"] = (
-                            "Диагностика отвечает"
+                            tr("core.tunnel", "Diagnostics responding")
                             if result["client_readiness"] != "unknown"
-                            else "Адрес опубликован, endpoint не отвечает"
+                            else tr("core.tunnel", "Address published, endpoint unresponsive")
                         )
                         result["control_plane"], result["control_http_status"] = (
                             component(url.port, "control-plane")
@@ -465,23 +467,23 @@ class Tunnel:
         if not result["error"] and settings.connect_at_start:
             if proxy == "unreachable":
                 result["error"] = (
-                    f"Прокси {route.host}:{route.port} недоступен. Запустите прокси и проверьте порт в настройках."
+                    tr("core.tunnel", "Proxy {0}:{1} unavailable. Start the proxy and check the configured port.").format(route.host, route.port)
                 )
             elif result["control_http_status"] == 401:
-                result["error"] = "OpenAI отклонил ключ (HTTP 401). Создайте новый ключ для туннеля и замените его в Marvin."
+                result["error"] = tr("core.tunnel", "OpenAI rejected the key (HTTP 401). Create a new tunnel key and replace it in Marvin.")
             elif result["control_http_status"] == 403:
-                result["error"] = "Доступ запрещён (HTTP 403). Проверьте организацию, номер туннеля и права Read и Use."
+                result["error"] = tr("core.tunnel", "Access denied (HTTP 403). Check organisation, Tunnel ID and Read and Use permissions.")
             elif result["control_http_status"] == 429:
-                result["error"] = "OpenAI ограничил частоту запросов (HTTP 429). Подождите и повторите проверку."
+                result["error"] = tr("core.tunnel", "OpenAI rate limit reached (HTTP 429). Wait and retry.")
             elif (result["control_http_status"] or 0) >= 500:
-                result["error"] = "Сервис OpenAI временно недоступен. Повторите проверку позднее."
+                result["error"] = tr("core.tunnel", "OpenAI service temporarily unavailable. Retry later.")
             elif result["control_plane"].startswith(("degraded/", "error/")):
                 result["error"] = (
-                    "Диагностика control-plane сообщает об ошибке. Проверьте маршрут и параметры туннеля."
+                    tr("core.tunnel", "Control plane diagnostics reported an error. Check route and tunnel settings.")
                 )
             elif result["mcp_probe"].startswith(("degraded/", "error/")):
                 result["error"] = (
-                    "Клиент не смог подключиться к локальному MCP. Проверьте адрес и состояние runtime."
+                    tr("core.tunnel", "Client could not connect to local MCP. Check address and runtime status.")
                 )
         return self.describe(result)
 

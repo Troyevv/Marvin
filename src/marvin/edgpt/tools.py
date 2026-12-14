@@ -1,5 +1,7 @@
 """MCP adapters. The server validates grants again after every call."""
 
+from marvin.core.language import tr
+
 import asyncio
 import json
 from datetime import UTC
@@ -75,9 +77,9 @@ def interval(start, end):
 
 def register(gateway, module):
     gateway.errors.update(
-        edgpt_response_too_large="Ответ прежнего инструмента слишком велик. Используйте постраничный запрос EDGPT.",
-        not_found="Запись или игровая сессия не найдена.",
-        stale_cursor="Данные или условия запроса изменились. Начните чтение с первой страницы.",
+        edgpt_response_too_large=tr("edgpt.tools", "Legacy tool response too large. Use a paginated EDGPT query."),
+        not_found=tr("edgpt.tools", "Entry or game session missing."),
+        stale_cursor=tr("edgpt.tools", "Data or query conditions changed. Start again on page one."),
     )
     service, book, legacy = module.queries, Notebook(module.store), Legacy(module)
 

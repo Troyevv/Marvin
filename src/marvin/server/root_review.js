@@ -1,4 +1,5 @@
 "use strict";
+const labels = JSON.parse(document.currentScript.dataset.labels);
 const message = document.currentScript.dataset.message;
 const statusLine = document.getElementById("status");
 const enroll = document.getElementById("enroll");
@@ -11,7 +12,7 @@ function requestResult(request) {
     });
 }
 function fail() {
-    statusLine.textContent = "Ключ недоступен. Проверьте HTTPS и разрешение браузера хранить ключ на этом устройстве.";
+    statusLine.textContent = labels.failure;
 }
 async function start() {
     const open = indexedDB.open("marvin-owner", 1);
@@ -19,7 +20,7 @@ async function start() {
     const db = await requestResult(open);
     const pair = await requestResult(db.transaction("keys").objectStore("keys").get("owner"));
     if (!pair) {
-        statusLine.textContent = "У этого браузера пока нет ключа.";
+        statusLine.textContent = labels.missing;
         if (!enroll) return;
         enroll.disabled = false;
         enroll.onclick = async event => {
@@ -40,7 +41,7 @@ async function start() {
     const pub = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
     const keyId = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pub)));
     document.getElementById("public").textContent = pub;
-    statusLine.textContent = "Отпечаток ключа · " + keyId;
+    statusLine.textContent = labels.fingerprint + keyId;
     if (!approve || !message) return;
     approve.disabled = false;
     approve.onclick = async event => {

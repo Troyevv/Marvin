@@ -1,4 +1,6 @@
 """Local acceptance window, launched from the installed panel."""
+
+from marvin.ui.language import qt_tr
 from pathlib import Path
 from datetime import datetime, timezone
 import os
@@ -91,10 +93,10 @@ class Acceptance(QObject):
 
     def explain(self, operation, outcome, action):
         build = self.build
-        about = f"PR #{build.pr} · {build.version} · {build.revision[:12]}" if build else "Каталог PR"
+        about = f"PR #{build.pr} · {build.version} · {build.revision[:12]}" if build else qt_tr("pr_testing.window", "PR catalogue")
         stamp = datetime.now(timezone.utc).strftime("%d.%m.%Y %H:%M UTC")
-        self.details = "\n".join(("Marvin · " + operation, stamp, about, "Этап · " + self.note,
-                                  "Итог · " + outcome, "Дальше · " + action))
+        self.details = "\n".join(("Marvin · " + operation, stamp, about, qt_tr("pr_testing.window", "Step · ") + self.note,
+                                  qt_tr("pr_testing.window", "Result · ") + outcome, qt_tr("pr_testing.window", "Next · ") + action))
 
     def background(self, operation):
         def run():
@@ -109,10 +111,10 @@ class Acceptance(QObject):
 
     @Slot(str)
     def display(self, text):
-        if text.startswith(("Копирование", "Запуск тестовой", "Тестовый режим", "Переключение", "Завершение работы")):
+        if text.startswith((qt_tr("pr_testing.window", "Copying"), qt_tr("pr_testing.window", "Starting test build"), qt_tr("pr_testing.window", "Test mode"), qt_tr("pr_testing.window", "Switching"), qt_tr("pr_testing.window", "Shutting down"))):
             self.last_stage = text
         self.note = text
-        if text.startswith("Тестовый режим") and not self.active_build:
+        if text.startswith(qt_tr("pr_testing.window", "Test mode")) and not self.active_build:
             self.live = self.build
             if self.live and self.payload:
                 self.review.activate(self.live, self.payload, self.plan,
@@ -131,10 +133,10 @@ class Acceptance(QObject):
         self.warning = ""
         self.received = self.total = 0
         if cancelled or isinstance(exc, artifacts.Cancelled):
-            self.display("Подготовка отменена. Текущий сеанс сохранён.")
+            self.display(qt_tr("pr_testing.window", "Preparation cancelled. Current session retained."))
             return
         if self.return_failed:
-            self.finish(("Возврат пока не подтверждён.", False, True))
+            self.finish((qt_tr("pr_testing.window", "Return unconfirmed."), False, True))
             return
         if not self.build:
             self.rows = []
@@ -143,16 +145,16 @@ class Acceptance(QObject):
         # provider response, PR title or arbitrary exception message.
         if isinstance(exc, (session.StorageError, artifacts.SelectionChanged)):
             text = str(exc)
-        elif isinstance(exc, tx.UpdateError) and str(exc).startswith("Недостаточно места"):
-            text = "Недостаточно места для подготовки. Освободите место и повторите."
+        elif isinstance(exc, tx.UpdateError) and str(exc).startswith(qt_tr("pr_testing.window", "Insufficient space")):
+            text = qt_tr("pr_testing.window", "Not enough space. Free space and retry.")
         elif isinstance(exc, artifacts.GithubError):
-            text = f"{exc} Текущий сеанс сохранён."
+            text = qt_tr("pr_testing.window", "{0} Current session retained.").format(exc)
         elif not self.build:
-            text = "Не удалось получить список PR. Проверьте сеть, прокси и вход в GitHub CLI."
+            text = qt_tr("pr_testing.window", "Could not list PRs. Check network, proxy and GitHub CLI sign-in.")
         else:
-            text = "Подготовка не завершена. Текущий сеанс сохранён."
-        action = "Обновите список и выберите подходящую сборку."
-        self.explain("Подготовка PR", text, action)
+            text = qt_tr("pr_testing.window", "Preparation incomplete. Current session retained.")
+        action = qt_tr("pr_testing.window", "Refresh list and choose a suitable build.")
+        self.explain(qt_tr("pr_testing.window", "Preparing PR"), text, action)
         self.display(text)
 
     @Slot(object)
@@ -164,7 +166,7 @@ class Acceptance(QObject):
             self.review.update_rows(rows, loaded)
         self.rows, self.loading = rows, False
         self.catalogChanged.emit()
-        self.display(self.active_build or self.cleanup_note or ("Выберите сборку" if rows else "Нет открытых PR из официального репозитория"))
+        self.display(self.active_build or self.cleanup_note or (qt_tr("pr_testing.window", "Choose build") if rows else qt_tr("pr_testing.window", "No open PRs from official repository")))
 
     @Slot()
     def refresh(self):
@@ -173,13 +175,13 @@ class Acceptance(QObject):
         self.loading = True
         self.pending = self.build = None
         self.details = self.warning = ""
-        self.display("Чтение открытых PR и результатов CI…")
+        self.display(qt_tr("pr_testing.window", "Reading open PRs and CI results…"))
         def load():
             if not self.sequence:
                 self.cleanup_note = ""
                 for old in session.ROOT.glob("session-*"):
                     if old != self.workspace and (reason := session.cleanup(old)):
-                        self.cleanup_note = f"Очистка прошлого сеанса отложена ({reason}). Можно выбрать сборку."
+                        self.cleanup_note = qt_tr("pr_testing.window", "Previous session cleanup deferred ({0}). You can select a build.").format(reason)
             loaded = None if self.review.loaded else self.review.archive.load()
             try:
                 rows = artifacts.catalog(session.ROOT)
@@ -206,7 +208,7 @@ class Acceptance(QObject):
         self.transfer = transfer = artifacts.Transfer(build.size, self.progress.emit)
         directory = self.workspace / str(self.sequence)
         active = self.running
-        self.display("Проверка выбранной ревизии")
+        self.display(qt_tr("pr_testing.window", "Verifying selected revision"))
         def stage():
             try:
                 if row["ready"]:
@@ -215,7 +217,7 @@ class Acceptance(QObject):
                 payload = artifacts.prepare(build, session.ROOT, directory, self.message.emit,
                                             cached_only=not row["ready"], transfer=transfer)
                 transfer.check()
-                self.message.emit("Проверка изоляции и совместимости хранилищ")
+                self.message.emit(qt_tr("pr_testing.window", "Checking isolation and storage compatibility"))
                 offline = session.local_only(directory)
                 warning = session.check_profile(build, directory, active=active)
                 transfer.check()
@@ -238,20 +240,20 @@ class Acceptance(QObject):
         self.pending = prepared[:5]
         self.payload, self.plan = prepared[5:] if len(prepared) > 5 else (None, None)
         self.warning = self.pending[-1]
-        self.display(f"{self.build.version} готова к запуску. "
-                     + ("Текущий тест будет остановлен." if self.running else "Рабочий Marvin будет остановлен."))
+        self.display(qt_tr("pr_testing.window", "{0} ready to launch. ").format(self.build.version)
+                     + (qt_tr("pr_testing.window", "Current test will stop.") if self.running else qt_tr("pr_testing.window", "Production Marvin will stop.")))
 
     @Slot()
     def cancel(self):
         if self.transfer:
             self.transfer.cancel()
-            self.display("Отмена подготовки…")
+            self.display(qt_tr("pr_testing.window", "Cancelling preparation…"))
         elif self.pending and not self.loading:
             directory = self.pending[1]
             self.background(lambda: shutil.rmtree(directory, ignore_errors=True))
             self.pending = None
             self.warning = ""
-            self.display("Запуск отменён. Текущий сеанс сохранён.")
+            self.display(qt_tr("pr_testing.window", "Launch cancelled. Current session retained."))
 
     @Slot()
     def confirm(self):
@@ -260,16 +262,16 @@ class Acceptance(QObject):
         build, directory, offline, online, warning = self.pending
         active = self.running
         self.loading = True
-        self.display("Повторная сверка ревизии и хранилищ")
+        self.display(qt_tr("pr_testing.window", "Rechecking revision and storage"))
         def validate():
             plan = artifacts.recheck(build) if online else self.plan
             cached = session.ROOT / "cache" / build.revision / (build.checksum[7:] + ".zip")
             if (cached.stat().st_size != build.size or "sha256:" + artifacts.digest(cached) != build.checksum
                     or (directory / "REVISION.txt").read_text(encoding="ascii").strip() != build.revision):
-                raise artifacts.SelectionChanged("Архив или ревизия изменились. Подготовьте сборку заново.")
+                raise artifacts.SelectionChanged(qt_tr("pr_testing.window", "Archive or revision changed. Prepare build again."))
             if (session.local_only(directory) != offline
                     or session.check_profile(build, directory, active=active) != warning):
-                raise session.StorageError("Условия запуска изменились. Подготовьте сборку заново.")
+                raise session.StorageError(qt_tr("pr_testing.window", "Launch conditions changed. Prepare build again."))
             self.validated.emit((build, directory, offline, plan))
         self.background(validate)
 
@@ -283,20 +285,18 @@ class Acceptance(QObject):
         if len(selection) == 4:
             self.plan = selection[3]
         if offline and QMessageBox.warning(
-            None, "Только локальная проверка",
-            f"PR #{build.pr} · {build.revision[:12]} не поддерживает изоляцию Dot Events. "
-            "В копии будут доступны локальные функции и интерфейс. Туннель ChatGPT и Dot Events "
-            "будут отключены до возврата к рабочей версии. Продолжить?",
+            None, qt_tr("pr_testing.window", "Local testing only"),
+            qt_tr("pr_testing.window", "PR #{0} · {1} cannot isolate Dot Events. Local features and interface will be available in the copy. ChatGPT tunnel and Dot Events will remain disabled until you return to production. Continue?").format(build.pr, build.revision[:12]),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
         ) != QMessageBox.StandardButton.Yes:
             self.loading = False
-            self.display("Запуск отменён. Выберите другую сборку.")
+            self.display(qt_tr("pr_testing.window", "Launch cancelled. Choose another build."))
             return
         self.loading = True
         self.live = None
         self.review.stop()
         self.active_build = ""
-        self.display("Переключение на " + build.version)
+        self.display(qt_tr("pr_testing.window", "Switching to ") + build.version)
         selection = build, directory
         if self.running:
             self.incoming.put(selection)
@@ -305,11 +305,11 @@ class Acceptance(QObject):
             def supervise():
                 try:
                     session.run_session(selection, self.incoming, self.token, self.message.emit)
-                    self.finished.emit(("Рабочий Marvin запущен.", True, False))
+                    self.finished.emit((qt_tr("pr_testing.window", "Production Marvin started."), True, False))
                 except session.ReturnError as exc:
                     self.finished.emit((str(exc), False, True))
                 except Exception as exc:
-                    text = str(exc) if isinstance(exc, (session.StorageError, session.LaunchError)) else "Тестовая сборка не подтвердила работу."
+                    text = str(exc) if isinstance(exc, (session.StorageError, session.LaunchError)) else qt_tr("pr_testing.window", "Test build failed to confirm readiness.")
                     self.finished.emit((text, session.product_ready(), True))
             self.background(supervise)
         self.changed.emit()
@@ -328,11 +328,11 @@ class Acceptance(QObject):
         if error:
             if restored:
                 self.note = self.last_stage or self.note
-                text += " Рабочий Marvin доступен."
-                self.explain("Запуск теста", text, "Выберите другую сборку в окне приёмки.")
+                text += qt_tr("pr_testing.window", " Production Marvin available.")
+                self.explain(qt_tr("pr_testing.window", "Starting test"), text, qt_tr("pr_testing.window", "Select another build in PR Testing."))
             else:
-                text = "Откройте штатный ярлык Marvin и повторите проверку."
-                self.explain("Возврат к рабочей версии", text, "Откройте штатный ярлык и проверьте возврат.")
+                text = qt_tr("pr_testing.window", "Open the standard Marvin shortcut and retry.")
+                self.explain(qt_tr("pr_testing.window", "Returning to production"), text, qt_tr("pr_testing.window", "Open the standard shortcut and check the return."))
         self.display(text)
 
     @Slot()
@@ -340,14 +340,14 @@ class Acceptance(QObject):
         if not self.return_failed or self.loading:
             return
         self.loading = True
-        self.display("Проверка рабочего Marvin")
+        self.display(qt_tr("pr_testing.window", "Checking production Marvin"))
         def verify():
             session.confirm_product()
             if session.REPORT.is_file():
                 report = tx.read(session.REPORT)
-                report.update(product_ready=True, result="Подтверждён возврат через штатный ярлык")
+                report.update(product_ready=True, result=qt_tr("pr_testing.window", "Return confirmed via standard shortcut"))
                 tx.write(session.REPORT, report)
-            self.finished.emit(("Рабочий Marvin запущен.", True, False))
+            self.finished.emit((qt_tr("pr_testing.window", "Production Marvin started."), True, False))
         self.background(verify)
 
     @Slot()
@@ -357,7 +357,7 @@ class Acceptance(QObject):
             self.loading = True
             session.RETURN.touch()
             self.incoming.put(None)
-            self.display("Возврат к рабочей версии…")
+            self.display(qt_tr("pr_testing.window", "Returning to production…"))
 
     @Slot()
     def report(self):
@@ -371,7 +371,7 @@ def main():
     from marvin.core.language import resolve
     install(resolve(tx.PROFILE))
     if not tx.installed():
-        raise SystemExit("Требуется установленный Marvin")
+        raise SystemExit(qt_tr("pr_testing.window", "Installed Marvin required"))
     token = sys.stdin.buffer.read(64).decode("ascii")
     with tx.exclusive(session.ROOT / "session.lock"):
         session.RETURN.unlink(missing_ok=True)
@@ -381,7 +381,7 @@ def main():
             engine.rootContext().setContextProperty("panel", panel)
             engine.load(QUrl.fromLocalFile(str(Path(__file__).resolve().parents[1] / "ui/qml/PrTesting.qml")))
             if not engine.rootObjects():
-                raise RuntimeError("Не удалось открыть окно приёмки")
+                raise RuntimeError(qt_tr("pr_testing.window", "Could not open PR Testing"))
             # Release the installed interpreter when its panel closes for an
             # ordinary update. During handoff the supervisor must outlive it.
             parent = psutil.Process(os.getppid())

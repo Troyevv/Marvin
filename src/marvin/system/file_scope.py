@@ -1,5 +1,7 @@
 """Locally selected volume boundary and handle checks shared by every file provider."""
 
+from marvin.core.language import tr
+
 from collections.abc import MutableSet
 from contextlib import contextmanager, ExitStack
 from functools import cache
@@ -277,7 +279,7 @@ class FileScope:
                 self._default(saved.default)
             except (OSError, ValueError):
                 self.load_error = (
-                    "Не удалось прочитать сохранённые области. Доступ к файлам закрыт."
+                    tr("system.file_scope", "Could not read saved locations. File access blocked.")
                 )
 
     def _default(self, token):

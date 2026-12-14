@@ -1,5 +1,8 @@
 """Local policy and registration commands for the running Server."""
 
+from marvin.core.language import descriptor
+from marvin.core.language import tr
+
 import argparse
 import asyncio
 from contextlib import asynccontextmanager
@@ -202,34 +205,34 @@ def policy_command(opts):
         args["scope"] = opts.scope
     result = exchange(opts.socket or POLICY_SOCKET, "policy." + opts.command, args)
     if opts.command == "list":
-        labels = {"always": "постоянно", "session": "до остановки службы", "denied": "закрыто"}
+        labels = {"always": tr("server.operator", "permanent"), "session": tr("server.operator", "until service stops"), "denied": tr("server.operator", "blocked")}
         for name, item in result.items():
             state = labels[item["scope"]]
             if item["scope"] == "always" and not item["active"]:
-                state += ", приостановлено"
-            print(f"{name} · {item['title']} — {state}")
+                state += tr("server.operator", ", paused")
+            print(f"{name} · {descriptor(item['title'])} — {state}")
     else:
-        print({"always": "Постоянное право выдано", "session": "Право выдано до остановки службы",
-               "denied": "Право отозвано"}[result["scope"]], result["grant"])
+        print({"always": tr("server.operator", "Permanent permission granted"), "session": tr("server.operator", "Permission granted until service stops"),
+               "denied": tr("server.operator", "Permission revoked")}[result["scope"]], result["grant"])
 
 
 def main():
     from marvin.core import language
     language.activate(language.resolve(POLICY_SOCKET.parent / "state"))
-    parser = argparse.ArgumentParser(description="Права и регистрации Marvin Server")
+    parser = argparse.ArgumentParser(description=tr("server.operator", "Marvin Server permissions and registrations"))
     parser.add_argument("--socket", type=Path)
     groups = parser.add_subparsers(dest="group", required=True)
-    rights = groups.add_parser("policy", help="Права Core от имени пользователя службы")
+    rights = groups.add_parser("policy", help=tr("server.operator", "Core permissions as service user"))
     actions = rights.add_subparsers(dest="command", required=True)
-    actions.add_parser("list", help="Показать права и срок действия")
-    grant = actions.add_parser("grant", help="Выдать одно право")
+    actions.add_parser("list", help=tr("server.operator", "Show permissions and expiry"))
+    grant = actions.add_parser("grant", help=tr("server.operator", "Grant one permission"))
     grant.add_argument("grant")
     grant.add_argument("--scope", required=True, choices=["session", "always"],
-                       help="session заменяет постоянное право временным до остановки службы")
-    actions.add_parser("revoke", help="Отозвать одно право").add_argument("grant")
+                       help=tr("server.operator", "session replaces permanent permission with temporary permission until service stops"))
+    actions.add_parser("revoke", help=tr("server.operator", "Revoke one permission")).add_argument("grant")
     commands = groups.add_parser("workflows").add_subparsers(dest="command", required=True)
     for name in ("validate", "apply", "disable", "enable", "remove"):
-        sub = commands.add_parser(name, help="JSON заявки через stdin")
+        sub = commands.add_parser(name, help=tr("server.operator", "Request JSON via stdin"))
         if name == "disable":
             sub.add_argument("--drain", action="store_true")
     page = commands.add_parser("list")
@@ -276,8 +279,7 @@ def main():
         print(json.dumps(result, ensure_ascii=False))
     except (ValueError, OSError, KeyError, RecursionError) as exc:
         if opts.group == "policy":
-            parser.exit(1, "Не удалось выполнить команду. Проверьте пользователя службы, путь сокета "
-                        "и состояние прав через policy list (" + safe_error(exc) + ").\n")
+            parser.exit(1, tr("server.operator", "Command failed. Check service user, socket path and permissions via policy list (") + safe_error(exc) + ").\n")
         parser.exit(1, safe_error(exc) + "\n")
 
 

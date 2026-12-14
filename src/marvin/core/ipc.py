@@ -1,5 +1,7 @@
 """Local management protocol. Each short-lived connection starts with a challenge."""
 
+from marvin.core.language import tr
+
 import asyncio
 import hmac
 import secrets
@@ -543,7 +545,7 @@ def receive(sock, model, timeout):
 def request(profile: Path, op, **fields):
     endpoint = Endpoint.model_validate_json((profile / "instance.json").read_bytes())
     if op not in {"status", "shutdown"} and endpoint.registry != CATALOG.fingerprint:
-        raise ValueError("Профиль открыт другой сборкой Marvin. Завершите её или выберите другой профиль.")
+        raise ValueError(tr("core.ipc", "Another Marvin build has this profile open. Close it or choose another profile."))
     sock = QLocalSocket()
     sock.setReadBufferSize(REPLY_LIMIT + 4)
     try:
@@ -611,12 +613,12 @@ class Server:
         if not self.listening.wait(5):
             self._stop()
             self.thread.join()
-            raise RuntimeError("Локальный IPC не открыл канал вовремя") from self.failure
+            raise RuntimeError(tr("core.ipc", "Local IPC timed out opening the channel")) from self.failure
         # The listener is bound. Wait for the atomic endpoint publication (including fsync)
         # to finish before advertising readiness, even on a busy installation volume.
         self.ready.wait()
         if self.failure:
-            raise RuntimeError("Ошибка запуска локального IPC") from self.failure
+            raise RuntimeError(tr("core.ipc", "Local IPC startup error")) from self.failure
 
     def run(self):
         server = None
@@ -698,4 +700,4 @@ class Server:
         self._stop()
         await asyncio.to_thread(self.thread.join)
         if self.failure:
-            raise RuntimeError("Ошибка завершения локального IPC") from self.failure
+            raise RuntimeError(tr("core.ipc", "Local IPC shutdown error")) from self.failure

@@ -4,6 +4,8 @@ Required Notice: Copyright (c) 2026 bahuckel (https://bahuckel.com/projects/edex
 Data adaptation: CC BY-NC-SA 3.0, see LICENSE-DATA.txt and NOTICE.md.
 """
 
+from marvin.core.language import current, tr
+
 import json
 from collections import defaultdict
 from functools import cache
@@ -172,11 +174,11 @@ def identify(observation):
 def habitat(c):
     parts = []
     planets = {
-        "Rocky": "каменистые",
-        "High Metal Content": "богатые металлами",
-        "Icy": "ледяные",
-        "Rocky Ice": "каменно-ледяные",
-        "Metal Rich": "металлические",
+        "Rocky": tr("edgpt.edexo.__init__", "rocky"),
+        "High Metal Content": tr("edgpt.edexo.__init__", "high metal content"),
+        "Icy": tr("edgpt.edexo.__init__", "icy"),
+        "Rocky Ice": tr("edgpt.edexo.__init__", "rocky ice"),
+        "Metal Rich": tr("edgpt.edexo.__init__", "metal-rich"),
     }
     gases = {
         "Carbon Dioxide": "CO₂",
@@ -188,15 +190,15 @@ def habitat(c):
         "Oxygen": "O₂",
         "Argon": "Ar",
         "Helium": "He",
-        "Silicate Vapour": "пары силикатов",
-        "Argon-rich": "много Ar",
-        "Neon-rich": "много Ne",
-        "Methane-rich": "много CH₄",
-        "Carbon dioxide-rich": "много CO₂",
-        "Water-rich": "много H₂O",
+        "Silicate Vapour": tr("edgpt.edexo.__init__", "silicate vapour"),
+        "Argon-rich": tr("edgpt.edexo.__init__", "Ar-rich"),
+        "Neon-rich": tr("edgpt.edexo.__init__", "Ne-rich"),
+        "Methane-rich": tr("edgpt.edexo.__init__", "CH₄-rich"),
+        "Carbon dioxide-rich": tr("edgpt.edexo.__init__", "CO₂-rich"),
+        "Water-rich": tr("edgpt.edexo.__init__", "H₂O-rich"),
         "Neon": "Ne",
-        "None": "без атмосферы",
-        "Any thin atmosphere": "разреженная атмосфера",
+        "None": tr("edgpt.edexo.__init__", "no atmosphere"),
+        "Any thin atmosphere": tr("edgpt.edexo.__init__", "thin atmosphere"),
     }
     if c.get("planet_types"):
         parts.append(", ".join(planets.get(p, p) for p in c["planet_types"]))
@@ -206,22 +208,22 @@ def habitat(c):
         def label(value):
             if value.endswith(" (thin)"):
                 gas = value.removesuffix(" (thin)")
-                return gases.get(gas, gas) + " (разр.)"
+                return gases.get(gas, gas) + tr("edgpt.edexo.__init__", " (thin)")
             return gases.get(value, value)
 
         parts.append(" / ".join(label(a) for a in ([air] if isinstance(air, str) else air)))
     if "required_atmosphere_type" in c:
         a = c["required_atmosphere_type"]
-        parts.append("нужен " + gases.get(a, a))
+        parts.append(tr("edgpt.edexo.__init__", "required ") + gases.get(a, a))
     if c.get("max_gravity"):
         g = c["max_gravity"]
-        parts.append(f"≤ {max(g * 9.80665, round(g * 9.80665, 1)):.2f} м/с²")
+        parts.append(tr("edgpt.edexo.__init__", "≤ {0} m/s²").format(f'{max(g * 9.80665, round(g * 9.80665, 1)):.2f}'))
     if c.get("temperature_K"):
         t = c["temperature_K"]
         lo, hi = (t.get("min"), t.get("max")) if isinstance(t, dict) else t
         parts.append(f"{lo or '…'}–{hi or '…'} K")
     if c.get("volcanismActiveRequired"):
-        parts.append("активный вулканизм")
+        parts.append(tr("edgpt.edexo.__init__", "active volcanism"))
     return " · ".join(parts)
 
 
@@ -248,7 +250,7 @@ def estimate(body, scan, count, genera, observations):
                     genus=token,
                     observed=bool(identified),
                     has_article=bool(article(token)),
-                    appearance=species["appearance_ru"],
+                    appearance=species[f"appearance_{current()}"],
                     habitat=habitat(species["conditions"]),
                     **{k: species[k] for k in ("id", "name", "base_cr", "distance_m")},
                 )

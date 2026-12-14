@@ -20,6 +20,27 @@ def install(code, engine=None):
             if translator.load(f"{path}_{code}.qm"):
                 app.installTranslator(translator)
                 app._marvin_translators.append(translator)
+    language.refresh()
     if engine:
         engine.setUiLanguage(language.LOCALES[code])
         engine.retranslate()
+
+
+def qt_tr(context, source):
+    if language.current() == "en":
+        return source
+    app = QCoreApplication.instance()
+    if app and getattr(app, "_marvin_translators", None):
+        return QCoreApplication.translate(context, source)
+    # UI helpers can be used before the application is created.
+    return _catalog(language.current()).translate(context, source) or source
+
+
+from functools import cache
+
+
+@cache
+def _catalog(code):
+    translator = QTranslator()
+    translator.load(str(Path(__file__).with_name(f"marvin_{code}.qm")))
+    return translator
