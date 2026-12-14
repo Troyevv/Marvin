@@ -94,3 +94,17 @@ class Handoff(unittest.TestCase):
             archive.writestr("lib/app/foreign.dll", "other")
         with self.assertRaisesRegex(ValueError, "SHA-256"):
             self.verify()
+
+
+class WindowsToolchain(unittest.TestCase):
+    def test_windows_bootstrap_matches_packaging(self):
+        import re
+        # The Actions Windows catalogue and uv's standalone CPython builds differ.
+        # Keep all Windows bootstrap jobs on the same available setup-python build.
+        workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+        versions = set()
+        for name in ("windows-package", "windows-updates", "r18-acceptance"):
+            matches = re.findall(r"python-version: '([0-9.]+)'", (workflows / f"{name}.yml").read_text(encoding="utf-8"))
+            self.assertTrue(matches, name)
+            versions.update(matches)
+        self.assertEqual(len(versions), 1, versions)

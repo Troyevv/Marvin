@@ -69,7 +69,9 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: .ci-harness
-          sparse-checkout: ci
+          sparse-checkout: |
+            ci
+            .github/workflows
           persist-credentials: false
       - name: Validate release notes on the tested tree
         id: notes
