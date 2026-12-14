@@ -47,7 +47,16 @@ Item {
     }
     readonly property var viewport:testing ? null : Window.window?.briefingScroll
     property int restoreScroll:-1
-    function scrollTo(y) { if(viewport) viewport.contentY=y||0 }
+    function scrollTo(y) {
+        if(!viewport)return
+        // Programmatic contentY bypasses Flickable.StopAtBounds. A position
+        // saved in a stacked layout may be past the end after reflow.
+        // ColumnLayout updates contentHeight on the next polish. The new
+        // page already knows its intrinsic height, including loaded rows.
+        const start=rootMedia.mapToItem(viewport.contentItem,0,0).y
+        const last=Math.max(0,start+implicitHeight+viewport.pageBottomInset-viewport.height)
+        viewport.contentY=Math.max(0,Math.min(y||0,last))
+    }
     function choose(index){
         if(index===tab)return
         if(tab===1){musicSnapshot=library;musicScroll=viewport?.contentY||0}

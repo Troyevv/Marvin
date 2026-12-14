@@ -227,6 +227,14 @@ def exercise(panel, output):
         page.choose(1)
         statistics("summary","tracks")
         fits("mediaPeriods","mediaRankLinks","mediaYearButton")
+        # Simulate the queued tab restore landing after the new layout has
+        # settled. A tall, stacked page can have a much larger saved offset.
+        scroll=item("pageScroll")
+        assert scroll.property("contentHeight")<=scroll.height()
+        page.scrollTo(scroll.height()/2)
+        wait(60)
+        assert scroll.property("contentY")==0
+        fits("mediaPeriods","mediaRankLinks","mediaYearButton")
         shot("summary")
         for name in ("artists","albums","tracks","history","games"):
             statistics("list",name)

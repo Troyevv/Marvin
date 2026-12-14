@@ -540,6 +540,7 @@ ApplicationWindow {
                 id: scroller
                 onMovementStarted: categoryScroll.stop()
                 objectName: "pageScroll"
+                readonly property real pageBottomInset: content.y
                 x: workspace.rail ? nav.width : 0
                 y: workspace.rail ? 0 : nav.height
                 width: workspace.width-x
