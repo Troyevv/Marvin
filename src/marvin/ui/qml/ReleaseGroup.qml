@@ -30,7 +30,7 @@ ColumnLayout {
             RowLayout {
                 spacing: 7
                 Rectangle { implicitWidth: 7; implicitHeight: 7; radius: 3; color: group.categoryInk(modelData.kind) }
-                Badge { visible: !!modelData.urgent; text: "Важно"; ink: Theme.amber }
+                Badge { visible: !!modelData.urgent; text: qsTranslate("ReleaseGroup", "Important"); ink: Theme.amber }
                 Txt { Layout.fillWidth: true; text: (group.showVersions ? modelData.version + "   ·   " : "") + modelData.category + (modelData.flags ? "   ·   " + modelData.flags : ""); strong: true; size: 17; color: group.categoryInk(modelData.kind) }
             }
             Txt { Layout.fillWidth: true; text: modelData.title; strong: true; size: 18 }

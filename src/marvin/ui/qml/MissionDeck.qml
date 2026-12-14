@@ -6,14 +6,14 @@ ColumnLayout {
     required property var missions
     required property double displayTime
     function remaining(mission) {
-        if (mission.historical) return mission.remaining ? "На момент наблюдения · " + mission.remaining : mission.deadline || ""
+        if (mission.historical) return mission.remaining ? qsTranslate("MissionDeck", "At observation · ") + mission.remaining : mission.deadline || ""
         const minutes = Math.ceil((Date.parse(mission.expiry) - displayTime)/60000)
         if (!Number.isFinite(minutes)) return ""
-        if (minutes <= 0) return "Срок истёк"
-        return "Осталось " + (minutes >= 60 ? Math.floor(minutes/60) + " ч " : "") + (minutes % 60) + " мин"
+        if (minutes <= 0) return qsTranslate("MissionDeck", "Expired")
+        return qsTranslate("MissionDeck", "Remaining ") + (minutes >= 60 ? Math.floor(minutes/60) + qsTranslate("MissionDeck", " h ") : "") + (minutes % 60) + qsTranslate("MissionDeck", " min")
     }
-    SectionTitle { title: "Активные миссии"; glyph: "flag"; Layout.fillWidth: true }
-    Txt { visible: !deck.missions.length; color: Theme.muted; text: "В доступном журнале нет наблюдаемых активных миссий" }
+    SectionTitle { title: qsTranslate("MissionDeck", "Active missions"); glyph: "flag"; Layout.fillWidth: true }
+    Txt { visible: !deck.missions.length; color: Theme.muted; text: qsTranslate("MissionDeck", "No active missions observed in available Journal") }
     GridLayout {
         Layout.fillWidth: true; columns: deck.width > 750 ? 2 : 1; uniformCellWidths: true; columnSpacing: 10; rowSpacing: 10
         Repeater {
@@ -21,7 +21,7 @@ ColumnLayout {
             Card {
                 id: contract
                 required property var modelData
-                readonly property color accent: modelData.status === "Готова к сдаче" ? Theme.green :
+                readonly property color accent: modelData.status === qsTranslate("MissionDeck", "Ready to turn in") ? Theme.green :
                     modelData.icon === "crosshair" ? Theme.amber : Theme.blue
                 Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; pad: 14; spacing: 8
                 border.color: Qt.tint(Theme.border, Qt.rgba(accent.r,accent.g,accent.b,.25))

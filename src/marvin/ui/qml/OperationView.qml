@@ -16,22 +16,22 @@ ColumnLayout {
                                                                                                            "needs_review"].includes(
                                                                                                 operation.state)
                                                                                             ? Theme.danger : Theme.blue
-    readonly property string outcome: review ? (undo ? "Восстановить прежние значения" : "Изменить тестовые значения") :
+    readonly property string outcome: review ? (undo ? qsTranslate("OperationView", "Restore original values") : qsTranslate("OperationView", "Change test values")) :
                                                ({
-                                                    succeeded: undo ? "Исходные значения восстановлены" :
-                                                                      "Изменения проверены",
-                                                    partially_succeeded: "Выполнена часть изменений",
-                                                    failed: "Не удалось завершить операцию",
-                                                    cancelled: applied ? "Оставшиеся шаги отменены" :
-                                                                         "Операция отменена",
-                                                    expired: "Срок плана истёк",
-                                                    needs_review: "Результат требует сверки",
-                                                    running: "Выполняются изменения",
-                                                    approved: "План подтверждён",
-                                                    awaiting_approval: "Ожидается решение"
+                                                    succeeded: undo ? qsTranslate("OperationView", "Original values restored") :
+                                                                      qsTranslate("OperationView", "Changes verified"),
+                                                    partially_succeeded: qsTranslate("OperationView", "Some changes applied"),
+                                                    failed: qsTranslate("OperationView", "Operation failed"),
+                                                    cancelled: applied ? qsTranslate("OperationView", "Remaining steps cancelled") :
+                                                                         qsTranslate("OperationView", "Operation cancelled"),
+                                                    expired: qsTranslate("OperationView", "Plan expired"),
+                                                    needs_review: qsTranslate("OperationView", "Result needs review"),
+                                                    running: qsTranslate("OperationView", "Applying changes"),
+                                                    approved: qsTranslate("OperationView", "Plan approved"),
+                                                    awaiting_approval: qsTranslate("OperationView", "Awaiting decision")
                                                 })[operation.state] || Theme.status(operation.state)
     function val(v) {
-        return v == null ? "Нет значения" : String(v);
+        return v == null ? qsTranslate("OperationView", "No value") : String(v);
     }
     spacing: 16
     Card {
@@ -59,9 +59,9 @@ ColumnLayout {
                     Layout.fillWidth: true
                 }
                 Txt {
-                    text: op.review ? "Реестр Windows · " + (op.plan.elevation ? "весь компьютер" :
-                                                                                 "текущий пользователь") :
-                                      "Проверено шагов: " + op.applied + " из " + op.steps.length
+                    text: op.review ? qsTranslate("OperationView", "Windows registry · ") + (op.plan.elevation ? qsTranslate("OperationView", "entire PC") :
+                                                                                 qsTranslate("OperationView", "current user")) :
+                                      qsTranslate("OperationView", "Steps verified: ") + op.applied + qsTranslate("OperationView", " of ") + op.steps.length
                     color: Theme.muted
                     size: 15
                     Layout.fillWidth: true
@@ -84,17 +84,17 @@ ColumnLayout {
         Fact {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            label: "Риск изменения"
-            value: op.plan.elevation ? "Настройки всего компьютера" : "Настройки пользователя"
+            label: qsTranslate("OperationView", "Change risk")
+            value: op.plan.elevation ? qsTranslate("OperationView", "Machine settings") : qsTranslate("OperationView", "User settings")
             glyph: "shield-check"
             ink: Theme.amber
         }
         Fact {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            label: "Повышение прав"
-            value: op.review ? (op.plan.elevation ? "Потребуется согласие UAC" : "Не требуется")
-                    : (op.plan.elevation ? "План требовал повышения прав" : "Повышение не требовалось")
+            label: qsTranslate("OperationView", "Elevation")
+            value: op.review ? (op.plan.elevation ? qsTranslate("OperationView", "UAC consent required") : qsTranslate("OperationView", "Not required"))
+                    : (op.plan.elevation ? qsTranslate("OperationView", "Plan required elevation") : qsTranslate("OperationView", "Elevation unnecessary"))
             glyph: "lock-simple"
             ink: op.plan.elevation ? Theme.amber : Theme.green
         }
@@ -107,11 +107,11 @@ ColumnLayout {
             color: Theme.blue
         }
         Txt {
-            text: op.undo && op.good ? "Сохранённые значения восстановлены и проверены." : !op.review && !op.applied
+            text: op.undo && op.good ? qsTranslate("OperationView", "Saved values restored and verified.") : !op.review && !op.applied
                                        && ["cancelled", "failed", "expired"].includes(op.operation.state)
-                                       ? "Подтверждённых изменений для отката нет." : op.undo
-                                         ? "Откат восстановит сохранённые значения при совпадении текущих." :
-                                           "Откат доступен отдельным планом, пока значения не изменены повторно."
+                                       ? qsTranslate("OperationView", "No confirmed changes to roll back.") : op.undo
+                                         ? qsTranslate("OperationView", "Rollback restores saved values if current values match.") :
+                                           qsTranslate("OperationView", "Rollback available as a separate plan until values change again.")
             Layout.fillWidth: true
             color: Theme.muted
             size: 15
@@ -119,7 +119,7 @@ ColumnLayout {
     }
     SectionTitle {
         Layout.fillWidth: true
-        title: op.review ? "Предлагаемые изменения" : "Шаги операции"
+        title: op.review ? qsTranslate("OperationView", "Proposed changes") : qsTranslate("OperationView", "Operation steps")
         glyph: "list-checks"
     }
     Repeater {
@@ -155,7 +155,7 @@ ColumnLayout {
                 Fact {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
-                    label: "До"
+                    label: qsTranslate("OperationView", "Up to")
                     value: op.val(modelData.before)
                     ink: Theme.muted
                     glyph: "clock-counter-clockwise"
@@ -167,8 +167,8 @@ ColumnLayout {
                 Fact {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
-                    label: !op.review && op.operation.steps?.[index] !== "applied" ? "По плану" : op.undo && op.review
-                                                                                     ? "Восстановить" : "После"
+                    label: !op.review && op.operation.steps?.[index] !== "applied" ? qsTranslate("OperationView", "Planned") : op.undo && op.review
+                                                                                     ? qsTranslate("OperationView", "Restore") : qsTranslate("OperationView", "After")
                     value: op.val(modelData.after)
                     ink: op.good ? Theme.green : Theme.blue
                     glyph: op.undo ? "arrows-clockwise" : "check-circle"
@@ -178,8 +178,8 @@ ColumnLayout {
     }
     Txt {
         visible: op.review
-        text: "Marvin сверит исходные значения, применит шаги по порядку и перечитает результат. Одно решение до " + (
-                  op.plan.expires ? new Date(op.plan.expires * 1000).toLocaleTimeString(Qt.locale("ru_RU"), "HH:mm:ss") :
+        text: qsTranslate("OperationView", "Marvin will verify initial values, apply steps in order and read back the result. One decision by ") + (
+                  op.plan.expires ? new Date(op.plan.expires * 1000).toLocaleTimeString(Qt.locale(Qt.uiLanguage || "ru_RU"), "HH:mm:ss") :
                                     "—") + "."
         Layout.fillWidth: true
         color: Theme.muted
@@ -194,10 +194,10 @@ ColumnLayout {
     Disclosure {
         objectName: "planDetails"
         Layout.fillWidth: true
-        title: "Детали плана и отпечаток"
+        title: qsTranslate("OperationView", "Plan details and fingerprint")
         Pair {
             Layout.fillWidth: true
-            label: "План"
+            label: qsTranslate("OperationView", "Plan")
             value: op.plan.operation_id || "—"
         }
         Pair {
@@ -207,19 +207,19 @@ ColumnLayout {
         }
         Pair {
             Layout.fillWidth: true
-            label: "Значения по плану"
+            label: qsTranslate("OperationView", "Planned values")
             value: op.steps.map(s => s.slot + " = " + op.val(s.after)).join(", ")
         }
         Pair {
             visible: !!op.plan.rollback_of
             Layout.fillWidth: true
-            label: "Исходная операция"
+            label: qsTranslate("OperationView", "Original operation")
             value: op.plan.rollback_of || "—"
         }
         Pair {
             visible: !!op.operation.task_id
             Layout.fillWidth: true
-            label: "Задача"
+            label: qsTranslate("OperationView", "Task")
             value: op.operation.task_id || "—"
         }
     }

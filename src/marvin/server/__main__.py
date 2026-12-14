@@ -52,6 +52,11 @@ async def serve(core, port, systemd, directory=None, provision=False, admin=None
 
 
 def main():
+    from marvin.core import language
+    initial = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    initial.add_argument("--profile", type=Path, default=Path("/var/lib/marvin-server/state"))
+    profile = initial.parse_known_args()[0].profile
+    language.activate(language.resolve(profile))
     parser = argparse.ArgumentParser(description="Запуск ядра Marvin Server")
     parser.add_argument("--profile", required=True, type=Path, help="Отдельный каталог Marvin Server")
     parser.add_argument("--systemd", action="store_true", help="LoadCredential=marvin-route, 127.0.0.1:8766")
@@ -81,6 +86,8 @@ def main():
 
     try:
         with open_core(args.profile, create=not args.systemd) as core:
+            if not (args.profile / language.FILE).exists():
+                language.save(args.profile, language.current())
             policy_socket = args.profile.absolute().parent / "operator.sock" if args.systemd else None
             asyncio.run(serve(core, port, args.systemd, args.workflows, args.provision_workflows,
                               args.admin, policy_socket))

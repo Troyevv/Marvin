@@ -214,6 +214,8 @@ def policy_command(opts):
 
 
 def main():
+    from marvin.core import language
+    language.activate(language.resolve(POLICY_SOCKET.parent / "state"))
     parser = argparse.ArgumentParser(description="Права и регистрации Marvin Server")
     parser.add_argument("--socket", type=Path)
     groups = parser.add_subparsers(dest="group", required=True)

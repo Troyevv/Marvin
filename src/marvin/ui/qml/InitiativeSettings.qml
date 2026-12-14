@@ -77,7 +77,7 @@ GridLayout {
         spacing: 16
         Card {
             Layout.fillWidth: true; pad: form.width >= 720 ? 22 : 14; spacing: 15
-            SectionTitle { Layout.fillWidth: true; titleSize: 23; title: "Когда Dot может обратиться к вам"; glyph: "chat-text" }
+            SectionTitle { Layout.fillWidth: true; titleSize: 23; title: qsTranslate("InitiativeSettings", "When Dot can contact you"); glyph: "chat-text" }
             GridLayout {
                 Layout.fillWidth: true; columns: width >= 1020 ? 4 : width >= 435 ? 2 : 1
                 uniformCellWidths: true; rowSpacing: 10; columnSpacing: 12
@@ -130,17 +130,17 @@ GridLayout {
                 objectName: "initiativeSummary"
                 Layout.fillWidth: true; Layout.preferredHeight: implicitHeight
                 spacing: 12
-                Txt { text: "Текущие настройки"; strong: true; size: 15 }
-                StatusLabel { visible: !form.proactive; glyph: "chat-text"; label: form.policy.level === "off" ? "Только ответы на запросы" : "Настройки не получены" }
-                StatusLabel { visible: form.proactive; glyph: "flag"; label: "Темы: " + (form.policy.categories?.length ?? "—") }
-                StatusLabel { visible: form.proactive; glyph: "chat-text"; label: "Новых событий за 24 часа: до " + (form.policy.per_day ?? "—") }
+                Txt { text: qsTranslate("InitiativeSettings", "Current settings"); strong: true; size: 15 }
+                StatusLabel { visible: !form.proactive; glyph: "chat-text"; label: form.policy.level === "off" ? qsTranslate("InitiativeSettings", "Replies to requests only") : qsTranslate("InitiativeSettings", "Settings unavailable") }
+                StatusLabel { visible: form.proactive; glyph: "flag"; label: qsTranslate("InitiativeSettings", "Topics: ") + (form.policy.categories?.length ?? "—") }
+                StatusLabel { visible: form.proactive; glyph: "chat-text"; label: qsTranslate("InitiativeSettings", "New events per 24 hours: up to ") + (form.policy.per_day ?? "—") }
                 StatusLabel {
                     objectName: "initiativeResearchSummary"; visible: form.mayResearch
-                    glyph: "magnifying-glass"; label: form.policy.discovery ? "Проектов для исследований: " + (form.policy.repositories?.length ?? "—") : "Исследования выключены"
+                    glyph: "magnifying-glass"; label: form.policy.discovery ? qsTranslate("InitiativeSettings", "Research projects: ") + (form.policy.repositories?.length ?? "—") : qsTranslate("InitiativeSettings", "Research off")
                 }
                 StatusLabel {
                     visible: form.proactive; glyph: "codex-branch"
-                    label: form.policy.delegate ? "Задач Codex в сутки: до " + (form.policy.tasks_per_day ?? "—") : "Codex выключен"
+                    label: form.policy.delegate ? qsTranslate("InitiativeSettings", "Codex tasks per day: up to ") + (form.policy.tasks_per_day ?? "—") : qsTranslate("InitiativeSettings", "Codex off")
                 }
             }
         }
@@ -149,33 +149,33 @@ GridLayout {
             columns: existing.width >= 780 ? 2 : 1; uniformCellWidths: true; rowSpacing: 10; columnSpacing: 12
             Card {
                 Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; pad: form.width >= 720 ? 21 : 14; spacing: 13
-                SectionTitle { Layout.fillWidth: true; titleSize: 21; title: "Темы и уведомления"; glyph: "flag" }
-                CategorySet { title: "О чём Dot может вам писать"; setting: "categories" }
+                SectionTitle { Layout.fillWidth: true; titleSize: 21; title: qsTranslate("InitiativeSettings", "Topics and notifications"); glyph: "flag" }
+                CategorySet { title: qsTranslate("InitiativeSettings", "What Dot can write about"); setting: "categories" }
                 Disclosure {
                     spacious: true
-                    Layout.fillWidth: true; title: "Приоритетные темы"
-                    CategorySet { title: "Какие события считать важными"; setting: "priority_categories" }
+                    Layout.fillWidth: true; title: qsTranslate("InitiativeSettings", "Priority topics")
+                    CategorySet { title: qsTranslate("InitiativeSettings", "Events to treat as important"); setting: "priority_categories" }
                 }
-                Toggle { title: "Разрешать важные уведомления"; setting: "important_in_quiet" }
+                Toggle { title: qsTranslate("InitiativeSettings", "Allow important notifications"); setting: "important_in_quiet" }
                 Disclosure {
                     spacious: true
-                    Layout.fillWidth: true; title: "Частота и повторы"
-                    Field { title: "Ожидание устойчивого события"; setting: "debounce"; minimum: 0; maximum: 300; format: "duration" }
-                    Field { title: "Интервал повторов"; setting: "cooldown"; minimum: 1; maximum: 86400; format: "duration" }
+                    Layout.fillWidth: true; title: qsTranslate("InitiativeSettings", "Frequency and repeats")
+                    Field { title: qsTranslate("InitiativeSettings", "Event stability delay"); setting: "debounce"; minimum: 0; maximum: 300; format: "duration" }
+                    Field { title: qsTranslate("InitiativeSettings", "Repeat interval"); setting: "cooldown"; minimum: 1; maximum: 86400; format: "duration" }
                 }
                 MarvinButton {
-                    text: form.policy.paused_until > Date.now()/1000 ? "Возобновить сообщения" : "Пауза на час"
+                    text: form.policy.paused_until > Date.now()/1000 ? qsTranslate("InitiativeSettings", "Resume messages") : qsTranslate("InitiativeSettings", "Pause for an hour")
                     glyph: "clock"; variant: "ghost"
                     onClicked: form.scope.save("paused_until", form.policy.paused_until > Date.now()/1000 ? 0 : Date.now()/1000 + 3600)
                 }
             }
             Card {
                 Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; pad: form.width >= 720 ? 21 : 14; spacing: 13
-                SectionTitle { Layout.fillWidth: true; titleSize: 21; title: "Возможности Dot"; glyph: "magnifying-glass" }
+                SectionTitle { Layout.fillWidth: true; titleSize: 21; title: qsTranslate("InitiativeSettings", "Dot capabilities"); glyph: "magnifying-glass" }
                 Toggle {
                     visible: form.mayResearch
-                    title: "Самостоятельные исследования"; setting: "discovery"
-                    description: "Dot выбирает тему внутри разрешённых проектов."
+                    title: qsTranslate("InitiativeSettings", "Independent research"); setting: "discovery"
+                    description: qsTranslate("InitiativeSettings", "Dot selects a topic within allowed projects.")
                 }
                 ColumnLayout {
                     visible: form.mayResearch && !!form.policy.discovery
@@ -190,29 +190,29 @@ GridLayout {
                     }
                     Disclosure {
                         spacious: true
-                        Layout.fillWidth: true; title: "Частота исследований"
-                        Field { title: "Исследований за сутки"; setting: "research_per_day"; minimum: 1; maximum: 24 }
-                        Field { title: "Интервал"; setting: "research_interval"; minimum: 60; maximum: 86400; format: "duration" }
+                        Layout.fillWidth: true; title: qsTranslate("InitiativeSettings", "Research frequency")
+                        Field { title: qsTranslate("InitiativeSettings", "Studies per day"); setting: "research_per_day"; minimum: 1; maximum: 24 }
+                        Field { title: qsTranslate("InitiativeSettings", "Interval"); setting: "research_interval"; minimum: 60; maximum: 86400; format: "duration" }
                     }
                 }
                 Rectangle { visible: form.mayResearch; Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
                 Toggle {
-                    title: "Привлекать Codex"; setting: "delegate"
-                    description: "Dot может попросить Codex разобрать сложное событие."
+                    title: qsTranslate("InitiativeSettings", "Use Codex"); setting: "delegate"
+                    description: qsTranslate("InitiativeSettings", "Dot can ask Codex to analyse a complex event.")
                 }
                 ColumnLayout {
                     visible: !!form.policy.delegate; Layout.fillWidth: true; spacing: 8
-                    CategorySet { title: "Что можно передавать Codex"; setting: "delegate_categories" }
+                    CategorySet { title: qsTranslate("InitiativeSettings", "What to share with Codex"); setting: "delegate_categories" }
                     Disclosure {
                         spacious: true
-                        objectName: "initiativeCodexBudget"; Layout.fillWidth: true; title: "Бюджет и параметры Codex"
-                        Field { title: "Задач за сутки"; setting: "tasks_per_day"; minimum: 1; maximum: 20 }
-                        Field { title: "Резерв лимита, %"; setting: "reserve_percent"; minimum: 1; maximum: 99 }
-                        Txt { Layout.fillWidth: true; text: "Максимальная глубина анализа"; color: Theme.muted }
+                        objectName: "initiativeCodexBudget"; Layout.fillWidth: true; title: qsTranslate("InitiativeSettings", "Codex budget and settings")
+                        Field { title: qsTranslate("InitiativeSettings", "Tasks per day"); setting: "tasks_per_day"; minimum: 1; maximum: 20 }
+                        Field { title: qsTranslate("InitiativeSettings", "Reserved quota, %"); setting: "reserve_percent"; minimum: 1; maximum: 99 }
+                        Txt { Layout.fillWidth: true; text: qsTranslate("InitiativeSettings", "Maximum reasoning effort"); color: Theme.muted }
                         Flow {
                             Layout.fillWidth: true; Layout.preferredHeight: implicitHeight; spacing: 4
                             Repeater {
-                                model: [["low","Низкая"],["medium","Средняя"],["high","Высокая"],["xhigh","Предельная"]]
+                                model: [["low",qsTranslate("InitiativeSettings", "Low")],["medium",qsTranslate("InitiativeSettings", "Medium")],["high",qsTranslate("InitiativeSettings", "High")],["xhigh",qsTranslate("InitiativeSettings", "Maximum")]]
                                 MarvinButton {
                                     required property var modelData
                                     text: modelData[1]; selected: form.policy.max_effort === modelData[0]
@@ -223,9 +223,9 @@ GridLayout {
                                 }
                             }
                         }
-                        Entry { Layout.fillWidth: true; Accessible.name: "Модель Codex"; placeholderText: "Модель из каталога Codex"; text: form.policy.model || ""; onEditingFinished: form.scope.save("model",text.trim() || null) }
-                        Field { title: "Интервал задач"; setting: "task_interval"; minimum: 1; maximum: 86400; format: "duration" }
-                        Field { title: "Срок выполнения задачи"; setting: "task_timeout"; minimum: 10; maximum: 900; format: "duration" }
+                        Entry { Layout.fillWidth: true; Accessible.name: qsTranslate("InitiativeSettings", "Codex model"); placeholderText: qsTranslate("InitiativeSettings", "Model from Codex catalogue"); text: form.policy.model || ""; onEditingFinished: form.scope.save("model",text.trim() || null) }
+                        Field { title: qsTranslate("InitiativeSettings", "Task interval"); setting: "task_interval"; minimum: 1; maximum: 86400; format: "duration" }
+                        Field { title: qsTranslate("InitiativeSettings", "Task deadline"); setting: "task_timeout"; minimum: 10; maximum: 900; format: "duration" }
                     }
                 }
             }
@@ -233,16 +233,16 @@ GridLayout {
         Disclosure {
                     spacious: true
             objectName: "initiativeAccess"
-            Layout.fillWidth: true; title: "Разрешения и получатель"
+            Layout.fillWidth: true; title: qsTranslate("InitiativeSettings", "Permissions and recipient")
             expanded: form.proactive && form.scope.sub.state === "permission_error"
             Repeater {
                 model: ["dot_proactive","dot_read","dot_notify","dot_discovery","dot_delegate","codex_observations"]
                 GrantRow { required property string modelData; Layout.fillWidth: true; grantName: modelData }
             }
             EventConnectionDetails { Layout.fillWidth: true; lease: form.scope.sub }
-            Pair { visible: !!form.scope.sub.pending_url; Layout.fillWidth: true; label: "Получатель"; value: form.scope.sub.pending_url || "" }
-            EventApprovalButton { visible: !!form.scope.sub.pending_url; text: "Разрешить этот адрес"; approvalAction: "approve_initiative"; lease: form.scope.sub }
-            MarvinButton { visible: !!form.scope.sub.approved; text: "Отозвать подписку"; onClicked: panel.dotAction("forget_initiative","",{}) }
+            Pair { visible: !!form.scope.sub.pending_url; Layout.fillWidth: true; label: qsTranslate("InitiativeSettings", "Recipient"); value: form.scope.sub.pending_url || "" }
+            EventApprovalButton { visible: !!form.scope.sub.pending_url; text: qsTranslate("InitiativeSettings", "Allow this address"); approvalAction: "approve_initiative"; lease: form.scope.sub }
+            MarvinButton { visible: !!form.scope.sub.approved; text: qsTranslate("InitiativeSettings", "Revoke subscription"); onClicked: panel.dotAction("forget_initiative","",{}) }
         }
     }
 }

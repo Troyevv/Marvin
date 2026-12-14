@@ -367,6 +367,9 @@ class Acceptance(QObject):
 
 def main():
     app = QApplication([])
+    from marvin.ui.language import install
+    from marvin.core.language import resolve
+    install(resolve(tx.PROFILE))
     if not tx.installed():
         raise SystemExit("Требуется установленный Marvin")
     token = sys.stdin.buffer.read(64).decode("ascii")

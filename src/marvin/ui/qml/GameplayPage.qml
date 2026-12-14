@@ -11,32 +11,32 @@ ColumnLayout {
     Component.onCompleted: { panel.watchGameplay(true); section=panel.gameplayDetailSection; }
     Component.onDestruction: panel.watchGameplay(false)
     SectionTitle {
-        Layout.fillWidth: true; title: view.system || "Полёт"; glyph: "edgpt-emblem"
-        subtitle: !view.commander ? "Ожидаем наблюдения командира" :
-                  view.commander + "   ·   " + (view.fresh ? "Текущий сеанс" : "Последние наблюдения")
+        Layout.fillWidth: true; title: view.system || qsTranslate("GameplayPage", "Flight"); glyph: "edgpt-emblem"
+        subtitle: !view.commander ? qsTranslate("GameplayPage", "Waiting for Commander data") :
+                  view.commander + "   ·   " + (view.fresh ? qsTranslate("GameplayPage", "Current session") : qsTranslate("GameplayPage", "Latest observations"))
     }
     MarvinButton {
         objectName: "openFlightCommand"
-        text: "Открыть Command"; glyph: "corners-out"
+        text: qsTranslate("GameplayPage", "Open Command"); glyph: "corners-out"
         onClicked: panel.openFlightCommand()
     }
     Tabs {
-        Layout.fillWidth: true; labels: ["Трекер", "Хронология", "Уведомления"]; selected: page.section
+        Layout.fillWidth: true; labels: [qsTranslate("GameplayPage", "Tracker"), qsTranslate("GameplayPage", "Timeline"), qsTranslate("GameplayPage", "Notifications")]; selected: page.section
         onPick: index => page.section = index
     }
     ColumnLayout {
         Layout.fillWidth: true; visible: page.section === 0; spacing: 12
-        SectionTitle { title: "Маршрут"; glyph: "crosshair" }
-        Txt { Layout.fillWidth: true; visible: !!view.target; text: "Цель FSD · " + (view.target || ""); color: Theme.muted }
+        SectionTitle { title: qsTranslate("GameplayPage", "Route"); glyph: "crosshair" }
+        Txt { Layout.fillWidth: true; visible: !!view.target; text: qsTranslate("GameplayPage", "FSD target · ") + (view.target || ""); color: Theme.muted }
         GameplayCard { Layout.fillWidth: true; visible: !!view.route?.title; record: view.route || ({}) }
-        Txt { visible: !view.route?.title; text: "Подтверждённого маршрута нет"; color: Theme.muted }
-        SectionTitle { title: "Активные миссии"; glyph: "flag" }
+        Txt { visible: !view.route?.title; text: qsTranslate("GameplayPage", "No confirmed route"); color: Theme.muted }
+        SectionTitle { title: qsTranslate("GameplayPage", "Active missions"); glyph: "flag" }
         Repeater { model: view.missions || []; GameplayCard { required property var modelData; Layout.fillWidth: true; record: modelData } }
-        Txt { visible: !(view.missions || []).length; text: "Нет наблюдаемых активных миссий"; color: Theme.muted }
+        Txt { visible: !(view.missions || []).length; text: qsTranslate("GameplayPage", "No active missions observed"); color: Theme.muted }
         RowLayout {
             visible: !!view.more_missions || !!view.mission_offset
-            MarvinButton { text: "Назад"; enabled: !!view.mission_offset; onClicked: panel.gameplayPage(-6, 0) }
-            MarvinButton { text: "Далее"; enabled: !!view.more_missions; onClicked: panel.gameplayPage(6, 0) }
+            MarvinButton { text: qsTranslate("GameplayPage", "Back"); enabled: !!view.mission_offset; onClicked: panel.gameplayPage(-6, 0) }
+            MarvinButton { text: qsTranslate("GameplayPage", "Next"); enabled: !!view.more_missions; onClicked: panel.gameplayPage(6, 0) }
         }
     }
     ColumnLayout {
@@ -46,48 +46,48 @@ ColumnLayout {
             ColumnLayout {
                 required property var modelData; Layout.fillWidth: true; spacing: 3
                 Txt { Layout.fillWidth: true; color: Theme.muted; size: 12
-                    text: (modelData.source.source_time ? Qt.formatDateTime(new Date(modelData.source.source_time), "dd.MM.yyyy hh:mm:ss") : "Время неизвестно") + "   ·   " +
-                          (modelData.live ? "Наблюдалось в игре" : "Архив") }
+                    text: (modelData.source.source_time ? Qt.formatDateTime(new Date(modelData.source.source_time), "dd.MM.yyyy hh:mm:ss") : qsTranslate("GameplayPage", "Time unknown")) + "   ·   " +
+                          (modelData.live ? qsTranslate("GameplayPage", "Observed in game") : qsTranslate("GameplayPage", "Archive")) }
                 GameplayCard { Layout.fillWidth: true; record: modelData }
             }
         }
-        Txt { visible: !(view.history || []).length; text: "На этой странице нет игровых событий"; color: Theme.muted }
+        Txt { visible: !(view.history || []).length; text: qsTranslate("GameplayPage", "No game events on this page"); color: Theme.muted }
         RowLayout {
             visible: !!view.more_history || !!view.history_offset
-            MarvinButton { text: "Новее"; enabled: !!view.history_offset; onClicked: panel.gameplayPage(0, -12) }
-            MarvinButton { text: "Старее"; enabled: !!view.more_history; onClicked: panel.gameplayPage(0, 12) }
+            MarvinButton { text: qsTranslate("GameplayPage", "Newer"); enabled: !!view.history_offset; onClicked: panel.gameplayPage(0, -12) }
+            MarvinButton { text: qsTranslate("GameplayPage", "Older"); enabled: !!view.more_history; onClicked: panel.gameplayPage(0, 12) }
         }
     }
     ColumnLayout {
         Layout.fillWidth: true; visible: page.section === 2; spacing: 12
         FlightHotkeySetting { Layout.fillWidth: true }
         RowLayout {
-            MarvinButton { text: panel.preferences.gameplayEnabled ? "Уведомления включены" : "Уведомления выключены"
+            MarvinButton { text: panel.preferences.gameplayEnabled ? qsTranslate("GameplayPage", "Notifications on") : qsTranslate("GameplayPage", "Notifications off")
                 selected: panel.preferences.gameplayEnabled; onClicked: panel.preference("gameplayEnabled", !panel.preferences.gameplayEnabled) }
-            MarvinButton { text: "Тихий режим"; selected: panel.preferences.gameplayQuiet
+            MarvinButton { text: qsTranslate("GameplayPage", "Quiet mode"); selected: panel.preferences.gameplayQuiet
                 onClicked: panel.preference("gameplayQuiet", !panel.preferences.gameplayQuiet) }
         }
-        Txt { text: "Категории"; strong: true }
+        Txt { text: qsTranslate("GameplayPage", "Categories"); strong: true }
         Flow { Layout.fillWidth: true; spacing: 6
-            Repeater { model: [["missions","Миссии"],["navigation","Навигация"],["warnings","Предупреждения"],["combat","Бой"],
-                               ["inventory","Материалы"],["exploration","Исследования"],["station","Станции"],["commander","Командир"]]
+            Repeater { model: [["missions",qsTranslate("GameplayPage", "Missions")],["navigation",qsTranslate("GameplayPage", "Navigation")],["warnings",qsTranslate("GameplayPage", "Warnings")],["combat",qsTranslate("GameplayPage", "Combat")],
+                               ["inventory",qsTranslate("GameplayPage", "Materials")],["exploration",qsTranslate("GameplayPage", "Research")],["station",qsTranslate("GameplayPage", "Stations")],["commander",qsTranslate("GameplayPage", "Commander")]]
                 MarvinButton { required property var modelData; text: modelData[1]
                     selected: (panel.preferences.gameplayCategories || []).includes(modelData[0])
                     onClicked: panel.toggleGameplayCategory(modelData[0]) }
             }
         }
-        Txt { text: "Длительность уведомления и показа после прыжка"; strong: true }
-        RowLayout { Repeater { model: [3,5,10]; MarvinButton { required property int modelData; text: modelData + " с"
+        Txt { text: qsTranslate("GameplayPage", "Notification and post-jump display time"); strong: true }
+        RowLayout { Repeater { model: [3,5,10]; MarvinButton { required property int modelData; text: modelData + qsTranslate("GameplayPage", " s")
             selected: panel.preferences.gameplaySeconds === modelData; onClicked: panel.preference("gameplaySeconds", modelData) } } }
         Txt {
             Layout.fillWidth: true; color: Theme.muted
-            text: "При построении или изменении маршрута HUD виден " +
-                  (panel.preferences.gameplaySeconds * 1.4).toLocaleString(Qt.locale("ru_RU"), "g", 2) +
-                  " с. Command остаётся открытым до закрытия."
+            text: qsTranslate("GameplayPage", "When plotting or changing a route, HUD stays visible for ") +
+                  (panel.preferences.gameplaySeconds * 1.4).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "g", 2) +
+                  qsTranslate("GameplayPage", " s. Command stays open until closed.")
         }
         Card {
             Layout.fillWidth: true; pad: 14
-            SectionTitle { title: "Положение игрового HUD"; glyph: "desktop" }
+            SectionTitle { title: qsTranslate("GameplayPage", "Game HUD position"); glyph: "desktop" }
             RowLayout {
                 Layout.fillWidth: true; spacing: 14
                 Rectangle {
@@ -102,15 +102,15 @@ ColumnLayout {
                 Choice {
                     id: cornerChoice; Layout.fillWidth: true; objectName: "gameplayCorner"
                     readonly property var anchorsList: [-1,0,2,6,8]
-                    model: ["Как у уведомлений Marvin","Слева сверху","Справа сверху","Слева снизу","Справа снизу"]
+                    model: [qsTranslate("GameplayPage", "Match Marvin notifications"),qsTranslate("GameplayPage", "Top left"),qsTranslate("GameplayPage", "Top right"),qsTranslate("GameplayPage", "Bottom left"),qsTranslate("GameplayPage", "Bottom right")]
                     currentIndex: panel.preferences.gameplayInherit ? 0 : anchorsList.indexOf(panel.preferences.gameplayAnchor)
-                    displayText: currentIndex < 0 ? "Сохранённая позиция" : model[Math.max(0,currentIndex)]
+                    displayText: currentIndex < 0 ? qsTranslate("GameplayPage", "Saved position") : model[Math.max(0,currentIndex)]
                     onActivated: index => panel.preference("gameplayCorner", anchorsList[index])
                 }
             }
         }
-        Txt { text: "Пороги предупреждений"; strong: true }
-        Repeater { model: [["Топливо","gameplayFuel",1,10,1," т"],["Корпус","gameplayHull",10,90,5,"%"]]
+        Txt { text: qsTranslate("GameplayPage", "Warning thresholds"); strong: true }
+        Repeater { model: [[qsTranslate("GameplayPage", "Fuel"),"gameplayFuel",1,10,1,qsTranslate("GameplayPage", " t")],[qsTranslate("GameplayPage", "Hull"),"gameplayHull",10,90,5,"%"]]
             RowLayout { required property var modelData; Layout.fillWidth: true
                 Txt { Layout.fillWidth: true; text: modelData[0] + "   " + panel.preferences[modelData[1]] + modelData[5] }
                 MarvinButton { text: "−"; enabled: panel.preferences[modelData[1]] > modelData[2]; onClicked: panel.preference(modelData[1], Math.max(modelData[2],panel.preferences[modelData[1]] - modelData[4])) }

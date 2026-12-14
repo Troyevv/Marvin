@@ -76,12 +76,12 @@ Rectangle {
             }
             Txt {
                 width: parent.width
-                text: plot.request?.bounds ? "Цель запроса" : plot.selection?.bounds ? "Выбранная цель" : "Рабочий стол"
+                text: plot.request?.bounds ? qsTranslate("DesktopMap", "Request target") : plot.selection?.bounds ? qsTranslate("DesktopMap", "Selected target") : qsTranslate("DesktopMap", "Desktop")
                 size: 14
                 strong: true
             }
             Txt {
-                text: "Размер в пикселях"
+                text: qsTranslate("DesktopMap", "Size in pixels")
                 size: 12
                 color: Theme.muted
             }
@@ -91,7 +91,7 @@ Rectangle {
                 strong: true
             }
             Txt {
-                text: "Координаты X, Y"
+                text: qsTranslate("DesktopMap", "X, Y coordinates")
                 size: 12
                 color: Theme.muted
             }
@@ -151,7 +151,7 @@ Rectangle {
             hoverEnabled: true
             activeFocusOnTab: true
             Accessible.name: modelData.label + " · " + b.width + " × " + b.height
-            Accessible.description: chosen ? "Выбран для запросов" : "Ограничить запросы этим монитором"
+            Accessible.description: chosen ? qsTranslate("DesktopMap", "Selected for requests") : qsTranslate("DesktopMap", "Limit requests to this monitor")
             onClicked: panel.restrictDesktop(modelData.id)
             background: Rectangle {
                 radius: 4
@@ -225,7 +225,7 @@ Rectangle {
             color: plot.ink
         }
         Txt {
-            text: plot.inventoryState === "loading" ? "Определение экранов…" : plot.inventoryState === "unavailable" ? "Геометрия недоступна" : "Список экранов пуст"
+            text: plot.inventoryState === "loading" ? qsTranslate("DesktopMap", "Detecting displays…") : plot.inventoryState === "unavailable" ? qsTranslate("DesktopMap", "Geometry unavailable") : qsTranslate("DesktopMap", "No displays found")
             strong: true
             size: 17
         }
@@ -237,17 +237,17 @@ Rectangle {
         Repeater {
             model: [
                 {
-                    t: "Активное окно",
+                    t: qsTranslate("DesktopMap", "Active window"),
                     v: !!plot.activeWindow,
                     ink: Theme.green
                 },
                 {
-                    t: "Выбрано",
+                    t: qsTranslate("DesktopMap", "Selected"),
                     v: !!plot.selection,
                     ink: Theme.blue
                 },
                 {
-                    t: "Цель запроса",
+                    t: qsTranslate("DesktopMap", "Request target"),
                     v: !!plot.request?.bounds,
                     ink: Theme.amber
                 }

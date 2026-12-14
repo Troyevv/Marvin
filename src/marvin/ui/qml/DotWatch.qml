@@ -23,19 +23,19 @@ ColumnLayout {
     DotHeader {
         Layout.fillWidth: true
         icon: "pulse"
-        kicker: "Локальный мониторинг"
-        title: panel.dotReadFailed ? "Нет связи со сборщиком" :
-               page.prefs.monitoring === false ? "Наблюдение приостановлено" : page.observing ?
-                   (page.aboveThreshold ? "Порог памяти превышен" : page.monitorState === "partial" ? "Часть источников недоступна" : page.sourceError ? "Источник требует внимания" : "Наблюдение активно") :
-                   ({ stopped: "Сборщик остановлен", delayed: "Новое измерение задерживается", unavailable: "Ошибка измерения",
-                      no_source: "Нет доступных источников" })[page.monitorState] || "Ожидание наблюдения"
+        kicker: qsTranslate("DotWatch", "Local monitoring")
+        title: panel.dotReadFailed ? qsTranslate("DotWatch", "Collector disconnected") :
+               page.prefs.monitoring === false ? qsTranslate("DotWatch", "Monitoring paused") : page.observing ?
+                   (page.aboveThreshold ? qsTranslate("DotWatch", "Memory threshold exceeded") : page.monitorState === "partial" ? qsTranslate("DotWatch", "Some sources unavailable") : page.sourceError ? qsTranslate("DotWatch", "Source needs attention") : qsTranslate("DotWatch", "Monitoring active")) :
+                   ({ stopped: qsTranslate("DotWatch", "Collector stopped"), delayed: qsTranslate("DotWatch", "New reading delayed"), unavailable: qsTranslate("DotWatch", "Measurement error"),
+                      no_source: qsTranslate("DotWatch", "No available sources") })[page.monitorState] || qsTranslate("DotWatch", "Waiting for observation")
         detail: page.snapshot.local_monitor?.last_sample_at ?
-                    "Последнее локальное наблюдение · " + Categories.stamp(page.snapshot.local_monitor.last_sample_at * 1000) :
-                    "Правило памяти и статус журнала игры проверяются на этом устройстве."
+                    qsTranslate("DotWatch", "Last local observation · ") + Categories.stamp(page.snapshot.local_monitor.last_sample_at * 1000) :
+                    qsTranslate("DotWatch", "This device checks the memory rule and game Journal status.")
         ink: page.observing && page.aboveThreshold ? Theme.danger : page.sourceError && page.prefs.monitoring ? Theme.amber : Theme.blue
         Switcher {
             checked: !!page.prefs.monitoring
-            label: "Локальный мониторинг"
+            label: qsTranslate("DotWatch", "Local monitoring")
             onClicked: page.controller.save("monitoring", !page.prefs.monitoring)
         }
     }
@@ -58,7 +58,7 @@ ColumnLayout {
             Layout.preferredWidth: 520
             Layout.fillHeight: true
             Txt {
-                text: "Источники"
+                text: qsTranslate("DotWatch", "Sources")
                 strong: true
                 size: 20
             }
@@ -78,7 +78,7 @@ ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 3
                         Txt {
-                            text: Categories.labels[modelData]
+                            text: Categories.labels()[modelData]
                             strong: true
                         }
                         Txt {
@@ -86,13 +86,13 @@ ColumnLayout {
                             size: 14
                             color: bad ? Theme.amber : Theme.muted
                             text: ({
-                                    running: "Счётчик памяти доступен",
-                                    available: "Журнал игры доступен",
-                                    unavailable: "Журнал недоступен",
-                                    unknown: "Ожидание наблюдения",
-                                    degraded: "Ошибка источника",
-                                    stopped: "Источник выключен"
-                                })[stateCode] || "Нет сведений"
+                                    running: qsTranslate("DotWatch", "Memory counter available"),
+                                    available: qsTranslate("DotWatch", "Game Journal available"),
+                                    unavailable: qsTranslate("DotWatch", "Journal unavailable"),
+                                    unknown: qsTranslate("DotWatch", "Waiting for observation"),
+                                    degraded: qsTranslate("DotWatch", "Source error"),
+                                    stopped: qsTranslate("DotWatch", "Source off")
+                                })[stateCode] || qsTranslate("DotWatch", "No information")
                         }
                     }
                     Glyph {
@@ -108,10 +108,10 @@ ColumnLayout {
             }
             SettingRow {
                 Layout.fillWidth: true
-                title: "Показ уведомления"
-                description: page.snapshot.last_displayed ? Categories.stamp(page.snapshot.last_displayed) : "Подтверждений показа пока нет"
+                title: qsTranslate("DotWatch", "Notification display")
+                description: page.snapshot.last_displayed ? Categories.stamp(page.snapshot.last_displayed) : qsTranslate("DotWatch", "No display confirmations yet")
                 MarvinButton {
-                    text: "История"
+                    text: qsTranslate("DotWatch", "History")
                     variant: "link"
                     onClicked: shell.go("history")
                 }
@@ -127,14 +127,14 @@ ColumnLayout {
                     color: Theme.blue
                 }
                 Txt {
-                    text: "Журнал наблюдений"
+                    text: qsTranslate("DotWatch", "Observation log")
                     strong: true
                     size: 20
                     Layout.fillWidth: true
                 }
             }
             Txt {
-                text: "Новых событий пока нет."
+                text: qsTranslate("DotWatch", "No new events yet.")
                 visible: !page.entries.length
                 color: Theme.muted
             }
@@ -165,21 +165,21 @@ ColumnLayout {
                             }
                             Flow {
                                 Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: 7
-                                Badge { visible: modelData.severity === "critical"; text: "Критично"; ink: Theme.danger }
-                                Badge { text: Categories.freshness[modelData.freshness] || "Время неизвестно"; ink: modelData.freshness === "stale" ? Theme.amber : Theme.muted }
+                                Badge { visible: modelData.severity === "critical"; text: qsTranslate("DotWatch", "Critical"); ink: Theme.danger }
+                                Badge { text: Categories.freshness()[modelData.freshness] || qsTranslate("DotWatch", "Time unknown"); ink: modelData.freshness === "stale" ? Theme.amber : Theme.muted }
                                 Txt { height: 25; text: Categories.stamp(modelData.observed_at); color: Theme.muted; size: 13 }
                             }
                             Disclosure {
-                                Layout.fillWidth: true; title: "Источник"
-                                Pair { Layout.fillWidth: true; label: "Источник"; value: modelData.source }
-                                Pair { Layout.fillWidth: true; label: "Идентификатор"; value: modelData.event_id }
+                                Layout.fillWidth: true; title: qsTranslate("DotWatch", "Source")
+                                Pair { Layout.fillWidth: true; label: qsTranslate("DotWatch", "Source"); value: modelData.source }
+                                Pair { Layout.fillWidth: true; label: qsTranslate("DotWatch", "ID"); value: modelData.event_id }
                             }
                         }
                     }
                 }
             }
             MarvinButton {
-                text: "Создать тестовое событие"
+                text: qsTranslate("DotWatch", "Create test event")
                 glyph: "flag"
                 enabled: !!page.prefs.monitoring
                 onClicked: panel.dotAction("test", "", {})
@@ -195,19 +195,19 @@ ColumnLayout {
                     color: Theme.blue
                 }
                 Txt {
-                    text: "Правило памяти"
+                    text: qsTranslate("DotWatch", "Memory rule")
                     strong: true
                     size: 20
                     Layout.fillWidth: true
                 }
             }
             Txt {
-                text: "Предупреждение появится, если нагрузка удержится выше порога."
+                text: qsTranslate("DotWatch", "A warning appears if usage stays above the threshold.")
                 color: Theme.muted
                 Layout.fillWidth: true
             }
             Repeater {
-                model: [["threshold", "Порог загрузки, %", 1, 100], ["hysteresis", "Снижение для сброса, п. п.", 1, 50], ["duration", "Длительность превышения, с", 0, 3600], ["cooldown", "Пауза между сигналами, с", 30, 86400]]
+                model: [["threshold", qsTranslate("DotWatch", "Usage threshold, %"), 1, 100], ["hysteresis", qsTranslate("DotWatch", "Reset drop, percentage points"), 1, 50], ["duration", qsTranslate("DotWatch", "Time above threshold, s"), 0, 3600], ["cooldown", qsTranslate("DotWatch", "Alert cooldown, s"), 30, 86400]]
                 SettingRow {
                     required property var modelData
                     Layout.fillWidth: true
@@ -231,31 +231,31 @@ ColumnLayout {
                 color: Theme.border
             }
             Txt {
-                text: "Тихие часы"
+                text: qsTranslate("DotWatch", "Quiet hours")
                 strong: true
                 size: 18
             }
             Txt {
-                text: "Местное время. Одинаковые границы отключают интервал."
+                text: qsTranslate("DotWatch", "Local time. Set both times equal to disable.")
                 color: Theme.muted
                 Layout.fillWidth: true
             }
             RowLayout {
                 Txt {
-                    text: "С"
+                    text: qsTranslate("DotWatch", "From")
                 }
                 DotNumber {
-                    label: "Начало тихих часов"
+                    label: qsTranslate("DotWatch", "Quiet hours start")
                     from: 0
                     to: 23
                     value: page.prefs.quiet_start ?? 22
                     onValueModified: page.controller.save("quiet_start", value)
                 }
                 Txt {
-                    text: "до"
+                    text: qsTranslate("DotWatch", "to")
                 }
                 DotNumber {
-                    label: "Окончание тихих часов"
+                    label: qsTranslate("DotWatch", "Quiet hours end")
                     from: 0
                     to: 23
                     value: page.prefs.quiet_end ?? 7

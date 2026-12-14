@@ -63,7 +63,7 @@ Rectangle {
         RowLayout {
             visible: !!card.hud.destination; Layout.fillWidth:true; spacing: 5
             Glyph { symbol:"flag"; color:card.ink; Layout.preferredWidth:13; Layout.preferredHeight:13 }
-            Txt { text:card.hud.kind==="dock" ? "СИСТЕМА" : "КОНЕЧНАЯ"; color:card.dim; size:10; font.letterSpacing:.7 }
+            Txt { text:card.hud.kind==="dock" ? qsTranslate("GameplayCard", "SYSTEM") : qsTranslate("GameplayCard", "DESTINATION"); color:card.dim; size:10; font.letterSpacing:.7 }
             Txt { text:card.hud.destination || ""; Layout.fillWidth:true; size:16; strong:true; color:card.ink; maximumLineCount:1; elide:Text.ElideRight }
         }
         Item {
@@ -100,13 +100,13 @@ Rectangle {
                 RowLayout {
                     required property var modelData; Layout.fillWidth:true; spacing:4
                     ColumnLayout { Layout.fillWidth:true; spacing:0
-                        Txt { Layout.fillWidth:true; text:modelData.label==="Порог" ? "▼ Порог предупреждения" : modelData.label; color:card.dim; size:11; elide:Text.ElideRight; maximumLineCount:1 }
+                        Txt { Layout.fillWidth:true; text:modelData.label===qsTranslate("GameplayCard", "Threshold") ? qsTranslate("GameplayCard", "▼ Warning threshold") : modelData.label; color:card.dim; size:11; elide:Text.ElideRight; maximumLineCount:1 }
                         Txt { Layout.fillWidth:true; text:modelData.value; size:14; strong:true; elide:Text.ElideRight; maximumLineCount:card.hud.kind==="route"?1:2 }
                     }
                 }
             }
         }
-        MarvinButton { visible: !card.overlay && (card.record.facts || []).length>0; variant:"link"; text:card.expanded?"Скрыть сведения":"Сведения"; onClicked:card.expanded=!card.expanded }
+        MarvinButton { visible: !card.overlay && (card.record.facts || []).length>0; variant:"link"; text:card.expanded?qsTranslate("GameplayCard", "Hide details"):qsTranslate("GameplayCard", "Information"); onClicked:card.expanded=!card.expanded }
         Repeater {
             model: !card.overlay && card.expanded ? card.record.facts || [] : []
             RowLayout { required property var modelData; Layout.fillWidth:true

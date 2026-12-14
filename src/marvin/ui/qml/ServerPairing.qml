@@ -32,11 +32,11 @@ GridLayout {
         Txt {
             Layout.fillWidth: true
             color: Theme.muted
-            text: "Сервер получит доступ к разрешённым инструментам этого ПК только после переключения режима. Изменения требуют локального подтверждения."
+            text: qsTranslate("ServerPairing", "The server can access permitted tools on this PC only after switching modes. Changes require local approval.")
         }
         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
         Repeater {
-            model: ["Название и запрос", "Ответ сервера", "Сверка отпечатка"]
+            model: [qsTranslate("ServerPairing", "Name and request"), qsTranslate("ServerPairing", "Server response"), qsTranslate("ServerPairing", "Verify fingerprint")]
             delegate: Txt {
                 required property int index
                 required property string modelData
@@ -52,7 +52,7 @@ GridLayout {
         Layout.preferredWidth: 700
         Layout.alignment: Qt.AlignTop
         spacing: 14
-        Txt { Layout.fillWidth: true; text: "Подключить Marvin Server"; size: 20; strong: true }
+        Txt { Layout.fillWidth: true; text: qsTranslate("ServerPairing", "Connect Marvin Server"); size: 20; strong: true }
         ColumnLayout {
             Layout.fillWidth: true
             visible: wizard.step === 0
@@ -60,14 +60,14 @@ GridLayout {
             Txt {
                 Layout.fillWidth: true
                 color: Theme.muted
-                text: "Назовите этот компьютер, чтобы узнать его в списке устройств на сервере. Marvin подготовит открытый ключ автоматически."
+                text: qsTranslate("ServerPairing", "Name this PC to identify it in the server device list. Marvin will generate a public key.")
             }
             Entry {
                 id: label
                 objectName: "server-label"
                 Layout.fillWidth: true
-                Accessible.name: "Название компьютера"
-                placeholderText: "Например, Рабочий ноутбук"
+                Accessible.name: qsTranslate("ServerPairing", "Computer name")
+                placeholderText: qsTranslate("ServerPairing", "For example, Work laptop")
                 maximumLength: 48
                 onAccepted: if (begin.enabled) begin.clicked()
             }
@@ -75,7 +75,7 @@ GridLayout {
                 id: begin
                 objectName: "server-begin"
                 enabled: !bridge.busy && !!label.text.trim()
-                text: "Создать запрос"
+                text: qsTranslate("ServerPairing", "Create request")
                 variant: "primary"
                 onClicked: bridge.request("server_pair_begin", {label: label.text.trim()})
             }
@@ -87,32 +87,32 @@ GridLayout {
             Txt {
                 Layout.fillWidth: true
                 color: Theme.muted
-                text: "В доверенной консоли установщика Marvin Server выберите подключение Desktop. Вставьте запрос, сверьте данные компьютера и подтвердите добавление."
+                text: qsTranslate("ServerPairing", "In the trusted Marvin Server installer console, choose Desktop pairing. Paste the request, verify computer details and confirm adding it.")
             }
             Txt { Layout.fillWidth: true; strong: true; text: label.text.trim() }
-            Txt { Layout.fillWidth: true; size: 14; color: Theme.muted; text: "ID компьютера · " + (wizard.draft.id || "") }
-            Txt { Layout.fillWidth: true; size: 14; color: Theme.muted; text: "Ключ · " + (wizard.draft.fingerprint || "") }
+            Txt { Layout.fillWidth: true; size: 14; color: Theme.muted; text: qsTranslate("ServerPairing", "Computer ID · ") + (wizard.draft.id || "") }
+            Txt { Layout.fillWidth: true; size: 14; color: Theme.muted; text: qsTranslate("ServerPairing", "Key · ") + (wizard.draft.fingerprint || "") }
             MarvinButton {
                 glyph: wizard.copied ? "check" : "copy"
-                text: wizard.copied ? "Запрос скопирован" : "Копировать запрос"
+                text: wizard.copied ? qsTranslate("ServerPairing", "Request copied") : qsTranslate("ServerPairing", "Copy request")
                 onClicked: {
                     panel.copy(wizard.draft.request)
                     wizard.copied = true
                 }
             }
             Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
-            Txt { text: "Адрес сервера в частной сети"; size: 14; color: Theme.muted }
+            Txt { text: qsTranslate("ServerPairing", "Private network server address"); size: 14; color: Theme.muted }
             Entry {
                 id: address
                 objectName: "server-address"
                 Layout.fillWidth: true
-                Accessible.name: "Частный IP-адрес сервера"
+                Accessible.name: qsTranslate("ServerPairing", "Private server IP address")
                 placeholderText: "192.168.1.25"
                 maximumLength: 64
             }
             Txt {
                 Layout.fillWidth: true
-                text: "Секретный ответ сервера · вставьте целиком, затем очистите буфер обмена"
+                text: qsTranslate("ServerPairing", "Secret server response · paste in full, then clear clipboard")
                 size: 14
                 color: Theme.muted
             }
@@ -126,12 +126,12 @@ GridLayout {
                     echoMode: TextInput.Password
                     passwordMaskDelay: 0
                     maximumLength: 4096
-                    Accessible.name: "Секретный ответ сервера"
-                    placeholderText: "Вставьте ответ"
+                    Accessible.name: qsTranslate("ServerPairing", "Secret server response")
+                    placeholderText: qsTranslate("ServerPairing", "Paste response")
                 }
                 MarvinButton {
                     objectName: "server-paste"
-                    text: "Вставить"
+                    text: qsTranslate("ServerPairing", "Paste")
                     enabled: answer.canPaste
                     onClicked: { answer.selectAll(); answer.paste() }
                 }
@@ -141,13 +141,13 @@ GridLayout {
                 Layout.fillWidth: true
                 color: Theme.muted
                 size: 13
-                text: "Символов в ответе · " + answer.length
+                text: qsTranslate("ServerPairing", "Response characters · ") + answer.length
             }
             MarvinButton {
                 objectName: "server-inspect"
                 variant: "primary"
                 enabled: !bridge.busy && !!address.text.trim() && !!answer.text.trim()
-                text: "Проверить отпечаток"
+                text: qsTranslate("ServerPairing", "Check fingerprint")
                 onClicked: bridge.request("server_pair_inspect", {address: address.text.trim(), answer: answer.text.trim()})
             }
         }
@@ -158,20 +158,20 @@ GridLayout {
             Txt {
                 Layout.fillWidth: true
                 color: Theme.muted
-                text: "Сверьте сервер независимо. Введите отпечаток SHA256, показанный отдельно в доверенной консоли сервера. Не берите его из переданного ответа."
+                text: qsTranslate("ServerPairing", "Verify the server independently. Enter the SHA256 fingerprint shown separately in the trusted server console. Never use a fingerprint from the response.")
             }
             Entry {
                 id: verified
                 objectName: "server-fingerprint"
                 Layout.fillWidth: true
-                Accessible.name: "Отпечаток хоста из доверенной консоли"
+                Accessible.name: qsTranslate("ServerPairing", "Host fingerprint from trusted console")
                 placeholderText: "SHA256:…"
                 maximumLength: 80
             }
             MarvinButton {
                 objectName: "server-confirm"
                 variant: "primary"
-                text: "Сверить и подключить"
+                text: qsTranslate("ServerPairing", "Verify and connect")
                 enabled: !bridge.busy && !!verified.text.trim()
                 onClicked: bridge.request("server_pair_confirm", {fingerprint: verified.text.trim()})
             }
@@ -179,7 +179,7 @@ GridLayout {
         RowLayout {
             MarvinButton {
                 visible: wizard.step > 0
-                text: "Назад"
+                text: qsTranslate("ServerPairing", "Back")
                 enabled: !bridge.busy
                 onClicked: {
                     bridge.problem = ""
@@ -190,7 +190,7 @@ GridLayout {
                 }
             }
             MarvinButton {
-                text: "Отмена"
+                text: qsTranslate("ServerPairing", "Cancel")
                 enabled: !bridge.busy
                 variant: "link"
                 onClicked: bridge.wizard(false)

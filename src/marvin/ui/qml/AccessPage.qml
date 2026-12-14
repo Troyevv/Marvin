@@ -17,19 +17,19 @@ ColumnLayout {
             ColumnLayout {
                 Layout.fillWidth: true
                 Txt {
-                    text: "Удалённый доступ"
+                    text: qsTranslate("AccessPage", "Remote access")
                     strong: true
                     size: 17
                 }
                 Txt {
-                    text: panel.grants.some(g => g.enabled) ? "ChatGPT может запрашивать разрешённые инструменты." :
-                                                              "Для каждого действия выберите срок доступа. Постоянные правила сохраняются в этом профиле."
+                    text: panel.grants.some(g => g.enabled) ? qsTranslate("AccessPage", "ChatGPT can request permitted tools.") :
+                                                              qsTranslate("AccessPage", "Choose how long each permission lasts. Permanent rules are saved in this profile.")
                     color: Theme.muted
                     Layout.fillWidth: true
                 }
             }
             MarvinButton {
-                text: "Отключить доступ"
+                text: qsTranslate("AccessPage", "Disable access")
                 glyph: "power"
                 variant: "danger"
                 enabled: !panel.action && (panel.grants.some(g => g.enabled) || shell.tunnel.process === "running" || !!shell.tunnel.stage)
@@ -41,7 +41,7 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 14
         Txt {
-            text: "Ядро и сообщения"
+            text: qsTranslate("AccessPage", "Core and messages")
             size: 17
             strong: true
         }
@@ -56,9 +56,9 @@ ColumnLayout {
     }
     Card {
         Layout.fillWidth:true
-        SectionTitle { Layout.fillWidth:true;title:"Рабочий стол";glyph:"desktop-focus";ink:Theme.moduleStyle("desktop").ink }
+        SectionTitle { Layout.fillWidth:true;title:qsTranslate("AccessPage", "Desktop");glyph:"desktop-focus";ink:Theme.moduleStyle("desktop").ink }
         GrantRow { Layout.fillWidth:true;grantName:"desktop_metadata" }
-        GrantRow { Layout.fillWidth:true;grantName:"desktop_capture";description:"Каждый кадр и его получатель требуют отдельного согласия." }
+        GrantRow { Layout.fillWidth:true;grantName:"desktop_capture";description:qsTranslate("AccessPage", "Each frame and recipient require separate consent.") }
     }
     GridLayout {
         Layout.fillWidth: true
@@ -72,7 +72,7 @@ ColumnLayout {
             Layout.minimumHeight: 266
             spacing: 16
             Txt {
-                text: "Система"
+                text: qsTranslate("AccessPage", "System")
                 size: 17
                 strong: true
             }
@@ -84,23 +84,23 @@ ColumnLayout {
                     grantName: modelData
                 }
             }
-            SectionTitle { Layout.fillWidth:true; objectName:"fileScopeHeading"; title:"Разрешённые файловые области";subtitle:"Каждую папку или диск можно отозвать отдельно." }
+            SectionTitle { Layout.fillWidth:true; objectName:"fileScopeHeading"; title:qsTranslate("AccessPage", "Allowed file locations");subtitle:qsTranslate("AccessPage", "You can revoke each folder or drive separately.") }
             Repeater {
                 model:shell.modules.find(m=>m.name==="system")?.file_scopes||[]
                 RowLayout {required property var modelData;Layout.fillWidth:true
                     Txt {Layout.fillWidth:true;text:modelData.path;wrapMode:Text.WrapAnywhere}
-                    MarvinButton {text:"Отозвать";variant:"danger";onClicked:panel.revokeFileScope(modelData.id)}
+                    MarvinButton {text:qsTranslate("AccessPage", "Revoke");variant:"danger";onClicked:panel.revokeFileScope(modelData.id)}
                 }
             }
             Txt {Layout.fillWidth:true;visible:!!text;color:Theme.amber;text:shell.modules.find(m=>m.name==="system")?.file_scope_error||""}
             Flow {Layout.fillWidth:true; Layout.preferredHeight:childrenRect.height;spacing:8
-                MarvinButton {text:"Добавить папку или диск";onClicked:panel.chooseFiles()}
-                MarvinButton {text:"Все локальные диски…";onClicked:panel.allowFixedDisks()}
+                MarvinButton {text:qsTranslate("AccessPage", "Add folder or drive");onClicked:panel.chooseFiles()}
+                MarvinButton {text:qsTranslate("AccessPage", "All local drives…");onClicked:panel.allowFixedDisks()}
             }
             GrantRow {
                 Layout.fillWidth: true
                 grantName: "operations"
-                description: "Для обычных команд можно открыть сессию на 10 минут в окне подтверждения."
+                description: qsTranslate("AccessPage", "For standard commands, you can start a 10-minute session in the confirmation window.")
             }
             GrantRow {
                 Layout.fillWidth: true
@@ -124,20 +124,20 @@ ColumnLayout {
             GrantRow {
                 Layout.fillWidth: true
                 grantName: "edgpt_game"
-                description: "Игровые проекции, история, отчёты и совместимые запросы."
+                description: qsTranslate("AccessPage", "Game views, history, reports and compatible queries.")
             }
             GrantRow {
                 Layout.fillWidth: true
                 grantName: "edgpt_guidance"
-                description: (!permission.available ? "Модуль выключен. " :
-                              permission.scope === "always" && !permission.enabled ? "Доступ приостановлен. " : "") +
-                             "Для выбора и отмены цели через ChatGPT нужно также разрешить чтение игровых данных. " +
-                             "При выборе цели Marvin автоматически заменит содержимое буфера обмена названием системы."
+                description: (!permission.available ? qsTranslate("AccessPage", "Module disabled. ") :
+                              permission.scope === "always" && !permission.enabled ? qsTranslate("AccessPage", "Access paused. ") : "") +
+                             qsTranslate("AccessPage", "To set or clear a target via ChatGPT, also allow reading game data. ") +
+                             qsTranslate("AccessPage", "Selecting a target replaces the clipboard contents with the system name.")
             }
             GrantRow {
                 Layout.fillWidth: true
                 grantName: "edgpt_knowledge"
-                description: "Чтение и ведение заметок. Архивирование подтверждается отдельно."
+                description: qsTranslate("AccessPage", "Read and edit notes. Archiving requires separate confirmation.")
             }
         }
     }
@@ -145,7 +145,7 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 16
         Txt {
-            text: "Чувствительные данные"
+            text: qsTranslate("AccessPage", "Sensitive data")
             size: 17
             strong: true
         }
@@ -153,23 +153,23 @@ ColumnLayout {
         GrantRow {
             Layout.fillWidth: true
             grantName: "image"
-            description: "Один снимок тестового окна после отдельного решения."
+            description: qsTranslate("AccessPage", "One screenshot of the test window after separate approval.")
         }
         Disclosure {
-            Layout.fillWidth: true; title: "Недоступные разрешения"
+            Layout.fillWidth: true; title: qsTranslate("AccessPage", "Unavailable permissions")
             SettingRow {
                 Layout.fillWidth: true
-                title: "Буфер обмена"
-                description: "Отдельное согласие на передачу · R4"
+                title: qsTranslate("AccessPage", "Clipboard")
+                description: qsTranslate("AccessPage", "Separate consent to share · R4")
                 Switcher {
                     enabled: false
-                    label: "Буфер обмена"
+                    label: qsTranslate("AccessPage", "Clipboard")
                 }
             }
         }
         Notice {
             Layout.fillWidth: true
-            message: "Кто отправил запрос через туннель, неизвестно. Следующая передача требует нового решения."
+            message: qsTranslate("AccessPage", "The sender of the tunnel request is unknown. The next transfer requires fresh consent.")
         }
     }
 }

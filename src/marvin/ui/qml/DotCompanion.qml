@@ -15,8 +15,8 @@ Item {
     readonly property real aimX: attentive ? Math.max(-1, Math.min(1, hover.point.position.x / width * 2 - 1)) : 0
     readonly property real aimY: attentive ? Math.max(-1, Math.min(1, hover.point.position.y / height * 2 - 1)) : 0
     readonly property var labels: ({
-        unread: "Новый брифинг", waiting: "Ожидание публикации", pending: "Отправка события с устройства",
-        sent: "Ожидание ответа", running: "Получатель подтвердил начало работы", answered: "Ответ получен", error: "Сведения недоступны", disabled: "Dot выключен"
+        unread: qsTranslate("DotCompanion", "New briefing"), waiting: qsTranslate("DotCompanion", "Awaiting publication"), pending: qsTranslate("DotCompanion", "Sending event from device"),
+        sent: qsTranslate("DotCompanion", "Waiting for response"), running: qsTranslate("DotCompanion", "Recipient confirmed work started"), answered: qsTranslate("DotCompanion", "Response received"), error: qsTranslate("DotCompanion", "Information unavailable"), disabled: qsTranslate("DotCompanion", "Dot off")
     })
     readonly property string caption: labels[activity] || "Dot"
     readonly property color signalInk: activity === "error" ? Theme.danger : activity === "answered" ? Theme.green : activity === "unread" ? "#fbce95" : Theme.blue

@@ -69,6 +69,11 @@ class RetryComponent(Model):
     panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
+class LanguageChoice(RetryComponent):
+    op: Literal["ui_language"]
+    code: Literal["ru", "en"]
+
+
 class ServerPairBegin(RetryComponent):
     op: Literal["server_pair_begin"]
     label: str = Field(min_length=1, max_length=48)
@@ -468,6 +473,7 @@ Command = Annotated[
     | MessageRequest
     | OperationRequest
     | AuditPage
+    | LanguageChoice
     | RetryComponent,
     Field(discriminator="op"),
 ]

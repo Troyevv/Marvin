@@ -526,6 +526,11 @@ class Management:
                 if not getattr(cmd, "panel_token", None):
                     raise ValueError("permission_denied")
                 return await self.catalogue.command(cmd)
+            case "ui_language":
+                from .core import language
+                await asyncio.to_thread(language.save, self.profile, cmd.code)
+                language.activate(cmd.code)
+                return {"code": cmd.code}
             case "pr_handoff":
                 from .pr_testing.session import ACTIVE, ROOT
 
@@ -1198,6 +1203,8 @@ def default_profile(dev):
 
 
 def main():
+    from .core import language
+    language.activate(language.system_language())
     multiprocessing.freeze_support()
     parser = argparse.ArgumentParser()
     parser.add_argument("--dev", action="store_true")
@@ -1244,6 +1251,7 @@ def main():
             except FileNotFoundError:
                 os.environ.pop("MARVIN_UPDATE_PROBE")
     from .updates.admin import handoff
+    language.activate(language.resolve(profile))
     if handoff(args, profile, managed):
         return
     if args.dev:
@@ -1333,6 +1341,8 @@ def main():
                 time.sleep(0.1)
         raise RuntimeError("Профиль занят, но runtime не ответил")
     try:
+        from .core import language
+        language.activate(language.resolve(profile, initialize=not os.environ.get("MARVIN_UPDATE_PROBE")))
         handler = RotatingFileHandler(
             profile / "runtime.log", maxBytes=512000, backupCount=3, encoding="utf8"
         )

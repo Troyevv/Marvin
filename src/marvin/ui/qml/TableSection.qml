@@ -58,7 +58,7 @@ Card {
             Layout.fillWidth: true
             spacing: 4
             Txt {
-                text: "Источник пока недоступен"
+                text: qsTranslate("TableSection", "Source currently unavailable")
                 strong: true
                 size: 16
             }

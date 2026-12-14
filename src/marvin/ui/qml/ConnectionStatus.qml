@@ -9,18 +9,18 @@ Card {
     Behavior on statusInk { ColorAnimation { duration: Theme.motion(status, true); easing.type: Theme.easing } }
     property color statusInk: shell.connectionInk
     readonly property string explanation: {
-        if (!panel.state.settings) return "Получаем состояние локального сервиса…";
-        if (tunnel.retry_seconds) return "Клиент остановился. Интервал повторного подключения — " + tunnel.retry_seconds + " с.";
-        if (shell.channel === "disconnected") return "Туннель остановлен. Чтобы возобновить обмен, подключитесь снова.";
-        if (shell.channel === "degraded") return tunnel.error || "Клиент сообщил об ошибке соединения.";
-        if (shell.channel === "connecting") return "Клиент устанавливает соединение.";
-        if (denied) return "Последний запрос доставлен. Для выполнения требовалось локальное разрешение.";
-        if (!panel.state.settings.tunnel_id) return "Для первого подключения укажите Tunnel ID и ключ своей организации OpenAI.";
-        if (tunnel.phase === "connecting") return tunnel.client_readiness === "not_ready" ? "Клиент запущен, проверка готовности ещё не пройдена." : tunnel.last_transport_poll ? "Последний poll устарел. Ожидаем свежий ответ сервиса." : (tunnel.admin_probe || "") + ". Успешный poll пока не зарегистрирован.";
+        if (!panel.state.settings) return qsTranslate("ConnectionStatus", "Getting local service status…");
+        if (tunnel.retry_seconds) return qsTranslate("ConnectionStatus", "Client stopped. Retry interval — ") + tunnel.retry_seconds + qsTranslate("ConnectionStatus", " s.");
+        if (shell.channel === "disconnected") return qsTranslate("ConnectionStatus", "Tunnel stopped. Reconnect to resume.");
+        if (shell.channel === "degraded") return tunnel.error || qsTranslate("ConnectionStatus", "The client reported a connection error.");
+        if (shell.channel === "connecting") return qsTranslate("ConnectionStatus", "Client connecting.");
+        if (denied) return qsTranslate("ConnectionStatus", "Last request delivered. Execution required local permission.");
+        if (!panel.state.settings.tunnel_id) return qsTranslate("ConnectionStatus", "To connect, enter the Tunnel ID and key from your OpenAI organisation.");
+        if (tunnel.phase === "connecting") return tunnel.client_readiness === "not_ready" ? qsTranslate("ConnectionStatus", "Client started. Readiness check pending.") : tunnel.last_transport_poll ? qsTranslate("ConnectionStatus", "Last poll is stale. Waiting for a new service response.") : (tunnel.admin_probe || "") + qsTranslate("ConnectionStatus", ". No successful polls yet.");
         if (shell.channel === "unknown") return tunnel.last_remote_request
-            ? "Новых сведений о канале пока нет. Ниже указано время последнего обращения."
-            : "Откройте диагностику, чтобы проверить маршрут и процесс клиента.";
-        return tunnel.last_remote_request ? "Канал принимает запросы из ChatGPT." : "Туннель готов принимать запросы. Обращений ChatGPT в этом сеансе ещё не было.";
+            ? qsTranslate("ConnectionStatus", "No new channel details. Last request time is shown below.")
+            : qsTranslate("ConnectionStatus", "Open diagnostics to check the route and client process.");
+        return tunnel.last_remote_request ? qsTranslate("ConnectionStatus", "Ready for ChatGPT requests.") : qsTranslate("ConnectionStatus", "Tunnel ready. No ChatGPT requests this session.");
     }
     Layout.fillWidth: true
     spacing: detailed ? 14 : 8
@@ -35,7 +35,7 @@ Card {
             Layout.fillWidth: true
             spacing: 3
             Txt {
-                text: "Связь с ChatGPT"
+                text: qsTranslate("ConnectionStatus", "ChatGPT connection")
                 color: Theme.muted
                 size: 14
             }
@@ -62,14 +62,14 @@ Card {
     RowLayout {
         Layout.fillWidth: true
         Txt {
-            text: "Последнее обращение"
+            text: qsTranslate("ConnectionStatus", "Last request")
             size: 14
             color: Theme.muted
             Layout.fillWidth: true
         }
         Txt {
             objectName: "lastRemoteRequest"
-            text: status.tunnel.last_remote_request ? Theme.observationTime(status.tunnel.last_remote_request) : "Пока не поступало"
+            text: status.tunnel.last_remote_request ? Theme.observationTime(status.tunnel.last_remote_request) : qsTranslate("ConnectionStatus", "None yet")
             size: 15
             strong: true
         }
@@ -77,7 +77,7 @@ Card {
     MarvinButton {
         objectName: "connectionNextAction"
         visible: status.denied || (!status.detailed && !!panel.state.settings?.tunnel_id && !shell.connected)
-        text: status.denied ? "Открыть разрешения" : "Диагностика подключения"
+        text: status.denied ? qsTranslate("ConnectionStatus", "Open permissions") : qsTranslate("ConnectionStatus", "Connection diagnostics")
         glyph: status.denied ? "shield-check" : "gear-six"
         variant: "normal"
         onClicked: shell.go("settings", "", status.denied ? 1 : 0)
@@ -85,7 +85,7 @@ Card {
     Disclosure {
         visible: status.detailed
         Layout.fillWidth: true
-        title: "Диагностика соединения"
+        title: qsTranslate("ConnectionStatus", "Connection details")
         TransportDetails { Layout.fillWidth: true }
     }
     Txt {
@@ -103,7 +103,7 @@ Card {
     MarvinButton {
         visible: status.detailed && (status.tunnel.process === "running" || !!status.tunnel.stage)
         objectName: "disconnectTunnel"
-        text: "Отключить и отозвать доступ"
+        text: qsTranslate("ConnectionStatus", "Disconnect and revoke access")
         glyph: "link-break"
         variant: "link"
         enabled: !panel.action

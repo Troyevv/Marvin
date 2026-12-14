@@ -5,7 +5,7 @@ import QtQuick.Layouts
 Window {
     id: notice
     objectName: "notificationWindow"
-    title: Theme.profile.toUpperCase() + (isGame ? " · Полёт" : "")
+    title: Theme.profile.toUpperCase() + (isGame ? qsTranslate("NoticeWindow", " · Flight") : "")
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus | (offerVersion ? 0 : Qt.WindowTransparentForInput)
     transientParent: null
     color: "transparent"
@@ -60,18 +60,18 @@ Window {
             id: offer
             visible: !!notice.offerVersion
             x: 16; y: 16; width: parent.width - 32; spacing: 10
-            Txt { Layout.fillWidth: true; text: "Доступно обновление Marvin"; color: Theme.blue; size: 18; strong: true }
+            Txt { Layout.fillWidth: true; text: qsTranslate("NoticeWindow", "Marvin update available"); color: Theme.blue; size: 18; strong: true }
             Txt { Layout.fillWidth: true; text: notice.offerText }
             Flow {
                 Layout.fillWidth: true; spacing: 8
                 MarvinButton {
                     objectName: "updateNoticeDetails"
-                    text: "Подробнее"; variant: "primary"
+                    text: qsTranslate("NoticeWindow", "Details"); variant: "primary"
                     onClicked: { notice.hide(); panel.openUpdates() }
                 }
                 MarvinButton {
                     objectName: "updateNoticeLater"
-                    text: "Позже"
+                    text: qsTranslate("NoticeWindow", "Later")
                     onClicked: { panel.updateAction("later", notice.offerVersion); notice.hide() }
                 }
             }

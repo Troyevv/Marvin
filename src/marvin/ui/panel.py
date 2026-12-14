@@ -46,7 +46,8 @@ from PySide6.QtQuick import QQuickWindow
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QSystemTrayIcon
 
-from marvin.core import ipc
+from marvin.core import ipc, language as languages
+from .language import install
 from marvin.core.models import now
 from marvin.mcp.window import PanelRequest, PanelReply, MAX_PNG
 from marvin.version import application_version
@@ -79,6 +80,40 @@ def file_decision_view(value):
 
 
 class RuntimePanel(QObject):
+    languageChanged = Signal()
+    languagePending = Signal()
+    language = Property(str, lambda s: languages.current(), notify=languageChanged)
+    savingLanguage = Property(bool, lambda s: "ui_language" in s.pending, notify=languagePending)
+
+    @Slot(str)
+    def chooseLanguage(self, code):
+        if code not in languages.LOCALES or self.savingLanguage:
+            return
+        self.request("ui_language", {"code": code}, self.apply_language, trusted=True)
+        self.languagePending.emit()
+
+    def apply_language(self, result):
+        install(result["code"], self.engine)
+        self.languageChanged.emit()
+        if self.tray:
+            self.translate_menu()
+            self.tray.setToolTip(self.prefs.assistant.upper() + " · " + self.window.property("connectionLabel"))
+        self.last_status = self.last_recent = 0
+        self.changed.emit()
+        self.accessChanged.emit()
+        self.dotChanged.emit()
+        self.flightChanged.emit()
+        self.gameplayChanged.emit()
+
+    def translate_menu(self):
+        update = self.snapshot.get("updates", {})
+        target = update.get("target") or update.get("knownTarget")
+        labels = ("Открыть центр управления", "Обновления Marvin" + (" · " + target if target else ""),
+                  "Скрыть в трей", "", "Приостановить ввод · нет сеанса",
+                  "Отключить удалённый доступ", "Завершить приложение")
+        for action, label in zip(self.menu.actions(), labels, strict=True):
+            action.setText(label)
+
     dotChanged = Signal()
     dotHistoryLoaded = Signal(str, "QVariantMap")
     githubProjectsLoaded = Signal(str, "QVariantMap")
@@ -126,6 +161,7 @@ class RuntimePanel(QObject):
         self.channel, self.access, self.profile = channel, access, profile
         self.focus_event, self.shutdown_event, self.token = focus, shutdown, panel_token
         self.app = QApplication.instance()
+        install(languages.resolve(profile))
         self.app.setQuitOnLastWindowClosed(False)
         # QLocalSocket needs a Qt-owned worker thread, including on UI relaunch.
         self.ipc_pool = QThreadPool(self)
@@ -195,6 +231,7 @@ class RuntimePanel(QObject):
         self.media_dirty = media_dirty
         self.media_host = MediaHost(self)
         self.engine = QQmlApplicationEngine()
+        self.engine.setUiLanguage(languages.LOCALES[languages.current()])
         self.engine.addImageProvider("media", self.media_host.covers)
         self.engine.rootContext().setContextProperty("panel", self)
         self.engine.rootContext().setContextProperty("marvinVersion", application_version())
@@ -529,6 +566,8 @@ class RuntimePanel(QObject):
     @Slot(str, object, object)
     def finish(self, key, future, unused):
         callback = self.pending.pop(key, None)
+        if key == "ui_language":
+            self.languagePending.emit()
         if key in {"dot-request","dot-connect_initiative"}:
             self.dot_sending = False
             self.dotChanged.emit()
@@ -545,6 +584,10 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key == "ui_language":
+                self.languageChanged.emit()
+                self.error("Не удалось сохранить язык. Проверьте права записи в папку профиля.")
+                return
             if key.startswith("media-"):
                 callback({"error": "Нет ответа от музыкального плеера."})
                 return

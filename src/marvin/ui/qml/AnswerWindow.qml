@@ -4,7 +4,7 @@ import QtQuick.Window
 Window {
     id: overlay
     objectName: "answerWindow"
-    title: Theme.profile.toUpperCase() + " · Ответ"
+    title: Theme.profile.toUpperCase() + qsTranslate("AnswerWindow", " · Response")
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
     transientParent: null
     visible: false

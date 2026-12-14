@@ -16,7 +16,7 @@ ColumnLayout {
     Flow {
         Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: 4
         Repeater {
-            model: ["Вся активность","Сообщения","Исследования","Находки","Codex","События"]
+            model: [qsTranslate("InitiativeActivity", "All activity"),qsTranslate("InitiativeActivity", "Messages"),qsTranslate("InitiativeActivity", "Research"),qsTranslate("InitiativeActivity", "Findings"),"Codex",qsTranslate("InitiativeActivity", "Events")]
             MarvinButton {
                 required property int index
                 required property string modelData
@@ -27,7 +27,7 @@ ColumnLayout {
             }
         }
     }
-    Txt { visible: !feed.rows.length; text: "Пока нет записей."; color: Theme.muted }
+    Txt { visible: !feed.rows.length; text: qsTranslate("InitiativeActivity", "No entries yet."); color: Theme.muted }
     Repeater {
         model: feed.rows
         ColumnLayout {
@@ -46,35 +46,35 @@ ColumnLayout {
             readonly property var eventRow: (feed.scope.snapshot.history || []).find(e => e.id === (dataRow.event || dataRow.key))
             readonly property var messageRow: (feed.scope.snapshot.messages || []).find(m => m.id === eventRow?.message_id)
             spacing: 7
-            Txt { text: [View.titles[selected.dataRow.kind], selected.dataRow.at && Theme.observationTime(selected.dataRow.at*1000)].filter(Boolean).join(" · "); size: 14; color: Theme.muted }
+            Txt { text: [View.titles()[selected.dataRow.kind], selected.dataRow.at && Theme.observationTime(selected.dataRow.at*1000)].filter(Boolean).join(" · "); size: 14; color: Theme.muted }
             Txt { visible: !!text; text: selected.dataRow.detail || ""; Layout.fillWidth: true }
             Repeater {
                 model: selected.eventRow ? [
-                    ["Первая попытка отправки", selected.eventRow.first_attempt_at],
-                    ["Webhook подтвердил доставку", selected.eventRow.delivered_at],
-                    ["Dot запросил исследование", selected.eventRow.investigated_at],
-                    ["Сообщение получено", selected.messageRow?.at], ["Дополнение брифинга получено", selected.eventRow.briefing_received]
+                    [qsTranslate("InitiativeActivity", "First delivery attempt"), selected.eventRow.first_attempt_at],
+                    [qsTranslate("InitiativeActivity", "Webhook confirmed delivery"), selected.eventRow.delivered_at],
+                    [qsTranslate("InitiativeActivity", "Dot requested research"), selected.eventRow.investigated_at],
+                    [qsTranslate("InitiativeActivity", "Message received"), selected.messageRow?.at], [qsTranslate("InitiativeActivity", "Briefing addendum received"), selected.eventRow.briefing_received]
                 ] : []
                 Pair {
                     required property var modelData
                     Layout.fillWidth: true; label: modelData[0]
                     readonly property var stamp: modelData[1]
-                    value: stamp ? Categories.stamp(typeof stamp === "string" ? Date.parse(stamp) : stamp*1000) : "Нет отметки"
+                    value: stamp ? Categories.stamp(typeof stamp === "string" ? Date.parse(stamp) : stamp*1000) : qsTranslate("InitiativeActivity", "No timestamp")
                 }
             }
             Pair {
-                visible: !!selected.messageRow; Layout.fillWidth: true; label: "Показ сообщения"
+                visible: !!selected.messageRow; Layout.fillWidth: true; label: qsTranslate("InitiativeActivity", "Message display")
                 value: Theme.status(selected.messageRow?.delivery)
             }
             Flow {
                 Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: 4
-                MarvinButton { visible: !!selected.dataRow.discovery; text: "Открыть находку"; onClicked: panel.openDiscovery(selected.dataRow.discovery) }
-                MarvinButton { visible: !!selected.dataRow.task; text: "Отменить задачу"; onClicked: panel.dotAction("cancel_delegation",selected.dataRow.task,{}) }
-                MarvinButton { visible: !!selected.dataRow.message; text: "Открыть сообщение"; onClicked: panel.messageDetails(selected.dataRow.message) }
-                MarvinButton { visible: !!selected.dataRow.event && panel.dot.state !== "pr_testing"; text: "Ответить"; onClicked: feed.replying = selected.dataRow.event }
+                MarvinButton { visible: !!selected.dataRow.discovery; text: qsTranslate("InitiativeActivity", "Open finding"); onClicked: panel.openDiscovery(selected.dataRow.discovery) }
+                MarvinButton { visible: !!selected.dataRow.task; text: qsTranslate("InitiativeActivity", "Cancel task"); onClicked: panel.dotAction("cancel_delegation",selected.dataRow.task,{}) }
+                MarvinButton { visible: !!selected.dataRow.message; text: qsTranslate("InitiativeActivity", "Open message"); onClicked: panel.messageDetails(selected.dataRow.message) }
+                MarvinButton { visible: !!selected.dataRow.event && panel.dot.state !== "pr_testing"; text: qsTranslate("InitiativeActivity", "Reply"); onClicked: feed.replying = selected.dataRow.event }
             }
-            Entry { id: reply; visible: !!feed.replying && feed.replying === selected.dataRow.event; Layout.fillWidth: true; maximumLength: 500; placeholderText: "Продолжить обсуждение" }
-            MarvinButton { visible: reply.visible; enabled: !!reply.text.trim(); text: "Отправить"; onClicked: { panel.dotAction("follow_initiative", feed.replying, {question:reply.text}); reply.clear(); feed.replying = "" } }
+            Entry { id: reply; visible: !!feed.replying && feed.replying === selected.dataRow.event; Layout.fillWidth: true; maximumLength: 500; placeholderText: qsTranslate("InitiativeActivity", "Continue discussion") }
+            MarvinButton { visible: reply.visible; enabled: !!reply.text.trim(); text: qsTranslate("InitiativeActivity", "Send"); onClicked: { panel.dotAction("follow_initiative", feed.replying, {question:reply.text}); reply.clear(); feed.replying = "" } }
         }
     }
 }

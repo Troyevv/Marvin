@@ -15,6 +15,7 @@ import pysqlite3 as sql
 from pydantic import Field
 from PySide6.QtCore import QLockFile
 
+from .core import language
 from .core.catalog import CATALOG
 from .core.config import (
     Model,
@@ -100,6 +101,7 @@ def dev_destination(path):
 
 
 class Seed(Model):
+    language: Literal["ru", "en"] = "ru"
     version: Literal[1] = 1
     route: Route
     appearance: Preferences | None = None
@@ -205,6 +207,7 @@ def export_seed(source, destination):
                 checksum = file_hash(staged / "edgpt.sqlite")
             appearance = existing(source, "appearance.json")
             seed = Seed(
+                language=language.resolve(source),
                 modules=modules,
                 route=load(source).route,
                 appearance=Preferences.model_validate_json(appearance.read_bytes())
@@ -263,6 +266,7 @@ def initialize_from_seed(source, destination):
                 )
             )
         save(staged, Settings(route=seed.route))
+        language.save(staged, seed.language)
         if seed.appearance:
             atomic_write(
                 staged / "appearance.json",

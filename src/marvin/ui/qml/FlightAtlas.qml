@@ -11,7 +11,7 @@ RowLayout {
     readonly property var system:page.system||({})
     readonly property var bodies:page.items||[]
     readonly property var limits:page.limitations||[]
-    readonly property var labels:({star:"Звезда",planet:"Планета",moon:"Спутник",unknown:"Объект"})
+    readonly property var labels:({star:qsTranslate("FlightAtlas", "Star"),planet:qsTranslate("FlightAtlas", "Planet"),moon:qsTranslate("FlightAtlas", "Moon"),unknown:qsTranslate("FlightAtlas", "Body")})
     readonly property var nodes:tree(bodies)
     readonly property var matches:nodes.filter(n=>(!kind||n.body.kind===kind) &&
         (!term.text.trim()||n.body.name.toLowerCase().includes(term.text.trim().toLowerCase())||"#"+n.body.body_id===term.text.trim()))
@@ -75,15 +75,15 @@ RowLayout {
         else lookup({name:name})
     }
     function status(){
-        if(state.phase==="loading")return "Открываем систему…"
-        if(state.phase==="expired")return "Срок снимка истёк. Откройте систему заново."
-        if(state.phase==="unavailable")return "Ошибка запроса EDGPT"
-        if(state.phase==="cancelled")return "Запрос отменён"
-        if(limits.includes("missing_origin"))return "Укажите систему или дождитесь данных игры"
-        if(page.candidates?.length)return "Выберите систему по имени и ID"
-        if(!page.system)return host.online?"Нет данных по запросу":"В журнале нет системы. Проверьте источник."
-        if(!bodies.length)return "Нет данных об объектах"
-        if(!matches.length)return "Нет совпадений"
+        if(state.phase==="loading")return qsTranslate("FlightAtlas", "Opening system…")
+        if(state.phase==="expired")return qsTranslate("FlightAtlas", "Snapshot expired. Reopen system.")
+        if(state.phase==="unavailable")return qsTranslate("FlightAtlas", "EDGPT query error")
+        if(state.phase==="cancelled")return qsTranslate("FlightAtlas", "Request cancelled")
+        if(limits.includes("missing_origin"))return qsTranslate("FlightAtlas", "Specify a system or wait for game data")
+        if(page.candidates?.length)return qsTranslate("FlightAtlas", "Choose system by name and ID")
+        if(!page.system)return host.online?qsTranslate("FlightAtlas", "No results"):qsTranslate("FlightAtlas", "No system in Journal. Check source.")
+        if(!bodies.length)return qsTranslate("FlightAtlas", "No body data")
+        if(!matches.length)return qsTranslate("FlightAtlas", "No matches")
         return ""
     }
     function percent(data){
@@ -114,18 +114,18 @@ RowLayout {
         ColumnLayout {
             anchors.fill:parent;anchors.margins:root.small?10:14;spacing:root.small?4:8
             RowLayout {
-                Line {text:"АТЛАС СИСТЕМЫ";font.letterSpacing:1;color:FlightTheme.bright;Layout.fillWidth:true}
-                Line {text:"Связи тел · без масштаба";size:12;color:FlightTheme.muted}
+                Line {text:qsTranslate("FlightAtlas", "SYSTEM ATLAS");font.letterSpacing:1;color:FlightTheme.bright;Layout.fillWidth:true}
+                Line {text:qsTranslate("FlightAtlas", "Body relationships · not to scale");size:12;color:FlightTheme.muted}
             }
             GridLayout {
                 columns:root.small?1:2;rowSpacing:3;Layout.fillWidth:true
-                Line {objectName:"atlasSystem";Layout.fillWidth:true;text:root.system.name||"Поиск системы";size:root.small?21:27;strong:true}
+                Line {objectName:"atlasSystem";Layout.fillWidth:true;text:root.system.name||qsTranslate("FlightAtlas", "Find system");size:root.small?21:27;strong:true}
                 RowLayout {
                     Layout.fillWidth:root.small;spacing:5
-                    Field {id:input;objectName:"atlasInput";Layout.fillWidth:root.small;Layout.preferredWidth:190;placeholderText:"Название или #ID";onAccepted:root.openName()}
-                    Action {objectName:"atlasOpen";text:"Открыть";enabled:!!input.text.trim();onClicked:root.openName()}
-                    Action {objectName:"atlasHere";text:"Текущая";onClicked:{input.clear();root.lookup({})}}
-                    Action {visible:root.host.atlasBusy;text:"Отмена";onClicked:panel.stations.cancel()}
+                    Field {id:input;objectName:"atlasInput";Layout.fillWidth:root.small;Layout.preferredWidth:190;placeholderText:qsTranslate("FlightAtlas", "Name or #ID");onAccepted:root.openName()}
+                    Action {objectName:"atlasOpen";text:qsTranslate("FlightAtlas", "Open");enabled:!!input.text.trim();onClicked:root.openName()}
+                    Action {objectName:"atlasHere";text:qsTranslate("FlightAtlas", "Current");onClicked:{input.clear();root.lookup({})}}
+                    Action {visible:root.host.atlasBusy;text:qsTranslate("FlightAtlas", "Cancel");onClicked:panel.stations.cancel()}
                 }
             }
             Item {
@@ -164,7 +164,7 @@ RowLayout {
             }
             RowLayout {
                 spacing:4
-                Field {id:term;objectName:"atlasFind";placeholderText:"Объект или #ID";Layout.fillWidth:true
+                Field {id:term;objectName:"atlasFind";placeholderText:qsTranslate("FlightAtlas", "Body or #ID");Layout.fillWidth:true
                     onTextEdited:if(text)root.listing=true
                     onAccepted:{root.refine();if(root.selected)root.choose(root.selected,true)}}
                 Repeater {
@@ -176,19 +176,19 @@ RowLayout {
                         onClicked:{root.kind=selected?"":modelData;root.listing=!!root.kind;root.refine()}
                     }
                 }
-                Action {text:root.listing?"Схема":"Дерево тел";objectName:"atlasTree";onClicked:root.listing=!root.listing}
+                Action {text:root.listing?qsTranslate("FlightAtlas", "Map"):qsTranslate("FlightAtlas", "Body tree");objectName:"atlasTree";onClicked:root.listing=!root.listing}
             }
             RowLayout {
                 Line {
                     Layout.fillWidth:true;color:root.limits.includes("expired_cache")||root.host.errors[root.page.provider]?FlightTheme.caution:FlightTheme.muted
-                    text:(root.page.source||"EDGPT")+(root.page.cached?" · кэш":"")+
-                        (root.limits.includes("expired_cache")?" · устарел":"")+" · "+
+                    text:(root.page.source||"EDGPT")+(root.page.cached?qsTranslate("FlightAtlas", " · cache"):"")+
+                        (root.limits.includes("expired_cache")?qsTranslate("FlightAtlas", " · stale"):"")+" · "+
                         (root.host.errors[root.page.provider]||(
-                        (root.page.origin_mode==="last_known"&&!root.host.atlasQuery.name&&!root.host.atlasQuery.system_address?"Последняя · ":"")+
-                        (root.page.known_bodies||0)+" / "+(root.system.expected_bodies??"?")+" тел"+
-                        (root.limits.includes("partial_body_coverage")?" · частично":"")))
+                        (root.page.origin_mode==="last_known"&&!root.host.atlasQuery.name&&!root.host.atlasQuery.system_address?qsTranslate("FlightAtlas", "Latest · "):"")+
+                        (root.page.known_bodies||0)+" / "+(root.system.expected_bodies??"?")+qsTranslate("FlightAtlas", " bodies")+
+                        (root.limits.includes("partial_body_coverage")?qsTranslate("FlightAtlas", " · partial"):"")))
                 }
-                Action {objectName:"atlasInfo";text:"Система и порты";selected:root.info;onClicked:{root.info=!root.info;dossier.contentY=0}}
+                Action {objectName:"atlasInfo";text:qsTranslate("FlightAtlas", "System and ports");selected:root.info;onClicked:{root.info=!root.info;dossier.contentY=0}}
             }
         }
     }
@@ -202,7 +202,7 @@ RowLayout {
                 id:details;width:parent.width-6;spacing:root.small?6:12
                 readonly property var body:root.selected||({})
                 readonly property bool show:!!root.selected && !root.info
-                Line {text:details.show?"ДОСЬЕ ОБЪЕКТА":"ДОСЬЕ СИСТЕМЫ";font.letterSpacing:1;color:FlightTheme.bright}
+                Line {text:details.show?qsTranslate("FlightAtlas", "BODY DETAILS"):qsTranslate("FlightAtlas", "SYSTEM DETAILS");font.letterSpacing:1;color:FlightTheme.bright}
                 Item {
                     visible:details.show;Layout.fillWidth:true;Layout.preferredHeight:root.small?100:Math.min(190,root.height*.27)
                     AtlasMap {anchors.fill:parent;chart:root;portrait:true}
@@ -210,30 +210,30 @@ RowLayout {
                         x:parent.height;anchors.verticalCenter:parent.verticalCenter;width:parent.width-x-4;spacing:2
                         Line {text:(root.labels[details.body.kind]||"").toUpperCase();size:13;color:"#c1cfe2";font.letterSpacing:1}
                         Line {objectName:"atlasTitle";Layout.fillWidth:true;text:root.selected?root.shortName(root.selected):"";size:root.small?22:29;strong:true;color:"#f1f6ff"}
-                        Txt {Layout.fillWidth:true;text:details.body.subtype||"Тип неизвестен";size:root.small?12:14;color:"#c1cfe2";maximumLineCount:3;elide:Text.ElideRight}
+                        Txt {Layout.fillWidth:true;text:details.body.subtype||qsTranslate("FlightAtlas", "Unknown type");size:root.small?12:14;color:"#c1cfe2";maximumLineCount:3;elide:Text.ElideRight}
                     }
                 }
                 RowLayout {
                     visible:details.show;Layout.fillWidth:true;spacing:5
                     Repeater {
-                        model:[[details.body.temperature_k," K","Температура"],[details.body.gravity_g," g","Гравитация"],[details.body.arrival_ls,"","св. с. от звезды"]]
+                        model:[[details.body.temperature_k," K",qsTranslate("FlightAtlas", "Temperature")],[details.body.gravity_g," g",qsTranslate("FlightAtlas", "Gravity")],[details.body.arrival_ls,"",qsTranslate("FlightAtlas", "ls from star")]]
                         ColumnLayout {
                             required property var modelData
                             spacing:1;Layout.fillWidth:true;Layout.minimumWidth:0
-                            Line {Layout.fillWidth:true;strong:true;size:root.small?15:20;text:parent.modelData[1]===" g" && typeof parent.modelData[0]==="number"?Number(parent.modelData[0].toFixed(3)).toLocaleString(Qt.locale("ru_RU"),"f",3)+" g":FlightTheme.number(parent.modelData[0],parent.modelData[1])}
+                            Line {Layout.fillWidth:true;strong:true;size:root.small?15:20;text:parent.modelData[1]===" g" && typeof parent.modelData[0]==="number"?Number(parent.modelData[0].toFixed(3)).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"),"f",3)+" g":FlightTheme.number(parent.modelData[0],parent.modelData[1])}
                             Line {text:parent.modelData[2];size:root.small?11:13;color:FlightTheme.muted}
                         }
                     }
                 }
                 Repeater {
                     model:details.show?[
-                        ["Посадка",details.body.landable===true?"Доступна по снимку":details.body.landable===false?"Нет":"Неизвестно"],
-                        ["Атмосфера",details.body.atmosphere],["Объект",details.body.name+" · #"+details.body.body_id],
-                        ["Родитель",root.parentNode?.body.name||"Нет данных"]
+                        [qsTranslate("FlightAtlas", "Landing"),details.body.landable===true?qsTranslate("FlightAtlas", "Available per snapshot"):details.body.landable===false?qsTranslate("FlightAtlas", "No"):qsTranslate("FlightAtlas", "Unknown")],
+                        [qsTranslate("FlightAtlas", "Atmosphere"),details.body.atmosphere],[qsTranslate("FlightAtlas", "Body"),details.body.name+" · #"+details.body.body_id],
+                        [qsTranslate("FlightAtlas", "Parent"),root.parentNode?.body.name||qsTranslate("FlightAtlas", "No data")]
                     ]:root.page.system?[
-                        ["Система",root.system.name],["ID",root.system.system_address],["Регион",root.system.region],
-                        ["XYZ · св. л.",root.system.coordinates_ly?.join(" / ")],["Население",FlightTheme.number(root.system.population,"")],
-                        ["Пропуск",root.system.needs_permit===true?"Нужен":root.system.needs_permit===false?"Не нужен":"Неизвестно"]
+                        [qsTranslate("FlightAtlas", "System"),root.system.name],["ID",root.system.system_address],[qsTranslate("FlightAtlas", "Region"),root.system.region],
+                        [qsTranslate("FlightAtlas", "XYZ · ly"),root.system.coordinates_ly?.join(" / ")],[qsTranslate("FlightAtlas", "Population"),FlightTheme.number(root.system.population,"")],
+                        [qsTranslate("FlightAtlas", "Permit"),root.system.needs_permit===true?qsTranslate("FlightAtlas", "Required"):root.system.needs_permit===false?qsTranslate("FlightAtlas", "Not required"):qsTranslate("FlightAtlas", "Unknown")]
                     ]:[]
                     ColumnLayout {
                         required property var modelData
@@ -249,28 +249,28 @@ RowLayout {
                     objectName:"atlasResearch"
                     visible:details.show && root.system.system_address===root.host.flight.science?.system_address &&
                             !!root.host.flight.science?.bodies?.some(b=>b.body_id===details.body.body_id)
-                    text:"Биосигналы · FSS / DSS"
+                    text:qsTranslate("FlightAtlas", "Biological signals · FSS / DSS")
                     onClicked:root.host.scienceRequested(details.body.body_id)
                 }
                 Txt {
                     objectName:"atlasObservation";Layout.fillWidth:true;size:13;color:FlightTheme.muted
                     readonly property var fact:details.show?details.body:root.system
-                    text:fact.source?fact.source+" · "+host.stamp(fact.source_time)+(root.page.fetched_at?"\nЗапрос · "+host.stamp(root.page.fetched_at):""):"Выберите систему"
+                    text:fact.source?fact.source+" · "+host.stamp(fact.source_time)+(root.page.fetched_at?qsTranslate("FlightAtlas", "\nQuery · ")+host.stamp(root.page.fetched_at):""):qsTranslate("FlightAtlas", "Select system")
                 }
-                Action {visible:details.show && !!root.parentNode;text:"К родителю";objectName:"atlasParent";onClicked:root.choose(root.parentNode.body,true)}
-                Action {visible:details.show;objectName:"atlasMaterials";text:(root.expanded?"▾":"▸")+"  Состав и материалы";onClicked:root.expanded=!root.expanded}
+                Action {visible:details.show && !!root.parentNode;text:qsTranslate("FlightAtlas", "Go to parent");objectName:"atlasParent";onClicked:root.choose(root.parentNode.body,true)}
+                Action {visible:details.show;objectName:"atlasMaterials";text:(root.expanded?"▾":"▸")+qsTranslate("FlightAtlas", "  Composition and materials");onClicked:root.expanded=!root.expanded}
                 Txt {visible:root.expanded && details.show;Layout.fillWidth:true;color:FlightTheme.paper
-                    text:"Атмосфера\n"+(root.percent(details.body.composition_pct)||"Нет данных")+"\nМатериалы\n"+(root.percent(details.body.materials_pct)||"Нет данных")}
+                    text:qsTranslate("FlightAtlas", "Atmosphere\n")+(root.percent(details.body.composition_pct)||qsTranslate("FlightAtlas", "No data"))+qsTranslate("FlightAtlas", "\nMaterials\n")+(root.percent(details.body.materials_pct)||qsTranslate("FlightAtlas", "No data"))}
                 Txt {
                     visible:!details.show && !!root.page.system;Layout.fillWidth:true;size:14;color:FlightTheme.bright
-                    text:"Стационарные порты · "+(root.page.ports||[]).length+"\nНеполная выборка. Доступ уточните в игре."
+                    text:qsTranslate("FlightAtlas", "Fixed ports · ")+(root.page.ports||[]).length+qsTranslate("FlightAtlas", "\nPartial results. Check access in game.")
                 }
                 Repeater {
                     model:details.show?[]:root.page.ports||[]
                     Txt {
                         required property var modelData
                         Layout.fillWidth:true;size:14;color:FlightTheme.paper
-                        text:modelData.name+" · "+FlightTheme.number(modelData.arrival_ls," св. с.")+"\n"+modelData.source+" · "+host.stamp(modelData.source_time)
+                        text:modelData.name+" · "+FlightTheme.number(modelData.arrival_ls,qsTranslate("FlightAtlas", " ls"))+"\n"+modelData.source+" · "+host.stamp(modelData.source_time)
                     }
                 }
             }

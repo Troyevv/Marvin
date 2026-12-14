@@ -13,19 +13,19 @@ ColumnLayout {
     readonly property bool dirty: Object.keys(changes).length > 0
     readonly property var picked: changes.sources ?? policy.sources ?? []
     readonly property var groups: [
-        ["resources","Ресурсы и процессы","stack"],
-        ["storage","Хранилище и файлы","folder"],
-        ["network","Сеть","initiative-network"],
+        ["resources",qsTranslate("InitiativeSources", "Resources and processes"),"stack"],
+        ["storage",qsTranslate("InitiativeSources", "Storage and files"),"folder"],
+        ["network",qsTranslate("InitiativeSources", "Network"),"initiative-network"],
         ["edgpt","EDGPT","chat-text"],
-        ["core","Ядро и обновления","download-simple"],
-        ["desktop","Рабочий стол","desktop"],
-        ["codex","Результаты Codex","cube"]
+        ["core",qsTranslate("InitiativeSources", "Core and updates"),"download-simple"],
+        ["desktop",qsTranslate("InitiativeSources", "Desktop"),"desktop"],
+        ["codex",qsTranslate("InitiativeSources", "Codex results"),"cube"]
     ]
     readonly property var rights: ({
-        system_inventory:"диагностика Windows", system_app_inventory:"процессы",
-        system_event_metadata:"журнал Windows", system_file_metadata:"метаданные файлов",
-        system_network:"сеть", edgpt_game:"игровые данные", edgpt_read:"статус источника", read:"состояние ядра",
-        operations:"операции", desktop_metadata:"метаданные окон", codex_observations:"события Codex"
+        system_inventory:qsTranslate("InitiativeSources", "Windows diagnostics"), system_app_inventory:qsTranslate("InitiativeSources", "processes"),
+        system_event_metadata:qsTranslate("InitiativeSources", "Windows log"), system_file_metadata:qsTranslate("InitiativeSources", "file metadata"),
+        system_network:qsTranslate("InitiativeSources", "network"), edgpt_game:qsTranslate("InitiativeSources", "game data"), edgpt_read:qsTranslate("InitiativeSources", "source status"), read:qsTranslate("InitiativeSources", "Core status"),
+        operations:qsTranslate("InitiativeSources", "operations"), desktop_metadata:qsTranslate("InitiativeSources", "window metadata"), codex_observations:qsTranslate("InitiativeSources", "Codex events")
     })
     spacing: 11
     function edit(field, value) {
@@ -38,8 +38,8 @@ ColumnLayout {
     function blocked(key) {
         const missing = snapshot.blocked?.[key] || []
         if (!picked.includes(key) || !missing.length) return ""
-        if (key === "network" && missing.includes("system_network")) return "Доступ к сети закрыт"
-        return "Нет доступа · " + missing.map(g => rights[g]).join(", ")
+        if (key === "network" && missing.includes("system_network")) return qsTranslate("InitiativeSources", "Network access blocked")
+        return qsTranslate("InitiativeSources", "No access · ") + missing.map(g => rights[g]).join(", ")
     }
     function hour(key) { return String(changes[key] ?? policy[key] ?? 0).padStart(2,"0") + ":00" }
     Connections {
@@ -50,10 +50,10 @@ ColumnLayout {
             const saved = Object.keys(editor.changes).every(k =>
                 JSON.stringify(editor.policy[k]) === JSON.stringify(editor.changes[k]))
             if (saved) editor.changes = ({})
-            editor.stateText = saved ? "Настройки сохранены" : "Изменения не подтверждены"
+            editor.stateText = saved ? qsTranslate("InitiativeSources", "Settings saved") : qsTranslate("InitiativeSources", "Changes unconfirmed")
         }
         function onInitiativeSaveFailed() {
-            if (editor.saving) editor.stateText = "Не удалось сохранить. Повторите попытку."
+            if (editor.saving) editor.stateText = qsTranslate("InitiativeSources", "Save failed. Try again.")
             editor.saving = false
         }
     }
@@ -67,7 +67,7 @@ ColumnLayout {
     component Heading: Txt {
         Layout.fillWidth: true; size: 21; strong: true
     }
-    Heading { text: "Источники" }
+    Heading { text: qsTranslate("InitiativeSources", "Sources") }
     Card {
         Layout.fillWidth: true; pad: 14; spacing: 0
         enabled: !editor.saving
@@ -91,7 +91,7 @@ ColumnLayout {
                             objectName: "initiative-blocked-" + group.key
                             Layout.fillWidth: true; visible: !!text; size: 14
                             color: editor.blocked(group.key) ? Theme.amber : Theme.muted
-                            text: editor.blocked(group.key) || (group.key === "desktop" ? "Только контекст расследования" : "")
+                            text: editor.blocked(group.key) || (group.key === "desktop" ? qsTranslate("InitiativeSources", "Investigation context only") : "")
                         }
                     }
                     Switcher {
@@ -105,17 +105,17 @@ ColumnLayout {
             }
         }
     }
-    Heading { text: "Бюджет инициативы"; Layout.topMargin: 5 }
+    Heading { text: qsTranslate("InitiativeSources", "Initiative budget"); Layout.topMargin: 5 }
     Card {
         Layout.fillWidth: true; pad: 14; spacing: 8
         enabled: !editor.saving
         RowLayout {
             Layout.fillWidth: true; spacing: 12
             Icon { symbol: "initiative-bell" }
-            Txt { Layout.fillWidth: true; text: "Новых событий за 24 часа"; size: 16 }
+            Txt { Layout.fillWidth: true; text: qsTranslate("InitiativeSources", "New events per 24 hours"); size: 16 }
             InitiativeNumber {
                 objectName: "initiative-field-per_day"
-                label: "Новых событий за 24 часа"; format: "number"; from: 1; to: 100
+                label: qsTranslate("InitiativeSources", "New events per 24 hours"); format: "number"; from: 1; to: 100
                 Layout.preferredWidth: 106
                 value: editor.changes.per_day ?? editor.policy.per_day ?? 8
                 onValueModified: editor.edit("per_day", value)
@@ -125,7 +125,7 @@ ColumnLayout {
         RowLayout {
             Layout.fillWidth: true; spacing: 12
             Icon { symbol: "clock" }
-            Txt { Layout.fillWidth: true; text: "Интервал"; size: 16 }
+            Txt { Layout.fillWidth: true; text: qsTranslate("InitiativeSources", "Interval"); size: 16 }
             MarvinButton {
                 objectName: "initiativeInterval"
                 glyph: "caret-down"; text: duration.displayText
@@ -139,7 +139,7 @@ ColumnLayout {
             visible: editor.expanded === "interval"
             objectName: "initiative-field-interval"
             Layout.alignment: Qt.AlignRight
-            label: "Интервал"; format: "duration"; from: 1; to: 86400
+            label: qsTranslate("InitiativeSources", "Interval"); format: "duration"; from: 1; to: 86400
             value: editor.changes.interval ?? editor.policy.interval ?? 300
             onValueModified: editor.edit("interval", value)
         }
@@ -147,7 +147,7 @@ ColumnLayout {
         RowLayout {
             Layout.fillWidth: true; spacing: 12
             Icon { symbol: "initiative-moon" }
-            Txt { Layout.fillWidth: true; text: "Тихие часы"; size: 16 }
+            Txt { Layout.fillWidth: true; text: qsTranslate("InitiativeSources", "Quiet hours"); size: 16 }
             MarvinButton {
                 objectName: "initiativeQuiet"
                 glyph: "caret-down"
@@ -165,7 +165,7 @@ ColumnLayout {
                 InitiativeNumber {
                     required property string modelData
                     objectName: "initiative-field-" + modelData
-                    label: modelData === "quiet_start" ? "С" : "До"
+                    label: modelData === "quiet_start" ? qsTranslate("InitiativeSources", "From") : qsTranslate("InitiativeSources", "Up to")
                     format: "clock"; from: 0; to: 23
                     value: editor.changes[modelData] ?? editor.policy[modelData] ?? 0
                     onValueModified: editor.edit(modelData, value)
@@ -174,7 +174,7 @@ ColumnLayout {
         }
         Txt {
             visible: editor.expanded === "quiet"; Layout.fillWidth: true; size: 14
-            text: "Время этого компьютера. Чтобы отключить тихие часы, укажите одинаковое время."
+            text: qsTranslate("InitiativeSources", "Local PC time. Set both times equal to disable quiet hours.")
             color: Theme.muted
         }
     }
@@ -183,7 +183,7 @@ ColumnLayout {
         MarvinButton {
             objectName: "initiativeSave"
             implicitWidth: 216; implicitHeight: 43; typeSize: 17
-            text: editor.saving ? "Сохранение…" : "Сохранить"
+            text: editor.saving ? qsTranslate("InitiativeSources", "Saving…") : qsTranslate("InitiativeSources", "Save")
             glyph: "initiative-save"; enabled: editor.dirty && !editor.saving && !panel.dotReadFailed
             onClicked: {
                 editor.saving = true
@@ -194,12 +194,12 @@ ColumnLayout {
             height: 43; visible: editor.snapshot.used != null; size: 15
             readonly property bool exhausted: editor.snapshot.used >= editor.policy.per_day
             color: exhausted ? Theme.amber : Theme.muted
-            text: (exhausted ? "Бюджет исчерпан · " : "Использовано · ") + editor.snapshot.used + " из " + editor.policy.per_day
+            text: (exhausted ? qsTranslate("InitiativeSources", "Budget exhausted · ") : qsTranslate("InitiativeSources", "Used · ")) + editor.snapshot.used + qsTranslate("InitiativeSources", " of ") + editor.policy.per_day
         }
     }
     Txt {
         Layout.fillWidth: true; visible: !!text; size: 15
-        text: panel.dotReadFailed ? "Данные устарели. Дождитесь восстановления связи." : editor.stateText
+        text: panel.dotReadFailed ? qsTranslate("InitiativeSources", "Data out of date. Wait for reconnection.") : editor.stateText
         color: editor.dirty || panel.dotReadFailed ? Theme.amber : Theme.green
     }
 }

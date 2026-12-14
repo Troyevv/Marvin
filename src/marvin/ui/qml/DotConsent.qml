@@ -21,12 +21,12 @@ Popup {
     property string lastChannel: ""
     property string notice: ""
     readonly property var offers: [
-        { lease: panel.dot, action: "approve_callback", title: "Ручные запросы",
-          purpose: "Получатель будет получать ваши вопросы и сможет отправлять ответы в Marvin." },
-        { lease: panel.dot.briefing_subscription, action: "approve_briefing", title: "Брифинг",
-          purpose: "Получатель будет получать запросы на подготовку брифинга." },
-        { lease: panel.dot.initiative?.subscription, action: "approve_initiative", title: "Инициативность",
-          purpose: "Получатель будет получать выбранные значимые события и сможет предлагать действия." }
+        { lease: panel.dot, action: "approve_callback", title: qsTranslate("DotConsent", "Manual requests"),
+          purpose: qsTranslate("DotConsent", "The recipient will receive your questions and can send replies to Marvin.") },
+        { lease: panel.dot.briefing_subscription, action: "approve_briefing", title: qsTranslate("DotConsent", "Briefing"),
+          purpose: qsTranslate("DotConsent", "The recipient will receive briefing requests.") },
+        { lease: panel.dot.initiative?.subscription, action: "approve_initiative", title: qsTranslate("DotConsent", "Proactive mode"),
+          purpose: qsTranslate("DotConsent", "The recipient will receive selected significant events and can suggest actions.") }
     ].filter(item => item.lease?.pending_url && item.lease?.proposal_token && item.lease?.event_name)
     onOffersChanged: {
         if (offers.some(item => item.lease.proposal_token === selected)) return;
@@ -35,9 +35,9 @@ Popup {
                 .find(item => item?.event_name === lastChannel);
             const stage = previous?.registration?.[0]?.stage;
             if (stage === "approval.expired")
-                notice = "Срок подтверждения Dot истёк. Ожидаем новый запрос от получателя.";
+                notice = qsTranslate("DotConsent", "Dot confirmation expired. Waiting for a new request from the recipient.");
             else if (stage === "unsubscribe.complete" || previous?.state === "revoked")
-                notice = "Запрос подключения Dot отозван.";
+                notice = qsTranslate("DotConsent", "Dot connection request withdrawn.");
         }
         selected = offers[0]?.lease.proposal_token || "";
         lastChannel = offers[0]?.lease.event_name || "";
@@ -67,12 +67,12 @@ Popup {
                     SectionTitle {
                         Layout.fillWidth: true
                         title: prompt.current?.title || ""
-                        subtitle: "Подключение Dot" + (prompt.offers.length > 1 ? " · Осталось " + prompt.offers.length : "")
+                        subtitle: qsTranslate("DotConsent", "Connect Dot") + (prompt.offers.length > 1 ? qsTranslate("DotConsent", " · Remaining ") + prompt.offers.length : "")
                     }
                 }
                 Txt { Layout.fillWidth: true; text: prompt.current?.purpose || "" }
                 Txt { Layout.fillWidth: true; color: Theme.amber; text: Categories.approvalText(prompt.lease); size: 14 }
-                Txt { text: "Проверьте адрес получателя"; strong: true }
+                Txt { text: qsTranslate("DotConsent", "Check recipient address"); strong: true }
                 Txt {
                     objectName: "dotConsentAddress"
                     Layout.fillWidth: true
@@ -86,8 +86,8 @@ Popup {
                     color: Theme.muted
                     size: 14
                     text: prompt.lease?.permanent_grant
-                        ? "Локальное согласие действует до отзыва при тех же правах. После истечения аренды или смены ключа потребуется новое подтверждение."
-                        : "Разрешение действует только в текущем сеансе. После проверки адреса начнётся доставка."
+                        ? qsTranslate("DotConsent", "Local consent lasts until revoked while permissions remain unchanged. Lease expiry or key changes require new approval.")
+                        : qsTranslate("DotConsent", "Permission applies only to this session. Delivery starts after address verification.")
                 }
             }
         }
@@ -96,7 +96,7 @@ Popup {
             Layout.fillWidth: true
             MarvinButton {
                 objectName: "rejectDotReceiver"
-                text: "Отклонить"
+                text: qsTranslate("DotConsent", "Deny")
                 Layout.alignment: Qt.AlignBottom
                 property var decision: null
                 onPressed: decision = prompt.lease
@@ -114,7 +114,7 @@ Popup {
                 buttonName: "allowDotReceiver"
                 lease: prompt.lease
                 approvalAction: prompt.current?.action || ""
-                text: "Разрешить"
+                text: qsTranslate("DotConsent", "Allow")
                 variant: "primary"
             }
         }

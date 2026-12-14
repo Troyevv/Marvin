@@ -28,11 +28,11 @@ ColumnLayout {
     }
     Heading {
         Layout.fillWidth: true
-        title: "Задачи и операции"
-        subtitle: "Фоновые задачи, результаты и локальные подтверждения операций."
+        title: qsTranslate("Tasks", "Tasks and operations")
+        subtitle: qsTranslate("Tasks", "Background tasks, results and local operation approvals.")
         MarvinButton {
-            text: tasks.width > 700 ? "Проверить хранилища" : ""
-            hint: "Проверить хранилища"
+            text: tasks.width > 700 ? qsTranslate("Tasks", "Verify storage") : ""
+            hint: qsTranslate("Tasks", "Verify storage")
             glyph: "hard-drives"
             enabled: !panel.action && !!panel.state.pid
             onClicked: panel.startJob("verify_storage")
@@ -40,7 +40,7 @@ ColumnLayout {
     }
     Txt {
         visible: shell.operations.length > 0
-        text: "Системные операции"
+        text: qsTranslate("Tasks", "System operations")
         strong: true
         size: 18
     }
@@ -66,7 +66,7 @@ ColumnLayout {
                     }
                     Txt {
                         visible: modelData.kind !== "codex"
-                            text: "Проверено шагов: " + modelData.verified + " / " + (modelData.total ?? "—")
+                            text: qsTranslate("Tasks", "Steps verified: ") + modelData.verified + " / " + (modelData.total ?? "—")
                         color: Theme.muted
                         Layout.fillWidth: true
                     }
@@ -80,7 +80,7 @@ ColumnLayout {
                     text: Theme.status(modelData.state)
                     variant: "ghost"
                     glyph: "caret-right"
-                    hint: "Открыть подробности операции"
+                    hint: qsTranslate("Tasks", "Open operation details")
                     ink: Theme.tone(modelData.state)
                     enabled: !!modelData.id
                     onClicked: panel.operationDetails(modelData.id)
@@ -90,7 +90,7 @@ ColumnLayout {
     }
     Tabs {
         Layout.fillWidth: true
-        labels: ["Все задачи", "В работе", "Завершённые", "Требуют внимания"]
+        labels: [qsTranslate("Tasks", "All tasks"), qsTranslate("Tasks", "In progress"), qsTranslate("Tasks", "Completed"), qsTranslate("Tasks", "Needs attention")]
         Layout.topMargin: 8
         Layout.bottomMargin: 18
         selected: tasks.filter
@@ -108,8 +108,8 @@ ColumnLayout {
             visible: !tasks.filtered.length
             Layout.fillWidth: true
             glyph: "stack"
-            title: tasks.filter === 1 ? "Нет активных задач" : "Нет задач"
-            detail: "Здесь появятся фоновые задачи и подтверждённые операции."
+            title: tasks.filter === 1 ? qsTranslate("Tasks", "No active tasks") : qsTranslate("Tasks", "No tasks")
+            detail: qsTranslate("Tasks", "Background tasks and approved operations will appear here.")
         }
         Repeater {
             model: tasks.filtered
@@ -131,12 +131,12 @@ ColumnLayout {
                         }
                         Txt {
                             visible: modelData.kind !== "codex"
-                            text: (modelData.kind === "edgpt_import" ? "Прочитано файлов: " : "Проверено шагов: ") + modelData.checkpoint + " / " + modelData.total
+                            text: (modelData.kind === "edgpt_import" ? qsTranslate("Tasks", "Files read: ") : qsTranslate("Tasks", "Steps verified: ")) + modelData.checkpoint + " / " + modelData.total
                             size: 13
                             color: Theme.muted
                         }
                         Txt {
-                            text: "Обновлено " + Theme.stamp(modelData.updated)
+                            text: qsTranslate("Tasks", "Updated ") + Theme.stamp(modelData.updated)
                             size: 14
                             color: Theme.muted
                         }
@@ -147,7 +147,7 @@ ColumnLayout {
                     }
                     MarvinButton {
                         glyph: "caret-right"
-                        hint: "Подробнее о задаче"
+                        hint: qsTranslate("Tasks", "Task details")
                         variant: "ghost"
                         onClicked: panel.jobDetails(modelData.id)
                     }
@@ -168,7 +168,7 @@ ColumnLayout {
     RowLayout {
         visible: tasks.next > 0 || tasks.previous.length > 0
         MarvinButton {
-            text: "Назад"
+            text: qsTranslate("Tasks", "Back")
             enabled: tasks.previous.length > 0
             onClicked: {
                 tasks.before = tasks.previous[tasks.previous.length - 1];
@@ -177,7 +177,7 @@ ColumnLayout {
             }
         }
         MarvinButton {
-            text: "Далее"
+            text: qsTranslate("Tasks", "Next")
             enabled: tasks.next > 0
             onClicked: {
                 tasks.previous = tasks.previous.concat([tasks.before]);
@@ -189,6 +189,6 @@ ColumnLayout {
     Notice {
         Layout.fillWidth: true
         visible: tasks.filtered.length > 0
-        message: "Фоновые задачи продолжаются без открытого чата. Отмена останавливает следующие шаги. Выполненные изменения сохраняются."
+        message: qsTranslate("Tasks", "Background tasks continue with chat closed. Cancelling stops future steps. Completed changes remain.")
     }
 }

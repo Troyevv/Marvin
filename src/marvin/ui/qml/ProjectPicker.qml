@@ -59,7 +59,7 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true; spacing: 7
-        Txt { Layout.fillWidth: true; text: "Разрешённые проекты"; strong: true; size: 17 }
+        Txt { Layout.fillWidth: true; text: qsTranslate("ProjectPicker", "Allowed projects"); strong: true; size: 17 }
         Badge { text: String(picker.allowed.length); ink: picker.allowed.length ? Theme.blue : Theme.muted }
     }
     Flow {
@@ -81,18 +81,18 @@ ColumnLayout {
             }
         }
     }
-    Txt { visible: !picker.editing && !picker.allowed.length; text: "Проекты пока не выбраны"; color: Theme.muted; Layout.fillWidth: true }
+    Txt { visible: !picker.editing && !picker.allowed.length; text: qsTranslate("ProjectPicker", "No projects selected yet"); color: Theme.muted; Layout.fillWidth: true }
     Flow {
         visible: !picker.editing && !picker.opened
         Layout.fillWidth: true; Layout.preferredHeight: implicitHeight; spacing: 8
         MarvinButton {
             objectName: "chooseGithubProjects"; visible: !!picker.revision
-            text: "Выбрать из GitHub"; variant: "primary"; glyph: "folder-open"; implicitHeight: 42
+            text: qsTranslate("ProjectPicker", "Choose from GitHub"); variant: "primary"; glyph: "folder-open"; implicitHeight: 42
             onClicked: { picker.opened = true; picker.findProjects() }
         }
         MarvinButton {
             objectName: "editProjectList"
-            text: picker.allowed.length ? "Изменить вручную" : "Указать вручную"
+            text: picker.allowed.length ? qsTranslate("ProjectPicker", "Edit manually") : qsTranslate("ProjectPicker", "Enter manually")
             variant: picker.revision ? "ghost" : "normal"; glyph: "note-pencil"; implicitHeight: 42
             onClicked: { picker.original = picker.allowed.join(", "); manual.text = picker.original; picker.editing = true; manual.forceActiveFocus() }
         }
@@ -102,18 +102,18 @@ ColumnLayout {
         Entry {
             id: manual; objectName: "projectNamesEntry"; Layout.fillWidth: true
             implicitHeight: 43; font.pixelSize: 16
-            Accessible.name: "Разрешённые проекты через запятую"; placeholderText: "Владелец/репозиторий, через запятую"
+            Accessible.name: qsTranslate("ProjectPicker", "Comma-separated allowed projects"); placeholderText: qsTranslate("ProjectPicker", "Owner/repository, comma-separated")
         }
         Txt { visible: !picker.validDraft || picker.manualConflict; Layout.fillWidth: true; color: Theme.amber
-            text: picker.manualConflict ? "Список изменился. Закройте редактор и откройте его заново." :
-                  "Укажите до 30 проектов в формате владелец/репозиторий через запятую." }
+            text: picker.manualConflict ? qsTranslate("ProjectPicker", "List changed. Close and reopen the editor.") :
+                  qsTranslate("ProjectPicker", "Enter up to 30 comma-separated owner/repository pairs.") }
         RowLayout {
             MarvinButton {
-                objectName: "saveProjectNames"; text: "Сохранить"; variant: "primary"; glyph: "check"
+                objectName: "saveProjectNames"; text: qsTranslate("ProjectPicker", "Save"); variant: "primary"; glyph: "check"
                 enabled: picker.validDraft && !picker.manualConflict
                 onClicked: { picker.saveProjects(picker.draft); picker.editing = false }
             }
-            MarvinButton { text: "Отмена"; variant: "ghost"; onClicked: picker.editing = false }
+            MarvinButton { text: qsTranslate("ProjectPicker", "Cancel"); variant: "ghost"; onClicked: picker.editing = false }
         }
     }
     ColumnLayout {
@@ -121,24 +121,24 @@ ColumnLayout {
         RowLayout {
             Layout.fillWidth: true; spacing: 9
             Tile { glyph: "folder-open"; implicitWidth: 35; implicitHeight: 35 }
-            Txt { Layout.fillWidth: true; text: "Репозитории GitHub"; size: 18; strong: true }
-            MarvinButton { glyph: "x"; hint: "Закрыть список"; variant: "ghost"; onClicked: picker.reset() }
+            Txt { Layout.fillWidth: true; text: qsTranslate("ProjectPicker", "GitHub repositories"); size: 18; strong: true }
+            MarvinButton { glyph: "x"; hint: qsTranslate("ProjectPicker", "Close list"); variant: "ghost"; onClicked: picker.reset() }
         }
         RowLayout {
             Layout.fillWidth: true
             Entry {
                 id: search; objectName: "githubProjectSearch"
-                Layout.fillWidth: true; implicitHeight: 43; font.pixelSize: 16; maximumLength: 100; placeholderText: "Поиск по репозиториям"
+                Layout.fillWidth: true; implicitHeight: 43; font.pixelSize: 16; maximumLength: 100; placeholderText: qsTranslate("ProjectPicker", "Search repositories")
                 Accessible.name: placeholderText
                 onAccepted: if (picker.state !== "loading") picker.findProjects()
             }
-            MarvinButton { objectName: "searchGithubProjects"; glyph: "magnifying-glass"; hint: "Найти"; enabled: picker.state !== "loading"; onClicked: picker.findProjects() }
+            MarvinButton { objectName: "searchGithubProjects"; glyph: "magnifying-glass"; hint: qsTranslate("ProjectPicker", "Find"); enabled: picker.state !== "loading"; onClicked: picker.findProjects() }
         }
         StatusLabel {
             visible: picker.state !== "ready" || !picker.names.length
             Layout.fillWidth: true; glyph: picker.state === "unavailable" ? "warning" : "magnifying-glass"
-            label: picker.state === "loading" ? "Загрузка списка…" : picker.state === "unavailable" ?
-                   "Список GitHub недоступен. Можно указать проект вручную." : "Репозитории не найдены"
+            label: picker.state === "loading" ? qsTranslate("ProjectPicker", "Loading list…") : picker.state === "unavailable" ?
+                   qsTranslate("ProjectPicker", "GitHub list unavailable. Enter a project manually.") : qsTranslate("ProjectPicker", "No repositories found")
         }
         ListView {
             id: results
@@ -159,7 +159,7 @@ ColumnLayout {
                 enabled: !included && (chosen || picker.allowed.length + picker.additions.length < 30)
                 selected: included || chosen
                 Accessible.checkable: true; Accessible.checked: selected
-                Accessible.name: modelData + (included ? ", уже разрешён" : "")
+                Accessible.name: modelData + (included ? qsTranslate("ProjectPicker", ", already allowed") : "")
                 onActiveFocusChanged: if (activeFocus) results.positionViewAtIndex(index,ListView.Contain)
                 background: Rectangle {
                     radius: 7
@@ -174,7 +174,7 @@ ColumnLayout {
                         Txt { Layout.fillWidth: true; text: option.modelData.split("/")[1]; size: 17; strong: true; maximumLineCount: 1; elide: Text.ElideRight }
                         Txt { Layout.fillWidth: true; text: option.modelData.split("/")[0]; size: 14; color: Theme.muted; maximumLineCount: 1; elide: Text.ElideRight }
                     }
-                    Badge { visible: option.included; text: "Разрешён"; ink: Theme.muted }
+                    Badge { visible: option.included; text: qsTranslate("ProjectPicker", "Allowed"); ink: Theme.muted }
                     Glyph { symbol: option.selected ? "check-circle" : "circle"; color: option.selected ? Theme.blue : Theme.muted }
                 }
                 hint: modelData
@@ -190,7 +190,7 @@ ColumnLayout {
                     required property string modelData
                     id: pickedRepo
                     width: Math.min(implicitWidth,picker.width)
-                    text: modelData; glyph: "x"; hint: "Убрать из выбора: " + modelData
+                    text: modelData; glyph: "x"; hint: qsTranslate("ProjectPicker", "Deselect: ") + modelData
                     Accessible.name: hint; variant: "ghost"
                     contentItem: RowLayout {
                         Glyph { symbol: "x"; Layout.preferredWidth: 14; Layout.preferredHeight: 14 }
@@ -204,7 +204,7 @@ ColumnLayout {
             Layout.fillWidth: true; Layout.preferredHeight: implicitHeight; spacing: 6
             MarvinButton {
                 objectName: "previousGithubProjects"
-                visible: picker.previous.length > 0; enabled: picker.state !== "loading"; text: "Назад"
+                visible: picker.previous.length > 0; enabled: picker.state !== "loading"; text: qsTranslate("ProjectPicker", "Back")
                 onClicked: {
                     const last = picker.previous[picker.previous.length-1]
                     picker.previous = picker.previous.slice(0,-1); picker.loadPage(last)
@@ -212,13 +212,13 @@ ColumnLayout {
             }
             MarvinButton {
                 objectName: "nextGithubProjects"
-                visible: !!picker.nextCursor; text: "Далее"
+                visible: !!picker.nextCursor; text: qsTranslate("ProjectPicker", "Next")
                 onClicked: { picker.previous = picker.previous.concat(picker.cursor); picker.loadPage(picker.nextCursor) }
             }
             MarvinButton {
                 objectName: "addGithubProjects"
                 enabled: picker.state === "ready" && picker.additions.length > 0 && picker.allowed.length + picker.additions.length <= 30
-                text: "Добавить проекты"; implicitHeight: 42; count: picker.additions.length; variant: "primary"
+                text: qsTranslate("ProjectPicker", "Add projects"); implicitHeight: 42; count: picker.additions.length; variant: "primary"
                 onClicked: { picker.addProjects(picker.additions); picker.reset() }
             }
         }

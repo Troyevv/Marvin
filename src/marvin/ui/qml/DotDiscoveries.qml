@@ -9,7 +9,7 @@ ColumnLayout {
     property var selected: null
     property string confirmDelete: ""
     readonly property var rows: (initiative.discoveries?.items || []).filter(f => group === "new" ? f.state === "new" : group === "deferred" ? f.state === "deferred" : !["new","deferred"].includes(f.state))
-    readonly property var checks: ({unknown:"нет подтверждённых данных",clear:"совпадений не найдено",match:"есть совпадение"})
+    readonly property var checks: ({unknown:qsTranslate("DotDiscoveries", "no verified data"),clear:qsTranslate("DotDiscoveries", "no matches"),match:qsTranslate("DotDiscoveries", "match found")})
     function syncSelection() {
         const requested = initiative.selected_discovery
         if (requested) {
@@ -28,16 +28,16 @@ ColumnLayout {
             required property var modelData
             Layout.fillWidth: true
             glyph: "magnifying-glass"; title: modelData.repo; summary: modelData.hypothesis
-            source: "Исследование Dot"; timestamp: modelData.updated || modelData.created || 0
+            source: qsTranslate("DotDiscoveries", "Dot research"); timestamp: modelData.updated || modelData.created || 0
             stateCode: modelData.state
-            status: View.findingStates[modelData.state] || "Нет данных"
+            status: View.findingStates()[modelData.state] || qsTranslate("DotDiscoveries", "No data")
             actions: [
-                MarvinButton { objectName: "sendFinding-" + row.modelData.state; text: "Отправить Codex"; variant: "primary"; visible: ["new","deferred","failed"].includes(row.modelData.state); onClicked: panel.discoveryDecision("send",row.modelData.id) },
-                MarvinButton { text: "Не сейчас"; visible: row.modelData.state === "new"; onClicked: panel.discoveryDecision("defer",row.modelData.id) },
-                MarvinButton { implicitHeight: 37; text: "Подробнее"; variant: "link"; onClicked: panel.dotAction("discovery_details",row.modelData.id,{}) },
+                MarvinButton { objectName: "sendFinding-" + row.modelData.state; text: qsTranslate("DotDiscoveries", "Send to Codex"); variant: "primary"; visible: ["new","deferred","failed"].includes(row.modelData.state); onClicked: panel.discoveryDecision("send",row.modelData.id) },
+                MarvinButton { text: qsTranslate("DotDiscoveries", "Not now"); visible: row.modelData.state === "new"; onClicked: panel.discoveryDecision("defer",row.modelData.id) },
+                MarvinButton { implicitHeight: 37; text: qsTranslate("DotDiscoveries", "Details"); variant: "link"; onClicked: panel.dotAction("discovery_details",row.modelData.id,{}) },
                 MarvinButton {
                     visible: list.group !== "new" && !["analyzing","fixing"].includes(row.modelData.state)
-                    text: list.confirmDelete === row.modelData.id ? "Подтвердить удаление" : "Удалить"
+                    text: list.confirmDelete === row.modelData.id ? qsTranslate("DotDiscoveries", "Confirm deletion") : qsTranslate("DotDiscoveries", "Delete")
                     onClicked: {
                         if (list.confirmDelete === row.modelData.id) {
                             panel.discoveryDecision("delete",row.modelData.id)
@@ -54,15 +54,15 @@ ColumnLayout {
         readonly property var f: list.selected?.finding || ({})
         id: detail
         Txt { Layout.fillWidth: true; text: detail.f.hypothesis || ""; strong: true }
-        Pair { Layout.fillWidth: true; label: "Репозиторий"; value: detail.f.repository || "—" }
-        Pair { Layout.fillWidth: true; label: "Ветка"; value: detail.f.branch || "—" }
-        Pair { Layout.fillWidth: true; label: "Ревизия"; value: detail.f.sha || "—" }
+        Pair { Layout.fillWidth: true; label: qsTranslate("DotDiscoveries", "Repository"); value: detail.f.repository || "—" }
+        Pair { Layout.fillWidth: true; label: qsTranslate("DotDiscoveries", "Branch"); value: detail.f.branch || "—" }
+        Pair { Layout.fillWidth: true; label: qsTranslate("DotDiscoveries", "Revision"); value: detail.f.sha || "—" }
         Pair {
-            Layout.fillWidth: true; label: "Риск"
-            value: ({low:"Низкий",medium:"Средний",high:"Высокий"})[detail.f.risk] || "Нет оценки"
+            Layout.fillWidth: true; label: qsTranslate("DotDiscoveries", "Risk")
+            value: ({low:qsTranslate("DotDiscoveries", "Low"),medium:qsTranslate("DotDiscoveries", "Medium"),high:qsTranslate("DotDiscoveries", "High")})[detail.f.risk] || qsTranslate("DotDiscoveries", "Not assessed")
             ink: detail.f.risk === "high" ? Theme.danger : detail.f.risk === "medium" ? Theme.amber : Theme.text
         }
-        Pair { Layout.fillWidth: true; label: "Уверенность Dot"; value: detail.f.confidence == null ? "Нет оценки" : Math.round(100*detail.f.confidence) + "%" }
+        Pair { Layout.fillWidth: true; label: qsTranslate("DotDiscoveries", "Dot confidence"); value: detail.f.confidence == null ? qsTranslate("DotDiscoveries", "Not assessed") : Math.round(100*detail.f.confidence) + "%" }
         Repeater {
             model: detail.f.evidence || []
             ColumnLayout {
@@ -72,7 +72,7 @@ ColumnLayout {
                 MarvinButton { text: modelData.path + " · " + modelData.line; onClicked: Qt.openUrlExternally(modelData.link) }
             }
         }
-        Txt { text: "План исследования"; strong: true }
+        Txt { text: qsTranslate("DotDiscoveries", "Research plan"); strong: true }
         Repeater {
             model: detail.f.plan || []
             RowLayout {
@@ -83,12 +83,12 @@ ColumnLayout {
                 Txt { Layout.fillWidth: true; text: modelData }
             }
         }
-        SectionTitle { Layout.fillWidth: true; title: "Проверка совпадений" }
+        SectionTitle { Layout.fillWidth: true; title: qsTranslate("DotDiscoveries", "Match check") }
         Pair { Layout.fillWidth: true; label: "Issues"; value: list.checks[detail.f.open_issues] || "—" }
         Pair { Layout.fillWidth: true; label: "Pull requests"; value: list.checks[detail.f.open_prs] || "—" }
-        Pair { Layout.fillWidth: true; label: "Задачи Codex"; value: list.checks[detail.f.active_tasks] || "—" }
-        Txt { visible: !!list.selected?.handoff; Layout.fillWidth: true; text: "Текстовый Codex Marvin не имеет доступа к репозиторию и созданию PR. Задание для ручного запуска сохранено." }
-        MarvinButton { visible: !!list.selected?.handoff; text: "Скопировать задание"; onClicked: panel.copy(list.selected.handoff) }
-        MarvinButton { text: "Свернуть подробности"; onClicked: list.selected = null }
+        Pair { Layout.fillWidth: true; label: qsTranslate("DotDiscoveries", "Codex tasks"); value: list.checks[detail.f.active_tasks] || "—" }
+        Txt { visible: !!list.selected?.handoff; Layout.fillWidth: true; text: qsTranslate("DotDiscoveries", "Marvin’s text-only Codex cannot access the repository or create PRs. The task was saved for manual use.") }
+        MarvinButton { visible: !!list.selected?.handoff; text: qsTranslate("DotDiscoveries", "Copy task"); onClicked: panel.copy(list.selected.handoff) }
+        MarvinButton { text: qsTranslate("DotDiscoveries", "Hide details"); onClicked: list.selected = null }
     }
 }

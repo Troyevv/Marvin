@@ -21,8 +21,8 @@ FocusScope {
     readonly property int leftInset: interactive ? 52 : 0
     readonly property real plotWidth: Math.max(0,width-leftInset)
     Accessible.role: Accessible.Graphic
-    Accessible.name: mode === "spatial" ? "Проекция маршрута по координатам систем" : "Схема маршрута: координаты неизвестны"
-    Accessible.description: interactive ? "Выбор системы доступен также в списке этапов. Стрелки меняют выбор, плюс и минус меняют масштаб." : ""
+    Accessible.name: mode === "spatial" ? qsTranslate("FlightRoute", "Route projected from system coordinates") : qsTranslate("FlightRoute", "Route diagram: coordinates unknown")
+    Accessible.description: interactive ? qsTranslate("FlightRoute", "Also select a system from the leg list. Use arrows to select and plus or minus to zoom.") : ""
     function point(node) {
         // The EDGPT owner supplies one stable, full-route projection. Only viewport scale is applied here.
         return Qt.point(leftInset+plotWidth/2 + (node.x-.5)*Math.max(1,plotWidth-2*margin)*viewportZoom,
@@ -175,10 +175,10 @@ FocusScope {
             for(const {n,p,r,color} of labels) {
                 const size=map.compact?13:15
                 c.font="bold "+size+"px '"+Theme.family+"'"
-                let name=n.name || "Неизвестная система"
+                let name=n.name || qsTranslate("FlightRoute", "Unknown system")
                 const max=Math.min(pw*(map.compact?.52:.4),190)
                 while(c.measureText(name).width>max && name.length>3) name=name.slice(0,-2)+"…"
-                const sub=map.compact?"":n.current?"ВЫ ЗДЕСЬ":n.final?"НАЗНАЧЕНИЕ":n.state==="visited"?"ПРОЙДЕНО":n.star_class?"КЛАСС "+n.star_class:""
+                const sub=map.compact?"":n.current?qsTranslate("FlightRoute", "YOU ARE HERE"):n.final?qsTranslate("FlightRoute", "DESTINATION"):n.state==="visited"?qsTranslate("FlightRoute", "TRAVELLED"):n.star_class?qsTranslate("FlightRoute", "CLASS ")+n.star_class:""
                 const tw=Math.max(c.measureText(name).width,sub.length*8)+8,th=sub?35:18
                 const centered=Math.max(left+2,Math.min(w-tw-2,p.x-tw/2))
                 const slots=[[centered,p.y+r+7],[centered,p.y-r-7-th],[p.x+r+8,p.y-th/2],[p.x-r-8-tw,p.y-th/2],

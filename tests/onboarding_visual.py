@@ -55,6 +55,17 @@ def capture(*args):
         wait(lambda: win.property("page") == "onboarding")
         wait(lambda: page().property("step") == "welcome")
         shot("marvin-welcome")
+        welcome = page()
+        for theme in ("marvin", "covas"):
+            panel.preference("assistant", theme)
+            for code in ("en", "ru"):
+                panel.chooseLanguage(code)
+                wait(lambda: not panel.savingLanguage and panel.language == code)
+                assert page() == welcome and page().property("step") == "welcome"
+                for width, height in ((470, 350), (1920, 1080)):
+                    win.resize(width, height)
+                    shot(f"{theme}-{code}-{width}")
+        panel.preference("assistant", "marvin")
         click(win, "startSetupChat")
         wait(lambda: page().property("step") == "account")
         shot("marvin-tunnel")
@@ -73,6 +84,12 @@ def capture(*args):
         shot("marvin-key")
         secret = visual_item(win, "setupRuntimeKey")
         secret.setProperty("text", "synthetic-test-field")
+        for code in ("en", "ru"):
+            panel.chooseLanguage(code)
+            wait(lambda: not panel.savingLanguage and panel.language == code)
+            assert page().property("step") == "key"
+            assert visual_item(win, "setupRuntimeKey") == secret
+            assert secret.property("text") == "synthetic-test-field"
         click(win, "setupBack")
         wait(lambda: page().property("step") == "account")
         assert secret.property("text") == ""

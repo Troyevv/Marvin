@@ -6,7 +6,7 @@ import "."
 ApplicationWindow {
     id: progress
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinimizeButtonHint
-    title: "Обновление Marvin"
+    title: qsTranslate("InstallProgress", "Marvin update")
     width: Math.min(620, Math.max(300, Screen.desktopAvailableWidth - 24))
     height: Math.min(body.implicitHeight + header.height + 34, Math.max(220, Screen.desktopAvailableHeight - 24))
     color: "transparent"
@@ -19,23 +19,23 @@ ApplicationWindow {
         ["apply", "migrate", "switch"].includes(phase) ? 1 : 2
     readonly property color accent: rollback ? Theme.amber : Theme.blue
     readonly property string interrupted: ({
-        copy: "подготовка профиля", apply: "установка пакета",
-        switch: "переключение профиля", probe: "проверка запуска", commit: "завершение установки"
+        copy: qsTranslate("InstallProgress", "preparing profile"), apply: qsTranslate("InstallProgress", "installing package"),
+        switch: qsTranslate("InstallProgress", "switching profile"), probe: qsTranslate("InstallProgress", "checking startup"), commit: qsTranslate("InstallProgress", "finishing installation")
     })[panel.release.interrupted] || ""
     readonly property var description: ({
-        waiting: ["Завершаем рабочий Marvin", "Ждём подтверждения завершения текущих задач и закрытия программы.", "Затем сохраним рабочую копию профиля."],
-        copy: ["Сохраняем профиль", "Готовим копию для переноса данных и локального возврата.", "Затем установим проверенный пакет."],
-        apply: ["Устанавливаем новую версию", "Применяем проверенный пакет. Продолжительность этапа пока неизвестна.", "Затем проверим запуск установленной версии."],
-        migrate: ["Обновляем хранилища", "Переносим данные и проверяем их в рабочей копии профиля.", "Затем подключим подготовленный профиль."],
-        switch: ["Переключаем профиль", "Подключаем проверенную копию данных. Исходный профиль сохранён.", "Затем проверим запуск установленной версии."],
-        probe: ["Проверяем запуск", "Ждём подтверждения от новой версии и проверяем хранилища.", "Затем проверим модули и подключения."],
-        commit: ["Завершаем установку", "Запуск проверен. Сохраняем результат обновления.", "Затем откроем обновлённый Marvin."],
-        returning: ["Пакет установлен", "Запускаем основные функции Marvin.", "Затем откроется панель с результатом обновления."],
-        recovery: ["Восстанавливаем предыдущую версию", panel.previousStage === "probe"
-            ? "Кандидат не подтвердил запуск. Возвращаем файлы и исходный профиль."
-            : "Проверяем файлы установки и возвращаем исходный профиль.", "Затем проверим открытие предыдущей версии."],
-        restored: ["Открываем предыдущую версию", "Возврат файлов завершён. Запускаем Marvin с исходным профилем.", "Результат появится в центре управления."]
-    })[phase] || ["Проверяем состояние после перезапуска", "Сверяем установленные файлы и профиль.", "Дождитесь проверки перед повторным запуском."]
+        waiting: [qsTranslate("InstallProgress", "Closing production Marvin"), qsTranslate("InstallProgress", "Waiting for current tasks to finish and Marvin to close."), qsTranslate("InstallProgress", "Next, we’ll save a working copy of the profile.")],
+        copy: [qsTranslate("InstallProgress", "Saving profile"), qsTranslate("InstallProgress", "Preparing a copy for migration and local rollback."), qsTranslate("InstallProgress", "Next, we’ll install the verified package.")],
+        apply: [qsTranslate("InstallProgress", "Installing new version"), qsTranslate("InstallProgress", "Applying the verified package. Duration unknown."), qsTranslate("InstallProgress", "Next, we’ll check that the installed version starts.")],
+        migrate: [qsTranslate("InstallProgress", "Updating storage"), qsTranslate("InstallProgress", "Migrating and verifying data in a working copy of the profile."), qsTranslate("InstallProgress", "Next, we’ll switch to the prepared profile.")],
+        switch: [qsTranslate("InstallProgress", "Switching profile"), qsTranslate("InstallProgress", "Connecting the verified copy. Original profile saved."), qsTranslate("InstallProgress", "Next, we’ll check that the installed version starts.")],
+        probe: [qsTranslate("InstallProgress", "Checking startup"), qsTranslate("InstallProgress", "Waiting for the new version to respond and verifying storage."), qsTranslate("InstallProgress", "Next, we’ll check modules and connections.")],
+        commit: [qsTranslate("InstallProgress", "Finishing installation"), qsTranslate("InstallProgress", "Startup verified. Saving update result."), qsTranslate("InstallProgress", "The updated Marvin will open next.")],
+        returning: [qsTranslate("InstallProgress", "Package installed"), qsTranslate("InstallProgress", "Starting core Marvin features."), qsTranslate("InstallProgress", "The update results panel will open next.")],
+        recovery: [qsTranslate("InstallProgress", "Restoring previous version"), panel.previousStage === "probe"
+            ? qsTranslate("InstallProgress", "Candidate failed to confirm startup. Restoring files and original profile.")
+            : qsTranslate("InstallProgress", "Checking installation files and restoring original profile."), qsTranslate("InstallProgress", "Next, we’ll check that the previous version opens.")],
+        restored: [qsTranslate("InstallProgress", "Opening previous version"), qsTranslate("InstallProgress", "Files restored. Starting Marvin with the original profile."), qsTranslate("InstallProgress", "See the result in Control Center.")]
+    })[phase] || [qsTranslate("InstallProgress", "Checking status after restart"), qsTranslate("InstallProgress", "Verifying installed files and profile."), qsTranslate("InstallProgress", "Wait for verification before restarting.")]
     onClosing: function(event) {
         if (!panel.mayClose()) {
             event.accepted = false
@@ -62,8 +62,8 @@ ApplicationWindow {
         Row {
             anchors.right: parent.right; anchors.rightMargin: 9
             y: progress.compact ? 39 : 7
-            MarvinButton { text: "Свернуть"; implicitHeight: 32; typeSize: 16; onClicked: progress.showMinimized() }
-            MarvinButton { text: "Закрыть окно"; implicitHeight: 32; typeSize: 16; onClicked: progress.close() }
+            MarvinButton { text: qsTranslate("InstallProgress", "Collapse"); implicitHeight: 32; typeSize: 16; onClicked: progress.showMinimized() }
+            MarvinButton { text: qsTranslate("InstallProgress", "Close window"); implicitHeight: 32; typeSize: 16; onClicked: progress.close() }
         }
     }
     Flickable {
@@ -80,12 +80,12 @@ ApplicationWindow {
                 Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height
                 spacing: 16
                 Column {
-                    Txt { text: "Установлено"; size: 14; color: Theme.muted }
+                    Txt { text: qsTranslate("InstallProgress", "Installed"); size: 14; color: Theme.muted }
                     Txt { text: panel.release.current || "—"; strong: true; size: 18 }
                 }
                 Txt { text: "→"; color: Theme.muted; height: 42 }
                 Column {
-                    Txt { text: "Целевая версия"; size: 14; color: Theme.muted }
+                    Txt { text: qsTranslate("InstallProgress", "Target version"); size: 14; color: Theme.muted }
                     Txt { text: panel.release.target || "—"; strong: true; size: 18 }
                 }
                 Item {
@@ -101,7 +101,7 @@ ApplicationWindow {
                 Layout.fillWidth: true; spacing: 7
                 visible: !progress.rollback
                 Repeater {
-                    model: ["Подготовка профиля", "Установка пакета", "Проверка запуска"]
+                    model: [qsTranslate("InstallProgress", "Prepare profile"), qsTranslate("InstallProgress", "Install package"), qsTranslate("InstallProgress", "Check startup")]
                     RowLayout {
                         required property int index
                         required property string modelData
@@ -112,7 +112,7 @@ ApplicationWindow {
                         Txt { Layout.preferredWidth: 18; horizontalAlignment: Text.AlignHCenter
                             text: parent.past ? "✓" : parent.active ? "●" : "○"; size: 14; color: parent.ink }
                         Txt { text: parent.modelData; size: 15; strong: parent.active; color: parent.ink
-                            Accessible.name: text + (parent.active ? ", текущий этап" : parent.past ? ", завершено" : ", впереди") }
+                            Accessible.name: text + (parent.active ? qsTranslate("InstallProgress", ", current step") : parent.past ? qsTranslate("InstallProgress", ", complete") : qsTranslate("InstallProgress", ", upcoming")) }
                     }
                 }
             }
@@ -134,7 +134,7 @@ ApplicationWindow {
                         Txt {
                             id: elapsed
                             property int seconds: panel.elapsed()
-                            text: "На этапе " + seconds + " с"; color: Theme.muted; size: 14
+                            text: qsTranslate("InstallProgress", "At step ") + seconds + qsTranslate("InstallProgress", " s"); color: Theme.muted; size: 14
                             Timer {
                                 running: progress.showing; interval: 1000; repeat: true; triggeredOnStart: true
                                 onTriggered: elapsed.seconds = panel.elapsed()
@@ -144,7 +144,7 @@ ApplicationWindow {
                     }
                     Txt {
                         Layout.fillWidth: true; visible: !!progress.interrupted && ["recovery", "commit"].includes(progress.phase)
-                        text: "Проверяем состояние после перезапуска. Последний этап по журналу — " + progress.interrupted + "."
+                        text: qsTranslate("InstallProgress", "Checking status after restart. Last recorded step — ") + progress.interrupted + "."
                     }
                     Txt { Layout.fillWidth: true; size: 16; text: progress.description[1] }
                     Rectangle {
@@ -167,17 +167,17 @@ ApplicationWindow {
             }
             MarvinButton {
                 id: details
-                variant: "link"; checkable: true; typeSize: 16; text: (checked ? "▼  " : "▶  ") + "Технические сведения"
+                variant: "link"; checkable: true; typeSize: 16; text: (checked ? "▼  " : "▶  ") + qsTranslate("InstallProgress", "Technical information")
                 onCheckedChanged: Qt.callLater(function() { viewport.contentY = checked ? Math.max(0, viewport.contentHeight - viewport.height) : 0 })
             }
             Txt {
                 Layout.fillWidth: true; visible: details.checked; size: 14
-                text: "Канал  " + (panel.release.channel || "—") + "\nВерсии  " + (panel.release.current || "—")
-                    + "  →  " + (panel.release.target || "—") + "\nПоследний этап  " + progress.description[0]
+                text: qsTranslate("InstallProgress", "Channel  ") + (panel.release.channel || "—") + qsTranslate("InstallProgress", "\nVersions  ") + (panel.release.current || "—")
+                    + "  →  " + (panel.release.target || "—") + qsTranslate("InstallProgress", "\nLast step  ") + progress.description[0]
             }
             Txt {
                 Layout.fillWidth: true; size: 14; color: Theme.muted
-                text: "Закрытие окна не прерывает операцию. Вернуться можно с панели задач или через «Восстановление Marvin» в меню «Пуск»."
+                text: qsTranslate("InstallProgress", "Closing this window leaves the operation running. Return from the taskbar or Marvin Recovery in Start.")
             }
         }
     }

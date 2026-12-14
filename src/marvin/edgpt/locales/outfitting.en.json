@@ -1,0 +1,7364 @@
+{
+  "adder_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "adder_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "adder_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "adder_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "adder_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "anaconda_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "anaconda_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "anaconda_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "anaconda_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "anaconda_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "anacondamkii_armour_grade1_default": [
+    "Lightweight Alloy",
+    1,
+    "C",
+    null
+  ],
+  "asp_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "asp_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "asp_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "asp_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "asp_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "asp_scout_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "asp_scout_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "asp_scout_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "asp_scout_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "asp_scout_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "belugaliner_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "belugaliner_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "belugaliner_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "belugaliner_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "belugaliner_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "cobramkiii_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "cobramkiii_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "cobramkiii_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "cobramkiii_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "cobramkiii_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "cobramkiv_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "cobramkiv_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "cobramkiv_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "cobramkiv_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "cobramkiv_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "cobramkv_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "cobramkv_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "cobramkv_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "cobramkv_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "cobramkv_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "cockpit": [
+    "Cockpit Canopy",
+    1,
+    "I",
+    null
+  ],
+  "corsair_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "corsair_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "corsair_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "corsair_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "corsair_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "cutter_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "cutter_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "cutter_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "cutter_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "cutter_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "diamondback_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "diamondback_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "diamondback_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "diamondback_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "diamondback_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "diamondbackxl_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "diamondbackxl_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "diamondbackxl_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "diamondbackxl_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "diamondbackxl_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "dolphin_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "dolphin_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "dolphin_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "dolphin_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "dolphin_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "eagle_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "eagle_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "eagle_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "eagle_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "eagle_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "empire_courier_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "empire_courier_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "empire_courier_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "empire_courier_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "empire_courier_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "empire_eagle_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "empire_eagle_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "empire_eagle_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "empire_eagle_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "empire_eagle_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "empire_fighter_armour_standard": [
+    "Fighter Armour",
+    1,
+    "I",
+    null
+  ],
+  "empire_trader_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "empire_trader_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "empire_trader_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "empire_trader_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "empire_trader_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "explorer_nx_armour_grade1_default": [
+    "Lightweight Alloy",
+    1,
+    "C",
+    null
+  ],
+  "ext_emitter_guardian": [
+    "Shield Generator",
+    1,
+    "I",
+    null
+  ],
+  "ext_emitter_standard": [
+    "Shield Generator",
+    1,
+    "I",
+    null
+  ],
+  "federation_corvette_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "federation_corvette_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "federation_corvette_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "federation_corvette_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "federation_corvette_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "federation_dropship_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "federation_dropship_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "federation_dropship_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "federation_dropship_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "federation_dropship_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "federation_dropship_mkii_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "federation_dropship_mkii_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "federation_dropship_mkii_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "federation_dropship_mkii_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "federation_dropship_mkii_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "federation_fighter_armour_standard": [
+    "Fighter Armour",
+    1,
+    "I",
+    null
+  ],
+  "federation_gunship_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "federation_gunship_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "federation_gunship_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "federation_gunship_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "federation_gunship_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "ferdelance_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "ferdelance_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "ferdelance_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "ferdelance_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "ferdelance_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "gdn_hybrid_fighter_v1_armour_standard": [
+    "Fighter Armour",
+    1,
+    "I",
+    null
+  ],
+  "gdn_hybrid_fighter_v1_cockpit": [
+    "Cockpit Canopy",
+    1,
+    "I",
+    null
+  ],
+  "gdn_hybrid_fighter_v2_armour_standard": [
+    "Fighter Armour",
+    1,
+    "I",
+    null
+  ],
+  "gdn_hybrid_fighter_v2_cockpit": [
+    "Cockpit Canopy",
+    1,
+    "I",
+    null
+  ],
+  "gdn_hybrid_fighter_v3_armour_standard": [
+    "Fighter Armour",
+    1,
+    "I",
+    null
+  ],
+  "gdn_hybrid_fighter_v3_cockpit": [
+    "Cockpit Canopy",
+    1,
+    "I",
+    null
+  ],
+  "hauler_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "hauler_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "hauler_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "hauler_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "hauler_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "hpt_advancedtorppylon_fixed_large": [
+    "Torpedo Pylon",
+    2,
+    "I",
+    "Fixed"
+  ],
+  "hpt_advancedtorppylon_fixed_medium": [
+    "Torpedo Pylon",
+    2,
+    "I",
+    "Fixed"
+  ],
+  "hpt_advancedtorppylon_fixed_small": [
+    "Torpedo Pylon",
+    1,
+    "I",
+    "Fixed"
+  ],
+  "hpt_antiunknownshutdown_tiny": [
+    "Shutdown Field Neutraliser",
+    0,
+    "F",
+    null
+  ],
+  "hpt_antiunknownshutdown_tiny_v2": [
+    "Thargoid Pulse Neutraliser",
+    0,
+    "E",
+    null
+  ],
+  "hpt_atdumbfiremissile_fixed_large": [
+    "Anti-Xeno Missile Rack",
+    3,
+    "C",
+    "Fixed"
+  ],
+  "hpt_atdumbfiremissile_fixed_large_v2": [
+    "Enhanced Anti-Xeno Missile Rack",
+    3,
+    "B",
+    "Fixed"
+  ],
+  "hpt_atdumbfiremissile_fixed_medium": [
+    "Anti-Xeno Missile Rack",
+    2,
+    "E",
+    "Fixed"
+  ],
+  "hpt_atdumbfiremissile_fixed_medium_v2": [
+    "Enhanced Anti-Xeno Missile Rack",
+    2,
+    "D",
+    "Fixed"
+  ],
+  "hpt_atdumbfiremissile_turret_large": [
+    "Anti-Xeno Missile Rack",
+    3,
+    "A",
+    "Turreted"
+  ],
+  "hpt_atdumbfiremissile_turret_large_v2": [
+    "Enhanced Anti-Xeno Missile Rack",
+    3,
+    "D",
+    "Turreted"
+  ],
+  "hpt_atdumbfiremissile_turret_medium": [
+    "Anti-Xeno Missile Rack",
+    2,
+    "B",
+    "Turreted"
+  ],
+  "hpt_atdumbfiremissile_turret_medium_v2": [
+    "Enhanced Anti-Xeno Missile Rack",
+    2,
+    "E",
+    "Turreted"
+  ],
+  "hpt_atmulticannon_fixed_indie_fighter": [
+    "AT Multicannon",
+    1,
+    "I",
+    null
+  ],
+  "hpt_atmulticannon_fixed_large": [
+    "Anti-Xeno Multi-Cannon",
+    3,
+    "C",
+    "Fixed"
+  ],
+  "hpt_atmulticannon_fixed_large_v2": [
+    "Enhanced Anti-Xeno Multi-Cannon",
+    3,
+    "B",
+    "Fixed"
+  ],
+  "hpt_atmulticannon_fixed_medium": [
+    "Anti-Xeno Multi-Cannon",
+    2,
+    "E",
+    "Fixed"
+  ],
+  "hpt_atmulticannon_fixed_medium_v2": [
+    "Enhanced Anti-Xeno Multi-Cannon",
+    2,
+    "D",
+    "Fixed"
+  ],
+  "hpt_atmulticannon_gimbal_large": [
+    "Enhanced Anti-Xeno Multi-Cannon",
+    3,
+    "C",
+    "Gimballed"
+  ],
+  "hpt_atmulticannon_gimbal_medium": [
+    "Enhanced Anti-Xeno Multi-Cannon",
+    2,
+    "E",
+    "Gimballed"
+  ],
+  "hpt_atmulticannon_turret_large": [
+    "Anti-Xeno Multi-Cannon",
+    3,
+    "E",
+    "Turreted"
+  ],
+  "hpt_atmulticannon_turret_large_v2": [
+    "Enhanced Anti-Xeno Multi-Cannon",
+    3,
+    "D",
+    "Turreted"
+  ],
+  "hpt_atmulticannon_turret_medium": [
+    "Anti-Xeno Multi-Cannon",
+    2,
+    "F",
+    "Turreted"
+  ],
+  "hpt_atmulticannon_turret_medium_v2": [
+    "Enhanced Anti-Xeno Multi-Cannon",
+    2,
+    "E",
+    "Turreted"
+  ],
+  "hpt_atventdisruptorpylon_fixed_large": [
+    "Guardian Nanite Torpedo Pylon",
+    3,
+    "I",
+    null
+  ],
+  "hpt_atventdisruptorpylon_fixed_medium": [
+    "Guardian Nanite Torpedo Pylon",
+    2,
+    "I",
+    null
+  ],
+  "hpt_basicmissilerack_fixed_large": [
+    "Missile Rack",
+    3,
+    "A",
+    "Fixed"
+  ],
+  "hpt_basicmissilerack_fixed_medium": [
+    "Missile Rack",
+    2,
+    "B",
+    "Fixed"
+  ],
+  "hpt_basicmissilerack_fixed_small": [
+    "Missile Rack",
+    1,
+    "B",
+    "Fixed"
+  ],
+  "hpt_beamlaser_fixed_empire_fighter": [
+    "Beam Laser",
+    1,
+    "I",
+    null
+  ],
+  "hpt_beamlaser_fixed_fed_fighter": [
+    "Beam Laser",
+    1,
+    "I",
+    null
+  ],
+  "hpt_beamlaser_fixed_huge": [
+    "Beam Laser",
+    4,
+    "A",
+    "Fixed"
+  ],
+  "hpt_beamlaser_fixed_indie_fighter": [
+    "Beam Laser",
+    1,
+    "I",
+    null
+  ],
+  "hpt_beamlaser_fixed_large": [
+    "Beam Laser",
+    3,
+    "C",
+    "Fixed"
+  ],
+  "hpt_beamlaser_fixed_medium": [
+    "Beam Laser",
+    2,
+    "D",
+    "Fixed"
+  ],
+  "hpt_beamlaser_fixed_small": [
+    "Beam Laser",
+    1,
+    "E",
+    "Fixed"
+  ],
+  "hpt_beamlaser_fixed_small_heat": [
+    "Retributor Beam Laser",
+    1,
+    "E",
+    null
+  ],
+  "hpt_beamlaser_gimbal_empire_fighter": [
+    "Beam Laser",
+    1,
+    "I",
+    null
+  ],
+  "hpt_beamlaser_gimbal_fed_fighter": [
+    "Beam Laser",
+    1,
+    "I",
+    null
+  ],
+  "hpt_beamlaser_gimbal_huge": [
+    "Beam Laser",
+    4,
+    "A",
+    "Gimballed"
+  ],
+  "hpt_beamlaser_gimbal_indie_fighter": [
+    "Beam Laser",
+    1,
+    "I",
+    null
+  ],
+  "hpt_beamlaser_gimbal_large": [
+    "Beam Laser",
+    3,
+    "C",
+    "Gimballed"
+  ],
+  "hpt_beamlaser_gimbal_medium": [
+    "Beam Laser",
+    2,
+    "D",
+    "Gimballed"
+  ],
+  "hpt_beamlaser_gimbal_small": [
+    "Beam Laser",
+    1,
+    "E",
+    "Gimballed"
+  ],
+  "hpt_beamlaser_turret_large": [
+    "Beam Laser",
+    3,
+    "D",
+    "Turreted"
+  ],
+  "hpt_beamlaser_turret_medium": [
+    "Beam Laser",
+    2,
+    "E",
+    "Turreted"
+  ],
+  "hpt_beamlaser_turret_small": [
+    "Beam Laser",
+    1,
+    "F",
+    "Turreted"
+  ],
+  "hpt_cannon_fixed_huge": [
+    "Cannon",
+    4,
+    "B",
+    "Fixed"
+  ],
+  "hpt_cannon_fixed_large": [
+    "Cannon",
+    3,
+    "C",
+    "Fixed"
+  ],
+  "hpt_cannon_fixed_medium": [
+    "Cannon",
+    2,
+    "D",
+    "Fixed"
+  ],
+  "hpt_cannon_fixed_small": [
+    "Cannon",
+    1,
+    "D",
+    "Fixed"
+  ],
+  "hpt_cannon_gimbal_huge": [
+    "Cannon",
+    4,
+    "B",
+    "Gimballed"
+  ],
+  "hpt_cannon_gimbal_large": [
+    "Cannon",
+    3,
+    "C",
+    "Gimballed"
+  ],
+  "hpt_cannon_gimbal_medium": [
+    "Cannon",
+    2,
+    "D",
+    "Gimballed"
+  ],
+  "hpt_cannon_gimbal_small": [
+    "Cannon",
+    1,
+    "E",
+    "Gimballed"
+  ],
+  "hpt_cannon_turret_large": [
+    "Cannon",
+    3,
+    "D",
+    "Turreted"
+  ],
+  "hpt_cannon_turret_medium": [
+    "Cannon",
+    2,
+    "E",
+    "Turreted"
+  ],
+  "hpt_cannon_turret_small": [
+    "Cannon",
+    1,
+    "F",
+    "Turreted"
+  ],
+  "hpt_cargoscanner_size0_class1": [
+    "Manifest Scanner",
+    0,
+    "E",
+    null
+  ],
+  "hpt_cargoscanner_size0_class2": [
+    "Manifest Scanner",
+    0,
+    "D",
+    null
+  ],
+  "hpt_cargoscanner_size0_class3": [
+    "Manifest Scanner",
+    0,
+    "C",
+    null
+  ],
+  "hpt_cargoscanner_size0_class4": [
+    "Manifest Scanner",
+    0,
+    "B",
+    null
+  ],
+  "hpt_cargoscanner_size0_class5": [
+    "Manifest Scanner",
+    0,
+    "A",
+    null
+  ],
+  "hpt_causticmissile_fixed_medium": [
+    "Enzyme Missile Rack",
+    2,
+    "B",
+    null
+  ],
+  "hpt_causticsinklauncher_turret_tiny": [
+    "Caustic Sink Launcher",
+    0,
+    "I",
+    null
+  ],
+  "hpt_chafflauncher_tiny": [
+    "Chaff Launcher",
+    0,
+    "I",
+    null
+  ],
+  "hpt_cloudscanner_size0_class1": [
+    "Frame Shift Wake Scanner",
+    0,
+    "E",
+    null
+  ],
+  "hpt_cloudscanner_size0_class2": [
+    "Frame Shift Wake Scanner",
+    0,
+    "D",
+    null
+  ],
+  "hpt_cloudscanner_size0_class3": [
+    "Frame Shift Wake Scanner",
+    0,
+    "C",
+    null
+  ],
+  "hpt_cloudscanner_size0_class4": [
+    "Frame Shift Wake Scanner",
+    0,
+    "B",
+    null
+  ],
+  "hpt_cloudscanner_size0_class5": [
+    "Frame Shift Wake Scanner",
+    0,
+    "A",
+    null
+  ],
+  "hpt_crimescanner_size0_class1": [
+    "Kill Warrant Scanner",
+    0,
+    "E",
+    null
+  ],
+  "hpt_crimescanner_size0_class2": [
+    "Kill Warrant Scanner",
+    0,
+    "D",
+    null
+  ],
+  "hpt_crimescanner_size0_class3": [
+    "Kill Warrant Scanner",
+    0,
+    "C",
+    null
+  ],
+  "hpt_crimescanner_size0_class4": [
+    "Kill Warrant Scanner",
+    0,
+    "B",
+    null
+  ],
+  "hpt_crimescanner_size0_class5": [
+    "Kill Warrant Scanner",
+    0,
+    "A",
+    null
+  ],
+  "hpt_drunkmissilerack_fixed_medium": [
+    "Pack-Hound",
+    2,
+    "B",
+    "Fixed"
+  ],
+  "hpt_dumbfiremissilerack_fixed_large": [
+    "Missile Rack",
+    3,
+    "A",
+    "Fixed"
+  ],
+  "hpt_dumbfiremissilerack_fixed_medium": [
+    "Missile Rack",
+    2,
+    "B",
+    "Fixed"
+  ],
+  "hpt_dumbfiremissilerack_fixed_medium_advanced": [
+    "Advanced Missile Rack",
+    2,
+    "B",
+    "Fixed"
+  ],
+  "hpt_dumbfiremissilerack_fixed_medium_lasso": [
+    "Rocket Propelled FSD Disruptor",
+    2,
+    "B",
+    "Fixed"
+  ],
+  "hpt_dumbfiremissilerack_fixed_small": [
+    "Missile Rack",
+    1,
+    "B",
+    "Fixed"
+  ],
+  "hpt_dumbfiremissilerack_fixed_small_advanced": [
+    "Advanced Missile Rack",
+    1,
+    "B",
+    "Fixed"
+  ],
+  "hpt_electroniccountermeasure_tiny": [
+    "Electronic Countermeasure",
+    0,
+    "F",
+    null
+  ],
+  "hpt_flakmortar_fixed_medium": [
+    "Remote Release Flak Launcher",
+    2,
+    "B",
+    "Fixed"
+  ],
+  "hpt_flakmortar_turret_medium": [
+    "Remote Release Flak Launcher",
+    2,
+    "B",
+    "Turreted"
+  ],
+  "hpt_flechettelauncher_fixed_medium": [
+    "Flechette Launcher",
+    2,
+    "B",
+    "Fixed"
+  ],
+  "hpt_flechettelauncher_turret_medium": [
+    "Flechette Launcher",
+    2,
+    "B",
+    "Turreted"
+  ],
+  "hpt_guardian_gausscannon_fixed_medium": [
+    "Guardian Gauss Cannon",
+    2,
+    "B",
+    "Fixed"
+  ],
+  "hpt_guardian_gausscannon_fixed_small": [
+    "Guardian Gauss Cannon",
+    1,
+    "D",
+    "Fixed"
+  ],
+  "hpt_guardian_plasmalauncher_fixed_large": [
+    "Guardian Plasma Charger",
+    3,
+    "C",
+    "Fixed"
+  ],
+  "hpt_guardian_plasmalauncher_fixed_medium": [
+    "Guardian Plasma Charger",
+    2,
+    "B",
+    "Fixed"
+  ],
+  "hpt_guardian_plasmalauncher_fixed_small": [
+    "Guardian Plasma Charger",
+    1,
+    "D",
+    "Fixed"
+  ],
+  "hpt_guardian_plasmalauncher_turret_large": [
+    "Guardian Plasma Charger",
+    3,
+    "D",
+    "Turreted"
+  ],
+  "hpt_guardian_plasmalauncher_turret_medium": [
+    "Guardian Plasma Charger",
+    2,
+    "E",
+    "Turreted"
+  ],
+  "hpt_guardian_plasmalauncher_turret_small": [
+    "Guardian Plasma Charger",
+    1,
+    "F",
+    "Turreted"
+  ],
+  "hpt_guardian_shardcannon_fixed_large": [
+    "Shard Cannon",
+    3,
+    "C",
+    "Fixed"
+  ],
+  "hpt_guardian_shardcannon_fixed_medium": [
+    "Shard Cannon",
+    2,
+    "A",
+    "Fixed"
+  ],
+  "hpt_guardian_shardcannon_fixed_small": [
+    "Shard Cannon",
+    1,
+    "D",
+    "Fixed"
+  ],
+  "hpt_guardian_shardcannon_turret_large": [
+    "Shard Cannon",
+    3,
+    "D",
+    "Turreted"
+  ],
+  "hpt_guardian_shardcannon_turret_medium": [
+    "Shard Cannon",
+    2,
+    "A",
+    "Turreted"
+  ],
+  "hpt_guardian_shardcannon_turret_small": [
+    "Shard Cannon",
+    1,
+    "F",
+    "Turreted"
+  ],
+  "hpt_guardiangauss_fixed_gdn_fighter": [
+    "Guardian Gauss Cannon",
+    1,
+    "I",
+    null
+  ],
+  "hpt_guardianplasma_fixed_gdn_fighter": [
+    "Guardian Plasma Charger",
+    1,
+    "I",
+    null
+  ],
+  "hpt_guardianshard_fixed_gdn_fighter": [
+    "Shard Cannon",
+    1,
+    "I",
+    null
+  ],
+  "hpt_heatsinklauncher_turret_tiny": [
+    "Heat Sink Launcher",
+    0,
+    "I",
+    null
+  ],
+  "hpt_minelauncher_fixed_medium": [
+    "Mine Launcher",
+    2,
+    "I",
+    "Fixed"
+  ],
+  "hpt_minelauncher_fixed_small": [
+    "Mine Launcher",
+    1,
+    "I",
+    "Fixed"
+  ],
+  "hpt_minelauncher_fixed_small_impulse": [
+    "Shock Mine Launcher",
+    1,
+    "I",
+    "Fixed"
+  ],
+  "hpt_mining_abrblstr_fixed_small": [
+    "Abrasion Blaster",
+    1,
+    "D",
+    "Fixed"
+  ],
+  "hpt_mining_abrblstr_turret_small": [
+    "Abrasion Blaster",
+    1,
+    "D",
+    "Turreted"
+  ],
+  "hpt_mining_seismchrgwarhd_fixed_medium": [
+    "Seismic Charge Launcher",
+    2,
+    "B",
+    "Fixed"
+  ],
+  "hpt_mining_seismchrgwarhd_turret_medium": [
+    "Seismic Charge Launcher",
+    2,
+    "B",
+    "Turreted"
+  ],
+  "hpt_mining_subsurfdispmisle_fixed_medium": [
+    "Sub-surface Displacement Missile",
+    2,
+    "B",
+    "Fixed"
+  ],
+  "hpt_mining_subsurfdispmisle_fixed_small": [
+    "Sub-surface Displacement Missile",
+    1,
+    "B",
+    "Fixed"
+  ],
+  "hpt_mining_subsurfdispmisle_turret_medium": [
+    "Sub-surface Displacement Missile",
+    2,
+    "B",
+    "Turreted"
+  ],
+  "hpt_mining_subsurfdispmisle_turret_small": [
+    "Sub-surface Displacement Missile",
+    1,
+    "B",
+    "Turreted"
+  ],
+  "hpt_mininglaser_fixed_medium": [
+    "Mining Laser",
+    2,
+    "D",
+    "Fixed"
+  ],
+  "hpt_mininglaser_fixed_small": [
+    "Mining Laser",
+    1,
+    "D",
+    "Fixed"
+  ],
+  "hpt_mininglaser_fixed_small_advanced": [
+    "Mining Lance",
+    1,
+    "D",
+    "Fixed"
+  ],
+  "hpt_mininglaser_turret_medium": [
+    "Mining Laser",
+    2,
+    "D",
+    "Turreted"
+  ],
+  "hpt_mininglaser_turret_small": [
+    "Mining Laser",
+    1,
+    "D",
+    "Turreted"
+  ],
+  "hpt_mrascanner_size0_class1": [
+    "Pulse Wave Analyser",
+    0,
+    "E",
+    null
+  ],
+  "hpt_mrascanner_size0_class2": [
+    "Pulse Wave Analyser",
+    0,
+    "D",
+    null
+  ],
+  "hpt_mrascanner_size0_class3": [
+    "Pulse Wave Analyser",
+    0,
+    "C",
+    null
+  ],
+  "hpt_mrascanner_size0_class4": [
+    "Pulse Wave Analyser",
+    0,
+    "B",
+    null
+  ],
+  "hpt_mrascanner_size0_class5": [
+    "Pulse Wave Analyser",
+    0,
+    "A",
+    null
+  ],
+  "hpt_multicannon_fixed_empire_fighter": [
+    "Multi-Cannon",
+    1,
+    "I",
+    null
+  ],
+  "hpt_multicannon_fixed_fed_fighter": [
+    "Multi-Cannon",
+    1,
+    "I",
+    null
+  ],
+  "hpt_multicannon_fixed_huge": [
+    "Multi-Cannon",
+    4,
+    "A",
+    "Fixed"
+  ],
+  "hpt_multicannon_fixed_indie_fighter": [
+    "Multi-Cannon",
+    1,
+    "I",
+    null
+  ],
+  "hpt_multicannon_fixed_large": [
+    "Multi-Cannon",
+    3,
+    "C",
+    "Fixed"
+  ],
+  "hpt_multicannon_fixed_medium": [
+    "Multi-Cannon",
+    2,
+    "E",
+    "Fixed"
+  ],
+  "hpt_multicannon_fixed_medium_advanced": [
+    "Advanced Multi-Cannon",
+    2,
+    "E",
+    "Fixed"
+  ],
+  "hpt_multicannon_fixed_small": [
+    "Multi-Cannon",
+    1,
+    "F",
+    "Fixed"
+  ],
+  "hpt_multicannon_fixed_small_advanced": [
+    "Advanced Multi-Cannon",
+    1,
+    "F",
+    "Fixed"
+  ],
+  "hpt_multicannon_fixed_small_strong": [
+    "Enforcer Cannon",
+    1,
+    "F",
+    "Fixed"
+  ],
+  "hpt_multicannon_gimbal_huge": [
+    "Multi-Cannon",
+    4,
+    "A",
+    "Gimballed"
+  ],
+  "hpt_multicannon_gimbal_large": [
+    "Multi-Cannon",
+    3,
+    "C",
+    "Gimballed"
+  ],
+  "hpt_multicannon_gimbal_medium": [
+    "Multi-Cannon",
+    2,
+    "F",
+    "Gimballed"
+  ],
+  "hpt_multicannon_gimbal_small": [
+    "Multi-Cannon",
+    1,
+    "G",
+    "Gimballed"
+  ],
+  "hpt_multicannon_turret_large": [
+    "Multi-Cannon",
+    3,
+    "E",
+    "Turreted"
+  ],
+  "hpt_multicannon_turret_medium": [
+    "Multi-Cannon",
+    2,
+    "F",
+    "Turreted"
+  ],
+  "hpt_multicannon_turret_small": [
+    "Multi-Cannon",
+    1,
+    "G",
+    "Turreted"
+  ],
+  "hpt_plasmaaccelerator_fixed_huge": [
+    "Plasma Accelerator",
+    4,
+    "A",
+    "Fixed"
+  ],
+  "hpt_plasmaaccelerator_fixed_large": [
+    "Plasma Accelerator",
+    3,
+    "B",
+    "Fixed"
+  ],
+  "hpt_plasmaaccelerator_fixed_large_advanced": [
+    "Advanced Plasma Accelerator",
+    3,
+    "B",
+    "Fixed"
+  ],
+  "hpt_plasmaaccelerator_fixed_medium": [
+    "Plasma Accelerator",
+    2,
+    "C",
+    "Fixed"
+  ],
+  "hpt_plasmapointdefence_turret_tiny": [
+    "Point Defence",
+    0,
+    "I",
+    null
+  ],
+  "hpt_plasmarepeater_fixed_empire_fighter": [
+    "Plasma Repeater",
+    1,
+    "I",
+    null
+  ],
+  "hpt_plasmarepeater_fixed_fed_fighter": [
+    "Plasma Repeater",
+    1,
+    "I",
+    null
+  ],
+  "hpt_plasmarepeater_fixed_indie_fighter": [
+    "Plasma Repeater",
+    1,
+    "I",
+    null
+  ],
+  "hpt_plasmashockcannon_fixed_large": [
+    "Shock Cannon",
+    3,
+    "C",
+    "Fixed"
+  ],
+  "hpt_plasmashockcannon_fixed_medium": [
+    "Shock Cannon",
+    2,
+    "D",
+    "Fixed"
+  ],
+  "hpt_plasmashockcannon_fixed_small": [
+    "Shock Cannon",
+    1,
+    "D",
+    "Fixed"
+  ],
+  "hpt_plasmashockcannon_gimbal_large": [
+    "Shock Cannon",
+    3,
+    "D",
+    "Gimballed"
+  ],
+  "hpt_plasmashockcannon_gimbal_medium": [
+    "Shock Cannon",
+    2,
+    "D",
+    "Gimballed"
+  ],
+  "hpt_plasmashockcannon_gimbal_small": [
+    "Shock Cannon",
+    1,
+    "E",
+    "Gimballed"
+  ],
+  "hpt_plasmashockcannon_turret_large": [
+    "Shock Cannon",
+    3,
+    "D",
+    "Turreted"
+  ],
+  "hpt_plasmashockcannon_turret_medium": [
+    "Shock Cannon",
+    2,
+    "D",
+    "Turreted"
+  ],
+  "hpt_plasmashockcannon_turret_small": [
+    "Shock Cannon",
+    1,
+    "F",
+    "Turreted"
+  ],
+  "hpt_pulselaser_fixed_empire_fighter": [
+    "Pulse Laser",
+    1,
+    "I",
+    null
+  ],
+  "hpt_pulselaser_fixed_fed_fighter": [
+    "Pulse Laser",
+    1,
+    "I",
+    null
+  ],
+  "hpt_pulselaser_fixed_huge": [
+    "Pulse Laser",
+    4,
+    "A",
+    "Fixed"
+  ],
+  "hpt_pulselaser_fixed_indie_fighter": [
+    "Pulse Laser",
+    1,
+    "I",
+    null
+  ],
+  "hpt_pulselaser_fixed_large": [
+    "Pulse Laser",
+    3,
+    "D",
+    "Fixed"
+  ],
+  "hpt_pulselaser_fixed_medium": [
+    "Pulse Laser",
+    2,
+    "E",
+    "Fixed"
+  ],
+  "hpt_pulselaser_fixed_medium_disruptor": [
+    "Disruptor",
+    2,
+    "E",
+    "Fixed"
+  ],
+  "hpt_pulselaser_fixed_small": [
+    "Pulse Laser",
+    1,
+    "F",
+    "Fixed"
+  ],
+  "hpt_pulselaser_fixed_smallfree": [
+    "Pulse Laser",
+    1,
+    "F",
+    "Fixed"
+  ],
+  "hpt_pulselaser_gimbal_empire_fighter": [
+    "Pulse Laser",
+    1,
+    "I",
+    null
+  ],
+  "hpt_pulselaser_gimbal_fed_fighter": [
+    "Pulse Laser",
+    1,
+    "I",
+    null
+  ],
+  "hpt_pulselaser_gimbal_huge": [
+    "Pulse Laser",
+    4,
+    "A",
+    "Gimballed"
+  ],
+  "hpt_pulselaser_gimbal_indie_fighter": [
+    "Pulse Laser",
+    1,
+    "I",
+    null
+  ],
+  "hpt_pulselaser_gimbal_large": [
+    "Pulse Laser",
+    3,
+    "E",
+    "Gimballed"
+  ],
+  "hpt_pulselaser_gimbal_medium": [
+    "Pulse Laser",
+    2,
+    "F",
+    "Gimballed"
+  ],
+  "hpt_pulselaser_gimbal_small": [
+    "Pulse Laser",
+    1,
+    "G",
+    "Gimballed"
+  ],
+  "hpt_pulselaser_turret_large": [
+    "Pulse Laser",
+    3,
+    "F",
+    "Turreted"
+  ],
+  "hpt_pulselaser_turret_medium": [
+    "Pulse Laser",
+    2,
+    "F",
+    "Turreted"
+  ],
+  "hpt_pulselaser_turret_small": [
+    "Pulse Laser",
+    1,
+    "G",
+    "Turreted"
+  ],
+  "hpt_pulselaserburst_fixed_huge": [
+    "Burst Laser",
+    4,
+    "E",
+    "Fixed"
+  ],
+  "hpt_pulselaserburst_fixed_large": [
+    "Burst Laser",
+    3,
+    "D",
+    "Fixed"
+  ],
+  "hpt_pulselaserburst_fixed_medium": [
+    "Burst Laser",
+    2,
+    "E",
+    "Fixed"
+  ],
+  "hpt_pulselaserburst_fixed_small": [
+    "Burst Laser",
+    1,
+    "F",
+    "Fixed"
+  ],
+  "hpt_pulselaserburst_fixed_small_scatter": [
+    "Cytoscrambler",
+    1,
+    "F",
+    "Fixed"
+  ],
+  "hpt_pulselaserburst_gimbal_huge": [
+    "Burst Laser",
+    4,
+    "E",
+    "Gimballed"
+  ],
+  "hpt_pulselaserburst_gimbal_large": [
+    "Burst Laser",
+    3,
+    "E",
+    "Gimballed"
+  ],
+  "hpt_pulselaserburst_gimbal_medium": [
+    "Burst Laser",
+    2,
+    "F",
+    "Gimballed"
+  ],
+  "hpt_pulselaserburst_gimbal_small": [
+    "Burst Laser",
+    1,
+    "G",
+    "Gimballed"
+  ],
+  "hpt_pulselaserburst_turret_large": [
+    "Burst Laser",
+    3,
+    "E",
+    "Turreted"
+  ],
+  "hpt_pulselaserburst_turret_medium": [
+    "Burst Laser",
+    2,
+    "F",
+    "Turreted"
+  ],
+  "hpt_pulselaserburst_turret_small": [
+    "Burst Laser",
+    1,
+    "G",
+    "Turreted"
+  ],
+  "hpt_railgun_fixed_medium": [
+    "Rail Gun",
+    2,
+    "B",
+    "Fixed"
+  ],
+  "hpt_railgun_fixed_medium_burst": [
+    "Imperial Hammer",
+    2,
+    "B",
+    "Fixed"
+  ],
+  "hpt_railgun_fixed_small": [
+    "Rail Gun",
+    1,
+    "D",
+    "Fixed"
+  ],
+  "hpt_shieldbooster_size0_class1": [
+    "Shield Booster",
+    0,
+    "E",
+    null
+  ],
+  "hpt_shieldbooster_size0_class2": [
+    "Shield Booster",
+    0,
+    "D",
+    null
+  ],
+  "hpt_shieldbooster_size0_class3": [
+    "Shield Booster",
+    0,
+    "C",
+    null
+  ],
+  "hpt_shieldbooster_size0_class4": [
+    "Shield Booster",
+    0,
+    "B",
+    null
+  ],
+  "hpt_shieldbooster_size0_class5": [
+    "Shield Booster",
+    0,
+    "A",
+    null
+  ],
+  "hpt_shipdatalinkscanner": [
+    "Data Link Scanner",
+    1,
+    "I",
+    null
+  ],
+  "hpt_slugshot_fixed_large": [
+    "Fragment Cannon",
+    3,
+    "C",
+    "Fixed"
+  ],
+  "hpt_slugshot_fixed_large_range": [
+    "Pacifier",
+    3,
+    "C",
+    "Fixed"
+  ],
+  "hpt_slugshot_fixed_medium": [
+    "Fragment Cannon",
+    2,
+    "A",
+    "Fixed"
+  ],
+  "hpt_slugshot_fixed_small": [
+    "Fragment Cannon",
+    1,
+    "E",
+    "Fixed"
+  ],
+  "hpt_slugshot_gimbal_large": [
+    "Fragment Cannon",
+    3,
+    "C",
+    "Gimballed"
+  ],
+  "hpt_slugshot_gimbal_medium": [
+    "Fragment Cannon",
+    2,
+    "D",
+    "Gimballed"
+  ],
+  "hpt_slugshot_gimbal_small": [
+    "Fragment Cannon",
+    1,
+    "E",
+    "Gimballed"
+  ],
+  "hpt_slugshot_turret_large": [
+    "Fragment Cannon",
+    3,
+    "C",
+    "Turreted"
+  ],
+  "hpt_slugshot_turret_medium": [
+    "Fragment Cannon",
+    2,
+    "D",
+    "Turreted"
+  ],
+  "hpt_slugshot_turret_small": [
+    "Fragment Cannon",
+    1,
+    "E",
+    "Turreted"
+  ],
+  "hpt_xenoscanner_advanced_tiny": [
+    "Pulse Wave Xeno Scanner",
+    0,
+    "C",
+    null
+  ],
+  "hpt_xenoscanner_basic_tiny": [
+    "Xeno Scanner",
+    0,
+    "E",
+    null
+  ],
+  "hpt_xenoscannermk2_basic_tiny": [
+    "Enhanced Xeno Scanner",
+    0,
+    "C",
+    null
+  ],
+  "independant_trader_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "independant_trader_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "independant_trader_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "independant_trader_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "independant_trader_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "independent_fighter_armour_standard": [
+    "Fighter Armour",
+    1,
+    "I",
+    null
+  ],
+  "int_buggybay_size2_class1": [
+    "Planetary Vehicle Hangar",
+    2,
+    "H",
+    null
+  ],
+  "int_buggybay_size2_class2": [
+    "Planetary Vehicle Hangar",
+    2,
+    "G",
+    null
+  ],
+  "int_buggybay_size4_class1": [
+    "Planetary Vehicle Hangar",
+    4,
+    "H",
+    null
+  ],
+  "int_buggybay_size4_class2": [
+    "Planetary Vehicle Hangar",
+    4,
+    "G",
+    null
+  ],
+  "int_buggybay_size6_class1": [
+    "Planetary Vehicle Hangar",
+    6,
+    "H",
+    null
+  ],
+  "int_buggybay_size6_class2": [
+    "Planetary Vehicle Hangar",
+    6,
+    "G",
+    null
+  ],
+  "int_cargorack_size1_class1": [
+    "Cargo Rack",
+    1,
+    "E",
+    null
+  ],
+  "int_cargorack_size2_class1": [
+    "Cargo Rack",
+    2,
+    "E",
+    null
+  ],
+  "int_cargorack_size2_class1_free": [
+    "Cargo Rack",
+    2,
+    "E",
+    null
+  ],
+  "int_cargorack_size3_class1": [
+    "Cargo Rack",
+    3,
+    "E",
+    null
+  ],
+  "int_cargorack_size4_class1": [
+    "Cargo Rack",
+    4,
+    "E",
+    null
+  ],
+  "int_cargorack_size5_class1": [
+    "Cargo Rack",
+    5,
+    "E",
+    null
+  ],
+  "int_cargorack_size6_class1": [
+    "Cargo Rack",
+    6,
+    "E",
+    null
+  ],
+  "int_cargorack_size7_class1": [
+    "Cargo Rack",
+    7,
+    "E",
+    null
+  ],
+  "int_cargorack_size8_class1": [
+    "Cargo Rack",
+    8,
+    "E",
+    null
+  ],
+  "int_codexscanner": [
+    "Composition Scanner",
+    0,
+    "I",
+    null
+  ],
+  "int_corrosionproofcargorack_size1_class1": [
+    "Corrosion Resistant Cargo Rack",
+    1,
+    "E",
+    null
+  ],
+  "int_corrosionproofcargorack_size1_class2": [
+    "Corrosion Resistant Cargo Rack",
+    1,
+    "F",
+    null
+  ],
+  "int_corrosionproofcargorack_size4_class1": [
+    "Corrosion Resistant Cargo Rack",
+    4,
+    "E",
+    null
+  ],
+  "int_corrosionproofcargorack_size5_class1": [
+    "Corrosion Resistant Cargo Rack",
+    5,
+    "E",
+    null
+  ],
+  "int_corrosionproofcargorack_size6_class1": [
+    "Corrosion Resistant Cargo Rack",
+    6,
+    "E",
+    null
+  ],
+  "int_detailedsurfacescanner_tiny": [
+    "Detailed Surface Scanner",
+    1,
+    "I",
+    null
+  ],
+  "int_dockingcomputer_advanced": [
+    "Advanced Docking Computer",
+    1,
+    "E",
+    null
+  ],
+  "int_dockingcomputer_standard": [
+    "Standard Docking Computer",
+    1,
+    "E",
+    null
+  ],
+  "int_dronecontrol_collection_size1_class1": [
+    "Collector Limpet Controller",
+    1,
+    "E",
+    null
+  ],
+  "int_dronecontrol_collection_size1_class2": [
+    "Collector Limpet Controller",
+    1,
+    "D",
+    null
+  ],
+  "int_dronecontrol_collection_size1_class3": [
+    "Collector Limpet Controller",
+    1,
+    "C",
+    null
+  ],
+  "int_dronecontrol_collection_size1_class4": [
+    "Collector Limpet Controller",
+    1,
+    "B",
+    null
+  ],
+  "int_dronecontrol_collection_size1_class5": [
+    "Collector Limpet Controller",
+    1,
+    "A",
+    null
+  ],
+  "int_dronecontrol_collection_size3_class1": [
+    "Collector Limpet Controller",
+    3,
+    "E",
+    null
+  ],
+  "int_dronecontrol_collection_size3_class2": [
+    "Collector Limpet Controller",
+    3,
+    "D",
+    null
+  ],
+  "int_dronecontrol_collection_size3_class3": [
+    "Collector Limpet Controller",
+    3,
+    "C",
+    null
+  ],
+  "int_dronecontrol_collection_size3_class4": [
+    "Collector Limpet Controller",
+    3,
+    "B",
+    null
+  ],
+  "int_dronecontrol_collection_size3_class5": [
+    "Collector Limpet Controller",
+    3,
+    "A",
+    null
+  ],
+  "int_dronecontrol_collection_size5_class1": [
+    "Collector Limpet Controller",
+    5,
+    "E",
+    null
+  ],
+  "int_dronecontrol_collection_size5_class2": [
+    "Collector Limpet Controller",
+    5,
+    "D",
+    null
+  ],
+  "int_dronecontrol_collection_size5_class3": [
+    "Collector Limpet Controller",
+    5,
+    "C",
+    null
+  ],
+  "int_dronecontrol_collection_size5_class4": [
+    "Collector Limpet Controller",
+    5,
+    "B",
+    null
+  ],
+  "int_dronecontrol_collection_size5_class5": [
+    "Collector Limpet Controller",
+    5,
+    "A",
+    null
+  ],
+  "int_dronecontrol_collection_size7_class1": [
+    "Collector Limpet Controller",
+    7,
+    "E",
+    null
+  ],
+  "int_dronecontrol_collection_size7_class2": [
+    "Collector Limpet Controller",
+    7,
+    "D",
+    null
+  ],
+  "int_dronecontrol_collection_size7_class3": [
+    "Collector Limpet Controller",
+    7,
+    "C",
+    null
+  ],
+  "int_dronecontrol_collection_size7_class4": [
+    "Collector Limpet Controller",
+    7,
+    "B",
+    null
+  ],
+  "int_dronecontrol_collection_size7_class5": [
+    "Collector Limpet Controller",
+    7,
+    "A",
+    null
+  ],
+  "int_dronecontrol_decontamination_size1_class1": [
+    "Decontamination Limpet Controller",
+    1,
+    "E",
+    null
+  ],
+  "int_dronecontrol_decontamination_size3_class1": [
+    "Decontamination Limpet Controller",
+    3,
+    "E",
+    null
+  ],
+  "int_dronecontrol_decontamination_size5_class1": [
+    "Decontamination Limpet Controller",
+    5,
+    "E",
+    null
+  ],
+  "int_dronecontrol_decontamination_size7_class1": [
+    "Decontamination Limpet Controller",
+    7,
+    "E",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size1_class1": [
+    "Fuel Transfer Limpet Controller",
+    1,
+    "E",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size1_class2": [
+    "Fuel Transfer Limpet Controller",
+    1,
+    "D",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size1_class3": [
+    "Fuel Transfer Limpet Controller",
+    1,
+    "C",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size1_class4": [
+    "Fuel Transfer Limpet Controller",
+    1,
+    "B",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size1_class5": [
+    "Fuel Transfer Limpet Controller",
+    1,
+    "A",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size3_class1": [
+    "Fuel Transfer Limpet Controller",
+    3,
+    "E",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size3_class2": [
+    "Fuel Transfer Limpet Controller",
+    3,
+    "D",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size3_class3": [
+    "Fuel Transfer Limpet Controller",
+    3,
+    "C",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size3_class4": [
+    "Fuel Transfer Limpet Controller",
+    3,
+    "B",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size3_class5": [
+    "Fuel Transfer Limpet Controller",
+    3,
+    "A",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size5_class1": [
+    "Fuel Transfer Limpet Controller",
+    5,
+    "E",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size5_class2": [
+    "Fuel Transfer Limpet Controller",
+    5,
+    "D",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size5_class3": [
+    "Fuel Transfer Limpet Controller",
+    5,
+    "C",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size5_class4": [
+    "Fuel Transfer Limpet Controller",
+    5,
+    "B",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size5_class5": [
+    "Fuel Transfer Limpet Controller",
+    5,
+    "A",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size7_class1": [
+    "Fuel Transfer Limpet Controller",
+    7,
+    "E",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size7_class2": [
+    "Fuel Transfer Limpet Controller",
+    7,
+    "D",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size7_class3": [
+    "Fuel Transfer Limpet Controller",
+    7,
+    "C",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size7_class4": [
+    "Fuel Transfer Limpet Controller",
+    7,
+    "B",
+    null
+  ],
+  "int_dronecontrol_fueltransfer_size7_class5": [
+    "Fuel Transfer Limpet Controller",
+    7,
+    "A",
+    null
+  ],
+  "int_dronecontrol_prospector_size1_class1": [
+    "Prospector Limpet Controller",
+    1,
+    "E",
+    null
+  ],
+  "int_dronecontrol_prospector_size1_class2": [
+    "Prospector Limpet Controller",
+    1,
+    "D",
+    null
+  ],
+  "int_dronecontrol_prospector_size1_class3": [
+    "Prospector Limpet Controller",
+    1,
+    "C",
+    null
+  ],
+  "int_dronecontrol_prospector_size1_class4": [
+    "Prospector Limpet Controller",
+    1,
+    "B",
+    null
+  ],
+  "int_dronecontrol_prospector_size1_class5": [
+    "Prospector Limpet Controller",
+    1,
+    "A",
+    null
+  ],
+  "int_dronecontrol_prospector_size3_class1": [
+    "Prospector Limpet Controller",
+    3,
+    "E",
+    null
+  ],
+  "int_dronecontrol_prospector_size3_class2": [
+    "Prospector Limpet Controller",
+    3,
+    "D",
+    null
+  ],
+  "int_dronecontrol_prospector_size3_class3": [
+    "Prospector Limpet Controller",
+    3,
+    "C",
+    null
+  ],
+  "int_dronecontrol_prospector_size3_class4": [
+    "Prospector Limpet Controller",
+    3,
+    "B",
+    null
+  ],
+  "int_dronecontrol_prospector_size3_class5": [
+    "Prospector Limpet Controller",
+    3,
+    "A",
+    null
+  ],
+  "int_dronecontrol_prospector_size5_class1": [
+    "Prospector Limpet Controller",
+    5,
+    "E",
+    null
+  ],
+  "int_dronecontrol_prospector_size5_class2": [
+    "Prospector Limpet Controller",
+    5,
+    "D",
+    null
+  ],
+  "int_dronecontrol_prospector_size5_class3": [
+    "Prospector Limpet Controller",
+    5,
+    "C",
+    null
+  ],
+  "int_dronecontrol_prospector_size5_class4": [
+    "Prospector Limpet Controller",
+    5,
+    "B",
+    null
+  ],
+  "int_dronecontrol_prospector_size5_class5": [
+    "Prospector Limpet Controller",
+    5,
+    "A",
+    null
+  ],
+  "int_dronecontrol_prospector_size7_class1": [
+    "Prospector Limpet Controller",
+    7,
+    "E",
+    null
+  ],
+  "int_dronecontrol_prospector_size7_class2": [
+    "Prospector Limpet Controller",
+    7,
+    "D",
+    null
+  ],
+  "int_dronecontrol_prospector_size7_class3": [
+    "Prospector Limpet Controller",
+    7,
+    "C",
+    null
+  ],
+  "int_dronecontrol_prospector_size7_class4": [
+    "Prospector Limpet Controller",
+    7,
+    "B",
+    null
+  ],
+  "int_dronecontrol_prospector_size7_class5": [
+    "Prospector Limpet Controller",
+    7,
+    "A",
+    null
+  ],
+  "int_dronecontrol_recon_size1_class1": [
+    "Recon Limpet Controller",
+    1,
+    "E",
+    null
+  ],
+  "int_dronecontrol_recon_size3_class1": [
+    "Recon Limpet Controller",
+    3,
+    "E",
+    null
+  ],
+  "int_dronecontrol_recon_size5_class1": [
+    "Recon Limpet Controller",
+    5,
+    "E",
+    null
+  ],
+  "int_dronecontrol_recon_size7_class1": [
+    "Recon Limpet Controller",
+    7,
+    "E",
+    null
+  ],
+  "int_dronecontrol_repair_size1_class1": [
+    "Repair Limpet Controller",
+    1,
+    "E",
+    null
+  ],
+  "int_dronecontrol_repair_size1_class2": [
+    "Repair Limpet Controller",
+    1,
+    "D",
+    null
+  ],
+  "int_dronecontrol_repair_size1_class3": [
+    "Repair Limpet Controller",
+    1,
+    "C",
+    null
+  ],
+  "int_dronecontrol_repair_size1_class4": [
+    "Repair Limpet Controller",
+    1,
+    "B",
+    null
+  ],
+  "int_dronecontrol_repair_size1_class5": [
+    "Repair Limpet Controller",
+    1,
+    "A",
+    null
+  ],
+  "int_dronecontrol_repair_size3_class1": [
+    "Repair Limpet Controller",
+    3,
+    "E",
+    null
+  ],
+  "int_dronecontrol_repair_size3_class2": [
+    "Repair Limpet Controller",
+    3,
+    "D",
+    null
+  ],
+  "int_dronecontrol_repair_size3_class3": [
+    "Repair Limpet Controller",
+    3,
+    "C",
+    null
+  ],
+  "int_dronecontrol_repair_size3_class4": [
+    "Repair Limpet Controller",
+    3,
+    "B",
+    null
+  ],
+  "int_dronecontrol_repair_size3_class5": [
+    "Repair Limpet Controller",
+    3,
+    "A",
+    null
+  ],
+  "int_dronecontrol_repair_size5_class1": [
+    "Repair Limpet Controller",
+    5,
+    "E",
+    null
+  ],
+  "int_dronecontrol_repair_size5_class2": [
+    "Repair Limpet Controller",
+    5,
+    "D",
+    null
+  ],
+  "int_dronecontrol_repair_size5_class3": [
+    "Repair Limpet Controller",
+    5,
+    "C",
+    null
+  ],
+  "int_dronecontrol_repair_size5_class4": [
+    "Repair Limpet Controller",
+    5,
+    "B",
+    null
+  ],
+  "int_dronecontrol_repair_size5_class5": [
+    "Repair Limpet Controller",
+    5,
+    "A",
+    null
+  ],
+  "int_dronecontrol_repair_size7_class1": [
+    "Repair Limpet Controller",
+    7,
+    "E",
+    null
+  ],
+  "int_dronecontrol_repair_size7_class2": [
+    "Repair Limpet Controller",
+    7,
+    "D",
+    null
+  ],
+  "int_dronecontrol_repair_size7_class3": [
+    "Repair Limpet Controller",
+    7,
+    "C",
+    null
+  ],
+  "int_dronecontrol_repair_size7_class4": [
+    "Repair Limpet Controller",
+    7,
+    "B",
+    null
+  ],
+  "int_dronecontrol_repair_size7_class5": [
+    "Repair Limpet Controller",
+    7,
+    "A",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon": [
+    "Hatch Breaker Limpet Controller",
+    1,
+    "I",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size1_class1": [
+    "Hatch Breaker Limpet Controller",
+    1,
+    "E",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size1_class2": [
+    "Hatch Breaker Limpet Controller",
+    1,
+    "D",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size1_class3": [
+    "Hatch Breaker Limpet Controller",
+    1,
+    "C",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size1_class4": [
+    "Hatch Breaker Limpet Controller",
+    1,
+    "B",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size1_class5": [
+    "Hatch Breaker Limpet Controller",
+    1,
+    "A",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size3_class1": [
+    "Hatch Breaker Limpet Controller",
+    3,
+    "E",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size3_class2": [
+    "Hatch Breaker Limpet Controller",
+    3,
+    "D",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size3_class3": [
+    "Hatch Breaker Limpet Controller",
+    3,
+    "C",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size3_class4": [
+    "Hatch Breaker Limpet Controller",
+    3,
+    "B",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size3_class5": [
+    "Hatch Breaker Limpet Controller",
+    3,
+    "A",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size5_class1": [
+    "Hatch Breaker Limpet Controller",
+    5,
+    "E",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size5_class2": [
+    "Hatch Breaker Limpet Controller",
+    5,
+    "D",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size5_class3": [
+    "Hatch Breaker Limpet Controller",
+    5,
+    "C",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size5_class4": [
+    "Hatch Breaker Limpet Controller",
+    5,
+    "B",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size5_class5": [
+    "Hatch Breaker Limpet Controller",
+    5,
+    "A",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size7_class1": [
+    "Hatch Breaker Limpet Controller",
+    7,
+    "E",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size7_class2": [
+    "Hatch Breaker Limpet Controller",
+    7,
+    "D",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size7_class3": [
+    "Hatch Breaker Limpet Controller",
+    7,
+    "C",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size7_class4": [
+    "Hatch Breaker Limpet Controller",
+    7,
+    "B",
+    null
+  ],
+  "int_dronecontrol_resourcesiphon_size7_class5": [
+    "Hatch Breaker Limpet Controller",
+    7,
+    "A",
+    null
+  ],
+  "int_dronecontrol_unkvesselresearch": [
+    "Research Limpet Controller",
+    1,
+    "E",
+    null
+  ],
+  "int_engine_size2_class1": [
+    "Thrusters",
+    2,
+    "E",
+    null
+  ],
+  "int_engine_size2_class1_free": [
+    "Thrusters",
+    2,
+    "E",
+    null
+  ],
+  "int_engine_size2_class2": [
+    "Thrusters",
+    2,
+    "D",
+    null
+  ],
+  "int_engine_size2_class3": [
+    "Thrusters",
+    2,
+    "C",
+    null
+  ],
+  "int_engine_size2_class4": [
+    "Thrusters",
+    2,
+    "B",
+    null
+  ],
+  "int_engine_size2_class5": [
+    "Thrusters",
+    2,
+    "A",
+    null
+  ],
+  "int_engine_size2_class5_fast": [
+    "Enhanced Performance Thrusters",
+    2,
+    "A",
+    null
+  ],
+  "int_engine_size3_class1": [
+    "Thrusters",
+    3,
+    "E",
+    null
+  ],
+  "int_engine_size3_class2": [
+    "Thrusters",
+    3,
+    "D",
+    null
+  ],
+  "int_engine_size3_class3": [
+    "Thrusters",
+    3,
+    "C",
+    null
+  ],
+  "int_engine_size3_class4": [
+    "Thrusters",
+    3,
+    "B",
+    null
+  ],
+  "int_engine_size3_class5": [
+    "Thrusters",
+    3,
+    "A",
+    null
+  ],
+  "int_engine_size3_class5_fast": [
+    "Enhanced Performance Thrusters",
+    3,
+    "A",
+    null
+  ],
+  "int_engine_size4_class1": [
+    "Thrusters",
+    4,
+    "E",
+    null
+  ],
+  "int_engine_size4_class2": [
+    "Thrusters",
+    4,
+    "D",
+    null
+  ],
+  "int_engine_size4_class3": [
+    "Thrusters",
+    4,
+    "C",
+    null
+  ],
+  "int_engine_size4_class4": [
+    "Thrusters",
+    4,
+    "B",
+    null
+  ],
+  "int_engine_size4_class5": [
+    "Thrusters",
+    4,
+    "A",
+    null
+  ],
+  "int_engine_size5_class1": [
+    "Thrusters",
+    5,
+    "E",
+    null
+  ],
+  "int_engine_size5_class2": [
+    "Thrusters",
+    5,
+    "D",
+    null
+  ],
+  "int_engine_size5_class3": [
+    "Thrusters",
+    5,
+    "C",
+    null
+  ],
+  "int_engine_size5_class4": [
+    "Thrusters",
+    5,
+    "B",
+    null
+  ],
+  "int_engine_size5_class5": [
+    "Thrusters",
+    5,
+    "A",
+    null
+  ],
+  "int_engine_size6_class1": [
+    "Thrusters",
+    6,
+    "E",
+    null
+  ],
+  "int_engine_size6_class2": [
+    "Thrusters",
+    6,
+    "D",
+    null
+  ],
+  "int_engine_size6_class3": [
+    "Thrusters",
+    6,
+    "C",
+    null
+  ],
+  "int_engine_size6_class4": [
+    "Thrusters",
+    6,
+    "B",
+    null
+  ],
+  "int_engine_size6_class5": [
+    "Thrusters",
+    6,
+    "A",
+    null
+  ],
+  "int_engine_size7_class1": [
+    "Thrusters",
+    7,
+    "E",
+    null
+  ],
+  "int_engine_size7_class2": [
+    "Thrusters",
+    7,
+    "D",
+    null
+  ],
+  "int_engine_size7_class3": [
+    "Thrusters",
+    7,
+    "C",
+    null
+  ],
+  "int_engine_size7_class4": [
+    "Thrusters",
+    7,
+    "B",
+    null
+  ],
+  "int_engine_size7_class5": [
+    "Thrusters",
+    7,
+    "A",
+    null
+  ],
+  "int_engine_size8_class1": [
+    "Thrusters",
+    8,
+    "E",
+    null
+  ],
+  "int_engine_size8_class2": [
+    "Thrusters",
+    8,
+    "D",
+    null
+  ],
+  "int_engine_size8_class3": [
+    "Thrusters",
+    8,
+    "C",
+    null
+  ],
+  "int_engine_size8_class4": [
+    "Thrusters",
+    8,
+    "B",
+    null
+  ],
+  "int_engine_size8_class5": [
+    "Thrusters",
+    8,
+    "A",
+    null
+  ],
+  "int_expmodulestabiliser_size3_class3": [
+    "Experimental Weapon Stabilizer",
+    3,
+    "F",
+    null
+  ],
+  "int_expmodulestabiliser_size5_class3": [
+    "Experimental Weapon Stabilizer",
+    5,
+    "F",
+    null
+  ],
+  "int_fighterbay_size5_class1": [
+    "Vessel Hangar",
+    5,
+    "D",
+    null
+  ],
+  "int_fighterbay_size5_class1_free": [
+    "Vessel Hangar",
+    5,
+    "D",
+    null
+  ],
+  "int_fighterbay_size6_class1": [
+    "Vessel Hangar",
+    6,
+    "D",
+    null
+  ],
+  "int_fighterbay_size6_class1_free": [
+    "Vessel Hangar",
+    6,
+    "D",
+    null
+  ],
+  "int_fighterbay_size7_class1": [
+    "Vessel Hangar",
+    7,
+    "D",
+    null
+  ],
+  "int_fighterbay_size7_class1_free": [
+    "Vessel Hangar",
+    7,
+    "D",
+    null
+  ],
+  "int_fsdinterdictor_size1_class1": [
+    "Frame Shift Drive Interdictor",
+    1,
+    "E",
+    null
+  ],
+  "int_fsdinterdictor_size1_class2": [
+    "Frame Shift Drive Interdictor",
+    1,
+    "D",
+    null
+  ],
+  "int_fsdinterdictor_size1_class3": [
+    "Frame Shift Drive Interdictor",
+    1,
+    "C",
+    null
+  ],
+  "int_fsdinterdictor_size1_class4": [
+    "Frame Shift Drive Interdictor",
+    1,
+    "B",
+    null
+  ],
+  "int_fsdinterdictor_size1_class5": [
+    "Frame Shift Drive Interdictor",
+    1,
+    "A",
+    null
+  ],
+  "int_fsdinterdictor_size2_class1": [
+    "Frame Shift Drive Interdictor",
+    2,
+    "E",
+    null
+  ],
+  "int_fsdinterdictor_size2_class2": [
+    "Frame Shift Drive Interdictor",
+    2,
+    "D",
+    null
+  ],
+  "int_fsdinterdictor_size2_class3": [
+    "Frame Shift Drive Interdictor",
+    2,
+    "C",
+    null
+  ],
+  "int_fsdinterdictor_size2_class4": [
+    "Frame Shift Drive Interdictor",
+    2,
+    "B",
+    null
+  ],
+  "int_fsdinterdictor_size2_class5": [
+    "Frame Shift Drive Interdictor",
+    2,
+    "A",
+    null
+  ],
+  "int_fsdinterdictor_size3_class1": [
+    "Frame Shift Drive Interdictor",
+    3,
+    "E",
+    null
+  ],
+  "int_fsdinterdictor_size3_class2": [
+    "Frame Shift Drive Interdictor",
+    3,
+    "D",
+    null
+  ],
+  "int_fsdinterdictor_size3_class3": [
+    "Frame Shift Drive Interdictor",
+    3,
+    "C",
+    null
+  ],
+  "int_fsdinterdictor_size3_class4": [
+    "Frame Shift Drive Interdictor",
+    3,
+    "B",
+    null
+  ],
+  "int_fsdinterdictor_size3_class5": [
+    "Frame Shift Drive Interdictor",
+    3,
+    "A",
+    null
+  ],
+  "int_fsdinterdictor_size4_class1": [
+    "Frame Shift Drive Interdictor",
+    4,
+    "E",
+    null
+  ],
+  "int_fsdinterdictor_size4_class2": [
+    "Frame Shift Drive Interdictor",
+    4,
+    "D",
+    null
+  ],
+  "int_fsdinterdictor_size4_class3": [
+    "Frame Shift Drive Interdictor",
+    4,
+    "C",
+    null
+  ],
+  "int_fsdinterdictor_size4_class4": [
+    "Frame Shift Drive Interdictor",
+    4,
+    "B",
+    null
+  ],
+  "int_fsdinterdictor_size4_class5": [
+    "Frame Shift Drive Interdictor",
+    4,
+    "A",
+    null
+  ],
+  "int_fuelscoop_size1_class1": [
+    "Fuel Scoop",
+    1,
+    "E",
+    null
+  ],
+  "int_fuelscoop_size1_class2": [
+    "Fuel Scoop",
+    1,
+    "D",
+    null
+  ],
+  "int_fuelscoop_size1_class3": [
+    "Fuel Scoop",
+    1,
+    "C",
+    null
+  ],
+  "int_fuelscoop_size1_class4": [
+    "Fuel Scoop",
+    1,
+    "B",
+    null
+  ],
+  "int_fuelscoop_size1_class5": [
+    "Fuel Scoop",
+    1,
+    "A",
+    null
+  ],
+  "int_fuelscoop_size2_class1": [
+    "Fuel Scoop",
+    2,
+    "E",
+    null
+  ],
+  "int_fuelscoop_size2_class2": [
+    "Fuel Scoop",
+    2,
+    "D",
+    null
+  ],
+  "int_fuelscoop_size2_class3": [
+    "Fuel Scoop",
+    2,
+    "C",
+    null
+  ],
+  "int_fuelscoop_size2_class4": [
+    "Fuel Scoop",
+    2,
+    "B",
+    null
+  ],
+  "int_fuelscoop_size2_class5": [
+    "Fuel Scoop",
+    2,
+    "A",
+    null
+  ],
+  "int_fuelscoop_size3_class1": [
+    "Fuel Scoop",
+    3,
+    "E",
+    null
+  ],
+  "int_fuelscoop_size3_class2": [
+    "Fuel Scoop",
+    3,
+    "D",
+    null
+  ],
+  "int_fuelscoop_size3_class3": [
+    "Fuel Scoop",
+    3,
+    "C",
+    null
+  ],
+  "int_fuelscoop_size3_class4": [
+    "Fuel Scoop",
+    3,
+    "B",
+    null
+  ],
+  "int_fuelscoop_size3_class5": [
+    "Fuel Scoop",
+    3,
+    "A",
+    null
+  ],
+  "int_fuelscoop_size4_class1": [
+    "Fuel Scoop",
+    4,
+    "E",
+    null
+  ],
+  "int_fuelscoop_size4_class2": [
+    "Fuel Scoop",
+    4,
+    "D",
+    null
+  ],
+  "int_fuelscoop_size4_class3": [
+    "Fuel Scoop",
+    4,
+    "C",
+    null
+  ],
+  "int_fuelscoop_size4_class4": [
+    "Fuel Scoop",
+    4,
+    "B",
+    null
+  ],
+  "int_fuelscoop_size4_class5": [
+    "Fuel Scoop",
+    4,
+    "A",
+    null
+  ],
+  "int_fuelscoop_size5_class1": [
+    "Fuel Scoop",
+    5,
+    "E",
+    null
+  ],
+  "int_fuelscoop_size5_class2": [
+    "Fuel Scoop",
+    5,
+    "D",
+    null
+  ],
+  "int_fuelscoop_size5_class3": [
+    "Fuel Scoop",
+    5,
+    "C",
+    null
+  ],
+  "int_fuelscoop_size5_class4": [
+    "Fuel Scoop",
+    5,
+    "B",
+    null
+  ],
+  "int_fuelscoop_size5_class5": [
+    "Fuel Scoop",
+    5,
+    "A",
+    null
+  ],
+  "int_fuelscoop_size6_class1": [
+    "Fuel Scoop",
+    6,
+    "E",
+    null
+  ],
+  "int_fuelscoop_size6_class2": [
+    "Fuel Scoop",
+    6,
+    "D",
+    null
+  ],
+  "int_fuelscoop_size6_class3": [
+    "Fuel Scoop",
+    6,
+    "C",
+    null
+  ],
+  "int_fuelscoop_size6_class4": [
+    "Fuel Scoop",
+    6,
+    "B",
+    null
+  ],
+  "int_fuelscoop_size6_class5": [
+    "Fuel Scoop",
+    6,
+    "A",
+    null
+  ],
+  "int_fuelscoop_size7_class1": [
+    "Fuel Scoop",
+    7,
+    "E",
+    null
+  ],
+  "int_fuelscoop_size7_class2": [
+    "Fuel Scoop",
+    7,
+    "D",
+    null
+  ],
+  "int_fuelscoop_size7_class3": [
+    "Fuel Scoop",
+    7,
+    "C",
+    null
+  ],
+  "int_fuelscoop_size7_class4": [
+    "Fuel Scoop",
+    7,
+    "B",
+    null
+  ],
+  "int_fuelscoop_size7_class5": [
+    "Fuel Scoop",
+    7,
+    "A",
+    null
+  ],
+  "int_fuelscoop_size8_class1": [
+    "Fuel Scoop",
+    8,
+    "E",
+    null
+  ],
+  "int_fuelscoop_size8_class2": [
+    "Fuel Scoop",
+    8,
+    "D",
+    null
+  ],
+  "int_fuelscoop_size8_class3": [
+    "Fuel Scoop",
+    8,
+    "C",
+    null
+  ],
+  "int_fuelscoop_size8_class4": [
+    "Fuel Scoop",
+    8,
+    "B",
+    null
+  ],
+  "int_fuelscoop_size8_class5": [
+    "Fuel Scoop",
+    8,
+    "A",
+    null
+  ],
+  "int_fueltank_size1_class3": [
+    "Fuel Tank",
+    1,
+    "C",
+    null
+  ],
+  "int_fueltank_size1_class3_free": [
+    "Fuel Tank",
+    1,
+    "C",
+    null
+  ],
+  "int_fueltank_size2_class3": [
+    "Fuel Tank",
+    2,
+    "C",
+    null
+  ],
+  "int_fueltank_size3_class3": [
+    "Fuel Tank",
+    3,
+    "C",
+    null
+  ],
+  "int_fueltank_size4_class3": [
+    "Fuel Tank",
+    4,
+    "C",
+    null
+  ],
+  "int_fueltank_size5_class3": [
+    "Fuel Tank",
+    5,
+    "C",
+    null
+  ],
+  "int_fueltank_size6_class3": [
+    "Fuel Tank",
+    6,
+    "C",
+    null
+  ],
+  "int_fueltank_size7_class3": [
+    "Fuel Tank",
+    7,
+    "C",
+    null
+  ],
+  "int_fueltank_size8_class3": [
+    "Fuel Tank",
+    8,
+    "C",
+    null
+  ],
+  "int_guardianfsdbooster_size1": [
+    "Guardian FSD Booster",
+    1,
+    "H",
+    null
+  ],
+  "int_guardianfsdbooster_size2": [
+    "Guardian FSD Booster",
+    2,
+    "H",
+    null
+  ],
+  "int_guardianfsdbooster_size3": [
+    "Guardian FSD Booster",
+    3,
+    "H",
+    null
+  ],
+  "int_guardianfsdbooster_size4": [
+    "Guardian FSD Booster",
+    4,
+    "H",
+    null
+  ],
+  "int_guardianfsdbooster_size5": [
+    "Guardian FSD Booster",
+    5,
+    "H",
+    null
+  ],
+  "int_guardianhullreinforcement_size1_class1": [
+    "Guardian Hull Reinforcement",
+    1,
+    "E",
+    null
+  ],
+  "int_guardianhullreinforcement_size1_class2": [
+    "Guardian Hull Reinforcement",
+    1,
+    "D",
+    null
+  ],
+  "int_guardianhullreinforcement_size2_class1": [
+    "Guardian Hull Reinforcement",
+    2,
+    "E",
+    null
+  ],
+  "int_guardianhullreinforcement_size2_class2": [
+    "Guardian Hull Reinforcement",
+    2,
+    "D",
+    null
+  ],
+  "int_guardianhullreinforcement_size3_class1": [
+    "Guardian Hull Reinforcement",
+    3,
+    "E",
+    null
+  ],
+  "int_guardianhullreinforcement_size3_class2": [
+    "Guardian Hull Reinforcement",
+    3,
+    "D",
+    null
+  ],
+  "int_guardianhullreinforcement_size4_class1": [
+    "Guardian Hull Reinforcement",
+    4,
+    "E",
+    null
+  ],
+  "int_guardianhullreinforcement_size4_class2": [
+    "Guardian Hull Reinforcement",
+    4,
+    "D",
+    null
+  ],
+  "int_guardianhullreinforcement_size5_class1": [
+    "Guardian Hull Reinforcement",
+    5,
+    "E",
+    null
+  ],
+  "int_guardianhullreinforcement_size5_class2": [
+    "Guardian Hull Reinforcement",
+    5,
+    "D",
+    null
+  ],
+  "int_guardianmodulereinforcement_size1_class1": [
+    "Guardian Module Reinforcement",
+    1,
+    "E",
+    null
+  ],
+  "int_guardianmodulereinforcement_size1_class2": [
+    "Guardian Module Reinforcement",
+    1,
+    "D",
+    null
+  ],
+  "int_guardianmodulereinforcement_size2_class1": [
+    "Guardian Module Reinforcement",
+    2,
+    "E",
+    null
+  ],
+  "int_guardianmodulereinforcement_size2_class2": [
+    "Guardian Module Reinforcement",
+    2,
+    "D",
+    null
+  ],
+  "int_guardianmodulereinforcement_size3_class1": [
+    "Guardian Module Reinforcement",
+    3,
+    "E",
+    null
+  ],
+  "int_guardianmodulereinforcement_size3_class2": [
+    "Guardian Module Reinforcement",
+    3,
+    "D",
+    null
+  ],
+  "int_guardianmodulereinforcement_size4_class1": [
+    "Guardian Module Reinforcement",
+    4,
+    "E",
+    null
+  ],
+  "int_guardianmodulereinforcement_size4_class2": [
+    "Guardian Module Reinforcement",
+    4,
+    "D",
+    null
+  ],
+  "int_guardianmodulereinforcement_size5_class1": [
+    "Guardian Module Reinforcement",
+    5,
+    "E",
+    null
+  ],
+  "int_guardianmodulereinforcement_size5_class2": [
+    "Guardian Module Reinforcement",
+    5,
+    "D",
+    null
+  ],
+  "int_guardianpowerdistributor_size1": [
+    "Guardian Power Distributor",
+    1,
+    "A",
+    null
+  ],
+  "int_guardianpowerdistributor_size2": [
+    "Guardian Power Distributor",
+    2,
+    "A",
+    null
+  ],
+  "int_guardianpowerdistributor_size3": [
+    "Guardian Power Distributor",
+    3,
+    "A",
+    null
+  ],
+  "int_guardianpowerdistributor_size4": [
+    "Guardian Power Distributor",
+    4,
+    "A",
+    null
+  ],
+  "int_guardianpowerdistributor_size5": [
+    "Guardian Power Distributor",
+    5,
+    "A",
+    null
+  ],
+  "int_guardianpowerdistributor_size6": [
+    "Guardian Power Distributor",
+    6,
+    "A",
+    null
+  ],
+  "int_guardianpowerdistributor_size7": [
+    "Guardian Power Distributor",
+    7,
+    "A",
+    null
+  ],
+  "int_guardianpowerdistributor_size8": [
+    "Guardian Power Distributor",
+    8,
+    "A",
+    null
+  ],
+  "int_guardianpowerplant_size2": [
+    "Guardian Power Plant",
+    2,
+    "A",
+    null
+  ],
+  "int_guardianpowerplant_size3": [
+    "Guardian Power Plant",
+    3,
+    "A",
+    null
+  ],
+  "int_guardianpowerplant_size4": [
+    "Guardian Power Plant",
+    4,
+    "A",
+    null
+  ],
+  "int_guardianpowerplant_size5": [
+    "Guardian Power Plant",
+    5,
+    "A",
+    null
+  ],
+  "int_guardianpowerplant_size6": [
+    "Guardian Power Plant",
+    6,
+    "A",
+    null
+  ],
+  "int_guardianpowerplant_size7": [
+    "Guardian Power Plant",
+    7,
+    "A",
+    null
+  ],
+  "int_guardianpowerplant_size8": [
+    "Guardian Power Plant",
+    8,
+    "A",
+    null
+  ],
+  "int_guardianshieldreinforcement_size1_class1": [
+    "Guardian Shield Reinforcement",
+    1,
+    "E",
+    null
+  ],
+  "int_guardianshieldreinforcement_size1_class2": [
+    "Guardian Shield Reinforcement",
+    1,
+    "D",
+    null
+  ],
+  "int_guardianshieldreinforcement_size2_class1": [
+    "Guardian Shield Reinforcement",
+    2,
+    "E",
+    null
+  ],
+  "int_guardianshieldreinforcement_size2_class2": [
+    "Guardian Shield Reinforcement",
+    2,
+    "D",
+    null
+  ],
+  "int_guardianshieldreinforcement_size3_class1": [
+    "Guardian Shield Reinforcement",
+    3,
+    "E",
+    null
+  ],
+  "int_guardianshieldreinforcement_size3_class2": [
+    "Guardian Shield Reinforcement",
+    3,
+    "D",
+    null
+  ],
+  "int_guardianshieldreinforcement_size4_class1": [
+    "Guardian Shield Reinforcement",
+    4,
+    "E",
+    null
+  ],
+  "int_guardianshieldreinforcement_size4_class2": [
+    "Guardian Shield Reinforcement",
+    4,
+    "D",
+    null
+  ],
+  "int_guardianshieldreinforcement_size5_class1": [
+    "Guardian Shield Reinforcement",
+    5,
+    "E",
+    null
+  ],
+  "int_guardianshieldreinforcement_size5_class2": [
+    "Guardian Shield Reinforcement",
+    5,
+    "D",
+    null
+  ],
+  "int_hullreinforcement_size1_class1": [
+    "Hull Reinforcement Package",
+    1,
+    "E",
+    null
+  ],
+  "int_hullreinforcement_size1_class2": [
+    "Hull Reinforcement Package",
+    1,
+    "D",
+    null
+  ],
+  "int_hullreinforcement_size2_class1": [
+    "Hull Reinforcement Package",
+    2,
+    "E",
+    null
+  ],
+  "int_hullreinforcement_size2_class2": [
+    "Hull Reinforcement Package",
+    2,
+    "D",
+    null
+  ],
+  "int_hullreinforcement_size3_class1": [
+    "Hull Reinforcement Package",
+    3,
+    "E",
+    null
+  ],
+  "int_hullreinforcement_size3_class2": [
+    "Hull Reinforcement Package",
+    3,
+    "D",
+    null
+  ],
+  "int_hullreinforcement_size4_class1": [
+    "Hull Reinforcement Package",
+    4,
+    "E",
+    null
+  ],
+  "int_hullreinforcement_size4_class2": [
+    "Hull Reinforcement Package",
+    4,
+    "D",
+    null
+  ],
+  "int_hullreinforcement_size5_class1": [
+    "Hull Reinforcement Package",
+    5,
+    "E",
+    null
+  ],
+  "int_hullreinforcement_size5_class2": [
+    "Hull Reinforcement Package",
+    5,
+    "D",
+    null
+  ],
+  "int_hyperdrive_overcharge_size2_class1": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    2,
+    "E",
+    null
+  ],
+  "int_hyperdrive_overcharge_size2_class2": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    2,
+    "D",
+    null
+  ],
+  "int_hyperdrive_overcharge_size2_class3": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    2,
+    "C",
+    null
+  ],
+  "int_hyperdrive_overcharge_size2_class4": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    2,
+    "B",
+    null
+  ],
+  "int_hyperdrive_overcharge_size2_class5": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    2,
+    "A",
+    null
+  ],
+  "int_hyperdrive_overcharge_size3_class1": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    3,
+    "E",
+    null
+  ],
+  "int_hyperdrive_overcharge_size3_class2": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    3,
+    "D",
+    null
+  ],
+  "int_hyperdrive_overcharge_size3_class3": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    3,
+    "C",
+    null
+  ],
+  "int_hyperdrive_overcharge_size3_class4": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    3,
+    "B",
+    null
+  ],
+  "int_hyperdrive_overcharge_size3_class5": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    3,
+    "A",
+    null
+  ],
+  "int_hyperdrive_overcharge_size4_class1": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    4,
+    "E",
+    null
+  ],
+  "int_hyperdrive_overcharge_size4_class2": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    4,
+    "D",
+    null
+  ],
+  "int_hyperdrive_overcharge_size4_class3": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    4,
+    "C",
+    null
+  ],
+  "int_hyperdrive_overcharge_size4_class4": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    4,
+    "B",
+    null
+  ],
+  "int_hyperdrive_overcharge_size4_class5": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    4,
+    "A",
+    null
+  ],
+  "int_hyperdrive_overcharge_size5_class1": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    5,
+    "E",
+    null
+  ],
+  "int_hyperdrive_overcharge_size5_class2": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    5,
+    "D",
+    null
+  ],
+  "int_hyperdrive_overcharge_size5_class3": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    5,
+    "C",
+    null
+  ],
+  "int_hyperdrive_overcharge_size5_class4": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    5,
+    "B",
+    null
+  ],
+  "int_hyperdrive_overcharge_size5_class5": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    5,
+    "A",
+    null
+  ],
+  "int_hyperdrive_overcharge_size6_class1": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    6,
+    "E",
+    null
+  ],
+  "int_hyperdrive_overcharge_size6_class2": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    6,
+    "D",
+    null
+  ],
+  "int_hyperdrive_overcharge_size6_class3": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    6,
+    "C",
+    null
+  ],
+  "int_hyperdrive_overcharge_size6_class4": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    6,
+    "B",
+    null
+  ],
+  "int_hyperdrive_overcharge_size6_class5": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    6,
+    "A",
+    null
+  ],
+  "int_hyperdrive_overcharge_size7_class1": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    7,
+    "E",
+    null
+  ],
+  "int_hyperdrive_overcharge_size7_class2": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    7,
+    "D",
+    null
+  ],
+  "int_hyperdrive_overcharge_size7_class3": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    7,
+    "C",
+    null
+  ],
+  "int_hyperdrive_overcharge_size7_class4": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    7,
+    "B",
+    null
+  ],
+  "int_hyperdrive_overcharge_size7_class5": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    7,
+    "A",
+    null
+  ],
+  "int_hyperdrive_overcharge_size8_class1": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    8,
+    "E",
+    null
+  ],
+  "int_hyperdrive_overcharge_size8_class2": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    8,
+    "D",
+    null
+  ],
+  "int_hyperdrive_overcharge_size8_class3": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    8,
+    "C",
+    null
+  ],
+  "int_hyperdrive_overcharge_size8_class4": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    8,
+    "B",
+    null
+  ],
+  "int_hyperdrive_overcharge_size8_class5": [
+    "Frame Shift Drive with Supercruise Overcharge",
+    8,
+    "A",
+    null
+  ],
+  "int_hyperdrive_overcharge_size8_class5_overchargebooster_mkii": [
+    "Supercharge Optimized Frame Shift Drive with Supercruise Overcharge",
+    8,
+    "A",
+    null
+  ],
+  "int_hyperdrive_size2_class1": [
+    "Frame Shift Drive",
+    2,
+    "E",
+    null
+  ],
+  "int_hyperdrive_size2_class1_free": [
+    "Frame Shift Drive",
+    2,
+    "E",
+    null
+  ],
+  "int_hyperdrive_size2_class2": [
+    "Frame Shift Drive",
+    2,
+    "D",
+    null
+  ],
+  "int_hyperdrive_size2_class3": [
+    "Frame Shift Drive",
+    2,
+    "C",
+    null
+  ],
+  "int_hyperdrive_size2_class4": [
+    "Frame Shift Drive",
+    2,
+    "B",
+    null
+  ],
+  "int_hyperdrive_size2_class5": [
+    "Frame Shift Drive",
+    2,
+    "A",
+    null
+  ],
+  "int_hyperdrive_size3_class1": [
+    "Frame Shift Drive",
+    3,
+    "E",
+    null
+  ],
+  "int_hyperdrive_size3_class2": [
+    "Frame Shift Drive",
+    3,
+    "D",
+    null
+  ],
+  "int_hyperdrive_size3_class3": [
+    "Frame Shift Drive",
+    3,
+    "C",
+    null
+  ],
+  "int_hyperdrive_size3_class4": [
+    "Frame Shift Drive",
+    3,
+    "B",
+    null
+  ],
+  "int_hyperdrive_size3_class5": [
+    "Frame Shift Drive",
+    3,
+    "A",
+    null
+  ],
+  "int_hyperdrive_size4_class1": [
+    "Frame Shift Drive",
+    4,
+    "E",
+    null
+  ],
+  "int_hyperdrive_size4_class2": [
+    "Frame Shift Drive",
+    4,
+    "D",
+    null
+  ],
+  "int_hyperdrive_size4_class3": [
+    "Frame Shift Drive",
+    4,
+    "C",
+    null
+  ],
+  "int_hyperdrive_size4_class4": [
+    "Frame Shift Drive",
+    4,
+    "B",
+    null
+  ],
+  "int_hyperdrive_size4_class5": [
+    "Frame Shift Drive",
+    4,
+    "A",
+    null
+  ],
+  "int_hyperdrive_size5_class1": [
+    "Frame Shift Drive",
+    5,
+    "E",
+    null
+  ],
+  "int_hyperdrive_size5_class2": [
+    "Frame Shift Drive",
+    5,
+    "D",
+    null
+  ],
+  "int_hyperdrive_size5_class3": [
+    "Frame Shift Drive",
+    5,
+    "C",
+    null
+  ],
+  "int_hyperdrive_size5_class4": [
+    "Frame Shift Drive",
+    5,
+    "B",
+    null
+  ],
+  "int_hyperdrive_size5_class5": [
+    "Frame Shift Drive",
+    5,
+    "A",
+    null
+  ],
+  "int_hyperdrive_size6_class1": [
+    "Frame Shift Drive",
+    6,
+    "E",
+    null
+  ],
+  "int_hyperdrive_size6_class2": [
+    "Frame Shift Drive",
+    6,
+    "D",
+    null
+  ],
+  "int_hyperdrive_size6_class3": [
+    "Frame Shift Drive",
+    6,
+    "C",
+    null
+  ],
+  "int_hyperdrive_size6_class4": [
+    "Frame Shift Drive",
+    6,
+    "B",
+    null
+  ],
+  "int_hyperdrive_size6_class5": [
+    "Frame Shift Drive",
+    6,
+    "A",
+    null
+  ],
+  "int_hyperdrive_size7_class1": [
+    "Frame Shift Drive",
+    7,
+    "E",
+    null
+  ],
+  "int_hyperdrive_size7_class2": [
+    "Frame Shift Drive",
+    7,
+    "D",
+    null
+  ],
+  "int_hyperdrive_size7_class3": [
+    "Frame Shift Drive",
+    7,
+    "C",
+    null
+  ],
+  "int_hyperdrive_size7_class4": [
+    "Frame Shift Drive",
+    7,
+    "B",
+    null
+  ],
+  "int_hyperdrive_size7_class5": [
+    "Frame Shift Drive",
+    7,
+    "A",
+    null
+  ],
+  "int_hyperdrive_size8_class1": [
+    "Frame Shift Drive",
+    8,
+    "E",
+    null
+  ],
+  "int_hyperdrive_size8_class2": [
+    "Frame Shift Drive",
+    8,
+    "D",
+    null
+  ],
+  "int_hyperdrive_size8_class3": [
+    "Frame Shift Drive",
+    8,
+    "C",
+    null
+  ],
+  "int_hyperdrive_size8_class4": [
+    "Frame Shift Drive",
+    8,
+    "B",
+    null
+  ],
+  "int_hyperdrive_size8_class5": [
+    "Frame Shift Drive",
+    8,
+    "A",
+    null
+  ],
+  "int_largebuggybay_size2_class3": [
+    "Large Planetary Vehicle Hangar",
+    2,
+    "F",
+    null
+  ],
+  "int_largebuggybay_size2_class3_free": [
+    "Large Planetary Vehicle Hangar",
+    2,
+    "F",
+    null
+  ],
+  "int_largebuggybay_size4_class3": [
+    "Large Planetary Vehicle Hangar",
+    4,
+    "F",
+    null
+  ],
+  "int_largebuggybay_size4_class3_free": [
+    "Large Planetary Vehicle Hangar",
+    4,
+    "F",
+    null
+  ],
+  "int_largebuggybay_size6_class3": [
+    "Large Planetary Vehicle Hangar",
+    6,
+    "F",
+    null
+  ],
+  "int_largebuggybay_size6_class3_free": [
+    "Large Planetary Vehicle Hangar",
+    6,
+    "F",
+    null
+  ],
+  "int_largecargorack_size6_class1": [
+    "Cargo Rack",
+    6,
+    "D",
+    null
+  ],
+  "int_largecargorack_size7_class1": [
+    "Cargo Rack",
+    7,
+    "D",
+    null
+  ],
+  "int_largecargorack_size8_class1": [
+    "Cargo Rack",
+    8,
+    "D",
+    null
+  ],
+  "int_lifesupport_size0_class1": [
+    "Life Support",
+    1,
+    "I",
+    null
+  ],
+  "int_lifesupport_size1_class1": [
+    "Life Support",
+    1,
+    "E",
+    null
+  ],
+  "int_lifesupport_size1_class1_free": [
+    "Life Support",
+    1,
+    "E",
+    null
+  ],
+  "int_lifesupport_size1_class2": [
+    "Life Support",
+    1,
+    "D",
+    null
+  ],
+  "int_lifesupport_size1_class3": [
+    "Life Support",
+    1,
+    "C",
+    null
+  ],
+  "int_lifesupport_size1_class4": [
+    "Life Support",
+    1,
+    "B",
+    null
+  ],
+  "int_lifesupport_size1_class5": [
+    "Life Support",
+    1,
+    "A",
+    null
+  ],
+  "int_lifesupport_size2_class1": [
+    "Life Support",
+    2,
+    "E",
+    null
+  ],
+  "int_lifesupport_size2_class2": [
+    "Life Support",
+    2,
+    "D",
+    null
+  ],
+  "int_lifesupport_size2_class3": [
+    "Life Support",
+    2,
+    "C",
+    null
+  ],
+  "int_lifesupport_size2_class4": [
+    "Life Support",
+    2,
+    "B",
+    null
+  ],
+  "int_lifesupport_size2_class5": [
+    "Life Support",
+    2,
+    "A",
+    null
+  ],
+  "int_lifesupport_size3_class1": [
+    "Life Support",
+    3,
+    "E",
+    null
+  ],
+  "int_lifesupport_size3_class2": [
+    "Life Support",
+    3,
+    "D",
+    null
+  ],
+  "int_lifesupport_size3_class3": [
+    "Life Support",
+    3,
+    "C",
+    null
+  ],
+  "int_lifesupport_size3_class4": [
+    "Life Support",
+    3,
+    "B",
+    null
+  ],
+  "int_lifesupport_size3_class5": [
+    "Life Support",
+    3,
+    "A",
+    null
+  ],
+  "int_lifesupport_size4_class1": [
+    "Life Support",
+    4,
+    "E",
+    null
+  ],
+  "int_lifesupport_size4_class2": [
+    "Life Support",
+    4,
+    "D",
+    null
+  ],
+  "int_lifesupport_size4_class3": [
+    "Life Support",
+    4,
+    "C",
+    null
+  ],
+  "int_lifesupport_size4_class4": [
+    "Life Support",
+    4,
+    "B",
+    null
+  ],
+  "int_lifesupport_size4_class5": [
+    "Life Support",
+    4,
+    "A",
+    null
+  ],
+  "int_lifesupport_size5_class1": [
+    "Life Support",
+    5,
+    "E",
+    null
+  ],
+  "int_lifesupport_size5_class2": [
+    "Life Support",
+    5,
+    "D",
+    null
+  ],
+  "int_lifesupport_size5_class3": [
+    "Life Support",
+    5,
+    "C",
+    null
+  ],
+  "int_lifesupport_size5_class4": [
+    "Life Support",
+    5,
+    "B",
+    null
+  ],
+  "int_lifesupport_size5_class5": [
+    "Life Support",
+    5,
+    "A",
+    null
+  ],
+  "int_lifesupport_size6_class1": [
+    "Life Support",
+    6,
+    "E",
+    null
+  ],
+  "int_lifesupport_size6_class2": [
+    "Life Support",
+    6,
+    "D",
+    null
+  ],
+  "int_lifesupport_size6_class3": [
+    "Life Support",
+    6,
+    "C",
+    null
+  ],
+  "int_lifesupport_size6_class4": [
+    "Life Support",
+    6,
+    "B",
+    null
+  ],
+  "int_lifesupport_size6_class5": [
+    "Life Support",
+    6,
+    "A",
+    null
+  ],
+  "int_lifesupport_size7_class1": [
+    "Life Support",
+    7,
+    "E",
+    null
+  ],
+  "int_lifesupport_size7_class2": [
+    "Life Support",
+    7,
+    "D",
+    null
+  ],
+  "int_lifesupport_size7_class3": [
+    "Life Support",
+    7,
+    "C",
+    null
+  ],
+  "int_lifesupport_size7_class4": [
+    "Life Support",
+    7,
+    "B",
+    null
+  ],
+  "int_lifesupport_size7_class5": [
+    "Life Support",
+    7,
+    "A",
+    null
+  ],
+  "int_lifesupport_size8_class1": [
+    "Life Support",
+    8,
+    "E",
+    null
+  ],
+  "int_lifesupport_size8_class2": [
+    "Life Support",
+    8,
+    "D",
+    null
+  ],
+  "int_lifesupport_size8_class3": [
+    "Life Support",
+    8,
+    "C",
+    null
+  ],
+  "int_lifesupport_size8_class4": [
+    "Life Support",
+    8,
+    "B",
+    null
+  ],
+  "int_lifesupport_size8_class5": [
+    "Life Support",
+    8,
+    "A",
+    null
+  ],
+  "int_metaalloyhullreinforcement_size1_class1": [
+    "Meta Alloy Hull Reinforcement",
+    1,
+    "E",
+    null
+  ],
+  "int_metaalloyhullreinforcement_size1_class2": [
+    "Meta Alloy Hull Reinforcement",
+    1,
+    "D",
+    null
+  ],
+  "int_metaalloyhullreinforcement_size2_class1": [
+    "Meta Alloy Hull Reinforcement",
+    2,
+    "E",
+    null
+  ],
+  "int_metaalloyhullreinforcement_size2_class2": [
+    "Meta Alloy Hull Reinforcement",
+    2,
+    "D",
+    null
+  ],
+  "int_metaalloyhullreinforcement_size3_class1": [
+    "Meta Alloy Hull Reinforcement",
+    3,
+    "E",
+    null
+  ],
+  "int_metaalloyhullreinforcement_size3_class2": [
+    "Meta Alloy Hull Reinforcement",
+    3,
+    "D",
+    null
+  ],
+  "int_metaalloyhullreinforcement_size4_class1": [
+    "Meta Alloy Hull Reinforcement",
+    4,
+    "E",
+    null
+  ],
+  "int_metaalloyhullreinforcement_size4_class2": [
+    "Meta Alloy Hull Reinforcement",
+    4,
+    "D",
+    null
+  ],
+  "int_metaalloyhullreinforcement_size5_class1": [
+    "Meta Alloy Hull Reinforcement",
+    5,
+    "E",
+    null
+  ],
+  "int_metaalloyhullreinforcement_size5_class2": [
+    "Meta Alloy Hull Reinforcement",
+    5,
+    "D",
+    null
+  ],
+  "int_modulereinforcement_size1_class1": [
+    "Module Reinforcement Package",
+    1,
+    "E",
+    null
+  ],
+  "int_modulereinforcement_size1_class2": [
+    "Module Reinforcement Package",
+    1,
+    "D",
+    null
+  ],
+  "int_modulereinforcement_size2_class1": [
+    "Module Reinforcement Package",
+    2,
+    "E",
+    null
+  ],
+  "int_modulereinforcement_size2_class2": [
+    "Module Reinforcement Package",
+    2,
+    "D",
+    null
+  ],
+  "int_modulereinforcement_size3_class1": [
+    "Module Reinforcement Package",
+    3,
+    "E",
+    null
+  ],
+  "int_modulereinforcement_size3_class2": [
+    "Module Reinforcement Package",
+    3,
+    "D",
+    null
+  ],
+  "int_modulereinforcement_size4_class1": [
+    "Module Reinforcement Package",
+    4,
+    "E",
+    null
+  ],
+  "int_modulereinforcement_size4_class2": [
+    "Module Reinforcement Package",
+    4,
+    "D",
+    null
+  ],
+  "int_modulereinforcement_size5_class1": [
+    "Module Reinforcement Package",
+    5,
+    "E",
+    null
+  ],
+  "int_modulereinforcement_size5_class2": [
+    "Module Reinforcement Package",
+    5,
+    "D",
+    null
+  ],
+  "int_multidronecontrol_mining_size3_class1": [
+    "Mining Multi Limpet Controller",
+    3,
+    "E",
+    null
+  ],
+  "int_multidronecontrol_mining_size3_class3": [
+    "Mining Multi Limpet Controller",
+    3,
+    "C",
+    null
+  ],
+  "int_multidronecontrol_operations_size3_class3": [
+    "Operations Multi Limpet Controller",
+    3,
+    "C",
+    null
+  ],
+  "int_multidronecontrol_operations_size3_class4": [
+    "Operations Multi Limpet Controller",
+    3,
+    "B",
+    null
+  ],
+  "int_multidronecontrol_rescue_size3_class2": [
+    "Rescue Multi Limpet Controller",
+    3,
+    "D",
+    null
+  ],
+  "int_multidronecontrol_rescue_size3_class3": [
+    "Rescue Multi Limpet Controller",
+    3,
+    "C",
+    null
+  ],
+  "int_multidronecontrol_universal_size7_class3": [
+    "Universal Multi Limpet Controller",
+    7,
+    "C",
+    null
+  ],
+  "int_multidronecontrol_universal_size7_class5": [
+    "Universal Multi Limpet Controller",
+    7,
+    "A",
+    null
+  ],
+  "int_multidronecontrol_xeno_size3_class3": [
+    "Xeno Multi Limpet Controller",
+    3,
+    "C",
+    null
+  ],
+  "int_multidronecontrol_xeno_size3_class4": [
+    "Xeno Multi Limpet Controller",
+    3,
+    "B",
+    null
+  ],
+  "int_passengercabin_size2_class1": [
+    "Economy Class Passenger Cabin",
+    2,
+    "E",
+    null
+  ],
+  "int_passengercabin_size3_class1": [
+    "Economy Class Passenger Cabin",
+    3,
+    "E",
+    null
+  ],
+  "int_passengercabin_size3_class2": [
+    "Business Class Passenger Cabin",
+    3,
+    "D",
+    null
+  ],
+  "int_passengercabin_size4_class1": [
+    "Economy Class Passenger Cabin",
+    4,
+    "E",
+    null
+  ],
+  "int_passengercabin_size4_class2": [
+    "Business Class Passenger Cabin",
+    4,
+    "D",
+    null
+  ],
+  "int_passengercabin_size4_class3": [
+    "First Class Passenger Cabin",
+    4,
+    "C",
+    null
+  ],
+  "int_passengercabin_size5_class1": [
+    "Economy Class Passenger Cabin",
+    5,
+    "E",
+    null
+  ],
+  "int_passengercabin_size5_class2": [
+    "Business Class Passenger Cabin",
+    5,
+    "D",
+    null
+  ],
+  "int_passengercabin_size5_class3": [
+    "First Class Passenger Cabin",
+    5,
+    "C",
+    null
+  ],
+  "int_passengercabin_size5_class4": [
+    "Luxury Class Passenger Cabin",
+    5,
+    "B",
+    null
+  ],
+  "int_passengercabin_size6_class1": [
+    "Economy Class Passenger Cabin",
+    6,
+    "E",
+    null
+  ],
+  "int_passengercabin_size6_class2": [
+    "Business Class Passenger Cabin",
+    6,
+    "D",
+    null
+  ],
+  "int_passengercabin_size6_class3": [
+    "First Class Passenger Cabin",
+    6,
+    "C",
+    null
+  ],
+  "int_passengercabin_size6_class4": [
+    "Luxury Class Passenger Cabin",
+    6,
+    "B",
+    null
+  ],
+  "int_planetapproachsuite": [
+    "Planetary Approach Suite",
+    1,
+    "I",
+    null
+  ],
+  "int_planetapproachsuite_advanced": [
+    "Planetary Approach Suite",
+    1,
+    "I",
+    null
+  ],
+  "int_powerdistributor_size1_class1": [
+    "Power Distributor",
+    1,
+    "E",
+    null
+  ],
+  "int_powerdistributor_size1_class1_free": [
+    "Power Distributor",
+    1,
+    "E",
+    null
+  ],
+  "int_powerdistributor_size1_class2": [
+    "Power Distributor",
+    1,
+    "D",
+    null
+  ],
+  "int_powerdistributor_size1_class3": [
+    "Power Distributor",
+    1,
+    "C",
+    null
+  ],
+  "int_powerdistributor_size1_class4": [
+    "Power Distributor",
+    1,
+    "B",
+    null
+  ],
+  "int_powerdistributor_size1_class5": [
+    "Power Distributor",
+    1,
+    "A",
+    null
+  ],
+  "int_powerdistributor_size2_class1": [
+    "Power Distributor",
+    2,
+    "E",
+    null
+  ],
+  "int_powerdistributor_size2_class2": [
+    "Power Distributor",
+    2,
+    "D",
+    null
+  ],
+  "int_powerdistributor_size2_class3": [
+    "Power Distributor",
+    2,
+    "C",
+    null
+  ],
+  "int_powerdistributor_size2_class4": [
+    "Power Distributor",
+    2,
+    "B",
+    null
+  ],
+  "int_powerdistributor_size2_class5": [
+    "Power Distributor",
+    2,
+    "A",
+    null
+  ],
+  "int_powerdistributor_size3_class1": [
+    "Power Distributor",
+    3,
+    "E",
+    null
+  ],
+  "int_powerdistributor_size3_class2": [
+    "Power Distributor",
+    3,
+    "D",
+    null
+  ],
+  "int_powerdistributor_size3_class3": [
+    "Power Distributor",
+    3,
+    "C",
+    null
+  ],
+  "int_powerdistributor_size3_class4": [
+    "Power Distributor",
+    3,
+    "B",
+    null
+  ],
+  "int_powerdistributor_size3_class5": [
+    "Power Distributor",
+    3,
+    "A",
+    null
+  ],
+  "int_powerdistributor_size4_class1": [
+    "Power Distributor",
+    4,
+    "E",
+    null
+  ],
+  "int_powerdistributor_size4_class2": [
+    "Power Distributor",
+    4,
+    "D",
+    null
+  ],
+  "int_powerdistributor_size4_class3": [
+    "Power Distributor",
+    4,
+    "C",
+    null
+  ],
+  "int_powerdistributor_size4_class4": [
+    "Power Distributor",
+    4,
+    "B",
+    null
+  ],
+  "int_powerdistributor_size4_class5": [
+    "Power Distributor",
+    4,
+    "A",
+    null
+  ],
+  "int_powerdistributor_size5_class1": [
+    "Power Distributor",
+    5,
+    "E",
+    null
+  ],
+  "int_powerdistributor_size5_class2": [
+    "Power Distributor",
+    5,
+    "D",
+    null
+  ],
+  "int_powerdistributor_size5_class3": [
+    "Power Distributor",
+    5,
+    "C",
+    null
+  ],
+  "int_powerdistributor_size5_class4": [
+    "Power Distributor",
+    5,
+    "B",
+    null
+  ],
+  "int_powerdistributor_size5_class5": [
+    "Power Distributor",
+    5,
+    "A",
+    null
+  ],
+  "int_powerdistributor_size6_class1": [
+    "Power Distributor",
+    6,
+    "E",
+    null
+  ],
+  "int_powerdistributor_size6_class2": [
+    "Power Distributor",
+    6,
+    "D",
+    null
+  ],
+  "int_powerdistributor_size6_class3": [
+    "Power Distributor",
+    6,
+    "C",
+    null
+  ],
+  "int_powerdistributor_size6_class4": [
+    "Power Distributor",
+    6,
+    "B",
+    null
+  ],
+  "int_powerdistributor_size6_class5": [
+    "Power Distributor",
+    6,
+    "A",
+    null
+  ],
+  "int_powerdistributor_size7_class1": [
+    "Power Distributor",
+    7,
+    "E",
+    null
+  ],
+  "int_powerdistributor_size7_class2": [
+    "Power Distributor",
+    7,
+    "D",
+    null
+  ],
+  "int_powerdistributor_size7_class3": [
+    "Power Distributor",
+    7,
+    "C",
+    null
+  ],
+  "int_powerdistributor_size7_class4": [
+    "Power Distributor",
+    7,
+    "B",
+    null
+  ],
+  "int_powerdistributor_size7_class5": [
+    "Power Distributor",
+    7,
+    "A",
+    null
+  ],
+  "int_powerdistributor_size8_class1": [
+    "Power Distributor",
+    8,
+    "E",
+    null
+  ],
+  "int_powerdistributor_size8_class2": [
+    "Power Distributor",
+    8,
+    "D",
+    null
+  ],
+  "int_powerdistributor_size8_class3": [
+    "Power Distributor",
+    8,
+    "C",
+    null
+  ],
+  "int_powerdistributor_size8_class4": [
+    "Power Distributor",
+    8,
+    "B",
+    null
+  ],
+  "int_powerdistributor_size8_class5": [
+    "Power Distributor",
+    8,
+    "A",
+    null
+  ],
+  "int_powerplant_size2_class1": [
+    "Power Plant",
+    2,
+    "E",
+    null
+  ],
+  "int_powerplant_size2_class1_free": [
+    "Power Plant",
+    2,
+    "E",
+    null
+  ],
+  "int_powerplant_size2_class2": [
+    "Power Plant",
+    2,
+    "D",
+    null
+  ],
+  "int_powerplant_size2_class3": [
+    "Power Plant",
+    2,
+    "C",
+    null
+  ],
+  "int_powerplant_size2_class4": [
+    "Power Plant",
+    2,
+    "B",
+    null
+  ],
+  "int_powerplant_size2_class5": [
+    "Power Plant",
+    2,
+    "A",
+    null
+  ],
+  "int_powerplant_size3_class1": [
+    "Power Plant",
+    3,
+    "E",
+    null
+  ],
+  "int_powerplant_size3_class2": [
+    "Power Plant",
+    3,
+    "D",
+    null
+  ],
+  "int_powerplant_size3_class3": [
+    "Power Plant",
+    3,
+    "C",
+    null
+  ],
+  "int_powerplant_size3_class4": [
+    "Power Plant",
+    3,
+    "B",
+    null
+  ],
+  "int_powerplant_size3_class5": [
+    "Power Plant",
+    3,
+    "A",
+    null
+  ],
+  "int_powerplant_size4_class1": [
+    "Power Plant",
+    4,
+    "E",
+    null
+  ],
+  "int_powerplant_size4_class2": [
+    "Power Plant",
+    4,
+    "D",
+    null
+  ],
+  "int_powerplant_size4_class3": [
+    "Power Plant",
+    4,
+    "C",
+    null
+  ],
+  "int_powerplant_size4_class4": [
+    "Power Plant",
+    4,
+    "B",
+    null
+  ],
+  "int_powerplant_size4_class5": [
+    "Power Plant",
+    4,
+    "A",
+    null
+  ],
+  "int_powerplant_size5_class1": [
+    "Power Plant",
+    5,
+    "E",
+    null
+  ],
+  "int_powerplant_size5_class2": [
+    "Power Plant",
+    5,
+    "D",
+    null
+  ],
+  "int_powerplant_size5_class3": [
+    "Power Plant",
+    5,
+    "C",
+    null
+  ],
+  "int_powerplant_size5_class4": [
+    "Power Plant",
+    5,
+    "B",
+    null
+  ],
+  "int_powerplant_size5_class5": [
+    "Power Plant",
+    5,
+    "A",
+    null
+  ],
+  "int_powerplant_size6_class1": [
+    "Power Plant",
+    6,
+    "E",
+    null
+  ],
+  "int_powerplant_size6_class2": [
+    "Power Plant",
+    6,
+    "D",
+    null
+  ],
+  "int_powerplant_size6_class3": [
+    "Power Plant",
+    6,
+    "C",
+    null
+  ],
+  "int_powerplant_size6_class4": [
+    "Power Plant",
+    6,
+    "B",
+    null
+  ],
+  "int_powerplant_size6_class5": [
+    "Power Plant",
+    6,
+    "A",
+    null
+  ],
+  "int_powerplant_size7_class1": [
+    "Power Plant",
+    7,
+    "E",
+    null
+  ],
+  "int_powerplant_size7_class2": [
+    "Power Plant",
+    7,
+    "D",
+    null
+  ],
+  "int_powerplant_size7_class3": [
+    "Power Plant",
+    7,
+    "C",
+    null
+  ],
+  "int_powerplant_size7_class4": [
+    "Power Plant",
+    7,
+    "B",
+    null
+  ],
+  "int_powerplant_size7_class5": [
+    "Power Plant",
+    7,
+    "A",
+    null
+  ],
+  "int_powerplant_size8_class1": [
+    "Power Plant",
+    8,
+    "E",
+    null
+  ],
+  "int_powerplant_size8_class2": [
+    "Power Plant",
+    8,
+    "D",
+    null
+  ],
+  "int_powerplant_size8_class3": [
+    "Power Plant",
+    8,
+    "C",
+    null
+  ],
+  "int_powerplant_size8_class4": [
+    "Power Plant",
+    8,
+    "B",
+    null
+  ],
+  "int_powerplant_size8_class5": [
+    "Power Plant",
+    8,
+    "A",
+    null
+  ],
+  "int_refinery_size1_class1": [
+    "Refinery",
+    1,
+    "E",
+    null
+  ],
+  "int_refinery_size1_class2": [
+    "Refinery",
+    1,
+    "D",
+    null
+  ],
+  "int_refinery_size1_class3": [
+    "Refinery",
+    1,
+    "C",
+    null
+  ],
+  "int_refinery_size1_class4": [
+    "Refinery",
+    1,
+    "B",
+    null
+  ],
+  "int_refinery_size1_class5": [
+    "Refinery",
+    1,
+    "A",
+    null
+  ],
+  "int_refinery_size2_class1": [
+    "Refinery",
+    2,
+    "E",
+    null
+  ],
+  "int_refinery_size2_class2": [
+    "Refinery",
+    2,
+    "D",
+    null
+  ],
+  "int_refinery_size2_class3": [
+    "Refinery",
+    2,
+    "C",
+    null
+  ],
+  "int_refinery_size2_class4": [
+    "Refinery",
+    2,
+    "B",
+    null
+  ],
+  "int_refinery_size2_class5": [
+    "Refinery",
+    2,
+    "A",
+    null
+  ],
+  "int_refinery_size3_class1": [
+    "Refinery",
+    3,
+    "E",
+    null
+  ],
+  "int_refinery_size3_class2": [
+    "Refinery",
+    3,
+    "D",
+    null
+  ],
+  "int_refinery_size3_class3": [
+    "Refinery",
+    3,
+    "C",
+    null
+  ],
+  "int_refinery_size3_class4": [
+    "Refinery",
+    3,
+    "B",
+    null
+  ],
+  "int_refinery_size3_class5": [
+    "Refinery",
+    3,
+    "A",
+    null
+  ],
+  "int_refinery_size4_class1": [
+    "Refinery",
+    4,
+    "E",
+    null
+  ],
+  "int_refinery_size4_class2": [
+    "Refinery",
+    4,
+    "D",
+    null
+  ],
+  "int_refinery_size4_class3": [
+    "Refinery",
+    4,
+    "C",
+    null
+  ],
+  "int_refinery_size4_class4": [
+    "Refinery",
+    4,
+    "B",
+    null
+  ],
+  "int_refinery_size4_class5": [
+    "Refinery",
+    4,
+    "A",
+    null
+  ],
+  "int_repairer_size1_class1": [
+    "Auto Field-Maintenance Unit",
+    1,
+    "E",
+    null
+  ],
+  "int_repairer_size1_class2": [
+    "Auto Field-Maintenance Unit",
+    1,
+    "D",
+    null
+  ],
+  "int_repairer_size1_class3": [
+    "Auto Field-Maintenance Unit",
+    1,
+    "C",
+    null
+  ],
+  "int_repairer_size1_class4": [
+    "Auto Field-Maintenance Unit",
+    1,
+    "B",
+    null
+  ],
+  "int_repairer_size1_class5": [
+    "Auto Field-Maintenance Unit",
+    1,
+    "A",
+    null
+  ],
+  "int_repairer_size2_class1": [
+    "Auto Field-Maintenance Unit",
+    2,
+    "E",
+    null
+  ],
+  "int_repairer_size2_class2": [
+    "Auto Field-Maintenance Unit",
+    2,
+    "D",
+    null
+  ],
+  "int_repairer_size2_class3": [
+    "Auto Field-Maintenance Unit",
+    2,
+    "C",
+    null
+  ],
+  "int_repairer_size2_class4": [
+    "Auto Field-Maintenance Unit",
+    2,
+    "B",
+    null
+  ],
+  "int_repairer_size2_class5": [
+    "Auto Field-Maintenance Unit",
+    2,
+    "A",
+    null
+  ],
+  "int_repairer_size3_class1": [
+    "Auto Field-Maintenance Unit",
+    3,
+    "E",
+    null
+  ],
+  "int_repairer_size3_class2": [
+    "Auto Field-Maintenance Unit",
+    3,
+    "D",
+    null
+  ],
+  "int_repairer_size3_class3": [
+    "Auto Field-Maintenance Unit",
+    3,
+    "C",
+    null
+  ],
+  "int_repairer_size3_class4": [
+    "Auto Field-Maintenance Unit",
+    3,
+    "B",
+    null
+  ],
+  "int_repairer_size3_class5": [
+    "Auto Field-Maintenance Unit",
+    3,
+    "A",
+    null
+  ],
+  "int_repairer_size4_class1": [
+    "Auto Field-Maintenance Unit",
+    4,
+    "E",
+    null
+  ],
+  "int_repairer_size4_class2": [
+    "Auto Field-Maintenance Unit",
+    4,
+    "D",
+    null
+  ],
+  "int_repairer_size4_class3": [
+    "Auto Field-Maintenance Unit",
+    4,
+    "C",
+    null
+  ],
+  "int_repairer_size4_class4": [
+    "Auto Field-Maintenance Unit",
+    4,
+    "B",
+    null
+  ],
+  "int_repairer_size4_class5": [
+    "Auto Field-Maintenance Unit",
+    4,
+    "A",
+    null
+  ],
+  "int_repairer_size5_class1": [
+    "Auto Field-Maintenance Unit",
+    5,
+    "E",
+    null
+  ],
+  "int_repairer_size5_class2": [
+    "Auto Field-Maintenance Unit",
+    5,
+    "D",
+    null
+  ],
+  "int_repairer_size5_class3": [
+    "Auto Field-Maintenance Unit",
+    5,
+    "C",
+    null
+  ],
+  "int_repairer_size5_class4": [
+    "Auto Field-Maintenance Unit",
+    5,
+    "B",
+    null
+  ],
+  "int_repairer_size5_class5": [
+    "Auto Field-Maintenance Unit",
+    5,
+    "A",
+    null
+  ],
+  "int_repairer_size6_class1": [
+    "Auto Field-Maintenance Unit",
+    6,
+    "E",
+    null
+  ],
+  "int_repairer_size6_class2": [
+    "Auto Field-Maintenance Unit",
+    6,
+    "D",
+    null
+  ],
+  "int_repairer_size6_class3": [
+    "Auto Field-Maintenance Unit",
+    6,
+    "C",
+    null
+  ],
+  "int_repairer_size6_class4": [
+    "Auto Field-Maintenance Unit",
+    6,
+    "B",
+    null
+  ],
+  "int_repairer_size6_class5": [
+    "Auto Field-Maintenance Unit",
+    6,
+    "A",
+    null
+  ],
+  "int_repairer_size7_class1": [
+    "Auto Field-Maintenance Unit",
+    7,
+    "E",
+    null
+  ],
+  "int_repairer_size7_class2": [
+    "Auto Field-Maintenance Unit",
+    7,
+    "D",
+    null
+  ],
+  "int_repairer_size7_class3": [
+    "Auto Field-Maintenance Unit",
+    7,
+    "C",
+    null
+  ],
+  "int_repairer_size7_class4": [
+    "Auto Field-Maintenance Unit",
+    7,
+    "B",
+    null
+  ],
+  "int_repairer_size7_class5": [
+    "Auto Field-Maintenance Unit",
+    7,
+    "A",
+    null
+  ],
+  "int_repairer_size8_class1": [
+    "Auto Field-Maintenance Unit",
+    8,
+    "E",
+    null
+  ],
+  "int_repairer_size8_class2": [
+    "Auto Field-Maintenance Unit",
+    8,
+    "D",
+    null
+  ],
+  "int_repairer_size8_class3": [
+    "Auto Field-Maintenance Unit",
+    8,
+    "C",
+    null
+  ],
+  "int_repairer_size8_class4": [
+    "Auto Field-Maintenance Unit",
+    8,
+    "B",
+    null
+  ],
+  "int_repairer_size8_class5": [
+    "Auto Field-Maintenance Unit",
+    8,
+    "A",
+    null
+  ],
+  "int_sensors_size1_class1": [
+    "Sensors",
+    1,
+    "E",
+    null
+  ],
+  "int_sensors_size1_class1_free": [
+    "Sensors",
+    1,
+    "E",
+    null
+  ],
+  "int_sensors_size1_class2": [
+    "Sensors",
+    1,
+    "D",
+    null
+  ],
+  "int_sensors_size1_class3": [
+    "Sensors",
+    1,
+    "C",
+    null
+  ],
+  "int_sensors_size1_class4": [
+    "Sensors",
+    1,
+    "B",
+    null
+  ],
+  "int_sensors_size1_class5": [
+    "Sensors",
+    1,
+    "A",
+    null
+  ],
+  "int_sensors_size2_class1": [
+    "Sensors",
+    2,
+    "E",
+    null
+  ],
+  "int_sensors_size2_class2": [
+    "Sensors",
+    2,
+    "D",
+    null
+  ],
+  "int_sensors_size2_class3": [
+    "Sensors",
+    2,
+    "C",
+    null
+  ],
+  "int_sensors_size2_class4": [
+    "Sensors",
+    2,
+    "B",
+    null
+  ],
+  "int_sensors_size2_class5": [
+    "Sensors",
+    2,
+    "A",
+    null
+  ],
+  "int_sensors_size3_class1": [
+    "Sensors",
+    3,
+    "E",
+    null
+  ],
+  "int_sensors_size3_class2": [
+    "Sensors",
+    3,
+    "D",
+    null
+  ],
+  "int_sensors_size3_class3": [
+    "Sensors",
+    3,
+    "C",
+    null
+  ],
+  "int_sensors_size3_class4": [
+    "Sensors",
+    3,
+    "B",
+    null
+  ],
+  "int_sensors_size3_class5": [
+    "Sensors",
+    3,
+    "A",
+    null
+  ],
+  "int_sensors_size4_class1": [
+    "Sensors",
+    4,
+    "E",
+    null
+  ],
+  "int_sensors_size4_class2": [
+    "Sensors",
+    4,
+    "D",
+    null
+  ],
+  "int_sensors_size4_class3": [
+    "Sensors",
+    4,
+    "C",
+    null
+  ],
+  "int_sensors_size4_class4": [
+    "Sensors",
+    4,
+    "B",
+    null
+  ],
+  "int_sensors_size4_class5": [
+    "Sensors",
+    4,
+    "A",
+    null
+  ],
+  "int_sensors_size5_class1": [
+    "Sensors",
+    5,
+    "E",
+    null
+  ],
+  "int_sensors_size5_class2": [
+    "Sensors",
+    5,
+    "D",
+    null
+  ],
+  "int_sensors_size5_class3": [
+    "Sensors",
+    5,
+    "C",
+    null
+  ],
+  "int_sensors_size5_class4": [
+    "Sensors",
+    5,
+    "B",
+    null
+  ],
+  "int_sensors_size5_class5": [
+    "Sensors",
+    5,
+    "A",
+    null
+  ],
+  "int_sensors_size6_class1": [
+    "Sensors",
+    6,
+    "E",
+    null
+  ],
+  "int_sensors_size6_class2": [
+    "Sensors",
+    6,
+    "D",
+    null
+  ],
+  "int_sensors_size6_class3": [
+    "Sensors",
+    6,
+    "C",
+    null
+  ],
+  "int_sensors_size6_class4": [
+    "Sensors",
+    6,
+    "B",
+    null
+  ],
+  "int_sensors_size6_class5": [
+    "Sensors",
+    6,
+    "A",
+    null
+  ],
+  "int_sensors_size7_class1": [
+    "Sensors",
+    7,
+    "E",
+    null
+  ],
+  "int_sensors_size7_class2": [
+    "Sensors",
+    7,
+    "D",
+    null
+  ],
+  "int_sensors_size7_class3": [
+    "Sensors",
+    7,
+    "C",
+    null
+  ],
+  "int_sensors_size7_class4": [
+    "Sensors",
+    7,
+    "B",
+    null
+  ],
+  "int_sensors_size7_class5": [
+    "Sensors",
+    7,
+    "A",
+    null
+  ],
+  "int_sensors_size8_class1": [
+    "Sensors",
+    8,
+    "E",
+    null
+  ],
+  "int_sensors_size8_class2": [
+    "Sensors",
+    8,
+    "D",
+    null
+  ],
+  "int_sensors_size8_class3": [
+    "Sensors",
+    8,
+    "C",
+    null
+  ],
+  "int_sensors_size8_class4": [
+    "Sensors",
+    8,
+    "B",
+    null
+  ],
+  "int_sensors_size8_class5": [
+    "Sensors",
+    8,
+    "A",
+    null
+  ],
+  "int_shieldcellbank_size1_class1": [
+    "Shield Cell Bank",
+    1,
+    "E",
+    null
+  ],
+  "int_shieldcellbank_size1_class2": [
+    "Shield Cell Bank",
+    1,
+    "D",
+    null
+  ],
+  "int_shieldcellbank_size1_class3": [
+    "Shield Cell Bank",
+    1,
+    "C",
+    null
+  ],
+  "int_shieldcellbank_size1_class4": [
+    "Shield Cell Bank",
+    1,
+    "B",
+    null
+  ],
+  "int_shieldcellbank_size1_class5": [
+    "Shield Cell Bank",
+    1,
+    "A",
+    null
+  ],
+  "int_shieldcellbank_size2_class1": [
+    "Shield Cell Bank",
+    2,
+    "E",
+    null
+  ],
+  "int_shieldcellbank_size2_class2": [
+    "Shield Cell Bank",
+    2,
+    "D",
+    null
+  ],
+  "int_shieldcellbank_size2_class3": [
+    "Shield Cell Bank",
+    2,
+    "C",
+    null
+  ],
+  "int_shieldcellbank_size2_class4": [
+    "Shield Cell Bank",
+    2,
+    "B",
+    null
+  ],
+  "int_shieldcellbank_size2_class5": [
+    "Shield Cell Bank",
+    2,
+    "A",
+    null
+  ],
+  "int_shieldcellbank_size3_class1": [
+    "Shield Cell Bank",
+    3,
+    "E",
+    null
+  ],
+  "int_shieldcellbank_size3_class2": [
+    "Shield Cell Bank",
+    3,
+    "D",
+    null
+  ],
+  "int_shieldcellbank_size3_class3": [
+    "Shield Cell Bank",
+    3,
+    "C",
+    null
+  ],
+  "int_shieldcellbank_size3_class4": [
+    "Shield Cell Bank",
+    3,
+    "B",
+    null
+  ],
+  "int_shieldcellbank_size3_class5": [
+    "Shield Cell Bank",
+    3,
+    "A",
+    null
+  ],
+  "int_shieldcellbank_size4_class1": [
+    "Shield Cell Bank",
+    4,
+    "E",
+    null
+  ],
+  "int_shieldcellbank_size4_class2": [
+    "Shield Cell Bank",
+    4,
+    "D",
+    null
+  ],
+  "int_shieldcellbank_size4_class3": [
+    "Shield Cell Bank",
+    4,
+    "C",
+    null
+  ],
+  "int_shieldcellbank_size4_class4": [
+    "Shield Cell Bank",
+    4,
+    "B",
+    null
+  ],
+  "int_shieldcellbank_size4_class5": [
+    "Shield Cell Bank",
+    4,
+    "A",
+    null
+  ],
+  "int_shieldcellbank_size5_class1": [
+    "Shield Cell Bank",
+    5,
+    "E",
+    null
+  ],
+  "int_shieldcellbank_size5_class2": [
+    "Shield Cell Bank",
+    5,
+    "D",
+    null
+  ],
+  "int_shieldcellbank_size5_class3": [
+    "Shield Cell Bank",
+    5,
+    "C",
+    null
+  ],
+  "int_shieldcellbank_size5_class4": [
+    "Shield Cell Bank",
+    5,
+    "B",
+    null
+  ],
+  "int_shieldcellbank_size5_class5": [
+    "Shield Cell Bank",
+    5,
+    "A",
+    null
+  ],
+  "int_shieldcellbank_size6_class1": [
+    "Shield Cell Bank",
+    6,
+    "E",
+    null
+  ],
+  "int_shieldcellbank_size6_class2": [
+    "Shield Cell Bank",
+    6,
+    "D",
+    null
+  ],
+  "int_shieldcellbank_size6_class3": [
+    "Shield Cell Bank",
+    6,
+    "C",
+    null
+  ],
+  "int_shieldcellbank_size6_class4": [
+    "Shield Cell Bank",
+    6,
+    "B",
+    null
+  ],
+  "int_shieldcellbank_size6_class5": [
+    "Shield Cell Bank",
+    6,
+    "A",
+    null
+  ],
+  "int_shieldcellbank_size7_class1": [
+    "Shield Cell Bank",
+    7,
+    "E",
+    null
+  ],
+  "int_shieldcellbank_size7_class2": [
+    "Shield Cell Bank",
+    7,
+    "D",
+    null
+  ],
+  "int_shieldcellbank_size7_class3": [
+    "Shield Cell Bank",
+    7,
+    "C",
+    null
+  ],
+  "int_shieldcellbank_size7_class4": [
+    "Shield Cell Bank",
+    7,
+    "B",
+    null
+  ],
+  "int_shieldcellbank_size7_class5": [
+    "Shield Cell Bank",
+    7,
+    "A",
+    null
+  ],
+  "int_shieldcellbank_size8_class1": [
+    "Shield Cell Bank",
+    8,
+    "E",
+    null
+  ],
+  "int_shieldcellbank_size8_class2": [
+    "Shield Cell Bank",
+    8,
+    "D",
+    null
+  ],
+  "int_shieldcellbank_size8_class3": [
+    "Shield Cell Bank",
+    8,
+    "C",
+    null
+  ],
+  "int_shieldcellbank_size8_class4": [
+    "Shield Cell Bank",
+    8,
+    "B",
+    null
+  ],
+  "int_shieldcellbank_size8_class5": [
+    "Shield Cell Bank",
+    8,
+    "A",
+    null
+  ],
+  "int_shieldgenerator_fighter_class1": [
+    "Shield Generator",
+    1,
+    "I",
+    null
+  ],
+  "int_shieldgenerator_size0_class3": [
+    "Shield Generator",
+    1,
+    "I",
+    null
+  ],
+  "int_shieldgenerator_size1_class1": [
+    "Shield Generator",
+    1,
+    "E",
+    null
+  ],
+  "int_shieldgenerator_size1_class2": [
+    "Shield Generator",
+    1,
+    "D",
+    null
+  ],
+  "int_shieldgenerator_size1_class3": [
+    "Shield Generator",
+    1,
+    "C",
+    null
+  ],
+  "int_shieldgenerator_size1_class3_fast": [
+    "Bi-Weave Shield Generator",
+    1,
+    "C",
+    null
+  ],
+  "int_shieldgenerator_size1_class5": [
+    "Shield Generator",
+    1,
+    "A",
+    null
+  ],
+  "int_shieldgenerator_size1_class5_strong": [
+    "Prismatic Shield Generator",
+    1,
+    "A",
+    null
+  ],
+  "int_shieldgenerator_size2_class1": [
+    "Shield Generator",
+    2,
+    "E",
+    null
+  ],
+  "int_shieldgenerator_size2_class1_free": [
+    "Shield Generator",
+    2,
+    "E",
+    null
+  ],
+  "int_shieldgenerator_size2_class2": [
+    "Shield Generator",
+    2,
+    "D",
+    null
+  ],
+  "int_shieldgenerator_size2_class3": [
+    "Shield Generator",
+    2,
+    "C",
+    null
+  ],
+  "int_shieldgenerator_size2_class3_fast": [
+    "Bi-Weave Shield Generator",
+    2,
+    "C",
+    null
+  ],
+  "int_shieldgenerator_size2_class4": [
+    "Shield Generator",
+    2,
+    "B",
+    null
+  ],
+  "int_shieldgenerator_size2_class5": [
+    "Shield Generator",
+    2,
+    "A",
+    null
+  ],
+  "int_shieldgenerator_size2_class5_strong": [
+    "Prismatic Shield Generator",
+    2,
+    "A",
+    null
+  ],
+  "int_shieldgenerator_size3_class1": [
+    "Shield Generator",
+    3,
+    "E",
+    null
+  ],
+  "int_shieldgenerator_size3_class2": [
+    "Shield Generator",
+    3,
+    "D",
+    null
+  ],
+  "int_shieldgenerator_size3_class3": [
+    "Shield Generator",
+    3,
+    "C",
+    null
+  ],
+  "int_shieldgenerator_size3_class3_fast": [
+    "Bi-Weave Shield Generator",
+    3,
+    "C",
+    null
+  ],
+  "int_shieldgenerator_size3_class4": [
+    "Shield Generator",
+    3,
+    "B",
+    null
+  ],
+  "int_shieldgenerator_size3_class5": [
+    "Shield Generator",
+    3,
+    "A",
+    null
+  ],
+  "int_shieldgenerator_size3_class5_strong": [
+    "Prismatic Shield Generator",
+    3,
+    "A",
+    null
+  ],
+  "int_shieldgenerator_size4_class1": [
+    "Shield Generator",
+    4,
+    "E",
+    null
+  ],
+  "int_shieldgenerator_size4_class2": [
+    "Shield Generator",
+    4,
+    "D",
+    null
+  ],
+  "int_shieldgenerator_size4_class3": [
+    "Shield Generator",
+    4,
+    "C",
+    null
+  ],
+  "int_shieldgenerator_size4_class3_fast": [
+    "Bi-Weave Shield Generator",
+    4,
+    "C",
+    null
+  ],
+  "int_shieldgenerator_size4_class4": [
+    "Shield Generator",
+    4,
+    "B",
+    null
+  ],
+  "int_shieldgenerator_size4_class5": [
+    "Shield Generator",
+    4,
+    "A",
+    null
+  ],
+  "int_shieldgenerator_size4_class5_strong": [
+    "Prismatic Shield Generator",
+    4,
+    "A",
+    null
+  ],
+  "int_shieldgenerator_size5_class1": [
+    "Shield Generator",
+    5,
+    "E",
+    null
+  ],
+  "int_shieldgenerator_size5_class2": [
+    "Shield Generator",
+    5,
+    "D",
+    null
+  ],
+  "int_shieldgenerator_size5_class3": [
+    "Shield Generator",
+    5,
+    "C",
+    null
+  ],
+  "int_shieldgenerator_size5_class3_fast": [
+    "Bi-Weave Shield Generator",
+    5,
+    "C",
+    null
+  ],
+  "int_shieldgenerator_size5_class4": [
+    "Shield Generator",
+    5,
+    "B",
+    null
+  ],
+  "int_shieldgenerator_size5_class5": [
+    "Shield Generator",
+    5,
+    "A",
+    null
+  ],
+  "int_shieldgenerator_size5_class5_strong": [
+    "Prismatic Shield Generator",
+    5,
+    "A",
+    null
+  ],
+  "int_shieldgenerator_size6_class1": [
+    "Shield Generator",
+    6,
+    "E",
+    null
+  ],
+  "int_shieldgenerator_size6_class2": [
+    "Shield Generator",
+    6,
+    "D",
+    null
+  ],
+  "int_shieldgenerator_size6_class3": [
+    "Shield Generator",
+    6,
+    "C",
+    null
+  ],
+  "int_shieldgenerator_size6_class3_fast": [
+    "Bi-Weave Shield Generator",
+    6,
+    "C",
+    null
+  ],
+  "int_shieldgenerator_size6_class4": [
+    "Shield Generator",
+    6,
+    "B",
+    null
+  ],
+  "int_shieldgenerator_size6_class5": [
+    "Shield Generator",
+    6,
+    "A",
+    null
+  ],
+  "int_shieldgenerator_size6_class5_strong": [
+    "Prismatic Shield Generator",
+    6,
+    "A",
+    null
+  ],
+  "int_shieldgenerator_size7_class1": [
+    "Shield Generator",
+    7,
+    "E",
+    null
+  ],
+  "int_shieldgenerator_size7_class2": [
+    "Shield Generator",
+    7,
+    "D",
+    null
+  ],
+  "int_shieldgenerator_size7_class3": [
+    "Shield Generator",
+    7,
+    "C",
+    null
+  ],
+  "int_shieldgenerator_size7_class3_fast": [
+    "Bi-Weave Shield Generator",
+    7,
+    "C",
+    null
+  ],
+  "int_shieldgenerator_size7_class4": [
+    "Shield Generator",
+    7,
+    "B",
+    null
+  ],
+  "int_shieldgenerator_size7_class5": [
+    "Shield Generator",
+    7,
+    "A",
+    null
+  ],
+  "int_shieldgenerator_size7_class5_strong": [
+    "Prismatic Shield Generator",
+    7,
+    "A",
+    null
+  ],
+  "int_shieldgenerator_size8_class1": [
+    "Shield Generator",
+    8,
+    "E",
+    null
+  ],
+  "int_shieldgenerator_size8_class2": [
+    "Shield Generator",
+    8,
+    "D",
+    null
+  ],
+  "int_shieldgenerator_size8_class3": [
+    "Shield Generator",
+    8,
+    "C",
+    null
+  ],
+  "int_shieldgenerator_size8_class3_fast": [
+    "Bi-Weave Shield Generator",
+    8,
+    "C",
+    null
+  ],
+  "int_shieldgenerator_size8_class4": [
+    "Shield Generator",
+    8,
+    "B",
+    null
+  ],
+  "int_shieldgenerator_size8_class5": [
+    "Shield Generator",
+    8,
+    "A",
+    null
+  ],
+  "int_shieldgenerator_size8_class5_strong": [
+    "Prismatic Shield Generator",
+    8,
+    "A",
+    null
+  ],
+  "int_stellarbodydiscoveryscanner_advanced": [
+    "Advanced Discovery Scanner",
+    1,
+    "C",
+    null
+  ],
+  "int_stellarbodydiscoveryscanner_intermediate": [
+    "Intermediate Discovery Scanner",
+    1,
+    "D",
+    null
+  ],
+  "int_stellarbodydiscoveryscanner_standard": [
+    "Basic Discovery Scanner",
+    1,
+    "E",
+    null
+  ],
+  "int_supercruiseassist": [
+    "Supercruise Assist",
+    1,
+    "E",
+    null
+  ],
+  "krait_light_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "krait_light_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "krait_light_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "krait_light_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "krait_light_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "krait_mkii_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "krait_mkii_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "krait_mkii_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "krait_mkii_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "krait_mkii_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "lakonminer_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "lakonminer_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "lakonminer_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "lakonminer_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "lakonminer_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "lander01_cockpit": [
+    "Cockpit Canopy",
+    1,
+    "I",
+    null
+  ],
+  "mamba_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "mamba_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "mamba_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "mamba_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "mamba_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "mandalay_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "mandalay_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "mandalay_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "mandalay_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "mandalay_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "mediumtransport01_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "C",
+    null
+  ],
+  "mediumtransport01_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "B",
+    null
+  ],
+  "mediumtransport01_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "A",
+    null
+  ],
+  "mediumtransport01_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "A",
+    null
+  ],
+  "mediumtransport01_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "A",
+    null
+  ],
+  "modularcargobaydoor": [
+    "Cargo Hatch",
+    1,
+    "H",
+    null
+  ],
+  "orca_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "orca_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "orca_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "orca_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "orca_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "panthermkii_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "panthermkii_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "panthermkii_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "panthermkii_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "panthermkii_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "python_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "python_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "python_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "python_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "python_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "python_nx_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "python_nx_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "python_nx_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "python_nx_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "python_nx_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "sidewinder_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "sidewinder_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "sidewinder_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "sidewinder_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "sidewinder_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "smallcombat01_nx_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "C",
+    null
+  ],
+  "smallcombat01_nx_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "B",
+    null
+  ],
+  "smallcombat01_nx_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "A",
+    null
+  ],
+  "smallcombat01_nx_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "A",
+    null
+  ],
+  "smallcombat01_nx_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "A",
+    null
+  ],
+  "string_lights_coloured": [
+    "Coloured string lights",
+    1,
+    "I",
+    null
+  ],
+  "string_lights_warm_white": [
+    "White string lights",
+    1,
+    "I",
+    null
+  ],
+  "type6_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "type6_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "type6_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "type6_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "type6_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "type7_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "type7_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "type7_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "type7_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "type7_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "type8_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "type8_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "type8_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "type8_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "type8_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "type9_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "type9_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "type9_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "type9_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "type9_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "type9_military_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "type9_military_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "type9_military_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "type9_military_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "type9_military_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "typex_2_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "typex_2_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "typex_2_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "typex_2_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "typex_2_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "typex_3_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "typex_3_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "typex_3_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "typex_3_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "typex_3_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "typex_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "typex_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "typex_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "typex_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "typex_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "vehicle_lander01_pulselaser_fixed_left": [
+    "Pulse Laser",
+    1,
+    "I",
+    null
+  ],
+  "vehicle_lander01_pulselaser_fixed_right": [
+    "Pulse Laser",
+    1,
+    "I",
+    null
+  ],
+  "viper_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "viper_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "viper_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "viper_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "viper_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "viper_mkiv_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "viper_mkiv_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "viper_mkiv_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "viper_mkiv_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "viper_mkiv_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "vulture_armour_grade1": [
+    "Lightweight Alloy",
+    1,
+    "I",
+    null
+  ],
+  "vulture_armour_grade2": [
+    "Reinforced Alloy",
+    1,
+    "I",
+    null
+  ],
+  "vulture_armour_grade3": [
+    "Military Grade Composite",
+    1,
+    "I",
+    null
+  ],
+  "vulture_armour_mirrored": [
+    "Mirrored Surface Composite",
+    1,
+    "I",
+    null
+  ],
+  "vulture_armour_reactive": [
+    "Reactive Surface Composite",
+    1,
+    "I",
+    null
+  ]
+}

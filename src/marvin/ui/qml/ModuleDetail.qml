@@ -11,9 +11,9 @@ ColumnLayout {
     readonly property bool system: shell.moduleId === "system"
     readonly property bool ed: shell.moduleId === "edgpt"
     readonly property bool desktop: shell.moduleId === "desktop"
-    readonly property var tabs: system ? ["Оборудование", "Диски", "Процессы", "Автозагрузка", "Службы", "Приложения", "Сеть",
-                                          "События"] : ed ? ["Сводка", "Корабль", "Материалы", "Миссии", "Сессии",
-                                                             "Источники", "Справочник", "Полёт"] : []
+    readonly property var tabs: system ? [qsTranslate("ModuleDetail", "Equipment"), qsTranslate("ModuleDetail", "Disks"), qsTranslate("ModuleDetail", "Processes"), qsTranslate("ModuleDetail", "Startup"), qsTranslate("ModuleDetail", "Services"), qsTranslate("ModuleDetail", "Applications"), qsTranslate("ModuleDetail", "Network"),
+                                          qsTranslate("ModuleDetail", "Events")] : ed ? [qsTranslate("ModuleDetail", "Summary"), qsTranslate("ModuleDetail", "Ship"), qsTranslate("ModuleDetail", "Materials"), qsTranslate("ModuleDetail", "Missions"), qsTranslate("ModuleDetail", "Sessions"),
+                                                             qsTranslate("ModuleDetail", "Sources"), qsTranslate("ModuleDetail", "Notebook"), qsTranslate("ModuleDetail", "Flight")] : []
     Connections {
         target: shell
         function onModuleIdChanged() { detail.restoreCategory() }
@@ -79,7 +79,7 @@ ColumnLayout {
         return Pages.measurement(key,panel.hardware,m,disks,drive,panel.state)
     }
     MarvinButton {
-        text: "Все модули"
+        text: qsTranslate("ModuleDetail", "All modules")
         implicitHeight: 25
         glyph: "caret-left"
         variant: "link"
@@ -101,12 +101,12 @@ ColumnLayout {
             subtitle: m.description || ""
         }
         Badge {
-            text: m.state === "stopping" ? "Отключается…" : m.state === "starting" ? "Включается…" : m.state === "degraded" ? "Ошибка" : m.paused ? "Приостановлен" : m.state === "running" ? "Активен" : "Отключён"
+            text: m.state === "stopping" ? qsTranslate("ModuleDetail", "Disabling…") : m.state === "starting" ? qsTranslate("ModuleDetail", "Enabling…") : m.state === "degraded" ? qsTranslate("ModuleDetail", "Error") : m.paused ? qsTranslate("ModuleDetail", "Paused") : m.state === "running" ? qsTranslate("ModuleDetail", "Active") : qsTranslate("ModuleDetail", "Disabled")
             ink: m.state === "running" ? Theme.green : Theme.muted
         }
         Switcher {
             objectName: "moduleDetailSwitch"
-            label: checked ? "Выключить модуль и отозвать его права" : "Включить модуль"
+            label: checked ? qsTranslate("ModuleDetail", "Disable module and revoke permissions") : qsTranslate("ModuleDetail", "Enable module")
             checked: !!m.paused || (detail.ed ? !!m.collecting : m.state === "running")
             enabled: !panel.action && !["starting", "stopping"].includes(m.state)
             onClicked: panel.module(shell.moduleId, !m.paused && (detail.ed ? !m.collecting : m.state !== "running"))
@@ -117,7 +117,7 @@ ColumnLayout {
         visible: m.state !== "running" && shell.moduleId !== "codex"
         Layout.fillWidth: true
         warning: true
-        message: m.error || "Модуль выключен. Фоновая работа остановлена, история сохранена."
+        message: m.error || qsTranslate("ModuleDetail", "Module disabled. Background work stopped. History retained.")
     }
     Tabs {
         visible: tabs.length > 0
@@ -144,7 +144,7 @@ ColumnLayout {
         }
     }
     readonly property var categories: [["hardware","resources","gpu","temperatures"],["files","storage"],["processes"],["startup"],["services","scheduler"],["applications"],["adapters","connections","reachability"],["events"]]
-    readonly property var names: ({startup:"При входе в Windows",hardware:"Конфигурация",resources:"Ресурсы",gpu:"Графика",temperatures:"Датчики",files:"Анализ файлов",storage:"Накопители",processes:"Диагностика процессов",services:"Службы",scheduler:"Планировщик",applications:"Источники установки",adapters:"Адаптеры",connections:"Соединения",reachability:"Доступность сети",events:"Журнал System"})
+    readonly property var names: ({startup:qsTranslate("ModuleDetail", "At Windows sign-in"),hardware:qsTranslate("ModuleDetail", "Configuration"),resources:qsTranslate("ModuleDetail", "Resources"),gpu:qsTranslate("ModuleDetail", "Graphics"),temperatures:qsTranslate("ModuleDetail", "Sensors"),files:qsTranslate("ModuleDetail", "File analysis"),storage:qsTranslate("ModuleDetail", "Drives"),processes:qsTranslate("ModuleDetail", "Process diagnostics"),services:qsTranslate("ModuleDetail", "Services"),scheduler:qsTranslate("ModuleDetail", "Scheduler"),applications:qsTranslate("ModuleDetail", "Installation sources"),adapters:qsTranslate("ModuleDetail", "Adapters"),connections:qsTranslate("ModuleDetail", "Connections"),reachability:qsTranslate("ModuleDetail", "Network availability"),events:qsTranslate("ModuleDetail", "System log")})
     property int categoryIndex: 0
     readonly property var availableCategories: categories[tab] || []
     readonly property string activeCategory: availableCategories[categoryIndex] || availableCategories[0] || ""
@@ -194,9 +194,9 @@ ColumnLayout {
     }
     Notice {
         visible:detail.ed && detail.tab<5;Layout.fillWidth:true
-        message: !detail.canReadGame ? "Для игровых проекций включите EDGPT и разрешите чтение игровых данных." :
-            detail.projection.error ? Theme.error(detail.projection.error) : detail.projection.state==="empty" ? "Архив ещё не содержит сессии командира. Проверьте папку в источниках." :
-            detail.projection.state==="ready" ? (detail.projection.last_known?"Последнее известное состояние":"Наблюдаемая сессия")+" · "+Theme.observationTime(detail.projection.observed_at) : "Чтение игровых проекций…"
+        message: !detail.canReadGame ? qsTranslate("ModuleDetail", "Enable EDGPT and allow reading game data to see game views.") :
+            detail.projection.error ? Theme.error(detail.projection.error) : detail.projection.state==="empty" ? qsTranslate("ModuleDetail", "No Commander sessions archived yet. Check the folder in Sources.") :
+            detail.projection.state==="ready" ? (detail.projection.last_known?qsTranslate("ModuleDetail", "Last known state"):qsTranslate("ModuleDetail", "Observed session"))+" · "+Theme.observationTime(detail.projection.observed_at) : qsTranslate("ModuleDetail", "Loading game views…")
     }
     Loader {
         Layout.fillWidth: true
@@ -213,8 +213,8 @@ ColumnLayout {
         sourceComponent: MissionDeck { missions: detail.observation("missions").missions || []; displayTime: detail.displayTime }
     }
     RowLayout {visible:detail.ed && detail.tab===4;Layout.fillWidth:true
-        Txt {text:"Период";color:Theme.muted}
-        Choice {model:["7 дней","30 дней","Вся история"];currentIndex:[7,30,0].indexOf(detail.period);onActivated:index=>{detail.period=[7,30,0][index];detail.gameOffset=0;detail.readGame()}}
+        Txt {text:qsTranslate("ModuleDetail", "Period");color:Theme.muted}
+        Choice {model:[qsTranslate("ModuleDetail", "7 days"),qsTranslate("ModuleDetail", "30 days"),qsTranslate("ModuleDetail", "Full history")];currentIndex:[7,30,0].indexOf(detail.period);onActivated:index=>{detail.period=[7,30,0][index];detail.gameOffset=0;detail.readGame()}}
     }
     Repeater {
         model: (ed && tab<5) ? Pages.groups(shell.moduleId, detail.tab) : []
@@ -257,8 +257,8 @@ ColumnLayout {
         sourceComponent: FlightSessions { rows: detail.observation("sessions").chart || []; activity: detail.observation("sessions").activity || [] }
     }
     RowLayout {visible:detail.ed && detail.tab<5 && (detail.gameOffset>0 || detail.projection.next_offset!=null)
-        MarvinButton {text:"Назад";enabled:detail.gameOffset>0;onClicked:{detail.gameOffset=Math.max(0,detail.gameOffset-20);detail.readGame()}}
-        MarvinButton {text:"Далее";enabled:detail.projection.next_offset!=null;onClicked:{detail.gameOffset=detail.projection.next_offset;detail.readGame()}}
+        MarvinButton {text:qsTranslate("ModuleDetail", "Back");enabled:detail.gameOffset>0;onClicked:{detail.gameOffset=Math.max(0,detail.gameOffset-20);detail.readGame()}}
+        MarvinButton {text:qsTranslate("ModuleDetail", "Next");enabled:detail.projection.next_offset!=null;onClicked:{detail.gameOffset=detail.projection.next_offset;detail.readGame()}}
     }
     Loader {
         active: detail.ed && detail.tab === 5
@@ -300,18 +300,18 @@ ColumnLayout {
         Layout.fillWidth: true
         Disclosure {
             visible: detail.system || detail.ed || detail.desktop || shell.moduleId === "codex"
-            Layout.fillWidth: true; title: "Источник данных"
+            Layout.fillWidth: true; title: qsTranslate("ModuleDetail", "Data source")
             Pair {
-                Layout.fillWidth: true; label: "Источник"
-                value: detail.ed ? "Журналы Elite Dangerous и Status.json" : detail.desktop ? "Рабочий стол Windows" : detail.system ? (detail.activeCategory === "files" ? "Проверка выбранного диска или каталога" : "Диагностика Windows") : "Codex"
+                Layout.fillWidth: true; label: qsTranslate("ModuleDetail", "Source")
+                value: detail.ed ? qsTranslate("ModuleDetail", "Elite Dangerous Journals and Status.json") : detail.desktop ? qsTranslate("ModuleDetail", "Windows desktop") : detail.system ? (detail.activeCategory === "files" ? qsTranslate("ModuleDetail", "Check selected drive or folder") : qsTranslate("ModuleDetail", "Windows diagnostics")) : "Codex"
             }
             Pair {
-                visible: !detail.desktop; Layout.fillWidth: true; label: detail.system && detail.activeCategory === "files" ? "Результаты" : "Хранилище"
-                value: detail.ed ? "edgpt.sqlite" : detail.system ? (detail.activeCategory === "files" ? "В памяти текущего сеанса Marvin" : "system.sqlite") : "codex.sqlite"
+                visible: !detail.desktop; Layout.fillWidth: true; label: detail.system && detail.activeCategory === "files" ? qsTranslate("ModuleDetail", "Results") : qsTranslate("ModuleDetail", "Storage")
+                value: detail.ed ? "edgpt.sqlite" : detail.system ? (detail.activeCategory === "files" ? qsTranslate("ModuleDetail", "In memory for this Marvin session") : "system.sqlite") : "codex.sqlite"
             }
         }
         MarvinButton {
-            text: "Инструменты и доступ"
+            text: qsTranslate("ModuleDetail", "Tools and access")
             glyph: "shield-check"
             variant: "link"
             onClicked: shell.go("settings", "", 1)

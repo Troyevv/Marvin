@@ -49,9 +49,9 @@ GridLayout {
         spacing: 15
         SectionTitle {
             Layout.fillWidth: true
-            title: "Подключение к ChatGPT"
+            title: qsTranslate("ConnectionPage", "Connecting to ChatGPT")
             glyph: "plug"
-            subtitle: "Параметры защищённого туннеля"
+            subtitle: qsTranslate("ConnectionPage", "Secure tunnel settings")
         }
         Txt {
             text: "Tunnel ID"
@@ -67,7 +67,7 @@ GridLayout {
             Accessible.name: "Tunnel ID"
         }
         Txt {
-            text: "Ключ туннеля"
+            text: qsTranslate("ConnectionPage", "Tunnel key")
             size: 14
             color: Theme.muted
         }
@@ -76,19 +76,19 @@ GridLayout {
             onTextEdited: connection.edited = true
             objectName: "connection-key"
             Layout.fillWidth: true
-            placeholderText: "Ключ туннеля · пусто для сохранённого ключа"
+            placeholderText: qsTranslate("ConnectionPage", "Tunnel key · leave blank to use saved key")
             echoMode: TextInput.Password
-            Accessible.name: "Ключ туннеля"
+            Accessible.name: qsTranslate("ConnectionPage", "Tunnel key")
         }
         Disclosure {
-            Layout.fillWidth: true; title: "Маршрут и прокси"; expanded: connection.mode !== "direct"
+            Layout.fillWidth: true; title: qsTranslate("ConnectionPage", "Route and proxy"); expanded: connection.mode !== "direct"
             GridLayout {
                 Layout.fillWidth: true
                 columns: connection.width < 600 ? 1 : 3
                 uniformCellWidths: true
                 columnSpacing: 8
                 Repeater {
-                    model: [["direct", "Напрямую", "Без прокси"], ["http", "HTTP-прокси", "Через HTTP(S)"], ["socks5", "SOCKS5", "Локальный прокси"]]
+                    model: [["direct", qsTranslate("ConnectionPage", "Direct"), qsTranslate("ConnectionPage", "No proxy")], ["http", qsTranslate("ConnectionPage", "HTTP proxy"), qsTranslate("ConnectionPage", "Via HTTP(S)")], ["socks5", "SOCKS5", qsTranslate("ConnectionPage", "Local proxy")]]
                     Card {
                         required property var modelData
                         Layout.fillWidth: true
@@ -129,14 +129,14 @@ GridLayout {
                     onTextEdited: connection.edited = true
                     objectName: "connection-host"
                     Layout.fillWidth: true
-                    placeholderText: "Адрес прокси"
+                    placeholderText: qsTranslate("ConnectionPage", "Proxy address")
                 }
                 Entry {
                     id: port
                     onTextEdited: connection.edited = true
                     objectName: "connection-port"
                     Layout.preferredWidth: 78
-                    placeholderText: "Порт"
+                    placeholderText: qsTranslate("ConnectionPage", "Port")
                     validator: IntValidator {
                         bottom: 1
                         top: 65535
@@ -146,19 +146,19 @@ GridLayout {
         }
         Disclosure {
             Layout.fillWidth: true
-            title: "Расположение tunnel-client"
+            title: qsTranslate("ConnectionPage", "tunnel-client location")
             RowLayout {
                 Layout.fillWidth: true
                 Entry {
                     id: client
                     onTextEdited: connection.edited = true
                     objectName: "connection-client"
-                    placeholderText: "Автоматический подбор клиента"
+                    placeholderText: qsTranslate("ConnectionPage", "Detect client automatically")
                     Layout.fillWidth: true
                 }
                 MarvinButton {
                     glyph: "folder-open"
-                    hint: "Выбрать файл клиента"
+                    hint: qsTranslate("ConnectionPage", "Choose client file")
                     onClicked: panel.browseClient()
                 }
             }
@@ -171,7 +171,7 @@ GridLayout {
         CheckBox {
             id: replaceRecipient
             visible: connection.changingRecipient
-            text: "Сменить туннель и отозвать прежние права и привязки Dot"
+            text: qsTranslate("ConnectionPage", "Change tunnel and revoke previous permissions and Dot bindings")
             onVisibleChanged: checked = false
         }
         Flow {
@@ -179,14 +179,14 @@ GridLayout {
             Layout.preferredHeight: childrenRect.height
             spacing: 8
             MarvinButton {
-                text: "Проверить маршрут"
+                text: qsTranslate("ConnectionPage", "Test route")
                 glyph: "arrows-clockwise"
                 enabled: !panel.action
                 onClicked: panel.testRoute(connection.mode, host.text, Number(port.text))
             }
             MarvinButton {
                 objectName: "saveConnection"
-                text: "Сохранить и подключить"
+                text: qsTranslate("ConnectionPage", "Save and connect")
                 variant: "primary"
                 enabled: connection.loaded && !!panel.state.settings && !panel.action && (!connection.changingRecipient || replaceRecipient.checked) && panel.state.connection_check?.state !== "checking"
                 onClicked: {

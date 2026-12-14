@@ -5,10 +5,10 @@ SettingRow {
     required property string grantName
     readonly property var permission: panel.grants.find(item => item.name === grantName) || ({})
     title: permission.title || grantName
-    description: permission.available ? "" : "Модуль выключен"
+    description: permission.available ? "" : qsTranslate("GrantRow", "Module disabled")
     MarvinButton {
         visible: !permission.available && permission.scope === "always"
-        text: "Отозвать"
+        text: qsTranslate("GrantRow", "Revoke")
         variant: "danger"
         onClicked: panel.grantPolicy(grantName, "denied")
     }
@@ -16,7 +16,7 @@ SettingRow {
         id: policy
         objectName: "grant-" + grantName
         Accessible.name: permission.title || grantName
-        model: ["Запрещено", "До выхода", "Постоянно"]
+        model: [qsTranslate("GrantRow", "Denied"), qsTranslate("GrantRow", "Until exit"), qsTranslate("GrantRow", "Always")]
         readonly property var scopes: ["denied", "session", "always"]
         currentIndex: Math.max(0, scopes.indexOf(permission.scope))
         enabled: !!permission.available

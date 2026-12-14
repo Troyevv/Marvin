@@ -21,8 +21,8 @@ Rectangle {
         RowLayout {
             spacing: 12
             ColumnLayout {
-                Txt { text: "Нагрузка CPU"; color: instrument.ink; size: 13 }
-                Txt { text: instrument.running && panel.hardware.cpu != null ? Math.round(panel.hardware.cpu)+" %" : "Нет отсчётов"; strong: true }
+                Txt { text: qsTranslate("ModuleInstrument", "CPU load"); color: instrument.ink; size: 13 }
+                Txt { text: instrument.running && panel.hardware.cpu != null ? Math.round(panel.hardware.cpu)+" %" : qsTranslate("ModuleInstrument", "No samples"); strong: true }
             }
             Chart { Layout.fillWidth:true; Layout.fillHeight:true; grid:false; keys:["cpu"]; points: instrument.running ? panel.hardware.series || [] : [] }
         }
@@ -33,8 +33,8 @@ Rectangle {
             id: deck
             readonly property bool wide: width >= 725
             readonly property var latest: instrument.module.collector?.last_event
-            readonly property string game: instrument.module.game_running === true ? "Игра запущена" :
-                instrument.module.game_running === false ? "Игра закрыта" : "Состояние игры неизвестно"
+            readonly property string game: instrument.module.game_running === true ? qsTranslate("ModuleInstrument", "Game running") :
+                instrument.module.game_running === false ? qsTranslate("ModuleInstrument", "Game closed") : qsTranslate("ModuleInstrument", "Game status unknown")
             spacing: wide ? 18 : 9
             Image {
                 visible: deck.wide
@@ -48,7 +48,7 @@ Rectangle {
             ColumnLayout {
                 Layout.fillWidth: true; spacing: 3
                 Txt {
-                    text: "Бортовой регистратор"
+                    text: qsTranslate("ModuleInstrument", "Flight recorder")
                     size: deck.wide ? 19 : 16; strong: true; Layout.fillWidth: true
                     maximumLineCount: 1; elide: Text.ElideRight
                 }
@@ -57,7 +57,7 @@ Rectangle {
             Rectangle { visible: deck.wide; implicitWidth: 1; Layout.fillHeight: true; color: Theme.border }
             ColumnLayout {
                 visible: deck.wide; Layout.preferredWidth: 176; spacing: 3
-                Txt { text: "Время наблюдения"; color: Theme.muted; size: 13 }
+                Txt { text: qsTranslate("ModuleInstrument", "Observation time"); color: Theme.muted; size: 13 }
                 Txt { text: Theme.observationTime(deck.latest?.source_time || deck.latest?.observed_at); strong: true }
             }
         }
@@ -81,8 +81,8 @@ Rectangle {
             }
             ColumnLayout {
                 Layout.fillWidth:true
-                Txt { text:"Захват экрана";strong:true }
-                Txt { text:instrument.running && panel.grants.some(g=>g.name==="desktop_capture" && g.enabled) ? "С локальным согласием" : "Доступ закрыт";color:instrument.ink;size:13;Layout.fillWidth:true }
+                Txt { text:qsTranslate("ModuleInstrument", "Screen capture");strong:true }
+                Txt { text:instrument.running && panel.grants.some(g=>g.name==="desktop_capture" && g.enabled) ? qsTranslate("ModuleInstrument", "With local consent") : qsTranslate("ModuleInstrument", "Access blocked");color:instrument.ink;size:13;Layout.fillWidth:true }
             }
         }
     }
@@ -96,7 +96,7 @@ Rectangle {
             }
             Txt {
                 Layout.fillWidth: true; size: 14
-                text: !instrument.running ? "App Server остановлен" : instrument.module.ready ? "Готов к запросу" : "Анализ недоступен"
+                text: !instrument.running ? qsTranslate("ModuleInstrument", "App Server stopped") : instrument.module.ready ? qsTranslate("ModuleInstrument", "Ready for requests") : qsTranslate("ModuleInstrument", "Analysis unavailable")
             }
         }
     }

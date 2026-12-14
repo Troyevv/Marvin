@@ -17,13 +17,13 @@ QtObject {
     readonly property string digits: Qt.platform.os === "windows" ? "Bahnschrift" : Theme.family
     function number(value, unit) {
         return typeof value === "number" && Number.isFinite(value)
-            ? value.toLocaleString(Qt.locale("ru_RU"), "f", Number.isInteger(value) ? 0 : 1) + (unit || "") : "—";
+            ? value.toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", Number.isInteger(value) ? 0 : 1) + (unit || "") : "—";
     }
     function tone(value) {
         return value === "danger" ? danger : value === "caution" ? caution : value === "success" ? good : ink;
     }
     function nodeState(node) {
-        return node.current ? "Вы здесь" : node.next ? "Следующий прыжок" : node.final ? "Конечная система"
-            : node.state === "visited" ? "Пройдено" : node.state === "unconfirmed" ? "Продвижение неизвестно" : "Впереди";
+        return node.current ? qsTranslate("FlightTheme", "You are here") : node.next ? qsTranslate("FlightTheme", "Next jump") : node.final ? qsTranslate("FlightTheme", "Destination system")
+            : node.state === "visited" ? qsTranslate("FlightTheme", "Travelled") : node.state === "unconfirmed" ? qsTranslate("FlightTheme", "Progress unknown") : qsTranslate("FlightTheme", "Ahead");
     }
 }

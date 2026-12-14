@@ -105,6 +105,10 @@ def main():
     startup_trace.begin_update()
     startup_trace.mark("viewer.start")
     app = QGuiApplication([])
+    from marvin.ui.language import install
+    from marvin.core.language import resolve
+    from .transaction import PROFILE
+    install(resolve(PROFILE))
     theme, phase, *extra = sys.argv[1:]
     progress = Progress(theme, phase, json.loads(extra[0]) if extra else {},
                         float(extra[1]) if extra else None)

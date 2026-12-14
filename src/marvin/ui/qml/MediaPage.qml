@@ -35,7 +35,7 @@ Item {
     readonly property real headerBottom:narrow?102:66
     readonly property real availableHeight:Math.max(0,(viewport?.height??height)-60)
     readonly property var periods:["day","week","month","year","all"]
-    readonly property var titles:["День","Неделя","Месяц","Год","Всё время"]
+    readonly property var titles:[qsTranslate("MediaPage", "Day"),qsTranslate("MediaPage", "Week"),qsTranslate("MediaPage", "Month"),qsTranslate("MediaPage", "Year"),qsTranslate("MediaPage", "All time")]
     implicitHeight:surface.height
     function request() {
         if(testing || tab===2)return
@@ -176,7 +176,7 @@ Item {
                 x:rootMedia.narrow?0:Math.max(brand.width+30,(parent.width-width)/2)
                 y:rootMedia.narrow?44:0;spacing:rootMedia.narrow?0:12
                 Repeater {
-                    model:["Сейчас играет","Моя музыка","Настройки"]
+                    model:[qsTranslate("MediaPage", "Now playing"),qsTranslate("MediaPage", "My music"),qsTranslate("MediaPage", "Settings")]
                     MediaButton {
                         required property int index
                         required property string modelData

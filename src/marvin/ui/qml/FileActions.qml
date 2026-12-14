@@ -14,18 +14,18 @@ Disclosure {
     readonly property bool plan:method!=="read"
     function grant(name) {return panel.grants.some(g=>g.name===name && g.enabled)}
     readonly property bool allowed:plan ? grant("operations") && grant("system_file_changes") : grant("system_file_read")
-    title:"Работа с файлами и очистка"
-    Pair { Layout.fillWidth:true; label:"Область";value:view.folder }
-    Choice { id:choice;Layout.fillWidth:true;model:["Посмотреть фрагмент файла","Скопировать","Переместить","Создать текст","Заменить текст","В Корзину","Удалить окончательно","Очистить кандидатов сканирования","Очистить Корзину в выбранной области"]; onCurrentIndexChanged:view.result=({}) }
-    Entry { id:path;visible: !["cleanup","empty_recycle"].includes(view.method); Layout.fillWidth:true;maximumLength:2048;placeholderText:"Путь относительно выбранной папки" }
-    Entry { id:dest;visible:["copy","move"].includes(view.method);Layout.fillWidth:true;maximumLength:2048;placeholderText:"Новый относительный путь" }
-    TextArea { id:body; visible:["create_text","replace_text"].includes(view.method); Layout.fillWidth:true; wrapMode:TextEdit.Wrap; placeholderText:"Текст файла"; color:Theme.text; background:Rectangle {color:Theme.bg;radius:6;border.color:Theme.border} }
+    title:qsTranslate("FileActions", "Files and cleanup")
+    Pair { Layout.fillWidth:true; label:qsTranslate("FileActions", "Scope");value:view.folder }
+    Choice { id:choice;Layout.fillWidth:true;model:[qsTranslate("FileActions", "View file excerpt"),qsTranslate("FileActions", "Copy"),qsTranslate("FileActions", "Move"),qsTranslate("FileActions", "Create text"),qsTranslate("FileActions", "Replace text"),qsTranslate("FileActions", "Move to Recycle Bin"),qsTranslate("FileActions", "Delete permanently"),qsTranslate("FileActions", "Clean up scan candidates"),qsTranslate("FileActions", "Empty Recycle Bin in selected location")]; onCurrentIndexChanged:view.result=({}) }
+    Entry { id:path;visible: !["cleanup","empty_recycle"].includes(view.method); Layout.fillWidth:true;maximumLength:2048;placeholderText:qsTranslate("FileActions", "Path relative to selected folder") }
+    Entry { id:dest;visible:["copy","move"].includes(view.method);Layout.fillWidth:true;maximumLength:2048;placeholderText:qsTranslate("FileActions", "New relative path") }
+    TextArea { id:body; visible:["create_text","replace_text"].includes(view.method); Layout.fillWidth:true; wrapMode:TextEdit.Wrap; placeholderText:qsTranslate("FileActions", "File text"); color:Theme.text; background:Rectangle {color:Theme.bg;radius:6;border.color:Theme.border} }
     RowLayout {visible:!view.plan;Layout.fillWidth:true
-        Entry {id:offset; Layout.fillWidth:true;placeholderText:"Смещение в байтах";text:"0";validator:IntValidator {bottom:0} }
-        Entry {id:length; Layout.fillWidth:true;placeholderText:"Количество байтов";text:"4096";validator:IntValidator {bottom:1;top:8192} }
+        Entry {id:offset; Layout.fillWidth:true;placeholderText:qsTranslate("FileActions", "Byte offset");text:"0";validator:IntValidator {bottom:0} }
+        Entry {id:length; Layout.fillWidth:true;placeholderText:qsTranslate("FileActions", "Byte count");text:"4096";validator:IntValidator {bottom:1;top:8192} }
     }
-    Txt {visible:!view.allowed;Layout.fillWidth:true;wrapMode:Text.Wrap;color:Theme.amber;text:view.plan?"В настройках доступа разрешите изменения файлов и планы системных операций.":"В настройках доступа разрешите чтение файла с разовым подтверждением."}
-    MarvinButton {text:view.plan?"Посмотреть план":"Запросить просмотр";variant:"primary"
+    Txt {visible:!view.allowed;Layout.fillWidth:true;wrapMode:Text.Wrap;color:Theme.amber;text:view.plan?qsTranslate("FileActions", "Allow file changes and system operation plans in access settings."):qsTranslate("FileActions", "Allow file reading with one-time approval in access settings.")}
+    MarvinButton {text:view.plan?qsTranslate("FileActions", "View plan"):qsTranslate("FileActions", "Request preview");variant:"primary"
         enabled:view.allowed && !view.ticket && (view.method==="cleanup"?!!view.scan:view.method==="empty_recycle"||!!path.text)
         onClicked:{
             let data={method:view.method,root:view.folder,scope_id:view.scopeId,path:path.text||"."}

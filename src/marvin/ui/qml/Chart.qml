@@ -98,7 +98,7 @@ Canvas {
                 ctx.lineTo(right, y);
                 ctx.stroke();
                 ctx.textAlign = "center";
-                ctx.fillText(i === 4 ? "сейчас" : "−" + (period * (4 - i) / 4) + " с", left + (right - left) * i / 4, bottom + 20);
+                ctx.fillText(i === 4 ? qsTranslate("Chart", "now") : "−" + (period * (4 - i) / 4) + qsTranslate("Chart", " s"), left + (right - left) * i / 4, bottom + 20);
             }
             ctx.setLineDash([]);
         }

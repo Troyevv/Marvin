@@ -905,6 +905,8 @@ def worker():
 
 
 if __name__ == "__main__":
+    from marvin.core import language
+    language.activate(language.resolve(PROFILE))
     if len(sys.argv) == 3 and sys.argv[1] == "migrate":
         if not installed() or not JOURNAL.is_file():
             raise UpdateError("Миграция доступна только для текущего обновления установленной копии")

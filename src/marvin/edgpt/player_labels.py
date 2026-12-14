@@ -1,6 +1,7 @@
 """Player-facing vocabulary for normalized EDGPT facts."""
 
 import json
+from marvin.core.language import current
 from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
@@ -34,9 +35,9 @@ def utc_time(value):
 
 
 @cache
-def material_names():
+def material_names(code):
     return json.loads(
-        (Path(__file__).with_name("locales") / "materials.ru.json").read_text(
+        (Path(__file__).with_name("locales") / f"materials.{code}.json").read_text(
             encoding="utf-8"
         )
     )
@@ -45,8 +46,8 @@ def material_names():
 def material(value):
     if not isinstance(value, str):
         return ""
-    return material_names().get(value.casefold(), "") or (
-        name(value) if any("А" <= c <= "я" for c in value) else ""
+    return material_names(current()).get(value.casefold(), "") or (
+        name(value) if current() == "ru" and any("А" <= c <= "я" for c in value) else ""
     )
 
 
@@ -66,8 +67,15 @@ MISSION_KINDS = {
 }
 
 
+def localised(value):
+    text = name(value)
+    if current() == "en" and any("А" <= c <= "я" or c in "ёЁ" for c in text):
+        return ""
+    return text
+
+
 def mission_name(d):
-    local = name(d.get("LocalisedName"))
+    local = localised(d.get("LocalisedName"))
     if local:
         return local
     tokens = str(d.get("Name") or "").strip("$;").casefold().split("_")
@@ -79,7 +87,7 @@ def mission_name(d):
 
 
 def mission_goal(d):
-    target_type = name(d.get("TargetType_Localised"))
+    target_type = localised(d.get("TargetType_Localised"))
     raw_type = str(d.get("TargetType") or "").strip("$;").casefold()
     pirates = raw_type in {
         "pirate",

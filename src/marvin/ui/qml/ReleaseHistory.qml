@@ -31,7 +31,7 @@ ColumnLayout {
     function dateLabel(iso) {
         if (!iso) return ""
         const d = new Date(iso + "T12:00:00Z")
-        return d.toLocaleDateString(Qt.locale("ru_RU"), "d MMMM yyyy")
+        return d.toLocaleDateString(Qt.locale(Qt.uiLanguage || "ru_RU"), "d MMMM yyyy")
     }
     function blocks(urgent) {
         const groups = []
@@ -46,23 +46,23 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        MarvinButton { glyph: "caret-left"; text: "К обновлениям"; variant: "link"; onClicked: shell.go("settings", "", 4) }
+        MarvinButton { glyph: "caret-left"; text: qsTranslate("ReleaseHistory", "Updates"); variant: "link"; onClicked: shell.go("settings", "", 4) }
         Item { Layout.fillWidth: true }
-        Txt { visible: !journal.slim; text: "Установлено   " + (journal.update.current || ""); color: Theme.muted; size: 16 }
+        Txt { visible: !journal.slim; text: qsTranslate("ReleaseHistory", "Installed   ") + (journal.update.current || ""); color: Theme.muted; size: 16 }
     }
     RowLayout {
         Layout.fillWidth: true; spacing: 12
         ColumnLayout {
             Layout.fillWidth: true; spacing: 3
-            Txt { Layout.fillWidth: true; text: journal.scope === "offer" ? "Изменения обновления" : "История версий"; size: journal.slim ? 24 : 34; strong: true }
-            Txt { Layout.fillWidth: true; text: journal.scope === "offer" ? journal.update.current + "   →   " + (journal.update.target || journal.update.historyTarget || "") : "Установлено   " + journal.update.current; size: 18; color: Theme.muted; visible: journal.slim || journal.scope === "offer" }
+            Txt { Layout.fillWidth: true; text: journal.scope === "offer" ? qsTranslate("ReleaseHistory", "Changes in this update") : qsTranslate("ReleaseHistory", "Version history"); size: journal.slim ? 24 : 34; strong: true }
+            Txt { Layout.fillWidth: true; text: journal.scope === "offer" ? journal.update.current + "   →   " + (journal.update.target || journal.update.historyTarget || "") : qsTranslate("ReleaseHistory", "Installed   ") + journal.update.current; size: 18; color: Theme.muted; visible: journal.slim || journal.scope === "offer" }
         }
         Choice {
             objectName: "historyModuleFilter"
-            Accessible.name: "Фильтр по модулю"
+            Accessible.name: qsTranslate("ReleaseHistory", "Filter by module")
             Layout.minimumWidth: journal.slim ? 152 : 190
             Layout.preferredWidth: Layout.minimumWidth
-            model: journal.modules.map(m => m ? journal.selection.modules[m] : "Все модули")
+            model: journal.modules.map(m => m ? journal.selection.modules[m] : qsTranslate("ReleaseHistory", "All modules"))
             currentIndex: Math.max(0, journal.modules.indexOf(journal.selection.module || ""))
             onActivated: index => { journal.folded = ""; journal.request(journal.selection.version || "", journal.modules[index], 0, 0) }
         }
@@ -76,7 +76,7 @@ ColumnLayout {
         ColumnLayout {
             Layout.alignment: Qt.AlignTop; Layout.preferredWidth: journal.slim ? -1 : 275; Layout.fillWidth: journal.slim
             spacing: 6
-            Txt { visible: !journal.slim; text: "Выпуски"; strong: true; size: 18; Layout.bottomMargin: 5 }
+            Txt { visible: !journal.slim; text: qsTranslate("ReleaseHistory", "Releases"); strong: true; size: 18; Layout.bottomMargin: 5 }
             Repeater {
                 model: journal.slim ? [] : journal.releases
                 delegate: AbstractButton {
@@ -84,7 +84,7 @@ ColumnLayout {
                     required property var modelData
                     readonly property bool active: modelData.version === journal.selection.version
                     objectName: "historyVersion-" + modelData.version
-                    Accessible.name: modelData.version + (active && journal.expanded ? ", свернуть" : ", раскрыть")
+                    Accessible.name: modelData.version + (active && journal.expanded ? qsTranslate("ReleaseHistory", ", collapse") : qsTranslate("ReleaseHistory", ", expand"))
                     Layout.fillWidth: true; implicitHeight: 68; hoverEnabled: true
                     onClicked: journal.select(modelData.version)
                     background: Rectangle {
@@ -97,7 +97,7 @@ ColumnLayout {
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 2
                             Txt { text: selector.modelData.version; size: 19; strong: true; color: selector.active ? Theme.blue : Theme.text }
-                            Txt { text: journal.dateLabel(selector.modelData.date) + (selector.modelData.version === journal.update.current ? "  ·  Установлена" : ""); size: 16; color: Theme.muted }
+                            Txt { text: journal.dateLabel(selector.modelData.date) + (selector.modelData.version === journal.update.current ? qsTranslate("ReleaseHistory", "  ·  Installed") : ""); size: 16; color: Theme.muted }
                         }
                         Glyph { symbol: selector.active && journal.expanded ? "caret-down" : "caret-right"; Layout.preferredWidth: 15; Layout.preferredHeight: 15 }
                     }
@@ -106,30 +106,30 @@ ColumnLayout {
             Choice {
                 visible: journal.slim && journal.releases.length > 0
                 Layout.fillWidth: true
-                Accessible.name: "Выбор выпуска"
+                Accessible.name: qsTranslate("ReleaseHistory", "Select release")
                 model: journal.releases.map(r => r.version)
                 currentIndex: model.indexOf(journal.selection.version || "")
                 onActivated: index => { journal.folded = ""; journal.request(model[index], journal.selection.module || "", 0, journal.selection.offset || 0) }
             }
             RowLayout {
                 visible: journal.selection.indexPages > 1
-                MarvinButton { glyph: "caret-left"; hint: "Предыдущие выпуски"; enabled: journal.selection.offset > 0; onClicked: journal.request("", journal.selection.module, 0, journal.selection.offset - 1) }
-                MarvinButton { glyph: "caret-right"; hint: "Следующие выпуски"; enabled: journal.selection.offset + 1 < journal.selection.indexPages; onClicked: journal.request("", journal.selection.module, 0, journal.selection.offset + 1) }
+                MarvinButton { glyph: "caret-left"; hint: qsTranslate("ReleaseHistory", "Previous releases"); enabled: journal.selection.offset > 0; onClicked: journal.request("", journal.selection.module, 0, journal.selection.offset - 1) }
+                MarvinButton { glyph: "caret-right"; hint: qsTranslate("ReleaseHistory", "Next releases"); enabled: journal.selection.offset + 1 < journal.selection.indexPages; onClicked: journal.request("", journal.selection.module, 0, journal.selection.offset + 1) }
             }
         }
         ColumnLayout {
             Layout.alignment: Qt.AlignTop; Layout.fillWidth: true; spacing: journal.slim ? 10 : 16
-            Txt { visible: !journal.selection.version; text: "Сохранённого описания пока нет."; size: 17; color: Theme.muted }
+            Txt { visible: !journal.selection.version; text: qsTranslate("ReleaseHistory", "No saved description yet."); size: 17; color: Theme.muted }
             RowLayout {
                 visible: !!journal.selection.version; Layout.fillWidth: true; spacing: 12
                 Txt { text: journal.selection.version || ""; size: journal.slim ? 24 : 34; strong: true }
                 Badge { text: (journal.selection.version || "").includes("preview") ? "Preview" : "Stable"; ink: Theme.blue }
-                Badge { visible: !!journal.selection.version && journal.selection.version === journal.update.current; text: "Установлена"; ink: Theme.green }
+                Badge { visible: !!journal.selection.version && journal.selection.version === journal.update.current; text: qsTranslate("ReleaseHistory", "Installed"); ink: Theme.green }
             }
             RowLayout {
                 visible: !!journal.selection.version
                 Txt { text: journal.dateLabel(journal.selection.date); size: 18; color: Theme.muted }
-                MarvinButton { variant: "link"; glyph: journal.expanded ? "caret-down" : "caret-right"; text: journal.expanded ? "Свернуть" : "Развернуть"; onClicked: journal.select(journal.selection.version) }
+                MarvinButton { variant: "link"; glyph: journal.expanded ? "caret-down" : "caret-right"; text: journal.expanded ? qsTranslate("ReleaseHistory", "Collapse") : qsTranslate("ReleaseHistory", "Expand"); onClicked: journal.select(journal.selection.version) }
             }
             Repeater {
                 model: journal.expanded ? journal.entries.filter(r => !!r.message) : []
@@ -140,7 +140,7 @@ ColumnLayout {
                 Layout.fillWidth: true; spacing: 12
                 RowLayout {
                     Glyph { symbol: "warning"; color: Theme.amber; Layout.preferredWidth: 23; Layout.preferredHeight: 23 }
-                    Txt { text: "Важно при обновлении"; size: 21; strong: true }
+                    Txt { text: qsTranslate("ReleaseHistory", "Important update information"); size: 21; strong: true }
                     Rectangle { Layout.fillWidth: true; color: Theme.amber; opacity: .44; implicitHeight: 1 }
                 }
                 GridLayout {
@@ -153,7 +153,7 @@ ColumnLayout {
                 objectName: "historyWhatsNew"
                 visible: journal.expanded && journal.blocks(false).length > 0
                 Layout.fillWidth: true; spacing: 12
-                Txt { text: "Что нового"; size: 21; strong: true }
+                Txt { text: qsTranslate("ReleaseHistory", "What’s new"); size: 21; strong: true }
                 Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
             }
             GridLayout {
@@ -164,9 +164,9 @@ ColumnLayout {
             }
             RowLayout {
                 visible: journal.expanded && journal.selection.pages > 1
-                MarvinButton { glyph: "caret-left"; hint: "Предыдущие изменения"; enabled: journal.selection.page > 0; onClicked: journal.request(journal.selection.version, journal.selection.module, journal.selection.page - 1, journal.selection.offset) }
+                MarvinButton { glyph: "caret-left"; hint: qsTranslate("ReleaseHistory", "Previous changes"); enabled: journal.selection.page > 0; onClicked: journal.request(journal.selection.version, journal.selection.module, journal.selection.page - 1, journal.selection.offset) }
                 Txt { text: (journal.selection.page+1) + " / " + journal.selection.pages; color: Theme.muted }
-                MarvinButton { glyph: "caret-right"; hint: "Следующие изменения"; enabled: journal.selection.page+1 < journal.selection.pages; onClicked: journal.request(journal.selection.version, journal.selection.module, journal.selection.page + 1, journal.selection.offset) }
+                MarvinButton { glyph: "caret-right"; hint: qsTranslate("ReleaseHistory", "Next changes"); enabled: journal.selection.page+1 < journal.selection.pages; onClicked: journal.request(journal.selection.version, journal.selection.module, journal.selection.page + 1, journal.selection.offset) }
             }
         }
     }

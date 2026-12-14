@@ -10,7 +10,7 @@ ColumnLayout {
 
     function percentLabel(value) {
         const n = Math.floor(value * 10) / 10
-        return n.toLocaleString(Qt.locale("ru_RU"), "f", Number.isInteger(n) ? 0 : 1) + "%"
+        return n.toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", Number.isInteger(n) ? 0 : 1) + "%"
     }
 
     GridLayout {
@@ -27,7 +27,7 @@ ColumnLayout {
                 objectName: "resource-" + modelData
                 readonly property var percent: readings.hardware[modelData]
                 readonly property bool critical: percent != null && percent >= readings.warningPercent
-                readonly property string display: percent == null ? "Нет данных" : readings.percentLabel(percent)
+                readonly property string display: percent == null ? qsTranslate("HardwareReadings", "No data") : readings.percentLabel(percent)
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignTop
                 spacing: 3
@@ -53,7 +53,7 @@ ColumnLayout {
                 }
                 StatusLabel {
                     visible: meter.critical; Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: meter.width
-                    glyph: "warning"; label: "Высокая нагрузка"; ink: Theme.danger
+                    glyph: "warning"; label: qsTranslate("HardwareReadings", "High load"); ink: Theme.danger
                 }
             }
         }
@@ -62,7 +62,7 @@ ColumnLayout {
     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
     RowLayout {
         Layout.fillWidth: true; spacing: 7
-        Txt { text: "Диски"; strong: true }
+        Txt { text: qsTranslate("HardwareReadings", "Disks"); strong: true }
         Badge { visible: readings.hardware.disks != null; text: String(readings.volumes.length) }
         Item { Layout.fillWidth: true }
         StatusLabel {
@@ -70,7 +70,7 @@ ColumnLayout {
             glyph: "clock"; label: Theme.observationTime(readings.hardware.disksMeasuredAt*1000)
         }
     }
-    Txt { visible: !readings.volumes.length; text: "Нет данных о дисках"; color: Theme.muted }
+    Txt { visible: !readings.volumes.length; text: qsTranslate("HardwareReadings", "No disk data"); color: Theme.muted }
     GridLayout {
         id: volumeList
         Layout.fillWidth: true
@@ -86,7 +86,7 @@ ColumnLayout {
                 objectName: "volume-" + (modelData.path || "")
                 readonly property var percent: modelData.percent
                 readonly property bool critical: percent != null && percent >= readings.warningPercent
-                readonly property string title: [modelData.path,modelData.label].filter(Boolean).join("  ") || "Локальный том"
+                readonly property string title: [modelData.path,modelData.label].filter(Boolean).join("  ") || qsTranslate("HardwareReadings", "Local volume")
                 Layout.fillWidth: true; Layout.alignment: Qt.AlignTop; spacing: 8
                 Glyph {
                     symbol: "hard-drives"; color: volume.critical ? Theme.danger : Theme.blue
@@ -97,21 +97,21 @@ ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true
                         Txt { Layout.fillWidth: true; text: volume.title; strong: true; size: 15 }
-                        Badge { visible: !!volume.modelData.system; text: "Системный"; ink: Theme.blue }
+                        Badge { visible: !!volume.modelData.system; text: qsTranslate("HardwareReadings", "System"); ink: Theme.blue }
                     }
                     Bar {
                         objectName: "usage-" + (volume.modelData.path || "")
                         Layout.fillWidth: true; implicitHeight: 7
                         value: volume.percent ?? 0; ink: volume.critical ? Theme.danger : Theme.blue
                         Accessible.role: Accessible.Indicator
-                        Accessible.name: volume.percent == null ? "Заполнение неизвестно" : "Занято " + readings.percentLabel(volume.percent)
+                        Accessible.name: volume.percent == null ? qsTranslate("HardwareReadings", "Usage unknown") : qsTranslate("HardwareReadings", "Used ") + readings.percentLabel(volume.percent)
                     }
                     Flow {
                         Layout.fillWidth: true; Layout.preferredHeight: implicitHeight; spacing: 8
-                        Txt { text: volume.modelData.free == null ? "Свободный объём неизвестен" : Theme.diskSize(volume.modelData.free) + " свободно"; size: 14 }
-                        Txt { text: volume.percent == null ? "Заполнение неизвестно" : readings.percentLabel(volume.percent) + " занято"; color: volume.critical ? Theme.danger : Theme.muted; size: 14 }
+                        Txt { text: volume.modelData.free == null ? qsTranslate("HardwareReadings", "Free space unknown") : Theme.diskSize(volume.modelData.free) + qsTranslate("HardwareReadings", " free"); size: 14 }
+                        Txt { text: volume.percent == null ? qsTranslate("HardwareReadings", "Usage unknown") : readings.percentLabel(volume.percent) + qsTranslate("HardwareReadings", " used"); color: volume.critical ? Theme.danger : Theme.muted; size: 14 }
                     }
-                    StatusLabel { visible: volume.critical; glyph: "warning"; label: "Мало места"; ink: Theme.danger }
+                    StatusLabel { visible: volume.critical; glyph: "warning"; label: qsTranslate("HardwareReadings", "Low space"); ink: Theme.danger }
                 }
             }
         }

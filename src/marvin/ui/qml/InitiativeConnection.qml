@@ -32,22 +32,22 @@ ColumnLayout {
         return canAsk ? "ask" : "manual"
     }
     readonly property var copyText: ({
-        inactive: shell.dotEnabled ? "Состояние подключения пока неизвестно" : "Инициатива Dot выключена",
-        approved: "Адрес подтверждён. Ожидается регистрация Dot.",
-        permission: "Чтобы Dot замечал изменения, разрешите передачу выбранных событий.",
-        notify: "Чтобы предложения появлялись на экране, разрешите уведомления Dot.",
-        approve: "Dot прислал адрес для инициативных событий. Подтвердите получателя.",
-        verify: "Marvin проверяет подключение к получателю.",
-        ready: "Доставка инициативы подключена",
-        waiting: "Запрос отправлен в Dot. Здесь появится адрес для подтверждения.",
-        ask: "Отправьте Dot запрос на подключение инициативы.",
-        manual: "Для подключения вставьте инструкцию в Dot, где вы создаёте фоновые задачи.",
-        isolated: Categories.isolated,
-        expired: Categories.expired,
+        inactive: shell.dotEnabled ? qsTranslate("InitiativeConnection", "Connection status unknown") : qsTranslate("InitiativeConnection", "Dot initiative off"),
+        approved: qsTranslate("InitiativeConnection", "Address confirmed. Waiting for Dot registration."),
+        permission: qsTranslate("InitiativeConnection", "Allow sharing selected events so Dot can detect changes."),
+        notify: qsTranslate("InitiativeConnection", "Allow Dot notifications to see suggestions on screen."),
+        approve: qsTranslate("InitiativeConnection", "Dot sent an address for proactive events. Confirm the recipient."),
+        verify: qsTranslate("InitiativeConnection", "Marvin is checking the recipient connection."),
+        ready: qsTranslate("InitiativeConnection", "Initiative delivery connected"),
+        waiting: qsTranslate("InitiativeConnection", "Request sent to Dot. The address will appear here for confirmation."),
+        ask: qsTranslate("InitiativeConnection", "Ask Dot to connect initiative."),
+        manual: qsTranslate("InitiativeConnection", "Paste the instructions in Dot where you create background tasks."),
+        isolated: Categories.isolated(),
+        expired: Categories.expired(),
         challenge: Categories.verification(sub),
-        delivery: (sub?.subscribed ? "Подписка действует. " : "") + "Последняя доставка не удалась. Проверьте сеть и журнал канала.",
-        pending: "Dot ответил на запрос. Ожидаем регистрацию события от облачного клиента. Проверьте триггер в существующей задаче.",
-        recover: "Регистрация не завершена. Проверьте журнал и запросите регистрацию в существующей задаче Dot."
+        delivery: (sub?.subscribed ? qsTranslate("InitiativeConnection", "Subscription active. ") : "") + qsTranslate("InitiativeConnection", "Last delivery failed. Check network and channel log."),
+        pending: qsTranslate("InitiativeConnection", "Dot replied. Waiting for the cloud client to register the event. Check the trigger in the existing task."),
+        recover: qsTranslate("InitiativeConnection", "Registration incomplete. Check the log and request registration in the existing Dot task.")
     })
     readonly property bool retry: ["expired","recover","challenge","pending"].includes(stage) && !sub?.subscribed
     readonly property int step: ["permission","notify"].includes(stage) ? 0 :
@@ -62,18 +62,18 @@ ColumnLayout {
             Layout.fillWidth: true
             glyph: connection.stage === "ready" ? "plugs-connected" : "plug"
             ink: connection.stage === "ready" ? Theme.green : ["recover","approve","verify","expired","challenge","delivery"].includes(connection.stage) ? Theme.amber : Theme.muted
-            label: ({ready:"Доставка инициативы подключена", inactive:"Доставка инициативы выключена",
-                permission:"Доступ к инициативе закрыт", notify:"Уведомления отключены",
-                approve:"Ожидает подтверждения", approved:"Ожидает регистрации Dot",
-                verify:"Проверяется подключение", waiting:"Ожидает ответа Dot",
-                expired:"Срок подписки истёк", challenge:"Ошибка проверки получателя",
-                pending:"Ожидаем регистрацию Dot", delivery:"Ошибка доставки", isolated:Categories.isolated,
-                recover:"Требуется подключение"})[connection.stage] || "Доставка инициативы не подключена"
+            label: ({ready:qsTranslate("InitiativeConnection", "Initiative delivery connected"), inactive:qsTranslate("InitiativeConnection", "Initiative delivery off"),
+                permission:qsTranslate("InitiativeConnection", "Initiative access blocked"), notify:qsTranslate("InitiativeConnection", "Notifications disabled"),
+                approve:qsTranslate("InitiativeConnection", "Pending approval"), approved:qsTranslate("InitiativeConnection", "Awaiting Dot registration"),
+                verify:qsTranslate("InitiativeConnection", "Checking connection"), waiting:qsTranslate("InitiativeConnection", "Awaiting Dot response"),
+                expired:qsTranslate("InitiativeConnection", "Subscription expired"), challenge:qsTranslate("InitiativeConnection", "Recipient verification error"),
+                pending:qsTranslate("InitiativeConnection", "Waiting for Dot registration"), delivery:qsTranslate("InitiativeConnection", "Delivery failed"), isolated:Categories.isolated(),
+                recover:qsTranslate("InitiativeConnection", "Connection required")})[connection.stage] || qsTranslate("InitiativeConnection", "Initiative delivery disconnected")
         }
         MarvinButton {
             objectName: "overviewInitiativeSettings"
-            glyph: "gear-six"; variant: "link"; text: connection.width >= 360 ? "Настройки" : ""
-            hint: "Открыть настройки инициативы Dot"; typeSize: 13
+            glyph: "gear-six"; variant: "link"; text: connection.width >= 360 ? qsTranslate("InitiativeConnection", "Settings") : ""
+            hint: qsTranslate("InitiativeConnection", "Open Dot initiative settings"); typeSize: 13
             onClicked: connection.openSettings()
         }
     }
@@ -82,12 +82,12 @@ ColumnLayout {
         Layout.fillWidth: true
         glyph: connection.stage === "ready" ? "check-circle" : connection.retry || connection.stage === "delivery" ? "warning" : "plug"
         ink: connection.stage === "ready" ? Theme.green : connection.stage === "recover" ? Theme.amber : Theme.muted
-        label: connection.configuring ? (Categories.subscriptionStates[connection.sub?.state] || "Подключение инициативы") : connection.copyText[connection.stage]
+        label: connection.configuring ? (Categories.subscriptionStates()[connection.sub?.state] || qsTranslate("InitiativeConnection", "Initiative connection")) : connection.copyText[connection.stage]
     }
     RowLayout {
         visible: connection.configuring && !connection.compact; Layout.fillWidth: true; spacing: 5
         Repeater {
-            model: ["Доступ","Запрос","Проверка"]
+            model: [qsTranslate("InitiativeConnection", "Access"),qsTranslate("InitiativeConnection", "Request"),qsTranslate("InitiativeConnection", "Check")]
             ColumnLayout {
                 id: milestone
                 required property int index
@@ -112,7 +112,7 @@ ColumnLayout {
     }
     ColumnLayout {
         visible: !connection.compact && connection.stage === "approve"; Layout.fillWidth: true; spacing: 2
-        Txt { text: "Получатель"; size: 13; color: Theme.muted }
+        Txt { text: qsTranslate("InitiativeConnection", "Recipient"); size: 13; color: Theme.muted }
         Txt { Layout.fillWidth: true; text: connection.sub?.pending_url || ""; size: 14; wrapMode: Text.WrapAnywhere }
     }
     Flow {
@@ -122,22 +122,22 @@ ColumnLayout {
             objectName: "askDotToConnect"
             visible: connection.canAsk && !connection.inFlight && (connection.stage === "ask" || connection.retry)
             enabled: !panel.dotSending
-            glyph: "plug"; variant: "primary"; text: "Подключить через Dot"
+            glyph: "plug"; variant: "primary"; text: qsTranslate("InitiativeConnection", "Connect via Dot")
             onClicked: panel.dotAction("connect_initiative","",{})
         }
         EventApprovalButton {
             buttonName: "approveDotReceiver"
-            visible: connection.stage === "approve"; glyph: "shield-check"; variant: "primary"; text: "Подтвердить адрес"
+            visible: connection.stage === "approve"; glyph: "shield-check"; variant: "primary"; text: qsTranslate("InitiativeConnection", "Confirm address")
             approvalAction: "approve_initiative"; lease: connection.sub
         }
         MarvinButton {
             visible: connection.retry && connection.setup?.state === "answered" && !!connection.setup?.id
-            text: "Ответ Dot"; variant: "link"; onClicked: panel.messageDetails("dot:" + connection.setup.id)
+            text: qsTranslate("InitiativeConnection", "Dot response"); variant: "link"; onClicked: panel.messageDetails("dot:" + connection.setup.id)
         }
         MarvinButton {
             objectName: "copyDotSetup"
             visible: connection.stage === "manual" || connection.retry
-            glyph: "copy"; text: "Скопировать инструкцию"; variant: connection.canAsk ? "link" : "primary"
+            glyph: "copy"; text: qsTranslate("InitiativeConnection", "Copy instructions"); variant: connection.canAsk ? "link" : "primary"
             onClicked: panel.copyInitiativeSetup()
         }
     }

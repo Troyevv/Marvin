@@ -7,7 +7,7 @@ import "."
 ApplicationWindow {
     id: shell
     objectName: "controlCenter"
-    title: Theme.profile.toUpperCase() + " · Центр управления"
+    title: Theme.profile.toUpperCase() + qsTranslate("Main", " · Control Center")
     visible: false
     WhatsNew { id: updateNews; window: shell }
     function showUpdateResult() { updateNews.open() }
@@ -354,7 +354,7 @@ ApplicationWindow {
                 }
                 Txt {
                     anchors.centerIn: parent
-                    text: "Центр управления"
+                    text: qsTranslate("Main", "Control Center")
                     size: 13
                     color: Theme.muted
                     visible: frame.width > 570 && !shell.updateTarget
@@ -371,13 +371,13 @@ ApplicationWindow {
                         glyph: "package"; selected: true
                         text: frame.width > 790 ? (shell.updateState.current || "") + "  →  " + shell.updateTarget :
                               frame.width > 607 ? shell.updateTarget : ""
-                        hint: "Обновление Marvin · " + (shell.updateState.current || "") + " → " + shell.updateTarget
+                        hint: qsTranslate("Main", "Marvin update · ") + (shell.updateState.current || "") + " → " + shell.updateTarget
                         Accessible.name: hint
                         onClicked: shell.go("settings", "", 4)
                     }
                     MarvinButton {
                         objectName: "indicatorChanges"
-                        glyph: "list-checks"; hint: "Посмотреть изменения"
+                        glyph: "list-checks"; hint: qsTranslate("Main", "View changes")
                         visible: frame.width >= 425
                         onClicked: shell.showChanges("offer")
                     }
@@ -394,7 +394,7 @@ ApplicationWindow {
                             height: shell.captionHeight
                             glyph: modelData
                             variant: "ghost"
-                            hint: ["Свернуть", "Изменить размер окна", "Скрыть центр управления"][index]
+                            hint: [qsTranslate("Main", "Collapse"), qsTranslate("Main", "Resize window"), qsTranslate("Main", "Hide Control Center")][index]
                             onClicked: index === 0 ? shell.showMinimized() : index === 2 ? panel.hideCenter() :
                                                                                            shell.visibility
                                                                                            === Window.Maximized
@@ -413,7 +413,7 @@ ApplicationWindow {
                 Txt { Layout.fillWidth: true; text: panel.prTestLabel || ""; strong: true; color: Theme.amber }
                 MarvinButton {
                     objectName: "reopenPrTesting"
-                    text: "Открыть приёмку"
+                    text: qsTranslate("Main", "Open PR Testing")
                     variant: "link"
                     onClicked: panel.openPrTesting()
                 }
@@ -444,22 +444,22 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         strong: true
                         color: Theme.amber
-                        text: (frame.width >= 660 ? "Автономная сессия · " + (commandBar.session.code || "") :
-                               "Сессия команд") + " · " + commandBar.remaining
+                        text: (frame.width >= 660 ? qsTranslate("Main", "Autonomous session · ") + (commandBar.session.code || "") :
+                               qsTranslate("Main", "Command session")) + " · " + commandBar.remaining
                     }
                     MarvinButton {
                         objectName: "commandSessionHistory"
                         glyph: "clock-counter-clockwise"
-                        text: frame.width >= 600 ? "История команд" : ""
-                        hint: "История команд"
+                        text: frame.width >= 600 ? qsTranslate("Main", "Command history") : ""
+                        hint: qsTranslate("Main", "Command history")
                         onClicked: shell.go("history", "", 1)
                     }
                     MarvinButton {
                         objectName: "stopCommandSession"
                         variant: "danger"
                         glyph: "stop-circle"
-                        text: frame.width >= 500 ? "Отозвать доступ к командам" : "Стоп"
-                        hint: "Остановить команды сессии и отозвать её ключ"
+                        text: frame.width >= 500 ? qsTranslate("Main", "Revoke command access") : qsTranslate("Main", "Stop")
+                        hint: qsTranslate("Main", "Stop session commands and revoke key")
                         onClicked: panel.stopCommandSession()
                     }
                 }
@@ -478,7 +478,7 @@ ApplicationWindow {
                         x: workspace.rail ? 10 : 6; y: workspace.rail ? 18 : 4
                         columns: workspace.rail ? 1 : 6; spacing:workspace.rail ? 6 : 2
                         Repeater {
-                            model: [["overview","Обзор","squares-four"],["modules","Модули","cube"],["tasks","Задачи","stack"],["history","История","clock-counter-clockwise"],["settings","Настройки","gear-six"],["media","Медиа","media"]]
+                            model: [["overview",qsTranslate("Main", "Overview"),"squares-four"],["modules",qsTranslate("Main", "Modules"),"cube"],["tasks",qsTranslate("Main", "Tasks"),"stack"],["history",qsTranslate("Main", "History"),"clock-counter-clockwise"],["settings",qsTranslate("Main", "Settings"),"gear-six"],["media",qsTranslate("Main", "Media"),"media"]]
                             MarvinButton {
                                 id: link
                                 required property var modelData
@@ -490,7 +490,7 @@ ApplicationWindow {
                                 selected:(shell.page === "releaseHistory" ? "settings" : shell.page) === modelData[0]; variant:"ghost"
                                 ink:selected ? Theme.blue : Theme.muted
                                 readonly property bool offer: modelData[0] === "settings" && !!shell.updateTarget
-                                Accessible.name: hint + (offer ? ", доступно обновление " + shell.updateTarget : "")
+                                Accessible.name: hint + (offer ? qsTranslate("Main", ", update available ") + shell.updateTarget : "")
                                 onClicked: offer ? shell.go("settings", "", 4) : shell.go(modelData[0])
                                 Rectangle {
                                     objectName: link.offer ? "settingsUpdateDot" : ""
@@ -520,14 +520,14 @@ ApplicationWindow {
                         MarvinButton {
                             visible:workspace.rail || frame.width>975
                             width:workspace.rail ? nav.width-20 : implicitWidth
-                            text:shell.tunnel.phase === "unconfigured" ? "Настроить связь" : shell.connectionLabel
+                            text:shell.tunnel.phase === "unconfigured" ? qsTranslate("Main", "Set up connection") : shell.connectionLabel
                             hint:shell.connectionLabel;typeSize:13;glyph:"plug";variant:"ghost";ink:shell.connectionInk
                             onClicked:shell.go("settings")
                         }
                         MarvinButton {
                             width:workspace.rail ? nav.width-20 : implicitWidth
-                            glyph:"stop-circle"; text:workspace.rail ? "Отозвать доступ" : frame.width<585 ? "" : "Стоп"
-                            typeSize:13;ink:Theme.danger;variant:"ghost";hint:"Немедленно отключить удалённый доступ"
+                            glyph:"stop-circle"; text:workspace.rail ? qsTranslate("Main", "Revoke access") : frame.width<585 ? "" : qsTranslate("Main", "Stop")
+                            typeSize:13;ink:Theme.danger;variant:"ghost";hint:qsTranslate("Main", "Disable remote access immediately")
                             onClicked:panel.stopAccess()
                         }
                     }
@@ -560,14 +560,14 @@ ApplicationWindow {
                     RowLayout {
                         visible: shell.checkBriefing
                         DotSync { phase:"reading"; compact:true; Layout.preferredWidth:48; Layout.preferredHeight:38 }
-                        Txt { text: "Чтение настроек и сохранённого брифинга…"; color: Theme.muted }
+                        Txt { text: qsTranslate("Main", "Reading settings and saved briefing…"); color: Theme.muted }
                     }
                     Notice {
                         Layout.fillWidth: true
                         visible: !!dotConsent.notice
                         message: dotConsent.notice
                         MarvinButton {
-                            text: "Закрыть"
+                            text: qsTranslate("Main", "Close")
                             variant: "link"
                             onClicked: dotConsent.notice = ""
                         }
@@ -578,7 +578,7 @@ ApplicationWindow {
                         warning: true
                         message: panel.errorText
                         MarvinButton {
-                            text: "Закрыть"
+                            text: qsTranslate("Main", "Close")
                             variant: "link"
                             onClicked: panel.clearError()
                         }
@@ -678,12 +678,12 @@ ApplicationWindow {
                         color: panel.state.pid ? Theme.green : Theme.amber
                     }
                     Txt {
-                        text: panel.state.pid ? "Сервис работает" : "Запуск сервиса…"
+                        text: panel.state.pid ? qsTranslate("Main", "Service running") : qsTranslate("Main", "Starting service…")
                         color: Theme.muted
                         size: 13
                     }
                     Txt {
-                        text: "│   Локальный профиль"
+                        text: qsTranslate("Main", "│   Local profile")
                         color: Theme.muted
                         size: 13
                     }
@@ -693,7 +693,7 @@ ApplicationWindow {
                     MarvinButton {
                         glyph: "tray"
                         objectName: "openLocalMenu"
-                        hint: "Меню Marvin"
+                        hint: qsTranslate("Main", "Marvin menu")
                         variant: "ghost"
                         onClicked: localMenu.open()
                     }
@@ -725,19 +725,19 @@ ApplicationWindow {
                     x: parent.width - width - 8
                     y: -height
                     LocalAction {
-                        text: "Скрыть центр управления"
+                        text: qsTranslate("Main", "Hide Control Center")
                         onTriggered: panel.hideCenter()
                     }
                     LocalAction {
-                        text: "Приостановить ввод · нет сеанса"
+                        text: qsTranslate("Main", "Pause input · no session")
                         enabled: false
                     }
                     LocalAction {
-                        text: "Отключить удалённый доступ"
+                        text: qsTranslate("Main", "Disable remote access")
                         onTriggered: panel.stopAccess()
                     }
                     LocalAction {
-                        text: "Завершить приложение"
+                        text: qsTranslate("Main", "Exit application")
                         onTriggered: panel.quitRuntime()
                     }
                 }
@@ -784,16 +784,16 @@ ApplicationWindow {
             }
             Pair {
                 Layout.fillWidth: true
-                label: "Объект"
+                label: qsTranslate("Main", "Body")
                 value: auditDetail.entry.subject || "—"
             }
             Pair {
                 Layout.fillWidth: true
-                label: "Время"
+                label: qsTranslate("Main", "Time")
                 value: Theme.stamp(auditDetail.entry.at)
             }
             MarvinButton {
-                text: "Закрыть"
+                text: qsTranslate("Main", "Close")
                 objectName: "closeAuditDetail"
                 onClicked: auditDetail.close()
             }
@@ -827,7 +827,7 @@ ApplicationWindow {
             visible: !!fixtureWindow.challengeImage
         }
         property bool desktopMode: false
-        title: desktopMode ? "Desktop · Тестовое окно" : "Marvin R1.1 · Тестовое окно"
+        title: desktopMode ? qsTranslate("Main", "Desktop · Test window") : qsTranslate("Main", "Marvin R1.1 · Test window")
         width: 480
         height: 260
         color: Theme.bg
@@ -854,7 +854,7 @@ ApplicationWindow {
                 Rectangle { width: 8; height: 16; color: "#12e5cf" }
             }
             Txt {
-                text: "Проверка передачи пикселей"
+                text: qsTranslate("Main", "Pixel transfer test")
                 color: Theme.muted
             }
         }

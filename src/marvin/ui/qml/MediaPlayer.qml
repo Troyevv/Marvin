@@ -47,12 +47,12 @@ Item {
     readonly property bool motion:panel.preferences.animations && panel.preferences.mediaMotion
     readonly property bool active: visible && !!Window.window?.visible && Window.window.visibility!==Window.Minimized
     readonly property bool live:!!session.source
-    readonly property string track:session.title || (live?"Без названия":"Нет активной медиасессии")
+    readonly property string track:session.title || (live?qsTranslate("MediaPlayer", "Untitled"):qsTranslate("MediaPlayer", "No active media session"))
     readonly property bool playing:!!session.playing
     readonly property real u:page?(shortPage?.60:.66):expanded?.51:.393
     readonly property color ink:scene.accent
-    readonly property string reason:"Плеер не поддерживает это действие"
-    readonly property string mixer:session.volumeReason || "Не удалось однозначно определить аудиосессию приложения"
+    readonly property string reason:qsTranslate("MediaPlayer", "Player does not support this action")
+    readonly property string mixer:session.volumeReason || qsTranslate("MediaPlayer", "Could not identify a unique app audio session")
     readonly property string bindingKey:(session.source||"")+"/"+(session.token||"")
     property double now:Date.now()
     readonly property var point:session.position==null?null:Math.min(session.duration||Infinity,session.position+
@@ -108,7 +108,7 @@ Item {
             visible:!player.compact && !player.demo;width:parent.width;height:191*player.u
             cursorShape:Qt.PointingHandCursor
             activeFocusOnTab:true
-            Accessible.role:Accessible.Button;Accessible.name:"Сведения о композиции"
+            Accessible.role:Accessible.Button;Accessible.name:qsTranslate("MediaPlayer", "Track information")
             function showInfo(){player.describe(player.track,player.session.artist,player.session.album)}
             onClicked:showInfo()
             Keys.onReturnPressed:showInfo()
@@ -124,7 +124,7 @@ Item {
         }
         MediaText { objectName:"mediaClock";visible:!player.compact;y:243*player.u;px:22*player.u;text:M.clock(player.point);font.features:{"tnum":1} }
         MediaText { visible:!player.compact;y:243*player.u;px:22*player.u;anchors.right:parent.right;text:M.clock(player.session.duration);font.features:{"tnum":1} }
-        MediaText { visible:!seek.visible && !player.compact;y:211*player.u;px:23*player.u;text:"Позиция недоступна";color:Theme.muted }
+        MediaText { visible:!seek.visible && !player.compact;y:211*player.u;px:23*player.u;text:qsTranslate("MediaPlayer", "Position unavailable");color:Theme.muted }
         Row {
             visible:!player.compact
             anchors.horizontalCenter:parent.horizontalCenter;y:285*player.u
@@ -140,7 +140,7 @@ Item {
                     accent:player.ink;circle:index===2;flatInk:!circle
                     symbol:"media-"+modelData;iconSize:Math.min((circle?44:39)*player.u,width*.62)
                     ink:on?accent:Theme.warm?"#fff1df":"#f3fcff"
-                    hint:["Случайный порядок","Предыдущий трек",player.playing?"Пауза":"Воспроизвести","Следующий трек","Повтор"][index]
+                    hint:[qsTranslate("MediaPlayer", "Shuffle"),qsTranslate("MediaPlayer", "Previous track"),player.playing?qsTranslate("MediaPlayer", "Pause"):qsTranslate("MediaPlayer", "Play"),qsTranslate("MediaPlayer", "Next track"),qsTranslate("MediaPlayer", "Repeat")][index]
                     reason:player.can(modelData) || (circle && player.can("toggle"))?"":player.reason
                     onClicked:if(!reason)player.command(player.can(modelData)?modelData:"toggle")
                     Rectangle { visible:parent.on;anchors.horizontalCenter:parent.horizontalCenter;y:parent.height*.76;width:10*player.u;height:width;radius:width/2;color:player.ink }
@@ -156,7 +156,7 @@ Item {
             readonly property real end:player.page?width-58:694*player.u
             MediaButton {
                 flatInk:true;x:player.page?0:38*player.u;width:62*player.u;height:parent.height;symbol:player.session.muted?"media-muted":"media-volume"
-                iconSize:36*player.u;hint:player.session.muted?"Включить звук":"Выключить звук"
+                iconSize:36*player.u;hint:player.session.muted?qsTranslate("MediaPlayer", "Unmute"):qsTranslate("MediaPlayer", "Mute")
                 accent:player.ink;reason:player.session.volume==null?player.mixer:""
                 onClicked:if(!reason)player.command("mute",player.session.muted?0:1)
             }
@@ -188,11 +188,11 @@ Item {
             }
         }
     }
-    MediaText { visible:player.compact&&!player.playing;x:313;y:20;px:11;text:"Пауза" }
-    MediaText { visible:player.page;x:player.inset;y:player.heroBottom+player.gap;px:24;strong:true;text:"Недавно" }
+    MediaText { visible:player.compact&&!player.playing;x:313;y:20;px:11;text:qsTranslate("MediaPlayer", "Pause") }
+    MediaText { visible:player.page;x:player.inset;y:player.heroBottom+player.gap;px:24;strong:true;text:qsTranslate("MediaPlayer", "Recent") }
     MediaText {
         visible:player.page&&!player.recent.length;x:player.inset;y:historyGrid.y;px:17;width:player.room
-        wrapMode:Text.Wrap;color:Theme.muted;text:player.session.collecting===false?"Сбор истории выключен":"Здесь появятся прослушанные композиции"
+        wrapMode:Text.Wrap;color:Theme.muted;text:player.session.collecting===false?qsTranslate("MediaPlayer", "History collection off"):qsTranslate("MediaPlayer", "Your recent tracks will appear here")
     }
     FontMetrics { id:recentMetrics;font.family:Theme.family;font.bold:true;font.pixelSize:15 }
     Grid {

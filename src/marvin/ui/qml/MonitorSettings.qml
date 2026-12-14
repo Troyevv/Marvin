@@ -3,7 +3,7 @@ import QtQuick.Layouts
 
 Disclosure {
     id: settings
-    title: "Фоновый мониторинг"
+    title: qsTranslate("MonitorSettings", "Background monitoring")
     property var choices: ({})
     property string ticket: ""
     Component.onCompleted: ticket=panel.inspectPage("system_monitor",{page:"settings"})
@@ -12,7 +12,7 @@ Disclosure {
         function onInspectionReady(id,value) { if (id===settings.ticket && value.settings) settings.choices=value.settings }
     }
     Repeater {
-        model:[["resources","Ресурсы компьютера"],["gpu","Загрузка GPU и видеопамять"],["temperatures","Температуры"],["processes","Процессы и история нагрузки"],["network","Адаптеры, соединения и трафик"],["services","Службы Windows"],["applications","Установленные приложения"],["disks","Накопители и свободное место"]]
+        model:[["resources",qsTranslate("MonitorSettings", "PC resources")],["gpu",qsTranslate("MonitorSettings", "GPU usage and video memory")],["temperatures",qsTranslate("MonitorSettings", "Temperatures")],["processes",qsTranslate("MonitorSettings", "Processes and load history")],["network",qsTranslate("MonitorSettings", "Adapters, connections and traffic")],["services",qsTranslate("MonitorSettings", "Windows services")],["applications",qsTranslate("MonitorSettings", "Installed apps")],["disks",qsTranslate("MonitorSettings", "Drives and free space")]]
         RowLayout {
             required property var modelData
             Layout.fillWidth:true

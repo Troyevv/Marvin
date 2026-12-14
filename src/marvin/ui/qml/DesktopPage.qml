@@ -23,42 +23,42 @@ ColumnLayout {
     readonly property bool failed: !active && !!last.status && !success
     readonly property color signal: active ? (info.phase === "consent" ? Theme.amber : Theme.blue) : success ? Theme.green : failed ? Theme.danger : ink
     readonly property var names: ({
-            idle: "Ожидание запроса",
-            resolving: "Проверка цели",
-            consent: "Нужно ваше согласие",
-            capturing: "Идёт захват",
-            delivering: "Передача изображения",
-            prepared: "Снимок подготовлен",
-            cancelled: "Запрос отменён",
-            permission_denied: "Доступ отклонён",
-            timeout: "Время истекло",
-            stale_target: "Цель изменилась",
-            unsupported: "Захват недоступен",
-            source_unavailable: "Источник недоступен",
-            busy: "Захват занят",
-            size_limit: "Превышен размер"
+            idle: qsTranslate("DesktopPage", "Waiting for request"),
+            resolving: qsTranslate("DesktopPage", "Checking target"),
+            consent: qsTranslate("DesktopPage", "Consent required"),
+            capturing: qsTranslate("DesktopPage", "Capturing"),
+            delivering: qsTranslate("DesktopPage", "Sharing image"),
+            prepared: qsTranslate("DesktopPage", "Screenshot ready"),
+            cancelled: qsTranslate("DesktopPage", "Request cancelled"),
+            permission_denied: qsTranslate("DesktopPage", "Access denied"),
+            timeout: qsTranslate("DesktopPage", "Timed out"),
+            stale_target: qsTranslate("DesktopPage", "Target changed"),
+            unsupported: qsTranslate("DesktopPage", "Capture unavailable"),
+            source_unavailable: qsTranslate("DesktopPage", "Source unavailable"),
+            busy: qsTranslate("DesktopPage", "Capture busy"),
+            size_limit: qsTranslate("DesktopPage", "Size limit exceeded")
         })
     readonly property var hints: ({
-            idle: "Ассистент сможет запросить один кадр выбранной цели.",
-            resolving: "Проверяется доступность выбранного окна или монитора.",
-            consent: "Проверьте цель и получателя в локальном окне.",
-            capturing: "Windows формирует кадр зафиксированной цели.",
-            delivering: "Перед выдачей проверяются цель и разрешение.",
-            prepared: "PNG подготовлен для ответа получателю.",
-            stale_target: "Обновите список и запросите снимок нужной цели ещё раз.",
-            timeout: "Для новой попытки потребуется новое согласие.",
-            permission_denied: "Проверьте права доступа перед новым запросом.",
-            unsupported: "Эта среда не поддерживает выбранный способ захвата.",
-            cancelled: "Для продолжения нужен новый запрос.",
-            source_unavailable: "Проверьте, что окно открыто и сеанс Windows разблокирован.",
-            busy: "Дождитесь завершения текущего запроса.",
-            size_limit: "Запросите меньшую область рабочего стола."
+            idle: qsTranslate("DesktopPage", "The assistant can request one frame of the selected target."),
+            resolving: qsTranslate("DesktopPage", "Checking that the selected window or monitor is available."),
+            consent: qsTranslate("DesktopPage", "Check the target and recipient in the local window."),
+            capturing: qsTranslate("DesktopPage", "Windows is capturing the specified target."),
+            delivering: qsTranslate("DesktopPage", "Checking target and permission before sharing."),
+            prepared: qsTranslate("DesktopPage", "PNG ready for the recipient."),
+            stale_target: qsTranslate("DesktopPage", "Refresh the list and request another screenshot of the target."),
+            timeout: qsTranslate("DesktopPage", "Another attempt requires new consent."),
+            permission_denied: qsTranslate("DesktopPage", "Check permissions before requesting again."),
+            unsupported: qsTranslate("DesktopPage", "This environment does not support the selected capture method."),
+            cancelled: qsTranslate("DesktopPage", "A new request is required."),
+            source_unavailable: qsTranslate("DesktopPage", "Check that the window is open and Windows is unlocked."),
+            busy: qsTranslate("DesktopPage", "Wait for the current request to finish."),
+            size_limit: qsTranslate("DesktopPage", "Request a smaller desktop area.")
         })
     readonly property real maxDelay: Math.max(1, ...history.map(e => e.elapsed_ms || 0))
     readonly property var captureGrant: panel.grants.find(g => g.name === "desktop_capture") || ({})
     readonly property int stage: ["resolving", "consent", "capturing", "delivering"].indexOf(active ? info.phase : failed ? last.end_phase : "")
     function duration(ms) {
-        return ms == null ? "—" : (ms / 1000).toLocaleString(Qt.locale("ru_RU"), "f", 2) + " с";
+        return ms == null ? "—" : (ms / 1000).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", 2) + qsTranslate("DesktopPage", " s");
     }
     function refreshOnOpen() {
         if (visible && running && panel.desktopInventoryState === "unloaded")
@@ -83,19 +83,19 @@ ColumnLayout {
                 Layout.fillWidth: true
                 SectionTitle {
                     Layout.fillWidth: true
-                    title: "Карта рабочего стола"
+                    title: qsTranslate("DesktopPage", "Desktop map")
                     glyph: "desktop-focus"
                     ink: desk.ink
                 }
                 Txt {
                     visible: desk.displays.length > 0
-                    text: "Экранов: " + desk.displays.length + (desk.width > 800 && panel.desktopObservedAt ? "  ·  " + Theme.observationTime(panel.desktopObservedAt) : "")
+                    text: qsTranslate("DesktopPage", "Displays: ") + desk.displays.length + (desk.width > 800 && panel.desktopObservedAt ? "  ·  " + Theme.observationTime(panel.desktopObservedAt) : "")
                     color: Theme.muted
                     size: 13
                 }
                 MarvinButton {
                     glyph: "arrows-clockwise"
-                    hint: "Обновить список экранов и окон"
+                    hint: qsTranslate("DesktopPage", "Refresh displays and windows")
                     Accessible.name: hint
                     variant: "ghost"
                     enabled: desk.running && panel.desktopInventoryState !== "loading"
@@ -121,8 +121,8 @@ ColumnLayout {
                         required property var modelData
                         enabled: desk.running
                         selected: panel.desktopFilter === modelData.id
-                        text: modelData.label + (modelData.primary ? " · основной" : "") + " · " + modelData.dpi + " DPI"
-                        hint: "Физические координаты: " + modelData.bounds.x + ", " + modelData.bounds.y
+                        text: modelData.label + (modelData.primary ? qsTranslate("DesktopPage", " · primary") : "") + " · " + modelData.dpi + " DPI"
+                        hint: qsTranslate("DesktopPage", "Physical coordinates: ") + modelData.bounds.x + ", " + modelData.bounds.y
                         typeSize: 13
                         onClicked: panel.restrictDesktop(modelData.id)
                     }
@@ -133,12 +133,12 @@ ColumnLayout {
                 Txt {
                     Layout.fillWidth: true
                     strong: true
-                    text: "Окна приложений"
+                    text: qsTranslate("DesktopPage", "Application windows")
                     size: 16
                 }
                 Badge { text: String(desk.windows.length); visible: desk.windows.length > 0 }
                 MarvinButton {
-                    text: desk.width < 630 ? "Тестовое окно" : "Открыть тестовое окно"
+                    text: desk.width < 630 ? qsTranslate("DesktopPage", "Test window") : qsTranslate("DesktopPage", "Open test window")
                     variant: "link"
                     onClicked: panel.showCaptureFixture()
                 }
@@ -162,7 +162,7 @@ ColumnLayout {
                     hoverEnabled: true
                     activeFocusOnTab: true
                     enabled: desk.running && !modelData.minimized
-                    Accessible.name: modelData.label + " · PID " + modelData.pid + (chosen ? " · Выбрано" : "")
+                    Accessible.name: modelData.label + " · PID " + modelData.pid + (chosen ? qsTranslate("DesktopPage", " · Selected") : "")
                     onActiveFocusChanged: if (activeFocus)
                         windowList.positionViewAtIndex(index, ListView.Contain)
                     required property int index
@@ -209,7 +209,7 @@ ColumnLayout {
                         }
                         Badge {
                             visible: !!win.modelData.active || !!win.modelData.minimized
-                            text: win.modelData.minimized ? "Свёрнуто" : "В фокусе"
+                            text: win.modelData.minimized ? qsTranslate("DesktopPage", "Minimised") : qsTranslate("DesktopPage", "Focused")
                             ink: win.modelData.minimized ? Theme.muted : Theme.green
                         }
                         Glyph {
@@ -225,14 +225,14 @@ ColumnLayout {
                 visible: !desk.windows.length
                 Layout.fillWidth: true
                 color: Theme.muted
-                text: panel.desktopInventoryState === "unavailable" ? "Проверьте доступность сеанса Windows и обновите список." : "Доступных окон пока нет."
+                text: panel.desktopInventoryState === "unavailable" ? qsTranslate("DesktopPage", "Check the Windows session and refresh the list.") : qsTranslate("DesktopPage", "No windows available yet.")
             }
             Txt {
                 visible: !!desk.front
                 Layout.fillWidth: true
                 size: 12
                 color: Theme.muted
-                text: "Фокус указан на момент обновления списка."
+                text: qsTranslate("DesktopPage", "Focus shown at last refresh.")
             }
             Rectangle {
                 Layout.fillWidth: true
@@ -247,13 +247,13 @@ ColumnLayout {
                 }
                 Txt {
                     Layout.fillWidth: true
-                    text: panel.desktopFilter ? "Ограничение · " + (desk.selection?.label || "Цель недоступна") : "Цель выбирает ассистент"
+                    text: panel.desktopFilter ? qsTranslate("DesktopPage", "Restriction · ") + (desk.selection?.label || qsTranslate("DesktopPage", "Target unavailable")) : qsTranslate("DesktopPage", "Assistant selects target")
                     strong: true
                 }
                 MarvinButton {
                     visible: !!panel.desktopFilter
                     variant: "link"
-                    text: "Снять ограничение"
+                    text: qsTranslate("DesktopPage", "Remove restriction")
                     onClicked: panel.restrictDesktop("")
                 }
             }
@@ -261,7 +261,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 size: 13
                 color: panel.desktopFilter && (!desk.selection || desk.selection.minimized) ? Theme.amber : Theme.muted
-                text: !panel.desktopFilter ? "Выберите монитор или окно, чтобы ограничить допустимую цель." : !desk.selection || desk.selection.minimized ? "Источник недоступен. Выберите другую цель или снимите ограничение." : "Допустимая область: " + desk.selection.bounds.width + " × " + desk.selection.bounds.height + " px · (" + desk.selection.bounds.x + ", " + desk.selection.bounds.y + ")"
+                text: !panel.desktopFilter ? qsTranslate("DesktopPage", "Select a monitor or window to restrict the allowed target.") : !desk.selection || desk.selection.minimized ? qsTranslate("DesktopPage", "Source unavailable. Choose another target or remove the restriction.") : qsTranslate("DesktopPage", "Allowed area: ") + desk.selection.bounds.width + " × " + desk.selection.bounds.height + " px · (" + desk.selection.bounds.x + ", " + desk.selection.bounds.y + ")"
             }
         }
         ColumnLayout {
@@ -295,7 +295,7 @@ ColumnLayout {
                     }
                     Txt {
                         Layout.fillWidth: true
-                        text: "Однократный захват"
+                        text: qsTranslate("DesktopPage", "One-time capture")
                         size: 17
                         strong: true
                     }
@@ -306,14 +306,14 @@ ColumnLayout {
                 }
                 Txt {
                     Layout.fillWidth: true
-                    text: desk.running ? (!desk.active && !desk.last.status && !desk.captureGrant.enabled ? "Доступ закрыт" : desk.names[desk.outcome] || "Запрос завершён") : "Захват выключен"
+                    text: desk.running ? (!desk.active && !desk.last.status && !desk.captureGrant.enabled ? qsTranslate("DesktopPage", "Access blocked") : desk.names[desk.outcome] || qsTranslate("DesktopPage", "Request complete")) : qsTranslate("DesktopPage", "Capture off")
                     size: desk.width < 650 ? 25 : 31
                     strong: true
                     color: Theme.text
                 }
                 Txt {
                     Layout.fillWidth: true
-                    text: desk.running ? (!desk.active && !desk.last.status && !desk.captureGrant.enabled ? "Разрешите запрос снимка Windows в настройках ниже." : desk.hints[desk.outcome] || "") : "Включите модуль для новых запросов."
+                    text: desk.running ? (!desk.active && !desk.last.status && !desk.captureGrant.enabled ? qsTranslate("DesktopPage", "Allow Windows screenshot requests below.") : desk.hints[desk.outcome] || "") : qsTranslate("DesktopPage", "Enable the module for new requests.")
                     color: Theme.muted
                 }
                 DesktopPipeline {
@@ -331,7 +331,7 @@ ColumnLayout {
                     ColumnLayout {
                         spacing: 1
                         Txt {
-                            text: "После согласия"
+                            text: qsTranslate("DesktopPage", "After approval")
                             color: Theme.muted
                             size: 12
                         }
@@ -344,12 +344,12 @@ ColumnLayout {
                     ColumnLayout {
                         spacing: 1
                         Txt {
-                            text: "Размер PNG"
+                            text: qsTranslate("DesktopPage", "PNG size")
                             color: Theme.muted
                             size: 12
                         }
                         Txt {
-                            text: desk.subject.png_bytes ? Math.ceil(desk.subject.png_bytes / 1024) + " КиБ" : "—"
+                            text: desk.subject.png_bytes ? Math.ceil(desk.subject.png_bytes / 1024) + qsTranslate("DesktopPage", " KiB") : "—"
                             size: 23
                             strong: true
                         }
@@ -374,7 +374,7 @@ ColumnLayout {
                 spacing: 8
                 pad: 18
                 SectionTitle {
-                    title: "Разрешения"
+                    title: qsTranslate("DesktopPage", "Permissions")
                     glyph: "shield-check"
                     ink: Theme.blue
                 }
@@ -397,12 +397,12 @@ ColumnLayout {
             Layout.fillWidth: true
             SectionTitle {
                 Layout.fillWidth: true
-                title: "История запросов"
+                title: qsTranslate("DesktopPage", "Request history")
                 glyph: "clock"
                 ink: desk.ink
             }
             Txt {
-                text: "Только метаданные"
+                text: qsTranslate("DesktopPage", "Metadata only")
                 size: 13
                 color: Theme.muted
             }
@@ -410,7 +410,7 @@ ColumnLayout {
         Txt {
             visible: !desk.history.length
             Layout.fillWidth: true
-            text: "Завершённых запросов пока нет. Здесь появятся цель, результат и время обработки."
+            text: qsTranslate("DesktopPage", "No completed requests yet. Target, result and processing time will appear here.")
             color: Theme.muted
         }
         Repeater {
@@ -439,7 +439,7 @@ ColumnLayout {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 240
                         strong: true
-                        text: modelData.target || "Запрос снимка"
+                        text: modelData.target || qsTranslate("DesktopPage", "Screenshot request")
                     }
                     RowLayout {
                         Glyph {
@@ -449,7 +449,7 @@ ColumnLayout {
                             color: ok ? Theme.green : Theme.amber
                         }
                         Txt {
-                            text: desk.names[modelData.status] || "Неизвестный результат"
+                            text: desk.names[modelData.status] || qsTranslate("DesktopPage", "Unknown result")
                             color: ok ? Theme.green : Theme.amber
                         }
                     }
@@ -464,7 +464,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Txt {
                         Layout.fillWidth: true
-                        text: (modelData.recipient || "") + (modelData.png_bytes ? "  ·  " + Math.ceil(modelData.png_bytes / 1024) + " КиБ" : "")
+                        text: (modelData.recipient || "") + (modelData.png_bytes ? "  ·  " + Math.ceil(modelData.png_bytes / 1024) + qsTranslate("DesktopPage", " KiB") : "")
                         size: 13
                         color: Theme.muted
                     }
@@ -474,7 +474,7 @@ ColumnLayout {
                         height: 4
                         radius: 2
                         color: Theme.border
-                        Accessible.name: "Длительность относительно самого долгого запроса в списке"
+                        Accessible.name: qsTranslate("DesktopPage", "Duration relative to the longest request listed")
                         Rectangle {
                             width: parent.width * (modelData.elapsed_ms || 0) / desk.maxDelay
                             height: 4

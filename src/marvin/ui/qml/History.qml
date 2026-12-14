@@ -48,18 +48,18 @@ ColumnLayout {
     }
     Heading {
         Layout.fillWidth: true
-        title: shell.commandHistory ? "История команд" : "История"
-        subtitle: "Ответы, операции и журнал локальных подтверждений."
+        title: shell.commandHistory ? qsTranslate("History", "Command history") : qsTranslate("History", "History")
+        subtitle: qsTranslate("History", "Responses, operations and local approval log.")
         MarvinButton {
-            text: history.width > 700 ? "Экспортировать" : ""
-            hint: "Экспортировать историю"
+            text: history.width > 700 ? qsTranslate("History", "Export") : ""
+            hint: qsTranslate("History", "Export history")
             glyph: "download-simple"
             onClicked: exportDialog.open()
         }
     }
     FileDialog {
         id: exportDialog
-        title: "Экспортировать историю"
+        title: qsTranslate("History", "Export history")
         fileMode: FileDialog.SaveFile
         defaultSuffix: "json"
         nameFilters: ["JSON (*.json)"]
@@ -70,7 +70,7 @@ ColumnLayout {
         pad: 18
         spacing: 14
         MarvinButton {
-            text: shell.commandHistory ? "Вернуться ко всем событиям" : "История команд"
+            text: shell.commandHistory ? qsTranslate("History", "Back to all events") : qsTranslate("History", "Command history")
             glyph: "clock-counter-clockwise"
             onClicked: shell.commandHistory = !shell.commandHistory
         }
@@ -82,7 +82,7 @@ ColumnLayout {
                 visible: !shell.commandHistory
                 Layout.fillWidth: true
                 Layout.preferredWidth: 400
-                labels: ["Всё", "Ответы", "Действия", "Аудит"]
+                labels: [qsTranslate("History", "All"), qsTranslate("History", "Responses"), qsTranslate("History", "Actions"), qsTranslate("History", "Audit")]
                 counts: [null, history.counts.message, history.counts.action, history.counts.audit]
                 selected: history.category
                 onPick: index => {
@@ -95,14 +95,14 @@ ColumnLayout {
                 Layout.preferredWidth: 380
                 Entry {
                     id: search
-                    placeholderText: "Поиск по истории…"
+                    placeholderText: qsTranslate("History", "Search history…")
                     maximumLength: 200
                     Layout.fillWidth: true
                     onTextEdited: debounce.restart()
                 }
                 Choice {
                     visible: !shell.commandHistory
-                    model: ["Все модули", "Система", "EDGPT", "Desktop", "Marvin", "Codex", "Dot"]
+                    model: [qsTranslate("History", "All modules"), qsTranslate("History", "System"), "EDGPT", "Desktop", "Marvin", "Codex", "Dot"]
                     currentIndex: history.group
                     onActivated: index => {
                         history.group = index;
@@ -117,7 +117,7 @@ ColumnLayout {
             onTriggered: history.reset()
         }
         Txt {
-            text: "Последние события"
+            text: qsTranslate("History", "Recent events")
             color: Theme.muted
             size: 13
         }
@@ -162,7 +162,7 @@ ColumnLayout {
                         spacing: 3
                         Badge {
                             text: modelData.delivery ? Theme.status(modelData.delivery) : modelData.kind === "audit"
-                                                       ? "Аудит" : "Действие"
+                                                       ? qsTranslate("History", "Audit") : qsTranslate("History", "Action")
                             ink: modelData.delivery ? Theme.green : Theme.muted
                         }
                         Txt {
@@ -173,7 +173,7 @@ ColumnLayout {
                     }
                     MarvinButton {
                         glyph: "caret-right"
-                        hint: "Подробности записи"
+                        hint: qsTranslate("History", "Entry details")
                         variant: "ghost"
                         onClicked: shell.inspect(modelData)
                     }
@@ -184,8 +184,8 @@ ColumnLayout {
             visible: !history.entries.length
             Layout.fillWidth: true
             glyph: "magnifying-glass"
-            title: "Записи не найдены"
-            detail: "Попробуйте изменить запрос или выбрать другой фильтр."
+            title: qsTranslate("History", "No entries found")
+            detail: qsTranslate("History", "Try another search or filter.")
             filters: true
             onResetRequested: {
                 search.text = "";
@@ -198,7 +198,7 @@ ColumnLayout {
         RowLayout {
             visible: history.next > 0 || history.previous.length > 0
             MarvinButton {
-                text: "Назад"
+                text: qsTranslate("History", "Back")
                 enabled: history.previous.length > 0
                 onClicked: {
                     history.before = history.previous[history.previous.length - 1];
@@ -207,7 +207,7 @@ ColumnLayout {
                 }
             }
             MarvinButton {
-                text: "Далее"
+                text: qsTranslate("History", "Next")
                 enabled: history.next > 0
                 onClicked: {
                     history.previous = history.previous.concat([history.before]);

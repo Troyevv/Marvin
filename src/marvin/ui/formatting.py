@@ -159,7 +159,7 @@ def markdown_blocks(text):
 
 
 def display_number(value, precision=15):
-    """Russian display notation for typed values. The persisted payload stays numeric."""
+    """Locale-specific display notation for typed values. The persisted payload stays numeric."""
     from decimal import Decimal
 
     if value is None:
@@ -168,14 +168,17 @@ def display_number(value, precision=15):
         return str(value)
     if value == 0:
         return "0"
+    from marvin.core.language import current
+    from PySide6.QtCore import QLocale
+    locale = QLocale(current())
     rounded = Decimal(format(value, f".{max(1, min(16, precision))}g"))
     if abs(rounded) < Decimal("0.000001"):
         mantissa, exponent = format(rounded.normalize(), "E").split("E")
-        return (mantissa.replace(".", ",") + "e" + str(int(exponent))).replace("-", "−")
+        return (mantissa.replace(".", locale.decimalPoint()) + "e" + str(int(exponent))).replace("-", "−")
     grouped = format(rounded, ",f")
     if "." in grouped:
         grouped = grouped.rstrip("0").rstrip(".")
-    return grouped.translate(str.maketrans({",": " ", ".": ",", "-": "−"}))
+    return grouped.translate(str.maketrans({",": " " if current() == "ru" else locale.groupSeparator(), ".": locale.decimalPoint(), "-": "−"}))
 
 
 def response_blocks(rich, fallback):
