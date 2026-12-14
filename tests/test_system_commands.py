@@ -47,6 +47,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         self.ops = self.jobs.operations = Operations(stores["core"], stores["system"],
                                                     lambda epoch: probe.check("operations", epoch))
         registry = Registry(stores, EventBus(), self.access, self.jobs, probe)
+        self.registry = registry
         self.system = registry.modules["system"]
         await registry.change("system", True)
         self.addAsyncCleanup(self.system.stop)
@@ -324,6 +325,35 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                 await requires_decision("stopped", proof)
                 admin.assert_not_called()
                 self.assertEqual(shell.call_count, 4)
+
+    async def test_pr_session_diagnostics_over_http(self):
+        from marvin.pr_testing.isolation import MARKER
+
+        (self.jobs.profile / MARKER).touch()
+        self.gateway = create_server(self.system.probe, self.port, self.jobs, self.ops, self.registry)
+        with self.assertLogs("marvin.system.commands", level="INFO") as captured, patch.object(
+                command_windows, "run", return_value=CommandOutput(status="exited", exit_code=0)):
+            async with self.client() as client:
+                first = await client.call_tool("system_prepare_command", self.args)
+                key = first.meta[SESSION_META]
+                oid = first.structuredContent["data"]["operation_id"]
+                self.ops.decide(oid, self.ops.get(oid).digest, True, start_session=True)
+                self.jobs.wake.set()
+                follow = dict(self.args, use_session=True, idempotency_key="private-retry")
+                missing = await client.call_tool("system_prepare_command", follow)
+                self.assertEqual(missing.structuredContent["code"], "permission_denied")
+                wrong = await client.call_tool("system_prepare_command", follow, meta={SESSION_META: "wrong-secret"})
+                self.assertTrue(wrong.isError)
+                accepted = await client.call_tool("system_prepare_command", follow, meta={SESSION_META: key})
+                self.assertFalse(accepted.isError)
+        log = "\n".join(captured.output)
+        for secret in (key, "wrong-secret", "private-retry", self.args["command"], oid):
+            self.assertFalse(secret in log)
+        self.assertIn("issued=True outgoing=present error=False", log)
+        self.assertIn("request=" + missing.structuredContent["request_id"] + " use=True active=True", log)
+        self.assertIn("incoming=absent sdk=False check=missing", log)
+        self.assertIn("incoming=present sdk=True check=mismatch", log)
+        self.assertIn("incoming=present sdk=True check=validated", log)
 
     async def test_session_queue_and_restart(self):
         from marvin.system.commands import Commands

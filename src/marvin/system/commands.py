@@ -4,6 +4,8 @@ import asyncio
 from collections import OrderedDict
 from dataclasses import dataclass
 import hmac
+import json
+import logging
 import math
 import secrets
 import os
@@ -23,6 +25,8 @@ from marvin.core.config import Model
 from marvin.core.file_plan import Identifier
 from marvin.core.operations import canonical, sha
 from marvin.mcp.probe import Key, READ, Result, result
+from marvin.mcp.results import call_id
+from marvin.pr_testing.isolation import is_test_profile
 
 from . import command_uac
 
@@ -140,7 +144,7 @@ class Commands:
     def inspect(self, plan):
         self.check(elevated=plan.elevation)
 
-    def prepare(self, step, key, elevated=False, *, offer=False, credential=None):
+    def prepare(self, step, key, elevated=False, *, offer=False, credential=None, trace=None):
         epoch = self.check(elevated=elevated)
         if not WINDOWS:
             raise ValueError("unsupported")
@@ -159,8 +163,14 @@ class Commands:
             active = self.session
             if (elevated or not active or not isinstance(credential, str) or not credential.isascii()
                     or not hmac.compare_digest(credential, self._key(active.root))):
+                if trace is not None:
+                    trace["check"] = "mismatch" if active else "inactive"
                 raise ValueError("permission_denied")
+            if trace is not None:
+                trace["check"] = "matched"
             root = self._require_session(active.root).root
+            if trace is not None:
+                trace["check"] = "validated"
 
         offered = None
         def build(oid, profile, expires):
@@ -241,7 +251,45 @@ class Commands:
                              verification_code=op.plan.verification_code, session_expires=self._expires(op.plan))
 
 
+def _key_status(meta):
+    if not isinstance(meta, dict) or SESSION_META not in meta:
+        return "absent"
+    value = meta[SESSION_META]
+    return "present" if isinstance(value, str) and value else "invalid"
+
+
+async def _trace_command(context, use_session, active):
+    """PR Testing only. The SDK has already read and cached this HTTP body."""
+    request = context.request
+    params = json.loads(await request.body())["params"]
+    meta = params.get("_meta")
+    trace = dict(request=call_id.get(), use=use_session, active=bool(active and active.remaining() > 0),
+                 meta=isinstance(meta, dict), incoming=_key_status(meta),
+                 sdk=hasattr(context.meta, SESSION_META), check="unused", issued=False)
+
+    def sent(body):
+        # Examine the serialized JSON-RPC response, never the public data.meta.
+        try:
+            result = json.loads(body).get("result")
+        except (ValueError, AttributeError):
+            result = None
+        if not isinstance(result, dict):
+            logging.getLogger(__name__).info("command_session request=%s outgoing=unknown", trace["request"])
+            return
+        logging.getLogger(__name__).info(
+            "command_session request=%s use=%s active=%s meta=%s incoming=%s sdk=%s "
+            "check=%s issued=%s outgoing=%s error=%s",
+            trace["request"], trace["use"], trace["active"], trace["meta"], trace["incoming"],
+            trace["sdk"], trace["check"], trace["issued"], _key_status(result.get("_meta")),
+            bool(result.get("isError")),
+        )
+
+    request.scope["marvin.command_trace"] = sent
+    return trace
+
+
 def register(gateway, commands):
+    testing = is_test_profile(commands.module.jobs.profile)
     required = (("always", "operations", "additional"), ("always", "jobs", "additional"))
 
     @gateway.guarded("system_command", conditions=required + (
@@ -285,12 +333,19 @@ def register(gateway, commands):
             context = None
         credential = None
         active = commands.session
+        trace = None
+        if testing and getattr(context, "request", None) is not None:
+            trace = await _trace_command(context, use_session, active)
         if use_session or (use_session is None and not elevated and active and active.remaining() > 0):
             credential = getattr(getattr(context, "meta", None), SESSION_META, None)
             if use_session and not credential:
+                if trace is not None:
+                    trace["check"] = "missing"
                 raise ValueError("permission_denied")
         data, issued = await asyncio.to_thread(commands.prepare, step, idempotency_key, elevated,
-                                               offer=context is not None, credential=credential)
+                                               offer=context is not None, credential=credential, trace=trace)
+        if trace is not None:
+            trace["issued"] = bool(issued)
         if credential is not None:
             commands.module.jobs.wake.set()
         document = result(data, "operations")
