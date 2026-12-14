@@ -93,6 +93,8 @@ async def run(monitor):
 
     deadlines = monitor.inventory_deadlines
     sensor_sampled = None
+    from .transitions import Changes
+    changes = Changes()
     previous_space = {}
     last_apps = None
     checked = {}
@@ -240,7 +242,8 @@ async def run(monitor):
                         if loss >= max(2 * 1024**3, int(.05 * item.facts.capacity_bytes)):
                             await asyncio.to_thread(module.store.run, publish_loss, item, loss, now - previous[1], authorize)
                     previous_space[key] = epoch, now, free
-            seq = await asyncio.to_thread(module.store.run, history.save, uuid4().hex, category, reports, rows, authorize)
+            transitions = changes.observe(category, reports, rows, epoch)
+            seq = await asyncio.to_thread(module.store.run, history.save, uuid4().hex, category, reports, rows, authorize, transitions)
             module.bus.publish("system", seq)
             module.changed.set()
             if deadlines.get(category) is reservation:

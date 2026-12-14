@@ -46,6 +46,8 @@ class EDGPT(Module):
         self.probe = probe
         from .session_events import SessionEvents
         self.session_events = SessionEvents(store, self.session_authority) if store else None
+        from .initiative import FlightEvents
+        self.flight_events = FlightEvents()
         self.session_delivery = {"counts": {}, "error": None}
 
     def read_sources(self):
@@ -57,6 +59,22 @@ class EDGPT(Module):
         if self.store is None or self.state == "stopped":
             raise ValueError("source_unavailable")
         return Notebook(self.store).search({"text": text or None}, archived, cursor, 20)
+
+    def flight_scope(self, subject):
+        from .live import current_session
+        with self.game.read() as (db, c):
+            _, session = current_session(self, db, c)
+            if (not session or session["closed"] or self.game_running is not True
+                    or not self.game.session_live(self.game.scope_context(db, c, session["scope"], session["id"]),
+                                                  {"game_running": True})
+                    or not db.execute("""SELECT 1 FROM session_event_streams s JOIN observations o
+                        ON s.generation=o.generation WHERE o.seq=? AND s.subject=? AND s.closed=0""",
+                                      (session["last_seq"], subject)).fetchone()):
+                raise ValueError("permission_denied")
+            return session["scope"]
+
+    def authorize_observation(self, kind, subject):
+        self.flight_scope(subject)
 
     def session_authority(self):
         if self.probe is None:
@@ -120,6 +138,13 @@ class EDGPT(Module):
             self.available, self.revision, self.last_observation = c.status_health
             self.metrics = metrics
             self.last_report = time.monotonic()
+        if not (more or projecting or staged["more"]) and self.publish_observation and self.game_running:
+            if self.store.run(lambda db: self.flight_events.observe(self, db, datetime.fromisoformat(now()))):
+                self.session_events.drain(self.publish_observation, source=c.source, game_running=self.game_running,
+                                          game_started=self.game.game_started, force=True)
+        else:
+            if not self.game_running:
+                self.flight_events.context = None
         return more or projecting or staged["more"]
 
     async def collect(self):

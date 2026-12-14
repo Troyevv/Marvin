@@ -80,6 +80,7 @@ class FileAnalytics:
         self.scope = files.scope
         self.native_factory, self.guard_factory = native_factory, guard_factory
         self.snapshots = {}
+        self.growth_baseline = None
         self.requests = {}
         self.pending = {}
         self.lock = threading.RLock()
@@ -386,6 +387,52 @@ class FileAnalytics:
                     snapshot.completed = snapshot.created + status["elapsed_ns"] / 1e9
         return status
 
+    def _growth(self, snapshot, status, identifier, request):
+        """Keep only one comparable root total, never paths or file rows on disk."""
+        from datetime import UTC, datetime
+        from marvin.core.observations import enqueue
+        from .transitions import signal
+
+        if request["directory"] != "." or snapshot.directory != ".":
+            return False
+        page = self.snapshot_page(snapshot, status, identifier, request, lambda: self.authorize(request),
+                                  lambda: False, limit=1)
+        summary = page.get("summary")
+        if (page["visibility"] != "verified" or not page["fresh"] or not summary
+                or not summary["complete"] or summary["partial"] or any(page["coverage"].values())):
+            self.growth_baseline = None
+            return False
+        key = snapshot.selection, snapshot.epoch, self.scope.identity_for(snapshot.selection)
+        previous = self.growth_baseline
+        size = summary["logical_bytes"]
+        self.growth_baseline = key, snapshot.completed, size
+        if not previous or previous[0] != key or request.get("origin") == "dot":
+            return False
+        delta, duration = size - previous[2], snapshot.completed - previous[1]
+        if duration <= 0 or delta < max(1024**3, previous[2] // 10):
+            return False
+        item = signal("system.folder_growth", "snapshot." + snapshot.identifier, datetime.fromtimestamp(snapshot.completed, UTC),
+                      dict(scope_id=snapshot.selection, logical_growth_bytes=delta, interval_seconds=duration))
+
+        def save(db):
+            self.authorize(request)
+            db.execute("BEGIN IMMEDIATE")
+            enqueue(db, item)
+
+        self.files.store.run(save)
+        return True
+
+    def authorize_growth(self, subject):
+        with self.lock:
+            snapshot = self.snapshots.get(subject)
+            if snapshot is None or snapshot.directory != ".":
+                raise ValueError("permission_denied")
+            self.files.check("system_file_metadata", snapshot.epoch)
+            self.scope.current(snapshot.selection)
+            visibility = snapshot.guard.check()
+            if visibility["visibility"] != "verified" or not visibility["fresh"]:
+                raise ValueError("permission_denied")
+
     async def execute(self, identifier, plan, progress):
         request = plan[0]
         snapshot = None
@@ -440,6 +487,13 @@ class FileAnalytics:
                            state="resource_limit" if snapshot.stop_reason == "memory_pressure" else status["state"], completed_at=snapshot.completed)
             if receipt["state"] == "resource_limit" and getattr(snapshot.native, "historical", False):
                 await asyncio.to_thread(self._discard, snapshot)
+            if receipt["state"] == "completed" and isinstance(snapshot.native, NativeFileSnapshot):
+                try:
+                    if await asyncio.to_thread(self._growth, snapshot, status, identifier, request):
+                        self.module.changed.set()
+                except Exception as exc:
+                    self.growth_baseline = None
+                    logging.getLogger(__name__).warning("Folder comparison unavailable: %s", type(exc).__name__)
             if self.completed_callback:
                 try:
                     await self.completed_callback(identifier, receipt)

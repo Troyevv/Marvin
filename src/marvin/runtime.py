@@ -1071,6 +1071,10 @@ async def run(profile, headless, port):
             management.updates = Updates(management, port)
             stack.push_async_callback(management.updates.close)
             management.updates.start()
+            if requests and getattr(dot_module, "local_monitor", None):
+                from .core.initiative import Lifecycle
+                dot_module.local_monitor.lifecycle = Lifecycle(management)
+                dot_module.local_monitor.signal = requests.proactive.signal
             management.connect()
             stack.push_async_callback(management.catalogue.stop)
             management.catalogue.start()

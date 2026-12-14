@@ -1,6 +1,7 @@
 from marvin.core.contract import Manifest, Permission
 
 from marvin.core.observations import OUTBOX_SCHEMA, EventKind
+from .transitions import Cluster, NetworkLoss
 from .contracts import ErrorFacts, FolderGrowthFacts, FreeSpaceDropFacts, HealthFacts, LoadFacts, ResourceFacts, VolumeFacts
 from .file_analytics_migration import FILE_ANALYTICS_MIGRATION, INDEX_DATABASE
 from .analysis_events import KIND as FILE_ANALYSIS_COMPLETED, FileAnalysisFacts
@@ -66,6 +67,9 @@ DESCRIPTOR = Manifest(
     auxiliary_databases=(INDEX_DATABASE,),
     provider="marvin.system.module",
     event_kinds=(
+        EventKind("system.network_degraded", "system", "system_network", ("entered", "cleared"), NetworkLoss),
+        EventKind("system.log_error_cluster", "system", "system_event_metadata", ("point",), Cluster),
+        EventKind("system.disk_health_degraded", "system", "system_inventory", ("entered", "cleared"), HealthFacts),
         EventKind(FILE_ANALYSIS_COMPLETED, "system", "system_file_metadata", ("point",), FileAnalysisFacts, scoped=True),
         EventKind("system.folder_growth", "system", "system_file_metadata", ("point",), FolderGrowthFacts, scoped=True),
         EventKind("system.free_space_drop", "system", "system_inventory", ("point",), FreeSpaceDropFacts),

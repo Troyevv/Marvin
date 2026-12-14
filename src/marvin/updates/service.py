@@ -332,7 +332,8 @@ class Updates:
         if release.version in seen and seen[release.version] != release.sha256:
             self.offer = None
             raise UpdateError("Опубликован другой пакет с тем же номером версии")
-        if release.version not in seen:
+        new_offer = release.version not in seen
+        if new_offer:
             if len(seen) >= 20:
                 del seen[next(iter(seen))]
             seen[release.version] = release.sha256
@@ -342,6 +343,12 @@ class Updates:
             self.offer = None
             self.view.update(phase="error", knownTarget="", failedPhase="checking", message="Эта версия ранее не прошла проверку запуска")
             return
+        if new_offer and getattr(self.host, "requests", None):
+            from marvin.core.initiative import Release, stage
+            channel = self.view["channel"]
+            if await asyncio.to_thread(self.host.jobs.core.run, stage, "core.update_available",
+                                       release.sha256, channel, Release(version=release.version, channel=channel)):
+                self.host.requests.proactive.signal()
         if self.preferences.get("historyTarget") != release.version:
             self.set_story("offer", [])
         if notes.LEGACY_HINT in release.changes:

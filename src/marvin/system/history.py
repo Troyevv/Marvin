@@ -103,7 +103,7 @@ def inventory_row(row):
     return row
 
 
-def save(db, identifier, category, reports, rows, authorize):
+def save(db, identifier, category, reports, rows, authorize, changes=()):
     authorize()
     status = "complete"
     if any(r.issues for r in reports):
@@ -139,6 +139,8 @@ def save(db, identifier, category, reports, rows, authorize):
             )
             enqueue(db, Observation.model_validate(item.model_dump(mode="json")))
             ordinal += 1
+    for item in changes:
+        enqueue(db, item)
     expired = db.execute(
         "SELECT id FROM diagnostic_snapshots WHERE category=? ORDER BY seq DESC LIMIT -1 OFFSET ?",
         (category, RETAIN_PER_CATEGORY),

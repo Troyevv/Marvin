@@ -361,6 +361,9 @@ class Operations:
             (task_state, error, now(), oid),
         )
         audit(db, "operation." + state, oid)
+        if state == "needs_review":
+            from .initiative import Review, stage
+            stage(db, "core.operation_needs_review", oid, oid, Review(operation_id=oid))
 
     def center(self, compact=False, before=0, *, pending_only=False):
         def read(db):
