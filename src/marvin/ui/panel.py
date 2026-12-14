@@ -121,7 +121,7 @@ class RuntimePanel(QObject):
     setupMoved = Signal("QVariantMap")
     info = Signal(str)
 
-    def __init__(self, channel, access, profile, focus, shutdown, panel_token, opened=None):
+    def __init__(self, channel, access, profile, focus, shutdown, panel_token, opened=None, media_dirty=None):
         super().__init__()
         self.channel, self.access, self.profile = channel, access, profile
         self.focus_event, self.shutdown_event, self.token = focus, shutdown, panel_token
@@ -192,6 +192,7 @@ class RuntimePanel(QObject):
         self.placement = {}
         self.display_keys = {}
         startup_trace.mark("qml.engine.begin")
+        self.media_dirty = media_dirty
         self.media_host = MediaHost(self)
         self.engine = QQmlApplicationEngine()
         self.engine.addImageProvider("media", Covers(self))
@@ -666,6 +667,9 @@ class RuntimePanel(QObject):
             and self.dialog.get("kind") == "plan"
         ):
             self.set_dialog({})
+        if self.media_dirty is not None and "media-view" not in self.pending and self.media_dirty.is_set():
+            self.media_dirty.clear()
+            self.media_host.sync(None)
         self.flight_host.update()
         self.gameplay.poll(t)
         stream = self.message.get("stream", {})
@@ -2429,7 +2433,7 @@ class RuntimePanel(QObject):
         delete(self.engine)
 
 
-def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=None):
+def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=None, media_dirty=None):
     startup_trace.mark("panel.target")
     if os.name == "nt":
         import ctypes
@@ -2442,7 +2446,7 @@ def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=Non
     startup_trace.mark("qapplication.end")
     app.setApplicationName("Marvin")
     app.setApplicationVersion(application_version())
-    panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened)
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened, media_dirty)
     if os.environ.get("MARVIN_UPDATE_PROBE"):
         from marvin.updates import transaction as tx
         state = tx.read(tx.JOURNAL)

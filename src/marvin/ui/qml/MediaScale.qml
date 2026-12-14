@@ -11,14 +11,31 @@ Item {
     property string reason:""
     property bool passive:false
     property real line:height*.24
-    property real shown:mouse.pressed && !reason ? Math.min(1,Math.max(0,mouse.mouseX/width)) : value
+    property real pending:-1
+    readonly property real shown:mouse.pressed && !reason && mouse.origin===bindingKey
+        ? clamp(mouse.mouseX/width) : pending>=0 ? pending : value
+    function clamp(f){return Math.min(1,Math.max(0,f))}
+    function clearPending(){wheel.stop();expiry.stop();pending=-1}
+    onBindingKeyChanged:clearPending()
+    onReasonChanged:if(reason)clearPending()
+    onValueChanged:if(!wheel.running && Math.abs(value-pending)<.005)clearPending()
+    Timer { id:expiry;interval:750;onTriggered:bar.clearPending() }
+    Timer {
+        id:wheel;interval:45
+        onTriggered:if(bar.pending>=0 && !bar.reason){bar.setValue(bar.pending);expiry.restart()}
+    }
     signal setValue(real fraction)
     activeFocusOnTab:!passive
     Accessible.role:Accessible.Slider
     Accessible.name:(segments?"Громкость приложения":"Перемотка") + (reason?" · "+reason:"")
     Accessible.onIncreaseAction:adjust(1)
     Accessible.onDecreaseAction:adjust(-1)
-    function adjust(step){ if(!reason && !passive)setValue(Math.min(1,Math.max(0,value+step*.025))) }
+    function adjust(step){
+        if(reason || passive)return
+        let target=clamp(shown+step*.025)
+        if(segments){pending=target;expiry.stop();wheel.restart()}
+        else setValue(target)
+    }
     Keys.onLeftPressed:adjust(-1)
     Keys.onRightPressed:adjust(1)
     Rectangle { anchors.fill:parent;radius:height/3;color:"transparent";border.width:bar.activeFocus?2:0;border.color:bar.accent }
@@ -45,8 +62,12 @@ Item {
         id:mouse;anchors.fill:parent;hoverEnabled:true;enabled:!bar.passive
         cursorShape:bar.reason?Qt.ForbiddenCursor:Qt.PointingHandCursor
         property string origin:""
-        onPressed:{origin=bar.bindingKey;bar.forceActiveFocus()}
-        onReleased:if(!bar.reason && origin===bar.bindingKey)bar.setValue(Math.min(1,Math.max(0,mouseX/width)))
+        onPressed:{origin=bar.bindingKey;bar.clearPending();bar.forceActiveFocus()}
+        onReleased:if(!bar.reason && origin===bar.bindingKey){
+            let target=bar.clamp(mouseX/width)
+            if(bar.segments){bar.pending=target;expiry.restart()}
+            bar.setValue(target)
+        }
         onWheel:event=>bar.adjust(event.angleDelta.y>0?1:-1)
     }
     ToolTip.visible:!!reason && (mouse.containsMouse || activeFocus)

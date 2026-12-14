@@ -44,6 +44,19 @@ Item {
         id:fade; target:upper;property:"opacity";from:0;to:1;duration:320;easing.type:Easing.InOutSine
         onFinished:{lower.colors=upper.colors;upper.opacity=0}
     }
+    function contour(c,w,h,overlay){
+        c.beginPath()
+        if(overlay){
+            c.moveTo(.10*w,.02*h)
+            c.bezierCurveTo(.36*w,.04*h,.53*w,.102*h,.86*w,.037*h)
+            c.bezierCurveTo(1.045*w,-.016*h,.965*w,.28*h,.983*w,.62*h)
+            c.bezierCurveTo(.987*w,1.046*h,.93*w,.943*h,.74*w,.954*h)
+            c.bezierCurveTo(.47*w,.927*h,.42*w,.94*h,.116*w,.984*h)
+            c.bezierCurveTo(-.022*w,1.02*h,.014*w,.69*h,.012*w,.36*h)
+            c.bezierCurveTo(.012*w,.075*h,.04*w,.005*h,.10*w,.02*h)
+        } else c.roundedRect(2,2,w-4,h-4,w*.046,w*.046)
+        c.closePath()
+    }
     component Field: Canvas {
         anchors.fill:parent
         property var colors:null
@@ -53,20 +66,7 @@ Item {
             var c=getContext("2d"), w=width,h=height,a=colors, tiny=scene.compact, overlay=tiny||scene.player
             c.reset()
             c.save()
-            function contour(){
-                c.beginPath()
-                if(overlay){
-                    c.moveTo(.10*w,.02*h)
-                    c.bezierCurveTo(.36*w,.04*h,.53*w,.102*h,.86*w,.037*h)
-                    c.bezierCurveTo(1.045*w,-.016*h,.965*w,.28*h,.983*w,.62*h)
-                    c.bezierCurveTo(.987*w,1.046*h,.93*w,.943*h,.74*w,.954*h)
-                    c.bezierCurveTo(.47*w,.927*h,.42*w,.94*h,.116*w,.984*h)
-                    c.bezierCurveTo(-.022*w,1.02*h,.014*w,.69*h,.012*w,.36*h)
-                    c.bezierCurveTo(.012*w,.075*h,.04*w,.005*h,.10*w,.02*h)
-                } else c.roundedRect(2,2,w-4,h-4,w*.046,w*.046)
-                c.closePath()
-            }
-            contour()
+            scene.contour(c,w,h,overlay)
             c.clip()
             c.fillStyle=a.warm?"#130e0c":"#04111c";c.fillRect(0,0,w,h)
             c.fillStyle=Qt.alpha(a.base,a.warm?.4:.72);c.fillRect(0,0,w,h)
@@ -119,13 +119,8 @@ Item {
                 c.fillStyle=shade
                 c.fillRect(0,0,w,h)
             }
-            var seed=113
-            function random(){seed=(seed*16807)%2147483647;return seed/2147483647}
-            for(var n=0;n<Math.min(19000,w*h/14);n++){
-                c.fillStyle=n%2?"#06ffffff":"#0b000000";c.fillRect(random()*w,random()*h,1.4,1.4)
-            }
             c.restore()
-            contour()
+            scene.contour(c,w,h,overlay)
             var edge=c.createLinearGradient(0,0,w,h)
             edge.addColorStop(0,a.warm?"#ffe6b7":"#bcf6ff")
             edge.addColorStop(.28,Qt.alpha(a.glow,.42))
@@ -136,4 +131,27 @@ Item {
     }
     Field { id:lower }
     Field { id:upper;opacity:0 }
+    Canvas {
+        anchors.fill:parent
+        // Grain is independent of the palette. Generate it once per size on
+        // the async provider thread, composite inside the existing clip.
+        property string grain:width>0 && height>0?"image://media/grain/"+Math.round(width)+"/"+Math.round(height):""
+        property string texture:""
+        onGrainChanged:{
+            if(texture)unloadImage(texture)
+            texture=grain
+            if(texture)loadImage(texture)
+        }
+        onImageLoaded:requestPaint()
+        onPaint:{
+            let c=getContext("2d")
+            c.reset()
+            if(!texture || !isImageLoaded(texture))return
+            c.save()
+            scene.contour(c,width,height,scene.compact || scene.player)
+            c.clip()
+            c.drawImage(texture,0,0,width,height)
+            c.restore()
+        }
+    }
 }

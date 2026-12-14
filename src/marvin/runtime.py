@@ -50,6 +50,8 @@ class PanelHost:
     def __init__(self, profile, access):
         self.profile, self.access = profile, access
         self.opened = multiprocessing.get_context("spawn").Event()
+        # Coalescing wake-up only. Data and commands still require the panel token.
+        self.media_dirty = multiprocessing.get_context("spawn").Event()
         self.current = None
 
     @property
@@ -72,7 +74,7 @@ class PanelHost:
             self.current = ProbeWindow(
                 self.access,
                 run_panel,
-                (self.profile, self.focus, self.shutdown, self.panel_token, self.opened),
+                (self.profile, self.focus, self.shutdown, self.panel_token, self.opened, self.media_dirty),
             )
 
     def call(self, *args):
@@ -1091,7 +1093,7 @@ async def run(profile, headless, port):
             # of an earlier rollback. Read the coordinator's durable result now.
             if "media" in stores:
                 from .media.service import Media
-                management.media = Media(stores["media"])
+                management.media = Media(stores["media"], windows.media_dirty)
                 management.media.start()
                 stack.push_async_callback(management.media.close)
             management.updates = Updates(management, port)

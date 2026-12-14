@@ -14,7 +14,9 @@ Item {
     readonly property var names:["Исполнители","Альбомы","Треки","История","Во время игр"]
     readonly property var week:["Пн","Вт","Ср","Чт","Пт","Сб","Вс"]
     readonly property bool small:p.narrow
-    implicitHeight:summary?(small?2230:1230):p.mode==="rhythm"?(small?1320:1100):Math.max(1024,(small?680:580)+(d.rows?.length||0)*105)
+    readonly property int rowCount:Math.min(25,d.rows?.length||0)
+    readonly property int listHeight:(small?680:580)+rowCount*105
+    implicitHeight:summary?(small?2230:1230):p.mode==="rhythm"?(small?1320:1100):Math.max(1024,listHeight,p.keepHeight)
     MediaScene { anchors.fill:parent;story:lib.summary }
     MediaHorizon { x:6;y:94;width:parent.width-12;height:626;opacity:.53;visible:lib.summary }
     MediaButton { visible:!lib.summary;x:60;y:lib.small?151:102;text:"Назад";symbol:"caret-left";onClicked:lib.p.back() }
@@ -87,13 +89,13 @@ Item {
             MediaButton { x:824;y:543;flatInk:true;px:31;text:"Во время игр";onClicked:lib.p.go("list","games","Во время игр") }
             MediaText { x:842;y:652;visible:!lib.d.games?.length;px:24;color:Theme.muted;text:"Нет подтверждённых игровых интервалов" }
             Repeater {
-                model:(lib.d.games||[]).slice(0,2)
+                model:Math.min(2,lib.d.games?.length||0)
                 MediaButton {
-                    required property var modelData
                     required property int index
+                    readonly property var modelData:lib.d.games?.[index]||{}
                     x:840;y:609+index*104;width:588;height:95;flatInk:true
                     MediaCover { width:215;height:90;curve:12;cover:M.gameArt(modelData) }
-                    MediaText { x:240;y:6;width:342;px:26;strong:true;text:modelData.name }
+                    MediaText { x:240;y:6;width:342;px:26;strong:true;text:modelData.name||"" }
                     MediaText { x:240;y:45;px:23;color:lib.ink;text:M.duration(modelData.ms) }
                     onClicked:lib.p.detail("games",modelData)
                 }
@@ -104,8 +106,8 @@ Item {
             Row {
                 x:81;y:862;spacing:17
                 Repeater {
-                    model:(lib.d.history||[]).slice(0,3)
-                    MediaCover { required property var modelData;width:128;curve:8;cover:modelData.cover||"" }
+                    model:Math.min(3,lib.d.history?.length||0)
+                    MediaCover { required property int index;width:128;curve:8;cover:lib.d.history?.[index]?.cover||"" }
                 }
                 Column {
                     y:25;spacing:6
@@ -146,9 +148,10 @@ Item {
             Grid {
                 columns:lib.small?1:2;x:90;y:915;spacing:22
                 Repeater {
-                    model:lib.d.records||[]
+                    model:lib.d.records?.length||0
                     MediaButton {
-                        required property var modelData
+                        required property int index
+                        readonly property var modelData:lib.d.records?.[index]||{}
                         width:638;height:86;px:25
                         text:(modelData.period==="day"?"День":"Неделя")+"  ·  "+modelData.date+"  ·  "+M.duration(modelData.ms)
                         onClicked:{lib.p.go("list","history",text);lib.p.periodAt(modelData.period==="day"?0:1,modelData.date)}
@@ -175,25 +178,35 @@ Item {
                 }
             }
             MediaText { visible:!lib.d.rows?.length;x:90;y:496;px:30;text:lib.p.loading?"Загрузка…":"За этот период нет записей" }
-            Column {
-                x:lib.small?15:80;y:lib.small?480:411;spacing:5
+            Item {
+                x:lib.small?15:80;y:lib.small?480:411
+                width:lib.small?790:1375;height:lib.rowCount*105+60
                 Repeater {
-                    model:lib.d.rows||[]
-                    MediaButton {
+                    // Fixed slots keep focus, image state and geometry on refresh.
+                    model:25
+                    Loader {
+                        id:slot
                         required property int index
-                        required property var modelData
+                        y:index*105;width:parent.width;height:100
+                        active:index<lib.rowCount
+                        sourceComponent:MediaButton {
+                        readonly property int index:slot.index
+                        objectName:"mediaRow"+index
+                        readonly property var modelData:lib.d.rows?.[index]||{}
                         width:lib.small?790:1375;height:100;flatInk:true
-                        MediaText { x:6;height:100;text:lib.d.section==="history"?"":(lib.d.offset+index+1);px:24;color:lib.ink }
+                        MediaText { x:6;height:100;text:lib.d.section==="history"?"":((lib.d.offset||0)+index+1);px:24;color:lib.ink }
                         MediaCover { x:89;y:6;width:88;cover:modelData.cover||"" }
-                        MediaText { x:195;y:13;width:lib.small?305:650;px:29;strong:true;text:modelData.name }
+                        MediaText { x:195;y:13;width:lib.small?305:650;px:29;strong:true;text:modelData.name||"" }
                         MediaText { x:195;y:54;width:lib.small?305:700;px:21;color:Theme.muted;text:(modelData.artist||"")+(modelData.start?"   "+new Date(modelData.start).toLocaleString(Qt.locale("ru_RU"),"d MMM yyyy, HH:mm"):"")+(modelData.repeated?"  ·  Повтор":"") }
                         MediaText { x:lib.small?515:920;height:100;px:lib.small?21:27;text:M.duration(modelData.ms) }
                         MediaText { x:lib.small?673:1175;height:100;px:22;text:"× "+modelData.count }
                         Glyph { visible:!(lib.p.filters.tracks&&lib.d.section==="history");x:lib.small?748:1300;y:36;width:29;height:29;symbol:"caret-right";color:lib.ink }
                         onClicked:if(!(lib.p.filters.tracks&&lib.d.section==="history"))lib.p.detail(lib.d.section,modelData)
+                        }
                     }
                 }
                 Row {
+                    y:lib.rowCount*105
                     spacing:32
                     MediaButton { visible:lib.p.offset>0;text:"Предыдущие";onClicked:{lib.p.offset-=25;lib.p.scrollTo();lib.p.request()} }
                     MediaButton { visible:lib.p.offset+25<lib.d.size;text:"Ещё 25";onClicked:{lib.p.offset+=25;lib.p.scrollTo();lib.p.request()} }

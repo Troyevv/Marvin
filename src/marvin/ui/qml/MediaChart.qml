@@ -11,11 +11,11 @@ Item {
     Row {
         anchors.fill:parent
         Repeater {
-            model:chart.values
+            model:chart.labels.length || chart.values.length
             Item {
                 required property int index
-                required property real modelData
-                width:chart.width/chart.values.length;height:chart.height
+                readonly property real modelData:chart.values[index]||0
+                width:chart.width/Math.max(1,chart.labels.length,chart.values.length);height:chart.height
                 Rectangle {
                     anchors.horizontalCenter:parent.horizontalCenter
                     width:parent.width*.59;height:(parent.height-38)*parent.modelData/chart.peak

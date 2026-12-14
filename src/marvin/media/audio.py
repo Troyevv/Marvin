@@ -9,6 +9,7 @@ import psutil
 Ptr = c.c_void_p
 UInt = c.c_uint32
 Float = c.c_float
+AUDCLNT_S_NO_SINGLE_PROCESS = 0x0889000D
 
 
 def guid(value):
@@ -18,8 +19,20 @@ def guid(value):
 def invoke(obj, slot, *args):
     vtable = c.cast(obj, c.POINTER(c.POINTER(Ptr)))[0]
     call = c.WINFUNCTYPE(c.c_long, Ptr, *(type(arg) for arg in args))(vtable[slot])
-    if call(obj, *args) != 0:
-        raise OSError("Core Audio unavailable")
+    hr = call(obj, *args)
+    if hr < 0:
+        raise OSError(hr, "Core Audio unavailable")
+    return hr
+
+
+def session_pid(control):
+    # GetProcessId may succeed with only the initial PID of a shared session.
+    # This neither identifies the other clients nor invalidates other sessions.
+    pid = UInt()
+    hr = invoke(control, 14, c.pointer(pid))
+    if hr == AUDCLNT_S_NO_SINGLE_PROCESS:
+        return None
+    return pid.value if hr == 0 else None
 
 
 def out(obj, slot, *args, kind=Ptr):
@@ -66,37 +79,45 @@ def candidates(stack, app):
         sessions = own(out(manager, 5))
         for i in range(out(sessions, 3, kind=UInt).value):
             session = own(out(sessions, 4, UInt(i)))
-            if out(session, 3, kind=UInt).value == 2:
+            if out(session, 3, kind=UInt).value != 1:
                 continue
             control = own(out(session, 0, c.pointer(guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"))))
             try:
-                pid = out(control, 14, kind=UInt).value
+                pid = session_pid(control)
                 if pid and matches(app, pid):
                     volume = own(out(session, 0, c.pointer(guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"))))
                     identifier = out(control, 13)
                     try:
-                        yield volume, c.wstring_at(identifier), pid
+                        yield volume, (c.wstring_at(identifier), pid, psutil.Process(pid).create_time()), pid
                     finally:
                         c.windll.ole32.CoTaskMemFree(identifier)
             except (psutil.Error, ProcessLookupError):
                 continue
 
 
-def mixer(app, action="", value=0, expected=None):
+def mixer(app, action="", value=0, expected=None, *, reasons=None):
     """Enumerate all render devices again just before changing a session."""
+    def reject(message):
+        if reasons is not None:
+            reasons.append(message)
+        return None
+
     try:
         with ExitStack() as stack:
             found = list(candidates(stack, app))
+            if not found:
+                return reject("Нет активного отдельного аудиопотока приложения. Включите воспроизведение.")
             if len(found) != 1:
-                return None
+                return reject("У приложения несколько активных аудиопотоков. Оставьте один источник вывода.")
             volume, identity, pid = found[0]
             if action:
-                if expected != identity or not matches(app, pid):
-                    return None
+                if (expected != identity or not matches(app, pid)
+                        or psutil.Process(pid).create_time() != identity[2]):
+                    return reject("Устройство или процесс сменился. Дождитесь обновления громкости.")
                 if action == "volume":
                     invoke(volume, 3, Float(value/100), Ptr())
                 elif action == "mute":
                     invoke(volume, 5, UInt(bool(value)), Ptr())
             return identity, round(100*out(volume, 4, kind=Float).value), bool(out(volume, 6, kind=UInt).value)
     except (OSError, ValueError, psutil.Error):
-        return None
+        return reject("Windows не предоставила доступ к микшеру приложения.")

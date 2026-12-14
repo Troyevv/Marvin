@@ -22,7 +22,7 @@ Item {
     readonly property real u:page?1:expanded?.51:.393
     readonly property color ink:scene.accent
     readonly property string reason:"Плеер не поддерживает это действие"
-    readonly property string mixer:"Не удалось однозначно определить аудиосессию приложения"
+    readonly property string mixer:session.volumeReason || "Не удалось однозначно определить аудиосессию приложения"
     readonly property string bindingKey:(session.source||"")+"/"+(session.token||"")
     property double now:Date.now()
     readonly property var point:session.position==null?null:Math.min(session.duration||Infinity,session.position+
@@ -112,11 +112,16 @@ Item {
                 onClicked:if(!reason)player.command("mute",player.session.muted?0:1)
             }
             MediaScale {
-                bindingKey:player.bindingKey;objectName:"mediaVolume";x:124*player.u;width:570*player.u;height:parent.height;segments:true;accent:player.ink
-                line:10*player.u;value:(player.session.volume||0)/100;opacity:player.session.muted?.52:1
+                id:volumeControl;bindingKey:player.bindingKey;objectName:"mediaVolume";x:124*player.u;width:570*player.u;height:parent.height;segments:true;accent:player.ink
+                visible:player.session.volume!=null;line:10*player.u;value:(player.session.volume||0)/100;opacity:player.session.muted?.52:1
                 reason:player.session.volume==null?player.mixer:"";onSetValue:f=>player.command("volume",Math.round(f*100))
             }
-            MediaText { x:740*player.u;px:23*player.u;height:parent.height;text:player.session.volume==null?"—":player.session.volume+"%";font.features:{"tnum":1} }
+            MediaText {
+                x:124*player.u;width:594*player.u;height:parent.height
+                visible:player.session.volume==null;text:player.mixer
+                px:19*player.u;wrapMode:Text.WordWrap;maximumLineCount:2
+            }
+            MediaText { x:740*player.u;px:23*player.u;height:parent.height;text:player.session.volume==null?"—":Math.round(volumeControl.shown*100)+"%";font.features:{"tnum":1} }
         }
     }
     Row {

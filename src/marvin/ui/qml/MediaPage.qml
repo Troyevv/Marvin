@@ -15,6 +15,11 @@ Item {
     property int offset:0
     property var stack:[]
     property var library:({})
+    property var musicSnapshot:({})
+    property real musicScroll:0
+    property real keepHeight:0
+    property int requestedRevision:-1
+    property string requestedDate:""
     property var session:panel.media.state
     property string notice:""
     property bool loading:false
@@ -31,6 +36,8 @@ Item {
     function request() {
         if(testing || tab===2)return
         loading=true
+        requestedRevision=session.library??-1
+        requestedDate=new Date().toDateString()
         panel.media.send("report",{period:tab===0?"all":story?"year":periods[period],anchor:tab===0?"":anchor,
             section:tab===0?"history":section,filters:tab===0?{}:filters,offset:tab===0?0:offset})
     }
@@ -38,11 +45,18 @@ Item {
     property int restoreScroll:-1
     function scrollTo(y) { if(viewport) viewport.contentY=y||0 }
     function choose(index){
-        if(index===tab && mode==="summary")return
-        restoreScroll=-1;anchor="";tab=index;notice="";mode="summary";offset=0;caption="";section="tracks";filters={};stack=[];library={};scrollTo();request()
+        if(index===tab)return
+        if(tab===1){musicSnapshot=library;musicScroll=viewport?.contentY||0}
+        notice="";restoreScroll=-1
+        tab=index
+        library=index===1?musicSnapshot:{}
+        if(index===1)Qt.callLater(()=>{if(tab===1)scrollTo(musicScroll)})
+        else scrollTo()
+        request()
     }
     function go(next,list,name,extra){
         stack=stack.concat([{mode,section,caption,filters,offset,period,anchor,scroll:viewport?.contentY||0}])
+        keepHeight=0;restoreScroll=-1
         mode=next;section=list;caption=name;filters=Object.assign({},filters,extra||{});offset=0;scrollTo()
         if(story){
             chapter=0;years=library.years||[]
@@ -51,14 +65,19 @@ Item {
         request()
     }
     function back(){
-        if(!stack.length){choose(1);return}
+        if(!stack.length)return
         let entry=stack[stack.length-1]
         stack=stack.slice(0,-1)
+        keepHeight=0
         mode=entry.mode;section=entry.section;caption=entry.caption;filters=entry.filters
         period=entry.period;anchor=entry.anchor;offset=entry.offset;restoreScroll=entry.scroll;request()
     }
     function periodAt(i,date){
-        period=i;anchor=date||"";offset=0;request()
+        let next=date||""
+        if(period===i && anchor===next)return
+        if(viewport && viewport.contentY>0 && factor>0)
+            keepHeight=Math.ceil((viewport.contentY+viewport.height)/factor)
+        period=i;anchor=next;offset=0;request()
     }
     function detail(kind,row){
         var k=kind==="history"?"tracks":kind
@@ -70,7 +89,12 @@ Item {
         target:panel.media
         function onResults(result){
             rootMedia.loading=false
-            rootMedia.library=result
+            if(!Object.keys(result).length){
+                rootMedia.musicSnapshot={}
+                rootMedia.musicScroll=0
+                rootMedia.keepHeight=0
+            }
+            if(rootMedia.tab!==2 || !Object.keys(result).length)rootMedia.library=result
             if(rootMedia.restoreScroll>=0){
                 let y=rootMedia.restoreScroll
                 rootMedia.restoreScroll=-1
@@ -85,7 +109,9 @@ Item {
         property string previous:""
     }
     Timer { interval:15000;running:rootMedia.tab===1 && !rootMedia.story && rootMedia.visible && rootMedia.Window.window?.visible && rootMedia.Window.window.visibility!==Window.Minimized && !rootMedia.testing
-        repeat:true;onTriggered:if(!rootMedia.loading)rootMedia.request() }
+        repeat:true
+        onTriggered:if(!rootMedia.loading && (rootMedia.requestedRevision!==(rootMedia.session.library??-1)
+            || rootMedia.requestedDate!==new Date().toDateString()))rootMedia.request() }
     Item {
         id:surface;width:rootMedia.narrow?824:1536;height:body.item?.implicitHeight||1024
         transformOrigin:Item.TopLeft;scale:rootMedia.factor

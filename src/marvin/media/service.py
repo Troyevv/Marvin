@@ -69,6 +69,7 @@ class Session:
         self.events = ExitStack()
         self.device = None
         self.sound = None
+        self.volume_reason = ""
         self.checked = 0
         self.service = service
         for event in ("media_properties", "playback_info", "timeline_properties"):
@@ -125,29 +126,40 @@ class Session:
         caps = capabilities(info, duration)
         if position is None and "seek" in caps:
             caps.remove("seek")
-        duplicate = sum(s.app == self.app for s in service.sessions) > 1
+        previous_device = self.device
+        duplicate = sum(s.app.casefold() == self.app.casefold() for s in service.sessions) > 1
         if duplicate:
             self.sound = self.device = None
+            self.checked = 0
+            self.volume_reason = "У приложения несколько медиасессий. Закройте лишние сессии."
         elif not self.checked or (service.mixing_until > time.monotonic() and time.monotonic() - self.checked > 1.5):
-            self.sound = audio.mixer(self.app)
+            reasons = []
+            self.sound = audio.mixer(self.app, reasons=reasons)
+            self.volume_reason = next(iter(reasons), "")
             self.device = self.sound[0] if self.sound else None
             self.checked = time.monotonic()
+        if self.device != previous_device:
+            self.token = uuid4().hex
         return dict({k: v for k, v in self.track.items() if k != "jpeg"},
                     source=self.id, token=self.token, playing=running, status=info.playback_status.name,
                     position=position, stamp=stamp, rate=info.playback_rate or 1, caps=caps,
                     shuffle=info.is_shuffle_active, repeat=info.auto_repeat_mode,
-                    volume=self.sound[1] if self.sound else None, muted=self.sound[2] if self.sound else None)
+                    volumeReason=self.volume_reason, volume=self.sound[1] if self.sound else None, muted=self.sound[2] if self.sound else None)
 
     async def control(self, cmd):
         source = self.source
         info = source.get_playback_info()
         action = cmd.action
         if action in ("volume", "mute"):
-            if (not self.device or sum(s.source_app_user_model_id == self.app
-                                           for s in self.service.manager.get_sessions()) != 1
-                    or not audio.mixer(self.app, action, cmd.value, self.device)):
-                return False
             self.checked = 0
+            if (not self.device or sum(s.source_app_user_model_id.casefold() == self.app.casefold()
+                                       for s in self.service.manager.get_sessions()) != 1):
+                return False
+            changed = audio.mixer(self.app, action, cmd.value, self.device)
+            if not changed:
+                return False
+            self.sound = changed
+            self.checked = time.monotonic()
             return True
         if action not in capabilities(info, self.track.get("duration")):
             return False
@@ -179,7 +191,8 @@ class Media:
     collecting = False
     record_from = 0
 
-    def __init__(self, store):
+    def __init__(self, store, dirty=None):
+        self.dirty = dirty
         self.store = store
         self.sessions = []
         self.games = {}
@@ -216,6 +229,8 @@ class Media:
         if current != self.view:
             self.view = current
             self.revision += 1
+            if self.dirty is not None:
+                self.dirty.set()
 
     async def monitor(self):
         self.wake, self.lock = asyncio.Event(), asyncio.Lock()
@@ -267,6 +282,11 @@ class Media:
                                  self.sessions[0].id if self.sessions else "")
         view = {}
         game = games.foreground(self.games) if self.sessions else None
+        def publish_selection():
+            sources = [dict(id=s.id, label=s.label, title=s.track.get("title","")[:60])
+                       for s in self.sessions[:32]]
+            self.publish(dict(view, sources=sources, game=game[0] if game else ""))
+
         for s in sorted(self.sessions, key=lambda x: x.id != self.selected):
             try:
                 async with asyncio.timeout(3):
@@ -278,9 +298,11 @@ class Media:
                 s.observer.last = None
                 if s.id == self.selected:
                     view = {"error": "Плеер не передал данные сессии."}
-        view["sources"] = [dict(id=s.id, label=s.label, title=s.track.get("title","")[:60]) for s in self.sessions[:32]]
-        view["game"] = game[0] if game else ""
-        self.publish(view)
+            # A background player can take the entire metadata timeout.
+            # Do not keep the selected track waiting for its thumbnail.
+            if s.id == self.selected and len(self.sessions) > 1:
+                publish_selection()
+        publish_selection()
 
     async def handle(self, cmd):
         if cmd.action == "view":

@@ -315,6 +315,46 @@ jobs:
           name: transport-${{ runner.os }}-${{ matrix.client }}
           path: ${{ runner.temp }}/transport
           if-no-files-found: warn
+      # Compare against the exact head tested by the owner (acceptance.773).
+      # The historical checkout is only needed for this repeat acceptance.
+      - name: Load the owner-tested Media baseline
+        if: github.event.pull_request.number == 225 && runner.os == 'Windows' && matrix.client == '0.0.13'
+        uses: actions/checkout@v6
+        with:
+          ref: 2aab58d973290ebb07d811cc58a4ef6f1371bf66
+          path: .media-baseline
+          persist-credentials: false
+          sparse-checkout: |
+            src/marvin
+            docs/design/r1.4/identity/approved
+      - name: Measure native Windows Media and exercise ranking refresh
+        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'media') && runner.os == 'Windows' && matrix.client == '0.0.13' && !inputs.legacy_revision
+        working-directory: 'Marvin исходники'
+        env:
+          QT_QPA_PLATFORM: windows
+          QT_QUICK_BACKEND: software
+          QT_SCALE_FACTOR: '1'
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'media-latency'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $baseline = Join-Path $env:GITHUB_WORKSPACE '.media-baseline/src'
+          if (Test-Path $baseline) {
+            $env:PYTHONPATH = $baseline
+            & ./.venv/Scripts/python.exe tests/media_latency.py "$out/773.json"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          $env:PYTHONPATH = (Resolve-Path src).Path
+          & ./.venv/Scripts/python.exe tests/media_latency.py "$out/current.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & ./.venv/Scripts/python.exe tests/test_media_ui.py
+      - name: Publish Media timing samples
+        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'media') && runner.os == 'Windows' && matrix.client == '0.0.13' && !inputs.legacy_revision
+        uses: actions/upload-artifact@v4
+        with:
+          name: Media-latency-Windows
+          path: ${{ runner.temp }}/media-latency/*.json
+          if-no-files-found: error
       - name: Capture Marvin Media surfaces in both Windows profiles
         if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'media') && runner.os == 'Windows' && matrix.client == '0.0.13' && !inputs.legacy_revision
         working-directory: 'Marvin исходники'

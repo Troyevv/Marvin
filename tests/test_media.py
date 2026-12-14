@@ -221,3 +221,83 @@ class Library(unittest.TestCase):
         self.assertEqual(data["games"][0]["ms"],2000)
         self.assertEqual(data["unique"],27)
         self.assertEqual(data["size"],27)
+
+    def test_core_audio_shared_success_is_not_a_failure_or_unique_pid(self):
+        import ctypes
+        from unittest.mock import Mock
+        # A foreign multi-process session after Spotify used to discard
+        # the whole scan. Verify signed HRESULT handling at the vtable.
+        table = (audio.Ptr * 15)()
+        target = ctypes.pointer(ctypes.cast(table, ctypes.POINTER(audio.Ptr)))
+        for result, expected in ((0, 42), (audio.AUDCLNT_S_NO_SINGLE_PROCESS, None), (-1, OSError)):
+            def get_pid(_obj, value):
+                value.contents.value = 42
+                return result
+            call = Mock(return_value=get_pid)
+            with patch.object(ctypes, "WINFUNCTYPE", return_value=call, create=True):
+                if expected is OSError:
+                    with self.assertRaises(OSError):
+                        audio.session_pid(target)
+                else:
+                    self.assertEqual(audio.session_pid(target), expected)
+
+    def test_device_process_and_ambiguous_audio_changes(self):
+        from unittest.mock import Mock
+        volume = object()
+        token = ("device-A/session-1", 42, 17)
+        active = (volume,token,42)
+        reasons = []
+        process = Mock()
+        process.create_time.return_value = 17
+        with (patch.object(audio,"candidates",return_value=[active]) as sessions,
+              patch.object(audio,"matches",return_value=True),
+              patch.object(audio.psutil,"Process",return_value=process),
+              patch.object(audio,"invoke") as writes, patch.object(audio,"out",return_value=audio.Float(.67))):
+            for expected, live in ((token,[]),(token,[active,active]),
+                                   (("device-B/session-1",42,17),[active])):
+                sessions.return_value = live
+                self.assertIsNone(audio.mixer("Spotify.exe","mute",1,expected,reasons=reasons))
+            self.assertEqual(len(set(reasons)),3)
+            process.create_time.return_value = 18
+            self.assertIsNone(audio.mixer("Spotify.exe","volume",47,token))
+            writes.assert_not_called()
+            process.create_time.return_value = 17
+            self.assertEqual(audio.mixer("Spotify.exe","volume",67,token)[1],67)
+            obj, method, value, _ = writes.call_args.args
+            self.assertIs(obj,volume)
+            self.assertEqual(method,3)
+            self.assertAlmostEqual(value.value,.67,places=5)
+            audio.mixer("Spotify.exe","mute",1,token)
+            self.assertEqual(writes.call_args.args[:2],(volume,5))
+
+    def test_revision_notification_only_on_change(self):
+        from threading import Event
+        dirty = Event()
+        service = Media(self.store,dirty)
+        service.publish({"source":"A"})
+        self.assertTrue(dirty.is_set())
+        dirty.clear()
+        service.publish({"source":"A"})
+        self.assertFalse(dirty.is_set())
+        service.publish({"source":"B"})
+        self.assertTrue(dirty.is_set())
+
+    def test_selected_track_published_before_background_artwork(self):
+        from unittest.mock import AsyncMock, Mock
+        service = Media(self.store)
+        first, second = Mock(id="a", track={}), Mock(id="b", track={})
+        service.sessions = [second, first]
+        service.selected = first.id
+        service.manager = Mock()
+        service.manager.get_sessions.return_value = [second.source, first.source]
+        first.read = AsyncMock(return_value={"source":"a", "title":"A"})
+        observed = []
+        async def slow_read(*args):
+            observed.append(service.view.get("title"))
+            second.track = {"title":"B"}
+            return {}
+        second.read = slow_read
+        with patch.object(games,"foreground",return_value=None):
+            asyncio.run(service.sample())
+        self.assertEqual(observed,["A"])
+        self.assertEqual(service.view["sources"][0]["title"],"B")
