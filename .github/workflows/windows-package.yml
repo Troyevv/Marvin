@@ -27,6 +27,10 @@ on:
         required: false
         type: string
     outputs:
+      version:
+        value: ${{ jobs.package.outputs.version }}
+      fingerprint:
+        value: ${{ jobs.package.outputs.fingerprint }}
       artifact:
         value: ${{ jobs.package.outputs.artifact }}
       installable:
@@ -40,22 +44,35 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 35
     outputs:
-      artifact: ${{ steps.package.outputs.artifact }}
+      version: ${{ steps.package.outputs.version }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      fingerprint: ${{ steps.seal.outputs.fingerprint }}
       installable: ${{ steps.installer.outcome == 'success' }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: inputs.revision && inputs.revision != github.sha
         with:
-          python-version: '3.12'
+          ref: ${{ github.sha }}
+          path: .ci-harness
+          sparse-checkout: ci
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.405'
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12.14'
           architecture: x64
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
         with:
+          version: '0.13.9'
           enable-cache: ${{ !inputs.cold_uv }}
       - name: Install the locked test environment
-        run: uv sync --locked --python 3.12
+        run: uv sync --locked --python 3.12.14
       - name: Qualify the original Windows test suite for historical release recovery
         if: inputs.legacy_revision
         env:
@@ -90,22 +107,17 @@ jobs:
           }
           if (!$env:REVISION) { $env:REVISION = git rev-parse HEAD }
           & ./packaging/windows-package.ps1 -Version $env:VERSION -Revision $env:REVISION -OutputDirectory "$env:RUNNER_TEMP/dist"
+          "version=$env:VERSION" >> $env:GITHUB_OUTPUT
+          "revision=$env:REVISION" >> $env:GITHUB_OUTPUT
           "artifact=Marvin-$env:VERSION-Windows-x64-attempt-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
       # Older revisions predate the installer. Their release artifact is portable only.
-      - name: Set up .NET SDK for Velopack
-        id: sdk
-        if: inputs.version && !contains(inputs.version, '-acceptance.') && hashFiles('packaging/windows-installer.ps1') != ''
-        uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '10.0.x'
-      # The portable smoke test deliberately removes developer tools from PATH.
       - name: Build the Windows installer from the tested bundle
         id: installer
-        if: steps.sdk.outcome == 'success'
+        if: hashFiles('packaging/windows-installer.ps1') != '' && (inputs.version || github.event_name != 'workflow_dispatch' || github.workflow == 'PR CI')
         shell: pwsh
         env:
           MARVIN_UPDATE_PUBLIC_KEY: ${{ inputs.test_public_key || vars.MARVIN_UPDATE_PUBLIC_KEY }}
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.package.outputs.version }}
         run: |
           $installer = Join-Path $env:RUNNER_TEMP 'marvin-installer'
           & ./packaging/windows-installer.ps1 -Bundle "$env:RUNNER_TEMP/Marvin bundle" -Version $env:VERSION -Destination $installer -PublicKey $env:MARVIN_UPDATE_PUBLIC_KEY
@@ -114,9 +126,29 @@ jobs:
               if ($files.Count -ne 1 -or !$files[0].Length) { throw "Expected one nonempty $pattern" }
               Copy-Item -LiteralPath $files[0].FullName -Destination "$env:RUNNER_TEMP/dist"
           }
-      - uses: actions/upload-artifact@v4
+      - name: Seal the candidate and expose its manifest hash independently
+        id: seal
+        env:
+          VERSION: ${{ steps.package.outputs.version }}
+          REVISION: ${{ steps.package.outputs.revision }}
+          INSTALLABLE: ${{ steps.installer.outcome == 'success' }}
+          MARVIN_UPDATE_PUBLIC_KEY: ${{ inputs.test_public_key || vars.MARVIN_UPDATE_PUBLIC_KEY }}
+        run: python "${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci/candidate.py' || 'ci/candidate.py' }}" seal "$env:RUNNER_TEMP/dist"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: upload
+        with:
+          name: candidate-${{ steps.package.outputs.version }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          compression-level: 0
+      - name: Expose the same portable bytes to installed PR Testing
+        if: contains(steps.package.outputs.version, '-acceptance.')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ steps.package.outputs.artifact }}
-          path: ${{ runner.temp }}/dist/
+          path: |
+            ${{ runner.temp }}/dist/*.zip
+            ${{ runner.temp }}/dist/REVISION.txt
+            ${{ runner.temp }}/dist/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0

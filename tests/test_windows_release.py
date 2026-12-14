@@ -1,6 +1,9 @@
 """Release scenarios using local Git and a simulated GitHub API."""
 
+import base64
 import hashlib
+import os
+import sys
 import importlib.util
 import json
 import runpy
@@ -294,6 +297,38 @@ class PublishTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must point"):
             release.publish(*args)
         self.assertFalse(self.attempts)
+
+    def test_signed_package_and_history_are_verified_before_tagging(self):
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        args = self.bundle("v0.1.0-preview.9", "a" * 40)
+        _, version, revision, _, directory = args
+        key = Ed25519PrivateKey.generate()
+        public = base64.b64encode(key.public_key().public_bytes_raw())
+        package = directory / "MarvinApp-0.1.0-preview.9-preview-full.nupkg"
+        (directory / "MarvinApp-preview-Setup.exe").write_bytes(b"MZsetup")
+        with ZipFile(package, "w") as archive:
+            archive.writestr("lib/app/VERSION.txt", version)
+            archive.writestr("lib/app/REVISION.txt", revision)
+            archive.writestr("lib/app/update-key.txt", public)
+        history = directory / release.notes.ASSET
+        subprocess.run([sys.executable, str(SCRIPT.with_name("update-manifest.py")),
+                        str(directory), version, revision, str(history)], check=True,
+                       env=dict(os.environ, MARVIN_SIGNING_KEY=base64.b64encode(key.private_bytes_raw()).decode()))
+        with patch.dict(os.environ, MARVIN_UPDATE_PUBLIC_KEY=public.decode()):
+            for name in ("marvin-update.json.sig", release.notes.ASSET + ".sig"):
+                path = directory / name
+                original = path.read_bytes()
+                path.write_bytes(base64.b64encode(bytes(64)))
+                with self.assertRaises(InvalidSignature):
+                    release.publish(*args)
+                self.assertEqual(self.tags, {})
+                self.assertFalse(self.attempts)
+                path.write_bytes(original)
+            release.publish(*args)
+            self.assertFalse(self.releases[version]["draft"])
+            self.assertEqual(len(self.releases[version]["assets"]), 9)
 
     def test_upload_failure_leaves_draft_and_retry_finishes(self):
         args = self.bundle("v0.1.0-preview.2", "a" * 40)

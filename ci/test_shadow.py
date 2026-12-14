@@ -63,7 +63,7 @@ class ShadowTests(unittest.TestCase):
     def assertFull(self, report):
         self.assertEqual(report["profile"], "full")
         self.assertEqual(report["excluded"], [])
-        self.assertEqual(len(report["proposed"]), 19)
+        self.assertEqual(len(report["proposed"]), 20)
 
     def test_hud_and_visual_test_preserve_windows_acceptance(self):
         self.write(COVAS, "changed")
@@ -71,7 +71,7 @@ class ShadowTests(unittest.TestCase):
         self.write("tests/test_edgpt_cockpit.py")
         r = self.compare()
         self.assertEqual(r["excluded"], ["server", "updater / installed"])
-        self.assertEqual(len(r["proposed"]), 17)
+        self.assertEqual(len(r["proposed"]), 18)
         self.assertIn("portable / windows11", r["proposed"])
         self.assertIn("cockpit / flight", r["proposed"])
         self.assertIn(["edgpt", "dot"], r["dependencies"])
@@ -84,7 +84,7 @@ class ShadowTests(unittest.TestCase):
         r = self.compare()
         self.assertEqual(r["profile"], "server-http")
         self.assertTrue(r["current"]["scope"]["updater"])
-        self.assertEqual(len(r["excluded"]), 10)
+        self.assertEqual(len(r["excluded"]), 11)
         self.assertTrue({"server", "package / package", "policy-compatibility"} <= set(r["proposed"]))
         self.assertIn(TRANSPORT, r["wheel_inputs"]["server"])
         self.assertIn(TRANSPORT, r["wheel_inputs"]["root"])

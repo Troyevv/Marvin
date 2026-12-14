@@ -27,38 +27,39 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
       - name: Load the pre-#150 listener only for manual IPC comparisons
         if: github.event_name == 'workflow_dispatch' && inputs.ipc_benchmark
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: 63a7c01c1631fcbf565fadf9c1a17a60473349f7
           path: .ipc-reference
           sparse-checkout-cone-mode: false
           sparse-checkout: /src/marvin/core/ipc.py
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: '3.12'
-      - uses: astral-sh/setup-uv@v7
+          python-version: '3.12.14'
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
         with:
+          version: '0.13.9'
           enable-cache: ${{ !inputs.cold_uv }}
-      - run: uv sync --locked --python 3.12
+      - run: uv sync --locked --python 3.12.14
       - name: Verify Cyrillic Windows shell links
         run: uv run --no-sync python packaging/update-shortcuts.py
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '10.0.405'
       - name: Install, update, fail startup and recover on Windows
         shell: pwsh
         env:
           COPY_BENCHMARK: ${{ github.event_name == 'workflow_dispatch' && inputs.copy_benchmark || false }}
           IPC_BENCHMARK: ${{ github.event_name == 'workflow_dispatch' && inputs.ipc_benchmark || false }}
         run: ./packaging/windows-update-test.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: Windows-installed-update-evidence

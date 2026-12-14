@@ -170,7 +170,7 @@ def compare(base, head, changes, protected, current, assessment=None):
             proposed -= {"server", "updater / installed"}
         elif impact["owners"] == ["server"] and SERVER_PROJECT in changes:
             profile = "server-http"
-            proposed -= {"first-opening", "response-windows", "external-overlay",
+            proposed -= {"first-opening", "dpi", "response-windows", "external-overlay",
                          "portable / package", "portable / windows11", "updater / installed",
                          "cockpit / flight", *CHILDREN["desktop"]}
     return dict(schema=1, base=base, merge=head, changes=changes, **impact, profile=profile,
