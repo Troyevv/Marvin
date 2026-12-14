@@ -2071,6 +2071,8 @@ class RuntimePanel(QObject):
                 screen.availableGeometryChanged.connect(self.place_overlay)
                 screen.availableGeometryChanged.connect(self.request_dialog_fit)
                 screen.logicalDotsPerInchChanged.connect(self.place_overlay)
+                screen.availableGeometryChanged.connect(self.media_host.layout)
+                screen.logicalDotsPerInchChanged.connect(self.media_host.layout)
         self.preferencesChanged.emit()
         self.place_overlay()
         if self.flight_host:

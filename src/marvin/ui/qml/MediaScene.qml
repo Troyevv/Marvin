@@ -107,6 +107,18 @@ Item {
                 mist(.2,.6,.35,a.glow,.32)
             }
             mist(.73,.38,.38,"#04080c",.48)
+            // Keep the reflected light on the rim and underneath the artwork.
+            // At 85% opacity the game behind the labels can be pure white.
+            if(overlay) {
+                let shade=c.createLinearGradient(0,0,w,0)
+                shade.addColorStop(tiny?.22:.38,"transparent")
+                shade.addColorStop(tiny?.29:.425,"#88010b12")
+                shade.addColorStop(.58,"#48010a10")
+                shade.addColorStop(.96,"#12030912")
+                shade.addColorStop(1,"transparent")
+                c.fillStyle=shade
+                c.fillRect(0,0,w,h)
+            }
             var seed=113
             function random(){seed=(seed*16807)%2147483647;return seed/2147483647}
             for(var n=0;n<Math.min(19000,w*h/14);n++){

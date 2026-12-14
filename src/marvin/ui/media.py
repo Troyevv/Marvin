@@ -115,6 +115,8 @@ class MediaHost(QObject):
             window.visibleChanged.connect(self.layout)
             window.xChanged.connect(self.layout)
             window.yChanged.connect(self.layout)
+            window.widthChanged.connect(self.layout)
+            window.heightChanged.connect(self.layout)
         self.toast.screenChanged.connect(self.layout)
         self.player.screenChanged.connect(self.layout)
 
@@ -240,11 +242,23 @@ class MediaHost(QObject):
         scale = min(scale, area.width()/width, area.height()/height)
         size = QSize(round(width*scale),round(height*scale))
         anchor = prefs.mediaPlayerAnchor if expanded else prefs.mediaToastAnchor
-        occupied = next((w.geometry() for w in self.neighbors
-                         if w.isVisible() and w.screen() == screen), None)
+        blocked = [w.geometry() for w in self.neighbors if w.isVisible() and w.screen() == screen]
+        preferred = notification_point(area, size, anchor, blocked[0] if blocked else None)
+        point = preferred
+        if any(rect.intersects(QRect(preferred,size)) for rect in blocked):
+            # A second HUD can occupy the first free slot beside the priority window.
+            for slot in (anchor, *range(9)):
+                for occupied in blocked:
+                    candidate = notification_point(area,size,slot,occupied)
+                    if all(not rect.intersects(QRect(candidate,size)) for rect in blocked):
+                        point = candidate
+                        break
+                else:
+                    continue
+                break
         if window.screen() != screen:
             window.setScreen(screen)
-        window.setGeometry(QRect(notification_point(area,size,anchor,occupied),size))
+        window.setGeometry(QRect(point,size))
 
     def close(self):
         self.alert.stop()

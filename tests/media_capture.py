@@ -1,4 +1,4 @@
-"""Manual screenshot run. Only this process loads reference artwork and demo numbers."""
+"""Screenshot run. Only this process loads reference artwork and demo numbers."""
 
 import base64
 import os
@@ -29,6 +29,85 @@ def wait(ms):
     loop.exec()
 
 
+def lum(color):
+    def linear(channel):
+        v=channel/255
+        return v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4
+    return sum(k*linear(c) for k,c in zip((.2126,.7152,.0722),color))+.05
+def bright(shot,x,y):
+    r,g,b,a=shot.pixelColor(x,y).getRgb()
+    return lum([round((c*a+(255-a)*255)/255) for c in [r,g,b]])
+def measure(shot,x,y,w,h,foreground):
+    lightest=max(bright(shot,x0,y0) for x0 in range(x,x+w,3) for y0 in range(y,y+h,3))
+    return lum(QColor(foreground).getRgb())/lightest
+def audit(panel,view,variants):
+    """Sample the background under labels and controls over pure white at 85%."""
+    view.rootObject().setProperty("tab",0)
+    panel.preference('mediaOpacity',85)
+    panel.preference("mediaSeconds",10)
+    toast,player=panel.media.toast,panel.media.player
+    for window in (toast,player):
+        window.present(False)
+    wait(250)
+    surfaces=[w.findChild(QObject,'mediaSurface') for w in (toast,player,view)]
+    for surface in surfaces:
+        for item in surface.childItems():
+            if item.metaObject().indexOfProperty('signature')<0:
+                item.setVisible(False)
+    results=[]
+    for theme in ('marvin','covas'):
+        panel.preference("assistant",theme)
+        fg='#fff0db' if theme=='covas' else '#f6f7fa'
+        for mode in range(3):
+            panel.preference("mediaPalette",mode)
+            toast.resize(368,90)
+            player.resize(820,346)
+            for data in variants:
+                panel.media.accept(data)
+                panel.media.alert.stop()
+                wait(130)
+                for surface,window in zip(surfaces,(toast,player,view)):
+                    shot=window.grabWindow()
+                    ink=surface.property('ink').name()
+                    width=shot.width()
+                    assert width in (368,820,1536),width
+                    def test(name,x,y,w,h,color):
+                        ratio=measure(shot,x,y,w,h,color)
+                        results.append((round(ratio,4),name,width,theme,data['title'],mode))
+                    if window is toast:
+                        test("text",110,15,160,40,fg)
+                        test("seek",110,64,200,6,ink)
+                        test("bars",327,45,19,29,ink)
+                    else:
+                        x,y,u,w=(351,65,.51,433) if window is player else (620,170,1,835)
+                        test("text",x,y,int(440*u),int(136*u),fg)
+                        test("album",x,y+int(140*u),int(235*u),int(34*u),ink)
+                        test("clock",x,y+int(243*u),int(53*u),int(22*u),fg)
+                        test("seek",x,y+int(223*u),w,4,ink)
+                        test("play",x+int(365*u),y+int(285*u),int(100*u),int(98*u),ink)
+                        test("volume",x+int(124*u),y+int(414*u),int(570*u),4,ink)
+
+    for name in sorted({v[1] for v in results}):
+        print(name,min(r for r in results if r[1]==name))
+    assert len(results)==360
+    for ratio,kind,*context in results:
+        assert ratio >= (4.5 if kind in {"text","album","clock"} else 3), (ratio,kind,context)
+    for window in [toast,player]:
+        window.hide()
+    wait(100)
+    counts=[0,0]
+    for i,window in enumerate((toast,player)):
+        window.frameSwapped.connect(lambda i=i:counts.__setitem__(i,counts[i]+1))
+    panel.preference('animations',True)
+    for v in variants*3:
+        panel.media.accept(v)
+        panel.media.alert.stop()
+        wait(180)
+    print("hidden frames",counts)
+    assert counts==[0,0]
+    assert not any(w.findChild(QObject,"mediaSurface") for w in (toast,player))
+
+
 def matrix(panel, view, theme, variants, folder):
     """Four rows of covers. Each column has toast, player and page."""
     sheet = QImage(3*600,4*770,QImage.Format_RGB32)
@@ -46,6 +125,8 @@ def matrix(panel, view, theme, variants, folder):
             panel.media.alert.stop()
             for mode in range(3):
                 panel.preference("mediaPalette",mode)
+                toast.resize(368,90)
+                player.resize(820,346)
                 wait(170)
                 for window,y,width in [(toast,4,368),(player,98,560),(view,341,574)]:
                     surface=window.findChild(QObject,"mediaSurface")
@@ -178,6 +259,7 @@ def capture(folder, extra=False):
             page.setProperty("tab",tab)
             wait(550 if tab==0 else 300)
             shot=view.grabWindow()
+            assert shot.size()==view.size()
             assert shot.save(str(folder/f"{name}.png"))
         for index,theme in enumerate(("marvin","covas")):
             panel.preference("assistant",theme)
@@ -191,6 +273,7 @@ def capture(folder, extra=False):
                 wait(220)
                 shot=window.grabWindow()
                 window.hide()
+                assert (shot.width(),shot.height())==(width,height)
                 assert shot.save(str(folder/f"overlay-{number}.png"))
                 # The supplied sheet has no clean plate. Mask the complete old HUD region first.
                 board=QImage(str(GALLERY/f"{number:02}.png"))
@@ -226,7 +309,6 @@ def capture(folder, extra=False):
                 panel.media.alert.stop()
                 render(theme+"-rank",1,library|dict(rows=[dict(r,ms=60000,count=2) for r in tracks],
                     section="tracks",offset=0,size=3),"list")
-                render(theme+"-wide",0,library)
                 view.resize(470,1310)
                 for tab in range(3):
                     render(f"{theme}-narrow-{tab}",tab,library)
@@ -239,6 +321,10 @@ def capture(folder, extra=False):
         if extra:
             panel.preference("assistant","marvin")
             record(panel,variants,folder)
+            panel.preference("animations",False)
+            view.show()
+            audit(panel,view,variants)
+            view.hide()
         from shiboken6 import delete
         delete(view)
         panel.close()
@@ -246,4 +332,4 @@ def capture(folder, extra=False):
 
 
 if __name__=="__main__":
-    capture(Path(sys.argv[1]),True)
+    capture(Path(sys.argv[1]), extra="--surfaces" not in sys.argv[2:])
