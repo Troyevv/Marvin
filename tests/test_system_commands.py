@@ -147,6 +147,8 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(reply.isError, reply)
                     oid = reply.structuredContent["data"]["operation_id"]
                     op = self.ops.get(oid)
+                    self.assertNotIn(SESSION_META, reply.meta or {})
+                    self.assertIsNone(op.plan.verification_code)
                     self.assertTrue(op.plan.elevation)
                     self.assertEqual(op.plan.risk, "admin_command")
                     self.assertEqual(op.plan.steps[0].command, args["command"])
@@ -209,6 +211,10 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                 active = module.session_state()
                 self.assertEqual(active["id"], oid)
                 self.assertTrue(0 < active["seconds"] <= 600)
+                # Even the initiating HTTP client must explicitly return the private metadata.
+                missing = await client.call_tool("system_prepare_command", follow)
+                self.assertTrue(missing.isError)
+                self.assertEqual(missing.structuredContent["code"], "permission_denied")
                 replay = await other.call_tool("system_prepare_command", self.args)
                 self.assertFalse(replay.isError)
                 self.assertNotIn(SESSION_META, replay.meta or {})
@@ -341,6 +347,29 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "permission_denied"):
                 module.prepare(step, mode+"-later", credential=credential)
 
+    async def test_running_session_expires_without_panel_poll(self):
+        module = self.system.commands
+        step = CommandStep(**{k: v for k, v in self.args.items() if k != "idempotency_key"})
+        first, key = module.prepare(step, "open", offer=True)
+        root = first.operation_id
+        self.ops.decide(root, self.ops.get(root).digest, True, start_session=True)
+        follow, _ = module.prepare(step, "queued", credential=key)
+
+        def running(step, check):
+            check()
+            with patch.object(type(module.session), "remaining", return_value=0):
+                check()
+            self.fail("expired session still authorized")
+
+        with patch.object(command_windows, "run", side_effect=running) as run:
+            self.ops.execute(self.ops.get(root).task_id)
+            with patch.object(type(module.session), "remaining", return_value=0):
+                self.ops.execute(follow.task_id)
+                self.assertFalse(module.session_state())
+            run.assert_called_once()
+        for oid in (root, follow.operation_id):
+            self.assertEqual(self.ops.get(oid).state, "cancelled")
+
     async def test_admin_revoked_and_ordinary_routing(self):
         self.access.set_grant("system_command_admin", True)
         op = await self.prepare(elevated=True)
@@ -361,21 +390,20 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
             direct.assert_not_called()
 
     async def test_elevated_parent_cannot_retry_ordinary_denial_as_admin(self):
-        # #175: the linked worker can refuse its token even when both grants exist.
+        # #213: an elevated runtime must refuse before either execution path, even with both grants.
         self.access.set_grant("system_command_admin", True)
         op = await self.prepare()
         oid = op.plan.operation_id
         self.ops.decide(oid, op.digest, True)
         task = self.ops.get(oid).task_id
         with patch.object(command_uac, "_admin", return_value=True), patch.object(
-            command_uac, "_exchange", return_value=CommandOutput(status="permission_denied"),
+            command_uac, "_exchange",
         ) as worker, patch.object(command_windows, "run") as direct:
             self.ops.execute(task)
             repeated = await self.prepare()
             self.assertEqual((repeated.plan.operation_id, repeated.task_id), (oid, task))
             self.ops.execute(task)
-            worker.assert_called_once()
-            self.assertEqual(worker.call_args.args[2], "ordinary")
+            worker.assert_not_called()
             direct.assert_not_called()
         result = self.system.commands.read(oid)
         self.assertEqual((result.state, result.error), ("cancelled", "permission_denied"))
