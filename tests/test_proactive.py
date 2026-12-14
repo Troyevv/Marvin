@@ -262,10 +262,18 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         host.maintenance = True
         self.assertFalse(lifecycle.sample())
         host.maintenance = False
-        op = dict(id=uuid4().hex, outcome="restored", previous="1.0", time=time.time(), channel="Stable")
+        # Windows can return the same wall-clock tick at different precision
+        # through time.time() and datetime.now(). Exercise both sides explicitly.
+        observed = datetime.now(UTC)
+        op = dict(id=uuid4().hex, outcome="restored", previous="1.0",
+                  time=observed.timestamp() + 1, channel="Stable")
         host.updates.operation = op
         host.updates.snapshot.return_value = dict(current="1.0", result=dict(status="error"))
-        self.assertTrue(lifecycle.sample())
+        with patch("marvin.core.initiative.datetime", wraps=datetime) as clock:
+            clock.now.return_value = observed
+            self.assertFalse(lifecycle.sample())
+            op["time"] = observed.timestamp()
+            self.assertTrue(lifecycle.sample())
         self.assertFalse(Lifecycle(host).sample())
         op.update(id=uuid4().hex, outcome="installed")
         host.updates.snapshot.return_value["result"]["status"] = "partial"

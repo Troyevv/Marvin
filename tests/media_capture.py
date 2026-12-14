@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import QEventLoop, QTimer, QObject, QUrl, Qt, QRect
+from PySide6.QtCore import QEventLoop, QTimer, QObject, QUrl, Qt, QRect, QSize
 from PySide6.QtGui import QImage, QPainter, QColor
 from PySide6.QtQuick import QQuickView
 from PySide6.QtWidgets import QApplication
@@ -248,6 +248,10 @@ def capture(folder, extra=False):
         view.setResizeMode(QQuickView.SizeRootObjectToView)
         view.setInitialProperties(dict(testing=True))
         view.setSource(QUrl.fromLocalFile(str(QML/"MediaPage.qml")))
+        if not extra:
+            # Win32 otherwise clamps the initial client area to the CI desktop.
+            view.setFlags(Qt.Window | Qt.FramelessWindowHint)
+            view.setMinimumSize(QSize(1536,1024))
         view.resize(1536,1024)
         view.show()
         page=view.rootObject()

@@ -185,14 +185,17 @@ class Library(unittest.TestCase):
         media.selected = session.id
         media.manager = Mock()
         media.manager.get_sessions.return_value = [source]
-        with (patch("socket.socket.connect",side_effect=AssertionError),
+        # On Windows the event loop creates a loopback socket pair at setup.
+        # Deny every connect during sampling, including accidental local requests.
+        loop = self.enterContext(asyncio.Runner())
+        with (patch("socket.socket.connect",side_effect=AssertionError) as connect,
               patch.object(audio,"mixer",return_value=None) as mixer,
               patch.object(games,"foreground",return_value=None)):
             for second in (0,2,2,5):
                 args.last_updated_time = datetime.fromtimestamp(self.start/1000+second,UTC)
                 args.position = timedelta(seconds=second)
                 with patch("marvin.media.service.time.time",return_value=self.start/1000+second):
-                    asyncio.run(media.sample())
+                    loop.run(media.sample())
             self.assertEqual(media.view["title"],"Океан 🎧")
             self.assertIsNone(media.view["volume"])
             self.assertNotIn("shuffle",media.view["caps"])
@@ -202,9 +205,10 @@ class Library(unittest.TestCase):
             mixer.assert_called_once()
             source.try_get_media_properties_async.assert_awaited_once()
             media.manager.get_sessions.return_value=[]
-            asyncio.run(media.sample())
+            loop.run(media.sample())
             self.assertNotIn("source",media.view)
             self.assertNotIn("volume",media.view)
+            connect.assert_not_called()
 
     def test_page_boundary_and_game_attribution(self):
         for i in range(27):
