@@ -1093,6 +1093,18 @@
                 "title": "Metrics",
                 "type": "array"
               },
+              "interface_index": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Interface Index"
+              },
               "adapter": {
                 "anyOf": [
                   {

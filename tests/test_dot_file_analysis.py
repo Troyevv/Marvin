@@ -190,6 +190,15 @@ class DotFileAnalysis(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body["parent_event_id"], parent.event_id)
         self.assertIn("initiative." + response.completion_event_id, self.engine.visible_categories())
 
+    async def test_one_analysis_per_episode_even_with_new_request_key(self):
+        parent = self.ordinary_event()
+        one = await self.request(key="first", correlation=parent)
+        two = await self.request(key="other", correlation=parent)
+        self.assertEqual(one, two)
+        self.assertEqual(len(self.analysis.calls), 1)
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            await self.request(key="third", directory="other", correlation=parent)
+
     async def test_invalid_parent_correlation_cannot_start_a_scan(self):
         correlation = Correlation(event_id=uuid4().hex, device_id=self.engine.device, reply_token="0" * 64)
         with self.assertRaisesRegex(ValueError, "permission_denied"):

@@ -22,6 +22,7 @@ class LocalMonitor:
         self.last_sample_at = None
         self.last_completed = None
         self.failed_sources = []
+        self.lifecycle = None
 
     def start(self):
         if self.task is None:
@@ -84,6 +85,8 @@ class LocalMonitor:
                 # requests. No remote queries or subscription operations.
                 try:
                     await asyncio.to_thread(self.service.flush_request_results)
+                    if self.lifecycle and await asyncio.to_thread(self.lifecycle.sample):
+                        self.signal()
                 except (OSError, ValueError, pysqlite3.Error) as exc:
                     logging.getLogger(__name__).warning("Request history unavailable (%s)", type(exc).__name__)
             try:

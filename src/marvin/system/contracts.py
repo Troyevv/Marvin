@@ -235,6 +235,7 @@ class Service(Observation):
 
 
 class Network(Observation):
+    interface_index: int | None = Field(None, exclude_if=lambda value: value is None)
     adapter: NetworkCard | None = Field(None, exclude_if=lambda value: value is None)
     medium: Literal["ethernet", "wifi", "bluetooth", "other"] | None = None
     virtual: bool | None = None

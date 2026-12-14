@@ -26,7 +26,7 @@ ColumnLayout {
         objectName: "initiativeTabs"
         Layout.fillWidth: true
         labels: ["Обзор", "Активность", "Настройки"]
-        icons: ["squares-four", "clock-counter-clockwise", "gear-six"]
+        icons: ["magnifying-glass", "pulse", "gear-six"]
         compact: hub.width < 470
         tabHeight: 36
         selected: shell.initiativeSection

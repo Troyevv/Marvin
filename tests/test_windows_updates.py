@@ -328,6 +328,20 @@ class SignedUpdates(unittest.TestCase):
             return httpx.Response(200, content=self.assets[str(request.url)])
         return httpx.Client(transport=httpx.MockTransport(reply))
 
+    def test_quota_requires_api_host_and_exhausted_remaining_header(self):
+        for host, status, headers, expected in (
+            ("api.github.com", 403, {"x-ratelimit-remaining": "0"}, "api_quota"),
+            ("api.github.com", 429, {"X-RateLimit-Remaining": "0"}, "api_quota"),
+            ("api.github.com", 429, {}, "rate_limited"),
+            ("api.github.com", 403, {"Retry-After": "60"}, "rate_limited"),
+            ("api.github.com", 403, {"X-RateLimit-Remaining": "1"}, "forbidden"),
+            ("github.com", 403, {"X-RateLimit-Remaining": "0"}, "forbidden"),
+            ("api.github.com", 503, {"X-RateLimit-Remaining": "0"}, "http"),
+        ):
+            with self.subTest(host=host, status=status, headers=headers):
+                request = httpx.Request("GET", "https://" + host + "/")
+                self.assertEqual(feed.http_reason(httpx.Response(status, headers=headers, request=request)), expected)
+
     def test_channels_order_cache_integrity_and_progress(self):
         with self.http() as http, tempfile.TemporaryDirectory() as tmp:
             cache = {}
@@ -377,6 +391,60 @@ class DownloadOffer(unittest.IsolatedAsyncioTestCase):
         updater = service.Updates(Mock(profile=service.tx.PROFILE, closing=False), 8765)
         updater.read_story = AsyncMock()  # No installed release notes in the disposable profile.
         return updater
+
+    async def test_github_check_episode_survives_restart_until_confirmed_success(self):
+        from marvin.core.catalog import CATALOG
+        from marvin.core.observations import Receipt, drain_outbox
+
+        core = Store(service.tx.PROFILE, "core")
+        self.addCleanup(core.close)
+        events = []
+        def receive(owner, kind, event):
+            events.append(event)
+            return Receipt(status="accepted", event_id="a"*32)
+        publish = CATALOG.events.bind("core", receive)
+        updater = self.start()
+        response = None
+        def client():
+            def reply(request):
+                self.assertEqual(request.url.host, "api.github.com")
+                return response
+            return httpx.Client(transport=httpx.MockTransport(reply))
+
+        async def check(status, headers=None, body=None):
+            nonlocal response
+            response = httpx.Response(status, headers=headers, json=[] if body is None else body)
+            updater.host.jobs.core = core
+            with patch.object(service, "client", client), patch.object(service, "download") as download:
+                await updater.guard(updater.check())
+                download.assert_not_called()
+            drain_outbox(core, publish)
+            self.assertFalse(updater.view["consent"])
+
+        with self.assertLogs("marvin.updates.service"):
+            await check(403, {"X-RateLimit-Remaining":"0"}, {"message":"private"})
+            self.assertEqual(updater.view["failedPhase"], "checking")
+            self.assertIn("квот", updater.view["message"].lower())
+            self.assertIn("HTTP 403", updater.view["diagnostic"])
+            self.assertEqual(events[0].kind, "core.update_check_failed")
+            self.assertEqual(events[0].facts["reason"], "api_quota")
+            self.assertNotIn("private", events[0].canonical())
+            updater = self.start()
+            await check(403, {"X-RateLimit-Remaining":"0"})
+            await check(503)
+            await check(200, body={"message":"not a release list"})
+            self.assertEqual(len(events), 1)
+            await check(200)
+            self.assertEqual(updater.view["phase"], "current")
+            await check(200)
+            await check(403)
+            self.assertNotIn("квот", updater.view["message"].lower())
+            self.assertEqual(events[-1].facts["reason"], "forbidden")
+            await check(403, {"X-RateLimit-Remaining":"7"})
+            await check(200)
+        self.assertEqual([e.transition for e in events], ["entered", "cleared", "entered", "cleared"])
+        self.assertEqual(len({e.source_event_id for e in events}), 4)
+        self.assertEqual({e.subject_id for e in events}, {"Stable"})
 
     async def test_pr_release_does_not_interrupt_test_or_failed_return(self):
         from marvin.pr_testing import session

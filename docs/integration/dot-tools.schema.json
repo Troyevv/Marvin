@@ -2077,6 +2077,34 @@
           ],
           "title": "InitiativeCorrelation",
           "type": "object"
+        },
+        "checks": {
+          "default": [],
+          "description": "Distinct fallback reads for this event only.",
+          "items": {
+            "enum": [
+              "load",
+              "processes",
+              "log_headers",
+              "storage",
+              "adapters",
+              "reachability",
+              "navigation",
+              "ship",
+              "missions",
+              "source",
+              "modules",
+              "operation",
+              "analysis",
+              "task",
+              "displays",
+              "active_window"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Checks",
+          "type": "array"
         }
       },
       "required": [

@@ -5,6 +5,7 @@ from .projection_schema import MIGRATION as GAME_PROJECTIONS
 from .query_schema import EXPEDITION_NOTES, GALAXY_NOTES, SURFACE_NOTES
 from .query_schema import MIGRATION as GAME_QUERIES
 from .schema import MIGRATION
+from .initiative import KINDS
 from .session_events import MIGRATION as SESSION_EVENTS
 
 SCHEMA = (
@@ -36,7 +37,7 @@ DESCRIPTOR = Manifest(
     ),
     schema=SCHEMA,
     provider="marvin.edgpt.module",
-    event_kinds=(EventKind("edgpt.session", "games", "edgpt_game", ("entered", "cleared"), Facts),),
+    event_kinds=(*KINDS, EventKind("edgpt.session", "games", "edgpt_game", ("entered", "cleared"), Facts),),
     permissions=(
         Permission("edgpt_read", "Чтение состояния источника EDGPT", "read"),
         Permission("edgpt_guidance", "Управление целью EDGPT и замена буфера обмена названием системы", "write"),

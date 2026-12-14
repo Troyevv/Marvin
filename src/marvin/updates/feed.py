@@ -113,10 +113,22 @@ def small(http, url, limit, cache=None):
     return bytes(data)
 
 
+def http_reason(response):
+    """Only explicit API response evidence identifies exhausted primary quota."""
+    if response.status_code in (403, 429) and response.request.url.host == "api.github.com":
+        if response.headers.get("X-RateLimit-Remaining", "").strip() == "0":
+            return "api_quota"
+        if response.status_code == 429 or response.headers.get("Retry-After", "").isdigit():
+            return "rate_limited"
+    return "forbidden" if response.status_code == 403 else "http"
+
+
 def discover(http, current, channel, key, cache=None):
     candidates = []
     for page in range(1, 1001):
         rows = json.loads(small(http, f"https://api.github.com/repos/{REPO}/releases?per_page=100&page={page}", 8 * 1024**2, cache))
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise UpdateError("Некорректный список выпусков GitHub")
         for row in rows:
             tag = row["tag_name"]
             if row["draft"] or not VERSION.fullmatch(tag) or version_key(tag) <= version_key(current):
