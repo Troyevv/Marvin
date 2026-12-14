@@ -1,0 +1,460 @@
+"""Runtime lifecycle, protected connection, background observation and private IPC."""
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import time
+from uuid import uuid4
+
+import httpx
+
+from marvin.core.link import profile_device
+from marvin.core.modules import Module
+from marvin.core.observations import drain_outbox
+from marvin.core.storage import Outbox
+from marvin.mcp.dependencies import before_publication
+from marvin.pr_testing.isolation import is_test_profile
+
+from . import activity, profile, read, sources, sync, tools
+from .descriptor import DESCRIPTOR, GRANTS, KINDS, NEWS, WISHLIST
+
+LOG = logging.getLogger(__name__)
+
+
+def build(context):
+    return Steam(context)
+
+
+class Steam(Module):
+    def __init__(self, context):
+        super().__init__(DESCRIPTOR, {})
+        self.store = context.stores.get("steam")
+        self.registry = context.registry
+        self.access = context.registry.access
+        self.core = context.stores.get("core")
+        self.jobs = context.jobs
+        self.connection = None
+        self.workers = []
+        self.secret = os.urandom(32)
+        self.network = asyncio.Lock()
+        if self.jobs:
+            self.jobs.register_handler("steam_sync", self.run_job, inspect=self.check_job)
+
+    def register_tools(self, gateway):
+        tools.register(gateway, self)
+
+    async def start(self):
+        if self.state == "running":
+            return
+        if not self.store or not self.core:
+            raise ValueError("storage_unavailable")
+        root = self.store.path.parent
+        self.device = await asyncio.to_thread(profile_device, self.core, isolated=is_test_profile(root))
+        self.connection = await asyncio.to_thread(profile.load, root)
+        self.secret = os.urandom(32)
+        await super().start()
+        self.launch()
+
+    def launch(self):
+        if self.connection:
+            self.workers = [asyncio.create_task(self.collect()), asyncio.create_task(self.observe())]
+
+    async def stop(self):
+        self.connection = None
+        await super().stop()
+        await self.halt()
+
+    async def halt(self):
+        for task in self.workers:
+            task.cancel()
+        await asyncio.gather(*self.workers, return_exceptions=True)
+        self.workers = []
+        if self.jobs:
+            await asyncio.to_thread(self.jobs.cancel_provider, "steam_sync")
+
+    def current(self, c):
+        if not c or self.state != "running" or self.connection is not c or not self.access.enabled("steam"):
+            raise ValueError("permission_denied")
+
+    def authorize_observation(self, kind, subject):
+        c = self.connection
+        self.current(c)
+        if not subject.startswith(c.generation + "."):
+            raise ValueError("permission_denied")
+        self.access.require(next(k.read_permission for k in KINDS if k.name == kind))
+
+    def grant(self, name):
+        try:
+            return self.access.grant_identity(name)
+        except (ValueError, OSError):
+            return None
+
+    def read(self, name, query, local=False):
+        c = self.connection
+        if not c:
+            raise ValueError("unavailable")
+        self.current(c)
+        rights = {grant: 0 for grant in GRANTS}
+        if not local:
+            rights = {}
+            for grant in GRANTS:
+                try:
+                    rights[grant] = self.access.generation(grant)
+                except ValueError:
+                    pass
+            if not rights:
+                raise ValueError("permission_denied")
+            before_publication(lambda: self.current(c))
+        data = self.store.run(
+            read.project, c, self.device, name, query, rights, time.time(), self.secret, local
+        )
+        self.current(c)
+        return data
+
+    async def configure(self, new, clear=False):
+        old = self.connection
+        self.connection = None
+        await self.halt()
+        await asyncio.to_thread(self.access.invalidate_tickets, *GRANTS)
+        if not new or old and old.scope != new.scope:
+            await asyncio.to_thread(self.access.revoke_policy, "steam")
+        await asyncio.to_thread(profile.save, self.store.path.parent, new)
+
+        def retire(db):
+            db.execute(
+                "UPDATE observation_outbox SET observation=NULL,status='revoked' WHERE status='pending'"
+            )
+            if new and (not old or old.sealed != new.sealed):
+                # Old private snapshots stay archived until this key proves access.
+                db.execute(
+                    """UPDATE sync SET due=0,observed=NULL,state='unverified',reason='key_changed'
+                          WHERE scope=? AND source IN ('library','progress','schema')""",
+                    (new.scope,),
+                )
+                if new.profile.library and not new.sealed:
+                    sync.record(
+                        db,
+                        new,
+                        "library",
+                        0,
+                        time.time(),
+                        sources.Unavailable("invalid_credentials", "missing_key"),
+                    )
+            if clear and old:
+                for table in (
+                    "membership",
+                    "metadata",
+                    "achievement",
+                    "prices",
+                    "news",
+                    "sessions",
+                    "coverage",
+                    "sync",
+                    "event_scope",
+                ):
+                    db.execute(f"DELETE FROM {table} WHERE scope=?", (old.scope,))
+
+        await asyncio.to_thread(self.store.run, retire)
+        self.connection = new
+        self.launch()
+
+    async def command(self, cmd):
+        if self.state != "running":
+            raise ValueError("source_unavailable")
+        options = cmd.options
+        c = self.connection
+        if cmd.action == "detect":
+            return {"steam_id": await asyncio.to_thread(activity.active_account)}
+        if cmd.action == "connect":
+            p = profile.Profile.model_validate(options)
+            same = c and c.profile.steam_id == p.steam_id
+            scope = hashlib.sha256((self.device + ":" + p.steam_id).encode()).hexdigest()[:32]
+            new = profile.Connection(
+                profile=p,
+                configured=time.time(),
+                scope=scope,
+                sealed=cmd.sealed or (c.sealed if same else None),
+            )
+            if new.sealed:
+                await asyncio.to_thread(new.secret)
+            await self.configure(new)
+            return {"connected": True}
+        if cmd.action in {"disconnect", "clear"}:
+            await self.configure(None, cmd.action == "clear")
+            return {"connected": False}
+        if cmd.action == "settings":
+            return {
+                "connected": bool(c),
+                "has_key": bool(c and c.sealed),
+                "profile": c.profile.model_dump(mode="json") if c else None,
+            }
+        self.current(c)
+        if cmd.action == "key":
+            updated = c.model_copy(update={"sealed": cmd.sealed, "generation": uuid4().hex})
+            if cmd.sealed:
+                await asyncio.to_thread(updated.secret)
+            await self.configure(updated)
+            return {"has_key": bool(cmd.sealed)}
+        if cmd.action == "view":
+            model = tools.TOOLS[cmd.target][0]
+            result = await asyncio.to_thread(self.read, cmd.target, model.model_validate(options), True)
+            return result.model_dump(mode="json", by_alias=True)
+        if cmd.action == "seen":
+            await asyncio.to_thread(
+                self.store.run,
+                lambda db: db.execute(
+                    "UPDATE news SET seen=1 WHERE scope=? AND gid=?",
+                    (c.scope, cmd.target.removeprefix("steam-")),
+                ),
+            )
+            return {"ok": True}
+        if cmd.action == "sync":
+            return {"job_id": await self.submit(c, cmd.target, cmd.app_id)}
+        raise ValueError("invalid_argument")
+
+    async def submit(self, c, source, app):
+        if not self.jobs:
+            raise ValueError("unavailable")
+        if source == "achievements":
+            plan = [(k, app) for k in ("schema", "progress")]
+        else:
+            plan = [(source, app)]
+        request = [[c.generation, k, a] for k, a in plan]
+        self.check_job(request)
+        job = await asyncio.to_thread(
+            self.jobs.submit_provider,
+            "steam_sync",
+            uuid4().hex,
+            request,
+            lambda: self.current(c),
+            reuse_active=True,
+        )
+        self.jobs.wake.set()
+        return job
+
+    def check_job(self, plan):
+        c = self.connection
+        self.current(c)
+        for generation, source, app in plan:
+            if generation != c.generation or source not in sources.API.keys() | {"store", "fx"}:
+                raise ValueError("permission_denied")
+            flag = {"schema": "library", "progress": "library"}.get(source, source)
+            if (
+                not getattr(c.profile, flag)
+                or source == "fx"
+                and (c.profile.fx.mode != "auto" or c.profile.country != "KZ")
+            ):
+                raise ValueError("permission_denied")
+            if bool(app) != (source in ("store", "schema", "progress", "news")):
+                raise ValueError("invalid_argument")
+
+    async def run_job(self, job_id, plan, progress):
+        self.check_job(plan)
+        c = self.connection
+        for i, (_, source, app) in enumerate(plan):
+            if source in ("schema", "progress") and app not in await asyncio.to_thread(
+                self.store.run, sync.members, c, "library"
+            ):
+                raise ValueError("permission_denied")
+            await self.request(c, source, app, manual=True)
+            await progress(i + 1)
+        return {"processed": len(plan)}
+
+    async def request(self, c, source, app, manual=False):
+        async with self.network:
+            self.current(c)
+            now = time.time()
+            row = await asyncio.to_thread(self.store.run, sync.status, c, source, app)
+            if row and row["due"] > now and (not manual or row["failures"]):
+                if manual:
+                    raise ValueError("source_unavailable")
+                return
+            delay = await asyncio.to_thread(self.store.run, sync.reserve, source, now)
+            if delay:
+                if not manual:
+                    return
+                if delay - now > 2:
+                    raise ValueError("source_unavailable")
+                await asyncio.sleep(max(0, delay - time.time()))
+                self.current(c)
+                if await asyncio.to_thread(self.store.run, sync.reserve, source, time.time()):
+                    raise ValueError("source_unavailable")
+
+            def collect():
+                try:
+                    key = c.secret() if source in sync.PRIVATE else None
+                except Exception:
+                    raise sources.Unavailable("invalid_credentials", "protected_key_unavailable") from None
+                self.current(c)
+                return sources.fetch(source, c.profile, app, key, time.time())
+
+            def commit(db, raw):
+                self.current(c)
+                sync.apply(db, c, source, app, time.time(), raw, self.grant)
+                self.current(c)
+
+            try:
+                raw = await asyncio.to_thread(collect)
+                await asyncio.to_thread(self.store.run, commit, raw)
+                return
+            except sources.Unavailable as exc:
+                error = exc
+            except (httpx.HTTPError, OSError):
+                error = sources.Unavailable("offline", "network_error")
+            except Exception as exc:
+                LOG.info("Steam %s snapshot rejected (%s)", source, type(exc).__name__)
+                error = sources.Unavailable("unverified", "invalid_snapshot")
+            self.current(c)
+            await asyncio.to_thread(self.store.run, sync.record, c, source, app, time.time(), error)
+            if manual:
+                raise ValueError("source_unavailable")
+
+    def due(self, db, c):
+        p = c.profile
+        # Store/Wishlist are single owner-initiated diagnostics until background access is confirmed.
+        items = []
+        if p.library and c.sealed:
+            items.append(("library", 0))
+        if p.country == "KZ" and p.fx.mode == "auto":
+            items.append(("fx", 0))
+        if p.news:
+            apps = set(p.interests)
+            for k in ("library", "wishlist"):
+                if getattr(p, k) and read.visible(read.source_status(db, c, k, time.time())):
+                    apps.update(sync.members(db, c, k))
+            items.extend(("news", a) for a in sorted(apps))
+        deadlines = {
+            (s, a): due
+            for s, a, due in db.execute(
+                "SELECT source,app,due FROM sync WHERE scope=? AND region=''", (c.scope,)
+            )
+        }
+        budget = dict(db.execute("SELECT host,due FROM budget"))
+
+        def deadline(item):
+            return max(deadlines.get(item, 0), budget.get(sync.HOST.get(item[0], "web"), 0))
+
+        return min((item for item in items if deadline(item) <= time.time()), key=deadline, default=None)
+
+    async def collect(self):
+        c = self.connection
+        while self.connection is c:
+            item = None
+            try:
+                item = await asyncio.to_thread(self.store.run, self.due, c)
+                if item:
+                    await self.request(c, *item)
+                await asyncio.to_thread(self.drain, c)
+            except Exception as exc:
+                LOG.warning("Steam sync deferred (%s)", type(exc).__name__)
+            await asyncio.sleep(1 if item else 5)
+
+    async def observe(self):
+        c = self.connection
+        continuous = False
+        while self.connection is c and c.profile.activity:
+            start = time.monotonic()
+            try:
+                installed, live = await asyncio.to_thread(activity.scan, c.profile)
+
+                def save(db):
+                    self.current(c)
+                    closed = activity.sample(db, c, self.device, time.time(), installed, live, continuous)
+                    self.current(c)
+                    return closed
+
+                ended = await asyncio.to_thread(self.store.run, save)
+                continuous = True
+                if c.profile.library and c.sealed:
+                    for app in ended:
+                        await self.submit(c, "achievements", app)
+            except Exception:
+                continuous = False
+                self.current(c)
+                await asyncio.to_thread(
+                    self.store.run,
+                    sync.record,
+                    c,
+                    "activity",
+                    0,
+                    time.time(),
+                    sources.Unavailable("unverified", "process_unconfirmed"),
+                )
+            await asyncio.sleep(max(0, 5 - (time.monotonic() - start)))
+
+    def drain(self, c):
+        self.current(c)
+
+        def send(item):
+            self.current(c)
+            if item.expires_at.timestamp() <= time.time() or not item.subject_id.startswith(
+                c.generation + "."
+            ):
+                raise ValueError("expired")
+            if c.profile.alerts and (
+                "news_type" not in item.facts or item.facts["news_type"] in c.profile.notify_news
+            ):
+                self.local_alert(c, item)
+            grant = NEWS if "news_type" in item.facts else WISHLIST
+            saved = self.store.run(
+                lambda db: db.execute(
+                    "SELECT grant_id FROM event_scope WHERE source_id=?", (item.source_event_id,)
+                ).fetchone()
+            )
+            if (
+                not saved
+                or not saved[0]
+                or saved[0] != self.grant(grant)
+                or not self.registry.observation_receiver
+            ):
+                raise ValueError("expired")
+            return self.publish_observation(item)
+
+        drain_outbox(self.store, send)
+
+    def local_alert(self, c, item):
+        from datetime import datetime
+
+        facts = item.facts
+        title = {
+            "steam.discount_started": "Началась скидка",
+            "steam.price_dropped": "Цена снизилась",
+            "steam.wishlist_released": "Игра вышла",
+            "steam.official_news_published": "Новость Steam",
+        }[item.kind]
+        body = facts.get("title") or f"Steam · AppID {facts['app_id']}"
+        price = facts.get("current") or facts.get("price", {}).get("current")
+        if price:
+            from decimal import Decimal
+
+            body += f" · {Decimal(price['minor']).scaleb(-price['scale'])} {price['currency']}"
+        payload = dict(
+            origin="local_rule",
+            source="Steam",
+            priority="info",
+            title=title,
+            content_markdown=body,
+            expires_at=item.expires_at.timestamp(),
+        )
+        dot = self.registry.modules.get("dot")
+        quiet = 22 <= datetime.now().hour or datetime.now().hour < 7
+        if getattr(dot, "service", None):
+            from marvin.dot.service import prefs
+
+            quiet = dot.service.quiet(dot.store.run(prefs))
+
+        def budget(db):
+            return (
+                db.execute("""SELECT count(*) FROM audit WHERE event='message.accept' AND object_id LIKE 'local:steam:%'
+                    AND julianday(at)>=julianday('now','-1 minute')""").fetchone()[0]
+                >= 3
+            )
+
+        Outbox(self.core).accept(
+            "local:steam:" + item.source_event_id,
+            json.dumps(payload, sort_keys=True),
+            lambda: self.current(c),
+            history_only=quiet or self.core.run(budget),
+        )

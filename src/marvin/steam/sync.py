@@ -1,0 +1,310 @@
+"""One Store transaction per verified snapshot, including its outbox entries."""
+
+import hashlib
+import json
+import random
+from uuid import uuid4
+
+from marvin.core.observations import Observation, enqueue
+
+from . import sources
+from .descriptor import KINDS
+from .models import CURRENCIES, Evidence, Price, utc
+
+HOUR = 3600
+DAY = 24 * HOUR
+PERIOD = {
+    "library": 6 * HOUR,
+    "wishlist": 2 * HOUR,
+    "store": 2 * HOUR,
+    "progress": DAY,
+    "schema": 7 * DAY,
+    "news": 12 * HOUR,
+    "fx": DAY,
+    "activity": 5,
+}
+HOST = {"store": "store", "fx": "nbk"}
+PRIVATE = {"library", "schema", "progress"}
+
+
+def key(c, source, app=0):
+    return (c.scope, source, app, c.profile.region if source in {"store", "schema", "progress"} else "")
+
+
+def status(db, c, source, app=0):
+    return db.execute(
+        "SELECT * FROM sync WHERE scope=? AND source=? AND app=? AND region=?", key(c, source, app)
+    ).fetchone()
+
+
+def reserve(db, source, now):
+    host = HOST.get(source, "web")
+    row = db.execute("SELECT * FROM budget WHERE host=?", (host,)).fetchone()
+    day = int(now // DAY)
+    count = row["count"] if row and row["day"] == day else 0
+    if row and row["due"] > now:
+        return row["due"]
+    if count >= 3000:
+        return (day + 1) * DAY
+    db.execute("INSERT OR REPLACE INTO budget VALUES (?,?,?,?)", (host, day, count + 1, now + 1))
+    return None
+
+
+def record(db, c, source, app, now, error=None, period=None):
+    prev = status(db, c, source, app)
+    observed = prev["observed"] if prev else None
+    failures = 0
+    due = now + (period or PERIOD[source])
+    state, reason = "fresh", None
+    if error:
+        state, reason = error.state, error.reason
+        failures = (prev["failures"] if prev else 0) + 1
+        delay = min(3600, 30 * 2 ** min(7, failures - 1)) + random.uniform(0, 10)
+        if state == "invalid_credentials":
+            delay = 10**9
+        elif failures > 3:
+            delay = max(delay, period or PERIOD[source])
+        due = max(now + delay, error.retry)
+        if source != "activity" and (state in ("offline", "rate_limited") or error.retry):
+            db.execute("UPDATE budget SET due=max(due,?) WHERE host=?", (due, HOST.get(source, "web")))
+    else:
+        observed = now
+    db.execute(
+        """INSERT OR REPLACE INTO sync VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+        (
+            *key(c, source, app),
+            state,
+            reason,
+            observed,
+            now,
+            due,
+            failures,
+            1 + (prev["revision"] if prev else 0),
+        ),
+    )
+
+
+def emit(db, c, kind, subject, identity, now, grant, **facts):
+    spec = next(k for k in KINDS if k.name == kind)
+    subject = c.generation + "." + subject
+    source_id = hashlib.sha256(f"{c.scope}:{kind}:{identity}".encode()).hexdigest()
+    position = db.execute(
+        "INSERT OR IGNORE INTO event_scope(scope,source_id,grant_id) VALUES (?,?,?) RETURNING position",
+        (c.scope, source_id, grant(spec.read_permission)),
+    ).fetchone()
+    if not position:
+        return
+    hours = {"steam.wishlist_released": 48, "steam.official_news_published": 36}.get(kind, 24)
+    enqueue(
+        db,
+        Observation(
+            schema_version=1,
+            kind=kind,
+            source_event_id=source_id,
+            position=position[0],
+            transition=spec.transitions[0],
+            subject_id=subject,
+            observed_at=utc(now),
+            expires_at=utc(now + hours * HOUR),
+            historical=False,
+            facts=spec.facts(**facts).model_dump(mode="json"),
+        ),
+    )
+
+
+def members(db, c, source):
+    return {
+        row["app"]: row
+        for row in db.execute("SELECT * FROM membership WHERE scope=? AND source=?", (c.scope, source))
+    }
+
+
+def replace_members(db, c, source, items, now):
+    old = members(db, c, source)
+    for app in old.keys() - items.keys():
+        db.execute("DELETE FROM membership WHERE scope=? AND source=? AND app=?", (c.scope, source, app))
+        if source == "library":
+            db.execute("DELETE FROM achievement WHERE scope=? AND app=?", (c.scope, app))
+            db.execute(
+                "DELETE FROM sync WHERE scope=? AND app=? AND source IN ('schema','progress')", (c.scope, app)
+            )
+        elif source == "wishlist":
+            db.execute("UPDATE metadata SET baseline=NULL WHERE scope=? AND app=?", (c.scope, app))
+    for app, body in items.items():
+        data = json.dumps(body, sort_keys=True)
+        if app not in old or old[app]["body"] != data:
+            db.execute(
+                """INSERT INTO membership VALUES (?,?,?,?,?) ON CONFLICT(scope,source,app)
+                          DO UPDATE SET body=excluded.body""",
+                (c.scope, source, app, data, now),
+            )
+
+
+def save_store(db, c, app, now, raw, grant):
+    p = c.profile
+    meta, offer = sources.store_item(raw, app, p.country)
+    k = (c.scope, app, p.region)
+    old = db.execute("SELECT * FROM metadata WHERE scope=? AND app=? AND region=?", k).fetchone()
+    tracked = (
+        p.wishlist
+        and db.execute(
+            "SELECT 1 FROM membership WHERE scope=? AND app=? AND source='wishlist'", (c.scope, app)
+        ).fetchone()
+    )
+    baseline = tracked and old and old["baseline"] == c.generation
+    ev = Evidence(
+        source="steam_store", observed_at=utc(now), url=f"https://store.steampowered.com/app/{app}/"
+    )
+    if baseline and json.loads(old["body"])["release"] == "coming_soon" and meta["release"] == "released":
+        emit(
+            db,
+            c,
+            "steam.wishlist_released",
+            str(app),
+            app,
+            now,
+            grant,
+            app_id=app,
+            prior_state="coming_soon",
+            new_state="released",
+            evidence=ev,
+        )
+    price = None
+    if offer and tracked:
+        currency = CURRENCIES[p.country]
+        series = (c.scope, app, p.country, currency)
+        row = db.execute(
+            """SELECT * FROM prices WHERE scope=? AND app=? AND country=? AND currency=?
+                        ORDER BY at DESC LIMIT 1""",
+            series,
+        ).fetchone()
+        prior = Price.model_validate_json(row["body"]) if row else None
+        same = prior and prior.current == offer["current"]
+        price = Price(
+            country=p.country,
+            currency=currency,
+            observed_at=utc(now),
+            **offer,
+            previous_observed=prior.previous_observed if same else prior.current if prior else None,
+            previous_observed_at=prior.previous_observed_at
+            if same
+            else utc(row["last_seen"])
+            if prior
+            else None,
+        )
+        if (
+            same
+            and prior.reference == price.reference
+            and prior.discount_pct == price.discount_pct
+            and now - row["last_seen"] <= 4 * HOUR
+        ):
+            db.execute(
+                "UPDATE prices SET last_seen=? WHERE scope=? AND app=? AND country=? AND currency=? AND at=?",
+                (now, *series, row["at"]),
+            )
+        else:
+            start = prior and prior.discount_pct == 0 and price.discount_pct > 0
+            episode = uuid4().hex if start or not prior else row["episode"]
+            db.execute(
+                "INSERT INTO prices VALUES (?,?,?,?,?,?,?,?)",
+                (*series, now, now, price.model_dump_json(), episode),
+            )
+            if prior and baseline:
+                subject = f"{app}.{p.country}.{currency}"
+                common = dict(
+                    app_id=app, country=p.country, currency=currency, evidence=ev, episode_id=episode
+                )
+                if start:
+                    emit(db, c, "steam.discount_started", subject, episode, now, grant, price=price, **common)
+                elif prior.current.minor > price.current.minor:
+                    emit(
+                        db,
+                        c,
+                        "steam.price_dropped",
+                        subject,
+                        f"{subject}.{now}",
+                        now,
+                        grant,
+                        previous=prior.current,
+                        current=price.current,
+                        previous_observed_at=utc(row["last_seen"]).isoformat(),
+                        **common,
+                    )
+    db.execute(
+        "INSERT OR REPLACE INTO metadata VALUES (?,?,?,?,?,?,?)",
+        (
+            *k,
+            json.dumps(meta),
+            price.model_dump_json() if price else None,
+            c.generation if tracked else None,
+            now,
+        ),
+    )
+    db.execute("DELETE FROM prices WHERE last_seen<?", (now - 365 * DAY,))
+
+
+def apply(db, c, source, app, now, raw, grant):
+    db.execute("BEGIN IMMEDIATE")
+    if source in ("library", "wishlist"):
+        replace_members(db, c, source, sources.membership(source, raw), now)
+    elif source == "store":
+        save_store(db, c, app, now, raw, grant)
+    elif source == "news":
+        prev = status(db, c, source, app)
+        for news in sources.announcements(raw, app, now):
+            stamp = news.published_at.value.timestamp()
+            if stamp < now - 180 * DAY:
+                continue
+            exists = db.execute(
+                "SELECT 1 FROM news WHERE scope=? AND gid=?", (c.scope, news.original_id)
+            ).fetchone()
+            db.execute(
+                """INSERT INTO news(scope,app,gid,published,body) VALUES (?,?,?,?,?)
+                       ON CONFLICT(scope,app,gid) DO UPDATE SET body=excluded.body""",
+                (c.scope, app, news.original_id, stamp, news.model_dump_json()),
+            )
+            if prev and prev["observed"] and not exists and now - 36 * HOUR <= stamp <= now:
+                emit(
+                    db,
+                    c,
+                    "steam.official_news_published",
+                    news.original_id,
+                    news.original_id,
+                    now,
+                    grant,
+                    news_id=news.news_id,
+                    app_ids=[app],
+                    news_type=news.type,
+                    title=news.title,
+                    url=news.url,
+                    evidence=news.evidence,
+                )
+        db.execute("DELETE FROM news WHERE published<?", (now - 180 * DAY,))
+    elif source in ("schema", "progress"):
+        items = sources.achievements(raw, app, source, now)
+        if source == "progress" and str(raw["playerstats"]["steamID"]) != c.profile.steam_id:
+            raise ValueError("account_mismatch")
+        if source == "progress":
+            schema = db.execute(
+                "SELECT body FROM achievement WHERE scope=? AND app=? AND source='schema'", (c.scope, app)
+            ).fetchone()
+            if schema and set(json.loads(schema[0])) != items.keys():
+                raise ValueError("partial_progress")
+        db.execute(
+            "INSERT OR REPLACE INTO achievement VALUES (?,?,?,?,?)",
+            (c.scope, app, source, json.dumps(items), now),
+        )
+    elif source == "fx":
+        db.execute("INSERT OR REPLACE INTO fx VALUES (?,?,?,?)", (*raw, now))
+    else:
+        raise ValueError("invalid_source")
+    period = None
+    if source == "news" and (
+        app in c.profile.interests
+        or c.profile.wishlist
+        and db.execute(
+            "SELECT 1 FROM membership WHERE scope=? AND app=? AND source='wishlist'", (c.scope, app)
+        ).fetchone()
+    ):
+        period = 2 * HOUR
+    record(db, c, source, app, now, period=period)

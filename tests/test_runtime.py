@@ -230,7 +230,7 @@ class ServicesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.jobs.get(backup)["result"]["backup_id"], backup)
         self.assertEqual(
             {p.stem for p in (self.profile / "backups" / backup).glob("*.sqlite")},
-            {"core", "system", "codex", "edgpt", "dot", "media"}
+            {"core", "system", "codex", "edgpt", "dot", "media", "steam"}
         )
 
     async def test_media_delete_keeps_earlier_backup_intact(self):

@@ -197,6 +197,16 @@ class StationSearch(RetryComponent):
     cursor: str | None = Field(None, max_length=180)
 
 
+class SteamRequest(Model):
+    op: Literal["steam"]
+    panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = None
+    action: Literal["detect", "connect", "key", "disconnect", "clear", "settings", "sync", "view", "seen"]
+    target: str = Field("", max_length=80)
+    app_id: int = Field(0, ge=0, le=4294967295)
+    options: dict = Field(default_factory=dict)
+    sealed: str | None = Field(None, max_length=4096, repr=False)
+
+
 class MediaRequest(RetryComponent):
     op: Literal["media"]
     action: Literal["view", "refresh", "cover", "select", "play", "pause", "toggle", "next", "previous", "seek",
@@ -365,7 +375,7 @@ class DotCommand(RetryComponent):
     action: Literal[
         "read", "settings", "test", "seen", "request", "cancel", "approve_callback", "reject_receiver", "request_history", "permission_changed",
         "refresh_briefing", "approve_briefing", "forget_briefing", "forget_callback", "briefing_noticed", "briefing_displayed", "initiative_settings", "initiative_page", "approve_initiative",
-        "forget_initiative", "connect_initiative", "follow_initiative", "cancel_delegation", "discovery_details", "discovery_defer", "discovery_delete", "discovery_send", "discovery_page", "github_projects", "add_github_projects"
+        "forget_initiative", "connect_initiative", "follow_initiative", "cancel_delegation", "discovery_details", "discovery_defer", "discovery_delete", "discovery_send", "discovery_page", "findings", "github_projects", "add_github_projects"
     ]
     key: str = Field("", max_length=2048)
     changes: dict = Field(default_factory=dict)
@@ -445,6 +455,7 @@ Command = Annotated[
     | CodexConnection
     | CodexSelection
     | StationSearch
+    | SteamRequest
     | MediaRequest
     | CockpitRead
     | LifecycleInventory
