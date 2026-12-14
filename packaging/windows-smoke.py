@@ -19,6 +19,7 @@ import win32process
 import winrt.windows.graphics.capture.interop  # noqa: F401
 import winrt.windows.graphics.directx.direct3d11.interop  # noqa: F401
 import winrt.windows.graphics.imaging  # noqa: F401
+import winrt.windows.media.control  # noqa: F401
 from PySide6.QtCore import QCoreApplication, QLibraryInfo
 from PySide6.QtSvg import QSvgRenderer
 
@@ -36,7 +37,7 @@ def check_bundle(root, version, revision):
     assert Path(marvin.__file__).resolve().is_relative_to(root / "python")
     assert (root / "REVISION.txt").read_text().strip() == revision
     assert (root / "VERSION.txt").read_text().strip() == application_version() == version
-    assert {"core", "system", "desktop", "edgpt", "dot", "codex"} <= set(CATALOG.modules)
+    assert {"core", "system", "desktop", "edgpt", "dot", "codex", "media"} <= set(CATALOG.modules)
     assert hashlib.sha256(PACKAGE.read_bytes()).hexdigest() == MSI_SHA256
     assert pysqlite3.sqlite_version
     # Load only the library shipped with this installed System package. The full

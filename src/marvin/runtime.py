@@ -611,6 +611,10 @@ class Management:
                 if not module or module.state != "running":
                     raise ValueError("source_unavailable")
                 return await module.galaxy.command(cmd)
+            case "media":
+                if not getattr(self, "media", None):
+                    return {"error": "Хранилище музыки недоступно."}
+                return await self.media.handle(cmd)
             case "edgpt_cockpit":
                 module = self.registry.modules.get("edgpt")
                 if not hasattr(module, "read_cockpit"):
@@ -725,6 +729,7 @@ class Management:
                     reference = await asyncio.to_thread(history.initiative_reference, cmd.watch_id)
                 initiative_view = await asyncio.to_thread(self.initiative_presentation, reference) if reference else {}
                 return {
+                    "media_revision": getattr(getattr(self, "media", None), "revision", -1),
                     "command_session": await asyncio.to_thread(commands.session_state)
                         if commands and commands.session else {},
                     "pending": await asyncio.to_thread(
@@ -1082,6 +1087,11 @@ async def run(profile, headless, port):
                 management.maintenance = False
             # A trial runtime starts before commit and can still see the result
             # of an earlier rollback. Read the coordinator's durable result now.
+            if "media" in stores:
+                from .media.service import Media
+                management.media = Media(stores["media"])
+                management.media.start()
+                stack.push_async_callback(management.media.close)
             management.updates = Updates(management, port)
             stack.push_async_callback(management.updates.close)
             management.updates.start()

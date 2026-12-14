@@ -197,6 +197,24 @@ class StationSearch(RetryComponent):
     cursor: str | None = Field(None, max_length=180)
 
 
+class MediaRequest(RetryComponent):
+    op: Literal["media"]
+    action: Literal["view", "cover", "select", "play", "pause", "toggle", "next", "previous", "seek",
+                    "volume", "mute", "repeat", "shuffle", "collect", "delete", "report",
+                    "games", "add_game", "remove_game"]
+    source: str = Field("", max_length=32)
+    track: str = Field("", max_length=220)
+    value: float = Field(0, ge=0, le=100, allow_inf_nan=False)
+    digest: str = Field("", pattern=r"^[a-f0-9]{64}$")
+    period: Literal["day", "week", "month", "year", "all"] = "month"
+    anchor: str = Field("", pattern=r"^([0-9]{4}-[0-9]{2}-[0-9]{2})?$")
+    section: Literal["artists","albums","tracks","history","games"] = "tracks"
+    filters: dict[Literal["artists","albums","tracks","games"], Id] = Field(default_factory=dict)
+    offset: int = Field(0, ge=0, le=2**31-1)
+    executable: str = Field("", max_length=512)
+    title: str = Field("", max_length=80)
+
+
 class CockpitRead(RetryComponent):
     op: Literal["edgpt_cockpit"]
     after: Annotated[int, Field(ge=-1, le=2**63 - 1)] = -1
@@ -426,6 +444,7 @@ Command = Annotated[
     | CodexConnection
     | CodexSelection
     | StationSearch
+    | MediaRequest
     | CockpitRead
     | LifecycleInventory
     | LifecycleRequest

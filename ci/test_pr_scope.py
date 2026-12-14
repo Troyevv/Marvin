@@ -7,6 +7,11 @@ from suite import ordinary_analysis_case
 
 
 class RoutingTests(unittest.TestCase):
+    def test_media_is_local_and_has_visual_coverage(self):
+        self.assertEqual(plan(["src/marvin/media/history.py"])["domains"], ["media"])
+        self.assertEqual(plan(["src/marvin/ui/qml/MediaPage.qml"])["visuals"], ["media"])
+        self.assertIn("test_media_ui", DOMAIN_TESTS["media"])
+
     def test_analysis_uses_system_runtime_and_packaged_acceptance(self):
         for module in ("test_system_files", "test_file_analytics", "test_native_file_snapshot", "test_native_directory_scan",
                        "test_snapshot_visibility", "test_snapshot_visibility_windows", "test_file_analytics_migration", "test_volume_history", "test_file_analysis_security"):

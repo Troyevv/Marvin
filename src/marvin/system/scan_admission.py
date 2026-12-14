@@ -11,6 +11,14 @@ import time
 import psutil
 
 
+def foreground_window():
+    from ctypes import wintypes as w
+
+    user = c.windll.user32
+    user.GetForegroundWindow.restype = w.HWND
+    return user.GetForegroundWindow()
+
+
 def activity():
     if os.name != "nt":
         return None, None
@@ -30,8 +38,7 @@ def activity():
     state = c.c_int()
     full = c.windll.shell32.SHQueryUserNotificationState(c.byref(state)) == 0 and state.value in (3, 4)
     # Borderless fullscreen games are not all reported as exclusive Direct3D.
-    user.GetForegroundWindow.restype = w.HWND
-    window = user.GetForegroundWindow()
+    window = foreground_window()
     user.MonitorFromWindow.argtypes = [w.HWND, w.DWORD]
     user.MonitorFromWindow.restype = w.HANDLE
     user.GetWindowRect.argtypes = [w.HWND, c.POINTER(w.RECT)]

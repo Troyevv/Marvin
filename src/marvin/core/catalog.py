@@ -6,6 +6,7 @@ from .contract import Catalog, Manifest, Permission
 from .schema import CORE_SCHEMA
 from .initiative import KINDS
 from marvin.system.descriptor import DESCRIPTOR as SYSTEM
+from marvin.media.descriptor import DESCRIPTOR as MEDIA
 
 CORE = Manifest("core", 1, schema=CORE_SCHEMA, event_kinds=KINDS, builtin=True, permissions=(
     Permission("read", "Чтение тестового маркера и состояния ядра", "read"),
@@ -21,7 +22,7 @@ DESKTOP = Manifest("desktop", 1, ("capture_targets", "single_screenshot"), built
 
 
 def compose():
-    manifests = [CORE, SYSTEM, DESKTOP]
+    manifests = [CORE, SYSTEM, DESKTOP, MEDIA]
     for name in ("edgpt", "dot", "codex"):
         try:
             provider = import_module(f"marvin.{name}.descriptor")
