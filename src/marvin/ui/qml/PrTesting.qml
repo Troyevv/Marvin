@@ -15,8 +15,50 @@ ApplicationWindow {
     title: "Marvin · Приёмка PR"
     property var selected: panel.builds[choice.currentIndex] || null
     property bool returning: false
+    property bool browsing: false
+    property string localResult: ""
+    function summary() {
+        localResult = selected ? panel.reviews.summary(choice.currentIndex) : ""
+    }
+    onSelectedChanged: summary()
+    Connections {
+        target: panel.reviews
+        function onChanged() { win.summary() }
+    }
+    property string reportText: ""
+    property string feedback: ""
+    readonly property bool reviewing: !!panel.current && !browsing && !panel.ready
+    readonly property bool catalog: !returning && !reportText && !panel.complete && !reviewing
+    function top() { scroll.contentItem.contentY = 0 }
+    function openReport(text) {
+        feedback = ""
+        reportText = text
+        top()
+        copyButton.forceActiveFocus()
+    }
+    function reveal(item) {
+        const area = scroll.contentItem
+        if (!item || !item.visible || !item.activeFocus) return
+        let owner = item
+        while (owner && owner !== area) owner = owner.parent
+        if (!owner) return
+        const y = item.mapToItem(area.contentItem, 0, 0).y
+        if (y < area.contentY) area.contentY = Math.max(0, y - 6)
+        else if (y + item.height > area.contentY + area.height)
+            area.contentY = Math.min(y, y + item.height - area.height + 6)
+    }
+    function followFocus() { Qt.callLater(reveal, activeFocusItem) }
+    onActiveFocusItemChanged: followFocus()
+    Connections {
+        target: scroll.contentItem
+        function onContentHeightChanged() { win.followFocus() }
+        function onHeightChanged() { win.followFocus() }
+    }
+    onReviewingChanged: top()
+    onReturningChanged: top()
     readonly property bool problem: !!panel.diagnostic
     onClosing: function(event) {
+        panel.reviews.flush()
         if (panel.active) {
             event.accepted = false
             returning = false
@@ -28,6 +70,7 @@ ApplicationWindow {
     Connections {
         target: panel
         function onChanged() {
+            if (!panel.current) win.browsing = false
             if (panel.complete) {
                 win.returning = false
                 if (win.visibility === Window.Minimized) win.showNormal()
@@ -43,11 +86,18 @@ ApplicationWindow {
             Txt {
                 Layout.fillWidth: true
                 text: "Приёмка PR"
-                strong: true; size: 23; color: Theme.blue
+                strong: true; size: win.width < 650 ? 18 : 23; color: Theme.blue
+            }
+            MarvinButton {
+                objectName: "browsePr"
+                text: win.browsing ? "К проверке" : "Другие сборки"
+                visible: !!panel.current && !win.returning && !panel.ready && !win.reportText
+                enabled: !panel.busy
+                onClicked: win.browsing = !win.browsing
             }
             MarvinButton {
                 text: "Обновить сведения"; glyph: "arrows-clockwise"
-                visible: !panel.complete && !win.returning && !panel.ready
+                visible: !panel.complete && !win.returning && !panel.ready && !win.reportText
                 enabled: !panel.busy
                 onClicked: panel.refresh()
             }
@@ -66,6 +116,7 @@ ApplicationWindow {
         }
         ScrollView {
             id: scroll
+            objectName: "prScroll"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -75,7 +126,22 @@ ApplicationWindow {
                 width: scroll.availableWidth - 10
                 spacing: 12
                 Card {
-                    visible: win.problem
+                    Layout.fillWidth: true
+                    visible: !!win.reportText
+                    Txt { text: "Отчёт для передачи Codex"; strong: true; size: 18 }
+                    Txt {
+                        Layout.fillWidth: true; color: Theme.muted
+                        text: "Перед отправкой проверьте текст. Marvin ничего не отправляет автоматически."
+                    }
+                    ReviewText {
+                        objectName: "reviewReportText"
+                        Accessible.name: "Текст отчёта"
+                        readOnly: true
+                        text: win.reportText
+                    }
+                }
+                Card {
+                    visible: win.problem && !win.reportText
                     Layout.fillWidth: true
                     pad: 15; spacing: 8
                     border.color: Theme.danger
@@ -88,17 +154,21 @@ ApplicationWindow {
                     Txt { Layout.fillWidth: true; text: panel.status; Accessible.role: Accessible.StaticText }
                     UpdateDiagnostic { report: panel.diagnostic; accessibleTitle: "Диагностика приёмки PR" }
                 }
+                PrReview {
+                    visible: win.reviewing && !win.returning && !win.reportText
+                    onOpenReport: body => win.openReport(body)
+                }
                 Choice {
                     objectName: "prChoice"
                     id: choice
                     Layout.fillWidth: true
-                    visible: !panel.complete && !win.returning && count > 0
+                    visible: win.catalog && count > 0
                     Accessible.name: "Pull request или сохранённая сборка"
                     model: panel.builds.map(row => "#" + row.pr + (row.cached ? " · кеш " + row.build.revision.slice(0, 9) : "") + " · " + row.title)
                     enabled: !panel.busy && !panel.ready
                 }
                 Card {
-                    visible: !!win.selected && !panel.complete && !win.returning
+                    visible: win.catalog && !!win.selected
                     Layout.fillWidth: true
                     pad: 16; spacing: 6
                     Txt { Layout.fillWidth: true; strong: true; size: 17; text: win.selected?.title || "" }
@@ -108,8 +178,8 @@ ApplicationWindow {
                         text: (win.selected?.build?.name || "").split("-Windows")[0].replace("Marvin-v", "")
                         color: Theme.blue
                     }
-                    Txt { Layout.fillWidth: true; text: "Head   " + (win.selected?.head || "—"); color: Theme.muted }
-                    Txt { Layout.fillWidth: true; text: "Merge   " + (win.selected?.merge || "—"); color: Theme.muted }
+                    Txt { visible: !!win.selected?.head; Layout.fillWidth: true; text: "Head   " + (win.selected?.head || "—"); color: Theme.muted }
+                    Txt { visible: !!win.selected?.head; Layout.fillWidth: true; text: "Merge   " + (win.selected?.merge || "—"); color: Theme.muted }
                     Txt {
                         Layout.fillWidth: true
                         objectName: "prBuildStatus"
@@ -118,6 +188,12 @@ ApplicationWindow {
                               + Theme.observationTime(win.selected.build.date) : "") : ""
                         color: win.selected?.ready ? Theme.green : Theme.amber
                     }
+                    Txt {
+                        Layout.fillWidth: true
+                        visible: !!win.localResult
+                        text: "Локальная приёмка · " + win.localResult
+                        strong: true; color: win.localResult === "Принято" && win.selected?.ready ? Theme.green : Theme.amber
+                    }
                     MarvinButton {
                         text: "Изменения на GitHub"; variant: "link"; glyph: "arrow-square-out"
                         onClicked: Qt.openUrlExternally("https://github.com/Troyevv/Marvin/pull/" + win.selected.pr + "/files")
@@ -125,10 +201,60 @@ ApplicationWindow {
                 }
                 Txt {
                     Layout.fillWidth: true
-                    visible: !panel.complete && !win.returning && !!win.selected
+                    visible: win.catalog && !!win.selected && !win.selected.historyOnly
                     text: "Сборка получит временную копию профиля с разрешениями. Dot Events и ручные запросы недоступны. Рабочие подписки могут истечь. Для старых сборок доступен только локальный режим."
                     color: Theme.muted
                 }
+                Card {
+                    visible: win.catalog && !!win.selected && !win.selected.historyOnly
+                    Layout.fillWidth: true
+                    pad: 16; spacing: 8
+                    Txt { Layout.fillWidth: true; text: "Что проверить"; strong: true; size: 17 }
+                    Txt {
+                        objectName: "prChecklistPreview"
+                        Layout.fillWidth: true
+                        text: !win.selected ? "" : !win.selected.checklist
+                              ? "Для этой сборки нет сохранённого чек-листа."
+                              : win.selected.checklist.length
+                                ? "•  " + win.selected.checklist.join("\n•  ")
+                                : "В описании PR нет пунктов для пользовательской приёмки."
+                        color: win.selected?.checklist?.length ? Theme.text : Theme.muted
+                    }
+                }
+                PrHistory {
+                    number: win.reviewing ? panel.reviews.form.number || 0 : win.selected?.pr || 0
+                    visible: number > 0 && !win.returning && !win.reportText && !panel.complete
+                    onOpenReport: body => win.openReport(body)
+                }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: !!win.reportText
+            MarvinButton {
+                id: copyButton
+                objectName: "copyReview"
+                text: "Скопировать отчёт"; variant: "primary"
+                onClicked: win.feedback = panel.copyUpdateDiagnostic(win.reportText)
+                           ? "Отчёт скопирован" : "Буфер недоступен. Выделите текст вручную."
+            }
+            MarvinButton {
+                objectName: "closeReviewReport"
+                text: "Закрыть отчёт"
+                onClicked: { win.reportText = ""; win.top() }
+            }
+            Txt { Layout.fillWidth: true; text: win.feedback; color: Theme.blue }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: !win.reportText && (panel.reviews.pendingSave || win.reviewing && !!panel.reviews.form.number)
+            Txt {
+                Layout.fillWidth: true; size: 14; Accessible.role: Accessible.StaticText
+                text: panel.reviews.notice; color: panel.reviews.failed ? Theme.danger : Theme.muted
+            }
+            MarvinButton {
+                visible: panel.reviews.failed
+                text: "Повторить запись"; onClicked: panel.reviews.flush()
             }
         }
         Txt {
@@ -155,12 +281,13 @@ ApplicationWindow {
             Txt { text: (panel.downloaded/1048576).toFixed(1) + " из " + (panel.length/1048576).toFixed(1) + " МиБ" }
         }
         Flow {
+            visible: !win.reportText
             Layout.fillWidth: true
             Layout.preferredHeight: childrenRect.height
             spacing: 8
             MarvinButton {
                 objectName: "confirmPr"
-                visible: !panel.complete && !win.returning && !panel.canCancel
+                visible: win.catalog && !panel.canCancel && !win.selected?.historyOnly
                 enabled: !!win.selected?.canLaunch && !panel.busy
                 variant: "primary"
                 text: panel.ready ? "Запустить PR #" + win.selected?.pr
@@ -200,7 +327,7 @@ ApplicationWindow {
             }
             MarvinButton {
                 visible: panel.hasReport && !win.returning
-                text: "Отчёт приёмки"
+                text: "Технический отчёт"
                 onClicked: panel.report()
             }
             MarvinButton { visible: panel.complete; text: "Закрыть"; onClicked: win.close() }
