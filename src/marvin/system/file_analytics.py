@@ -87,6 +87,7 @@ class FileAnalytics:
         self.activity = Admission()
         self.changed = asyncio.Event()
         self.stopping = False
+        self.local_admin = None
         self.completed_callback = None
         self.last_failure = (None, None)  # Only the last local diagnostic survives tree disposal.
 
@@ -533,7 +534,8 @@ class FileAnalytics:
                         and snapshot.guard.visibility == "unverified" and snapshot.completed is not None):
                     self._drop(snapshot)
 
-    def _visible_page(self, snapshot, kind, node, revision, offset, limit, filters):
+    @staticmethod
+    def _visible_page(snapshot, kind, node, revision, offset, limit, filters):
         # Expose only visible ordinals. Keep the native cursor local, including
         # when all matches in an intermediate page fail current authorization.
         # The caller holds a pin and checks its publication ticket after this.
@@ -595,111 +597,123 @@ class FileAnalytics:
                             reason=self.activity.current() if pending else request["error"] or ("snapshot_expired" if state == "expired" else None), scope_id=plan["selection"],
                             directory=plan["directory"], items=[], summary=None, next_offset=None, revision=0)
         with self.pin(identifier, selection) as (snapshot, plan):
-            requested_directory = canonical(directory) if directory is not None else plan["directory"]
-            if not inside(requested_directory, plan["directory"]):
-                raise ValueError("permission_denied")
-            status = self._status(snapshot)
-            result = dict(schema_version=3, request_id=identifier, snapshot_id=snapshot.identifier,
-                          scope_id=plan["selection"], directory=requested_directory,
-                          state="resource_limit" if snapshot.stop_reason == "memory_pressure" else status["state"], reason=snapshot.stop_reason, created_at=snapshot.created,
-                          completed_at=snapshot.completed, revision=status["revision"],
-                          progress={k: status[k] for k in ("entries", "files", "directories", "directories_done", "directories_pending", "active_workers")},
-                          coverage={k: status[k] for k in ("inaccessible_directories", "inaccessible_files", "policy_excluded", "reparse_excluded", "changed_entries", "io_errors", "visibility_excluded")},
-                          memory={k: status[k] for k in ("memory_bytes", "memory_peak_bytes", "memory_limit_bytes")},
-                          timings=dict(first_ranking_seconds=snapshot.first_ranking, traversal_seconds=(status["traversal_ns"] / 1e9 if status["traversal_ns"] else None),
-                                       publication_seconds=snapshot.publication_seconds, elapsed_seconds=status["elapsed_ns"] / 1e9),
-                          items=[], summary=None, next_offset=None, total_matches=None)
-            result["progress"]["total_entries"] = None
-            result["progress"]["mode"] = status["mode"]
-            visibility = snapshot.guard.check()
-            result.update(fresh=visibility["fresh"], visibility=visibility["visibility"])
-            if visibility["visibility"] not in {"verified", "partial"}:
-                result.update(reason=visibility["reason"], state="unverified", progress=None, coverage=None)
-                return result
-            historical = getattr(snapshot.native, "historical", False)
-            if historical and (result["state"] != "completed" or request.get("cancel_requested")):
-                if request.get("cancel_requested"):
-                    result["state"] = "cancelled"
-                result.update(progress=None, coverage=None, revision=0, visibility="unverified")
-                return result
-            for attempt in range(2):
-                ticket = snapshot.guard.begin()
-                if ticket is None:
-                    continue
-                if historical:
-                    try:
-                        snapshot.native.verify(0)
-                    except OSError:
-                        continue
-                try:
-                    node, _ = snapshot.native.resolve(within(requested_directory, snapshot.directory))
-                    filters = dict(name_contains=name_contains, min_bytes=min_bytes, candidates_only=candidates_only)
-                    if historical:
-                        if node:
-                            directory_page = snapshot.native.query("node", node, revision, limit=1)
-                            if not snapshot.guard.revalidate_rows(directory_page)["items"]:
-                                continue
-                        page = self._visible_page(snapshot, kind, node, revision, offset, limit, filters)
-                        if page is None:
-                            continue
-                        summary = page.pop("summary")
-                    else:
-                        page = snapshot.native.view(kind, node, revision, offset, limit, **filters)
-                        if node:
-                            directory_page = snapshot.native.query("node", node, page["revision"], limit=1)
-                            if not snapshot.guard.revalidate_rows(directory_page)["items"]:
-                                continue
-                        summary = page.pop("summary")
-                        page = snapshot.guard.revalidate_rows(page)
-                    current = snapshot.native.status()
-                    if historical and (current["state"] != "completed" or
-                                       self.jobs.provider_request(KIND, identifier).get("cancel_requested")):
-                        continue
-                    publication = snapshot.guard.publication_state(ticket)
-                    if publication is None:
-                        continue
-                    for row in page["items"]:
-                        row["path"] = joined(snapshot.directory, row["path"])
-                    result.update(items=page["items"], revision=page["revision"], next_offset=page["next_offset"],
-                                  total_matches=page["total"], summary=summary)
-                    result.update(fresh=publication["fresh"], visibility=publication["visibility"],
-                                  reason=snapshot.stop_reason or publication["reason"])
-                    if snapshot.first_ranking is None and (status["state"] == "completed" or (
-                        current["files"] >= 1024 and sum(row["directory"] and row["logical_bytes"] > 0 for row in page["items"]) >= 2
-                    )):
-                        snapshot.first_ranking = time.monotonic() - snapshot.started
-                        result["timings"]["first_ranking_seconds"] = snapshot.first_ranking
-                    if status["state"] == "completed" and snapshot.publication_seconds is None:
-                        snapshot.publication_seconds = time.monotonic() - snapshot.started
-                    result["timings"]["publication_seconds"] = snapshot.publication_seconds
-                    for key in result["coverage"]:
-                        result["coverage"][key] = current[key]
-                    for key in ("entries", "files", "directories"):
-                        result["progress"][key] = current[key]
-                    result["progress"]["revision"] = current["revision"]
-                    same_root_revision = node == 0 and current["revision"] == page["revision"]
-                    summary.update(size_model="logical_per_entry", allocation_model="per_entry",
-                                   allocated_unique_bytes=current["allocated_unique_bytes"] if same_root_revision else None,
-                                   allocated_unknown_files=current["allocated_unknown_files"] if same_root_revision else None)
-                    self.authorize(plan)
-                    if historical and snapshot.native.status()["state"] != "completed":
-                        raise ValueError("snapshot_expired")
-                    return result
-                except SnapshotChanged:
-                    if revision or attempt:
-                        raise
-                except OSError as exc:
-                    if not _file_not_found(exc):
-                        raise
-                    publication = snapshot.guard.publication_state(ticket)
-                    result.update(reason="directory_not_observed" if publication else "visibility_changed",
-                                  progress=None, coverage=None,
-                                  fresh=publication["fresh"] if publication else False,
-                                  visibility=publication["visibility"] if publication else "unverified")
-                    return result
-            result.update(state="unverified", reason="visibility_changed", progress=None, coverage=None,
-                          visibility="unverified", fresh=False)
+            def cancelled():
+                return request.get("cancel_requested") or self.jobs.provider_request(KIND, identifier).get("cancel_requested")
+
+            return self.snapshot_page(snapshot, self._status(snapshot), identifier, plan,
+                                      lambda: self.authorize(plan), cancelled, directory=directory,
+                                      kind=kind, revision=revision, offset=offset, limit=limit,
+                                      name_contains=name_contains, min_bytes=min_bytes, candidates_only=candidates_only)
+
+    @staticmethod
+    def snapshot_page(snapshot, status, identifier, plan, authorize, cancelled, *, directory=None,
+                      kind="children", revision=0, offset=0, limit=50, name_contains="", min_bytes=0,
+                      candidates_only=False):
+        """One checked page, independent of where the native tree is owned."""
+        requested_directory = canonical(directory) if directory is not None else plan["directory"]
+        if not inside(requested_directory, plan["directory"]):
+            raise ValueError("permission_denied")
+        result = dict(schema_version=3, request_id=identifier, snapshot_id=snapshot.identifier,
+                      scope_id=plan["selection"], directory=requested_directory,
+                      state="resource_limit" if snapshot.stop_reason == "memory_pressure" else status["state"], reason=snapshot.stop_reason, created_at=snapshot.created,
+                      completed_at=snapshot.completed, revision=status["revision"],
+                      progress={k: status[k] for k in ("entries", "files", "directories", "directories_done", "directories_pending", "active_workers")},
+                      coverage={k: status[k] for k in ("inaccessible_directories", "inaccessible_files", "policy_excluded", "reparse_excluded", "changed_entries", "io_errors", "visibility_excluded")},
+                      memory={k: status[k] for k in ("memory_bytes", "memory_peak_bytes", "memory_limit_bytes")},
+                      timings=dict(first_ranking_seconds=snapshot.first_ranking, traversal_seconds=(status["traversal_ns"] / 1e9 if status["traversal_ns"] else None),
+                                   publication_seconds=snapshot.publication_seconds, elapsed_seconds=status["elapsed_ns"] / 1e9),
+                      items=[], summary=None, next_offset=None, total_matches=None)
+        result["progress"]["total_entries"] = None
+        result["progress"]["mode"] = status["mode"]
+        visibility = snapshot.guard.check()
+        result.update(fresh=visibility["fresh"], visibility=visibility["visibility"])
+        if visibility["visibility"] not in {"verified", "partial"}:
+            result.update(reason=visibility["reason"], state="unverified", progress=None, coverage=None)
             return result
+        historical = getattr(snapshot.native, "historical", False)
+        if historical and (result["state"] != "completed" or cancelled()):
+            if cancelled():
+                result["state"] = "cancelled"
+            result.update(progress=None, coverage=None, revision=0, visibility="unverified")
+            return result
+        for attempt in range(2):
+            ticket = snapshot.guard.begin()
+            if ticket is None:
+                continue
+            if historical:
+                try:
+                    snapshot.native.verify(0)
+                except OSError:
+                    continue
+            try:
+                node, _ = snapshot.native.resolve(within(requested_directory, snapshot.directory))
+                filters = dict(name_contains=name_contains, min_bytes=min_bytes, candidates_only=candidates_only)
+                if historical:
+                    if node:
+                        directory_page = snapshot.native.query("node", node, revision, limit=1)
+                        if not snapshot.guard.revalidate_rows(directory_page)["items"]:
+                            continue
+                    page = FileAnalytics._visible_page(snapshot, kind, node, revision, offset, limit, filters)
+                    if page is None:
+                        continue
+                    summary = page.pop("summary")
+                else:
+                    page = snapshot.native.view(kind, node, revision, offset, limit, **filters)
+                    if node:
+                        directory_page = snapshot.native.query("node", node, page["revision"], limit=1)
+                        if not snapshot.guard.revalidate_rows(directory_page)["items"]:
+                            continue
+                    summary = page.pop("summary")
+                    page = snapshot.guard.revalidate_rows(page)
+                current = snapshot.native.status()
+                if historical and (current["state"] != "completed" or
+                                   cancelled()):
+                    continue
+                publication = snapshot.guard.publication_state(ticket)
+                if publication is None:
+                    continue
+                for row in page["items"]:
+                    row["path"] = joined(snapshot.directory, row["path"])
+                result.update(items=page["items"], revision=page["revision"], next_offset=page["next_offset"],
+                              total_matches=page["total"], summary=summary)
+                result.update(fresh=publication["fresh"], visibility=publication["visibility"],
+                              reason=snapshot.stop_reason or publication["reason"])
+                if snapshot.first_ranking is None and (status["state"] == "completed" or (
+                    current["files"] >= 1024 and sum(row["directory"] and row["logical_bytes"] > 0 for row in page["items"]) >= 2
+                )):
+                    snapshot.first_ranking = time.monotonic() - snapshot.started
+                    result["timings"]["first_ranking_seconds"] = snapshot.first_ranking
+                if status["state"] == "completed" and snapshot.publication_seconds is None:
+                    snapshot.publication_seconds = time.monotonic() - snapshot.started
+                result["timings"]["publication_seconds"] = snapshot.publication_seconds
+                for key in result["coverage"]:
+                    result["coverage"][key] = current[key]
+                for key in ("entries", "files", "directories"):
+                    result["progress"][key] = current[key]
+                result["progress"]["revision"] = current["revision"]
+                same_root_revision = node == 0 and current["revision"] == page["revision"]
+                summary.update(size_model="logical_per_entry", allocation_model="per_entry",
+                               allocated_unique_bytes=current["allocated_unique_bytes"] if same_root_revision else None,
+                               allocated_unknown_files=current["allocated_unknown_files"] if same_root_revision else None)
+                authorize()
+                if historical and snapshot.native.status()["state"] != "completed":
+                    raise ValueError("snapshot_expired")
+                return result
+            except SnapshotChanged:
+                if revision or attempt:
+                    raise
+            except OSError as exc:
+                if not _file_not_found(exc):
+                    raise
+                publication = snapshot.guard.publication_state(ticket)
+                result.update(reason="directory_not_observed" if publication else "visibility_changed",
+                              progress=None, coverage=None,
+                              fresh=publication["fresh"] if publication else False,
+                              visibility=publication["visibility"] if publication else "unverified")
+                return result
+        result.update(state="unverified", reason="visibility_changed", progress=None, coverage=None,
+                      visibility="unverified", fresh=False)
+        return result
 
     def latest(self, selection, directory="."):
         with self.lock:
@@ -792,6 +806,9 @@ class FileAnalytics:
 
     async def stop(self):
         self.stopping = True
+        if self.local_admin:
+            await self.local_admin.close()
+            self.local_admin = None
         self.changed.set()
         await asyncio.to_thread(self.jobs.cancel_provider, KIND)
         def close():

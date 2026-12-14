@@ -620,6 +620,9 @@ class Management:
                 system = self.registry.modules.get("system")
                 if not system or system.state != "running":
                     raise ValueError("source_unavailable")
+                if cmd.elevated:
+                    from .system.analysis_uac import local_view
+                    return await local_view(system.files, cmd, self.windows)
                 return await analysis_view(system, cmd)
             case "system_sensor_component":
                 system = self.registry.modules.get("system")
