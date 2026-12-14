@@ -16,17 +16,20 @@ Item {
     readonly property var demo:M.demo()
     readonly property string anchorKey:expanded?"mediaPlayerAnchor":"mediaToastAnchor"
     readonly property string sizeKey:expanded?"mediaPlayerSize":"mediaToastSize"
-    implicitHeight:1160
+    readonly property bool small:controller.narrow
+    implicitHeight:small?2190:1160
     Component.onCompleted:if(!controller.testing)panel.media.send("games",{})
     Connections { target:panel.media;function onProfiles(value){s.games=value} }
-    MediaScene { anchors.fill:parent }
-    Rectangle { x:666;y:112;width:1;height:890;color:"#51779092" }
-    MediaText { x:56;y:117;px:47;strong:true;text:"Настройки" }
+    MediaScene { anchors.fill:parent;quiet:true }
+    Rectangle { visible:!s.small;x:666;y:112;width:1;height:890;color:"#51779092" }
+    MediaText { x:56;y:s.small?162:117;px:47;strong:true;text:"Настройки" }
+    Item { x:s.small?-685:0;y:s.small?1010:0
     MediaText { x:706;y:117;px:47;strong:true;text:"Предпросмотр" }
     Row {
         x:710;y:190;spacing:5
         MediaButton { text:"Смена трека";chosen:!s.expanded;width:215;onClicked:s.expanded=false }
         MediaButton { text:"Плеер";chosen:s.expanded;width:165;onClicked:s.expanded=true }
+    }
     }
     component RowTitle:Item {
         property string label:""
@@ -41,9 +44,9 @@ Item {
         property var labels:values
         property string field
         property int selected:values.indexOf(s.prefs[field])
-        x:365;width:210;height:46;px:22
-        MediaText { x:19;width:parent.width-65;px:22;height:parent.height;text:pick.labels[pick.selected]??"Активный" }
-        Glyph { x:167;y:12;width:23;height:23;symbol:"caret-down";color:s.ink }
+        x:347;width:228;height:46;px:22
+        MediaText { x:14;width:parent.width-50;px:21;height:parent.height;text:pick.labels[pick.selected]??"Активный" }
+        Glyph { x:188;y:12;width:23;height:23;symbol:"caret-down";color:s.ink }
         onClicked:menu.open()
         Popup {
             id:menu;width:315;y:parent.height;height:Math.min(6,pick.values.length)*56+10
@@ -72,7 +75,7 @@ Item {
         }
     }
     Column {
-        x:60;y:218;spacing:10
+        x:60;y:s.small?256:218;spacing:10
         RowTitle {
             glyph:"key";label:"Горячая клавиша"
             MediaButton {
@@ -109,6 +112,7 @@ Item {
         }
         MediaButton { x:-13;text:"Удалить историю";flatInk:true;ink:s.ink;symbol:"trash";onClicked:confirm.open() }
     }
+    Item { x:s.small?-685:0;y:s.small?1010:0
     Item {
         x:700;y:270;width:790;height:260;clip:true
         Image { anchors.fill:parent;source:"media/space.jpg";fillMode:Image.PreserveAspectCrop }
@@ -146,9 +150,10 @@ Item {
     }
     Rectangle { x:700;y:866;width:785;height:1;color:"#557997af" }
     MediaButton { x:915;y:904;width:360;height:64;text:"Показать пример";symbol:"play";onClicked:panel.media.show(s.expanded,true) }
-    MediaButton { x:60;y:1042;width:564;height:60;symbol:"media-games";text:"Игры для статистики";onClicked:profiles.open() }
+    }
+    MediaButton { x:60;y:s.small?1025:1042;width:564;height:60;symbol:"media-games";text:"Игры для статистики";onClicked:profiles.open() }
     component Sheet:Popup {
-        x:240;y:195;width:1056;height:575;padding:45;modal:true;focus:true
+        x:s.small?15:240;y:195;scale:s.small?.74:1;transformOrigin:Popup.TopLeft;width:1056;height:575;padding:45;modal:true;focus:true
         background:Rectangle { radius:35;color:Theme.surface;border.color:s.ink }
     }
     Sheet {

@@ -6,6 +6,7 @@ Item {
     id:bar
     required property color accent
     property real value:0
+    property string bindingKey:""
     property bool segments:false
     property string reason:""
     property bool passive:false
@@ -43,8 +44,9 @@ Item {
     MouseArea {
         id:mouse;anchors.fill:parent;hoverEnabled:true;enabled:!bar.passive
         cursorShape:bar.reason?Qt.ForbiddenCursor:Qt.PointingHandCursor
-        onPressed:bar.forceActiveFocus()
-        onReleased:if(!bar.reason)bar.setValue(Math.min(1,Math.max(0,mouseX/width)))
+        property string origin:""
+        onPressed:{origin=bar.bindingKey;bar.forceActiveFocus()}
+        onReleased:if(!bar.reason && origin===bar.bindingKey)bar.setValue(Math.min(1,Math.max(0,mouseX/width)))
         onWheel:event=>bar.adjust(event.angleDelta.y>0?1:-1)
     }
     ToolTip.visible:!!reason && (mouse.containsMouse || activeFocus)

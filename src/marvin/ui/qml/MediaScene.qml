@@ -7,6 +7,7 @@ Item {
     property bool compact:false
     property bool player:false
     property bool story:false
+    property bool quiet:false
     property bool motion: panel.preferences.animations && panel.preferences.mediaMotion
     property int mode:panel.preferences.mediaPalette
     readonly property bool warm:Theme.warm
@@ -18,6 +19,9 @@ Item {
     readonly property string signature:[base,glow,light,warm,story,compact,player].join("/")
     property bool ready:false
     Behavior on accent { ColorAnimation { duration:scene.motion?320:0 } }
+    onMotionChanged: if(ready && !motion && fade.running) {
+        fade.stop();upper.opacity=0;lower.colors=colors()
+    }
     onSignatureChanged: if(ready) change.restart()
     Component.onCompleted: { ready=true; lower.colors=colors();lower.requestPaint() }
     function colors(){return {base:base,glow:glow,light:light,warm:warm}}
@@ -26,7 +30,10 @@ Item {
         onTriggered: {
             if(fade.running) {
                 fade.stop()
-                if(upper.opacity>.5) lower.colors=upper.colors
+                let amount=upper.opacity
+                function blend(a,b){return Qt.rgba(a.r+(b.r-a.r)*amount,a.g+(b.g-a.g)*amount,a.b+(b.b-a.b)*amount,1)}
+                lower.colors={base:blend(lower.colors.base,upper.colors.base),glow:blend(lower.colors.glow,upper.colors.glow),
+                    light:blend(lower.colors.light,upper.colors.light),warm:scene.warm}
             }
             upper.opacity=0
             if(!scene.motion || !scene.visible) lower.colors=scene.colors()
@@ -68,20 +75,36 @@ Item {
                 g.addColorStop(0,Qt.alpha(color,strength));g.addColorStop(1,Qt.alpha(color,0))
                 c.fillStyle=g;c.fillRect(0,0,w,h)
             }
-            mist(0,0,.24,a.warm?"#ff9453":a.glow,.53)
-            mist(.37,.23,.265,a.light,.38)
-            mist(.95,.83,.4,a.glow,.22)
+            mist(0,0,.24,a.warm?"#ff9453":a.glow,scene.quiet?.08:.53)
+            mist(.37,.23,.265,a.light,scene.quiet?.05:.38)
+            mist(.95,.83,.4,a.glow,scene.quiet?.04:.22)
             mist(.49,1.14,.28,a.light,.18)
+            if(!scene.quiet && !scene.story){
+                mist(.37,.15,.13,a.light,.23)
+                mist(.32,.44,.17,a.glow,.24)
+                mist(.76,.11,.21,a.glow,.17)
+                mist(.46,.79,.27,"#020a10",.23)
+            }
             if(overlay || scene.story){
                 for(var i=0;i<76;i++){
                     var t=i/76, mid=scene.story?.72:.38
                     c.beginPath()
-                    c.moveTo(w*.18,h*(mid+t*.37))
-                    c.bezierCurveTo(w*.6,h*(mid-1.04*t),w*.78,h*(mid+.55*t),w*1.06,h*(mid-.55*t))
-                    c.strokeStyle=Qt.alpha(overlay?a.glow:a.light,.018+.035*Math.pow(Math.sin(i*1.8),6))
-                    c.lineWidth=.5+(i%7)*.23;c.stroke()
+                    if(overlay){
+                        let bend=.035*Math.sin(i*2.35)
+                        c.moveTo(w*.62,h*(.12+t*.51))
+                        c.bezierCurveTo(w*.76,h*(.5-.3*t+bend),w*.91,h*(.14+.43*t+bend),w*1.02,h*(.53-.48*t))
+                    } else {
+                        c.moveTo(w*.25,h*(mid+t*.37))
+                        c.bezierCurveTo(w*.65,h*(mid-.78*t),w*.73,h*(mid+.41*t),w*1.04,h*(mid-.37*t))
+                    }
+                    c.strokeStyle=Qt.alpha(overlay?a.glow:a.light,.022+.107*Math.pow(Math.sin(i*1.8),6))
+                    c.lineWidth=.35+(i%7)*.12;c.stroke()
                 }
                 mist(.9,.15,.21,a.glow,.16)
+            }
+            if(scene.story) {
+                mist(.54,.42,.49,a.warm?"#e57029":"#f0894c",.27)
+                mist(.2,.6,.35,a.glow,.32)
             }
             mist(.73,.38,.38,"#04080c",.48)
             var seed=113
@@ -95,7 +118,7 @@ Item {
             edge.addColorStop(0,a.warm?"#ffe6b7":"#bcf6ff")
             edge.addColorStop(.28,Qt.alpha(a.glow,.42))
             edge.addColorStop(.70,Qt.alpha(a.glow,.24))
-            edge.addColorStop(1,a.warm?"#ff8033":a.light)
+            edge.addColorStop(1,Qt.alpha(a.warm?"#ff8033":a.glow,.55))
             c.strokeStyle=edge;c.lineWidth=tiny?1.2:1.75;c.stroke()
         }
     }

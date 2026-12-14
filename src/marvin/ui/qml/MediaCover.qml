@@ -10,7 +10,9 @@ Item {
     property string current:""
     property string previous:""
     height:width
+    onMotionChanged:if(!motion && dissolve.running) {dissolve.stop();front.opacity=1;previous=""}
     function swap(){
+        dissolve.stop()
         previous=current
         current=cover
         front.opacity=1
@@ -35,7 +37,12 @@ Item {
             ctx.reset()
             if(!url || !isImageLoaded(url)) return
             ctx.save();ctx.beginPath();ctx.roundedRect(0,0,width,height,r,r);ctx.clip()
-            ctx.drawImage(url,0,0,width,height);ctx.restore()
+            var img={width:(key==="elite"||key==="forza")?210:1,height:(key==="elite"||key==="forza")?79:1}
+            if(img.width>1){
+                let zoom=Math.max(width/img.width,height/img.height)
+                ctx.drawImage(url,(width-img.width*zoom)/2,(height-img.height*zoom)/2,img.width*zoom,img.height*zoom)
+            } else ctx.drawImage(url,0,0,width,height)
+            ctx.restore()
         }
     }
     Rectangle {

@@ -110,7 +110,8 @@ class MediaHost(QObject):
         except ValueError as exc:
             p.error(str(exc))
         p.preferencesChanged.connect(self.layout)
-        for window in (p.flight_host.hud, p.notification, p.overlay):
+        self.neighbors = (p.window.findChild(QQuickWindow,"flightHudWindow"), p.notification, p.overlay)
+        for window in self.neighbors:
             window.visibleChanged.connect(self.layout)
             window.xChanged.connect(self.layout)
             window.yChanged.connect(self.layout)
@@ -145,6 +146,7 @@ class MediaHost(QObject):
         self.changed.emit()
         track = tuple(data.get(k) for k in ("source","title","artist","album"))
         if not data.get("source"):
+            self.previous = None
             self.alert.stop()
             self.toast.hide()
         if data.get("title") and data.get("playing") and track != self.previous:
@@ -165,7 +167,7 @@ class MediaHost(QObject):
         elif action == "delete":
             self.ticket = ""
         elif action not in {"games","collect","add_game","remove_game","select"}:
-            fields.update(source=self.data.get("source",""),track=self.data.get("title",""))
+            fields.update(source=self.data.get("source",""),track=self.data.get("token",""))
 
         def done(reply):
             if action == "report" and ticket != self.ticket:
@@ -202,6 +204,8 @@ class MediaHost(QObject):
         window.present(demo)
         if expanded:
             window.requestActivate()
+            if not demo and self.data.get("source"):
+                self.send("refresh", {})
 
     @Slot()
     def restore(self):
@@ -236,7 +240,7 @@ class MediaHost(QObject):
         scale = min(scale, area.width()/width, area.height()/height)
         size = QSize(round(width*scale),round(height*scale))
         anchor = prefs.mediaPlayerAnchor if expanded else prefs.mediaToastAnchor
-        occupied = next((w.geometry() for w in (panel.flight_host.hud, panel.notification, panel.overlay)
+        occupied = next((w.geometry() for w in self.neighbors
                          if w.isVisible() and w.screen() == screen), None)
         if window.screen() != screen:
             window.setScreen(screen)

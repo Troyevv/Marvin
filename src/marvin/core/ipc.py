@@ -199,13 +199,13 @@ class StationSearch(RetryComponent):
 
 class MediaRequest(RetryComponent):
     op: Literal["media"]
-    action: Literal["view", "cover", "select", "play", "pause", "toggle", "next", "previous", "seek",
+    action: Literal["view", "refresh", "cover", "select", "play", "pause", "toggle", "next", "previous", "seek",
                     "volume", "mute", "repeat", "shuffle", "collect", "delete", "report",
                     "games", "add_game", "remove_game"]
     source: str = Field("", max_length=32)
-    track: str = Field("", max_length=220)
+    track: str = Field("", max_length=32)
     value: float = Field(0, ge=0, le=100, allow_inf_nan=False)
-    digest: str = Field("", pattern=r"^[a-f0-9]{64}$")
+    digest: str | None = Field(None, pattern=r"^[a-f0-9]{64}$")
     period: Literal["day", "week", "month", "year", "all"] = "month"
     anchor: str = Field("", pattern=r"^([0-9]{4}-[0-9]{2}-[0-9]{2})?$")
     section: Literal["artists","albums","tracks","history","games"] = "tracks"
@@ -351,6 +351,7 @@ class Retention(RetryComponent):
 
 
 class PanelRead(RetryComponent):
+    media_mixer: bool = False
     op: Literal["panel_events"]
     review_id: Id | None = None
     watch_id: Annotated[str, Field(max_length=80)] = ""

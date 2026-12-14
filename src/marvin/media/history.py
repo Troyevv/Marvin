@@ -12,12 +12,14 @@ class Observer:
         self.track = None
         self.play = None
         self.repeated = False
+        self.saved_cover = None
 
     def observe(self, store, track, playing, position, stamp, game=None, rate=1., repeat=False):
         identity = track["title"], track["artist"], track["album"]
         if self.track != identity:
             self.track, self.last, self.play = identity, None, None
             self.repeated = False
+            self.saved_cover = None
         if not playing or not identity[0] or position is None or not rate or rate <= 0:
             self.last = None
             return False
@@ -49,11 +51,11 @@ class Observer:
         def save(db):
             if not db.execute("SELECT collecting FROM settings").fetchone()[0]:
                 return False
-            if track.get("jpeg"):
+            if track.get("jpeg") and track.get('cover') != self.saved_cover:
                 db.execute("INSERT OR IGNORE INTO artwork VALUES (?,?)", (track["cover"], track["jpeg"]))
             db.execute("INSERT OR IGNORE INTO plays VALUES (?,?,?,?,?,?)",
                        (self.play, *identity, track.get("cover", ""), self.repeated))
-            if track.get("cover"):
+            if track.get("cover") and track["cover"] != self.saved_cover:
                 db.execute("UPDATE plays SET cover=? WHERE id=? AND cover=''", (track["cover"], self.play))
             row = db.execute("SELECT start,end,game FROM spans WHERE play=? ORDER BY start DESC LIMIT 1",
                              (self.play,)).fetchone()
@@ -63,7 +65,10 @@ class Observer:
                 db.execute("INSERT OR IGNORE INTO spans VALUES (?,?,?,?)", (self.play, start, end, title))
             return True
 
-        return store.run(save)
+        stored = store.run(save)
+        if stored:
+            self.saved_cover = track.get("cover")
+        return stored
 
 
 def clear(db):

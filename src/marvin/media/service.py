@@ -59,6 +59,7 @@ class Session:
     def __init__(self, source, service):
         self.source = source
         self.id = uuid4().hex
+        self.token = uuid4().hex
         self.app = source.source_app_user_model_id
         self.label = "Spotify" if self.app.casefold().startswith("spotify") else self.app.split("!")[-1][:60]
         self.observer = history.Observer()
@@ -87,10 +88,13 @@ class Session:
             props = await self.source.try_get_media_properties_async()
             track = dict(title=clean(props.title), artist=clean(props.artist), album=clean(props.album_title),
                          cover="", tones={}, jpeg=b"") if props else {}
-            if props and (selected or service.collecting):
+            if props and (selected or service.collecting) and props.thumbnail:
                 track["cover"], track["jpeg"], track["tones"] = await artwork(props.thumbnail)
             if version != self.generation:
                 return None
+            identity = ("title", "artist", "album")
+            if any(track.get(k) != self.track.get(k) for k in identity):
+                self.token = uuid4().hex
             self.track, self.dirty = track, False
         info = self.source.get_playback_info()
         timeline = self.source.get_timeline_properties()
@@ -106,9 +110,11 @@ class Session:
         if stamp <= 0 or position < 0 or stamp > now+1000 or (duration and position > duration):
             position = None
         running = info.playback_status.name == "PLAYING"
+        if not running and info.playback_status.name != "PAUSED":
+            position = None
         self.track["duration"] = duration
         if service.collecting and self.track.get("title") and info.playback_type not in (2, 3):
-            fresh = abs(now-stamp) < 4000
+            fresh = abs(now-stamp) < 4000 and stamp >= service.record_from
             if self.observer.observe(service.store, self.track, running and fresh, position, stamp,
                                      game, info.playback_rate or 1, info.auto_repeat_mode == 1):
                 service.library += 1
@@ -122,12 +128,12 @@ class Session:
         duplicate = sum(s.app == self.app for s in service.sessions) > 1
         if duplicate:
             self.sound = self.device = None
-        elif time.monotonic() - self.checked > 1.5 or not self.checked:
+        elif not self.checked or (service.mixing_until > time.monotonic() and time.monotonic() - self.checked > 1.5):
             self.sound = audio.mixer(self.app)
             self.device = self.sound[0] if self.sound else None
             self.checked = time.monotonic()
         return dict({k: v for k, v in self.track.items() if k != "jpeg"},
-                    source=self.id, playing=running, status=info.playback_status.name,
+                    source=self.id, token=self.token, playing=running, status=info.playback_status.name,
                     position=position, stamp=stamp, rate=info.playback_rate or 1, caps=caps,
                     shuffle=info.is_shuffle_active, repeat=info.auto_repeat_mode,
                     volume=self.sound[1] if self.sound else None, muted=self.sound[2] if self.sound else None)
@@ -137,7 +143,9 @@ class Session:
         info = source.get_playback_info()
         action = cmd.action
         if action in ("volume", "mute"):
-            if not self.device or not audio.mixer(self.app, action, cmd.value, self.device):
+            if (not self.device or sum(s.source_app_user_model_id == self.app
+                                           for s in self.service.manager.get_sessions()) != 1
+                    or not audio.mixer(self.app, action, cmd.value, self.device)):
                 return False
             self.checked = 0
             return True
@@ -161,6 +169,7 @@ class Session:
 
 class Media:
     loop = None
+    mixing_until = 0.0
     library = 0
     revision = 0
     selected = ""
@@ -168,6 +177,7 @@ class Media:
     task = None
     manager = None
     collecting = False
+    record_from = 0
 
     def __init__(self, store):
         self.store = store
@@ -180,7 +190,7 @@ class Media:
 
     async def close(self):
         self.stopping = True
-        if self.loop and not self.loop.is_closed():
+        if self.loop and self.loop.is_running():
             self.loop.call_soon_threadsafe(self.wake.set)
         if self.task:
             await self.task
@@ -208,8 +218,8 @@ class Media:
             self.revision += 1
 
     async def monitor(self):
-        self.loop = asyncio.get_running_loop()
         self.wake, self.lock = asyncio.Event(), asyncio.Lock()
+        self.loop = asyncio.get_running_loop()
         with ExitStack() as stack:
             try:
                 from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Manager
@@ -282,7 +292,7 @@ class Media:
             def fetch():
                 for session in self.sessions:
                     track = session.track
-                    if track.get("cover") == cmd.digest:
+                    if cmd.digest and track.get("cover") == cmd.digest:
                         return track["jpeg"]
                 row = self.store.run(lambda db: db.execute("SELECT jpeg FROM artwork WHERE digest=?", (cmd.digest,)).fetchone())
                 return row[0] if row else b""
@@ -297,12 +307,21 @@ class Media:
     async def command(self, cmd):
         async with self.lock:
             self.wake.set()
+            if cmd.action == "refresh":
+                for session in self.sessions:
+                    if session.id == self.selected:
+                        session.checked = 0
+                return {}
             if cmd.action in {"collect", "delete"}:
                 if cmd.action == "delete":
                     self.store.run(history.clear)
                 else:
                     self.store.run(lambda db: db.execute("UPDATE settings SET collecting=?", (bool(cmd.value),)))
                     self.collecting = bool(cmd.value)
+                    if self.collecting:
+                        for session in self.sessions:
+                            session.dirty = True
+                self.record_from = round(time.time()*1000)
                 for session in self.sessions:
                     session.observer = history.Observer()
                 self.library += 1
@@ -322,7 +341,7 @@ class Media:
                     session.dirty = True
                     session.checked = 0
                     return {}
-                if (cmd.source == self.selected and cmd.track == session.track.get("title","")
+                if (cmd.source == self.selected and cmd.track == session.token
                         and not session.dirty):
                     async with asyncio.timeout(3):
                         if await session.control(cmd):

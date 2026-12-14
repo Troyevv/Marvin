@@ -12,7 +12,8 @@ function clock(ms) {
 }
 function art(id) {
     if (!id) return ""
-    if (id.startsWith("file:")) return id
+    if (id==="elite" || id==="forza") return Qt.resolvedUrl("media/"+id+".jpg")
+    if (id !== "demo" && !/^[a-f0-9]{64}$/.test(id)) return ""
     return id === "demo" ? Qt.resolvedUrl("media/demo.jpg") : "image://media/" + id
 }
 function demo() {
@@ -20,4 +21,10 @@ function demo() {
         cover:"demo", duration:268000, source:"example", sources:[{id:"example",label:"Spotify"}],
         caps:["pause","previous","next","seek","shuffle","repeat"], volume:68, shuffle:true,repeat:0,
         tones:{base:"#08212b",light:"#ff844c",glow:"#1778a1",accent:"#8bdcff"}}
+}
+
+function gameArt(row) {
+    if (row?.name==="Elite Dangerous") return "elite"
+    if (row?.name==="Forza Horizon 5") return "forza"
+    return row?.cover||""
 }

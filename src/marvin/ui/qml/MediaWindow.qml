@@ -14,8 +14,15 @@ Window {
     function present(demo) {
         example=demo
         exitAnim.stop()
-        if(!visible){ exposure=animate?0:1;show();if(animate)enterAnim.restart() }
+        if(!visible){ exposure=animate?0:1;show() }
+        if(!animate) exposure=1
+        else if(exposure<1) enterAnim.restart()
         if(!expanded)timeout.restart()
+    }
+    onAnimateChanged:if(!animate && visible){
+        enterAnim.stop()
+        if(exitAnim.running){exitAnim.stop();finish()}
+        else exposure=1
     }
     function dismiss(){
         enterAnim.stop()

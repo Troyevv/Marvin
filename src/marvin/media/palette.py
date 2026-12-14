@@ -47,12 +47,24 @@ def tones(image):
         return sum((x-y)**2 for x, y in zip(rgb, base))**.5
 
     second = max(groups, key=lambda g: distance(g[1])*g[0]**.3)[1]
-    vivid = max(groups, key=lambda g: (max(g[1])-min(g[1])) * g[0]**.18)[1]
+    # Sum similar hues across luminance buckets. A small sunset can supply
+    # secondary light without taking the entire accent away from a blue coast.
+    def weight(candidate):
+        hue = colorsys.rgb_to_hls(*candidate)[0]
+        score = 0
+        for population, rgb in groups:
+            difference = abs(hue - colorsys.rgb_to_hls(*rgb)[0])
+            if min(difference, 1-difference) < .085:
+                score += population * (max(rgb)-min(rgb))
+        return score, max(candidate)-min(candidate)
+
+    vivid = max((rgb for _, rgb in groups if max(rgb)-min(rgb) > .035),
+                key=weight, default=base)
 
     def tone(rgb, light, saturation):
         h, _, s = colorsys.rgb_to_hls(*rgb)
         chroma = max(rgb)-min(rgb)
-        s = 0 if chroma < .035 else min(saturation, s*1.35)
+        s = 0 if chroma < .035 else min(saturation, s*1.65)
         return "#" + "".join(f"{round(c*255):02x}" for c in colorsys.hls_to_rgb(h, light, s))
 
     return dict(base=tone(base, .105, .68), light=tone(second, .48, .85),

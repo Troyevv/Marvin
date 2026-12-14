@@ -40,7 +40,7 @@ DOMAIN_TESTS = {
 
 # Reviewed documentation inputs used outside the documentation tree.
 # Wheel force-includes are added from both Git trees in changed().
-RUNTIME_DOCS = {"docs/design/r1.4/identity/approved", "docs/design/r1.4/Marvin_Control_Center.html"}
+RUNTIME_DOCS = {"docs/design/media/approved", "docs/design/r1.4/identity/approved", "docs/design/r1.4/Marvin_Control_Center.html"}
 DOCUMENT_MEDIA = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".ico", ".svg", ".pdf", ".mp4", ".webm"}
 DESIGN_EXPORTS = {".zip", ".html", ".css", ".json", ".csv", ".txt"}
 UPDATE_UI = {"Main.qml", "SettingsPage.qml", "UpdateCard.qml", "ReleaseHistory.qml"}

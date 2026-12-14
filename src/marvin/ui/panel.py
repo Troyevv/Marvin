@@ -673,7 +673,8 @@ class RuntimePanel(QObject):
             self.last_events = t
             watch = self.message.get("id", "")
             self.request(
-                "panel_events", dict(watch_id=watch, review_id=self.review_id, revision=stream.get("revision", 0), state=stream.get("state", ""), resume=self.resume_stream and not self.prefs.dnd), callback=self.events, key="events", trusted=True
+                "panel_events", dict(media_mixer=self.media_host.player.isVisible() or
+                    (self.window.isExposed() and self.window.property("page") == "media"), watch_id=watch, review_id=self.review_id, revision=stream.get("revision", 0), state=stream.get("state", ""), resume=self.resume_stream and not self.prefs.dnd), callback=self.events, key="events", trusted=True
             )
         if self.window.isVisible() and t - self.last_recent >= 6:
             self.last_recent = t

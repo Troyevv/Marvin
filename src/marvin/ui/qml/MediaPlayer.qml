@@ -5,8 +5,11 @@ import "."
 
 Item {
     id:player
+    objectName:"mediaSurface"
     required property var session
     property bool demo:false
+    property bool narrow:false
+    implicitHeight:narrow?1536:1024
     property bool compact:false
     property bool expanded:false
     property var recent:[]
@@ -20,6 +23,7 @@ Item {
     readonly property color ink:scene.accent
     readonly property string reason:"Плеер не поддерживает это действие"
     readonly property string mixer:"Не удалось однозначно определить аудиосессию приложения"
+    readonly property string bindingKey:(session.source||"")+"/"+(session.token||"")
     property double now:Date.now()
     readonly property var point:session.position==null?null:Math.min(session.duration||Infinity,session.position+
         (playing && session.stamp?Math.max(0,now-session.stamp)*(session.rate||1):0))
@@ -30,13 +34,13 @@ Item {
     MediaScene { id:scene;anchors.fill:parent;opacity:player.page?1:panel.preferences.mediaOpacity/100;tones:player.session.tones || {};compact:player.compact;player:player.expanded }
     MediaCover {
         id:art;visible:player.live;cover:player.session.cover||""
-        width:player.page?464:player.expanded?302:70
-        x:player.page?82:player.expanded?28:17;y:player.page?151:player.expanded?22:10
+        width:player.narrow?420:player.page?464:player.expanded?302:70
+        x:player.narrow?202:player.page?82:player.expanded?28:17;y:player.narrow?166:player.page?151:player.expanded?22:10
     }
     MediaBrand { visible:player.expanded;x:350;y:32;px:13 }
     MediaSource {
         visible:!player.compact && choices.length>0;session:player.session;demo:player.demo;accent:player.ink
-        x:player.page?1280:618;y:player.page?36:29;width:player.page?204:116;height:player.page?50:29;px:player.page?22:12
+        x:player.narrow?580:player.page?1280:618;y:player.narrow?15:player.page?36:29;width:player.page?204:116;height:player.page?50:29;px:player.page?22:12
     }
     MediaButton { visible:player.expanded;x:748;y:29;width:40;height:29;text:"Esc";px:12;accent:player.ink;onClicked:panel.media.toggle() }
     MediaText {
@@ -45,11 +49,12 @@ Item {
     }
     Item {
         visible:player.live
-        x:player.page?620:player.expanded?351:110;y:player.page?170:player.expanded?65:14
+        x:player.narrow?38:player.page?620:player.expanded?351:110;y:player.narrow?620:player.page?170:player.expanded?65:14
+        scale:player.narrow?.90:1;transformOrigin:Item.TopLeft
         width:player.page?835:player.expanded?433:203;height:player.page?450:player.expanded?250:62
         MediaText {
             id:title;width:parent.width;height:player.compact?24:87*player.u;px:player.compact?21:74*player.u
-            strong:true;font.capitalization:player.compact?Font.MixedCase:Font.AllUppercase
+            strong:true;font.letterSpacing:player.compact?.4:3*player.u;font.capitalization:player.compact?Font.MixedCase:Font.AllUppercase
             text:player.track;fontSizeMode:Text.HorizontalFit;minimumPixelSize:player.compact?16:player.page?38:22
             HoverHandler {id:over}
             TapHandler {onTapped:if(!player.compact)full.open()}
@@ -67,7 +72,7 @@ Item {
         MediaText { y:player.compact?24:90*player.u;px:player.compact?14:40*player.u;width:parent.width;text:player.session.artist||"" }
         MediaText { visible:!player.compact;y:140*player.u;px:31*player.u;color:player.ink;width:parent.width;text:player.session.album||"" }
         MediaScale {
-            id:seek;width:parent.width;y:player.compact?47:205*player.u;height:player.compact?14:42*player.u
+            id:seek;bindingKey:player.bindingKey;objectName:"mediaSeek";width:parent.width;y:player.compact?47:205*player.u;height:player.compact?14:42*player.u
             line:player.compact?4:9*player.u;accent:player.ink;passive:player.compact
             visible:!!player.session.duration && player.point!=null
             value:visible?Math.min(1,player.point/player.session.duration):0
@@ -103,11 +108,11 @@ Item {
             MediaButton {
                 flatInk:true;x:38*player.u;width:62*player.u;height:parent.height;symbol:player.session.muted?"media-muted":"media-volume"
                 iconSize:36*player.u;hint:player.session.muted?"Включить звук":"Выключить звук"
-                reason:player.session.volume==null?player.mixer:""
+                accent:player.ink;reason:player.session.volume==null?player.mixer:""
                 onClicked:if(!reason)player.command("mute",player.session.muted?0:1)
             }
             MediaScale {
-                x:124*player.u;width:570*player.u;height:parent.height;segments:true;accent:player.ink
+                bindingKey:player.bindingKey;objectName:"mediaVolume";x:124*player.u;width:570*player.u;height:parent.height;segments:true;accent:player.ink
                 line:10*player.u;value:(player.session.volume||0)/100;opacity:player.session.muted?.52:1
                 reason:player.session.volume==null?player.mixer:"";onSetValue:f=>player.command("volume",Math.round(f*100))
             }
@@ -130,10 +135,10 @@ Item {
         }
     }
     MediaText { visible:player.compact&&!player.playing;x:313;y:20;px:11;text:"Пауза" }
-    MediaText { visible:player.page;x:82;y:671;px:40;strong:true;text:"Недавно" }
-    MediaText { visible:player.page&&!player.recent.length;x:82;y:782;px:29;color:Theme.muted;text:player.session.collecting===false?"Сбор истории выключен":"Здесь появятся прослушанные композиции" }
-    Row {
-        visible:player.page;x:82;y:746;spacing:20
+    MediaText { visible:player.page;x:player.narrow?40:82;y:player.narrow?1080:671;px:40;strong:true;text:"Недавно" }
+    MediaText { visible:player.page&&!player.recent.length;x:player.narrow?40:82;y:player.narrow?1180:782;px:29;width:parent.width-95;wrapMode:Text.Wrap;color:Theme.muted;text:player.session.collecting===false?"Сбор истории выключен":"Здесь появятся прослушанные композиции" }
+    Grid {
+        columns:player.narrow?2:4;visible:player.page;x:player.narrow?46:82;y:player.narrow?1150:746;spacing:20
         Repeater {
             model:player.page?player.recent.slice(0,4):[]
             Item {

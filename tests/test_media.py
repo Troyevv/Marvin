@@ -109,3 +109,111 @@ class Library(unittest.TestCase):
         self.assertEqual(palette.decode(data), palette.decode(data))
         self.assertTrue(palette.decode(data)[1])
         self.assertEqual(palette.decode(b"invalid"), ("",b"",{}))
+
+    def test_wire_round_trip_with_defaults(self):
+        from marvin.core.ipc import Request
+        for action in ("view","report","collect","delete","select","games","play","volume"):
+            request = Request(version=1,nonce="1"*32,id="2"*32,proof="a"*64,
+                              command=dict(op="media",action=action,panel_token="b"*64))
+            self.assertEqual(Request.model_validate_json(request.model_dump_json()),request)
+
+    def test_restart_unknown_and_replayed_progress(self):
+        for start in (0, 100000):
+            obs = history.Observer()
+            for at in (0, 4000, 4000, 2000, 5000):
+                obs.observe(self.store,self.track,True,at,self.start+start+at)
+            obs.observe(self.store,self.track,True,None,self.start+start+6000)
+            obs.observe(self.store,self.track,True,7500,self.start+start+7500)
+        data = history.report(self.store,"all")
+        self.assertEqual((data["count"],data["ms"]),(2,10000))
+
+    def test_selected_identity_and_stale_command(self):
+        from unittest.mock import AsyncMock, Mock
+        service = Media(self.store)
+        service.wake, service.lock = asyncio.Event(), asyncio.Lock()
+        first, second = Mock(), Mock()
+        service.sessions = [first, second]
+        service.manager = Mock()
+        service.manager.get_sessions.return_value = [first.source,second.source]
+        for i, item in enumerate(service.sessions):
+            item.id = str(i)*32
+            item.token = "f"*32
+            item.dirty = False
+            item.control = AsyncMock(return_value=True)
+        service.selected = first.id
+        def run(action, target=first, track=first.token, **fields):
+            return asyncio.run(service.command(MediaRequest(op="media",action=action,source=target.id,
+                track=track,panel_token="b"*64,**fields)))
+        self.assertIn("error",run("next",second))
+        self.assertIn("error",run("next",track="e"*32))
+        self.assertEqual(run("next"),{})
+        self.assertEqual(run("select",second),{})
+        self.assertIn("error",run("play"))
+        second.dirty=False
+        service.manager.get_sessions.return_value=[first.source]
+        self.assertIn("error",run("mute",second,value=1))
+        first.control.assert_awaited_once()
+        second.control.assert_not_awaited()
+        self.assertTrue(run("collect",value=1)["collecting"])
+        self.assertIn("games",run("add_game",executable="C:/Games/Test.exe",title="Test"))
+        self.assertFalse(run("collect",value=0)["collecting"])
+        self.assertFalse(run("delete")["collecting"])
+        self.assertEqual(len(service.games),1)
+
+    def test_local_session_offline(self):
+        from datetime import UTC, timedelta
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, Mock
+        from marvin.media.service import Session
+
+        media = Media(self.store)
+        media.collecting = True
+        source = Mock(source_app_user_model_id="Spotify.exe")
+        source.try_get_media_properties_async = AsyncMock(return_value=SimpleNamespace(
+            title="Океан 🎧", artist="Ирина", album_title="Берег", thumbnail=None))
+        info = source.get_playback_info.return_value
+        info.playback_type = 1
+        info.playback_rate = 1.
+        info.playback_status.name = "PLAYING"
+        info.auto_repeat_mode = None
+        info.is_shuffle_active = None
+        session = Session(source, media)
+        self.addCleanup(session.events.close)
+        media.sessions = [session]
+        args = source.get_timeline_properties.return_value
+        args.start_time, args.end_time = timedelta(), timedelta(minutes=3)
+        media.selected = session.id
+        media.manager = Mock()
+        media.manager.get_sessions.return_value = [source]
+        with (patch("socket.socket.connect",side_effect=AssertionError),
+              patch.object(audio,"mixer",return_value=None) as mixer,
+              patch.object(games,"foreground",return_value=None)):
+            for second in (0,2,2,5):
+                args.last_updated_time = datetime.fromtimestamp(self.start/1000+second,UTC)
+                args.position = timedelta(seconds=second)
+                with patch("marvin.media.service.time.time",return_value=self.start/1000+second):
+                    asyncio.run(media.sample())
+            self.assertEqual(media.view["title"],"Океан 🎧")
+            self.assertIsNone(media.view["volume"])
+            self.assertNotIn("shuffle",media.view["caps"])
+            self.assertNotIn("repeat",media.view["caps"])
+            self.assertEqual(media.view["position"],5000)
+            self.assertEqual(history.report(self.store,"all")["ms"],5000)
+            mixer.assert_called_once()
+            source.try_get_media_properties_async.assert_awaited_once()
+            media.manager.get_sessions.return_value=[]
+            asyncio.run(media.sample())
+            self.assertNotIn("source",media.view)
+            self.assertNotIn("volume",media.view)
+
+    def test_page_boundary_and_game_attribution(self):
+        for i in range(27):
+            observer = history.Observer()
+            for at in (0,2000):
+                observer.observe(self.store,self.track | dict(title=f"Song {i:02}"),True,at,
+                                 self.start+i*3000+at,(self.game[0],i,at if i else 0))
+        data = history.report(self.store,"all",offset=25)
+        self.assertEqual([x["name"] for x in data["rows"]],["Song 25","Song 26"])
+        self.assertEqual(data["games"][0]["ms"],2000)
+        self.assertEqual(data["unique"],27)
+        self.assertEqual(data["size"],27)

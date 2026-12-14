@@ -708,6 +708,8 @@ class Management:
             case "journal_folder":
                 await self.registry.set_journal_folder(Path(cmd.path))
             case "panel_events":
+                if cmd.media_mixer and getattr(self, "media", None):
+                    self.media.mixing_until = time.monotonic()+3
                 commands = self.jobs.operations.providers.get("windows_command")
                 categories = []
                 if getattr(self, "dot", None) and not cmd.watch_id:
