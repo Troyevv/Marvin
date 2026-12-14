@@ -18,6 +18,8 @@ recorder_lib = Path(__file__).resolve().with_name("recorder_lib")
 if recorder_lib.is_dir():
     sys.path.insert(0, str(recorder_lib))
 
+sys.path.insert(0, str(recorder_lib.parent))
+from frame_target import PanelTarget, owner
 import imageio_ffmpeg
 import psutil
 import pywintypes
@@ -178,36 +180,36 @@ def film(path, stop, ready):
         writer.close()
 
 
-def check_monitors(hwnd):
+def check_monitors(target):
     """Check the real HWND against the work area on each attached display."""
     monitors = win32api.EnumDisplayMonitors()
     if len(monitors) < 2:
         return []
-    origin = win32gui.GetWindowRect(hwnd)
+    origin = win32gui.GetWindowRect(target.require())
     results = []
     try:
         for monitor, _, _ in monitors:
             left, top, right, bottom = win32api.GetMonitorInfo(monitor)["Work"]
-            win32gui.SetWindowPos(hwnd, 0, left + 30, top + 30,
+            win32gui.SetWindowPos(target.require(), 0, left + 30, top + 30,
                                   min(right - left - 60, 850), min(bottom - top - 60, 560),
                                   wc.SWP_NOZORDER | wc.SWP_NOACTIVATE)
-            until(lambda: win32api.MonitorFromWindow(hwnd, 2) == monitor)
+            until(lambda: win32api.MonitorFromWindow(target.require(), 2) == monitor)
             time.sleep(.25)
-            dpi = ctypes.windll.user32.GetDpiForWindow(wintypes.HWND(hwnd))
-            before = win32gui.GetWindowRect(hwnd)
-            _, _, width, _ = win32gui.GetClientRect(hwnd)
-            point = win32gui.ClientToScreen(hwnd, (width - round(67.5 * dpi / 96), round(23 * dpi / 96)))
-            result = win32gui.SendMessage(hwnd, wc.WM_NCHITTEST, 0, win32api.MAKELONG(*point))
+            dpi = ctypes.windll.user32.GetDpiForWindow(wintypes.HWND(target.require()))
+            before = win32gui.GetWindowRect(target.require())
+            _, _, width, _ = win32gui.GetClientRect(target.require())
+            point = win32gui.ClientToScreen(target.require(), (width - round(67.5 * dpi / 96), round(23 * dpi / 96)))
+            result = win32gui.SendMessage(target.require(), wc.WM_NCHITTEST, 0, win32api.MAKELONG(*point))
             assert result == wc.HTMAXBUTTON, (dpi, point, result)
-            win32gui.PostMessage(hwnd, wc.WM_SYSCOMMAND, wc.SC_MAXIMIZE, 0)
-            until(lambda: win32gui.GetWindowPlacement(hwnd)[1] == wc.SW_SHOWMAXIMIZED)
-            assert win32api.MonitorFromWindow(hwnd, 2) == monitor
-            win32gui.PostMessage(hwnd, wc.WM_SYSCOMMAND, wc.SC_RESTORE, 0)
-            until(lambda: win32gui.GetWindowRect(hwnd) == before)
+            win32gui.PostMessage(target.require(), wc.WM_SYSCOMMAND, wc.SC_MAXIMIZE, 0)
+            until(lambda: win32gui.GetWindowPlacement(target.require())[1] == wc.SW_SHOWMAXIMIZED)
+            assert win32api.MonitorFromWindow(target.require(), 2) == monitor
+            win32gui.PostMessage(target.require(), wc.WM_SYSCOMMAND, wc.SC_RESTORE, 0)
+            until(lambda: win32gui.GetWindowRect(target.require()) == before)
             results.append({"work": [left, top, right, bottom], "dpi": dpi, "restored": before})
     finally:
         left, top, right, bottom = origin
-        win32gui.SetWindowPos(hwnd, 0, left, top, right - left, bottom - top, wc.SWP_NOZORDER)
+        win32gui.SetWindowPos(target.require(), 0, left, top, right - left, bottom - top, wc.SWP_NOZORDER)
     return results
 
 
@@ -243,79 +245,71 @@ def record(profile, output, assistant, peer_hwnd):
             "launch_monotonic_ns": round(started * 1e9)}
     pid = None
     try:
+        info["phase"] = "panel_pid"
         def panel_pid():
+            if process.poll() is not None:
+                raise RuntimeError(f"App owner exited early: {process.returncode}")
             try:
                 if hosted:
-                    if process.poll() is not None:
-                        raise RuntimeError("The ordinary app owner exited early")
-                    return int((trace_dir / "started").read_text())
-                return ipc.request(profile, "status").get("ui_pid")
+                    return json.loads((trace_dir / "started").read_text())
+                value = ipc.request(profile, "status").get("ui_pid")
+                if value and value > 0:
+                    return [value, psutil.Process(value).create_time()]
             except (FileNotFoundError, ConnectionError):
                 return None
-        pid = until(panel_pid, 60)
+
+        pid, created = until(panel_pid, 60)
         info["ui_pid_after_s"] = round(time.monotonic() - started, 3)
-        def main_window():
-            return next((h for h in visible_windows()
-                         if win32process.GetWindowThreadProcessId(h)[1] == pid and win32gui.GetWindowText(h) == assistant.upper() + " · Центр управления"), None)
-        try:
-            hwnd = until(main_window, 45)
-        except TimeoutError:
-            info["expected_ui_pid"] = pid
-            info["runtime_exit_code"] = process.poll()
-            info["ui_pid_at_timeout"] = panel_pid()
-            info["elapsed_since_launch_s"] = round(time.monotonic() - started, 2)
-            info["visible_ui_windows"] = [
-                {"class": win32gui.GetClassName(h), "title": win32gui.GetWindowText(h)}
-                for h in visible_windows() if win32process.GetWindowThreadProcessId(h)[1] == pid
-            ]
-            try:
-                ui = psutil.Process(pid)
-                with ui.oneshot():
-                    cpu = ui.cpu_times()
-                    info["ui_at_timeout"] = {"age_s": round(time.time() - ui.create_time(), 2),
-                                             "threads": ui.num_threads(), "cpu_s": round(cpu.user + cpu.system, 2),
-                                             "rss_mib": ui.memory_info().rss // (1024 * 1024)}
-            except psutil.Error:
-                info["ui_at_timeout"] = None
-            raise
-        info["first_visible_window_s"] = round(time.monotonic() - started, 3)
-        time.sleep(8)
-        style = win32gui.GetWindowLong(hwnd, wc.GWL_STYLE)
+        target = PanelTarget(psutil.Process(pid), created, process, win32gui, win32process, info)
+        info["phase"] = "caption_interactive"
+
+        def caption_interactive(handle):
+            point = win32gui.ClientToScreen(handle, (50, 23))
+            return (target.current(handle) and
+                    win32gui.SendMessage(handle, wc.WM_NCHITTEST, 0, win32api.MAKELONG(*point)) == wc.HTCAPTION)
+
+        title = assistant.upper() + " · Центр управления"
+        hwnd = until(lambda: target.ready(visible_windows(), title, caption_interactive), 45)
+        info["interactive_s"] = round(time.monotonic() - started, 3)
+        info["phase"] = "monitor_checks"
+        style = win32gui.GetWindowLong(target.require(), wc.GWL_STYLE)
         info["style"] = hex(style & 0xffffffff)
         assert style & wc.WS_OVERLAPPEDWINDOW == wc.WS_OVERLAPPEDWINDOW
-        assert not win32gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE) & wc.WS_EX_TOOLWINDOW
+        assert not win32gui.GetWindowLong(target.require(), wc.GWL_EXSTYLE) & wc.WS_EX_TOOLWINDOW
         animation = (wintypes.UINT * 2)(8, 0)
         ctypes.windll.user32.SystemParametersInfoW(0x0048, 8, animation, 0)
         info["system_minimize_animation"] = bool(animation[1])
-        info["dpi"] = ctypes.windll.user32.GetDpiForWindow(wintypes.HWND(hwnd))
-        info["monitor_transitions"] = check_monitors(hwnd)
-        work = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 2))["Work"]
+        info["dpi"] = ctypes.windll.user32.GetDpiForWindow(wintypes.HWND(target.require()))
+        info["monitor_transitions"] = check_monitors(target)
+        work = win32api.GetMonitorInfo(win32api.MonitorFromWindow(target.require(), 2))["Work"]
         left, top, right, bottom = work
         win32api.keybd_event(wc.VK_MENU, 0, 0, 0)
         win32api.keybd_event(wc.VK_MENU, 0, wc.KEYEVENTF_KEYUP, 0)
-        ctypes.windll.user32.SetForegroundWindow(wintypes.HWND(hwnd))
-        win32gui.SetWindowPos(hwnd, wc.HWND_TOPMOST, left + 50, top + 50,
+        ctypes.windll.user32.SetForegroundWindow(wintypes.HWND(target.require()))
+        win32gui.SetWindowPos(target.require(), wc.HWND_TOPMOST, left + 50, top + 50,
                               min(960, right-left-120), min(660, bottom-top-90), wc.SWP_SHOWWINDOW)
-        # While the first-opening animation is visible Marvin intentionally
-        # treats the whole caption as client area. Wait for the drag region
-        # before testing the separate maximize and minimize targets.
-        def caption_interactive():
-            point = win32gui.ClientToScreen(hwnd, (50, 23))
-            return win32gui.SendMessage(hwnd, wc.WM_NCHITTEST, 0, win32api.MAKELONG(*point)) == wc.HTCAPTION
-        until(caption_interactive)
+        # No gesture yet. A replacement needs the same style, DPI and geometry checks.
+        if not caption_interactive(target.require()):
+            raise AssertionError("Caption lost interactivity after positioning")
+        def panel_click(point):
+            handle = target.require()
+            if ctypes.windll.user32.GetAncestor(win32gui.WindowFromPoint(point), 2) != handle:
+                raise AssertionError(f"Panel occluded at {point}")
+            click(point)
+        info["phase"] = "activate"
         # A real caption click gives the app foreground activation. Drop the
         # temporary test z-order before exercising the taskbar and shell.
-        click((left + 100, top + 72))
-        win32gui.SetWindowPos(hwnd, wc.HWND_NOTOPMOST, 0, 0, 0, 0,
+        panel_click((left + 100, top + 72))
+        win32gui.SetWindowPos(target.require(), wc.HWND_NOTOPMOST, 0, 0, 0, 0,
                               wc.SWP_NOSIZE | wc.SWP_NOMOVE)
         time.sleep(.4)
-        original = win32gui.GetWindowRect(hwnd)
+        original = win32gui.GetWindowRect(target.require())
         scale = info["dpi"] / 96
         def button(slot):
-            l, t, r, b = win32gui.GetWindowRect(hwnd)
+            l, t, r, b = win32gui.GetWindowRect(target.require())
             return (r - round((slot + .5) * 45 * scale), t + round(23 * scale))
         def hit(point):
-            return win32gui.SendMessage(hwnd, wc.WM_NCHITTEST, 0, win32api.MAKELONG(*point))
+            return win32gui.SendMessage(target.require(), wc.WM_NCHITTEST, 0, win32api.MAKELONG(*point))
         maximize, minimize = button(1), button(2)
         info["caption_hits"] = {"maximize": hit(maximize), "minimize": hit(minimize)}
         assert info["caption_hits"] == {"maximize": wc.HTMAXBUTTON, "minimize": wc.HTCLIENT}, info
@@ -327,9 +321,10 @@ def record(profile, output, assistant, peer_hwnd):
         info["foreground_class"] = win32gui.GetClassName(win32gui.GetForegroundWindow())
         print(json.dumps(info, ensure_ascii=True), flush=True)
         assert ctypes.windll.user32.GetAncestor(win32gui.WindowFromPoint(minimize), 2) == hwnd, "Window occluded"
-        click(minimize)
-        until(lambda: win32gui.IsIconic(hwnd))
-        assert win32gui.IsWindowVisible(hwnd)
+        info["phase"] = "minimize"
+        panel_click(minimize)
+        until(lambda: win32gui.IsIconic(target.require()))
+        assert win32gui.IsWindowVisible(target.require())
         time.sleep(.9)
         # Give Explorer a known previous application for the Alt+Tab round trip.
         # Click the real peer while Marvin is minimized, then restore via the taskbar.
@@ -361,6 +356,7 @@ def record(profile, output, assistant, peer_hwnd):
             raise
         win32gui.SetWindowPos(peer_hwnd, wc.HWND_NOTOPMOST, 0, 0, 0, 0,
                               wc.SWP_NOSIZE | wc.SWP_NOMOVE | wc.SWP_NOACTIVATE)
+        info["phase"] = "taskbar"
         taskbar = Desktop(backend="uia").window(class_name="Shell_TrayWnd")
         candidates = []
         for item in taskbar.descendants():
@@ -370,42 +366,48 @@ def record(profile, output, assistant, peer_hwnd):
                 candidates.append(item)
         info["taskbar_items"] = [(item.window_text(), item.element_info.automation_id) for item in candidates]
         for item in candidates:
+            target.require()
             item.click_input()
             try:
-                until(lambda: not win32gui.IsIconic(hwnd) and win32gui.GetForegroundWindow() == hwnd)
+                until(lambda: not win32gui.IsIconic(target.require()) and win32gui.GetForegroundWindow() == hwnd)
             except TimeoutError:
                 continue
             break
         else:
             raise AssertionError("Taskbar could not restore and activate Marvin")
         info["taskbar_restore"] = True
+        info["phase"] = "alt_tab"
         info["switch_to_peer"] = {}
-        alt_tab(hwnd, peer_hwnd, info["switch_to_peer"])
+        alt_tab(target.require(), peer_hwnd, info["switch_to_peer"])
         time.sleep(.65)
         info["switch_to_marvin"] = {}
-        alt_tab(peer_hwnd, hwnd, info["switch_to_marvin"])
+        alt_tab(peer_hwnd, target.require(), info["switch_to_marvin"])
         info["alt_tab"] = True
-        click(maximize)
-        until(lambda: win32gui.GetWindowPlacement(hwnd)[1] == wc.SW_SHOWMAXIMIZED)
+        info["phase"] = "maximize"
+        panel_click(maximize)
+        until(lambda: win32gui.GetWindowPlacement(target.require())[1] == wc.SW_SHOWMAXIMIZED)
         info["maximized"] = True
         time.sleep(.9)
-        click(button(1))
-        until(lambda: win32gui.GetWindowRect(hwnd) == original)
+        panel_click(button(1))
+        until(lambda: win32gui.GetWindowRect(target.require()) == original)
         info["restored_rect"] = original
         win32api.SetCursorPos((original[0] + 20, original[1] + 100))
         time.sleep(.8)
         # Explorer reuses a cloaked XAML host. Inspect the UI that actually
         # occupies a point inside the flyout rather than enumerating new HWNDs.
+        info["phase"] = "snap"
         layout_point = (maximize[0] - round(86 * scale), maximize[1] + round(60 * scale))
         def shell_at(point):
             handle = win32gui.WindowFromPoint(point)
             if not handle:
                 return None
             try:
-                pid = win32process.GetWindowThreadProcessId(handle)[1]
+                pid = owner(handle, win32gui, win32process)
+                if pid is None:
+                    return None
                 exe = psutil.Process(pid).name().casefold()
                 window_class = win32gui.GetClassName(handle)
-                if win32gui.WindowFromPoint(point) != handle or win32process.GetWindowThreadProcessId(handle)[1] != pid:
+                if win32gui.WindowFromPoint(point) != handle or owner(handle, win32gui, win32process) != pid:
                     return None
             except psutil.NoSuchProcess:
                 return None
@@ -422,7 +424,7 @@ def record(profile, output, assistant, peer_hwnd):
         info["hover_layout"] = until(lambda: shell_at(layout_point))
         time.sleep(1.1)
         win32api.SetCursorPos((original[0] + 25, original[1] + 90))
-        click((original[0] + 150, original[1] + 25))
+        panel_click((original[0] + 150, original[1] + 25))
         until(lambda: shell_at(layout_point) == {})
         chord(wc.VK_LWIN, ord("Z"))
         info["keyboard_layout"] = until(lambda: shell_at(layout_point))
@@ -430,9 +432,9 @@ def record(profile, output, assistant, peer_hwnd):
         win32api.SetCursorPos(layout_point)
         info["shell_at_selection"] = until(lambda: shell_at(layout_point))
         click(layout_point)
-        until(lambda: win32gui.GetWindowRect(hwnd) != original)
+        until(lambda: win32gui.GetWindowRect(target.require()) != original)
         time.sleep(1)
-        selected = info["layout_selection"] = win32gui.GetWindowRect(hwnd)
+        selected = info["layout_selection"] = win32gui.GetWindowRect(target.require())
         mid = (left + right) / 2
         left_half = abs(selected[0] - left) < 30 and abs(selected[2] - mid) < 40
         right_half = abs(selected[0] - mid) < 40 and abs(selected[2] - right) < 30
@@ -455,29 +457,30 @@ def record(profile, output, assistant, peer_hwnd):
         win32api.keybd_event(wc.VK_ESCAPE, 0, 0, 0)
         win32api.keybd_event(wc.VK_ESCAPE, 0, wc.KEYEVENTF_KEYUP, 0)
         l, t, r, b = original
-        win32gui.SetWindowPos(hwnd, wc.HWND_TOP, l, t, r-l, b-t, wc.SWP_SHOWWINDOW)
-        click((l + 150, t + 25))
+        win32gui.SetWindowPos(target.require(), wc.HWND_TOP, l, t, r-l, b-t, wc.SWP_SHOWWINDOW)
+        panel_click((l + 150, t + 25))
         time.sleep(.5)
         chord(wc.VK_LWIN, wc.VK_LEFT)
-        until(lambda: win32gui.GetWindowRect(hwnd) != original)
+        until(lambda: win32gui.GetWindowRect(target.require()) != original)
         time.sleep(1.2)
-        info["win_left"] = win32gui.GetWindowRect(hwnd)
+        info["win_left"] = win32gui.GetWindowRect(target.require())
         rect = info["win_left"]
         assert abs(rect[0] - left) < 30 and abs(rect[2] - mid) < 40, rect
         win32api.keybd_event(wc.VK_ESCAPE, 0, 0, 0)
         win32api.keybd_event(wc.VK_ESCAPE, 0, wc.KEYEVENTF_KEYUP, 0)
         time.sleep(.5)
-        click(button(0))
-        until(lambda: not win32gui.IsWindowVisible(hwnd))
-        assert not win32gui.IsIconic(hwnd)
+        info["phase"] = "reopen"
+        panel_click(button(0))
+        until(lambda: not win32gui.IsWindowVisible(target.require()))
+        assert not win32gui.IsIconic(target.require())
         if hosted:
             (trace_dir / "reopen").touch()
             until(lambda: (trace_dir / "hidden").exists())
-            assert int((trace_dir / "hidden").read_text()) == pid
+            assert json.loads((trace_dir / "hidden").read_text()) == [pid, created]
         else:
             assert ipc.request(profile, "status")["ui_pid"] == pid
             ipc.request(profile, "open_ui")
-        until(lambda: win32gui.IsWindowVisible(hwnd) and not win32gui.IsIconic(hwnd))
+        until(lambda: win32gui.IsWindowVisible(target.require()) and not win32gui.IsIconic(target.require()))
         info["hide_and_reopen"] = True
         if os.environ.get("GITHUB_ACTIONS") == "true":
             # Exercise both system settings only on the disposable VM.
@@ -489,22 +492,37 @@ def record(profile, output, assistant, peer_hwnd):
                     check = (wintypes.UINT * 2)(8, 0)
                     assert ctypes.windll.user32.SystemParametersInfoW(0x0048, 8, check, 0)
                     assert bool(check[1]) == enabled
-                    win32gui.PostMessage(hwnd, wc.WM_SYSCOMMAND, wc.SC_MINIMIZE, 0)
-                    until(lambda: win32gui.IsIconic(hwnd))
+                    win32gui.PostMessage(target.require(), wc.WM_SYSCOMMAND, wc.SC_MINIMIZE, 0)
+                    until(lambda: win32gui.IsIconic(target.require()))
                     time.sleep(.7)
-                    win32gui.PostMessage(hwnd, wc.WM_SYSCOMMAND, wc.SC_RESTORE, 0)
-                    until(lambda: not win32gui.IsIconic(hwnd))
+                    win32gui.PostMessage(target.require(), wc.WM_SYSCOMMAND, wc.SC_RESTORE, 0)
+                    until(lambda: not win32gui.IsIconic(target.require()))
                     time.sleep(.7)
                 info["native_animation_settings_exercised"] = [False, True]
             finally:
                 animation[1] = saved
                 ctypes.windll.user32.SystemParametersInfoW(0x0049, 8, animation, 2)
-    except Exception:
+    except Exception as error:
+        info.update(error=type(error).__name__, winerror=getattr(error, "winerror", None),
+                    operation=getattr(error, "funcname", None), owner_exit=process.poll(),
+                    elapsed_s=round(time.monotonic() - started, 3))
         front = win32gui.GetForegroundWindow()
-        if front:
-            info["foreground_on_failure"] = {"hwnd": front, "title": win32gui.GetWindowText(front),
-                                             "class": win32gui.GetClassName(front),
-                                             "pid": win32process.GetWindowThreadProcessId(front)[1]}
+        info["desktop"] = []
+        for handle in visible_windows():
+            try:
+                observed = owner(handle, win32gui, win32process)
+                if observed:
+                    info["desktop"].append(dict(hwnd=handle, pid=observed, foreground=handle == front,
+                                                window_class=win32gui.GetClassName(handle)))
+            except pywintypes.error as exc:
+                info["desktop"].append(dict(hwnd=handle, winerror=exc.winerror))
+        if pid:
+            try:
+                ui = psutil.Process(pid)
+                info["ui_at_failure"] = dict(created=ui.create_time(), threads=ui.num_threads(),
+                                             rss_mib=ui.memory_info().rss // (1024 * 1024))
+            except psutil.Error:
+                info["ui_at_failure"] = "exited"
         raise
     finally:
         stop.set()
@@ -562,7 +580,7 @@ if __name__ == "__main__":
     def peer_ready():
         if peer.poll() is not None:
             raise RuntimeError(f"Companion window exited with code {peer.returncode}")
-        return next((h for h in visible_windows() if win32gui.GetWindowText(h) == "R1.8 companion window"), None)
+        return next((h for h in visible_windows() if owner(h, win32gui, win32process) == peer.pid and win32gui.GetWindowText(h) == "R1.8 companion window"), None)
     peer_hwnd = until(peer_ready, 60)
     errors = []
     for assistant in ("marvin", "covas"):

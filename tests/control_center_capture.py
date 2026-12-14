@@ -63,8 +63,9 @@ def visual_item(window, name):
     return item
 
 
-def click(window, name):
-    item = visual_item(window, name)
+def click(window, name, *, item=None):
+    if item is None:
+        item = visual_item(window, name)
     assert item.isEnabled(), name
     center = QPointF(item.width() / 2, item.height() / 2)
     parent = item.parentItem()

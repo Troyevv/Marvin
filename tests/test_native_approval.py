@@ -179,6 +179,7 @@ def operate_panel(channel, access, profile, focus, shutdown, token, opened=None)
         if grant_stage == "await-grant":
             panel.window.showMinimized()
             grant_stage = "done"
+            (profile / "operations-ready").write_text(str(os.getpid()))
         selection = profile / "file-fixture"
         if selection.is_file():
             for grant in ["system_file_changes", "system_file_read"]:
@@ -333,12 +334,19 @@ class NativeApprovalTest(unittest.TestCase):
                 except httpx.ConnectError:
                     pass
                 time.sleep(0.1)
-            self.fail("Timed out waiting for the native approval flow")
+            self.fail(f"Native approval timeout: phase={fn.__name__}, runtime={proc.pid}, "
+                      f"exit={proc.exitcode}, last_code={last_code}")
 
         last_code = None
 
         def ready():
             nonlocal last_code
+            marker = profile / "operations-ready"
+            if not marker.is_file():
+                return False
+            ui_pid = ipc.request(profile, "status")["ui_pid"]
+            if marker.read_text() != str(ui_pid):
+                return False
             reply = call("operations_list", {})
             if not reply["isError"]:
                 return True
@@ -359,9 +367,9 @@ class NativeApprovalTest(unittest.TestCase):
 
             def done():
                 nonlocal previous
-                op = call("operations_get", {"operation_id": oid})["structuredContent"][
-                    "data"
-                ]
+                response = call("operations_get", {"operation_id": oid})["structuredContent"]
+                self.assertIn("data", response, f"operations_get code={response.get('code')}")
+                op = response["data"]
                 if op["state"] != previous:
                     print("Fixture operation", name, op["state"], flush=True)
                     previous = op["state"]

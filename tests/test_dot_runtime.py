@@ -173,13 +173,12 @@ class DotRuntimeTest(unittest.TestCase):
             },
         )
         mid = msg["data"]["message_id"]
-        eventually(
-            lambda: (
-                tool("marvin_get_message_status", message_id=mid)["data"]["delivery"]
-                == "displayed"
-            ),
-            15,
-        )
+        def displayed():
+            reply = tool("marvin_get_message_status", message_id=mid)
+            self.assertIn("data", reply, f"marvin_get_message_status code={reply.get('code')}")
+            return reply["data"]["delivery"] == "displayed"
+
+        eventually(displayed, 15)
         ipc.request(profile, "module", name="dot", running=False)
         self.assertEqual(tool("dot_get_events")["code"], "permission_denied")
         self.assertNotIn(

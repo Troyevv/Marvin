@@ -41,13 +41,17 @@ def focused_editor():
     import win32con
     import win32gui
 
+    import win32process
+    from frame_target import owner
     from dot_reply_desktop import EDITOR_TITLE
     process = subprocess.Popen([sys.executable, str(Path(__file__).with_name("dot_reply_desktop.py")), "--editor"])
     try:
         until = time.monotonic() + 15
         while time.monotonic() < until:
+            if process.poll() is not None:
+                raise RuntimeError(f"Editor exited: {process.returncode}")
             matches = []
-            win32gui.EnumWindows(lambda h, _: matches.append(h) if win32gui.GetWindowText(h) == EDITOR_TITLE else None, None)
+            win32gui.EnumWindows(lambda h, _: matches.append(h) if owner(h, win32gui, win32process) == process.pid and win32gui.GetWindowText(h) == EDITOR_TITLE else None, None)
             hwnd = next(iter(matches), None)
             if hwnd and win32gui.IsWindowVisible(hwnd):
                 win32api.SetCursorPos(win32gui.ClientToScreen(hwnd,(35,40)))
@@ -65,6 +69,13 @@ def focused_editor():
 
 
 def capture(dest):
+    dest.mkdir(parents=True, exist_ok=True)
+
+    def checkpoint(phase, **data):
+        (dest / "last-phase.json").write_text(json.dumps(dict(
+            pid=os.getpid(), scale=os.getenv("QT_SCALE_FACTOR"), phase=phase, **data)))
+
+    checkpoint("create")
     app = QApplication([])
     with (
         tempfile.TemporaryDirectory() as directory,
@@ -118,6 +129,7 @@ def capture(dest):
                     "succeeded",
                     "failed",
                 ):
+                    checkpoint("queue", profile=profile, state=state)
                     pending = int(state == "awaiting_approval")
                     plan = dict(
                         operation_id="a" * 32,
@@ -519,6 +531,7 @@ def capture(dest):
                 if native_focus:
                     import win32gui
                     win.showMinimized()
+                    checkpoint("editor", profile=profile)
                     editor, foreground = focused_editor()
                 for name, title, body, context in (
                     ("discovery","example/engine","Посмотрел сохранение. Похоже, при пустом имени теряется аргумент. Отправить Codex на проверку?",dict(discovery_id="c"*32, activity_category="development")),
@@ -527,6 +540,7 @@ def capture(dest):
                 ):
                     view = {"discovery": {"finding_state":"new"}, "operation": {"operation_state":"awaiting_approval"},
                             "codex-result": {"task": {"state":task["state"], "finished":task["finished"]}}}[name]
+                    checkpoint("overlay", profile=profile, name=name)
                     panel.show_message(dict(id="notify:"+name,initiative_view=view, source="Dot",title=title,origin="remote_notification",
                                             content_markdown=body,rich_response=dict(version=1,blocks=[dict(type="markdown",text=body)]),
                                             accepted_at=stamp, persistent=False, delivery="queued", **context))
@@ -550,6 +564,7 @@ def capture(dest):
                     editor = None
                     win.showNormal()
             if expected == 1:
+                checkpoint("review")
                 review = dest.parent / "review"
                 review.mkdir(exist_ok=True)
                 for index, (profile,name) in enumerate((
