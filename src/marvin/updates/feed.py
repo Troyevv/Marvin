@@ -1,6 +1,6 @@
 """GitHub is a transport. Only the install's Ed25519 key authorizes an asset."""
 
-from marvin.core.language import tr
+from marvin.core.language import Notice, tr
 import base64
 import hashlib
 import json
@@ -26,7 +26,7 @@ class UpdateError(ValueError):
 def version_key(version):
     match = VERSION.fullmatch(version)
     if not match:
-        raise UpdateError(tr("updates.feed", "Invalid release version"))
+        raise UpdateError(Notice("updates.feed", "Invalid release version"))
     major, minor, patch, preview = match.groups()
     return int(major), int(minor), int(patch), preview is None, int(preview or 0)
 
@@ -48,7 +48,7 @@ class Release(BaseModel):
     @model_validator(mode="after")
     def identity(self):
         if version_key(self.version)[3] != (self.channel == "Stable"):
-            raise UpdateError(tr("updates.feed", "Channel and version mismatch"))
+            raise UpdateError(Notice("updates.feed", "Channel and version mismatch"))
         return self
 
 
@@ -67,13 +67,13 @@ def signed_release(raw, signature, key):
 def check_space(directory, required):
     free = shutil.disk_usage(directory).free
     if free < required + MARGIN:
-        raise UpdateError(tr("updates.feed", "Insufficient space. Need {0} MiB, available {1} MiB.").format((required + MARGIN) // 1048576, free // 1048576))
+        raise UpdateError(Notice("updates.feed", "Insufficient space. Need {0} MiB, available {1} MiB.", (required + MARGIN) // 1048576, free // 1048576))
 
 
 def github_url(request):
     host = request.url.host or ""
     if request.url.scheme != "https" or not (host in {"api.github.com", "github.com"} or host.endswith(".githubusercontent.com")):
-        raise UpdateError(tr("updates.feed", "Invalid release file address"))
+        raise UpdateError(Notice("updates.feed", "Invalid release file address"))
 
 
 def github_proxy():
@@ -83,7 +83,7 @@ def github_proxy():
     try:
         route = load(PROFILE).route
     except (OSError, ValueError) as exc:
-        raise UpdateError(tr("updates.feed", "Could not read GitHub route. Check Marvin settings.")) from exc
+        raise UpdateError(Notice("updates.feed", "Could not read GitHub route. Check Marvin settings.")) from exc
     return None if route.mode == "direct" else route.url()
 
 
@@ -108,7 +108,7 @@ def small(http, url, limit, cache=None):
         for block in response.iter_bytes(32768):
             data.extend(block)
             if len(data) > limit:
-                raise UpdateError(tr("updates.feed", "Release metadata too large"))
+                raise UpdateError(Notice("updates.feed", "Release metadata too large"))
         etag = response.headers.get("etag")
         if cache is not None and etag and (url in cache or len(cache) < 5):
             cache[url] = etag, bytes(data)
@@ -130,7 +130,7 @@ def discover(http, current, channel, key, cache=None):
     for page in range(1, 1001):
         rows = json.loads(small(http, f"https://api.github.com/repos/{REPO}/releases?per_page=100&page={page}", 8 * 1024**2, cache))
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
-            raise UpdateError(tr("updates.feed", "Invalid GitHub release list"))
+            raise UpdateError(Notice("updates.feed", "Invalid GitHub release list"))
         for row in rows:
             tag = row["tag_name"]
             if row["draft"] or not VERSION.fullmatch(tag) or version_key(tag) <= version_key(current):
@@ -144,7 +144,7 @@ def discover(http, current, channel, key, cache=None):
         if len(rows) < 100:
             break
     else:
-        raise UpdateError(tr("updates.feed", "Release list exceeds verification limit"))
+        raise UpdateError(Notice("updates.feed", "Release list exceeds verification limit"))
     if not candidates:
         return None
     _, tag, names = max(candidates, key=lambda item: item[0])
@@ -152,7 +152,7 @@ def discover(http, current, channel, key, cache=None):
     sig = small(http, asset_url(tag, MANIFEST + ".sig"), 128)
     release = signed_release(raw, sig, key)
     if release.version != tag or release.filename not in names:
-        raise UpdateError(tr("updates.feed", "Release contents differ from manifest"))
+        raise UpdateError(Notice("updates.feed", "Release contents differ from manifest"))
     return release, raw, sig
 
 
@@ -169,13 +169,13 @@ def download(http, release, directory, progress, cancelled, *, verifying=None):
                     raise InterruptedError(tr("updates.feed", "Download cancelled"))
                 received += len(chunk)
                 if received > release.size:
-                    raise UpdateError(tr("updates.feed", "Package size differs from signed size"))
+                    raise UpdateError(Notice("updates.feed", "Package size differs from signed size"))
                 stream.write(chunk)
                 progress(received)
         if verifying:
             verifying()
         if received != release.size or digest(partial) != release.sha256:
-            raise UpdateError(tr("updates.feed", "Package SHA-256 or size mismatch"))
+            raise UpdateError(Notice("updates.feed", "Package SHA-256 or size mismatch"))
         partial.replace(target)
     finally:
         partial.unlink(missing_ok=True)

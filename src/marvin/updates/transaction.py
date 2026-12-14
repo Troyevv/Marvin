@@ -1,6 +1,6 @@
 """Per-user update journal. The worker runs from the previous, independent bundle."""
 
-from marvin.core.language import tr
+from marvin.core.language import Notice, tr
 import json
 import ctypes
 import os
@@ -168,7 +168,7 @@ def exclusive(path, timeout=0):
     lock = QLockFile(str(path))
     lock.setStaleLockTime(0)
     if not lock.tryLock(timeout):
-        raise UpdateError(tr("updates.transaction", "Profile or update busy"))
+        raise UpdateError(Notice("updates.transaction", "Profile or update busy"))
     try:
         yield
     finally:
@@ -178,7 +178,7 @@ def exclusive(path, timeout=0):
 def ordinary(path):
     info = path.lstat()
     if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-        raise UpdateError(tr("updates.transaction", "Link in update directory: {0}").format(path.name))
+        raise UpdateError(Notice("updates.transaction", "Link in update directory: {0}", path.name))
     return info
 
 
@@ -211,7 +211,7 @@ def check_auxiliary_database(path, db):
     from marvin.core.catalog import CATALOG
     expected = CATALOG.auxiliary_databases.get(path.stem)
     if expected is None:
-        raise UpdateError(tr("updates.transaction", "Unknown database {0}").format(path.name))
+        raise UpdateError(Notice("updates.transaction", "Unknown database {0}", path.name))
     identity = db.execute("PRAGMA application_id").fetchone()[0]
     version = db.execute("PRAGMA user_version").fetchone()[0]
     if path.stem == INDEX_DATABASE[0]:
@@ -220,9 +220,9 @@ def check_auxiliary_database(path, db):
             # coordinator still requires this exact file until update commit.
             return inspect_index_database(db)
         except (ValueError, sql.DatabaseError) as exc:
-            raise UpdateError(tr("updates.transaction", "Incompatible database {0}").format(path.name)) from exc
+            raise UpdateError(Notice("updates.transaction", "Incompatible database {0}", path.name)) from exc
     if (identity, version) != expected:
-        raise UpdateError(tr("updates.transaction", "Incompatible database {0}").format(path.name))
+        raise UpdateError(Notice("updates.transaction", "Incompatible database {0}", path.name))
     return version
 
 
@@ -264,7 +264,7 @@ def verify_stage(stage, original):
             continue  # committed WAL pages were folded into the standalone SQLite copy
         file = stage / relative
         if not file.is_file() or (file.suffix != ".sqlite" and digest(file) != checksum):
-            raise UpdateError(tr("updates.transaction", "Incomplete working profile copy: {0}").format(relative))
+            raise UpdateError(Notice("updates.transaction", "Incomplete working profile copy: {0}", relative))
 
 
 def first_profile(legacy):
@@ -312,7 +312,7 @@ def require_databases(profile, expected):
     actual = database_files(profile)
     for name, identity in expected.items():
         if actual.get(name) != identity:
-            raise UpdateError(tr("updates.transaction", "Production database missing or replaced: {0}").format(name))
+            raise UpdateError(Notice("updates.transaction", "Production database missing or replaced: {0}", name))
 
 
 def migrate(profile):
@@ -332,7 +332,7 @@ def migrate(profile):
         with closing(Store(profile, name, migration_backup=False)) as store:
             store.verify()
             if store.db.execute("PRAGMA foreign_key_check").fetchone():
-                raise UpdateError(tr("updates.transaction", "Data consistency error in {0}").format(name))
+                raise UpdateError(Notice("updates.transaction", "Data consistency error in {0}", name))
     if legacy_index is not None:
         with closing(Store(profile, "system", migration_backup=False)) as system:
             retire_legacy_index(system, profile)
@@ -354,22 +354,22 @@ def locked_package(path):
 def validate_package(package, release):
     with ZipFile(package) as archive:
         if sum(item.file_size for item in archive.infolist()) != release.unpacked:
-            raise UpdateError(tr("updates.transaction", "Extracted build size mismatch"))
+            raise UpdateError(Notice("updates.transaction", "Extracted build size mismatch"))
         spec, = [name for name in archive.namelist() if "/" not in name and name.endswith(".nuspec")]
         root = ElementTree.fromstring(archive.read(spec))
         meta = root.find("{*}metadata")
         if (meta.findtext("{*}id"), meta.findtext("{*}version")) != ("MarvinApp", release.version[1:]):
-            raise UpdateError(tr("updates.transaction", "Velopack manifest belongs to a different build"))
+            raise UpdateError(Notice("updates.transaction", "Velopack manifest belongs to a different build"))
         from marvin.core.component import MSI_SHA256
         helper, = [n for n in archive.namelist() if n.endswith("/marvin/components/MarvinMarkerHelper.msi")]
         with archive.open(helper) as stream:
             import hashlib
             if hashlib.file_digest(stream, "sha256").hexdigest() != MSI_SHA256:
-                raise UpdateError(tr("updates.transaction", "Machine worker changed. Compatible transition required."))
+                raise UpdateError(Notice("updates.transaction", "Machine worker changed. Compatible transition required."))
         marker, = [n for n in archive.namelist() if n.startswith("lib/") and n.count("/") == 2 and n.endswith("/VERSION.txt")]
         if (archive.read(marker).decode().strip() != release.version or
                 archive.read(marker.removesuffix("VERSION.txt") + "REVISION.txt").decode().strip() != release.revision):
-            raise UpdateError(tr("updates.transaction", "Package revision differs from signature"))
+            raise UpdateError(Notice("updates.transaction", "Package revision differs from signature"))
 
 
 def archive_updater(package, path):
@@ -385,10 +385,10 @@ def previous_package():
     if pinned.exists():
         info = read(pinned)
         if info["version"] != version:
-            raise UpdateError(tr("updates.transaction", "Installed version differs from confirmed version"))
+            raise UpdateError(Notice("updates.transaction", "Installed version differs from confirmed version"))
         path = ROOT / "packages" / info["filename"]
         if digest(path) != info["sha256"]:
-            raise UpdateError(tr("updates.transaction", "Damaged local recovery package"))
+            raise UpdateError(Notice("updates.transaction", "Damaged local recovery package"))
         return path, info
     # First install: the package here was written by the trusted initial Setup.
     matches = []
@@ -411,7 +411,7 @@ def prepare(release, port):
     prepare_profile(WORK)
     with exclusive(WORK / "install.lock"):
         if JOURNAL.exists():
-            raise UpdateError(tr("updates.transaction", "Finish recovery first"))
+            raise UpdateError(Notice("updates.transaction", "Finish recovery first"))
         cleanup_retired()
         for other in WORK.iterdir():
             if (other.is_dir() and len(other.name) == 32 and not (other / "profile").exists()
@@ -441,7 +441,7 @@ def prepare(release, port):
 def begin(txn, state):
     with exclusive(WORK / "entry.lock", 45000), exclusive(WORK / "install.lock"):
         if JOURNAL.exists():
-            raise UpdateError(tr("updates.transaction", "Update already running"))
+            raise UpdateError(Notice("updates.transaction", "Update already running"))
         startup_trace.begin_update()
         startup_trace.mark("update.handoff")
         write(JOURNAL, state)
@@ -471,7 +471,7 @@ def autostart(enable=None):
         if enable is None:
             return current == command
         if current not in {None, command}:
-            raise UpdateError(tr("updates.transaction", "Windows startup entry for Marvin already in use"))
+            raise UpdateError(Notice("updates.transaction", "Windows startup entry for Marvin already in use"))
         if enable:
             winreg.SetValueEx(key, name, 0, winreg.REG_SZ, command)
         elif current is not None:
@@ -586,7 +586,7 @@ def restore_viewer(txn):
 def restart_pending():
     state = read(JOURNAL)
     if len(state["id"]) != 32 or uuid.UUID(hex=state["id"]).hex != state["id"]:
-        raise UpdateError(tr("updates.transaction", "Damaged update log"))
+        raise UpdateError(Notice("updates.transaction", "Damaged update log"))
     txn = WORK / state["id"]
     if not restore_viewer(txn):
         spawn_worker(txn)
@@ -606,7 +606,7 @@ def cleanup_retired():
     if not retire:
         return
     if uuid.UUID(hex=retire).hex != retire or retire == state["id"]:
-        raise UpdateError(tr("updates.transaction", "Could not verify previous automatic backup folder"))
+        raise UpdateError(Notice("updates.transaction", "Could not verify previous automatic backup folder"))
     directory = WORK / retire
     if directory.exists():
         shutil.rmtree(directory)
@@ -639,14 +639,14 @@ def operation(txn, state, phase, outcome):
 def rollback(txn, state):
     # Re-entry from any pre-commit phase converges on the original directories.
     if read(JOURNAL)["phase"] == "commit":
-        raise UpdateError(tr("updates.transaction", "New version already receiving data. Automatic rollback prohibited"))
+        raise UpdateError(Notice("updates.transaction", "New version already receiving data. Automatic rollback prohibited"))
     old = state["old"]
     if digest(txn / "previous.nupkg") != old["sha256"]:
-        raise UpdateError(tr("updates.transaction", "Damaged rollback package"))
+        raise UpdateError(Notice("updates.transaction", "Damaged rollback package"))
     original = txn / "profile" if (txn / "profile").is_dir() else PROFILE
     manifest = txn / "profile-inventory.json"
     if manifest.exists() and inventory(original) != read(manifest):
-        raise UpdateError(tr("updates.transaction", "Previous profile integrity compromised. Originals retained."))
+        raise UpdateError(Notice("updates.transaction", "Previous profile integrity compromised. Originals retained."))
     if (txn / "profile").is_dir():
         if PROFILE.exists():
             if (PROFILE / "backups").exists() and not (txn / "profile/backups").exists():
@@ -655,7 +655,7 @@ def rollback(txn, state):
         move(txn / "profile", PROFILE)
     with locked_package(txn / "previous.nupkg"):
         if digest(txn / "previous.nupkg") != old["sha256"]:
-            raise UpdateError(tr("updates.transaction", "Rollback package changed"))
+            raise UpdateError(Notice("updates.transaction", "Rollback package changed"))
         archive_updater(txn / "previous.nupkg", txn / "old-update.exe")
         switched = read(JOURNAL)["phase"] in {"apply", "switch", "probe"}
         if (switched or not (CURRENT / "Marvin.exe").is_file() or not (CURRENT / "VERSION.txt").is_file()
@@ -705,7 +705,7 @@ def replace_engine(source):
     tmp = ROOT / "Update.next"
     shutil.copyfile(source, tmp)
     if digest(tmp) != digest(source):
-        raise UpdateError(tr("updates.transaction", "Damaged updater copy"))
+        raise UpdateError(Notice("updates.transaction", "Damaged updater copy"))
     move(tmp, dest, replace=True)
 
 
@@ -718,10 +718,10 @@ def execute(txn, state):
     release = signed_release((CACHE / MANIFEST).read_bytes(), (CACHE / (MANIFEST + ".sig")).read_bytes(),
                              (root / "update-key.txt").read_bytes())
     if release.model_dump() != state["new"]:
-        raise UpdateError(tr("updates.transaction", "Approved package changed"))
+        raise UpdateError(Notice("updates.transaction", "Approved package changed"))
     package = CACHE / release.filename
     if package.stat().st_size != release.size or digest(package) != release.sha256:
-        raise UpdateError(tr("updates.transaction", "Package damaged before installation"))
+        raise UpdateError(Notice("updates.transaction", "Package damaged before installation"))
     try:
         owner = psutil.Process(state["owner"])
         if owner.create_time() == state["started"]:
@@ -729,11 +729,11 @@ def execute(txn, state):
     except psutil.NoSuchProcess:
         pass
     if not (txn / "stopped").is_file() or read(txn / "stopped").get("nonce") != state["nonce"]:
-        raise UpdateError(tr("updates.transaction", "Previous version did not confirm task completion. Package not applied."))
+        raise UpdateError(Notice("updates.transaction", "Previous version did not confirm task completion. Package not applied."))
     with lock_profile():
         check_space(WORK, size(PROFILE, profile=True) * 2 + release.unpacked)
         if any(not (PROFILE / (name + ".sqlite")).is_file() for name in state["stores"]):
-            raise UpdateError(tr("updates.transaction", "Active database missing after shutdown"))
+            raise UpdateError(Notice("updates.transaction", "Active database missing after shutdown"))
         record("copy")
         duplicate_profile(PROFILE, txn / "stage")
         original = inventory(PROFILE)
@@ -745,18 +745,18 @@ def execute(txn, state):
     while any(p.info["exe"] and Path(p.info["exe"]).is_relative_to(CURRENT)
               for p in psutil.process_iter(["exe"], ad_value=None)):
         if time.monotonic() > deadline:
-            raise UpdateError(tr("updates.transaction", "Previous version still running a task"))
+            raise UpdateError(Notice("updates.transaction", "Previous version still running a task"))
         time.sleep(.15)
     record("apply")
     with locked_package(package):
         if digest(package) != release.sha256:
-            raise UpdateError(tr("updates.transaction", "Package changed before application"))
+            raise UpdateError(Notice("updates.transaction", "Package changed before application"))
         validate_package(package, release)
         archive_updater(package, txn / "new-update.exe")
         apply(txn / "new-update.exe", package)
     replace_engine(txn / "new-update.exe")
     if current_version() != release.version:
-        raise UpdateError(tr("updates.transaction", "Unexpected version installed"))
+        raise UpdateError(Notice("updates.transaction", "Unexpected version installed"))
     show_phase("migrate")
     previous_databases = database_files(txn / "stage")
     subprocess.run([str(CURRENT / "python/python.exe"), "-I", "-m", "marvin.updates.transaction", "migrate", str(txn / "stage")],
@@ -784,9 +784,9 @@ def execute(txn, state):
             if (txn / "ready").is_file():
                 ready = read(txn / "ready")
                 if (ready["nonce"], ready["version"], ready["revision"]) != (state["nonce"], release.version, release.revision):
-                    raise UpdateError(tr("updates.transaction", "New version response differs from transaction parameters"))
+                    raise UpdateError(Notice("updates.transaction", "New version response differs from transaction parameters"))
                 if not set(SCHEMAS).issubset(ready["schemas"]):
-                    raise UpdateError(tr("updates.transaction", "New version did not confirm storage schemas"))
+                    raise UpdateError(Notice("updates.transaction", "New version did not confirm storage schemas"))
                 # Use the independent worker as the named-pipe peer. Qt's
                 # blocking reads can hold the GIL of a same-process server.
                 from marvin.core import ipc
@@ -796,14 +796,14 @@ def execute(txn, state):
                     time.sleep(.15)
                     continue
                 if reply != {"nonce": state["nonce"]}:
-                    raise UpdateError(tr("updates.transaction", "Application did not confirm readiness via IPC"))
+                    raise UpdateError(Notice("updates.transaction", "Application did not confirm readiness via IPC"))
                 break
             time.sleep(0.15)
         else:
             raise TimeoutError(tr("updates.transaction", "New version verification timed out"))
         dest = ROOT / "packages" / release.filename
         if dest.exists() and digest(dest) != release.sha256:
-            raise UpdateError(tr("updates.transaction", "Cached package conflict"))
+            raise UpdateError(Notice("updates.transaction", "Cached package conflict"))
         if not dest.exists():
             os.link(package, dest)
         record("commit")
@@ -860,7 +860,7 @@ def worker():
         state = read(JOURNAL)
         txn = WORK / state["id"]
         if txn.resolve() != Path(sys.executable).resolve().parents[2]:
-            raise UpdateError(tr("updates.transaction", "Incompatible recovery coordinator"))
+            raise UpdateError(Notice("updates.transaction", "Incompatible recovery coordinator"))
         global _progress
         try:
             _start_viewer(state)
@@ -911,11 +911,11 @@ if __name__ == "__main__":
     language.activate(language.resolve(PROFILE))
     if len(sys.argv) == 3 and sys.argv[1] == "migrate":
         if not installed() or not JOURNAL.is_file():
-            raise UpdateError(tr("updates.transaction", "Migration requires a current update of installed Marvin"))
+            raise UpdateError(Notice("updates.transaction", "Migration requires a current update of installed Marvin"))
         state = read(JOURNAL)
         stage = WORK / uuid.UUID(hex=state["id"]).hex / "stage"
         if state["phase"] != "apply" or Path(sys.argv[2]).resolve() != stage:
-            raise UpdateError(tr("updates.transaction", "Invalid test migration directory"))
+            raise UpdateError(Notice("updates.transaction", "Invalid test migration directory"))
         migrate(stage)
     elif len(sys.argv) == 1:
         try:

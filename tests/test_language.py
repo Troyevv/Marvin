@@ -100,6 +100,21 @@ class Languages(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(second, custom)
             self.assertEqual(card["title"], "Сводка системы")
 
+    def test_cached_update_status_follows_profile_without_another_check(self):
+        from marvin.updates.service import Updates
+        language.activate("ru")
+        updates = Updates(SimpleNamespace(profile=self.profile), 0)
+        updates.view.update(checked="14.12.2026 19:26")
+        updates.progress("verify", language.Notice("updates.service", "Checking saved package."))
+        original = updates.view.copy()
+        language.activate("en")
+        view = updates.snapshot(False, False, [], {})
+        self.assertEqual(view["checked"], "2026-12-14 19:26")
+        self.assertEqual(view["message"], "Checking saved package.")
+        self.assertEqual(updates.view, original)
+        language.activate("ru")
+        self.assertEqual(updates.snapshot(False, False, [], {}), original)
+
     def test_verified_release_only_and_legacy_link(self):
         language.activate("en")
         entry = json.loads((Path(__file__).parents[1] / "changes/core/ui-language.json").read_bytes())

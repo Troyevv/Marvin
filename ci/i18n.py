@@ -136,7 +136,7 @@ def sources():
             if not isinstance(node, ast.Call):
                 continue
             name = getattr(node.func, "id", getattr(node.func, "attr", ""))
-            if name in {"tr", "plural", "qt_tr"}:
+            if name in {"tr", "Notice", "plural", "qt_tr"}:
                 args = [ast.literal_eval(a) for a in node.args[:3 if name == "plural" else 2]]
                 if name != "qt_tr":
                     (installer if path == INSTALL else keys).add((args[0], tuple(args[1:]) if name == "plural" else args[1]))

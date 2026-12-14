@@ -1,5 +1,5 @@
 
-from marvin.core.language import timestamp, tr
+from marvin.core.language import Notice, render, timestamp, tr
 import asyncio
 import logging
 import os
@@ -53,7 +53,7 @@ class Updates:
                 if self.path.exists():
                     saved = tx.read(self.path)
                     if saved.get("channel", "Stable") not in {"Stable", "Preview"} or not isinstance(saved.get("offers", {}), dict):
-                        raise UpdateError(tr("updates.service", "Unsupported settings"))
+                        raise UpdateError(Notice("updates.service", "Unsupported settings"))
                     if not isinstance(saved.get("notifiedVersions", []), list):
                         saved.pop("notifiedVersions")
                     self.preferences = saved
@@ -62,17 +62,23 @@ class Updates:
                         tx.write(self.path, saved)
             except (ValueError, AttributeError):
                 self.path.replace(self.path.with_suffix(".previous"))
-                self.view["message"] = tr("updates.service", "Channel settings restored. Using Stable.")
+                self.view["message"] = Notice("updates.service", "Channel settings restored. Using Stable.")
             self.view.update(channel=self.preferences.get("channel", "Stable"), notified=self.preferences.get("notified", ""))
             previous = self.preferences.get("historyTarget")
             failed = None
             if (tx.WORK / "result.json").exists():
                 try:
                     result = tx.read(tx.WORK / "result.json")
-                    self.view["message"] = result["message"]
+                    # Never infer a transaction outcome from translated display text.
+                    operation = result.get("operation") or {}
+                    self.view["message"] = {
+                        "installed": Notice("updates.transaction", "Update installed"),
+                        "restored": Notice("updates.transaction", "Previous version restored"),
+                        "deferred": Notice("updates.transaction", "Update deferred"),
+                    }.get(operation.get("outcome") if isinstance(operation, dict) else None, result["message"])
                     failed = result.get("failed")
                 except (ValueError, KeyError, TypeError):
-                    self.view["message"] = tr("updates.service", "Could not read previous update result")
+                    self.view["message"] = Notice("updates.service", "Could not read previous update result")
             if (isinstance(previous, str) and notes.VER.fullmatch(previous) and previous in self.preferences.get("offers", {})
                     and self.preferences["offers"][previous] != failed and notes.VER.fullmatch(self.view["current"])
                     and version_key(previous) > version_key(self.view["current"])
@@ -87,6 +93,18 @@ class Updates:
 
     def snapshot(self, core, ui, modules, tunnel):
         view = self.view.copy()
+        view["message"] = str(render(view["message"]))[:300]
+        for key in ("installedNotice", "offerNotice"):
+            if key in view:
+                view[key] = str(render(view[key]))
+        # Previous versions persisted a wall-clock reading in the active display format.
+        if isinstance(view.get("checked"), str) and view["checked"]:
+            for pattern in ("%d.%m.%Y %H:%M", "%Y-%m-%d %H:%M"):
+                try:
+                    view["checked"] = timestamp(datetime.strptime(view["checked"], pattern))
+                    break
+                except ValueError:
+                    continue
         for key in ("historyPage", "offerStory", "installedStory", "whatsNew"):
             if key in view and "rows" in view[key]:
                 view[key] = dict(view[key], rows=display_rows(view[key]["rows"]))
@@ -137,32 +155,32 @@ class Updates:
             await operation
         except Exception as exc:
             if isinstance(exc, InterruptedError) and self.cancel.is_set() and self.view["phase"] in {"preflight", "download", "verify"}:
-                self.view.update(phase="available", message=tr("updates.service", "Download cancelled. Current version still running."))
+                self.view.update(phase="available", message=Notice("updates.service", "Download cancelled. Current version still running."))
                 return
             logging.getLogger(__name__).exception("Update failed (%s)", type(exc).__name__)
             if isinstance(exc, InvalidSignature):
-                message = tr("updates.service", "Update signature verification failed.")
+                message = Notice("updates.service", "Update signature verification failed.")
             elif isinstance(exc, (ValidationError, JSONDecodeError, EncodingError)):
-                message = tr("updates.service", "Could not read signed release metadata.")
+                message = Notice("updates.service", "Could not read signed release metadata.")
             elif isinstance(exc, httpx.HTTPStatusError):
-                message = tr("updates.service", "GitHub returned HTTP {0}.").format(exc.response.status_code)
+                message = Notice("updates.service", "GitHub returned HTTP {0}.", exc.response.status_code)
                 if self.view["phase"] == "checking":
                     reason = http_reason(exc.response)
                     if reason == "api_quota":
-                        message = tr("updates.service", "GitHub API quota exhausted. Marvin will retry later.")
+                        message = Notice("updates.service", "GitHub API quota exhausted. Marvin will retry later.")
                     elif reason == "rate_limited":
-                        message = tr("updates.service", "GitHub API rate limited. Marvin will retry later.")
+                        message = Notice("updates.service", "GitHub API rate limited. Marvin will retry later.")
                 delay = exc.response.headers.get("Retry-After", "")
                 self.retry = max(900, min(int(delay), 86400)) if delay.isdigit() else 3600
             elif isinstance(exc, httpx.HTTPError):
-                message = tr("updates.service", "Could not reach GitHub. Check connection.")
+                message = Notice("updates.service", "Could not reach GitHub. Check connection.")
                 self.retry = 1800
             elif isinstance(exc, PermissionError):
-                message = tr("updates.service", "File access denied. Check permissions and close programs using the package.")
+                message = Notice("updates.service", "File access denied. Check permissions and close programs using the package.")
             elif isinstance(exc, UpdateError):
-                message = str(exc)[:300]
+                message = exc.args[0] if exc.args and isinstance(exc.args[0], Notice) else str(exc)[:300]
             else:
-                message = tr("updates.service", "Could not prepare update. See local Marvin log.")
+                message = Notice("updates.service", "Could not prepare update. See local Marvin log.")
             code = error_code(exc)
             if isinstance(exc, InvalidSignature):
                 code = "InvalidSignature"
@@ -170,7 +188,7 @@ class Updates:
                 code = f"HTTP {exc.response.status_code}"
             phase = self.view["phase"]
             if phase == "download" and isinstance(exc, httpx.HTTPError):
-                message = tr("updates.service", "Download interrupted. ") + message
+                message = Notice("updates.service", "Download interrupted. {0}", message)
             report = diagnostic(dict(previous=self.view["current"], target=self.view["target"] or self.view.get("knownTarget"),
                                      channel=self.view["channel"], phase=phase, time=time.time(),
                                      outcome="unknown" if phase == "install" else "error", code=code),
@@ -309,7 +327,7 @@ class Updates:
         try:
             rows = await asyncio.to_thread(fetch)
         except (httpx.HTTPError, OSError, ValueError, InvalidSignature):
-            self.view[scope + "Notice"] = tr("updates.service", "History incomplete. Check connection and retry.")
+            self.view[scope + "Notice"] = Notice("updates.service", "History incomplete. Check connection and retry.")
             return
         self.view[scope + "Notice"] = ""
         self.set_story(scope, rows)
@@ -332,7 +350,7 @@ class Updates:
         self.deadline_changed.set()
         staged = self.prepared is not None
         if not staged:
-            self.progress("checking", tr("updates.service", "Checking GitHub releases"), target="", consent="", changes=[], received=0, total=0)
+            self.progress("checking", Notice("updates.service", "Checking GitHub releases"), target="", consent="", changes=[], received=0, total=0)
             self.offer = None
         def fetch():
             with client() as http:
@@ -354,7 +372,7 @@ class Updates:
         self.retry = None
         if staged:
             if latest and version_key(latest[0].version) > version_key(self.view["target"]):
-                self.view["message"] = tr("updates.service", "{0} also available. Discard the prepared update to select it.").format(latest[0].version)
+                self.view["message"] = Notice("updates.service", "{0} also available. Discard the prepared update to select it.", latest[0].version)
             return
         self.view.update(historyTarget="", offerNotice="")
         self.offer = latest
@@ -362,14 +380,14 @@ class Updates:
             self.set_story("offer", [])
             self.preferences.pop("historyTarget", None)
             tx.write(self.path, self.preferences)
-            self.view.update(phase="current", knownTarget="", message=tr("updates.service", "No updates available"))
+            self.view.update(phase="current", knownTarget="", message=Notice("updates.service", "No updates available"))
             await self.observation(update_check, channel, "recovered", None)
             return
         release = self.offer[0]
         seen = self.preferences.setdefault("offers", {})
         if release.version in seen and seen[release.version] != release.sha256:
             self.offer = None
-            raise UpdateError(tr("updates.service", "A different package has the same version number"))
+            raise UpdateError(Notice("updates.service", "A different package has the same version number"))
         new_offer = release.version not in seen
         if new_offer:
             if len(seen) >= 20:
@@ -379,7 +397,7 @@ class Updates:
         failed = (tx.WORK / "result.json")
         if failed.exists() and tx.read(failed).get("failed") == release.sha256:
             self.offer = None
-            self.view.update(phase="error", knownTarget="", failedPhase="checking", message=tr("updates.service", "This version failed startup verification earlier"))
+            self.view.update(phase="error", knownTarget="", failedPhase="checking", message=Notice("updates.service", "This version failed startup verification earlier"))
             return
         await self.observation(update_check, channel, "recovered", None)
         if new_offer:
@@ -395,19 +413,19 @@ class Updates:
             rows = await asyncio.to_thread(store.legacy, release.version, supplied=self.offer[1:])
             self.set_story("offer", [dict(row, legacy=True) for row in rows])
             self.preferences["historyTarget"] = self.view["historyTarget"] = release.version
-            self.view["offerNotice"] = tr("updates.service", "Legacy description format.")
+            self.view["offerNotice"] = Notice("updates.service", "Legacy description format.")
         self.preferences["checked"] = self.view["checked"]
         tx.write(self.path, self.preferences)
         notified = release.version in self.preferences.get("notifiedVersions", []) or self.preferences.get("notified") == release.version
-        self.view.update(phase="available", message=tr("updates.service", "Update available"), target=release.version,
+        self.view.update(phase="available", message=Notice("updates.service", "Update available"), target=release.version,
                          notified=release.version if notified else "", knownTarget=release.version,
                          consent=release.sha256, changes=[], total=release.size, received=0)
 
     def action(self, operation, value):
         if self.view["phase"] == "install":
-            raise UpdateError(tr("updates.service", "Installation already started."))
+            raise UpdateError(Notice("updates.service", "Installation already started."))
         if not self.enabled:
-            raise UpdateError(tr("updates.service", "Updates require installed Marvin"))
+            raise UpdateError(Notice("updates.service", "Updates require installed Marvin"))
         if operation in {"news_seen", "news_page"}:
             news = self.view.get("whatsNew", {})
             token, _, index = value.partition("|")
@@ -426,13 +444,13 @@ class Updates:
             return
         if operation == "autostart":
             if value not in {"on", "off"}:
-                raise UpdateError(tr("updates.service", "Unknown autostart value"))
+                raise UpdateError(Notice("updates.service", "Unknown autostart value"))
             self.view["autostart"] = tx.autostart(value == "on")
             return
         if operation == "cancel":
             if self.prepared and not self.host.closing:
                 self.clear_prepared()
-                self.view.update(phase="available", message=tr("updates.service", "Prepared update discarded"))
+                self.view.update(phase="available", message=Notice("updates.service", "Prepared update discarded"))
             else:
                 self.cancel.set()
             return
@@ -446,27 +464,27 @@ class Updates:
             self.view["notified"] = self.view["target"]
             if operation == "later" and self.prepared:
                 self.preferences["prepared"]["later"] = True
-                self.view.update(readyPrompt=False, message=tr("updates.service", "Package ready. Restart when convenient."))
+                self.view.update(readyPrompt=False, message=Notice("updates.service", "Package ready. Restart when convenient."))
                 tx.write(self.path, self.preferences)
                 return
             tx.write(self.path, self.preferences)
             if operation == "later":
-                self.view.update(phase="deferred", message=tr("updates.service", "Installation deferred"))
+                self.view.update(phase="deferred", message=Notice("updates.service", "Installation deferred"))
             return
         if operation == "restart":
             if not self.prepared or not value or value != self.view["consent"] or self.host.closing:
-                raise UpdateError(tr("updates.service", "Offer changed. Check prepared version."))
+                raise UpdateError(Notice("updates.service", "Offer changed. Check prepared version."))
             if self.task and not self.task.done():
-                raise UpdateError(tr("updates.service", "Wait for the current check, then restart again."))
+                raise UpdateError(Notice("updates.service", "Wait for the current check, then restart again."))
             self.launch(self.restart())
             return
         if self.task and not self.task.done():
             if operation == "install" and self.view["phase"] not in {"download", "prepare", "waiting"}:
-                raise UpdateError(tr("updates.service", "Wait for release verification and confirm the update again."))
+                raise UpdateError(Notice("updates.service", "Wait for release verification and confirm the update again."))
             return
         if operation == "channel":
             if value not in {"Stable", "Preview"}:
-                raise UpdateError(tr("updates.service", "Unknown channel"))
+                raise UpdateError(Notice("updates.service", "Unknown channel"))
             self.clear_prepared()
             self.set_story("offer", [])
             self.view.update(offerNotice="", knownTarget="", historyTarget="", checked="", target="", consent="")
@@ -477,7 +495,7 @@ class Updates:
             self.launch(self.check())
         elif operation == "install":
             if self.prepared or not self.offer or not self.view["consent"] or value != self.view["consent"]:
-                raise UpdateError(tr("updates.service", "Offer changed. Check for updates again"))
+                raise UpdateError(Notice("updates.service", "Offer changed. Check for updates again"))
             if self.last_check is None or time.monotonic() - self.last_check >= self.interval():
                 self.launch(self.check())
                 return
@@ -486,7 +504,7 @@ class Updates:
 
     async def install(self):
         release, raw, sig = self.offer
-        self.progress("preflight", tr("updates.service", "Checking space for package and backup"), received=0)
+        self.progress("preflight", Notice("updates.service", "Checking space for package and backup"), received=0)
         prepare_profile(tx.CACHE)
         for path in tx.CACHE.iterdir():
             if path.is_file() and (path.suffix in {".part", ".nupkg"} or path.name in {MANIFEST, MANIFEST + ".sig"}):
@@ -497,18 +515,18 @@ class Updates:
                 if notes.LEGACY_HINT in release.changes:
                     # Cache the complete signed interval before committing to an offline switch.
                     self.load_story("offer", release.version, http, notes.checksum(raw))
-                self.progress("download", tr("updates.service", "Downloading selected version."))
+                self.progress("download", Notice("updates.service", "Downloading selected version."))
                 package = download(http, release, tx.CACHE, lambda n: self.view.update(received=n), self.cancel,
-                                   verifying=lambda: self.progress("verify", tr("updates.service", "Verifying signature, checksum and contents.")))
+                                   verifying=lambda: self.progress("verify", Notice("updates.service", "Verifying signature, checksum and contents.")))
             if signed_release(raw, sig, (tx.CURRENT / "update-key.txt").read_bytes()) != release:
-                raise UpdateError(tr("updates.service", "Offer changed"))
+                raise UpdateError(Notice("updates.service", "Offer changed"))
             tx.validate_package(package, release)
         await asyncio.to_thread(fetch)
         if self.cancel.is_set():
             raise InterruptedError(tr("updates.service", "Download cancelled"))
         atomic_write(tx.CACHE / MANIFEST, raw)
         atomic_write(tx.CACHE / (MANIFEST + ".sig"), sig)
-        self.progress("prepare", tr("updates.service", "Preparing local copy to restore current version."))
+        self.progress("prepare", Notice("updates.service", "Preparing local copy to restore current version."))
         await self.stage(release, later=False)
 
     def clear_prepared(self):
@@ -524,7 +542,7 @@ class Updates:
         tx.write(self.path, self.preferences)
         self.prepared = prepared
         self.view.update(phase="ready", readyPrompt=not later, consent=release.sha256, target=release.version,
-                         received=release.size, total=release.size, message=tr("updates.service", "Package verified and ready to install."))
+                         received=release.size, total=release.size, message=Notice("updates.service", "Package verified and ready to install."))
 
     async def restore_prepared(self):
         saved = self.preferences["prepared"]
@@ -536,7 +554,7 @@ class Updates:
         if previous_result.exists() and tx.read(previous_result).get("failed") == saved.get("sha256"):
             self.clear_prepared()
             return
-        self.progress("verify", tr("updates.service", "Checking saved package."))
+        self.progress("verify", Notice("updates.service", "Checking saved package."))
         def load():
             raw = (tx.CACHE / MANIFEST).read_bytes()
             sig = (tx.CACHE / (MANIFEST + ".sig")).read_bytes()
@@ -545,15 +563,15 @@ class Updates:
             if (saved.get("sha256") != release.sha256 or version_key(release.version) <= version_key(self.view["current"])
                     or self.view["channel"] == "Stable" and release.channel != "Stable"
                     or failed.exists() and tx.read(failed).get("failed") == release.sha256):
-                raise UpdateError(tr("updates.service", "Saved offer no longer available"))
+                raise UpdateError(Notice("updates.service", "Saved offer no longer available"))
             package = tx.CACHE / release.filename
             if package.stat().st_size != release.size or digest(package) != release.sha256:
-                raise UpdateError(tr("updates.service", "Damaged saved package"))
+                raise UpdateError(Notice("updates.service", "Damaged saved package"))
             tx.validate_package(package, release)
             return release, raw, sig
         try:
             self.offer = await asyncio.to_thread(load)
-            self.progress("prepare", tr("updates.service", "Preparing installation coordinator."), target=self.offer[0].version)
+            self.progress("prepare", Notice("updates.service", "Preparing installation coordinator."), target=self.offer[0].version)
             # Recreate from the current installed binaries and bind to this live PID and port.
             await self.stage(self.offer[0], saved.get("later") is True)
         except Exception:
@@ -567,7 +585,7 @@ class Updates:
             busy = self.host.update_blocker()
             if busy:
                 self.view.update(phase="ready", readyPrompt=False,
-                                 message=tr("updates.service", "Restart deferred: ") + busy + tr("updates.service", ". Retry after completion."))
+                                 message=Notice("updates.service", "Restart deferred: {0}. Retry after completion.", busy))
                 return
             txn, state = self.prepared
             state["stores"] = list(self.host.jobs.stores)
@@ -576,7 +594,7 @@ class Updates:
             running = {k: v.error for k, v in self.host.registry.modules.items() if v.state == "running"}
             state["running"] = list(running)
             child = tx.begin(txn, state)
-            self.view.update(phase="install", readyPrompt=False, message=tr("updates.service", "Handing over installation"))
+            self.view.update(phase="install", readyPrompt=False, message=Notice("updates.service", "Handing over installation"))
             await asyncio.to_thread(tx.wait_for_viewer, txn, child)
             self.host.update_exit = (txn, state["nonce"], running)
             self.host.closing = True

@@ -1,6 +1,6 @@
 """Per-profile bootstrap shared by development and packaged entry points."""
 
-from marvin.core.language import entrypoint, tr
+from marvin.core.language import Notice, entrypoint, tr
 
 import argparse
 import asyncio
@@ -457,36 +457,36 @@ class Management:
 
     def update_blocker(self, *, owns_request=False):
         if (self.active.locked() and not owns_request) or self.transitions or self.active_requests:
-            return tr("runtime", "active Marvin request")
+            return Notice("runtime", "active Marvin request")
         if self.trial and not self.trial.done():
-            return tr("runtime", "Marvin connection check")
+            return Notice("runtime", "Marvin connection check")
         if (self.profile / "connection-commit.json").exists():
-            return tr("runtime", "restart required to finish saving connection")
+            return Notice("runtime", "restart required to finish saving connection")
         if self.components.worker and self.components.worker.is_alive():
-            return tr("runtime", "machine component installation")
+            return Notice("runtime", "machine component installation")
         sensors = getattr(self.registry.modules.get("system"), "sensor_package", None)
         if sensors and sensors.task and not sensors.task.done():
-            return tr("runtime", "hardware sensor installation")
+            return Notice("runtime", "hardware sensor installation")
         if self.requests:
             owners = (self.requests, self.requests.briefings, self.requests.proactive)
             briefing = self.requests.briefings.snapshot()
             if (briefing.get("state") in {"retry", "sending", "delivered", "running"} and briefing.get("expires", 0) > time.time()
                     or any(owner.jobs or any(ticket[1] > time.time() for ticket in owner.tokens.values()) for owner in owners)):
-                return tr("runtime", "Dot reply or delivery")
+                return Notice("runtime", "Dot reply or delivery")
         codex = self.registry.modules.get("codex")
         if getattr(codex, "active", None):
-            return tr("runtime", "active Codex task")
+            return Notice("runtime", "active Codex task")
         setup_job = getattr(getattr(codex, "setup", None), "job", None)
         if setup_job and not setup_job.done():
-            return tr("runtime", "Codex setup")
+            return Notice("runtime", "Codex setup")
         if self.windows.current and self.windows.current.lock.locked():
-            return tr("runtime", "local panel action")
+            return Notice("runtime", "local panel action")
         def pending(db):
             job = db.execute("SELECT kind FROM jobs WHERE kind<>'edgpt_import' AND state IN ('queued','running') LIMIT 1").fetchone()
             if job:
-                return tr("runtime", "task ") + job[0]
+                return Notice("runtime", "task {0}", job[0])
             if db.execute("SELECT 1 FROM operations WHERE state IN ('approved','running','awaiting_approval') LIMIT 1").fetchone():
-                return tr("runtime", "system operation decision")
+                return Notice("runtime", "system operation decision")
             return ""
         return self.jobs.core.run(pending)
 

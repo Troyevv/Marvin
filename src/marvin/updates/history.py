@@ -1,6 +1,6 @@
 """Read release history by package. Only authenticated bytes reach the panel."""
 
-from marvin.core.language import current, tr
+from marvin.core.language import Notice, current, render, tr
 import httpx
 import base64
 import json
@@ -45,7 +45,7 @@ class History:
             if http is None:
                 raise
         if http is None:
-            raise UpdateError(tr("updates.history", "Saved description unavailable"))
+            raise UpdateError(Notice("updates.history", "Saved description unavailable"))
         raw = small(http, self.locate(version, notes.ASSET), notes.LIMIT)
         sig = None if digest else small(http, self.locate(version, notes.ASSET + ".sig"), 128)
         doc = verify(raw, sig)
@@ -141,7 +141,7 @@ class History:
             entries = []
             message = ""
             if doc is None:
-                message = tr("updates.history", "No detailed description for this version.")
+                message = Notice("updates.history", "No detailed description for this version.")
             else:
                 wanted = set(doc["active"]) - seen
                 for origin in sorted({doc["owners"][i][0] for i in wanted}, key=notes.version_key):
@@ -149,12 +149,14 @@ class History:
                 notes.require({e["id"] for e in entries} == wanted)
                 seen.update(wanted)
                 if not entries:
-                    message = tr("updates.history", "No new user-facing changes.")
+                    message = Notice("updates.history", "No new user-facing changes.")
             groups.append((tag, sorted(entries, key=notes.priority), message))
         return list(reversed(groups))
 
 
 def display_rows(rows):
+    rows = [dict(row, message=str(render(row["message"]))) if isinstance(row.get("message"), Notice)
+            else row for row in rows]
     if current() == "ru":
         return rows
     categories = {

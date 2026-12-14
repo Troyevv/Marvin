@@ -37,7 +37,7 @@ Marvin Desktop runs on Windows 10 or 11 x64. Screen capture requires Windows 10 
 3. Plot a route in the game. The passive **HUD** appears for relevant events such as route changes, jumps and arrival. Try borderless or windowed mode if the overlay is hidden. Press **Ctrl+F10** to open **Command** even when the HUD is hidden. Change a conflicting shortcut in EDGPT settings.
 4. In the **Encyclopedia**, look for a station with a **Material Trader**, or check **Outfitting** and **Shipyard**. By default, results depend on previously visited stations. Check the source and age of a listing before departure. Spansh is optional and sends search parameters to an external API. Allow Command and MCP separately as needed.
 5. Confirm a station as a temporary target only if you want Marvin to replace the clipboard with its system name. Plot the route yourself in the Galaxy Map. Check the HUD on arrival and at docking. A favorite survives a restart. Active guidance ends with the game session.
-6. Use Exploration to compare FSS and DSS observations, review biological signals and track samples collected with the Genetic Sampler. Value estimates from EDEXO are provisional. Check actual sales at Vista Genomics.
+6. Open **Research** to compare FSS and DSS observations, review biological signals and track samples collected with the Genetic Sampler. Value estimates from EDEXO are provisional. Check actual sales at Vista Genomics.
 
 ## Connect ChatGPT
 
@@ -63,9 +63,9 @@ Installed Desktop uses `%LOCALAPPDATA%\Marvin\installed\user`. The default porta
 
 ## Release status
 
-As of 14 December 2026, [Preview .120](https://github.com/Troyevv/Marvin/releases/tag/v0.1.0-preview.120) is the latest published Windows preview. No Stable release has been published. The English UI in this branch requires the [PR build](https://github.com/Troyevv/Marvin/pull/235) or a subsequent release containing it.
+As of 14 December 2026, [Stable v0.1.123](https://github.com/Troyevv/Marvin/releases/tag/v0.1.123) is the latest stable Windows release. The latest preview is [v0.1.0-preview.120](https://github.com/Troyevv/Marvin/releases/tag/v0.1.0-preview.120). The English UI in this branch requires the [PR build](https://github.com/Troyevv/Marvin/pull/235) or a subsequent release containing it.
 
-- The preview includes Desktop, System, approved commands, ChatGPT, Dot, Codex, Media, updates, EDGPT HUD and Command, search and atlas E1–E4 and exobiology X1–X3. In-game sampling and expedition acceptance remains open.
+- Both releases include Desktop, System, approved commands, ChatGPT, Dot, Codex, Media, updates, EDGPT HUD and Command, search and atlas E1–E4 and exobiology X1–X3. In-game sampling and expedition acceptance remains open.
 - Server is experimental and built separately for Debian 13 amd64. Multi-PC connections, Linux diagnostics and n8n have test deployments. Physical device acceptance and all Dot channels remain open. See [Server status](docs/integration/Marvin-Server/acceptance-218/README.md).
 - Additional Galaxy Search and Galaxy Knowledge features, more species photos, independent Server initiative and mobile controls are on the [roadmap](ROADMAP.md). [Report a problem](https://github.com/Troyevv/Marvin/issues).
 

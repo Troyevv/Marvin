@@ -131,6 +131,24 @@ def tr(context, message):
     return catalog(current()).pgettext(context, message)
 
 
+class Notice(str):
+    """Keep a cached update message readable by the worker and re-renderable by the panel."""
+
+    def __new__(cls, context, source, *values):
+        template = catalog(current()).pgettext(context, source)
+        message = template.format(*(render(v) for v in values)) if values else template
+        value = super().__new__(cls, message)
+        value.args = (context, source, *values)
+        return value
+
+    def __getnewargs__(self):
+        return self.args
+
+
+def render(value):
+    return type(value)(*value.args) if isinstance(value, Notice) else value
+
+
 def plural(context, singular, multiple, count):
     return catalog(current()).npgettext(context, singular, multiple, count)
 

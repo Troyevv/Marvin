@@ -4,7 +4,7 @@
 
 ## Updates and offline recovery
 
-Open **Settings → Application** in installed Marvin. Stable and Preview track different channels. Stable checks every 12 hours, Preview every 30 minutes. If no Stable release has been published, select Preview to receive preview builds. Review the version history, including important changes across skipped versions. The release signature protects the manifest. Signed English notes are tied to the same release. Use the original release link for older notes available only in Russian.
+Open **Settings → Application** in installed Marvin. Stable and Preview track different channels. Stable checks every 12 hours, Preview every 30 minutes. Select Preview if you want to try prerelease builds. Review the version history, including important changes across skipped versions. The release signature protects the manifest. Signed English notes are tied to the same release. Use the original release link for older notes available only in Russian.
 
 Download the package and wait for verification. Save your work before confirming a restart. A prepared package remains available offline. Let the progress window finish. Marvin stages the profile, verifies startup and restores the previous build and profile if verification fails. If interrupted, reopen **Marvin Recovery** (Восстановление Marvin) from Start. Keep the local update directory and backup intact. If recovery cannot finish, save the diagnostic report and check the last confirmed step before retrying. Redact identifying details before sharing it.
 

@@ -242,10 +242,6 @@ msgctxt "server.operator"
 msgid ", paused"
 msgstr ", приостановлено"
 
-msgctxt "updates.service"
-msgid ". Retry after completion."
-msgstr ". Повторите после завершения."
-
 msgctxt "pr_testing.compatibility"
 msgid ". We’ll check after starting on a copy. On failure, production Marvin will return."
 msgstr ". Проверим их после запуска на копии. При отказе вернём рабочий Marvin."
@@ -1819,8 +1815,8 @@ msgid "Download cancelled. Current version still running."
 msgstr "Загрузка отменена. Текущая версия продолжает работу."
 
 msgctxt "updates.service"
-msgid "Download interrupted. "
-msgstr "Загрузка прервана. "
+msgid "Download interrupted. {0}"
+msgstr "Загрузка прервана. {0}"
 
 msgctxt "pr_testing.artifacts"
 msgid "Download interrupted. No data from GitHub for 10 minutes. Check network and proxy."
@@ -4092,8 +4088,8 @@ msgid "Restart Marvin to finish saving the connection."
 msgstr "Перезапустите Marvin для завершения сохранения подключения."
 
 msgctxt "updates.service"
-msgid "Restart deferred: "
-msgstr "Перезапуск отложен: "
+msgid "Restart deferred: {0}. Retry after completion."
+msgstr "Перезапуск отложен: {0}. Повторите после завершения."
 
 msgctxt "core.config"
 msgid "Restore previous connection settings while disconnected?"
@@ -5591,8 +5587,8 @@ msgid "t"
 msgstr "т"
 
 msgctxt "runtime"
-msgid "task "
-msgstr "задача "
+msgid "task {0}"
+msgstr "задача {0}"
 
 msgctxt "edgpt.edexo.__init__"
 msgid "thin atmosphere"
