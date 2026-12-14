@@ -115,6 +115,8 @@ class Surface(unittest.IsolatedAsyncioTestCase):
         return next(b for b in self.f.page()["flight"]["science"]["bodies"] if b["body_id"] == bid)
 
     def test_english_command_preserves_original_mcp_projection(self):
+        from datetime import datetime
+        from unittest.mock import patch
         from marvin.core import language
 
         self.addCleanup(language.activate, language.current())
@@ -122,10 +124,16 @@ class Surface(unittest.IsolatedAsyncioTestCase):
         queries = Queries(self.f.module.game)
 
         def wire():
-            return queries.page("exploration", "", None, 10, view="science")["rows"]
+            # Cockpit reads the simulated Journal clock. Use that same instant
+            # for MCP so the live Status.json freshness window cannot advance.
+            with patch("marvin.edgpt.game.datetime", wraps=datetime) as clock:
+                clock.now.return_value = self.f.clock
+                return queries.page("exploration", "", None, 10, view="science")["rows"]
 
         russian = self.body()
         original = wire()
+        sample = next(row["value"] for row in original if row["key"] == "2")
+        self.assertEqual(sample["separation"]["nearest_m"], 0)
         language.activate("en")
         english = self.body()
         self.assertNotRegex(json.dumps(english, ensure_ascii=False), "[а-яА-ЯёЁ]")
