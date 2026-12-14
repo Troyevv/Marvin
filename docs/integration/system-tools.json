@@ -3520,7 +3520,7 @@
     },
     "system_get_file_index": {
       "name": "system_get_file_index",
-      "description": "Deprecated read-only alias for the latest session snapshot, schema_version=3.\n        Never starts indexing or a scan. hours is retained for signature compatibility only;\n        capacity history is independent of file analysis. Prefer system_get_file_analysis.",
+      "description": "Read-only v3 compatibility lookup for a locally approved scope root. Requires\n        system_file_metadata. Returns empty when no matching request exists. Never scans.\n        Reuse request_id with system_get_file_analysis for pages and searches. For a subfolder\n        use system_request_file_analysis with refresh=false to reuse a covering snapshot.\n        hours is retained for signature compatibility only. Elevated sessions are excluded.",
       "inputSchema": {
         "properties": {
           "scope_id": {

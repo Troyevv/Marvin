@@ -59,11 +59,12 @@ class Snapshot:
     native: object
     guard: object
     started: float = field(default_factory=time.monotonic)
+    ordinary: bool = False  # Only the Jobs owner may attest an ordinary open.
     requested_epoch: int | None = None
     local_requested: bool = False
     completed: float | None = None
     accessed: float = field(default_factory=time.monotonic)
-    requests: set = field(default_factory=set)
+    requests: dict = field(default_factory=dict)
     pins: int = 0
     first_ranking: float | None = None
     publication_seconds: float | None = None
@@ -158,6 +159,11 @@ class FileAnalytics:
                                                  plan, lambda: self.authorize(request, work=True), reuse_active=True)
             def attach():
                 with self.lock:
+                    # An idempotency hit must never rebind a terminal/expired receipt
+                    # to a different generation, or interfere with a running owner.
+                    job = self.jobs.provider_request(KIND, identifier)
+                    if job["state"] != "queued" or job["cancel_requested"] or identifier in self.pending:
+                        return
                     self.pending[identifier] = request
                     snapshot = self._find(request)
                     if snapshot:
@@ -169,14 +175,48 @@ class FileAnalytics:
                 self.module.monitor.wake.set()
             return identifier
 
-    def external_access(self, identifier, selection):
-        # No publication ticket can yet be checked at the tunnel's last write.
-        # Refuse before evaluating filters, reading rows or preparing a manifest.
-        _, plan = self._request(identifier, selection)
-        with self.lock:
-            snapshot = self.snapshots.get(self.requests.get(identifier))
-            if snapshot is None or getattr(snapshot.native, "historical", True):
+    def _external_authority(self, plan, snapshot=None):
+        self.authorize(plan)
+        if plan.get("origin") == "dot":
+            self.files.check("dot_proactive", plan["epoch"])
+        try:
+            require_ordinary_token()
+        except PermissionError:
+            raise ValueError("snapshot_visibility_unavailable") from None
+        if snapshot is not None:
+            self.files.check("system_file_metadata", snapshot.epoch)
+            if (not snapshot.ordinary or snapshot.selection != plan["selection"]
+                    or not inside(plan["directory"], snapshot.directory)):
                 raise ValueError("snapshot_visibility_unavailable")
+
+    def external_access(self, identifier, selection):
+        """Check the scan before Operations even considers an idempotency hit."""
+        with self.pin(identifier, selection, completed=True) as (snapshot, plan):
+            self._external_authority(plan, snapshot)
+            ticket = snapshot.guard.begin()
+            if ticket is None:
+                raise ValueError("snapshot_visibility_unavailable")
+            if getattr(snapshot.native, "historical", False):
+                try:
+                    node, _ = snapshot.native.resolve(within(plan["directory"], snapshot.directory))
+                    snapshot.native.verify(node)
+                except OSError:
+                    raise ValueError("snapshot_visibility_unavailable") from None
+            if not snapshot.guard.end(ticket):
+                raise ValueError("snapshot_visibility_unavailable")
+
+    def _idle_expired(self, snapshot):
+        return (time.monotonic() - snapshot.accessed >= self.IDLE_SECONDS
+                and not snapshot.pins and self.pending.keys().isdisjoint(snapshot.requests))
+
+    def _live(self, identifier):
+        # The monitor is periodic. A late read must not revive an idle tree
+        # in the interval before the next monitor pass. Caller holds self.lock.
+        snapshot = self.snapshots.get(self.requests.get(identifier))
+        if snapshot and self._idle_expired(snapshot) and snapshot.native.status()["state"] in TERMINAL:
+            self._drop(snapshot)
+            return None
+        return snapshot
 
     def _find(self, request):
         for snapshot in reversed(tuple(self.snapshots.values())):
@@ -190,6 +230,10 @@ class FileAnalytics:
                 continue
             if visibility["visibility"] not in {"verified", "partial"}:
                 continue
+            if not request["local"] and not snapshot.ordinary:
+                continue
+            if state == "completed" and self._idle_expired(snapshot):
+                continue
             if state not in TERMINAL or (state == "completed" and not request["force"]):
                 return snapshot
         return None
@@ -201,7 +245,7 @@ class FileAnalytics:
             if not request["local"]:
                 snapshot.requested_epoch = request["epoch"]
         self.requests[identifier] = snapshot.identifier
-        snapshot.requests.add(identifier)
+        snapshot.requests[identifier] = request["directory"]
         snapshot.accessed = time.monotonic()
 
     def _requested(self, snapshot):
@@ -283,7 +327,7 @@ class FileAnalytics:
                     revoked = evidence["visibility"] == "unverified" and evidence["reason"] != "namespace_pending"
                 if not snapshot.pins and (revoked or (
                     snapshot.native.status()["state"] in TERMINAL
-                    and not snapshot.requests.intersection(self.pending)
+                    and self.pending.keys().isdisjoint(snapshot.requests)
                     and (time.monotonic() - snapshot.accessed >= self.IDLE_SECONDS
                          or 0 < self.activity.available < 256 * 1024**2)
                 )):
@@ -348,6 +392,14 @@ class FileAnalytics:
                         options["protected_roots"] = guard.prepare_historical()
                 if guard.check()["visibility"] == "unverified":
                     raise ValueError("snapshot_visibility_unavailable")
+                # historical describes the block reader, not the token that opened it.
+                ordinary = True
+                try:
+                    require_ordinary_token()
+                except PermissionError:
+                    if not request["local"]:
+                        raise ValueError("ordinary_token_required") from None
+                    ordinary = False
                 created = time.time()
                 native = self.native_factory(self.scope, request["selection"], directory=request["directory"],
                                              workers=min(4, os.cpu_count() or 2),
@@ -359,7 +411,7 @@ class FileAnalytics:
                     raise ValueError("cancelled")
                 self.authorize(request, work=True)
                 snapshot = Snapshot(uuid4().hex, request["selection"], request["directory"],
-                                    metadata_epoch, created, native, guard, started=started)
+                                    metadata_epoch, created, native, guard, started=started, ordinary=ordinary)
                 self._attach(identifier, request, snapshot)
                 self.snapshots[snapshot.identifier] = snapshot
                 return snapshot
@@ -483,11 +535,11 @@ class FileAnalytics:
     def receipt(self, identifier, selection=None):
         request, plan = self._request(identifier, selection)
         with self.lock:
-            snapshot = self.snapshots.get(self.requests.get(identifier))
+            snapshot = self._live(identifier)
             state = self._status(snapshot)["state"] if snapshot else request["state"]
             reason = snapshot.stop_reason if snapshot else None
-            if state == "succeeded" and (request.get("result") or {}).get("state") == "resource_limit":
-                state = "resource_limit"
+            if state == "succeeded" and not snapshot:
+                state = "resource_limit" if (request.get("result") or {}).get("state") == "resource_limit" else "expired"
             if reason == "memory_pressure":
                 state = "resource_limit"
             if state == "queued" and plan["admission"] == "when_idle":
@@ -517,7 +569,7 @@ class FileAnalytics:
     def pin(self, identifier, selection=None, *, completed=False):
         request, plan = self._request(identifier, selection)
         with self.lock:
-            snapshot = self.snapshots.get(self.requests.get(identifier))
+            snapshot = self._live(identifier)
             if snapshot is None:
                 raise ValueError("snapshot_expired")
             if completed and snapshot.native.status()["state"] != "completed":
@@ -535,7 +587,7 @@ class FileAnalytics:
                     self._drop(snapshot)
 
     @staticmethod
-    def _visible_page(snapshot, kind, node, revision, offset, limit, filters):
+    def _visible_page(snapshot, kind, node, revision, offset, limit, filters, *, external=False):
         # Expose only visible ordinals. Keep the native cursor local, including
         # when all matches in an intermediate page fail current authorization.
         # The caller holds a pin and checks its publication ticket after this.
@@ -547,12 +599,15 @@ class FileAnalytics:
         filtered = any(filters.values())
         # Preserve indexed seeks for unfiltered pages before any access loss.
         # Filtered counts require a checked prefix, even on a direct seek.
-        start = 0 if filtered or guard.visibility == "partial" else offset
+        start = 0 if external or filtered or guard.visibility == "partial" else offset
+        deadline = time.monotonic() + 15
         while True:
             cursor, skip = start, offset - start
             rows = []
             summary = None
             while True:
+                if external and time.monotonic() >= deadline:
+                    raise ValueError("timeout")
                 count = min(256, max(32, limit + 1 - len(rows) + skip))
                 raw = snapshot.native.view(kind, node, revision, cursor, count, **filters)
                 revision = raw["revision"]
@@ -579,23 +634,91 @@ class FileAnalytics:
                     raise ValueError("invalid_snapshot_page")
                 cursor = following
 
+    def _bind_delivery(self, snapshot, identifier, plan, ticket, node, page):
+        from marvin.mcp.dependencies import before_publication
+
+        rows = [dict(row) for row in page["items"]]
+        revision = page["revision"]
+
+        def verify():
+            with self.pin(identifier, plan["selection"]) as (current, _):
+                self._external_authority(plan, current)
+                if current is not snapshot or not current.guard.end(ticket):
+                    raise ValueError("snapshot_visibility_unavailable")
+                if getattr(current.native, "historical", False):
+                    try:
+                        current.native.verify(node)
+                        for row in rows:
+                            current.native.verify(row["node_id"])
+                    except OSError:
+                        raise ValueError("snapshot_visibility_unavailable") from None
+                else:
+                    checked = current.guard.revalidate_rows(dict(items=rows, revision=revision))
+                    if len(checked["items"]) != len(rows):
+                        raise ValueError("snapshot_visibility_unavailable")
+                if (not current.guard.end(ticket) or
+                        self.jobs.provider_request(KIND, identifier)["cancel_requested"]):
+                    raise ValueError("snapshot_visibility_unavailable")
+                self._external_authority(plan, current)
+
+        before_publication(verify)
+
+    def external_report(self, identifier, selection=None, **query):
+        """One external path for MCP v3, Dot continuations and compatibility reads."""
+        request, plan = self._request(identifier, selection)
+        self._external_authority(plan)
+        with self.lock:
+            snapshot = self._live(identifier)
+        if snapshot is None:
+            # There is no tree to publish. Do not fall through to a newly
+            # attached snapshot or include local diagnostics from report().
+            return self._empty_report(identifier, request, plan)
+        with self.pin(identifier, selection) as (pinned, plan):
+            if snapshot is not pinned:
+                raise ValueError("snapshot_expired")
+            self._external_authority(plan, snapshot)
+            status = self._status(snapshot)
+
+            def cancelled():
+                return self.jobs.provider_request(KIND, identifier)["cancel_requested"]
+
+            def authorize():
+                self._external_authority(plan, snapshot)
+                if cancelled():
+                    raise ValueError("cancelled")
+
+            value = self.snapshot_page(snapshot, status, identifier, plan, authorize,
+                                       cancelled, external=self._bind_delivery, **query)
+            if value["state"] == "unverified" or (value["state"] == "completed" and value["visibility"] == "unverified"):
+                raise ValueError("snapshot_visibility_unavailable")
+            if value["summary"] is None:
+                value["revision"] = 0
+            if value["summary"] is None or value["directory"] != snapshot.directory:
+                value.update(progress=None, coverage=None, memory=None, timings=None)
+            self._external_authority(plan, snapshot)
+            return value
+
+    def _empty_report(self, identifier, request, plan):
+        pending = request["state"] in {"queued", "running"}
+        state = ("deferred" if pending and plan["admission"] == "when_idle"
+                 else "expired" if request["state"] == "succeeded" else request["state"])
+        if state == "expired" and (request.get("result") or {}).get("state") == "resource_limit":
+            state = "resource_limit"
+        reason = self.activity.current() if pending else request["error"] or ("snapshot_expired" if state == "expired" else None)
+        return dict(schema_version=3, request_id=identifier, snapshot_id=None, state=state,
+                    reason=reason, scope_id=plan["selection"], directory=plan["directory"],
+                    items=[], summary=None, next_offset=None, revision=0)
+
     def report(self, identifier, selection=None, *, directory=None, kind="children", revision=0,
                offset=0, limit=50, name_contains="", min_bytes=0, candidates_only=False):
         request, plan = self._request(identifier, selection)
         with self.lock:
-            snapshot = self.snapshots.get(self.requests.get(identifier))
+            snapshot = self._live(identifier)
             if snapshot is None:
-                pending = request["state"] in {"queued", "running"}
-                state = ("deferred" if pending and plan["admission"] == "when_idle"
-                         else "expired" if request["state"] == "succeeded" else request["state"])
-                if state == "expired" and (request.get("result") or {}).get("state") == "resource_limit":
-                    state = "resource_limit"
-                return dict(schema_version=3, request_id=identifier, snapshot_id=None,
-                            state=state,
-                            **({"diagnostic": self.last_failure[1]} if state == "failed" and plan["local"]
-                               and self.last_failure[0] == identifier else {}),
-                            reason=self.activity.current() if pending else request["error"] or ("snapshot_expired" if state == "expired" else None), scope_id=plan["selection"],
-                            directory=plan["directory"], items=[], summary=None, next_offset=None, revision=0)
+                value = self._empty_report(identifier, request, plan)
+                if value["state"] == "failed" and plan["local"] and self.last_failure[0] == identifier:
+                    value["diagnostic"] = self.last_failure[1]
+                return value
         with self.pin(identifier, selection) as (snapshot, plan):
             def cancelled():
                 return request.get("cancel_requested") or self.jobs.provider_request(KIND, identifier).get("cancel_requested")
@@ -608,7 +731,7 @@ class FileAnalytics:
     @staticmethod
     def snapshot_page(snapshot, status, identifier, plan, authorize, cancelled, *, directory=None,
                       kind="children", revision=0, offset=0, limit=50, name_contains="", min_bytes=0,
-                      candidates_only=False):
+                      candidates_only=False, external=False):
         """One checked page, independent of where the native tree is owned."""
         requested_directory = canonical(directory) if directory is not None else plan["directory"]
         if not inside(requested_directory, plan["directory"]):
@@ -648,14 +771,21 @@ class FileAnalytics:
             try:
                 node, _ = snapshot.native.resolve(within(requested_directory, snapshot.directory))
                 filters = dict(name_contains=name_contains, min_bytes=min_bytes, candidates_only=candidates_only)
+                partial_reason = None
                 if historical:
                     if node:
                         directory_page = snapshot.native.query("node", node, revision, limit=1)
                         if not snapshot.guard.revalidate_rows(directory_page)["items"]:
                             continue
-                    page = FileAnalytics._visible_page(snapshot, kind, node, revision, offset, limit, filters)
+                    page = FileAnalytics._visible_page(snapshot, kind, node, revision, offset, limit, filters, external=external)
                     if page is None:
                         continue
+                    if external:
+                        from .snapshot_publication import checked_totals
+                        partial_reason = checked_totals(snapshot, node, page, authorize)
+                        if partial_reason and min_bytes and kind != "files":
+                            # Never use an unchecked directory size as a threshold oracle.
+                            raise ValueError("snapshot_visibility_unavailable")
                     summary = page.pop("summary")
                 else:
                     page = snapshot.native.view(kind, node, revision, offset, limit, **filters)
@@ -672,6 +802,8 @@ class FileAnalytics:
                 publication = snapshot.guard.publication_state(ticket)
                 if publication is None:
                     continue
+                if external:
+                    external(snapshot, identifier, plan, ticket, node, page)
                 for row in page["items"]:
                     row["path"] = joined(snapshot.directory, row["path"])
                 result.update(items=page["items"], revision=page["revision"], next_offset=page["next_offset"],
@@ -695,6 +827,10 @@ class FileAnalytics:
                 summary.update(size_model="logical_per_entry", allocation_model="per_entry",
                                allocated_unique_bytes=current["allocated_unique_bytes"] if same_root_revision else None,
                                allocated_unknown_files=current["allocated_unknown_files"] if same_root_revision else None)
+                if partial_reason:
+                    result.update(progress=None, coverage=None, memory=None, timings=None,
+                                  visibility="partial", reason=partial_reason, total_matches=None)
+                    summary.update(allocated_unique_bytes=None, allocated_unknown_files=None)
                 authorize()
                 if historical and snapshot.native.status()["state"] != "completed":
                     raise ValueError("snapshot_expired")
@@ -716,14 +852,17 @@ class FileAnalytics:
         return result
 
     def latest(self, selection, directory="."):
+        directory = canonical(directory)
         with self.lock:
             for identifier, request in reversed(tuple(self.pending.items())):
-                if request["selection"] == selection and request["directory"] == canonical(directory):
+                if request["selection"] == selection and request["directory"] == directory:
                     return identifier
             for identifier in reversed(tuple(self.requests)):
-                snapshot = self.snapshots.get(self.requests[identifier])
-                if snapshot and snapshot.selection == selection and inside(canonical(directory), snapshot.directory):
-                    return identifier
+                snapshot = self._live(identifier)
+                if snapshot and snapshot.selection == selection and inside(directory, snapshot.directory):
+                    # An alias may be narrower than the Store it shares.
+                    if inside(directory, snapshot.requests[identifier]):
+                        return identifier
         return None
 
     def candidate(self, identifier, selection, relative, before):
@@ -733,6 +872,8 @@ class FileAnalytics:
             if not inside(path, plan["directory"]):
                 raise ValueError("stale_target")
             ticket = snapshot.guard.begin()
+            if ticket is None:
+                raise ValueError("stale_target")
             node, revision = snapshot.native.resolve(within(path, snapshot.directory))
             page = snapshot.native.query("node", node, revision, limit=1)
             page = snapshot.guard.revalidate_rows(page)
@@ -750,11 +891,17 @@ class FileAnalytics:
         from .file_scope import file_info, temp_provider
         with self.pin(identifier, selection, completed=True) as (snapshot, plan):
             ticket = snapshot.guard.begin()
+            if ticket is None:
+                raise ValueError("stale_target")
             node, revision = snapshot.native.resolve(within(plan["directory"], snapshot.directory))
             offset = 0
             while True:
                 page = snapshot.native.query("files", node, revision, offset, 256, candidates_only=True)
-                for row in page["items"]:
+                count = len(page["items"])
+                checked = snapshot.guard.revalidate_rows(page)
+                if len(checked["items"]) != count or not snapshot.guard.end(ticket):
+                    raise ValueError("stale_target")
+                for row in checked["items"]:
                     self.files.check("system_file_changes", epoch)
                     self.files.check("system_file_metadata", epoch)
                     path = joined(snapshot.directory, row["path"])

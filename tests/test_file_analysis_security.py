@@ -66,6 +66,7 @@ class FileAnalysisIntegrationSecurity(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(requests.close)
         self.addAsyncCleanup(self.files.analysis.stop)
         self.addAsyncCleanup(self.jobs.stop)
+        self.requests = requests
         self.engine = requests.proactive
         registry = SimpleNamespace(kinds=dict(CATALOG.events.kinds), modules={"system": self.module})
         self.engine.registry = registry
@@ -78,9 +79,49 @@ class FileAnalysisIntegrationSecurity(unittest.IsolatedAsyncioTestCase):
             correlation_key=b"c" * 32, grant_id=self.access.grant_identity("dot_proactive"))
         self.engine.approved_url, self.engine.phase = self.engine.sub.url, "registered"
         self.engine.configure(dict(level="active", categories=["system"], quiet_start=0, quiet_end=0))
-        # No scanner is started: these are Core/Dot coordination tests. The
+        # These are Core/Dot coordination tests with no real scanner. The
         # actual ordinary-token requirement has its separate Windows gate.
         self.enterContext(patch("marvin.system.file_analytics.require_ordinary_token"))
+
+    async def test_dot_investigation_reads_reused_ordinary_snapshot_without_a_tree_in_events(self):
+        from marvin.mcp.probe import create_server
+        from marvin.system import file_tools
+        from snapshot_fixture import FakeGuard
+
+        class Ordinary(FakeSnapshot):
+            historical = True
+
+            def verify(self, node_id):
+                self._check()
+
+        (self.root / "example.bin").write_bytes(b"fixture")
+        analysis = self.files.analysis
+        analysis.guard_factory = FakeGuard
+        analysis.native_factory = Mock(side_effect=Ordinary)
+        gateway = create_server(self.probe, dot=self.engine.service, requests=self.requests)
+        file_tools.register(gateway, self.files)
+        manual = await analysis.submit(".", "manual", self.selection, local=True)
+        claimed = self.core.run(self.jobs.claim)
+        await self.jobs.run_provider(claimed[0], claimed[1], claimed[3])
+        original = analysis.receipt(manual)["snapshot_id"]
+        response = await gateway.call_tool("dot_request_file_analysis",
+            dict(idempotency_key="investigation", scope_id=self.selection))
+        self.assertIsInstance(response, tuple, str(response))
+        identifier = response[1]["request_id"]
+        self.assertEqual(response[1]["snapshot_id"], original)
+        await self.engine.file_analysis.reconcile(identifier)
+        envelope = self.dot.run(self.engine.claim, self.engine.sub)
+        self.assertNotIn("example.bin", str(envelope))
+        correlation = {key: envelope["data"][key] for key in Correlation.model_fields}
+        evidence = await gateway.call_tool("dot_investigate_event", dict(correlation=correlation))
+        self.assertIsInstance(evidence, tuple, str(evidence))
+        facts = {fact["name"]: fact["value"] for fact in evidence[1]["facts"]}
+        self.assertEqual((facts["request_id"], facts["state"]), (identifier, "completed"))
+        reply = await gateway.call_tool("system_get_file_analysis",
+            dict(request_id=facts["request_id"], view="files", name_contains="example"))
+        self.assertIsInstance(reply, tuple, str(reply))
+        self.assertEqual(reply[1]["data"]["items"][0]["logical_bytes"], 7)
+        self.assertEqual(analysis.native_factory.call_count, 1)
 
     async def cancelled_request(self):
         value = await self.engine.file_analysis.request(".", "fixture", self.selection)

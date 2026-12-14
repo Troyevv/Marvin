@@ -24,6 +24,16 @@ from marvin.system.native_file_snapshot import SnapshotChanged
 from snapshot_fixture import FakeGuard, FakeSnapshot
 
 
+class OrdinaryNTFS(FakeSnapshot):
+    historical = True
+    denied = ()
+
+    def verify(self, node_id):
+        self._check()
+        if self.nodes[node_id]["path"] in self.denied:
+            raise PermissionError("test ACL")
+
+
 class RunningSnapshot(FakeSnapshot):
     auto_complete = False
 
@@ -598,7 +608,162 @@ class FileAnalyticsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second["summary"]["logical_bytes"], 143)
         self.assertFalse(snapshot.guard.invalidations)
 
-    async def test_block_open_pressure_and_external_denial_do_not_publish(self):
+    def gateway(self):
+        from marvin.mcp.gateway import Gateway
+        from marvin.system import file_tools
+        self.window.tunnel = self.window.journal = None
+        gateway = Gateway("analysis", probe=self.module.probe, stateless_http=True, json_response=True)
+        file_tools.register(gateway, self.files)
+        return gateway
+
+    async def read_mcp(self, gateway, method="system_get_file_analysis", **args):
+        reply = await gateway.call_tool(method, dict(scope_id=self.selection, **args))
+        self.assertIsInstance(reply, tuple, str(reply))
+        return reply[1]["data"]
+
+    async def test_mcp_ordinary_ntfs_request_discovery_reuse_and_dot(self):
+        gateway = self.gateway()
+        self.next_types.append(OrdinaryNTFS)
+        receipt = await self.read_mcp(gateway, "system_request_file_analysis", idempotency_key="remote")
+        identifier = receipt["request_id"]
+        waiting = await self.read_mcp(gateway, request_id=identifier)
+        self.assertEqual(waiting["state"], "queued")
+        self.assertIsNone(waiting.get("summary"))
+        await self.run_one()
+        page = await self.read_mcp(gateway, request_id=identifier, view="children", limit=1)
+        self.assertEqual((page["state"], page["summary"]["logical_bytes"]), ("completed", 143))
+        self.assertEqual((page["items"][0]["path"], page["items"][0]["logical_bytes"]), ("alpha", 112))
+        second = await self.read_mcp(gateway, request_id=identifier, view="children", limit=1,
+                                     offset=page["next_offset"], revision=page["revision"])
+        self.assertEqual([row["path"] for row in second["items"]], ["beta"])
+        files = await self.read_mcp(gateway, request_id=identifier, directory="alpha", view="files",
+                                    name_contains="small", min_bytes=10)
+        self.assertEqual([row["logical_bytes"] for row in files["items"]], [11])
+        self.assertTrue(files["items"][0]["file_id"])
+        self.assertEqual(files["summary"]["file_count"], 2)
+        child = await self.complete("continuation", directory="beta", origin="dot")
+        found = await self.read_mcp(gateway, "system_find_files", scan_id=child, name_contains=".bin")
+        self.assertEqual([row["path"] for row in found["items"]], ["beta\\other.bin"])
+        self.assertEqual(found["snapshot_id"], page["snapshot_id"])
+        self.assertEqual(found["summary"]["logical_bytes"], 31)
+        self.assertIsNone(found.get("progress"))
+        out = await gateway.call_tool("system_get_file_analysis", dict(request_id=child, directory="alpha"))
+        self.assertEqual(out.structuredContent["code"], "permission_denied")
+        root = await self.read_mcp(gateway, "system_get_file_index")
+        self.assertEqual((root["request_id"], root["summary"]["file_count"]), (identifier, 3))
+        self.assertEqual(len(self.native), 1)
+        self.access.set_grant("dot_proactive", False)
+        revoked = await gateway.call_tool("system_get_file_analysis", dict(request_id=child))
+        self.assertEqual(revoked.structuredContent["code"], "permission_denied")
+
+    async def test_mcp_manual_ntfs_reuse_and_expiry_without_resurrection(self):
+        gateway = self.gateway()
+        self.next_types.extend([OrdinaryNTFS, OrdinaryNTFS])
+        manual = await self.complete(local=True)
+        discovered = await self.read_mcp(gateway, "system_get_file_index")
+        self.assertEqual(discovered["request_id"], manual)
+        remote = await self.complete("remote")
+        page = await self.read_mcp(gateway, request_id=remote, view="files")
+        self.assertEqual(page["snapshot_id"], discovered["snapshot_id"])
+        self.assertEqual(len(self.native), 1)
+        self.snapshot(manual).accessed -= self.analysis.IDLE_SECONDS + 1
+        expired = await self.read_mcp(gateway, request_id=remote)
+        self.assertEqual(expired["state"], "expired")
+        self.assertFalse(expired["items"])
+        self.assertEqual((await self.read_mcp(gateway, "system_get_file_index"))["state"], "empty")
+        await self.complete("replacement", local=True)
+        await self.analysis.submit(".", "remote", self.selection)
+        self.assertEqual((await self.read_mcp(gateway, request_id=remote))["state"], "expired")
+        self.assertEqual(len(self.native), 2)
+
+    async def test_mcp_ntfs_denied_contributors_and_unverified_binding(self):
+        gateway = self.gateway()
+        self.next_types.append(OrdinaryNTFS)
+        identifier = await self.complete()
+        snapshot = self.snapshot(identifier)
+        snapshot.native.denied = {"alpha\\large-private.bin"}
+        # Exercise the actual NTFS row filter, substituting only the native ACL open.
+        from marvin.system.snapshot_visibility import SnapshotVisibility
+        guard = snapshot.guard
+        guard.lock = threading.RLock()
+        guard.historical = True
+        guard.verify_node = snapshot.native.verify
+        guard._stale = lambda: setattr(guard, "fresh", False)
+        guard.revalidate_rows = SnapshotVisibility.revalidate_rows.__get__(guard)
+        page = await self.read_mcp(gateway, request_id=identifier, view="children")
+        self.assertEqual(page["summary"]["logical_bytes"], 42)
+        self.assertEqual(page["summary"]["file_count"], 2)
+        self.assertIsNone(page["summary"].get("allocated_unique_bytes"))
+        self.assertEqual(sum(page["summary"]["category_bytes"].values()), 42)
+        self.assertEqual(next(row for row in page["items"] if row["path"] == "alpha")["logical_bytes"], 11)
+        self.assertTrue(page["summary"]["partial"])
+        self.assertIsNone(page.get("progress"))
+        for offset, expected in enumerate(("beta\\other.bin", "alpha\\small.bin")):
+            visible = await self.read_mcp(gateway, request_id=identifier, view="files",
+                                          limit=1, revision=page["revision"], offset=offset)
+            self.assertEqual([row["path"] for row in visible["items"]], [expected])
+            self.assertNotIn("private.bin", str(visible))
+        snapshot.guard.visibility = "unverified"
+        reply = await gateway.call_tool("system_get_file_analysis", dict(request_id=identifier))
+        self.assertEqual(reply.structuredContent["code"], "snapshot_visibility_unavailable")
+        self.assertNotIn("logical_bytes", reply.model_dump_json())
+
+    async def test_mcp_http_rechecks_grant_after_serialization(self):
+        import httpx
+        from marvin.mcp import dependencies
+
+        gateway = self.gateway()
+        self.next_types.append(OrdinaryNTFS)
+        identifier = await self.complete()
+        app = gateway.streamable_http_app()
+        payload = dict(jsonrpc="2.0", id=1, method="tools/call",
+                       params=dict(name="system_get_file_analysis", arguments=dict(request_id=identifier, view="files")))
+        original = dependencies.verify_delivery
+        async def revoke(checks):
+            self.assertEqual(len(checks), 1)
+            self.access.set_grant("system_file_metadata", False)
+            self.access.set_grant("system_file_metadata", True)
+            await original(checks)
+
+        async with app.router.lifespan_context(app), httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8000",
+                headers={"accept": "application/json, text/event-stream"}) as client:
+            response = await client.post("/mcp", json=payload)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertIn("large-private.bin", response.text)
+            with patch.object(dependencies, "verify_delivery", revoke):
+                revoked = await client.post("/mcp", json=payload)
+            self.assertEqual(revoked.status_code, 403, revoked.text)
+            self.assertFalse(revoked.content)
+            denied = await client.post("/mcp", json=payload)
+            self.assertNotIn("large-private.bin", denied.text)
+            self.assertIn("permission_denied", denied.text)
+
+    async def test_mcp_ntfs_provenance_revision_release_and_scope(self):
+        gateway = self.gateway()
+        self.next_types.append(OrdinaryNTFS)
+        identifier = await self.complete()
+        snapshot = self.snapshot(identifier)
+        snapshot.ordinary = False
+        for method, params in (("system_get_file_analysis", dict(request_id=identifier)),
+                               ("system_get_file_index", {}), ("system_find_files", dict(scan_id=identifier))):
+            denied = await gateway.call_tool(method, dict(scope_id=self.selection, **params))
+            self.assertEqual(denied.structuredContent["code"], "snapshot_visibility_unavailable")
+            self.assertNotIn("logical_bytes", str(denied))
+        self.assertFalse(snapshot.native.query_calls)
+        snapshot.ordinary = True
+        other = self.files.scope.select(self.root / "beta")
+        for args, code in ((dict(scope_id=other), "permission_denied"),
+                           (dict(offset=1), "snapshot_revision_required"),
+                           (dict(offset=1, revision=17), "snapshot_revision_changed")):
+            reply = await gateway.call_tool("system_get_file_analysis", dict(request_id=identifier, **args))
+            self.assertEqual(reply.structuredContent["code"], code)
+        await self.read_mcp(gateway, "system_release_file_analysis", request_id=identifier)
+        self.assertEqual((await self.read_mcp(gateway, request_id=identifier))["state"], "expired")
+        self.assertTrue(snapshot.native.closed)
+        self.assertEqual(len(self.native), 1)
+
+    async def test_block_open_pressure_exposes_state_without_publishing_data(self):
         from marvin.mcp.gateway import Gateway
         from marvin.system import file_tools
 
@@ -617,8 +782,12 @@ class FileAnalyticsTests(unittest.IsolatedAsyncioTestCase):
                                   ("system_find_files", dict(scan_id=identifier)),
                                   ("system_get_file_index", {})):
             reply = await gateway.call_tool(method, dict(scope_id=self.selection, **arguments))
-            self.assertEqual(reply.structuredContent["code"], "snapshot_visibility_unavailable")
-            self.assertNotIn("logical_bytes", reply.model_dump_json())
+            data = reply[1]["data"]
+            self.assertEqual(data["state"], "running")
+            self.assertFalse(data["items"])
+            self.assertIsNone(data.get("summary"))
+            self.assertIsNone(data.get("progress"))
+            self.assertNotIn("logical_bytes", str(reply))
         page = self.analysis.report(identifier)
         self.assertFalse(page["items"])
         self.assertIsNone(page["summary"])

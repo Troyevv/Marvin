@@ -197,8 +197,10 @@ class ReuseDiagnostics(unittest.TestCase):
         native, status = analysis.native_factory.return_value, analysis.native_factory.return_value.status
         analysis.module.probe.access.generation = Mock(return_value=7)
         analysis._find = FileAnalytics._find.__get__(analysis)
+        analysis._idle_expired = FileAnalytics._idle_expired.__get__(analysis)
+        analysis.IDLE_SECONDS = FileAnalytics.IDLE_SECONDS
         snapshot = SimpleNamespace(identifier="snapshot", selection="scope", epoch=7, directory=".",
-                                   guard=guard, native=native, completed=1)
+                                   guard=guard, native=native, completed=1, accessed=time.monotonic())
         analysis.snapshots["snapshot"] = snapshot
         request = dict(directory="g1", selection="scope", epoch=7, admission="immediate", local=True, force=False, origin="mcp")
         status.side_effect = [OSError(5, "do-not-log-this-path"),
@@ -424,6 +426,10 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["summary"]["allocated_unique_bytes"],
                          sum(row["allocated_bytes"] for row in report["items"] if row["path"] != "first.txt"))
         self.assertEqual((await fixture.report(identifier, kind="files", name_contains="alias"))["items"], [])
+        fixture.access.configure({"jobs", "system_file_metadata", "system_file_analysis", "operations", "system_file_changes"})
+        gateway = Gateway("analysis", probe=fixture.files.module.probe)
+        file_tools.register(gateway, fixture.files)
+        elevated = os.getenv("MARVIN_QA_ELEVATED") == "1"
         for mask in (0x80, 0x20000):
             with self.subTest(mask=mask), denied(ordinary, mask) as evidence:
                 self.assertTrue(evidence["matches"])
@@ -432,9 +438,18 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(filtered["total_matches"])
                 self.assertIsNone(filtered["next_offset"])
                 self.assertEqual(filtered["summary"], report["summary"])
-        fixture.access.configure({"jobs", "system_file_metadata", "system_file_analysis", "operations", "system_file_changes"})
-        gateway = Gateway("analysis", probe=fixture.files.module.probe)
-        file_tools.register(gateway, fixture.files)
+                if not elevated:
+                    reply = await gateway.call_tool("system_get_file_analysis",
+                        dict(request_id=identifier, scope_id=fixture.token, view="files"))
+                    self.assertIsInstance(reply, tuple, str(reply))
+                    public = reply[1]["data"]
+                    self.assertEqual([row["path"] for row in public["items"]], ["public.txt"])
+                    self.assertEqual(public["summary"]["logical_bytes"], 3)
+                    self.assertEqual(public["summary"]["category_files"]["documents"], 1)
+                    self.assertIsNone(public["summary"].get("allocated_unique_bytes"))
+                    self.assertIsNone(public.get("progress"))
+                    self.assertNotIn("first.txt", str(reply))
+                    self.assertNotIn("second.txt", str(reply))
         for method, arguments in [
             ("system_get_file_analysis", dict(request_id=identifier)),
             ("system_find_files", dict(scan_id=identifier)),
@@ -445,9 +460,19 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
                                              mode="temporary", paths=["not-a-candidate.tmp"])),
         ]:
             reply = await gateway.call_tool(method, dict(arguments, scope_id=fixture.token))
-            self.assertEqual(reply.structuredContent["code"], "snapshot_visibility_unavailable", method)
-            self.assertNotIn("public.txt", reply.model_dump_json())
-            self.assertNotIn("logical_bytes", reply.model_dump_json())
+            if elevated:
+                self.assertEqual(reply.structuredContent["code"], "snapshot_visibility_unavailable", method)
+                self.assertNotIn("public.txt", reply.model_dump_json())
+                self.assertNotIn("logical_bytes", reply.model_dump_json())
+            elif method == "system_prepare_cleanup":
+                self.assertTrue(reply.isError)
+                self.assertNotIn("public.txt", reply.model_dump_json())
+            else:
+                self.assertIsInstance(reply, tuple, str(reply))
+                data = reply[1]["data"]
+                self.assertEqual(data["snapshot_id"], report["snapshot_id"])
+                self.assertEqual(data["summary"]["logical_bytes"], 9)
+                self.assertNotIn("alias.txt", str(reply))
         # Ordinary atomic profile writes change names without contributing
         # anything to this snapshot. A new protected alias is different.
         (outside / "new.json").write_bytes(b"private")

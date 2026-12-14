@@ -66,7 +66,7 @@ def register(gateway, files):
     gateway.errors.update(
         ordinary_token_required="Удалённый анализ требует обычного запуска Marvin. С правами администратора анализ NTFS доступен локально.",
         snapshot_expired="Снимок освобождён или принадлежит прошлому сеансу. Запустите новый анализ.",
-        snapshot_visibility_unavailable="Внешняя выдача снимка закрыта. Откройте анализ локально в Marvin.",
+        snapshot_visibility_unavailable="Не удалось подтвердить доступ к данным снимка. Проверьте область и разрешения в Marvin.",
         snapshot_revision_changed="Снимок изменился. Начните страницу с offset=0.",
         snapshot_revision_required="Для следующей страницы передайте revision предыдущего ответа.",
         analysis_incomplete="Для подготовки всей очистки требуется завершённый снимок.",
@@ -98,8 +98,10 @@ def register(gateway, files):
         Immediate admission requires system_file_analysis in addition to metadata and jobs;
         an effective standing grant requires no separate confirmation. when_idle waits for local
         inactivity, no fullscreen app and acceptable load. Client assertions of user origin are
-        not accepted. Related requests reuse a covering traversal or historical snapshot, including after data changes; refresh starts a new
-        scan only when no covering traversal is active. Results expire with the Marvin session.
+        not accepted. Leave refresh=false to reuse a covering ordinary scan or snapshot, including
+        one created in the panel. Check fresh and the scan interval. Only request refresh=true
+        for a deliberate new scan with a new key. Active scans are shared. Results expire after
+        30 idle minutes, eviction, release or session end. Elevated snapshots are local only.
         Read progress/results with system_get_file_analysis; cancel with system_cancel_file_analysis.
         This grants no permission to read content or change files."""
         identifier = await files.submit(directory, idempotency_key, scope_id, admission=admission, force=refresh)
@@ -120,20 +122,19 @@ def register(gateway, files):
         candidates_only: bool = False,
     ) -> Result[AnalysisView]:
         """Read a bounded v3 page and native subtree summary from the shared session snapshot.
-        This never starts a scan. Drill down with a relative directory under the request root.
-        Partial results include all observed entries, not a sampled ten-file substitute.
-        Logical sizes count names; allocated_bytes also counts names, while root
-        allocated_unique_bytes deduplicates hard links. Unknown allocation is null.
-        During traversal total_entries is null: there is no invented percentage.
-        Use revision from this page for offset>0; on snapshot_revision_changed restart at zero.
-        Totals, category counts, directory ranks and total_matches describe the scan interval
-        (created_at through completed_at, open while running). They can include contributions
-        from files whose ACL changed after observation until the change is detected. fresh
-        means no change was detected. Returned objects have current metadata access and
-        identity checks. Revoking the local Marvin grant stops access to the snapshot."""
-        await asyncio.to_thread(files.analysis.external_access, request_id, scope_id)
+        Requires system_file_metadata. Pass the request_id from a request, a Dot completion or
+        system_get_file_index. This never scans. directory is scope-relative and must stay within
+        the request. Use children for a tree, files for recursive search by name_contains,
+        min_bytes or candidates_only, directories for folder sizes. Follow next_offset with the
+        same filters and revision. Restart at zero on snapshot_revision_changed.
+        NTFS returns state only until completed. Values reflect the scan interval. Logical and
+        allocated sizes count names, root allocated_unique_bytes deduplicates hard links.
+        Null means unavailable. Partial NTFS totals count only checked contributors and may be
+        lower bounds (verification_budget or row_access_changed). Narrow directory for details.
+        fresh means no change detected. Never infer current free space or permission to delete.
+        Revocation, lost visibility evidence or elevation blocks publication."""
         try:
-            value = await asyncio.to_thread(files.analysis.report, request_id, scope_id,
+            value = await asyncio.to_thread(files.analysis.external_report, request_id, scope_id,
                 directory=directory, kind=view, revision=revision, offset=offset, limit=limit,
                 name_contains=name_contains, min_bytes=min_bytes, candidates_only=candidates_only)
         except SnapshotChanged:
@@ -143,8 +144,8 @@ def register(gateway, files):
     @gateway.guarded("system_file_metadata", annotations=ANALYSIS,
                      conditions=(("cancel task", "jobs", "additional"),))
     async def system_cancel_file_analysis(request_id: Identifier, scope_id: Identifier | None = None) -> Result[AnalysisReceipt]:
-        """Cancel the shared traversal and its related requests. Already observed data remains
-        available as partial until explicitly released or evicted. Does not change files."""
+        """Cancel the shared traversal and its related requests. Cancelled NTFS trees are
+        discarded. Other readers may retain verified partial data. Does not change files."""
         await files.analysis.cancel(request_id, scope_id)
         return result(AnalysisReceipt(**await asyncio.to_thread(files.analysis.receipt, request_id, scope_id)), "system_file_analysis")
 
@@ -169,15 +170,16 @@ def register(gateway, files):
 
     @gateway.guarded("system_file_metadata", annotations=READ)
     async def system_get_file_index(scope_id: Identifier, hours: Annotated[int, Field(ge=1, le=720)] = 24) -> Result[AnalysisView]:
-        """Deprecated read-only alias for the latest session snapshot, schema_version=3.
-        Never starts indexing or a scan. hours is retained for signature compatibility only;
-        capacity history is independent of file analysis. Prefer system_get_file_analysis."""
+        """Read-only v3 compatibility lookup for a locally approved scope root. Requires
+        system_file_metadata. Returns empty when no matching request exists. Never scans.
+        Reuse request_id with system_get_file_analysis for pages and searches. For a subfolder
+        use system_request_file_analysis with refresh=false to reuse a covering snapshot.
+        hours is retained for signature compatibility only. Elevated sessions are excluded."""
         files.scope.current(scope_id)
-        identifier = files.analysis.latest(scope_id)
+        identifier = await asyncio.to_thread(files.analysis.latest, scope_id)
         if identifier is None:
             return wrap(dict(request_id="", scope_id=scope_id, directory=".", state="empty", items=[], next_offset=None))
-        await asyncio.to_thread(files.analysis.external_access, identifier, scope_id)
-        return wrap(await asyncio.to_thread(files.analysis.report, identifier, scope_id, kind="directories"))
+        return wrap(await asyncio.to_thread(files.analysis.external_report, identifier, scope_id, kind="directories"))
 
     @gateway.guarded("system_inventory", annotations=READ,
                      conditions=(("selected scope", "system_file_metadata", "additional"),))
@@ -230,19 +232,14 @@ def register(gateway, files):
     ) -> Result[AnalysisView]:
         """Compatibility name for the v3 session RAM file page. No retained disk index.
         Use the returned revision for subsequent offsets; a changed revision requires restarting at zero.
-        Includes the complete available tree summary, coverage and bounded largest-first rows."""
-        await asyncio.to_thread(files.analysis.external_access, scan_id, scope_id)
-        page = AnalysisView(
-            **await asyncio.to_thread(
-                files.find,
-                scan_id,
-                name_contains,
-                min_bytes,
-                candidates_only,
-                offset,
-                limit, scope_id=scope_id, revision=revision,
-            )
-        )
+        Pass request_id as scan_id. Returns checked matches and a scoped summary. Partial NTFS
+        totals are lower bounds. Requires system_file_metadata and never starts a scan."""
+        try:
+            page = await asyncio.to_thread(files.analysis.external_report, scan_id, scope_id,
+                kind="files", name_contains=name_contains, min_bytes=min_bytes, candidates_only=candidates_only,
+                offset=offset, limit=limit, revision=revision)
+        except SnapshotChanged:
+            raise ValueError("snapshot_revision_changed") from None
         return wrap(page)
 
     @gateway.guarded("system_file_read", annotations=READ)
