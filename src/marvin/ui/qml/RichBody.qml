@@ -252,14 +252,14 @@ Flickable {
                             width: parent.width - 24
                             height: 28
                             Txt {
-                                text: block.modelData.language || "Код"
+                                text: block.modelData.language || qsTranslate("RichBody", "Code")
                                 size: 13
                                 color: Theme.muted
                                 Layout.fillWidth: true
                             }
                             MarvinButton {
                                 glyph: "copy"
-                                hint: "Скопировать код"
+                                hint: qsTranslate("RichBody", "Copy code")
                                 variant: "link"
                                 onClicked: panel.copy(block.modelData.text)
                             }
@@ -297,7 +297,7 @@ Flickable {
                     ColumnLayout {
                         spacing: 4
                         MarvinButton {
-                            text: "Скопировать таблицу"; glyph: "copy"; variant: "link"; typeSize: 12
+                            text: qsTranslate("RichBody", "Copy table"); glyph: "copy"; variant: "link"; typeSize: 12
                             Layout.alignment: Qt.AlignRight
                             onClicked: panel.copy(block.modelData.tsv || "")
                         }

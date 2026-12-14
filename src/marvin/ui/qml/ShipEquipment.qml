@@ -5,13 +5,13 @@ ColumnLayout {
     id: deck
     objectName: "shipEquipment"
     required property var groups
-    property string expandedGroup: "Основные модули"
+    property string expandedGroup: qsTranslate("ShipEquipment", "Core Internal")
     property string selectedSlot: ""
     readonly property bool stacked: width < 760
     readonly property int conditionWidth: Math.round(Math.min(240, Math.max(152, width * .21)))
     spacing: 8
-    SectionTitle { title: "Оснащение"; glyph: "circuitry"; Layout.fillWidth: true }
-    Txt { visible: !deck.groups.length; text: "Состав оснащения ещё не наблюдался"; color: Theme.muted }
+    SectionTitle { title: qsTranslate("ShipEquipment", "Outfitting"); glyph: "circuitry"; Layout.fillWidth: true }
+    Txt { visible: !deck.groups.length; text: qsTranslate("ShipEquipment", "No loadout observed yet"); color: Theme.muted }
     Repeater {
         model: deck.groups
         Card {
@@ -73,13 +73,13 @@ ColumnLayout {
                         }
                         MarvinButton {
                             Layout.row: 0; Layout.column: deck.stacked ? 1 : 2
-                            text: "ⓘ"; Accessible.name: "Подробности оснащения"
+                            text: "ⓘ"; Accessible.name: qsTranslate("ShipEquipment", "Outfitting details")
                             onClicked: deck.selectedSlot = deck.selectedSlot === moduleRow.info.slot ? "" : moduleRow.info.slot
                         }
                     }
                     Txt { Layout.fillWidth: true; visible: !!text; color: Theme.muted; size: 13
                         text: [moduleRow.info.mount, moduleRow.info.blueprint,
-                            moduleRow.info.level != null ? "Ур. " + moduleRow.info.level : "", moduleRow.info.effect].filter(Boolean).join("  ·  ") }
+                            moduleRow.info.level != null ? qsTranslate("ShipEquipment", "Grade ") + moduleRow.info.level : "", moduleRow.info.effect].filter(Boolean).join("  ·  ") }
                     Txt { Layout.fillWidth: true; visible: deck.selectedSlot === moduleRow.info.slot; color: Theme.muted; size: 12
                         text: [moduleRow.info.slot, moduleRow.info.symbol, moduleRow.info.blueprint_id, moduleRow.info.effect_id].filter(Boolean).join("  ·  ") }
                 }

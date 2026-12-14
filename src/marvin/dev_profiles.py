@@ -1,5 +1,7 @@
 """Development profile selection and explicit, offline, portable profile seeds."""
 
+from marvin.core.language import tr
+
 from contextlib import closing, contextmanager
 from hashlib import sha256
 import os
@@ -15,6 +17,7 @@ import pysqlite3 as sql
 from pydantic import Field
 from PySide6.QtCore import QLockFile
 
+from .core import language
 from .core.catalog import CATALOG
 from .core.config import (
     Model,
@@ -68,14 +71,14 @@ def branch_profile(checkout):
             commit = git_output(checkout, "rev-parse", "--verify", "HEAD")
             if not commit:
                 raise ValueError(
-                    "Не удалось определить ревизию разработки. Укажите --profile."
+                    tr("dev_profiles", "Could not identify development revision. Specify --profile.")
                 )
             ref = "detached-" + commit
         identity = os.path.normcase(str(Path(common).resolve()))
     else:
         if any((p / ".git").exists() for p in (checkout, *checkout.parents)):
             raise ValueError(
-                "Не удалось определить Git-ветку. Проверьте Git или укажите --profile."
+                tr("dev_profiles", "Could not identify Git branch. Check Git or specify --profile.")
             )
         return legacy_profile()
     label = (
@@ -94,12 +97,13 @@ def dev_destination(path):
     path = Path(path).resolve()
     if any(overlap(path, (profile_home() / name).resolve()) for name in ("user", "installed", "updates")):
         raise ValueError(
-            "Профиль установленного Marvin зарезервирован. Выберите отдельный dev-профиль."
+            tr("dev_profiles", "Installed Marvin profile reserved. Choose a separate development profile.")
         )
     return path
 
 
 class Seed(Model):
+    language: Literal["ru", "en"] = "ru"
     version: Literal[1] = 1
     route: Route
     appearance: Preferences | None = None
@@ -117,7 +121,7 @@ def file_hash(path):
 def new_directory(destination):
     if os.path.lexists(destination):
         raise ValueError(
-            f"Каталог уже существует. Выберите новый каталог: {destination}"
+            tr("dev_profiles", "Directory exists. Choose a new directory: {0}").format(destination)
         )
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(
@@ -127,7 +131,7 @@ def new_directory(destination):
         prepare_profile(staged)
         yield staged
         if os.path.lexists(destination):
-            raise ValueError("Профиль уже создан другим запуском")
+            raise ValueError(tr("dev_profiles", "Another instance already created the profile"))
         staged.rename(destination)
 
 
@@ -137,7 +141,7 @@ def existing(source, filename):
         resolved = path.resolve(strict=True)
         if resolved != path or not path.is_file() or path.stat().st_nlink != 1:
             raise ValueError(
-                "Файл профиля не является отдельным обычным файлом: " + filename
+                tr("dev_profiles", "Profile file is not an independent regular file: ") + filename
             )
         return path
     return None
@@ -146,11 +150,11 @@ def existing(source, filename):
 def edgpt_version(db):
     schema = CATALOG.schemas.get("edgpt")
     if schema is None:
-        raise ValueError("Для переноса архива установите модуль EDGPT.")
+        raise ValueError(tr("dev_profiles", "Install EDGPT to transfer the archive."))
     version = db.execute("PRAGMA user_version").fetchone()[0]
     if db.execute("PRAGMA application_id").fetchone()[0] != schema[0] or version < 1:
         raise ValueError(
-            "Копия содержит базу с неверным идентификатором или версией EDGPT"
+            tr("dev_profiles", "Copy contains an invalid EDGPT database ID or version")
         )
     return version
 
@@ -159,12 +163,12 @@ def export_seed(source, destination):
     source = Path(source).resolve(strict=True)
     destination = dev_destination(destination)
     if overlap(source, destination) or not existing(source, "core.sqlite"):
-        raise ValueError("Укажите профиль Marvin и отдельный новый каталог для копии")
+        raise ValueError(tr("dev_profiles", "Specify a Marvin profile and a new separate backup directory"))
     lock = QLockFile(str(source / "runtime.lock"))
     lock.setStaleLockTime(0)
     if not lock.tryLock(0):
         raise ValueError(
-            "Для согласованной копии закройте Marvin, использующий исходный профиль."
+            tr("dev_profiles", "Close Marvin using the source profile before making a consistent copy.")
         )
     try:
         for name in (
@@ -180,7 +184,7 @@ def export_seed(source, destination):
                 core.execute("PRAGMA application_id").fetchone()[0]
                 != CATALOG.schemas["core"][0]
             ):
-                raise ValueError("Исходный каталог не содержит базу Marvin Core")
+                raise ValueError(tr("dev_profiles", "No Marvin Core database in source directory"))
             modules = {}
             if core.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='module_policy'"
@@ -205,6 +209,7 @@ def export_seed(source, destination):
                 checksum = file_hash(staged / "edgpt.sqlite")
             appearance = existing(source, "appearance.json")
             seed = Seed(
+                language=language.resolve(source),
                 modules=modules,
                 route=load(source).route,
                 appearance=Preferences.model_validate_json(appearance.read_bytes())
@@ -227,27 +232,27 @@ def initialize_from_seed(source, destination):
     destination = dev_destination(destination)
     if overlap(source, destination):
         raise ValueError(
-            "Копия и новый профиль должны находиться в отдельных каталогах"
+            tr("dev_profiles", "Keep the backup and new profile in separate directories")
         )
     manifest = existing(source, "dev-seed.json")
     if not manifest:
         raise ValueError(
-            "Требуется согласованная копия, созданная через --export-dev-seed"
+            tr("dev_profiles", "A consistent copy from --export-dev-seed is required")
         )
     seed = Seed.model_validate_json(manifest.read_bytes())
     db = existing(source, "edgpt.sqlite")
     if bool(db) != bool(seed.edgpt_sha256):
-        raise ValueError("Состав согласованной копии EDGPT изменился")
+        raise ValueError(tr("dev_profiles", "EDGPT backup contents changed"))
     with new_directory(destination) as staged:
         if db:
             copied = staged / "edgpt.sqlite"
             shutil.copyfile(db, copied)
             if file_hash(copied) != seed.edgpt_sha256:
-                raise ValueError("Контрольная сумма копии EDGPT не совпадает")
+                raise ValueError(tr("dev_profiles", "EDGPT backup checksum mismatch"))
             with closing(sql.connect(copied.as_uri() + "?mode=ro", uri=True)) as reader:
                 if edgpt_version(reader) > len(CATALOG.schemas["edgpt"][1]):
                     raise ValueError(
-                        "Архив EDGPT создан более новой версией. Выберите совместимую ветку или более раннюю копию."
+                        tr("dev_profiles", "EDGPT archive created by a newer version. Choose a compatible branch or earlier backup.")
                     )
             with closing(Store(staged, "edgpt")) as store:
                 store.verify()
@@ -263,6 +268,7 @@ def initialize_from_seed(source, destination):
                 )
             )
         save(staged, Settings(route=seed.route))
+        language.save(staged, seed.language)
         if seed.appearance:
             atomic_write(
                 staged / "appearance.json",

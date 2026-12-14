@@ -1,5 +1,7 @@
 """Private, read-only cockpit feed over one committed EDGPT edition per request."""
 
+from marvin.core.language import tr
+
 import hashlib
 import json
 import os
@@ -146,20 +148,20 @@ def warning(db, base, c, threshold):
     hud = Instrument(
         "fuel" if fuel else "hull",
         "gas-pump" if fuel else "shield",
-        "В БАКЕ" if fuel else "ЦЕЛОСТНОСТЬ",
+        tr("edgpt.live", "IN TANK") if fuel else tr("edgpt.live", "INTEGRITY"),
         number(val if fuel else val * 100),
-        "т" if fuel else "%",
-        "Ниже порога",
+        tr("edgpt.live", "t") if fuel else "%",
+        tr("edgpt.live", "Below threshold"),
         "danger",
-        [fact("Порог", number(threshold, " т" if fuel else "%"))],
+        [fact(tr("edgpt.live", "Threshold"), number(threshold, tr("edgpt.live", " t") if fuel else "%"))],
         ratio=min(1, val / (2 * low)) if fuel else val,
         threshold=0.5 if fuel else low,
     )
     return Card(
         "warnings",
-        "Низкий запас топлива" if fuel else "Повреждение корпуса",
+        tr("edgpt.live", "Low fuel") if fuel else tr("edgpt.live", "Hull damage"),
         label(d.get("StarSystem") or ""),
-        [fact("Остаток", number(val, " т") if fuel else number(val * 100, "%"))],
+        [fact(tr("edgpt.live", "Remaining"), number(val, tr("edgpt.live", " t")) if fuel else number(val * 100, "%"))],
         priority=3,
         instrument=hud,
     )
@@ -238,20 +240,20 @@ class Cockpit:
                 (*base, c["session"], c["ordering"]),
             ).fetchone()
             finances = (
-                [fact("По известным операциям", number(credits, " CR"))]
+                [fact(tr("edgpt.live", "Based on known operations"), number(credits, " CR"))]
                 if credits is not None
                 else []
             )
             card = Card(
                 "commander",
-                "Сеанс завершён",
-                facts=[fact("Гиперпрыжки", jumps), *finances],
+                tr("edgpt.live", "Session ended"),
+                facts=[fact(tr("edgpt.live", "Hyperspace jumps"), jumps), *finances],
                 instrument=Instrument(
                     "session",
                     "clock",
-                    "ГИПЕРПРЫЖКИ",
+                    tr("edgpt.live", "HYPERSPACE JUMPS"),
                     number(jumps),
-                    state="Сеанс закрыт",
+                    state=tr("edgpt.live", "Session closed"),
                     readings=finances,
                 ),
             )
@@ -266,8 +268,8 @@ class Cockpit:
                     if title or goal:
                         names.append(
                             (
-                                title or "Возможная цель задания",
-                                goal or "Цель не указана",
+                                title or tr("edgpt.live", "Possible mission target"),
+                                goal or tr("edgpt.live", "Target unspecified"),
                             )
                         )
                 d["named_candidates"] = names
@@ -281,13 +283,13 @@ class Cockpit:
                 if rank:
                     values = json.loads(rank["data"])
                     names = {
-                        "Combat": "Бой",
-                        "Trade": "Торговля",
-                        "Explore": "Исследования",
-                        "Soldier": "Наёмник",
-                        "Exobiologist": "Экзобиолог",
-                        "Empire": "Империя",
-                        "Federation": "Федерация",
+                        "Combat": tr("edgpt.live", "Combat"),
+                        "Trade": tr("edgpt.live", "Trade"),
+                        "Explore": tr("edgpt.live", "Exploration"),
+                        "Soldier": tr("edgpt.live", "Mercenary"),
+                        "Exobiologist": tr("edgpt.live", "Exobiologist"),
+                        "Empire": tr("edgpt.live", "Empire"),
+                        "Federation": tr("edgpt.live", "Federation"),
                         "CQC": "CQC",
                     }
                     promoted = [
@@ -300,7 +302,7 @@ class Cockpit:
                         steps = [fact(names[k], rank_name(k, values[k])) for k in promoted]
                         card.instrument.glyph = rank_badge(promoted[0], values[promoted[0]]) or card.instrument.glyph
                         card.instrument.value = steps[0]["value"]
-                        card.instrument.caption = "РАНГ"
+                        card.instrument.caption = tr("edgpt.live", "RANK")
                         card.instrument.state = steps[0]["label"]
                         card.instrument.readings = steps[1:]
                         card.facts = steps
@@ -339,8 +341,8 @@ class Cockpit:
             if not source:
                 continue
             mission = mission_card(data)
-            mission.detail = "Указанный срок истёк · исход миссии пока неизвестен"
-            mission.instrument.state = "Срок истёк · исход неизвестен"
+            mission.detail = tr("edgpt.live", "Deadline passed · mission outcome unknown")
+            mission.instrument.state = tr("edgpt.live", "Expired · outcome unknown")
             mission.instrument.tone = "caution"
             change = {
                 "id": f"deadline/{source['prefix_hash']}/{key}",
@@ -387,7 +389,7 @@ class Cockpit:
                 or cmd.after < c["replay_revision"]
                 or cmd.after > c["revision"],
             )
-            summary, bodies, _ = game.science(db, c, scope, session["id"], now)
+            summary, bodies, _ = game.science(db, c, scope, session["id"], now, display=True)
             research = science.cockpit(summary, bodies)
             result["flight"]["science"] = research
             # Status snapshots alone never require a new expedition read.
@@ -483,7 +485,7 @@ class Cockpit:
                     data.get("status") == "active"
                     and datetime.fromisoformat(data["Expiry"]) <= now
                 ):
-                    card.detail += " · указанный срок истёк"
+                    card.detail += tr("edgpt.live", " · deadline passed")
             except (KeyError, ValueError, TypeError):
                 pass
             missions.append(card.view() | {"key": key})
@@ -521,7 +523,7 @@ class Cockpit:
             base,
         ).fetchone()
         info = json.loads(pilot[0]) if pilot else {}
-        commander = name(info.get("Commander") or info.get("Name")) or "Командир"
+        commander = name(info.get("Commander") or info.get("Name")) or tr("edgpt.live", "Commander")
         return {
             "mission_offset": cmd.mission_offset,
             "history_offset": cmd.history_offset,

@@ -291,10 +291,15 @@ def publish(repo, version, revision, notes_file, directory):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
         key = Ed25519PublicKey.from_public_bytes(
             base64.b64decode(os.environ["MARVIN_UPDATE_PUBLIC_KEY"].strip(), validate=True))
-        for signed in (manifest, history_file):
+        english = directory / notes.ENGLISH
+        for signed in (manifest, history_file, english):
             signature = signed.with_name(signed.name + ".sig").read_bytes()
             key.verify(base64.b64decode(signature, validate=True), signed.read_bytes())
         notes.require(doc["manifest"] == digest(manifest))
+        translations = notes.decode(english.read_bytes())
+        notes.validate_english(translations, doc)
+        notes.require(translations == notes.english_resource(doc))
+        assets += [english, directory / (notes.ENGLISH + ".sig")]
         with ZipFile(pkg) as archive:
             unpacked = sum(i.file_size for i in archive.infolist())
         if meta != dict(protocol=1, product="MarvinApp", platform="windows-x64",

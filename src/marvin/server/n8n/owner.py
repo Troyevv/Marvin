@@ -1,5 +1,8 @@
 """Single-owner HTTPS forms for one management proposal at a time."""
 
+from marvin.core.language import current, tr
+from marvin.core.language import messages
+
 import asyncio
 from base64 import urlsafe_b64encode
 from collections import deque
@@ -25,17 +28,27 @@ ROOT = ADMIN + "/decision"
 PATH = "/v1/owner/registration-approvals/"
 COOKIE = "__Host-marvin-owner"
 LIFETIME = 30 * 86400
-ACTIONS = {"create": "Зарегистрировать", "update": "Обновить", "disable": "Отключить",
-           "pause": "Приостановить чтение", "refresh": "Подтвердить совместимость и включить",
-           "enable": "Включить", "remove": "Удалить регистрацию"}
-ERRORS = {
-    "stale_revision": "Каталог изменился. Подготовьте новую заявку.",
-    "expired_plan": "Срок заявки истёк. Подготовьте новую заявку.",
-    "workflow_publication_changed": "Публикация изменилась. Проверьте редакцию в n8n.",
-    "workflow_publication_unverified": "Не удалось проверить публикацию в n8n.",
-    "busy": "Сейчас операция недоступна. Проверьте состояние в n8n.",
-    "needs_review": "Требуется сверка. Проверьте состояние заявки в n8n.",
-}
+
+
+@messages
+def ACTIONS():
+    return {"create": tr("server.n8n.owner", "Register"), "update": tr("server.n8n.owner", "Refresh"), "disable": tr("server.n8n.owner", "Disable"),
+               "pause": tr("server.n8n.owner", "Pause reading"), "refresh": tr("server.n8n.owner", "Confirm compatibility and enable"),
+               "enable": tr("server.n8n.owner", "Enable"), "remove": tr("server.n8n.owner", "Remove registration")}
+
+
+@messages
+def ERRORS():
+    return {
+        "stale_revision": tr("server.n8n.owner", "Catalogue changed. Prepare a new request."),
+        "expired_plan": tr("server.n8n.owner", "Request expired. Prepare a new request."),
+        "workflow_publication_changed": tr("server.n8n.owner", "Publication changed. Check revision in n8n."),
+        "workflow_publication_unverified": tr("server.n8n.owner", "Could not verify n8n publication."),
+        "busy": tr("server.n8n.owner", "Operation unavailable. Check n8n status."),
+        "needs_review": tr("server.n8n.owner", "Review required. Check request status in n8n."),
+    }
+
+
 HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "same-origin",
            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
            "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY"}
@@ -55,7 +68,7 @@ button.logout{border:0;text-decoration:underline;padding-left:0}details{margin:1
 
 
 def page(title, body="", status=200):
-    return HTMLResponse(f'''<!doctype html><html lang="ru"><meta charset="utf-8">
+    return HTMLResponse(f'''<!doctype html><html lang="{current()}"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Marvin · {title}</title><style>{STYLE}</style><main><header>MARVIN SERVER</header>
 <h1>{title}</h1>{body}</main></html>''', status, headers=HEADERS)
@@ -74,22 +87,19 @@ def origin(value):
 
 
 def details(target):
-    types = {"string": "строка", "integer": "целое", "number": "число", "boolean": "да/нет",
-             "object": "объект", "array": "список"}
-    parts = [f"<b>{escape(target.title)}</b> · редакция {target.revision}",
-             f"<p>{escape(target.description)}</p>", "Чтение" if target.effect == "read" else "Изменение"]
-    for label, schema in (("Вход", target.input_schema), ("Выход", target.output_schema)):
+    types = {"string": tr("server.n8n.owner", "string"), "integer": tr("server.n8n.owner", "integer"), "number": tr("server.n8n.owner", "number"), "boolean": tr("server.n8n.owner", "yes/no"),
+             "object": tr("server.n8n.owner", "object"), "array": tr("server.n8n.owner", "list")}
+    parts = [tr("server.n8n.owner", "<b>{0}</b> · revision {1}").format(escape(target.title), target.revision),
+             f"<p>{escape(target.description)}</p>", tr("server.n8n.owner", "Read") if target.effect == "read" else tr("server.n8n.owner", "Modify")]
+    for label, schema in ((tr("server.n8n.owner", "Input"), target.input_schema), (tr("server.n8n.owner", "Output"), target.output_schema)):
         parts.append(f"<h2>{label}</h2><ul>")
         for name, field in schema.properties.items():
             kind = types[field.type]
-            required = "обязательный" if name in (schema.required or ()) else "необязательный"
+            required = tr("server.n8n.owner", "required") if name in (schema.required or ()) else tr("server.n8n.owner", "optional")
             hint = f" — {escape(field.description)}" if field.description else ""
             parts.append(f"<li>{escape(name)} · {kind} · {required}{hint}</li>")
-        parts.append("</ul>" if schema.properties else "</ul>Нет параметров")
-    parts.append(f"""<details><summary>Публикация и точная схема</summary>
-    <p>Workflow n8n · {escape(target.n8n_workflow_id)}<br>Версия · {escape(target.n8n_published_version_id)}</p>
-    <p>Вход · {escape(target.input_schema.model_dump_json(exclude_none=True))}</p>
-    <p>Выход · {escape(target.output_schema.model_dump_json(exclude_none=True))}</p></details>""")
+        parts.append("</ul>" if schema.properties else tr("server.n8n.owner", "</ul>No parameters"))
+    parts.append(tr("server.n8n.owner", "<details><summary>Publication and exact schema</summary>\n    <p>n8n workflow · {0}<br>Version · {1}</p>\n    <p>Input · {2}</p>\n    <p>Output · {3}</p></details>").format(escape(target.n8n_workflow_id), escape(target.n8n_published_version_id), escape(target.input_schema.model_dump_json(exclude_none=True)), escape(target.output_schema.model_dump_json(exclude_none=True))))
     return "".join(parts)
 
 
@@ -150,31 +160,24 @@ class Owner:
         change = plan.steps[0].change
         self.reg.authorize(plan, plan.policy_epoch)
         before = self.reg.book.snapshot.get(change.registration_id)
-        old = "Нет записи" if not before else ("Включён" if before.enabled else "Отключён")
-        after = {"create": "Включён", "enable": "Включён", "update": "Отключён",
-                 "pause": "Пауза", "refresh": "Включён", "disable": "Отключён", "remove": "Удалён из каталога"}[change.action]
+        old = tr("server.n8n.owner", "No entry") if not before else (tr("server.n8n.owner", "Enabled") if before.enabled else tr("server.n8n.owner", "Disabled"))
+        after = {"create": tr("server.n8n.owner", "Enabled"), "enable": tr("server.n8n.owner", "Enabled"), "update": tr("server.n8n.owner", "Disabled"),
+                 "pause": tr("server.n8n.owner", "Pause"), "refresh": tr("server.n8n.owner", "Enabled"), "disable": tr("server.n8n.owner", "Disabled"), "remove": tr("server.n8n.owner", "Removed from catalogue")}[change.action]
         target = change.manifest or before.manifest
         summary = details(target)
         if change.action == "pause":
-            summary += ("<p>Новые вызовы остановятся. Публикуйте правки только после того, как Marvin "
-                        "подтвердит завершение всех вызовов и готовность к обновлению.</p>")
+            summary += (tr("server.n8n.owner", "<p>New calls will stop. Publish edits only after Marvin confirms all calls have finished and the update can proceed.</p>"))
         if change.action == "refresh":
-            summary += (f"<p>Прежняя версия · {escape(before.manifest.n8n_published_version_id)}<br>"
-                        f"Новая версия · {escape(target.n8n_published_version_id)}<br>"
-                        f"Путь · {escape(target.webhook_path)}<br>Отпечаток · {target.publication_fingerprint}</p>"
-                        "<p>Подтверждаю, что назначение, вход и выход не изменились. Workflow по-прежнему "
-                        "только читает данные в прежних пределах. Если что-то изменилось, отклоните заявку "
-                        "и выберите «Обновить» с новым ID и путём.</p>")
+            summary += (tr("server.n8n.owner", "<p>Previous version · {0}<br>New version · {1}<br>Path · {2}<br>Fingerprint · {3}</p><p>I confirm that purpose, input and output are unchanged. The workflow remains read-only within its previous limits. If anything changed, reject the request and choose Update with a new ID and path.</p>").format(escape(before.manifest.n8n_published_version_id), escape(target.n8n_published_version_id), escape(target.webhook_path), target.publication_fingerprint))
         if change.action in ("create", "enable", "refresh") and target.effect == "read":
-            summary += ("<p>После включения ChatGPT с правом чтения сможет вызывать эту публикацию "
-                        "без нового подтверждения. Убедитесь, что она только читает данные.</p>")
+            summary += (tr("server.n8n.owner", "<p>After activation ChatGPT with read permission can call this publication without further approval. Verify that it only reads data.</p>"))
         if change.action == "update":
-            summary += "<details><summary>До обновления</summary>" + details(before.manifest) + "</details>"
+            summary += tr("server.n8n.owner", "<details><summary>Before update</summary>") + details(before.manifest) + "</details>"
         if change.action == "remove":
-            summary += "<p>Сам workflow сохранится в n8n.</p>"
+            summary += tr("server.n8n.owner", "<p>The workflow will remain in n8n.</p>")
         return self.confirmation(token, op, ACTIONS[change.action],
                                  f"{escape(change.registration_id)} · {old} → {after}", summary,
-                                 "Подтверждение меняет каталог. Сам workflow сейчас не запускается.",
+                                 tr("server.n8n.owner", "Approval changes the catalogue. The workflow will not run now."),
                                  change.action == "remove")
 
     def show_effect(self, token, op):
@@ -182,18 +185,10 @@ class Owner:
         target = self.reg.ops.changes.authorize(plan, plan.policy_epoch).manifest
         step, = plan.steps
         values = json.dumps(json.loads(step.input_json), ensure_ascii=False, indent=2)
-        summary = (f"<b>{escape(target.title)}</b><p>{escape(target.description)}</p>"
-                   f"<h2>Параметры запуска</h2><pre style='white-space:pre-wrap'>{escape(values)}</pre>"
-                   f"<p>Ключ запроса · {escape(plan.idempotency_key)}</p>"
-                   f"<details><summary>Проверить публикацию и операцию</summary>"
-                   f"Workflow n8n · {escape(target.n8n_workflow_id)}<br>"
-                   f"Версия · {escape(target.n8n_published_version_id)}<br>"
-                   f"Отпечаток · {step.publication_fingerprint}<br>"
-                   f"Операция · {plan.operation_id}<br>SHA-256 · {op.digest}</details>")
-        return self.confirmation(token, op, "Выполнить изменение",
-                                 f"{target.id} · редакция {target.revision}", summary,
-                                 "Вы разрешаете один запуск с этими параметрами. "
-                                 "После отправки остановить изменение может быть уже невозможно.", True)
+        summary = (tr("server.n8n.owner", "<b>{0}</b><p>{1}</p><h2>Run parameters</h2><pre style='white-space:pre-wrap'>{2}</pre><p>Request key · {3}</p><details><summary>Check publication and operation</summary>n8n workflow · {4}<br>Version · {5}<br>Fingerprint · {6}<br>Operation · {7}<br>SHA-256 · {8}</details>").format(escape(target.title), escape(target.description), escape(values), escape(plan.idempotency_key), escape(target.n8n_workflow_id), escape(target.n8n_published_version_id), step.publication_fingerprint, plan.operation_id, op.digest))
+        return self.confirmation(token, op, tr("server.n8n.owner", "Apply change"),
+                                 tr("server.n8n.owner", "{0} · revision {1}").format(target.id, target.revision), summary,
+                                 tr("server.n8n.owner", "You authorise one run with these parameters. Once submitted, the change may be impossible to stop."), True)
 
     def confirmation(self, token, op, action, heading, summary, warning, destructive):
         plan = op.plan
@@ -206,15 +201,7 @@ class Owner:
             challenges.pop(next(iter(challenges)))
         challenges[nonce] = (plan.operation_id, op.digest)
         danger = "danger" if destructive else ""
-        return page(action, f"""
-        <aside>{heading}</aside><p>{summary}</p>
-        <small>Устройство · {escape(plan.device_id)}<br>Решение до {expires}</small>
-        <p>{warning}</p>
-        <form method="post"><input type="hidden" name="challenge" value="{nonce}">
-        <input type="hidden" name="digest" value="{op.digest}">
-        <button class="primary {danger}" name="choice" value="approve">{action}</button>
-        <button name="choice" value="deny">Отклонить</button><br>
-        <button class="logout" name="choice" value="logout">Выйти из Marvin</button></form>""")
+        return page(action, tr("server.n8n.owner", "\n        <aside>{0}</aside><p>{1}</p>\n        <small>Device · {2}<br>Decide by {3}</small>\n        <p>{4}</p>\n        <form method=\"post\"><input type=\"hidden\" name=\"challenge\" value=\"{5}\">\n        <input type=\"hidden\" name=\"digest\" value=\"{6}\">\n        <button class=\"primary {7}\" name=\"choice\" value=\"approve\">{8}</button>\n        <button name=\"choice\" value=\"deny\">Deny</button><br>\n        <button class=\"logout\" name=\"choice\" value=\"logout\">Sign out of Marvin</button></form>").format(heading, summary, escape(plan.device_id), expires, warning, nonce, op.digest, danger, action))
 
     def root_form(self, token):
         shell = self.shell
@@ -235,11 +222,7 @@ class Owner:
             challenges[nonce] = (oid, op.digest)
             review = Review(plan=op.plan, command=command, form_nonce=nonce)
             packet = urlsafe_b64encode(review.model_dump_json().encode()).decode()
-            return f"""<h2>Ожидает решения · root</h2>
-            <p>Проверьте адрес доверенной страницы перед подписью.</p>
-            <form method="post" action="{escape(shell.review_origin)}/review">
-            <input type="hidden" name="review" value="{packet}">
-            <button type="submit">Проверить скрипт</button></form>"""
+            return tr("server.n8n.owner", "<h2>Pending decision · root</h2>\n            <p>Verify the trusted page address before signing.</p>\n            <form method=\"post\" action=\"{0}/review\">\n            <input type=\"hidden\" name=\"review\" value=\"{1}\">\n            <button type=\"submit\">Review script</button></form>").format(escape(shell.review_origin), packet)
         return ""
 
     def decide_root(self, token, fields):
@@ -269,7 +252,7 @@ class Owner:
             if fields["choice"] == "logout":
                 shell.close()
                 self.sessions.pop(token)
-                response = page("Вы вышли из Marvin")
+                response = page(tr("server.n8n.owner", "Signed out of Marvin"))
                 response.delete_cookie(COOKIE, secure=True, httponly=True)
                 return response
             shell.change_session(fields["choice"], int(fields["minutes"]))
@@ -279,26 +262,17 @@ class Owner:
         if len(challenges) >= 8:
             challenges.pop(next(iter(challenges)))
         challenges[nonce] = (ADMIN, shell.revision)
-        options = "".join(f'<option value="{m}"{" selected" if m == 60 else ""}>{m} минут</option>'
+        options = "".join(tr("server.n8n.owner", "<option value=\"{0}\"{1}>{2} minutes</option>").format(m, ' selected' if m == 60 else '', m)
                           for m in DURATIONS)
-        state = "Сессия закрыта"
-        actions = '<button class="primary" name="choice" value="open">Открыть сессию</button>'
+        state = tr("server.n8n.owner", "Session closed")
+        actions = tr("server.n8n.owner", "<button class=\"primary\" name=\"choice\" value=\"open\">Open session</button>")
         if shell.session:
             end = datetime.now(timezone.utc).timestamp() + shell.deadline - monotonic()
-            state = "Активна до " + datetime.fromtimestamp(end, timezone.utc).strftime("%d.%m %H:%M:%S UTC")
-            actions = ('<button class="primary" name="choice" value="extend">Продлить</button>'
-                       '<button class="primary danger" name="choice" value="close">Закрыть и остановить</button>')
+            state = tr("server.n8n.owner", "Active until ") + datetime.fromtimestamp(end, timezone.utc).strftime("%d.%m %H:%M:%S UTC")
+            actions = (tr("server.n8n.owner", "<button class=\"primary\" name=\"choice\" value=\"extend\">Extend</button><button class=\"primary danger\" name=\"choice\" value=\"close\">Close and stop</button>"))
         active = next(iter(shell.pending), None)
-        current = f"Операция · {active}" if active else "Нет активных команд"
-        response = page("Команды Linux", f"""
-        <aside><b>{state}</b><br>{current}</aside>{review}
-        <p>Все клиенты административного подключения смогут выполнять команды с правами
-        marvin-shell и читать результаты. Закрытие сессии остановит выполняемую команду.</p>
-        <small>Устройство · {escape(shell.core.device_id)}</small>
-        <form method="post"><input type="hidden" name="challenge" value="{nonce}">
-        <p><label>Срок от текущего момента <select name="minutes">{options}</select></label></p>
-        {actions}<br><button class="logout" name="choice" value="logout">Выйти из Marvin</button>
-        </form><a href="{ADMIN}">Обновить состояние</a>""")
+        current = tr("server.n8n.owner", "Operation · {0}").format(active) if active else tr("server.n8n.owner", "No active commands")
+        response = page(tr("server.n8n.owner", "Linux commands"), tr("server.n8n.owner", "\n        <aside><b>{0}</b><br>{1}</aside>{2}\n        <p>All administrative connection clients can run commands with marvin-shell privileges and read results. Closing the session stops the running command.</p>\n        <small>Device · {3}</small>\n        <form method=\"post\"><input type=\"hidden\" name=\"challenge\" value=\"{4}\">\n        <p><label>Duration from now <select name=\"minutes\">{5}</select></label></p>\n        {6}<br><button class=\"logout\" name=\"choice\" value=\"logout\">Sign out of Marvin</button>\n        </form><a href=\"{7}\">Refresh status</a>").format(state, current, review, escape(shell.core.device_id), nonce, options, actions, ADMIN))
 
         if review:
             response.headers["Referrer-Policy"] = "strict-origin"
@@ -317,11 +291,8 @@ class Owner:
             if self.session(token) is None:
                 if fields is not None:
                     raise ValueError("permission_denied")
-                label = "Войти и открыть план" if oid else "Войти"
-                return page("Вход владельца", f"""<form method="post"><label>Секрет Marvin
-                  <input name="secret" type="password" autocomplete="current-password" required></label>
-                  <p>На этом устройстве вход сохранится до 30 дней или до перезапуска сервера.</p>
-                  <button class="primary">{label}</button></form>""")
+                label = tr("server.n8n.owner", "Sign in and open plan") if oid else tr("server.n8n.owner", "Sign in")
+                return page(tr("server.n8n.owner", "Owner sign-in"), tr("server.n8n.owner", "<form method=\"post\"><label>Marvin secret\n                  <input name=\"secret\" type=\"password\" autocomplete=\"current-password\" required></label>\n                  <p>This device will stay signed in for up to 30 days or until the server restarts.</p>\n                  <button class=\"primary\">{0}</button></form>").format(label))
             if oid is None:
                 return self.shell_form(token, fields)
             op = self.reg.ops.get(oid, remote=True)
@@ -329,8 +300,8 @@ class Owner:
             if effect and fields is None:
                 if op.state == "awaiting_approval":
                     return self.show_effect(token, op)
-                return page("Решение больше не требуется",
-                            "<p>Проверьте итог в Marvin по номеру операции.</p><aside>" + oid + "</aside>")
+                return page(tr("server.n8n.owner", "Decision no longer required"),
+                            tr("server.n8n.owner", "<p>Check the result in Marvin using the operation number.</p><aside>") + oid + "</aside>")
             if not effect and (not isinstance(op.plan, RegistrationPlan) or op.plan.source != "management"
                     or op.plan.principal != self.management.principal):
                 raise ValueError("permission_denied")
@@ -345,7 +316,7 @@ class Owner:
                 if self.shell:
                     self.shell.close()
                 self.sessions.pop(token)
-                response = page("Вы вышли из Marvin")
+                response = page(tr("server.n8n.owner", "Signed out of Marvin"))
                 response.delete_cookie(COOKIE, secure=True, httponly=True)
                 return response
             if fields["choice"] not in ("approve", "deny") or op.state != "awaiting_approval":
@@ -357,8 +328,8 @@ class Owner:
             self.reg.ops.providers[op.plan.action].check_decision(op.plan)
         self.reg.ops.decide_browser(decision, self, token, fields["challenge"])
         if effect:
-            return page("Запуск одобрен" if decision.allow else "Запуск отклонён",
-                        "<p>Проверьте итог в Marvin по номеру операции.</p><aside>" + oid + "</aside>")
+            return page(tr("server.n8n.owner", "Run approved") if decision.allow else tr("server.n8n.owner", "Run denied"),
+                        tr("server.n8n.owner", "<p>Check the result in Marvin using the operation number.</p><aside>") + oid + "</aside>")
         return RedirectResponse(self.result + oid, 303, headers=HEADERS)
 
     async def __call__(self, scope, receive, send):
@@ -394,6 +365,6 @@ class Owner:
                 response = await asyncio.to_thread(self.handle, match[1] if match else None, token, fields)
         except Exception as exc:
             code = safe_error(exc)
-            message = ERRORS.get(code, "Проверьте вход и откройте заявку заново.")
-            response = page("Действие недоступно", f"<p>{message}</p>", 403)
+            message = ERRORS.get(code, tr("server.n8n.owner", "Check sign-in and reopen request."))
+            response = page(tr("server.n8n.owner", "Action unavailable"), f"<p>{message}</p>", 403)
         await response(scope, receive, send)

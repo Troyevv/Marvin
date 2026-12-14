@@ -30,12 +30,12 @@ ColumnLayout {
         Layout.fillWidth: true
         pad: 16
         SectionHeader {
-            glyph: "shield"; title: "Звания командира"
-            caption: profileView.profile.title === "Данные командира" ? "" : profileView.profile.title || ""
+            glyph: "shield"; title: qsTranslate("CommanderProfile", "Commander ranks")
+            caption: profileView.profile.title === qsTranslate("CommanderProfile", "Commander data") ? "" : profileView.profile.title || ""
         }
         Txt {
             visible: !profileView.ranks.length; Layout.fillWidth: true; size: 13; color: Theme.muted
-            text: "В журнале пока нет наблюдений о званиях"
+            text: qsTranslate("CommanderProfile", "No ranks in the Journal yet")
         }
         GridLayout {
             visible: profileView.ranks.length > 0
@@ -59,7 +59,7 @@ ColumnLayout {
                                 anchors.fill: parent; visible: !!rank.faction
                                 source: visible ? "ranks/" + rank.faction + ".png" : ""
                                 fillMode: Image.PreserveAspectFit; mipmap: true
-                                Accessible.name: "Эмблема организации " + rank.modelData.label
+                                Accessible.name: qsTranslate("CommanderProfile", "Organisation emblem ") + rank.modelData.label
                                 Accessible.role: Accessible.Graphic
                             }
                             Glyph {
@@ -85,7 +85,7 @@ ColumnLayout {
                     }
                     Txt {
                         Layout.fillWidth: true; visible: !rank.measured; size: 12; color: Theme.muted
-                        text: "Прогресс не наблюдался"
+                        text: qsTranslate("CommanderProfile", "Progress unknown")
                     }
                 }
             }
@@ -94,10 +94,10 @@ ColumnLayout {
 
     Card {
         Layout.fillWidth: true; pad: 16
-        SectionHeader { glyph: "gauge"; title: "Статистика пилота" }
+        SectionHeader { glyph: "gauge"; title: qsTranslate("CommanderProfile", "Pilot statistics") }
         Txt {
             Layout.fillWidth: true; visible: !profileView.stats.length; size: 13; color: Theme.muted
-            text: "Журнал пока не передал статистику пилота"
+            text: qsTranslate("CommanderProfile", "No pilot statistics in the Journal yet")
         }
         GridLayout {
             visible: profileView.stats.length > 0

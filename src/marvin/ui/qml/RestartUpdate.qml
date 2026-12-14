@@ -25,17 +25,17 @@ Popup {
         RowLayout {
             Layout.fillWidth: true
             Tile { glyph: prompt.handing ? "arrows-clockwise" : "check-circle"; ink: prompt.handing ? Theme.blue : Theme.green }
-            SectionTitle { Layout.fillWidth: true; title: prompt.handing ? "Передаём установку" : "Обновление готово"; subtitle: prompt.handing ? prompt.update.target || "" : (prompt.update.current || "") + " → " + (prompt.update.target || "") }
+            SectionTitle { Layout.fillWidth: true; title: prompt.handing ? qsTranslate("RestartUpdate", "Handing over installation") : qsTranslate("RestartUpdate", "Update ready"); subtitle: prompt.handing ? prompt.update.target || "" : (prompt.update.current || "") + " → " + (prompt.update.target || "") }
         }
         Txt { Layout.fillWidth: true; text: prompt.handing
-                ? "Открываем окно обновления. Если оно не появится, выберите «Восстановление Marvin» в меню «Пуск»."
-                : "Пакет проверен и сохранён. Для установки Marvin временно закроется и запустится снова." }
+                ? qsTranslate("RestartUpdate", "Opening update window. If it does not appear, choose Marvin Recovery in Start.")
+                : qsTranslate("RestartUpdate", "Package verified and saved. Marvin will close and restart to install it.") }
         Flow {
             Layout.fillWidth: true; spacing: 8
             visible: !prompt.handing
-            MarvinButton { objectName: "acceptUpdateRestart"; text: "Перезапустить и установить"; glyph: "arrows-clockwise"; variant: "primary"
+            MarvinButton { objectName: "acceptUpdateRestart"; text: qsTranslate("RestartUpdate", "Restart and install"); glyph: "arrows-clockwise"; variant: "primary"
                 onClicked: panel.updateAction("restart", prompt.update.consent) }
-            MarvinButton { objectName: "deferUpdateRestart"; text: "Позже"; onClicked: panel.updateAction("later", "") }
+            MarvinButton { objectName: "deferUpdateRestart"; text: qsTranslate("RestartUpdate", "Later"); onClicked: panel.updateAction("later", "") }
         }
     }
 }

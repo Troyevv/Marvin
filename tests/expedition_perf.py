@@ -47,7 +47,9 @@ def qt_journal(f, run):
     panel = FlightFixture("covas")
     panel.view = f.initial["flight"]
     panel.ui["section"] = "research"
+    from marvin.ui.language import install
     engine = QQmlApplicationEngine()
+    install("ru", engine)
     engine.rootContext().setContextProperty("panel", panel)
     engine.load(QUrl.fromLocalFile(str(Path(__file__).resolve().parents[1] /
                                       "src/marvin/ui/qml/FlightCommand.qml")))

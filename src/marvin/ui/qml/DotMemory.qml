@@ -19,7 +19,7 @@ Card {
             color: memory.ink
         }
         Txt {
-            text: "Оперативная память"
+            text: qsTranslate("DotMemory", "Memory")
             strong: true
             size: 20
             Layout.fillWidth: true
@@ -28,7 +28,7 @@ Card {
     RowLayout {
         Layout.fillWidth: true
         Txt {
-            text: memory.last ? memory.last.value.toLocaleString(Qt.locale("ru_RU"), "f", 1) + " %" : "—"
+            text: memory.last ? memory.last.value.toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", 1) + " %" : "—"
             strong: true
             size: 36
             color: memory.ink
@@ -37,7 +37,7 @@ Card {
             Layout.fillWidth: true
         }
         Txt {
-            text: memory.threshold != null ? "Порог  " + memory.threshold + " %" : ""
+            text: memory.threshold != null ? qsTranslate("DotMemory", "Threshold  ") + memory.threshold + " %" : ""
             color: Theme.muted
         }
     }
@@ -105,6 +105,6 @@ Card {
         Layout.fillWidth: true
         size: 14
         color: Theme.muted
-        text: !memory.observing ? "Наблюдение приостановлено" : memory.source === "degraded" ? "Ошибка источника" : !memory.last ? "Измерений пока нет" : (memory.last.freshness === "fresh" ? "Последнее измерение" : "Последнее известное значение") + " · " + Categories.stamp(memory.last.observed_at)
+        text: !memory.observing ? qsTranslate("DotMemory", "Monitoring paused") : memory.source === "degraded" ? qsTranslate("DotMemory", "Source error") : !memory.last ? qsTranslate("DotMemory", "No measurements yet") : (memory.last.freshness === "fresh" ? qsTranslate("DotMemory", "Last measurement") : qsTranslate("DotMemory", "Last known value")) + " · " + Categories.stamp(memory.last.observed_at)
     }
 }

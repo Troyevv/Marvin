@@ -1,5 +1,9 @@
 """Project the current sampler from ordered Journal evidence, never saved UI state."""
 
+from marvin.core import language
+from marvin.core.language import tr
+from .player_labels import localised
+
 import json
 import math
 from datetime import UTC, datetime, timedelta
@@ -149,6 +153,11 @@ def cycles(db, base, session, address, start, facts, sources):
         }
         if not obs["species"] or not obs["genus"]:
             continue
+        if language.current() == "en":
+            ref = identify(obs) or {}
+            for field in ("genus_name", "variant_name", "species_name"):
+                obs[field] = localised(obs[field]) or None
+            obs["species_name"] = ref.get("name") or obs["species_name"]
         key = bid, obs["genus"].casefold(), obs["species"].casefold()
         stamp = row["source_time"]
         event = key, stage, moment(stamp)
@@ -181,7 +190,7 @@ def cycles(db, base, session, address, start, facts, sources):
                 base_cr=ref.get("base_cr"),
                 distance_m=ref.get("distance_m"),
                 id=ref.get("id"),
-                appearance=ref.get("appearance_ru"),
+                appearance=ref.get(f"appearance_{language.current()}"),
                 habitat=habitat(ref.get("conditions", {})),
             )
             item.setdefault("cycles", {})[key] = cycle
@@ -228,28 +237,28 @@ def episode(science, change):
     if (b["skipped"] or c["genus"] in b["skipped_genera"]) and c["state"] != "complete":
         return
     if c["state"] == "complete":
-        message = "Анализ завершён"
+        message = tr("edgpt.surface", "Analysis complete")
         if c["base_cr"]:
-            message += " · база " + number(c["base_cr"], " CR")
+            message += tr("edgpt.surface", " · base ") + number(c["base_cr"], " CR")
     elif progress == 3:
-        message = "Ожидается анализ"
+        message = tr("edgpt.surface", "Awaiting analysis")
     elif progress is None:
-        message = "Проба взята · начало цикла неизвестно"
+        message = tr("edgpt.surface", "Sample taken · cycle start unknown")
     else:
-        message = "Проба взята"
+        message = tr("edgpt.surface", "Sample taken")
         if c["distance_m"]:
-            message += f" · отойдите на {c['distance_m']} м"
+            message += tr("edgpt.surface", " · move {0} m away").format(c['distance_m'])
     value = f"{progress} / 3" if progress else "—"
     instrument = Instrument(
         "scan",
         "pulse",
-        "ОБРАЗЦЫ",
+        tr("edgpt.surface", "SAMPLES"),
         value,
         state=message,
         tone="success" if c["state"] == "complete" else "normal",
     )
     card = Card(
-        "exploration", c["name"] or "Органический образец", message, priority=2, instrument=instrument
+        "exploration", c["name"] or tr("edgpt.surface", "Organic sample"), message, priority=2, instrument=instrument
     ).wire(change)
     return dict(
         card,

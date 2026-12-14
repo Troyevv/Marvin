@@ -14,7 +14,7 @@ ColumnLayout {
         Glyph { symbol: View.icons[line.entry.kind]; color: Theme.blue; Layout.preferredWidth: 19; Layout.preferredHeight: 19 }
         Txt { Layout.fillWidth: true; Layout.minimumWidth: 0; text: line.entry.title || ""; maximumLineCount: 2; elide: Text.ElideRight }
         StatusLabel { visible: line.width >= 460 && !!line.entry.status; Layout.maximumWidth: line.width * .32; label: line.entry.status || ""; ink: Theme.stateInk(line.entry.state) }
-        MarvinButton { glyph: "caret-right"; variant: "ghost"; hint: "Подробнее"; implicitHeight: 30; onClicked: line.picked() }
+        MarvinButton { glyph: "caret-right"; variant: "ghost"; hint: qsTranslate("ActivityRow", "Details"); implicitHeight: 30; onClicked: line.picked() }
     }
     StatusLabel { visible: line.width < 460 && !!line.entry.status; Layout.fillWidth: true; Layout.leftMargin: 46; label: line.entry.status || ""; ink: Theme.stateInk(line.entry.state) }
 }

@@ -48,7 +48,9 @@ def capture(output):
         try:
             for theme in ("marvin","covas"):
                 control.preference("assistant", theme)
+                from marvin.ui.language import install
                 engine = QQmlApplicationEngine()
+                install("ru", engine)
                 panel = window.Acceptance("secret-token",theme,fixture.root)
                 engine.rootContext().setContextProperty("panel",panel)
                 engine.load(QUrl.fromLocalFile(str(Path(window.__file__).resolve().parents[1]/"ui/qml/PrTesting.qml")))

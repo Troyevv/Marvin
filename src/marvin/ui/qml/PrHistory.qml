@@ -23,7 +23,7 @@ Card {
     }
     MarvinButton {
         objectName: "historyToggle"
-        text: (archive.expanded ? "Скрыть историю" : "История приёмки") + " · PR #" + archive.number
+        text: (archive.expanded ? qsTranslate("PrHistory", "Hide history") : qsTranslate("PrHistory", "Test history")) + " · PR #" + archive.number
         count: archive.history.entries?.length || 0
         variant: "link"
         onClicked: { archive.expanded = !archive.expanded; archive.reload() }
@@ -55,7 +55,7 @@ Card {
                 }
                 MarvinButton {
                     objectName: "historyReport" + index
-                    text: "Открыть отчёт"
+                    text: qsTranslate("PrHistory", "Open report")
                     Accessible.name: text + " · " + modelData.version + " · " + modelData.outcome
                     onClicked: archive.openReport(panel.reviews.report(archive.number, modelData.index))
                 }
@@ -65,35 +65,35 @@ Card {
         Txt {
             Layout.fillWidth: true; color: Theme.muted
             text: archive.history.entries?.length
-                  ? "История хранится без срока и отдельно от тестовых архивов."
-                  : "Сохранённых проверок пока нет."
+                  ? qsTranslate("PrHistory", "History is kept indefinitely, separately from test archives.")
+                  : qsTranslate("PrHistory", "No saved tests yet.")
         }
         MarvinButton {
             objectName: "historyDelete"
             visible: !!archive.history.removable && !archive.deleting
             enabled: !panel.reviews.pendingSave
             variant: "danger"
-            text: "Удалить историю PR…"
+            text: qsTranslate("PrHistory", "Delete PR history…")
             onClicked: { archive.deleting = archive.number; cancel.forceActiveFocus() }
         }
         Card {
             visible: archive.deleting > 0
             Layout.fillWidth: true; pad: 12; color: Theme.raised
-            Txt { text: "Удалить историю PR #" + archive.deleting + "?"; strong: true; color: Theme.amber }
+            Txt { text: qsTranslate("PrHistory", "Delete history for PR #") + archive.deleting + "?"; strong: true; color: Theme.amber }
             Txt {
                 Layout.fillWidth: true
-                text: "Завершённые решения и отчёты этого PR будут удалены. Черновики и локальные сборки сохранятся."
+                text: qsTranslate("PrHistory", "Completed decisions and reports for this PR will be deleted. Drafts and local builds will remain.")
             }
             RowLayout {
                 MarvinButton {
                     id: cancel
                     objectName: "historyCancel"
-                    text: "Отмена"
+                    text: qsTranslate("PrHistory", "Cancel")
                     onClicked: archive.deleting = 0
                 }
                 MarvinButton {
                     objectName: "historyConfirm"
-                    text: "Удалить историю"; variant: "danger"
+                    text: qsTranslate("PrHistory", "Delete history"); variant: "danger"
                     enabled: archive.deleting === archive.number && !panel.reviews.pendingSave
                     onClicked: panel.reviews.removeCompleted(archive.deleting)
                 }

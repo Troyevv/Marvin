@@ -18,13 +18,13 @@ Card {
             Layout.preferredHeight: 48
         }
         Txt {
-            text: "Фоновая активность"
+            text: qsTranslate("DotActivity", "Background activity")
             size: 21
             strong: true
             Layout.fillWidth: true
         }
         MarvinButton {
-            text: "Запросы"
+            text: qsTranslate("DotActivity", "Requests")
             glyph: "chat-text"
             onClicked: controller.tab = 3
         }
@@ -38,20 +38,20 @@ Card {
             model: [
                 {
                     icon: "pulse",
-                    name: "Последнее событие",
-                    summary: activity.latest.summary || "Наблюдений пока нет",
+                    name: qsTranslate("DotActivity", "Last event"),
+                    summary: activity.latest.summary || qsTranslate("DotActivity", "No observations yet"),
                     at: activity.latest.observed_at
                 },
                 {
                     icon: "book-open",
-                    name: "Публикация брифинга",
-                    summary: activity.posted.id ? "Сводка сохранена" : "Публикаций пока нет",
+                    name: qsTranslate("DotActivity", "Briefing publication"),
+                    summary: activity.posted.id ? qsTranslate("DotActivity", "Summary saved") : qsTranslate("DotActivity", "No publications yet"),
                     at: activity.posted.received
                 },
                 {
                     icon: "chat-text",
-                    name: "Удалённое уведомление",
-                    summary: activity.snapshot.last_displayed ? "Показ подтверждён" : "Показ пока не подтверждён",
+                    name: qsTranslate("DotActivity", "Remote notification"),
+                    summary: activity.snapshot.last_displayed ? qsTranslate("DotActivity", "Display confirmed") : qsTranslate("DotActivity", "Display unconfirmed"),
                     at: activity.snapshot.last_displayed
                 }
             ]

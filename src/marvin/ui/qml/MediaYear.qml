@@ -24,7 +24,7 @@ Item {
     implicitHeight:footer.y+footer.height+24
     MediaScene { anchors.fill:parent;story:true }
     MediaBrand { x:year.margin;y:24;px:year.tiny?10:14 }
-    MediaButton { objectName:"yearReturn";x:parent.width-year.margin-width;y:16;px:14;height:36;text:"Моя музыка";symbol:year.tiny?"":"caret-left";onClicked:year.p.back() }
+    MediaButton { objectName:"yearReturn";x:parent.width-year.margin-width;y:16;px:14;height:36;text:qsTranslate("MediaYear", "My music");symbol:year.tiny?"":"caret-left";onClicked:year.p.back() }
     MediaButton {
         x:year.margin;y:62;px:14;height:34;visible:year.p.years.length>1;text:year.date+"  ›"
         onClicked:{
@@ -37,7 +37,7 @@ Item {
         x:year.small?year.margin+96:year.margin;y:year.small?62:28
         width:year.room-(year.small?96:0);height:34;horizontalAlignment:Text.AlignHCenter
         font.letterSpacing:year.tiny?1:3;px:24;fontSizeMode:Text.HorizontalFit;minimumPixelSize:13
-        text:({cover:"Итоги года",favorites:"Любимые",rhythm:"Ритм года",games:"Музыка в играх",empty:"Итоги года"})[year.current]
+        text:({cover:qsTranslate("MediaYear", "Year in review"),favorites:qsTranslate("MediaYear", "Favourites"),rhythm:qsTranslate("MediaYear", "Yearly rhythm"),games:qsTranslate("MediaYear", "Music in games"),empty:qsTranslate("MediaYear", "Year in review")})[year.current]
     }
     Item {
         id:stage;anchors.fill:parent
@@ -48,7 +48,7 @@ Item {
         MediaNumerals { visible:year.intro;anchors.horizontalCenter:parent.horizontalCenter;y:year.artTop-22;width:Math.min(900,year.room);height:width*.31;year:year.date }
         MediaText {
             anchors.centerIn:parent;width:year.room;wrapMode:Text.Wrap;horizontalAlignment:Text.AlignHCenter;visible:year.current==="empty";px:28
-            text:year.p.loading?"Подводим итоги…":"Нет прослушиваний за "+year.date+" год"
+            text:year.p.loading?qsTranslate("MediaYear", "Preparing your review…"):qsTranslate("MediaYear", "No plays in ")+year.date+qsTranslate("MediaYear", " year")
         }
         Repeater {
             model:year.current==="empty"||year.current==="rhythm"?0:year.intro?Math.min(3,year.d.tracks?.length||0):1
@@ -77,20 +77,20 @@ Item {
         }
         Column {
             id:introInfo;visible:year.intro;y:year.artBottom+18;width:parent.width;spacing:4
-            MediaText { anchors.horizontalCenter:parent.horizontalCenter;px:17;font.letterSpacing:2;text:"Музыка вашего "+year.date }
+            MediaText { anchors.horizontalCenter:parent.horizontalCenter;px:17;font.letterSpacing:2;text:qsTranslate("MediaYear", "Your music in ")+year.date }
             MediaText { anchors.horizontalCenter:parent.horizontalCenter;width:year.room;height:76;horizontalAlignment:Text.AlignHCenter;px:60;fontSizeMode:Text.HorizontalFit;minimumPixelSize:20;strong:true;text:M.duration(year.d.ms) }
             MediaText { anchors.horizontalCenter:parent.horizontalCenter;width:year.room;horizontalAlignment:Text.AlignHCenter;fontSizeMode:Text.HorizontalFit;minimumPixelSize:14;px:19;font.letterSpacing:3;text:(year.d.artists?.[0]?.name||"").toUpperCase() }
-            MediaText { anchors.horizontalCenter:parent.horizontalCenter;px:15;color:year.p.ink;text:year.d.artists?.length?"Артист года":"" }
+            MediaText { anchors.horizontalCenter:parent.horizontalCenter;px:15;color:year.p.ink;text:year.d.artists?.length?qsTranslate("MediaYear", "Artist of the year"):"" }
         }
         Column {
             id:favoriteInfo;visible:year.favorite || year.current==="games";y:year.artBottom+24;spacing:10;width:parent.width
             MediaText { anchors.horizontalCenter:parent.horizontalCenter;width:year.room;horizontalAlignment:Text.AlignHCenter;px:40;fontSizeMode:Text.HorizontalFit;minimumPixelSize:20;strong:true;text:year.main?.name||"" }
-            MediaText { anchors.horizontalCenter:parent.horizontalCenter;width:year.room;horizontalAlignment:Text.AlignHCenter;px:22;fontSizeMode:Text.HorizontalFit;minimumPixelSize:14;text:year.favorite?year.main?.artist||"":M.duration(year.main?.ms)+"   ·   Время прослушивания";color:year.p.ink }
+            MediaText { anchors.horizontalCenter:parent.horizontalCenter;width:year.room;horizontalAlignment:Text.AlignHCenter;px:22;fontSizeMode:Text.HorizontalFit;minimumPixelSize:14;text:year.favorite?year.main?.artist||"":M.duration(year.main?.ms)+qsTranslate("MediaYear", "   ·   Listening time");color:year.p.ink }
             Row {
                 anchors.horizontalCenter:parent.horizontalCenter;spacing:16;visible:year.favorite&&!!year.d.albums?.length
                 MediaCover { width:76;cover:year.d.albums?.[0]?.cover||"" }
                 Column {
-                    MediaText { px:13;text:"АЛЬБОМ ГОДА";font.letterSpacing:2 }
+                    MediaText { px:13;text:qsTranslate("MediaYear", "ALBUM OF THE YEAR");font.letterSpacing:2 }
                     MediaText { width:Math.min(year.room-92,implicitWidth);px:23;strong:true;text:year.d.albums?.[0]?.name||"" }
                     MediaText { width:Math.min(year.room-92,implicitWidth);px:15;text:year.d.albums?.[0]?.artist||"" }
                 }
@@ -99,8 +99,8 @@ Item {
         Column {
             id:rhythmInfo;visible:year.current==="rhythm";width:parent.width;y:year.artTop+108;spacing:12
             MediaText { anchors.horizontalCenter:parent.horizontalCenter;width:year.room;horizontalAlignment:Text.AlignHCenter;fontSizeMode:Text.HorizontalFit;minimumPixelSize:20;px:55;strong:true;text:M.duration(year.d.records?.[1]?.ms) }
-            MediaText { anchors.horizontalCenter:parent.horizontalCenter;width:year.room;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;px:20;text:"Самая музыкальная неделя   ·   "+(year.d.records?.[1]?.date||"") }
-            MediaChart { anchors.horizontalCenter:parent.horizontalCenter;width:Math.min(960,year.room);height:164;values:year.d.months||[];labels:["Янв","Фев","Мар","Апр","Май","Июн","Июл","Авг","Сен","Окт","Ноя","Дек"] }
+            MediaText { anchors.horizontalCenter:parent.horizontalCenter;width:year.room;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;px:20;text:qsTranslate("MediaYear", "Top listening week   ·   ")+(year.d.records?.[1]?.date||"") }
+            MediaChart { anchors.horizontalCenter:parent.horizontalCenter;width:Math.min(960,year.room);height:164;values:year.d.months||[];labels:[qsTranslate("MediaYear", "Jan"),qsTranslate("MediaYear", "Feb"),qsTranslate("MediaYear", "Mar"),qsTranslate("MediaYear", "Apr"),qsTranslate("MediaYear", "May"),qsTranslate("MediaYear", "Jun"),qsTranslate("MediaYear", "Jul"),qsTranslate("MediaYear", "Aug"),qsTranslate("MediaYear", "Sep"),qsTranslate("MediaYear", "Oct"),qsTranslate("MediaYear", "Nov"),qsTranslate("MediaYear", "Dec")] }
         }
     }
     onCurrentChanged:if(panel.preferences.mediaMotion&&panel.preferences.animations)reveal.restart()
@@ -114,14 +114,14 @@ Item {
             x:year.small?0:(parent.width-width)/2;spacing:4
             Repeater {
                 model:year.chapters.length
-                MediaButton { required property int index;width:year.tiny?23:32;height:40;flatInk:true;hint:"Глава "+(index+1);onClicked:year.p.chapter=index
+                MediaButton { required property int index;width:year.tiny?23:32;height:40;flatInk:true;hint:qsTranslate("MediaYear", "Chapter ")+(index+1);onClicked:year.p.chapter=index
                     Rectangle { anchors.centerIn:parent;width:parent.width-3;height:6;radius:3;color:Qt.alpha(year.p.ink,parent.index===year.p.chapter?1:.3) }
                 }
             }
         }
         MediaButton {
             objectName:"mediaYearNext";anchors.right:parent.right;height:40;width:year.tiny?117:160;px:16
-            text:year.p.chapter+1>=year.chapters.length?"Завершить":"Далее    →"
+            text:year.p.chapter+1>=year.chapters.length?qsTranslate("MediaYear", "Finish"):qsTranslate("MediaYear", "Next    →")
             onClicked:if(year.p.chapter+1>=year.chapters.length)year.p.back();else year.p.chapter++
         }
     }

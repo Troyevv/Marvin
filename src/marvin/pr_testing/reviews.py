@@ -1,4 +1,6 @@
 """User decisions owned solely by the installed supervisor under session.lock."""
+
+from marvin.core.language import messages, tr
 from collections import Counter
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -12,12 +14,30 @@ from pydantic import Field, PositiveInt, model_validator
 from marvin.core.config import Model, atomic_write
 from .artifacts import Build, REPO
 
-MARKS = ("Не проверено", "Пройдено", "Не пройдено")
+
+def marks():
+    return (tr("pr_testing.reviews", "Not tested"), tr("pr_testing.reviews", "Passed"), tr("pr_testing.reviews", "Failed"))
+
+
 OUTCOMES = ("Принято", "Нужны исправления", "Без решения")
-MANUAL = "Сценарии, проверенные вручную"
-FRESH = {"current": "Текущая ревизия", "previous": "Прежняя ревизия",
-         "unknown": "Актуальность не подтверждена"}
+
+
+def manual():
+    return tr("pr_testing.reviews", "Manually tested scenarios")
+
+
+@messages
+def FRESH():
+    return {"current": tr("pr_testing.reviews", "Current revision"), "previous": tr("pr_testing.reviews", "Earlier revision"),
+             "unknown": tr("pr_testing.reviews", "Freshness unverified")}
+
+
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
+def outcome_label(value):
+    return dict(zip(OUTCOMES, (tr("pr_testing.reviews", "Accepted"), tr("pr_testing.reviews", "Changes required"),
+                               tr("pr_testing.reviews", "No verdict")), strict=True)).get(value, value)
 
 
 class Item(Model):
@@ -41,7 +61,7 @@ def clean(value):
         r"(?i)https?://\S+|(?:[a-z]:[\\/]|\\\\|/(?:home|Users)/)[^\r\n]*|"
         r"(?:gh[pousr]_|github_pat_|sk-)[\w-]+|"
         r"\b(?:bearer\s+|(?:token|password|secret|api[_-]?key)\s*[:=]\s*)\S+",
-        "[скрыто]", value)
+        tr("pr_testing.reviews", "[hidden]"), value)
 
 
 class Attempt(Model):
@@ -81,16 +101,16 @@ class Attempt(Model):
     def report(self):
         b = self.build
         return "\n".join([
-            f"Приёмка PR #{b.pr} · {clean(b.title)}",
-            f"Проверенная ревизия: {b.revision}", f"Head: {b.head}",
-            f"Версия сборки: {b.release} · Actions {b.run}, попытка {b.attempt}, артефакт {b.artifact}",
+            tr("pr_testing.reviews", "PR #{0} testing · {1}").format(b.pr, clean(b.title)),
+            tr("pr_testing.reviews", "Tested revision: {0}").format(b.revision), f"Head: {b.head}",
+            tr("pr_testing.reviews", "Build version: {0} · Actions {1}, attempt {2}, artifact {3}").format(b.release, b.run, b.attempt, b.artifact),
             f"SHA-256 Portable: {self.payload}",
-            f"Актуальность на момент записи: {FRESH[self.freshness]} · {self.updated}",
-            "", "Результаты проверок",
-            *(f"- {clean(i.text or MANUAL)} — {MARKS[i.mark]}" + (" · " + clean(i.note) if i.note else "")
+            tr("pr_testing.reviews", "Revision status at recording: {0} · {1}").format(FRESH[self.freshness], self.updated),
+            "", tr("pr_testing.reviews", "Test results"),
+            *(f"- {clean(i.text or manual())} — {marks()[i.mark]}" + (" · " + clean(i.note) if i.note else "")
               for i in self.items),
-            "", "Общие замечания: " + (clean(self.notes) or "нет"),
-            "Итог: " + (self.outcome or "Черновик"),
+            "", tr("pr_testing.reviews", "General comments: ") + (clean(self.notes) or tr("pr_testing.reviews", "none")),
+            tr("pr_testing.reviews", "Verdict: ") + (outcome_label(self.outcome) or tr("pr_testing.reviews", "Draft")),
         ])
 
 

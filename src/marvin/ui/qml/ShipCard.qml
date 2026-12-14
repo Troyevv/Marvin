@@ -14,12 +14,12 @@ Rectangle {
 
     function measurement(value, unit, digits) {
         return typeof value === "number" && isFinite(value)
-                ? value.toLocaleString(Qt.locale("ru_RU"), "f", digits) + unit : "Нет показания"
+                ? value.toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", digits) + unit : qsTranslate("ShipCard", "No reading")
     }
     function capacity(value, maximum) {
-        if (typeof maximum !== "number") return measurement(value, " т", 1)
-        if (typeof value !== "number") return "Ёмкость " + measurement(maximum, " т", 1)
-        return measurement(value, "", 1) + " / " + measurement(maximum, " т", 1)
+        if (typeof maximum !== "number") return measurement(value, qsTranslate("ShipCard", " t"), 1)
+        if (typeof value !== "number") return qsTranslate("ShipCard", "Capacity ") + measurement(maximum, qsTranslate("ShipCard", " t"), 1)
+        return measurement(value, "", 1) + " / " + measurement(maximum, qsTranslate("ShipCard", " t"), 1)
     }
     component Gauge: ColumnLayout {
         required property string label
@@ -71,15 +71,15 @@ Rectangle {
             }
             ShipHologram {
                 anchors.fill: parent; anchors.margins: 10
-                symbol: card.ship.silhouette || "unknown"; model: card.ship.model || "Неизвестный корабль"
+                symbol: card.ship.silhouette || "unknown"; model: card.ship.model || qsTranslate("ShipCard", "Unknown ship")
             }
         }
         ColumnLayout {
             Layout.fillWidth: true
             Layout.preferredWidth: 420
             spacing: 7
-            Txt { Layout.fillWidth: true; text: card.ship.manufacturer || "Производитель неизвестен"; size: 13; font.letterSpacing: 1.1; color: card.ink }
-            Txt { Layout.fillWidth: true; text: card.ship.model || "Неизвестная модель"; size: card.narrow ? 28 : 35; strong: true }
+            Txt { Layout.fillWidth: true; text: card.ship.manufacturer || qsTranslate("ShipCard", "Unknown manufacturer"); size: 13; font.letterSpacing: 1.1; color: card.ink }
+            Txt { Layout.fillWidth: true; text: card.ship.model || qsTranslate("ShipCard", "Unknown model"); size: card.narrow ? 28 : 35; strong: true }
             RowLayout {
                 Layout.fillWidth: true
                 visible: !!card.ship.callsign || !!card.ship.ident
@@ -90,14 +90,14 @@ Rectangle {
             GridLayout {
                 columns: 2; columnSpacing: 18; rowSpacing: 10
                 uniformCellWidths: true; Layout.fillWidth: true
-                Gauge { label: "Корпус"; glyph: "shield"; tone: card.ship.hull != null && card.ship.hull < 40 ? Theme.danger : Theme.green; reading: card.measurement(card.ship.hull, " %", 0); percent: card.ship.hull }
-                Gauge { label: "Щиты"; glyph: "shield-check"; tone: card.ship.shields === "Подняты" ? Theme.green : card.ship.shields === "Опущены" ? Theme.amber : Theme.muted; reading: card.ship.shields || "Состояние не наблюдалось" }
-                Gauge { label: "Основной бак"; glyph: "gas-pump"; reading: card.capacity(card.ship.fuel, card.ship.fuel_capacity)
+                Gauge { label: qsTranslate("ShipCard", "Hull"); glyph: "shield"; tone: card.ship.hull != null && card.ship.hull < 40 ? Theme.danger : Theme.green; reading: card.measurement(card.ship.hull, " %", 0); percent: card.ship.hull }
+                Gauge { label: qsTranslate("ShipCard", "Shields"); glyph: "shield-check"; tone: card.ship.shields === qsTranslate("ShipCard", "Up") ? Theme.green : card.ship.shields === qsTranslate("ShipCard", "Down") ? Theme.amber : Theme.muted; reading: card.ship.shields || qsTranslate("ShipCard", "Status unobserved") }
+                Gauge { label: qsTranslate("ShipCard", "Main tank"); glyph: "gas-pump"; reading: card.capacity(card.ship.fuel, card.ship.fuel_capacity)
                     percent: typeof card.ship.fuel === "number" && card.ship.fuel_capacity > 0 ? 100*card.ship.fuel/card.ship.fuel_capacity : null }
-                Gauge { label: "Грузовой отсек"; glyph: "package"; reading: card.capacity(card.ship.cargo, card.ship.cargo_capacity)
+                Gauge { label: qsTranslate("ShipCard", "Cargo hold"); glyph: "package"; reading: card.capacity(card.ship.cargo, card.ship.cargo_capacity)
                     percent: typeof card.ship.cargo === "number" && card.ship.cargo_capacity > 0 ? 100*card.ship.cargo/card.ship.cargo_capacity : null }
-                Gauge { label: "Макс. дальность прыжка"; reading: card.measurement(card.ship.jump, " св. л.", 2) }
-                Gauge { label: "Масса без груза"; reading: card.measurement(card.ship.mass, " т", 1) }
+                Gauge { label: qsTranslate("ShipCard", "Max jump range"); reading: card.measurement(card.ship.jump, qsTranslate("ShipCard", " ly"), 2) }
+                Gauge { label: qsTranslate("ShipCard", "Unladen mass"); reading: card.measurement(card.ship.mass, qsTranslate("ShipCard", " t"), 1) }
             }
         }
     }

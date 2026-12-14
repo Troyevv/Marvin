@@ -1,4 +1,6 @@
 """Profile-owned first-run progress. Secrets and access decisions have their own owners."""
+
+from marvin.core.language import tr
 import base64
 import os
 import platform
@@ -53,7 +55,7 @@ class Onboarding:
             ):
                 self.save("welcome", "new")
         except (OSError, ValueError):
-            self.problem = "Не удалось прочитать ход настройки. Настройки подключения и данные доступны отдельно."
+            self.problem = tr("core.onboarding", "Could not read setup progress. Connection settings and data remain accessible separately.")
 
     def save(self, step: Step, mode: Mode):
         if self.problem:

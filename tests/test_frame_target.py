@@ -63,7 +63,9 @@ if __name__ == "__main__":
     from frame_target import first_open_complete
 
     app = QApplication([])
+    from marvin.ui.language import install
     engine = QQmlApplicationEngine()
+    install("ru", engine)
     engine.loadData(b'''import QtQuick
     Window {
         property bool firstExposure: true

@@ -24,18 +24,18 @@ ColumnLayout {
         else olderPage = null;
     }
     readonly property var names: ({
-            pending: "Отправка",
-            sent: "Ожидаем ответ",
-            running: "Получатель работает над запросом",
-            answered: "Ответ получен",
-            failed: "Ошибка доставки",
-            interrupted: "Прервано перезапуском",
-            cancelled: "Запрос отменён",
-            lease_expired: "Срок регистрации получателя истёк",
-            revoked: "Запрос отменён после отзыва доступа",
-            module_disabled: "Запрос остановлен вместе с Dot",
-            recipient_changed: "Запрос завершён при смене получателя",
-            expired: "Время ожидания истекло"
+            pending: qsTranslate("DotRequests", "Sending"),
+            sent: qsTranslate("DotRequests", "Awaiting response"),
+            running: qsTranslate("DotRequests", "Recipient processing request"),
+            answered: qsTranslate("DotRequests", "Response received"),
+            failed: qsTranslate("DotRequests", "Delivery failed"),
+            interrupted: qsTranslate("DotRequests", "Interrupted by restart"),
+            cancelled: qsTranslate("DotRequests", "Request cancelled"),
+            lease_expired: qsTranslate("DotRequests", "Recipient registration expired"),
+            revoked: qsTranslate("DotRequests", "Request cancelled after access revocation"),
+            module_disabled: qsTranslate("DotRequests", "Request stopped with Dot"),
+            recipient_changed: qsTranslate("DotRequests", "Request ended on recipient change"),
+            expired: qsTranslate("DotRequests", "Request timed out")
         })
     readonly property bool failure: ["failed", "interrupted", "expired", "revoked", "module_disabled", "recipient_changed","lease_expired"].includes(last.state)
     readonly property int stage: last.state === "answered" ? 3 : ["sent","running"].includes(last.state) ? 2 : last.state === "pending" ? 1 : 0
@@ -44,9 +44,9 @@ ColumnLayout {
     DotHeader {
         Layout.fillWidth: true
         icon: "chat-text"
-        kicker: "Запрос с устройства"
-        title: page.isolated ? "Ручные запросы приостановлены" : page.names[page.last.state] || (page.snapshot.pending_url ? "Подтвердите получателя" : page.snapshot.subscribed ? "Можно отправить запрос" : "Подписка отсутствует")
-        detail: page.isolated ? Categories.isolated + ". История доступна для просмотра." : page.failure ? (page.last.state === "expired" ? "В срок не пришёл коррелированный ответ. При необходимости отправьте новый запрос." : "Проверьте подписку и доступность получателя перед следующей отправкой.") : page.last.state === "running" ? "Получатель подтвердил начало работы над этим запросом." : page.last.state === "sent" ? "Получатель принял событие. Ответ появится в истории этого устройства." : page.last.state === "answered" ? "Ответ сохранён вместе с исходным вопросом." : page.snapshot.subscribed ? "Введите вопрос и отправьте его Dot." : "Подключите фонового получателя и подтвердите его адрес на этом устройстве."
+        kicker: qsTranslate("DotRequests", "Request from device")
+        title: page.isolated ? qsTranslate("DotRequests", "Manual requests paused") : page.names[page.last.state] || (page.snapshot.pending_url ? qsTranslate("DotRequests", "Confirm recipient") : page.snapshot.subscribed ? qsTranslate("DotRequests", "Ready to send") : qsTranslate("DotRequests", "No subscription"))
+        detail: page.isolated ? Categories.isolated() + qsTranslate("DotRequests", ". History is available.") : page.failure ? (page.last.state === "expired" ? qsTranslate("DotRequests", "No matching response arrived in time. Send a new request if needed.") : qsTranslate("DotRequests", "Check subscription and recipient availability before sending again.")) : page.last.state === "running" ? qsTranslate("DotRequests", "Recipient confirmed work on this request.") : page.last.state === "sent" ? qsTranslate("DotRequests", "Recipient accepted the event. The response will appear in this device’s history.") : page.last.state === "answered" ? qsTranslate("DotRequests", "Response saved with original question.") : page.snapshot.subscribed ? qsTranslate("DotRequests", "Enter a question and send it to Dot.") : qsTranslate("DotRequests", "Connect a background recipient and confirm its address on this device.")
         ink: page.isolated ? Theme.muted : page.failure ? Theme.danger : page.last.state === "answered" ? Theme.green : Theme.blue
         DotSync {
             visible: page.controller.wide
@@ -105,7 +105,7 @@ ColumnLayout {
                 }
             }
             Txt {
-                text: "Запрос  →  Доставка  →  Ответ"
+                text: qsTranslate("DotRequests", "Request  →  Delivery  →  Response")
                 color: Theme.muted
                 size: 13
             }
@@ -121,7 +121,7 @@ ColumnLayout {
             Layout.preferredWidth: 550
             Layout.alignment: Qt.AlignTop
             Txt {
-                text: "Получатель"
+                text: qsTranslate("DotRequests", "Recipient")
                 strong: true
                 size: 20
             }
@@ -132,7 +132,7 @@ ColumnLayout {
                 }
                 Txt {
                     Layout.fillWidth: true
-                    text: page.isolated ? "Рабочий получатель изолирован" : page.snapshot.subscribed ? page.snapshot.receiver_host : "Нет активной подписки"
+                    text: page.isolated ? qsTranslate("DotRequests", "Production recipient isolated") : page.snapshot.subscribed ? page.snapshot.receiver_host : qsTranslate("DotRequests", "No active subscription")
                 }
             }
             ColumnLayout {
@@ -150,14 +150,14 @@ ColumnLayout {
                 }
                 EventApprovalButton {
                     buttonName: "approveManualReceiver"
-                    text: "Разрешить этот адрес"
+                    text: qsTranslate("DotRequests", "Allow this address")
                     glyph: "shield-check"
                     approvalAction: "approve_callback"; lease: page.snapshot
                 }
             }
             MarvinButton {
                 visible: !!page.snapshot.approved || !!page.snapshot.pending_url
-                text: "Отозвать согласие для запросов"
+                text: qsTranslate("DotRequests", "Revoke request consent")
                 onClicked: panel.dotAction("forget_callback", "", {})
             }
             Rectangle {
@@ -167,7 +167,7 @@ ColumnLayout {
             }
             StatusLabel {
                 Layout.fillWidth: true; glyph: page.snapshot.subscribed ? "check-circle" : "plug"
-                ink: Theme.stateInk(page.snapshot.state); label: Categories.subscriptionStates[page.snapshot.state] || "Новый запрос"
+                ink: Theme.stateInk(page.snapshot.state); label: Categories.subscriptionStates()[page.snapshot.state] || qsTranslate("DotRequests", "New request")
             }
             Entry {
                 id: question
@@ -177,11 +177,11 @@ ColumnLayout {
                 onTextEdited: page.controller.draft = text
                 Layout.fillWidth: true
                 maximumLength: 500
-                Accessible.name: "Текст запроса"
-                placeholderText: "Что передать получателю?"
+                Accessible.name: qsTranslate("DotRequests", "Request text")
+                placeholderText: qsTranslate("DotRequests", "What would you like to send?")
             }
             MarvinButton {
-                text: panel.dotSending ? "Передаём запрос…" : "Отправить запрос"
+                text: panel.dotSending ? qsTranslate("DotRequests", "Sending request…") : qsTranslate("DotRequests", "Send request")
                 glyph: "caret-right"
                 variant: "primary"
                 enabled: !!page.snapshot.subscribed && !!question.text.trim() && !panel.dotSending
@@ -189,11 +189,11 @@ ColumnLayout {
             }
             SettingRow {
                 Layout.fillWidth: true
-                title: "Показывать ответы поверх окон"
-                description: "Ответы также сохраняются в истории. Можно перейти в другое приложение."
+                title: qsTranslate("DotRequests", "Show replies over other windows")
+                description: qsTranslate("DotRequests", "Replies are also saved in History. You can switch apps.")
                 Switcher {
                     objectName: "dotAutoShowAnswers"
-                    label: "Автоматически показывать ответы Dot"
+                    label: qsTranslate("DotRequests", "Show Dot replies automatically")
                     checked: page.snapshot.preferences?.auto_show_answers ?? true
                     onClicked: page.controller.save("auto_show_answers", !(page.snapshot.preferences?.auto_show_answers ?? true))
                 }
@@ -209,7 +209,7 @@ ColumnLayout {
                     color: Theme.blue
                 }
                 Txt {
-                    text: "История запросов"
+                    text: qsTranslate("DotRequests", "Request history")
                     strong: true
                     size: 20
                     Layout.fillWidth: true
@@ -217,7 +217,7 @@ ColumnLayout {
             }
             Txt {
                 visible: !page.requests.length
-                text: "Отправленных запросов пока нет."
+                text: qsTranslate("DotRequests", "No requests sent yet.")
                 color: Theme.muted
                 Layout.fillWidth: true
             }
@@ -241,66 +241,66 @@ ColumnLayout {
                             color: thread.ink
                         }
                         Txt {
-                            text: page.names[thread.modelData.state] || "Статус неизвестен"
+                            text: page.names[thread.modelData.state] || qsTranslate("DotRequests", "Unknown status")
                             strong: true
                             color: thread.ink
                             Layout.fillWidth: true
                         }
                     }
                     Txt {
-                        text: modelData.question || "Запрос к Dot"
+                        text: modelData.question || qsTranslate("DotRequests", "Dot request")
                         strong: true
                         size: 18
                         Layout.fillWidth: true
                     }
                     Txt {
                         visible: !!text
-                        text: modelData.answer || (modelData.has_rich ? "Структурированный ответ" : "")
+                        text: modelData.answer || (modelData.has_rich ? qsTranslate("DotRequests", "Structured response") : "")
                         Layout.fillWidth: true
                     }
                     Disclosure {
-                        Layout.fillWidth: true; title: "Ход доставки"
+                        Layout.fillWidth: true; title: qsTranslate("DotRequests", "Delivery progress")
                         Repeater {
-                            model: [["Создан","created"],["Первая попытка отправки","first_attempt_at"],["Webhook подтвердил доставку","delivered_at"],["Взят в работу","started_at"],["Ответ получен","answered_at"]]
+                            model: [[qsTranslate("DotRequests", "Created"),"created"],[qsTranslate("DotRequests", "First delivery attempt"),"first_attempt_at"],[qsTranslate("DotRequests", "Webhook confirmed delivery"),"delivered_at"],[qsTranslate("DotRequests", "Accepted"),"started_at"],[qsTranslate("DotRequests", "Response received"),"answered_at"]]
                             Pair {
                                 required property var modelData
                                 Layout.fillWidth: true; label: modelData[0]
                                 readonly property var stamp: thread.modelData[modelData[1]]
-                                value: stamp == null ? "Нет отметки" : Categories.stamp(stamp*1000)
+                                value: stamp == null ? qsTranslate("DotRequests", "No timestamp") : Categories.stamp(stamp*1000)
                             }
                         }
                         Repeater {
-                            model: [["Обработка",thread.modelData.processing_seconds],["До ответа",thread.modelData.elapsed_seconds]].filter(v => v[1] != null)
+                            model: [[qsTranslate("DotRequests", "Processing"),thread.modelData.processing_seconds],[qsTranslate("DotRequests", "Response time"),thread.modelData.elapsed_seconds]].filter(v => v[1] != null)
                             Pair {
                                 required property var modelData
-                                Layout.fillWidth: true; label: modelData[0]; value: panel.formatNumber(Math.round(modelData[1]*10)/10,8) + " с"
+                                Layout.fillWidth: true; label: modelData[0]; value: panel.formatNumber(Math.round(modelData[1]*10)/10,8) + qsTranslate("DotRequests", " s")
                             }
                         }
                         Pair {
                             Layout.fillWidth: true; visible: thread.modelData.state === "answered"
-                            label: "Показ ответа"
-                            value: ({displayed:"Показ подтверждён", dismissed:"Окно закрыто после показа", stored:"Сохранён в истории",
-                                     queued:"В очереди показа", expired:"Срок показа истёк"})[thread.modelData.presentation_receipt] || "Показ не подтверждён"
+                            label: qsTranslate("DotRequests", "Response display")
+                            value: ({displayed:qsTranslate("DotRequests", "Display confirmed"), dismissed:qsTranslate("DotRequests", "Window closed after display"), stored:qsTranslate("DotRequests", "Saved in History"),
+                                     queued:qsTranslate("DotRequests", "Queued for display"), expired:qsTranslate("DotRequests", "Display expired")})[thread.modelData.presentation_receipt] || qsTranslate("DotRequests", "Display not confirmed")
                         }
-                        Pair { Layout.fillWidth: true; label: "Идентификатор"; value: thread.modelData.id }
+                        Pair { Layout.fillWidth: true; label: qsTranslate("DotRequests", "ID"); value: thread.modelData.id }
                     }
                     MarvinButton {
                         visible: ["answered","failed","interrupted","expired","revoked","module_disabled","recipient_changed","lease_expired"].includes(thread.modelData.state) && !!thread.modelData.in_history
-                        text: "Открыть в истории ответов"; variant: "link"; glyph: "book-open"
+                        text: qsTranslate("DotRequests", "Open in response history"); variant: "link"; glyph: "book-open"
                         onClicked: panel.messageDetails("dot:" + thread.modelData.id)
                     }
                     MarvinButton {
                         visible: ["pending", "sent", "running"].includes(modelData.state)
-                        text: "Отменить"
+                        text: qsTranslate("DotRequests", "Cancel")
                         onClicked: panel.dotAction("cancel", modelData.id, {})
                     }
                 }
             }
             RowLayout {
                 visible: !!page.nextCursor || !!page.cursors.length
-                MarvinButton { text: "Новее"; enabled: !!page.cursors.length; onClicked: page.previousPage() }
+                MarvinButton { text: qsTranslate("DotRequests", "Newer"); enabled: !!page.cursors.length; onClicked: page.previousPage() }
                 MarvinButton {
-                    text: "Ранее"; enabled: !!page.nextCursor
+                    text: qsTranslate("DotRequests", "Earlier"); enabled: !!page.nextCursor
                     onClicked: {
                         if (page.cursors[page.cursors.length-1] !== page.nextCursor)
                             page.cursors = page.cursors.concat([page.nextCursor]);
@@ -317,17 +317,17 @@ ColumnLayout {
         RowLayout {
             Layout.fillWidth: true
             Glyph { symbol: "plugs-connected"; color: Theme.blue }
-            Txt { text: "Регистрация подписки"; size: 20; strong: true; Layout.fillWidth: true }
+            Txt { text: qsTranslate("DotRequests", "Subscription registration"); size: 20; strong: true; Layout.fillWidth: true }
             MarvinButton {
-                text: registration.expanded ? "Свернуть" : "Маршрут и клиент"
+                text: registration.expanded ? qsTranslate("DotRequests", "Collapse") : qsTranslate("DotRequests", "Route and client")
                 variant: "link"; onClicked: registration.expanded = !registration.expanded
             }
         }
         Pair {
-            Layout.fillWidth: true; visible: registration.expanded; label: "Обратное соединение"
-            value: ({direct:"Напрямую", http:"HTTP-прокси", socks5:"SOCKS5-прокси"})[page.snapshot.callback_route] || "Маршрут неизвестен"
+            Layout.fillWidth: true; visible: registration.expanded; label: qsTranslate("DotRequests", "Callback connection")
+            value: ({direct:qsTranslate("DotRequests", "Direct"), http:qsTranslate("DotRequests", "HTTP proxy"), socks5:qsTranslate("DotRequests", "SOCKS5 proxy")})[page.snapshot.callback_route] || qsTranslate("DotRequests", "Route unknown")
         }
-        Pair { Layout.fillWidth: true; visible: registration.expanded && !!page.snapshot.tunnel_version; label: "Версия клиента"; value: page.snapshot.tunnel_version || "—" }
+        Pair { Layout.fillWidth: true; visible: registration.expanded && !!page.snapshot.tunnel_version; label: qsTranslate("DotRequests", "Client version"); value: page.snapshot.tunnel_version || "—" }
         EventConnectionDetails { Layout.fillWidth: true; lease: page.snapshot }
     }
 }

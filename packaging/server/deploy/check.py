@@ -1,5 +1,8 @@
 """Exercise the unpacked release and official client against loopback only."""
 
+from marvin.core import language
+from marvin.core.language import tr
+
 import json
 import os
 import queue
@@ -36,9 +39,9 @@ def running(command, env, keys):
                 child.communicate()
                 raise
             if any(key in out + err for key in keys):
-                raise RuntimeError("Секрет в диагностике")
+                raise RuntimeError(tr("server.check", "Secret found in diagnostics"))
             if child.returncode:
-                raise RuntimeError(f"{command[0]} завершился с кодом {child.returncode}")
+                raise RuntimeError(tr("server.check", "{command} exited with code {returncode}").format(command=command[0], returncode=child.returncode))
 
 
 def check(root):
@@ -96,7 +99,7 @@ def check(root):
         try:
             with running(server, env, keys) as child:
                 if not select.select([child.stdout], [], [], 15)[0] or json.loads(child.stdout.readline())["device_id"] != device:
-                    raise RuntimeError("Нет ожидаемого Server")
+                    raise RuntimeError(tr("server.check", "Expected Server not found"))
                 subprocess.run([*PYTHON, TREE / "ready.py"], check=True, timeout=10)
                 ctl = [TREE / "marvin-serverctl", "--socket", root / "operator.sock", "policy"]
                 subprocess.run([*ctl, "grant", "server_read", "--scope", "always"], check=True, timeout=10)
@@ -115,7 +118,7 @@ def check(root):
                         })
                         reply = replies.get(timeout=15)
                         if marker not in json.dumps(reply):
-                            raise RuntimeError("Нет ожидаемого результата " + method)
+                            raise RuntimeError(tr("server.check", "Expected result missing for ") + method)
                         print(method, "OK")
                 subprocess.run([*ctl, "revoke", "server_read"], check=True, timeout=10)
         finally:
@@ -124,5 +127,6 @@ def check(root):
 
 
 if __name__ == "__main__":
+    language.activate(language.resolve(language.server_profile()))
     with tempfile.TemporaryDirectory() as work:
         check(Path(work))

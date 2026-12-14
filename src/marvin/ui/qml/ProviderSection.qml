@@ -11,7 +11,7 @@ Card {
     readonly property var shownRows: (observed.rows || []).filter(matches)
     readonly property string kind: spec.kind
     readonly property bool hasRows: observed.rows != null
-    readonly property string unavailable: !moduleEnabled ? "Модуль выключен" : detail.ed ? "В журнале нет соответствующего наблюдения" : "Источник не сообщил значение"
+    readonly property string unavailable: !moduleEnabled ? qsTranslate("ProviderSection", "Module disabled") : detail.ed ? qsTranslate("ProviderSection", "No corresponding observation in log") : qsTranslate("ProviderSection", "Source provided no value")
     readonly property bool hero: kind === "hero"
     readonly property bool tiny: width < (["processes","applications","materials"].includes(spec.id) ? 820 : 650)
     signal openTab(int index)
@@ -23,9 +23,9 @@ Card {
                   " ").toLowerCase();
         const key = (spec.filters || [])[filter] || "";
         const needle = ({
-                            "Ошибки": "ошиб",
-                            "Предупреждения": "предупреж",
-                            "Информация": "информ"
+                            [qsTranslate("ProviderSection", "Errors")]: qsTranslate("ProviderSection", "error"),
+                            [qsTranslate("ProviderSection", "Warnings")]: qsTranslate("ProviderSection", "warn"),
+                            [qsTranslate("ProviderSection", "Information")]: qsTranslate("ProviderSection", "info")
                         })[key] || key.toLowerCase();
         return cells.includes(search.text.trim().toLowerCase()) && (!filter || cells.includes(needle));
     }
@@ -107,7 +107,7 @@ Card {
                         color: Theme.muted
                     }
                     Txt {
-                        text: section.hero ? section.observed.value || "Нет наблюдения" : section.observed.title
+                        text: section.hero ? section.observed.value || qsTranslate("ProviderSection", "No observation") : section.observed.title
                                              || section.spec.title
                         size: section.hero ? (section.spec.stats ? 34 : 24) : 17
                         strong: true
@@ -194,7 +194,7 @@ Card {
                     text: {
                         if (!index && section.spec.id === "lastSession" && section.observed.active_since) {
                             const elapsed = Math.max(0, Math.floor((detail.displayTime-Date.parse(section.observed.active_since))/60000))
-                            if (Number.isFinite(elapsed)) return (elapsed >= 60 ? Math.floor(elapsed/60)+" ч " : "") + elapsed%60 + " мин"
+                            if (Number.isFinite(elapsed)) return (elapsed >= 60 ? Math.floor(elapsed/60)+qsTranslate("ProviderSection", " h ") : "") + elapsed%60 + qsTranslate("ProviderSection", " min")
                         }
                         return (section.observed.stats || [])[index] || "—"
                     }
@@ -209,7 +209,7 @@ Card {
         visible: section.spec.id === "lastSession" || section.spec.id === "condition"
         Layout.alignment: Qt.AlignRight
         Layout.rightMargin: 20
-        text: section.spec.id === "lastSession" ? "Подробнее" : "Конфигурация"
+        text: section.spec.id === "lastSession" ? qsTranslate("ProviderSection", "Details") : qsTranslate("ProviderSection", "Configuration")
         variant: "link"
         onClicked: section.openTab(section.spec.id === "lastSession" ? 4 : 1)
     }
@@ -227,12 +227,12 @@ Card {
                 Layout.fillWidth: true; pad: 10; spacing: 4; color: Theme.bg
                 readonly property bool material: section.spec.id === "materials"
                 readonly property bool fleet: section.spec.id === "fleet"
-                readonly property color ink: !material ? Theme.blue : modelData[1] === "Сырьё" ?
-                        Theme.green : modelData[1] === "Промышленные" ? Theme.amber : Theme.blue
+                readonly property color ink: !material ? Theme.blue : modelData[1] === qsTranslate("ProviderSection", "Raw") ?
+                        Theme.green : modelData[1] === qsTranslate("ProviderSection", "Manufactured") ? Theme.amber : Theme.blue
                 RowLayout {
                     Layout.fillWidth: true
                     Glyph { symbol: stockCard.fleet ? "rocket-launch" : stockCard.material ?
-                            (stockCard.modelData[1] === "Закодированные" ? "circuitry" : "stack") : "package"; color: stockCard.ink }
+                            (stockCard.modelData[1] === qsTranslate("ProviderSection", "Encoded") ? "circuitry" : "stack") : "package"; color: stockCard.ink }
                     Txt { Layout.fillWidth: true; strong: true; size: 14; text: stockCard.modelData[0] }
                 }
                 RowLayout {
@@ -245,8 +245,8 @@ Card {
         }
         Txt { visible: !section.shownRows.length; Layout.columnSpan: stockGrid.columns; Layout.fillWidth: true
             text: section.spec.id === "fleet" ? section.observed.subtitle || section.unavailable :
-                  section.spec.id === "cargo" ? section.observed.subtitle || "Нет наблюдения состава груза" :
-                  "Нет наблюдений для выбранной категории или поиска"; size: 13; color: Theme.muted }
+                  section.spec.id === "cargo" ? section.observed.subtitle || qsTranslate("ProviderSection", "Cargo contents unknown") :
+                  qsTranslate("ProviderSection", "No observations match category or search"); size: 13; color: Theme.muted }
     }
     ProviderTable {
         compactRows: section.spec.id === "events"
@@ -255,7 +255,7 @@ Card {
         columns: section.spec.columns || []
         rows: section.shownRows
         weights: section.observed.weights || section.spec.weights || []
-        emptyText: section.observed.rows?.length ? "По заданному фильтру записей нет" : section.hasRows ? "Источник пока не вернул записей" : section.unavailable
+        emptyText: section.observed.rows?.length ? qsTranslate("ProviderSection", "No entries match filter") : section.hasRows ? qsTranslate("ProviderSection", "Source returned no entries yet") : section.unavailable
     }
     RowLayout {
         visible: section.kind === "vitals"; Layout.fillWidth: true; Layout.margins: 14; spacing: 14
@@ -275,8 +275,8 @@ Card {
                     id: vital
                     required property int index; required property string modelData
                     readonly property var field: section.observed.fields?.[index] || ({})
-                    readonly property color tone: index === 1 ? (field.text === "Подняты" ? Theme.green :
-                        field.text === "Опущены" ? Theme.amber : Theme.muted) : index === 0 ?
+                    readonly property color tone: index === 1 ? (field.text === qsTranslate("ProviderSection", "Up") ? Theme.green :
+                        field.text === qsTranslate("ProviderSection", "Down") ? Theme.amber : Theme.muted) : index === 0 ?
                         (field.percent != null && field.percent < 40 ? Theme.danger : Theme.green) : Theme.blue
                     Layout.fillWidth: true; spacing: 3
                     RowLayout {
@@ -284,7 +284,7 @@ Card {
                             implicitWidth: 15; implicitHeight: 15 }
                         Txt { text: vital.modelData; color: Theme.muted; size: 12 }
                     }
-                    Txt { Layout.fillWidth: true; text: vital.field.text === "—" ? "Нет показания" : vital.field.text || "Нет показания"; strong: true; size: 15 }
+                    Txt { Layout.fillWidth: true; text: vital.field.text === "—" ? qsTranslate("ProviderSection", "No reading") : vital.field.text || qsTranslate("ProviderSection", "No reading"); strong: true; size: 15 }
                     Bar { visible: typeof vital.field.percent === "number"; value: vital.field.percent || 0; Layout.fillWidth: true; ink: vital.tone }
                 }
             }

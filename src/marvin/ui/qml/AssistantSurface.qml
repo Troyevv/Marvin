@@ -19,11 +19,11 @@ Rectangle {
         return "idle";
     }
     readonly property string stateText: ({
-        startup:"Запуск ядра", retry:"Восстанавливается связь", offline:"Связь прервана",
-        alert:panel.state.pending_operation ? "Ожидается ваше решение" : "Требуется внимание",
-        listen:"Запрос получен", work:"Выполняется задача", answer:"Ответ доставлен",
-        done:"Запрос выполнен", unconfigured:"Ожидание подключения", connecting:"Подключение к ChatGPT",
-        ready:"Готов к запросу", idle:"Ожидание данных о связи"
+        startup:qsTranslate("AssistantSurface", "Starting Core"), retry:qsTranslate("AssistantSurface", "Reconnecting"), offline:qsTranslate("AssistantSurface", "Connection lost"),
+        alert:panel.state.pending_operation ? qsTranslate("AssistantSurface", "Awaiting your decision") : qsTranslate("AssistantSurface", "Needs attention"),
+        listen:qsTranslate("AssistantSurface", "Request received"), work:qsTranslate("AssistantSurface", "Task in progress"), answer:qsTranslate("AssistantSurface", "Response delivered"),
+        done:qsTranslate("AssistantSurface", "Request complete"), unconfigured:qsTranslate("AssistantSurface", "Waiting for connection"), connecting:qsTranslate("AssistantSurface", "Connecting to ChatGPT"),
+        ready:qsTranslate("AssistantSurface", "Ready for requests"), idle:qsTranslate("AssistantSurface", "Waiting for connection details")
     })[stateKey]
     property color signalInk: {
         if (stateKey === "offline") return Theme.warm ? "#b49b8c" : "#94a2b6";
@@ -60,7 +60,7 @@ Rectangle {
                 id: diagnostics
                 objectName: "assistantDiagnostics"
                 variant: "link"; typeSize: 13; ink: Theme.muted
-                text: "Диагностика"; glyph: details.expanded ? "minus" : "caret-down"
+                text: qsTranslate("AssistantSurface", "Diagnostics"); glyph: details.expanded ? "minus" : "caret-down"
                 onClicked: details.expanded = !details.expanded
             }
         }
@@ -130,7 +130,7 @@ Rectangle {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             color: Theme.blue
-            text: visible ? (face.stateKey === "work" ? "" : "Выполняется задача · ") + Theme.job(counts.primary_kind,counts.primary_category) + (counts.running > 1 ? "  ·  ещё " + (counts.running - 1) : "") : ""
+            text: visible ? (face.stateKey === "work" ? "" : qsTranslate("AssistantSurface", "Task in progress · ")) + Theme.job(counts.primary_kind,counts.primary_category) + (counts.running > 1 ? qsTranslate("AssistantSurface", "  ·  more ") + (counts.running - 1) : "") : ""
         }
         Rectangle {
             Layout.fillWidth: true; Layout.topMargin: 6
@@ -155,11 +155,11 @@ Rectangle {
                 }
                 Txt { objectName: reading.name; Layout.fillWidth: true; text: reading.value; size: 14; strong: true }
             }
-            Reading { label: "Ядро"; value: panel.state.pid ? "На связи" : "Ожидание"; marker: panel.state.pid ? Theme.green : Theme.muted }
-            Reading { label: "Транспорт ChatGPT"; value: shell.connectionLabel; marker: shell.connectionInk }
+            Reading { label: qsTranslate("AssistantSurface", "Core"); value: panel.state.pid ? qsTranslate("AssistantSurface", "Online") : qsTranslate("AssistantSurface", "Waiting"); marker: panel.state.pid ? Theme.green : Theme.muted }
+            Reading { label: qsTranslate("AssistantSurface", "ChatGPT transport"); value: shell.connectionLabel; marker: shell.connectionInk }
             Reading {
-                label: "Последнее обращение"; name: "lastRemoteRequest"
-                value: face.tunnel.last_remote_request ? Theme.observationTime(face.tunnel.last_remote_request) : "Пока не поступало"
+                label: qsTranslate("AssistantSurface", "Last request"); name: "lastRemoteRequest"
+                value: face.tunnel.last_remote_request ? Theme.observationTime(face.tunnel.last_remote_request) : qsTranslate("AssistantSurface", "None yet")
                 marker: face.tunnel.last_remote_request ? face.signalInk : Theme.muted
             }
         }
@@ -183,14 +183,14 @@ Rectangle {
                 Txt { visible: !!face.tunnel.error; Layout.fillWidth: true; text: face.tunnel.error || ""; color: Theme.amber }
                 MarvinButton {
                     objectName: "assistantConnectionAction"
-                    variant: "link"; glyph: "gear-six"; text: "Настройки подключения"
+                    variant: "link"; glyph: "gear-six"; text: qsTranslate("AssistantSurface", "Connection settings")
                     onClicked: shell.go("settings","",0)
                 }
             }
         }
         MarvinButton {
             objectName: "connectionNextAction"; visible: face.tunnel.last_remote_outcome === "permission_denied"
-            variant: "link"; glyph: "shield-check"; text: "Проверить разрешения"; Layout.topMargin: 6
+            variant: "link"; glyph: "shield-check"; text: qsTranslate("AssistantSurface", "Check permissions"); Layout.topMargin: 6
             onClicked: shell.go("settings","",1)
         }
     }

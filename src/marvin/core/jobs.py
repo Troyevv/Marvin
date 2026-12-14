@@ -1,5 +1,7 @@
 """One durable queue per local profile. Jobs never accept paths or commands."""
 
+from marvin.core.language import tr
+
 import asyncio
 import json
 from pathlib import Path
@@ -373,7 +375,7 @@ class Jobs:
             if remote and kind and not self._provider_visible(kind):
                 raise ValueError("permission_denied")
             if kind and kind[0] == "edgpt_import" and not remote:
-                raise ValueError("Для приостановки сбора выключите модуль EDGPT")
+                raise ValueError(tr("core.jobs", "Disable EDGPT to pause collection"))
             changed = db.execute(
                 "UPDATE jobs SET cancel_requested=1,state=CASE WHEN state='queued' THEN 'cancelled' ELSE state END,updated=? WHERE id=? AND owner=? AND (?=0 OR request_key LIKE 'mcp-%') AND state IN ('queued','running')",
                 (now(), job_id, self.owner, remote),

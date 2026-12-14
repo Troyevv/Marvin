@@ -8,7 +8,7 @@ Card {
     Layout.minimumHeight: 258
     RowLayout {
         Layout.fillWidth: true; Layout.margins: 20
-        Txt { Layout.fillWidth: true; text: "Накопители"; size: 18; strong: true }
+        Txt { Layout.fillWidth: true; text: qsTranslate("DiskCard", "Drives"); size: 18; strong: true }
         Glyph { symbol:"hard-drives"; color: Theme.muted }
     }
     Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
@@ -22,12 +22,12 @@ Card {
                 Layout.fillWidth: true; spacing: 6
                 RowLayout {
                     Layout.fillWidth: true
-                    Txt { text: modelData.path?.replace(/\\$/, "") || "Том"; strong: true; size: 14 }
+                    Txt { text: modelData.path?.replace(/\\$/, "") || qsTranslate("DiskCard", "Volume"); strong: true; size: 14 }
                     Txt { text: modelData.overviewLabel || modelData.label || modelData.type || ""; color: Theme.muted; size: 14; Layout.fillWidth: true }
-                    Txt { text: modelData.total != null ? Theme.diskSize(modelData.used).replace(" ГБ","") + " / " + Theme.diskSize(modelData.total) : "Нет данных"; size: 14 }
+                    Txt { text: modelData.total != null ? Theme.diskSize(modelData.used).replace(qsTranslate("DiskCard", " GB"),"") + " / " + Theme.diskSize(modelData.total) : qsTranslate("DiskCard", "No data"); size: 14 }
                 }
                 Bar { Layout.fillWidth: true; value: modelData.percent || 0; ink: Theme.diskInk(modelData.percent) }
-                Txt { text: [Theme.diskSize(modelData.free) + " свободно", Theme.diskWarning(modelData.percent)].filter(Boolean).join(" · "); color: Theme.muted; size: 14 }
+                Txt { text: [Theme.diskSize(modelData.free) + qsTranslate("DiskCard", " free"), Theme.diskWarning(modelData.percent)].filter(Boolean).join(" · "); color: Theme.muted; size: 14 }
             }
         }
     }
@@ -43,7 +43,7 @@ Card {
             anchors.rightMargin: 18
             spacing: 8
             Glyph { symbol: "lightning"; color: "#b4c3e8"; Layout.preferredWidth: 18; Layout.preferredHeight: 18 }
-            MarvinButton { Layout.fillWidth:true; text:"Открыть анализ файлов";variant:"link";onClicked:shell.go("modules","system",1) }
+            MarvinButton { Layout.fillWidth:true; text:qsTranslate("DiskCard", "Open file analysis");variant:"link";onClicked:shell.go("modules","system",1) }
 
             Glyph { symbol: "caret-right"; color: Theme.muted; Layout.preferredWidth: 15; Layout.preferredHeight: 15 }
         }

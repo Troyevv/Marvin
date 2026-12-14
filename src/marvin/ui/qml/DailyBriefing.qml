@@ -16,36 +16,36 @@ ColumnLayout {
     readonly property var report: snapshot.report || ({})
     readonly property string serializedCards: JSON.stringify(report.cards || [])
     readonly property var cards: JSON.parse(serializedCards)
-    readonly property var shown: snapshot.preferences?.categories || Object.keys(Categories.labels)
+    readonly property var shown: snapshot.preferences?.categories || Object.keys(Categories.labels())
     readonly property bool stale: !!report.valid_until && Date.parse(report.valid_until) <= clock.getTime()
     readonly property var history: snapshot.history || []
     readonly property var received: history.find(r => r.id === report.briefing_id)?.received
     readonly property bool wide: width >= 820
     readonly property string status: {
         if (panel.dotReadFailed)
-            return report.briefing_id ? "Последняя сохранённая сводка" : "Сводка недоступна";
+            return report.briefing_id ? qsTranslate("DailyBriefing", "Last saved summary") : qsTranslate("DailyBriefing", "Summary unavailable");
         if (shell.waitingBriefing) {
-            if (generation.state === "waiting_permission") return "Требуется разрешение";
-            if (generation.state === "waiting_registration") return "Ожидание подключения";
-            return "Ожидаем публикацию";
+            if (generation.state === "waiting_permission") return qsTranslate("DailyBriefing", "Permission required");
+            if (generation.state === "waiting_registration") return qsTranslate("DailyBriefing", "Waiting for connection");
+            return qsTranslate("DailyBriefing", "Waiting for publication");
         }
-        if (!report.briefing_id) return "Публикаций пока нет";
-        if (stale) return "Сводка устарела";
-        return shell.selectedBriefing ? "Сводка из истории" : "Свежая сводка";
+        if (!report.briefing_id) return qsTranslate("DailyBriefing", "No publications yet");
+        if (stale) return qsTranslate("DailyBriefing", "Summary out of date");
+        return shell.selectedBriefing ? qsTranslate("DailyBriefing", "Past summary") : qsTranslate("DailyBriefing", "Latest summary");
     }
     readonly property var generation: panel.dot.generation || ({})
     readonly property bool inFlight: ["waiting","waiting_registration","waiting_permission","sending","retry","delivered","running"].includes(generation.state)
     readonly property bool superseded: !!report.briefing_id && !stale && !inFlight
         && Date.parse(received) >= (generation.created || 0) * 1000
-    readonly property string generationLabel: snapshot.state === "pr_testing" ? Categories.isolated : shell.selectedBriefing || superseded ? "" : ({
-        waiting: "Запрос поставлен в очередь",
-        waiting_registration: "Ожидаем регистрацию получателя. Проверьте подключение брифингов в настройках Dot.",
-        waiting_permission: "Для запроса брифинга нужно локальное разрешение на события Dot.",
-        sending: "Передаём запрос", retry: "Доставка не подтверждена · повторная попытка",
-        delivered: "Запрос доставлен · ожидаем публикацию", running: "Dot подтвердил начало формирования",
-        failed: "Не удалось доставить запрос", expired: generation.attempts === 0 ? "Время ожидания истекло без отправки. Проверьте подключение и обновите брифинг." : "Время ожидания публикации истекло",
-        recipient_changed: "Получатель изменился · обновите брифинг", cancelled: "Запрос отменён",
-        published: "Запрошенный брифинг опубликован", late: "Брифинг получен после срока"
+    readonly property string generationLabel: snapshot.state === "pr_testing" ? Categories.isolated() : shell.selectedBriefing || superseded ? "" : ({
+        waiting: qsTranslate("DailyBriefing", "Request queued"),
+        waiting_registration: qsTranslate("DailyBriefing", "Waiting for recipient registration. Check the briefing connection in Dot settings."),
+        waiting_permission: qsTranslate("DailyBriefing", "A briefing request requires local permission for Dot events."),
+        sending: qsTranslate("DailyBriefing", "Sending request"), retry: qsTranslate("DailyBriefing", "Delivery unconfirmed · retrying"),
+        delivered: qsTranslate("DailyBriefing", "Request delivered · awaiting publication"), running: qsTranslate("DailyBriefing", "Dot started preparing the briefing"),
+        failed: qsTranslate("DailyBriefing", "Request delivery failed"), expired: generation.attempts === 0 ? qsTranslate("DailyBriefing", "Timed out before sending. Check the connection and refresh the briefing.") : qsTranslate("DailyBriefing", "Publication timed out"),
+        recipient_changed: qsTranslate("DailyBriefing", "Recipient changed · refresh the briefing"), cancelled: qsTranslate("DailyBriefing", "Request cancelled"),
+        published: qsTranslate("DailyBriefing", "Requested briefing published"), late: qsTranslate("DailyBriefing", "Briefing arrived late")
     })[generation.state] || ""
     property real editionOpacity: 1
     property string selectedCategory: ""
@@ -130,9 +130,9 @@ ColumnLayout {
     }
     Heading {
         Layout.fillWidth: true
-        title: "Ежедневный брифинг"
+        title: qsTranslate("DailyBriefing", "Daily briefing")
         MarvinButton {
-            text: shell.waitingBriefing ? "Пропустить" : "К обзору"
+            text: shell.waitingBriefing ? qsTranslate("DailyBriefing", "Skip") : qsTranslate("DailyBriefing", "Overview")
             glyph: "caret-right"
             hint: "Esc"
             onClicked: shell.closeBriefing()
@@ -143,7 +143,7 @@ ColumnLayout {
         Txt { Layout.fillWidth: true; text: daily.generationLabel; color: Theme.muted }
         MarvinButton {
             objectName: "refreshDailyBriefing"
-            text: "Обновить брифинг"; glyph: "arrows-clockwise"; enabled: shell.dotEnabled && daily.snapshot.state !== "pr_testing" && !daily.inFlight
+            text: qsTranslate("DailyBriefing", "Refresh briefing"); glyph: "arrows-clockwise"; enabled: shell.dotEnabled && daily.snapshot.state !== "pr_testing" && !daily.inFlight
             onClicked: { shell.selectedBriefing = ""; panel.dotAction("refresh_briefing", "", {}); }
         }
     }
@@ -151,9 +151,9 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: panel.dotReadFailed
         warning: true
-        message: "Не удалось обновить сведения с устройства."
+        message: qsTranslate("DailyBriefing", "Could not refresh device information.")
         MarvinButton {
-            text: "Повторить"
+            text: qsTranslate("DailyBriefing", "Retry")
             glyph: "arrows-clockwise"
             onClicked: panel.dotAction("read", shell.selectedBriefing, {})
         }
@@ -213,7 +213,7 @@ ColumnLayout {
                 }
                 Txt {
                     opacity: daily.revealAt(.62,.80)
-                    text: daily.clock.toLocaleDateString(Qt.locale("ru_RU"), "dddd, d MMMM yyyy")
+                    text: daily.clock.toLocaleDateString(Qt.locale(Qt.uiLanguage || "ru_RU"), "dddd, d MMMM yyyy")
                     size: 16
                     color: Theme.blue
                     font.capitalization: Font.Capitalize
@@ -245,7 +245,7 @@ ColumnLayout {
                 Txt {
                     Layout.fillWidth: true
                     color: Theme.muted
-                    text: daily.report.generated_at ? "Сформирована " + Categories.stamp(daily.report.generated_at) + " по времени устройства · Часовой пояс выпуска " + daily.report.timezone : panel.dotReadFailed ? "Связь с хранилищем брифингов прервана." : !daily.snapshot.enabled ? "Dot выключен. Сохранённых брифингов на устройстве нет." : "Сводка появится, когда получатель опубликует её через Gateway."
+                    text: daily.report.generated_at ? qsTranslate("DailyBriefing", "Created ") + Categories.stamp(daily.report.generated_at) + qsTranslate("DailyBriefing", " device time · Edition time zone ") + daily.report.timezone : panel.dotReadFailed ? qsTranslate("DailyBriefing", "Lost connection to briefing storage.") : !daily.snapshot.enabled ? qsTranslate("DailyBriefing", "Dot is off. No briefings saved on this device.") : qsTranslate("DailyBriefing", "The summary will appear when the recipient publishes it via Gateway.")
                 }
                 Rectangle {
                     visible: !!daily.report.valid_until && !!daily.report.generated_at
@@ -267,14 +267,14 @@ ColumnLayout {
                 }
                 Txt {
                     visible: !!daily.report.valid_until
-                    text: "Сводка актуальна до " + Categories.stamp(daily.report.valid_until)
+                    text: qsTranslate("DailyBriefing", "Summary valid until ") + Categories.stamp(daily.report.valid_until)
                     size: 14
                     color: daily.stale ? Theme.amber : Theme.muted
                     Layout.fillWidth: true
                 }
                 Txt {
                     visible: !!daily.received
-                    text: "Получена на устройстве " + Categories.stamp(daily.received)
+                    text: qsTranslate("DailyBriefing", "Received on device ") + Categories.stamp(daily.received)
                     size: 14
                     color: Theme.muted
                     Layout.fillWidth: true
@@ -293,14 +293,14 @@ ColumnLayout {
                 Layout.preferredHeight: 126
                 count: daily.cards.length
                 total: daily.shown.length
-                caption: "в сводке"
+                caption: qsTranslate("DailyBriefing", "in summary")
                 waiting: shell.waitingBriefing
             }
         }
     }
     MarvinButton {
         visible: !!shell.selectedBriefing && !!daily.history.length && daily.history[0].id !== shell.selectedBriefing
-        text: "Открыть последнюю публикацию"
+        text: qsTranslate("DailyBriefing", "Open latest edition")
         onClicked: shell.openBriefing()
     }
     GridLayout {
@@ -319,7 +319,7 @@ ColumnLayout {
             Layout.alignment: Qt.AlignTop
             spacing: 12
             Txt {
-                text: "Главное в сводке"
+                text: qsTranslate("DailyBriefing", "Highlights")
                 strong: true
                 size: 22
             }
@@ -364,14 +364,14 @@ ColumnLayout {
                                 color: story.ink
                             }
                             Txt {
-                                text: Categories.labels[story.entry.category]
+                                text: Categories.labels()[story.entry.category]
                                 color: story.ink
                                 strong: true
                                 Layout.fillWidth: true
                             }
                             Badge {
                                 visible: story.entry.severity !== "info"
-                                text: Categories.levels[story.entry.severity] || ""
+                                text: Categories.levels()[story.entry.severity] || ""
                                 ink: story.entry.severity === "critical" ? Theme.danger : Theme.amber
                             }
                         }
@@ -400,14 +400,14 @@ ColumnLayout {
                         StatusLabel {
                             Layout.fillWidth: true; glyph: story.observation === "fresh" ? "check-circle" : "clock"
                             ink: story.observation === "fresh" ? Theme.green : Theme.amber
-                            label: Categories.observations[story.observation]
+                            label: Categories.observations()[story.observation]
                         }
-                        Pair { Layout.fillWidth: true; label: "Источник"; value: story.entry.provenance }
+                        Pair { Layout.fillWidth: true; label: qsTranslate("DailyBriefing", "Source"); value: story.entry.provenance }
                         Pair {
-                            Layout.fillWidth: true; label: story.entry.observations?.length ? "Время по данным автора" : "Наблюдение"
+                            Layout.fillWidth: true; label: story.entry.observations?.length ? qsTranslate("DailyBriefing", "Author’s timestamp") : qsTranslate("DailyBriefing", "Observation")
                             value: Categories.stamp(story.entry.observed_at)
                         }
-                        Pair { visible: Number.isFinite(story.until); Layout.fillWidth: true; label: "Актуально до"; value: Categories.stamp(story.until) }
+                        Pair { visible: Number.isFinite(story.until); Layout.fillWidth: true; label: qsTranslate("DailyBriefing", "Valid until"); value: Categories.stamp(story.until) }
                         Repeater {
                             model: story.entry.observations || []
                             ColumnLayout {
@@ -417,11 +417,11 @@ ColumnLayout {
                                 Txt { Layout.fillWidth: true; text: modelData.summary }
                                 StatusLabel {
                                     Layout.fillWidth: true; glyph: "clock"; ink: expired ? Theme.amber : Theme.muted
-                                    label: modelData.observed == null ? "Время измерения неизвестно" : Categories.stamp(modelData.observed*1000)
+                                    label: modelData.observed == null ? qsTranslate("DailyBriefing", "Measurement time unknown") : Categories.stamp(modelData.observed*1000)
                                 }
                                 Pair {
                                     visible: modelData.expires != null; Layout.fillWidth: true
-                                    label: expired ? "Срок истёк" : "Актуально до"; value: Categories.stamp(modelData.expires*1000)
+                                    label: expired ? qsTranslate("DailyBriefing", "Expired") : qsTranslate("DailyBriefing", "Valid until"); value: Categories.stamp(modelData.expires*1000)
                                 }
                             }
                         }
@@ -449,7 +449,7 @@ ColumnLayout {
                         }
                         MarvinButton {
                             objectName: "backToCategories-" + story.entry.category
-                            variant: "link"; glyph: "list-checks"; text: "К категориям"
+                            variant: "link"; glyph: "list-checks"; text: qsTranslate("DailyBriefing", "Categories")
                             onClicked: { categoryGrid.forceActiveFocus(); shell.scrollBriefingTo(daily.wide ? articles : categoryGrid); }
                         }
                     }
@@ -459,9 +459,9 @@ ColumnLayout {
                 id: missing
                 visible: daily.selectedCategory !== "" && !daily.cards.some(c => c.category === daily.selectedCategory)
                 Layout.fillWidth: true
-                Txt { strong: true; size: 22; text: Categories.labels[daily.selectedCategory] || "" }
-                Txt { Layout.fillWidth: true; text: "В этой публикации нет наблюдений из выбранной категории." }
-                MarvinButton { text: "К категориям"; variant: "link"; onClicked: shell.scrollBriefingTo(daily.wide ? articles : categoryGrid) }
+                Txt { strong: true; size: 22; text: Categories.labels()[daily.selectedCategory] || "" }
+                Txt { Layout.fillWidth: true; text: qsTranslate("DailyBriefing", "No observations for this category in this edition.") }
+                MarvinButton { text: qsTranslate("DailyBriefing", "Categories"); variant: "link"; onClicked: shell.scrollBriefingTo(daily.wide ? articles : categoryGrid) }
             }
             Card {
                 visible: !daily.cards.length
@@ -473,13 +473,13 @@ ColumnLayout {
                     implicitHeight: 30
                 }
                 Txt {
-                    text: panel.dotReadFailed ? "Сведения не получены" : shell.waitingBriefing ? "Ожидание свежих сведений" : "Пока нечего показать"
+                    text: panel.dotReadFailed ? qsTranslate("DailyBriefing", "No information received") : shell.waitingBriefing ? qsTranslate("DailyBriefing", "Waiting for fresh data") : qsTranslate("DailyBriefing", "Nothing to show yet")
                     strong: true
                     size: 22
                     Layout.fillWidth: true
                 }
                 Txt {
-                    text: shell.waitingBriefing ? "Можно перейти к обзору. Поздняя публикация будет доступна из центра управления." : !daily.shown.length ? "В настройках брифинга выключены все категории." : "Когда в выбранных категориях появятся сведения, здесь будут заголовки и время наблюдения."
+                    text: shell.waitingBriefing ? qsTranslate("DailyBriefing", "You can open Overview. Late editions will be available in Control Center.") : !daily.shown.length ? qsTranslate("DailyBriefing", "All briefing categories are off.") : qsTranslate("DailyBriefing", "Headlines and observation times will appear when data is available for the selected categories.")
                     color: Theme.muted
                     Layout.fillWidth: true
                 }
@@ -501,7 +501,7 @@ ColumnLayout {
                         color: Theme.blue
                     }
                     Txt {
-                        text: "История брифингов"
+                        text: qsTranslate("DailyBriefing", "Briefing history")
                         size: 19
                         strong: true
                         Layout.fillWidth: true
@@ -513,9 +513,9 @@ ColumnLayout {
                         required property var modelData
                         Layout.fillWidth: true
                         title: Categories.stamp(modelData.received)
-                        description: daily.report.briefing_id === modelData.id ? "Открытая публикация" : ""
+                        description: daily.report.briefing_id === modelData.id ? qsTranslate("DailyBriefing", "Current edition") : ""
                         MarvinButton {
-                            text: "Открыть"
+                            text: qsTranslate("DailyBriefing", "Open")
                             glyph: "caret-right"
                             enabled: daily.report.briefing_id !== modelData.id
                             onClicked: {
@@ -527,7 +527,7 @@ ColumnLayout {
                 }
                 MarvinButton {
                     visible: daily.history.length > 3
-                    text: daily.allHistory ? "Свернуть историю" : "Все публикации (" + daily.history.length + ")"
+                    text: daily.allHistory ? qsTranslate("DailyBriefing", "Collapse history") : qsTranslate("DailyBriefing", "All editions (") + daily.history.length + ")"
                     onClicked: daily.allHistory = !daily.allHistory
                 }
             }
@@ -551,7 +551,7 @@ ColumnLayout {
             Layout.maximumHeight: implicitHeight
             spacing: 12
             Txt {
-                text: "Категории"
+                text: qsTranslate("DailyBriefing", "Categories", "alternative 1")
                 size: 22
                 strong: true
             }
@@ -582,11 +582,11 @@ ColumnLayout {
             }
             Txt {
                 visible: !daily.shown.length
-                text: "Категории не выбраны"
+                text: qsTranslate("DailyBriefing", "No categories selected")
                 color: Theme.muted
             }
             MarvinButton {
-                text: "Мониторинг"
+                text: qsTranslate("DailyBriefing", "Monitoring")
                 glyph: "pulse"
                 onClicked: shell.go("modules", "dot")
             }

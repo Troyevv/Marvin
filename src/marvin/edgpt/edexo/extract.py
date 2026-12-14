@@ -27,7 +27,7 @@ def extract(data, tokens):
                 name = group + " " + name.removesuffix(" " + group)
         tokens_by_name.setdefault(name.casefold(), []).append("$" + token + ";")
     previous = json.loads(Path(__file__).with_name("species.json").read_text("utf8"))
-    hints = {s["id"]: s["appearance_ru"] for g in previous["genera"].values() for s in g["species"]}
+    hints = {s["id"]: {key: s[key] for key in ("appearance_ru", "appearance_en")} for g in previous["genera"].values() for s in g["species"]}
     rows = {}
     for path in sorted(data.glob("species/*/*_new.json")):
         d = json.loads(path.read_text("utf8"))
@@ -54,7 +54,7 @@ def extract(data, tokens):
                     distance_m=rules.pop("min_sample_distance_m", meta["minSampleDistanceM"]),
                     conditions=rules,
                     tokens=sorted(tokens_by_name.get(s["displayName"].casefold(), [])),
-                    appearance_ru=hints.get(s["id"]),
+                    **hints.get(s["id"], {}),
                 )
             )
         rows[names[genus] + ";"] = dict(name=genus, species=species)

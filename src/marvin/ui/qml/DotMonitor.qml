@@ -40,24 +40,24 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 2
             Txt {
-                text: monitor.tab === 4 ? "Инициатива Dot" : "Dot"
+                text: monitor.tab === 4 ? qsTranslate("DotMonitor", "Dot initiative") : "Dot"
                 strong: true
                 size: 34
             }
             Txt {
                 visible: monitor.tab !== 4
-                text: "Персональный фоновый ассистент"
+                text: qsTranslate("DotMonitor", "Personal background assistant")
                 color: Theme.muted
                 Layout.fillWidth: true
             }
         }
         Badge {
             visible: monitor.width > 550
-            text: monitor.paused ? "Модуль приостановлен" : monitor.dotOn ? "Модуль включён" : "Модуль выключен"
+            text: monitor.paused ? qsTranslate("DotMonitor", "Module paused") : monitor.dotOn ? qsTranslate("DotMonitor", "Module enabled") : qsTranslate("DotMonitor", "Module disabled")
             ink: monitor.dotOn ? Theme.blue : Theme.muted
         }
         Switcher {
-            label: checked ? "Выключить Dot и отозвать его права" : "Включить модуль Dot"
+            label: checked ? qsTranslate("DotMonitor", "Disable Dot and revoke its permissions") : qsTranslate("DotMonitor", "Enable Dot module")
             checked: monitor.dotOn || monitor.paused
             enabled: !panel.action
             onClicked: panel.module("dot", !(monitor.dotOn || monitor.paused))
@@ -67,9 +67,9 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: panel.dotReadFailed
         warning: true
-        message: "Не удалось обновить сведения с устройства."
+        message: qsTranslate("DotMonitor", "Could not refresh device information.")
         MarvinButton {
-            text: "Повторить"
+            text: qsTranslate("DotMonitor", "Retry")
             glyph: "arrows-clockwise"
             onClicked: panel.dotAction("read", shell.selectedBriefing, {})
         }
@@ -79,7 +79,7 @@ ColumnLayout {
         Layout.preferredHeight: childrenRect.height
         spacing: 6
         Repeater {
-            model: [["Мониторинг", "pulse"], ["Брифинг", "book-open"], ["Доступ", "shield-check"], ["Запросы", "chat-text"], ["Инициатива", "shield-check"]]
+            model: [[qsTranslate("DotMonitor", "Monitoring"), "pulse"], [qsTranslate("DotMonitor", "Briefing"), "book-open"], [qsTranslate("DotMonitor", "Access"), "shield-check"], [qsTranslate("DotMonitor", "Requests"), "chat-text"], [qsTranslate("DotMonitor", "Initiative"), "shield-check"]]
             MarvinButton {
                 required property int index
                 required property var modelData

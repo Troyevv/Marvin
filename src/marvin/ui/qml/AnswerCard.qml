@@ -17,9 +17,9 @@ Rectangle {
     readonly property var delegation: view.task
     readonly property string taskState: delegation && delegation.finished && Date.parse(message.accepted_at) >= delegation.finished*1000 ? delegation.state : "running"
     readonly property bool requiresDecision: initiative && (actionableFinding || pendingPlan)
-    readonly property string categoryLabel: message.discovery_id ? "Находка" : message.operation_id ? "Предложенная операция" :
-        delegation ? taskState === "succeeded" ? "Результат Codex" : taskState === "running" ? "Codex в работе" : Theme.status(taskState) + " · Codex" :
-        message.priority === "critical" ? "Важное предупреждение" : "Инициатива"
+    readonly property string categoryLabel: message.discovery_id ? qsTranslate("AnswerCard", "Finding") : message.operation_id ? qsTranslate("AnswerCard", "Proposed operation") :
+        delegation ? taskState === "succeeded" ? qsTranslate("AnswerCard", "Codex result") : taskState === "running" ? qsTranslate("AnswerCard", "Codex is working") : Theme.status(taskState) + " · Codex" :
+        message.priority === "critical" ? qsTranslate("AnswerCard", "Important warning") : qsTranslate("AnswerCard", "Initiative")
     readonly property color accent: requiresDecision || message.priority === "critical" ? Theme.amber : Theme.blue
     readonly property bool revealing: body.revealing
     readonly property bool interacting: body.moving
@@ -39,7 +39,7 @@ Rectangle {
     radius: 12
     color: Theme.surface
     border.color: message.priority === "warning" || message.priority === "critical" ? Theme.amber : initiative ? Qt.tint(Theme.border, Qt.rgba(accent.r,accent.g,accent.b,.45)) : Theme.border
-    readonly property string life: ({"open":"Обновляется", "complete":"Обновление завершено", "error":"Ошибка", "cancelled":"Отменено", "timeout":"Обновление прервано"})[message.stream?.state] || ""
+    readonly property string life: ({"open":qsTranslate("AnswerCard", "Updating"), "complete":qsTranslate("AnswerCard", "Update complete"), "error":qsTranslate("AnswerCard", "Error"), "cancelled":qsTranslate("AnswerCard", "Cancelled"), "timeout":qsTranslate("AnswerCard", "Update interrupted")})[message.stream?.state] || ""
     component Action: MarvinButton {
         implicitHeight: card.compactChrome ? 28 : 37
     }
@@ -60,7 +60,7 @@ Rectangle {
                 visible: card.fromDot; Layout.fillWidth: true; spacing: 1
                 Txt { text: "Dot"; strong: true; size: 19 }
                 Txt { visible: card.initiative; Layout.fillWidth: true; size: 14; color: Theme.muted
-                    text: [card.categoryLabel, View.labels[card.view.activity_category || card.message.activity_category]].filter(Boolean).join(" · ") }
+                    text: [card.categoryLabel, View.labels()[card.view.activity_category || card.message.activity_category]].filter(Boolean).join(" · ") }
             }
             Txt { visible: card.initiative && !!card.message.accepted_at; text: Theme.stamp(card.message.accepted_at); color: Theme.muted; size: 13 }
             Brand { visible: !card.fromDot; implicitWidth: card.compactChrome ? 92 : 122; implicitHeight: card.compactChrome ? 22 : 29 }
@@ -78,7 +78,7 @@ Rectangle {
                 visible: card.revealing
                 objectName: "revealAnswer"
                 glyph: "fast-forward"
-                hint: "Показать сразу"
+                hint: qsTranslate("AnswerCard", "Show now")
                 variant: "ghost"
                 onClicked: body.revealAll()
             }
@@ -86,7 +86,7 @@ Rectangle {
                 enabled: card.interactive
                 objectName: "pinAnswer"
                 glyph: "push-pin"
-                hint: card.pinned ? "Открепить" : "Закрепить"
+                hint: card.pinned ? qsTranslate("AnswerCard", "Unpin") : qsTranslate("AnswerCard", "Pin")
                 selected: card.pinned
                 variant: "ghost"
                 onClicked: card.pinRequested()
@@ -94,7 +94,7 @@ Rectangle {
             Action {
                 enabled: card.interactive
                 glyph: "x"
-                hint: "Закрыть ответ"
+                hint: qsTranslate("AnswerCard", "Close response")
                 variant: "ghost"
                 onClicked: card.closeRequested("dismissed")
             }
@@ -185,10 +185,10 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: childrenRect.height
             spacing: 5
-            MarvinButton { visible: card.actionableFinding; enabled: card.interactive; text: "Отправить Codex"; variant: "primary"; onClicked: panel.discoveryDecision("send",card.message.discovery_id) }
-            MarvinButton { visible: card.actionableFinding; enabled: card.interactive; text: "Не сейчас"; onClicked: panel.discoveryDecision("defer",card.message.discovery_id) }
-            MarvinButton { visible: card.pendingPlan; enabled: card.interactive; text: "Рассмотреть план"; variant: "primary"; onClicked: panel.reviewPlan(card.message.operation_id) }
-            MarvinButton { implicitHeight: 37; enabled: card.interactive && !["rejected","unavailable"].includes(card.view.finding_state); text: "Подробнее"; variant: "link"; onClicked: panel.openInitiativeMessage() }
+            MarvinButton { visible: card.actionableFinding; enabled: card.interactive; text: qsTranslate("AnswerCard", "Send to Codex"); variant: "primary"; onClicked: panel.discoveryDecision("send",card.message.discovery_id) }
+            MarvinButton { visible: card.actionableFinding; enabled: card.interactive; text: qsTranslate("AnswerCard", "Not now"); onClicked: panel.discoveryDecision("defer",card.message.discovery_id) }
+            MarvinButton { visible: card.pendingPlan; enabled: card.interactive; text: qsTranslate("AnswerCard", "Review plan"); variant: "primary"; onClicked: panel.reviewPlan(card.message.operation_id) }
+            MarvinButton { implicitHeight: 37; enabled: card.interactive && !["rejected","unavailable"].includes(card.view.finding_state); text: qsTranslate("AnswerCard", "Details"); variant: "link"; onClicked: panel.openInitiativeMessage() }
         }
         RowLayout {
             id: footer
@@ -197,8 +197,8 @@ Rectangle {
             objectName: "answerFooter"
             Layout.fillWidth: true
             Txt {
-                text: !card.message.id ? "Предпросмотр" : card.fromDot ? "Dot" : card.message.origin === "local_rule" ? "Локальное правило Marvin" :
-                      card.message.origin === "remote_notification" ? "Уведомление" : card.message.source || "Ответ"
+                text: !card.message.id ? qsTranslate("AnswerCard", "Preview") : card.fromDot ? "Dot" : card.message.origin === "local_rule" ? qsTranslate("AnswerCard", "Local Marvin rule") :
+                      card.message.origin === "remote_notification" ? qsTranslate("AnswerCard", "Notification") : card.message.source || qsTranslate("AnswerCard", "Response")
                 maximumLineCount: 1; elide: Text.ElideRight
                 size: 13
                 color: Theme.muted
@@ -208,8 +208,8 @@ Rectangle {
                 enabled: card.interactive
                 objectName: "copyAnswer"
                 glyph: "copy"
-                hint: "Скопировать ответ"
-                text: card.width>=515 ? "Копировать" : ""
+                hint: qsTranslate("AnswerCard", "Copy response")
+                text: card.width>=515 ? qsTranslate("AnswerCard", "Copy") : ""
                 typeSize: 13
                 variant: "ghost"
                 onClicked: panel.copyResponse(card.message)
@@ -218,8 +218,8 @@ Rectangle {
                 enabled: card.interactive
                 objectName: "openAnswerHistory"
                 glyph: "arrow-square-out"
-                text: card.width >= 385 ? "История" : ""
-                hint: "Открыть в истории"
+                text: card.width >= 385 ? qsTranslate("AnswerCard", "History") : ""
+                hint: qsTranslate("AnswerCard", "Open in history")
                 typeSize: 13
                 variant: "ghost"
                 onClicked: card.closeRequested("history")

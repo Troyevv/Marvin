@@ -5,9 +5,9 @@ Item {
     id: diagram
     required property real popupWidth
     required property real popupHeight
-    readonly property var labels: ["Сверху слева", "Сверху по центру", "Сверху справа",
-        "Слева по центру", "По центру", "Справа по центру",
-        "Снизу слева", "Снизу по центру", "Снизу справа"]
+    readonly property var labels: [qsTranslate("PositionPicker", "Top left"), qsTranslate("PositionPicker", "Top centre"), qsTranslate("PositionPicker", "Top right"),
+        qsTranslate("PositionPicker", "Centre left"), qsTranslate("PositionPicker", "Centre"), qsTranslate("PositionPicker", "Centre right"),
+        qsTranslate("PositionPicker", "Bottom left"), qsTranslate("PositionPicker", "Bottom centre"), qsTranslate("PositionPicker", "Bottom right")]
     readonly property var area: panel.overlayGeometry
     readonly property int anchorIndex: panel.preferences.anchor
     readonly property string selectedLabel: labels[anchorIndex]

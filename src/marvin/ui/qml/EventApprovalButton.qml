@@ -18,15 +18,15 @@ ColumnLayout {
         Switcher {
             id: lifetime
             objectName: choice.buttonName + "Indefinite"
-            label: "Разрешить подписку до отзыва"
+            label: qsTranslate("EventApprovalButton", "Allow subscription until revoked")
         }
-        Txt { text: "Без срока, до отзыва"; size: 14 }
+        Txt { text: qsTranslate("EventApprovalButton", "Indefinite, until revoked"); size: 14 }
     }
     MarvinButton {
         id: confirm
         property var pressedProposal: null
         enabled: !!choice.lease?.proposal_token
-        text: !choice.offer ? choice.text : lifetime.checked ? "Подтвердить до отзыва" : "Разрешить на 30 суток"
+        text: !choice.offer ? choice.text : lifetime.checked ? qsTranslate("EventApprovalButton", "Confirm until revoked") : qsTranslate("EventApprovalButton", "Allow for 30 days")
         function presentedProposal() {
             return { action: choice.approvalAction, url: choice.lease?.pending_url,
                      token: lifetime.checked && choice.offer ? choice.offer : choice.lease?.proposal_token };

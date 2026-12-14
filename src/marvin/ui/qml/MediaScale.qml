@@ -27,7 +27,7 @@ Item {
     signal setValue(real fraction)
     activeFocusOnTab:!passive
     Accessible.role:Accessible.Slider
-    Accessible.name:(segments?"Громкость приложения":"Перемотка") + (reason?" · "+reason:"")
+    Accessible.name:(segments?qsTranslate("MediaScale", "App volume"):qsTranslate("MediaScale", "Seek")) + (reason?" · "+reason:"")
     Accessible.onIncreaseAction:adjust(1)
     Accessible.onDecreaseAction:adjust(-1)
     function adjust(step){

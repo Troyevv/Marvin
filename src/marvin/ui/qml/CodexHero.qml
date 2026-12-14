@@ -14,20 +14,20 @@ Rectangle {
     readonly property string phase: !moduleOn ? "off" : connection.checking || active ? "active" : available ? "ready" : "blocked"
     readonly property color ink: Theme.warm ? Theme.blue : Theme.moduleStyle("codex").ink
     readonly property color stateInk: phase === "off" || waiting ? Theme.muted : phase === "blocked" ? Theme.amber : ink
-    readonly property string headline: !moduleOn ? "Модуль выключен" : connection.checking ? connection.label : connection.stage === "reconnecting" ? "Переподключение" : waiting ? "Проверка соединения" :
-        active ? "Codex обрабатывает запрос" : snapshot.reason === "codex_login" ? "Требуется вход" :
-        snapshot.reason === "codex_limits" ? "Лимит исчерпан" :
-        snapshot.reason === "codex_transport" ? "Связь с Codex прервана" :
-        !available ? "Анализ недоступен" : lastState === "succeeded" ? "Ответ получен" : "Готов к запросу"
-    readonly property string summary: !moduleOn ? "Включите Codex переключателем вверху страницы. История задач сохранена." :
-        connection.checking ? "Marvin проверяет соединение с OpenAI Codex." :
-        connection.stage === "reconnecting" ? "Повторная проверка через " + (connection.retry_in ?? 0) + " с. " + (snapshot.diagnostic || "") :
-        active ? (snapshot.partial ? "Ответ поступает частями. Его можно читать по мере получения." : "Задача принята Marvin. Ожидается ответ исполнителя.") :
-        snapshot.reason === "codex_limits" ? "Проверьте квоту подписки перед следующим запросом." :
+    readonly property string headline: !moduleOn ? qsTranslate("CodexHero", "Module disabled") : connection.checking ? connection.label : connection.stage === "reconnecting" ? qsTranslate("CodexHero", "Reconnecting") : waiting ? qsTranslate("CodexHero", "Checking connection") :
+        active ? qsTranslate("CodexHero", "Codex is processing the request") : snapshot.reason === "codex_login" ? qsTranslate("CodexHero", "Sign-in required") :
+        snapshot.reason === "codex_limits" ? qsTranslate("CodexHero", "Limit reached") :
+        snapshot.reason === "codex_transport" ? qsTranslate("CodexHero", "Lost connection to Codex") :
+        !available ? qsTranslate("CodexHero", "Analysis unavailable") : lastState === "succeeded" ? qsTranslate("CodexHero", "Response received") : qsTranslate("CodexHero", "Ready for requests")
+    readonly property string summary: !moduleOn ? qsTranslate("CodexHero", "Enable Codex at the top of this page. Your task history is saved.") :
+        connection.checking ? qsTranslate("CodexHero", "Marvin is checking the connection to OpenAI Codex.") :
+        connection.stage === "reconnecting" ? qsTranslate("CodexHero", "Retry in ") + (connection.retry_in ?? 0) + qsTranslate("CodexHero", " s. ") + (snapshot.diagnostic || "") :
+        active ? (snapshot.partial ? qsTranslate("CodexHero", "Read the response as it arrives.") : qsTranslate("CodexHero", "Marvin accepted the task. Waiting for a response.")) :
+        snapshot.reason === "codex_limits" ? qsTranslate("CodexHero", "Check your subscription quota before the next request.") :
 
-        !available ? snapshot.diagnostic || "Получение состояния App Server…" :
-        lastState === "succeeded" ? "Завершённый ответ можно открыть в истории или продолжить его сессию через ChatGPT." :
-        "Попросите ChatGPT передать задачу Codex через Marvin."
+        !available ? snapshot.diagnostic || qsTranslate("CodexHero", "Getting App Server status…") :
+        lastState === "succeeded" ? qsTranslate("CodexHero", "Open the completed response in History or continue the session via ChatGPT.") :
+        qsTranslate("CodexHero", "Ask ChatGPT to send a task to Codex via Marvin.")
     implicitHeight: main.implicitHeight + 44
     radius: 12
     border.color: Qt.tint(Theme.border, Qt.rgba(ink.r, ink.g, ink.b, .35))
@@ -47,7 +47,7 @@ Rectangle {
                 RowLayout {
                     spacing: 8
                     Rectangle { implicitWidth: 7; implicitHeight: 7; radius: 4; color: hero.stateInk }
-                    Txt { text: "OPENAI CODEX  /  КАНАЛ АНАЛИЗА"; size: 12; font.letterSpacing: 1.15; strong: true; color: hero.ink }
+                    Txt { text: qsTranslate("CodexHero", "OPENAI CODEX  /  ANALYSIS CHANNEL"); size: 12; font.letterSpacing: 1.15; strong: true; color: hero.ink }
                 }
                 Txt { Layout.fillWidth: true; text: hero.headline; size: hero.width > 620 ? 31 : 24; strong: true }
                 Txt { Layout.fillWidth: true; text: hero.summary; color: Theme.muted; size: 15 }
@@ -67,9 +67,9 @@ Rectangle {
             uniformCellWidths: true; columnSpacing: 10; rowSpacing: 8
             Repeater {
                 model: [
-                    {label:"App Server", value:hero.snapshot.version ? hero.snapshot.version + (hero.available ? " · готов" : " · обнаружен") : hero.moduleOn ? "Нет сведений" : "Выключен", glyph:"codex-branch"},
-                    {label:"Авторизация", value:hero.hasLogin ? "ChatGPT" + (hero.snapshot.plan ? " · " + hero.snapshot.plan : "") : hero.snapshot.auth === "signed_out" ? "Требуется вход" : "Нет сведений", glyph:"key"},
-                    {label:"Канал ответа", value:hero.active ? (hero.snapshot.partial ? "Идёт передача" : "Ожидание") : "Нет передачи", glyph:"pulse"}
+                    {label:"App Server", value:hero.snapshot.version ? hero.snapshot.version + (hero.available ? qsTranslate("CodexHero", " · ready") : qsTranslate("CodexHero", " · detected")) : hero.moduleOn ? qsTranslate("CodexHero", "No information") : qsTranslate("CodexHero", "Off"), glyph:"codex-branch"},
+                    {label:qsTranslate("CodexHero", "Authentication"), value:hero.hasLogin ? "ChatGPT" + (hero.snapshot.plan ? " · " + hero.snapshot.plan : "") : hero.snapshot.auth === "signed_out" ? qsTranslate("CodexHero", "Sign-in required") : qsTranslate("CodexHero", "No information"), glyph:"key"},
+                    {label:qsTranslate("CodexHero", "Response channel"), value:hero.active ? (hero.snapshot.partial ? qsTranslate("CodexHero", "Transferring") : qsTranslate("CodexHero", "Waiting")) : qsTranslate("CodexHero", "No transfer"), glyph:"pulse"}
                 ]
                 RowLayout {
                     required property var modelData

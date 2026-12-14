@@ -220,7 +220,7 @@ def operate_panel(channel, access, profile, focus, shutdown, token, opened=None,
                 panel.dialog.get("kind"),
                 panel.consent.isVisible(),
                 panel.presented == panel.consent_id(),
-                "Создать текст" in labels,
+                ("Create text" if panel.language == "en" else "Создать текст") in labels,
                 shows_path(labels, folder),
                 "approved.txt" in text,
             )
@@ -237,7 +237,8 @@ def operate_panel(channel, access, profile, focus, shutdown, token, opened=None,
             ):
                 if (
                     shows_path(labels, Path(folder) / "approved.txt")
-                    and "Ответ на текущий запрос MCP" in text
+                    and ("Response to the current MCP request" if panel.language == "en"
+                         else "Ответ на текущий запрос MCP") in text
                 ):
                     if "2 + 3" in text:
                         click(panel.consent, "approveDecision")
@@ -300,11 +301,19 @@ def run_test_runtime(profile, port):
 )
 class NativeApprovalTest(unittest.TestCase):
     def test_mcp_dialog_queue_registry_and_rollback(self):
+        self.check_decisions("ru")
+
+    def test_english_mcp_dialog_queue_registry_and_rollback(self):
+        self.check_decisions("en")
+
+    def check_decisions(self, code):
+        from marvin.core import language
         app = QCoreApplication.instance() or QCoreApplication([])
         self.assertIsNotNone(app)
         backend = MarkerRegistry()
         self.assertIsNone(backend.read("user", "B"))
         profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        language.save(profile, code)
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
@@ -436,11 +445,16 @@ class NativeApprovalTest(unittest.TestCase):
         self.assertEqual(len(dialogs), 3)
         self.assertIn("MarvinR13ProbeA", dialogs[0][0])
         self.assertIn("MarvinR13ProbeB", dialogs[0][0])
-        self.assertIn("После", dialogs[0][0])
+        english = code == "en"
+        self.assertIn("After" if english else "После", dialogs[0][0])
+        decisions = {"Approve this plan", "Deny"} if english else {"Подтвердить этот план", "Отклонить"}
+        fields = ("Risk", "Before", "Elevation", "Rollback") if english else ("Риск", "До", "Повышение прав", "Откат")
         for text, buttons in dialogs:
-            self.assertEqual(set(buttons), {"Подтвердить этот план", "Отклонить"})
-            for field in ("Риск", "До", "Повышение прав", "Откат", "HKCU"):
+            self.assertEqual(set(buttons), decisions)
+            for field in (*fields, "HKCU"):
                 self.assertIn(field, text)
+            if english:
+                self.assertNotRegex(text, "[а-яА-ЯёЁ]")
 
         from marvin.core.config import prepare_profile
         from marvin.core.ordinary import ordinary_access

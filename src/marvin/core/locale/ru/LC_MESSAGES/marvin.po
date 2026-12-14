@@ -1,0 +1,5736 @@
+# Russian translations for Marvin.
+# Copyright (C) 2026 Marvin contributors
+# This file is distributed under the same license as the Marvin project.
+# Marvin contributors, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Marvin 1\n"
+"Report-Msgid-Bugs-To: https://github.com/Troyevv/Marvin/issues\n"
+"POT-Creation-Date: 2026-12-14 00:00+0000\n"
+"PO-Revision-Date: 2026-12-14 00:00+0000\n"
+"Last-Translator: Marvin contributors\n"
+"Language: ru\n"
+"Language-Team: ru\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.17.0\n"
+
+msgctxt "server.root_review"
+msgid ""
+"\n"
+"                <p>Create a key on this device. Add its public key to trusted keys on the server and verify the fingerprint. The private key stays in the browser.</p>\n"
+"                <button id=\"enroll\" class=\"primary\" disabled>Create key</button>"
+msgstr ""
+"\n"
+"                <p>Создайте ключ на этом устройстве. Добавьте открытый ключ в доверенные\n"
+"                на сервере и сверьте отпечаток. Закрытый ключ останется в браузере.</p>\n"
+"                <button id=\"enroll\" class=\"primary\" disabled>Создать ключ</button>"
+
+#, python-brace-format
+msgctxt "server.n8n.owner"
+msgid ""
+"\n"
+"        <aside><b>{0}</b><br>{1}</aside>{2}\n"
+"        <p>All administrative connection clients can run commands with marvin-shell privileges and read results. Closing the session stops the running command.</p>\n"
+"        <small>Device · {3}</small>\n"
+"        <form method=\"post\"><input type=\"hidden\" name=\"challenge\" value=\"{4}\">\n"
+"        <p><label>Duration from now <select name=\"minutes\">{5}</select></label></p>\n"
+"        {6}<br><button class=\"logout\" name=\"choice\" value=\"logout\">Sign out of Marvin</button>\n"
+"        </form><a href=\"{7}\">Refresh status</a>"
+msgstr ""
+"\n"
+"        <aside><b>{0}</b><br>{1}</aside>{2}\n"
+"        <p>Все клиенты административного подключения смогут выполнять команды с правами\n"
+"        marvin-shell и читать результаты. Закрытие сессии остановит выполняемую команду.</p>\n"
+"        <small>Устройство · {3}</small>\n"
+"        <form method=\"post\"><input type=\"hidden\" name=\"challenge\" value=\"{4}\">\n"
+"        <p><label>Срок от текущего момента <select name=\"minutes\">{5}</select></label></p>\n"
+"        {6}<br><button class=\"logout\" name=\"choice\" value=\"logout\">Выйти из Marvin</button>\n"
+"        </form><a href=\"{7}\">Обновить состояние</a>"
+
+#, python-brace-format
+msgctxt "server.n8n.owner"
+msgid ""
+"\n"
+"        <aside>{0}</aside><p>{1}</p>\n"
+"        <small>Device · {2}<br>Decide by {3}</small>\n"
+"        <p>{4}</p>\n"
+"        <form method=\"post\"><input type=\"hidden\" name=\"challenge\" value=\"{5}\">\n"
+"        <input type=\"hidden\" name=\"digest\" value=\"{6}\">\n"
+"        <button class=\"primary {7}\" name=\"choice\" value=\"approve\">{8}</button>\n"
+"        <button name=\"choice\" value=\"deny\">Deny</button><br>\n"
+"        <button class=\"logout\" name=\"choice\" value=\"logout\">Sign out of Marvin</button></form>"
+msgstr ""
+"\n"
+"        <aside>{0}</aside><p>{1}</p>\n"
+"        <small>Устройство · {2}<br>Решение до {3}</small>\n"
+"        <p>{4}</p>\n"
+"        <form method=\"post\"><input type=\"hidden\" name=\"challenge\" value=\"{5}\">\n"
+"        <input type=\"hidden\" name=\"digest\" value=\"{6}\">\n"
+"        <button class=\"primary {7}\" name=\"choice\" value=\"approve\">{8}</button>\n"
+"        <button name=\"choice\" value=\"deny\">Отклонить</button><br>\n"
+"        <button class=\"logout\" name=\"choice\" value=\"logout\">Выйти из Marvin</button></form>"
+
+#, python-brace-format
+msgctxt "server.root_review"
+msgid ""
+"\n"
+"    <aside>Server · <b>{0}</b><br>Run by {1}</aside>\n"
+"    <p class=\"warn\">The script will have full control of the server. Check every line and argument. Cancellation stops processes but cannot undo data changes.</p>\n"
+"    <h2>Script · /bin/sh</h2><pre><code>{2}</code></pre>\n"
+"    <p>Directory · <code>{3}</code><br>Timeout · {4} s</p>\n"
+"    <h2>Arguments in order</h2><pre>{5}</pre>\n"
+"    {6}\n"
+"    <details><summary>Exact bytes and SHA-256</summary>\n"
+"    <p>UTF-8 script in JSON</p><code>{7}</code>\n"
+"    <p>Parameters</p><code>{8}</code>\n"
+"    <p>Script · <code>{9}</code></p>\n"
+"    <p>Parameters · <code>{10}</code></p>\n"
+"    <p>Plan · <code>{11}</code></p>\n"
+"    <p>Operation · <code>{12}</code></p>\n"
+"    <p>Session · <code>{13}</code></p></details>\n"
+"    <form method=\"post\" action=\"{14}{15}\" id=\"decision\">\n"
+"      <input type=\"hidden\" name=\"challenge\" value=\"{16}\">\n"
+"      <input type=\"hidden\" name=\"digest\" value=\"{17}\">\n"
+"      <input type=\"hidden\" name=\"operation_id\" value=\"{18}\">\n"
+"      <input type=\"hidden\" name=\"key_id\"><input type=\"hidden\" name=\"signature\">\n"
+"      <button name=\"choice\" value=\"deny\">Deny</button>\n"
+"      <button type=\"button\" class=\"primary danger\" id=\"approve\" disabled>Sign and run once</button>\n"
+"    </form>"
+msgstr ""
+"\n"
+"    <aside>Сервер · <b>{0}</b><br>Запустить до {1}</aside>\n"
+"    <p class=\"warn\">Скрипт получит полный контроль над сервером. Проверьте все строки и аргументы.\n"
+"    Отмена остановит процессы, но не вернёт изменённые данные.</p>\n"
+"    <h2>Скрипт · /bin/sh</h2><pre><code>{2}</code></pre>\n"
+"    <p>Каталог · <code>{3}</code><br>\n"
+"    Тайм-аут · {4} с</p>\n"
+"    <h2>Аргументы по порядку</h2><pre>{5}</pre>\n"
+"    {6}\n"
+"    <details><summary>Точные байты и SHA-256</summary>\n"
+"    <p>Скрипт UTF-8 в записи JSON</p><code>{7}</code>\n"
+"    <p>Параметры</p><code>{8}</code>\n"
+"    <p>Скрипт · <code>{9}</code></p>\n"
+"    <p>Параметры · <code>{10}</code></p>\n"
+"    <p>План · <code>{11}</code></p>\n"
+"    <p>Операция · <code>{12}</code></p>\n"
+"    <p>Сессия · <code>{13}</code></p></details>\n"
+"    <form method=\"post\" action=\"{14}{15}\" id=\"decision\">\n"
+"      <input type=\"hidden\" name=\"challenge\" value=\"{16}\">\n"
+"      <input type=\"hidden\" name=\"digest\" value=\"{17}\">\n"
+"      <input type=\"hidden\" name=\"operation_id\" value=\"{18}\">\n"
+"      <input type=\"hidden\" name=\"key_id\"><input type=\"hidden\" name=\"signature\">\n"
+"      <button name=\"choice\" value=\"deny\">Отклонить</button>\n"
+"      <button type=\"button\" class=\"primary danger\" id=\"approve\" disabled>Подписать и запустить один раз</button>\n"
+"    </form>"
+
+msgctxt "dot.discoveries"
+msgid ""
+"\n"
+"Check the current SHA, open issues and PRs, and active tasks. Confirm or refute the finding. Fixes and a separate PR require new permission. Do not auto-merge."
+msgstr ""
+"\n"
+"Сверить текущий SHA, открытые issues/PR и активные задачи. Вернуть подтверждение или опровержение. Для исправления и отдельного PR требуется новое разрешение. Автослияние запрещено."
+
+msgctxt "edgpt.edexo.__init__"
+msgid " (thin)"
+msgstr " (разр.)"
+
+msgctxt "server.n8n.provider"
+msgid " Outcome unknown. Do not retry before verification."
+msgstr " Исход неизвестен. До сверки повтор запрещён."
+
+msgctxt "core.config"
+msgid " Previous connection permissions will be revoked for safety. You can grant them again."
+msgstr " Для безопасности прежние разрешения подключения будут отозваны. Вы сможете выдать их снова."
+
+msgctxt "core.config"
+msgid " The damaged file will be kept. History and module settings remain in the profile."
+msgstr " Повреждённый файл будет сохранён. История и настройки модулей доступны в профиле."
+
+#, python-brace-format
+msgctxt "core.component"
+msgid " Windows code: {0}."
+msgstr " Код Windows: {0}."
+
+msgctxt "codex.module"
+msgid " for the Marvin process."
+msgstr " для процесса Marvin."
+
+msgctxt "edgpt.science"
+msgid " ls"
+msgstr " св. с."
+
+msgctxt "edgpt.live_cards"
+msgid " ly"
+msgstr " св. л."
+
+msgctxt "edgpt.panel"
+msgid " ly"
+msgstr " св. л."
+
+msgctxt "edgpt.live"
+msgid " t"
+msgstr " т"
+
+msgctxt "edgpt.live_cards"
+msgid " t"
+msgstr " т"
+
+msgctxt "edgpt.panel"
+msgid " t"
+msgstr " т"
+
+msgctxt "edgpt.live_cards"
+msgid " units"
+msgstr " ед."
+
+msgctxt "edgpt.panel"
+msgid " units"
+msgstr " ед."
+
+msgctxt "edgpt.player_labels"
+msgid " units"
+msgstr " ед."
+
+msgctxt "edgpt.live_cards"
+msgid " · Journal does not confirm kill credit"
+msgstr " · Journal не сообщает зачёт убийств"
+
+msgctxt "edgpt.surface"
+msgid " · base "
+msgstr " · база "
+
+msgctxt "edgpt.live"
+msgid " · deadline passed"
+msgstr " · указанный срок истёк"
+
+msgctxt "pr_testing.artifacts"
+msgid " · earlier revision"
+msgstr " · прежняя ревизия"
+
+msgctxt "pr_testing.artifacts"
+msgid " · freshness unverified"
+msgstr " · актуальность не подтверждена"
+
+#, python-brace-format
+msgctxt "edgpt.live_cards"
+msgid " · more in timeline: {0}"
+msgstr " · ещё в хронологии: {0}"
+
+#, python-brace-format
+msgctxt "edgpt.surface"
+msgid " · move {0} m away"
+msgstr " · отойдите на {0} м"
+
+msgctxt "pr_testing.session"
+msgid " · no tunnel"
+msgstr " · без туннеля"
+
+msgctxt "edgpt.live_cards"
+msgid " · progress unknown"
+msgstr " · зачёт неизвестен"
+
+msgctxt "edgpt.live_cards"
+msgid " · remaining "
+msgstr " · осталось "
+
+msgctxt "server.operator"
+msgid ", paused"
+msgstr ", приостановлено"
+
+msgctxt "pr_testing.compatibility"
+msgid ". We’ll check after starting on a copy. On failure, production Marvin will return."
+msgstr ". Проверим их после запуска на копии. При отказе вернём рабочий Marvin."
+
+msgctxt "edgpt.panel"
+msgid "0 min"
+msgstr "0 мин"
+
+msgctxt "edgpt.panel"
+msgid "< 1 min"
+msgstr "< 1 мин"
+
+msgctxt "server.n8n.owner"
+msgid "</ul>No parameters"
+msgstr "</ul>Нет параметров"
+
+#, python-brace-format
+msgctxt "server.n8n.owner"
+msgid "<b>{0}</b> · revision {1}"
+msgstr "<b>{0}</b> · редакция {1}"
+
+#, python-brace-format
+msgctxt "server.n8n.owner"
+msgid "<b>{0}</b><p>{1}</p><h2>Run parameters</h2><pre style='white-space:pre-wrap'>{2}</pre><p>Request key · {3}</p><details><summary>Check publication and operation</summary>n8n workflow · {4}<br>Version · {5}<br>Fingerprint · {6}<br>Operation · {7}<br>SHA-256 · {8}</details>"
+msgstr "<b>{0}</b><p>{1}</p><h2>Параметры запуска</h2><pre style='white-space:pre-wrap'>{2}</pre><p>Ключ запроса · {3}</p><details><summary>Проверить публикацию и операцию</summary>Workflow n8n · {4}<br>Версия · {5}<br>Отпечаток · {6}<br>Операция · {7}<br>SHA-256 · {8}</details>"
+
+msgctxt "server.n8n.owner"
+msgid "<button class=\"primary\" name=\"choice\" value=\"extend\">Extend</button><button class=\"primary danger\" name=\"choice\" value=\"close\">Close and stop</button>"
+msgstr "<button class=\"primary\" name=\"choice\" value=\"extend\">Продлить</button><button class=\"primary danger\" name=\"choice\" value=\"close\">Закрыть и остановить</button>"
+
+msgctxt "server.n8n.owner"
+msgid "<button class=\"primary\" name=\"choice\" value=\"open\">Open session</button>"
+msgstr "<button class=\"primary\" name=\"choice\" value=\"open\">Открыть сессию</button>"
+
+msgctxt "server.n8n.owner"
+msgid "<details><summary>Before update</summary>"
+msgstr "<details><summary>До обновления</summary>"
+
+#, python-brace-format
+msgctxt "server.n8n.owner"
+msgid ""
+"<details><summary>Publication and exact schema</summary>\n"
+"    <p>n8n workflow · {0}<br>Version · {1}</p>\n"
+"    <p>Input · {2}</p>\n"
+"    <p>Output · {3}</p></details>"
+msgstr ""
+"<details><summary>Публикация и точная схема</summary>\n"
+"    <p>Workflow n8n · {0}<br>Версия · {1}</p>\n"
+"    <p>Вход · {2}</p>\n"
+"    <p>Выход · {3}</p></details>"
+
+#, python-brace-format
+msgctxt "server.n8n.owner"
+msgid ""
+"<form method=\"post\"><label>Marvin secret\n"
+"                  <input name=\"secret\" type=\"password\" autocomplete=\"current-password\" required></label>\n"
+"                  <p>This device will stay signed in for up to 30 days or until the server restarts.</p>\n"
+"                  <button class=\"primary\">{0}</button></form>"
+msgstr ""
+"<form method=\"post\"><label>Секрет Marvin\n"
+"                  <input name=\"secret\" type=\"password\" autocomplete=\"current-password\" required></label>\n"
+"                  <p>На этом устройстве вход сохранится до 30 дней или до перезапуска сервера.</p>\n"
+"                  <button class=\"primary\">{0}</button></form>"
+
+#, python-brace-format
+msgctxt "server.root_review"
+msgid ""
+"<h2>External script</h2><p>SHA-256 matches the supplied value. Verify it independently. The text above will run.</p>\n"
+"        <code>{0}</code>"
+msgstr ""
+"<h2>Внешний скрипт</h2><p>SHA-256 совпал с переданным значением.\n"
+"        Сверьте его с независимым источником. Будет исполнен текст выше.</p>\n"
+"        <code>{0}</code>"
+
+#, python-brace-format
+msgctxt "server.n8n.owner"
+msgid ""
+"<h2>Pending decision · root</h2>\n"
+"            <p>Verify the trusted page address before signing.</p>\n"
+"            <form method=\"post\" action=\"{0}/review\">\n"
+"            <input type=\"hidden\" name=\"review\" value=\"{1}\">\n"
+"            <button type=\"submit\">Review script</button></form>"
+msgstr ""
+"<h2>Ожидает решения · root</h2>\n"
+"            <p>Проверьте адрес доверенной страницы перед подписью.</p>\n"
+"            <form method=\"post\" action=\"{0}/review\">\n"
+"            <input type=\"hidden\" name=\"review\" value=\"{1}\">\n"
+"            <button type=\"submit\">Проверить скрипт</button></form>"
+
+#, python-brace-format
+msgctxt "server.root_review"
+msgid ""
+"<h2>{0} · Access protection</h2>\n"
+"    <p>One signature also authorises the following scripts as root from / without arguments. Each check takes up to 20 s, rollback up to 60 s.</p>\n"
+"    <p class=\"warn\">After verification the agent has 90 s to confirm external access. On failure or no response the timer starts rollback {1} s after scheduling. Rebooting removes the timer. Verify backup access.</p>{2}"
+msgstr ""
+"<h2>{0} · защита доступа</h2>\n"
+"    <p>Одна подпись разрешает также следующие скрипты от root из / без аргументов.\n"
+"    Каждая проверка занимает до 20 с, откат до 60 с.</p>\n"
+"    <p class=\"warn\">После проверки у агента будет 90 с для подтверждения доступа извне.\n"
+"    Без ответа или при сбое таймер запустит откат через {1} с\n"
+"    с момента постановки. Перезагрузка удалит таймер. Проверьте резервный доступ.</p>{2}"
+
+#, python-brace-format
+msgctxt "server.n8n.owner"
+msgid "<option value=\"{0}\"{1}>{2} minutes</option>"
+msgstr "<option value=\"{0}\"{1}>{2} минут</option>"
+
+msgctxt "server.root_review"
+msgid "<p class=\"warn\">No automatic rollback. Reject access changes and unverified external files.</p>"
+msgstr "<p class=\"warn\">Автоматического отката нет. Отклоните изменения доступа и запуск непроверенных внешних файлов.</p>"
+
+msgctxt "server.n8n.owner"
+msgid "<p>After activation ChatGPT with read permission can call this publication without further approval. Verify that it only reads data.</p>"
+msgstr "<p>После включения ChatGPT с правом чтения сможет вызывать эту публикацию без нового подтверждения. Убедитесь, что она только читает данные.</p>"
+
+msgctxt "server.n8n.owner"
+msgid "<p>Check the result in Marvin using the operation number.</p><aside>"
+msgstr "<p>Проверьте итог в Marvin по номеру операции.</p><aside>"
+
+msgctxt "server.n8n.owner"
+msgid "<p>New calls will stop. Publish edits only after Marvin confirms all calls have finished and the update can proceed.</p>"
+msgstr "<p>Новые вызовы остановятся. Публикуйте правки только после того, как Marvin подтвердит завершение всех вызовов и готовность к обновлению.</p>"
+
+#, python-brace-format
+msgctxt "server.n8n.owner"
+msgid "<p>Previous version · {0}<br>New version · {1}<br>Path · {2}<br>Fingerprint · {3}</p><p>I confirm that purpose, input and output are unchanged. The workflow remains read-only within its previous limits. If anything changed, reject the request and choose Update with a new ID and path.</p>"
+msgstr "<p>Прежняя версия · {0}<br>Новая версия · {1}<br>Путь · {2}<br>Отпечаток · {3}</p><p>Подтверждаю, что назначение, вход и выход не изменились. Workflow по-прежнему только читает данные в прежних пределах. Если что-то изменилось, отклоните заявку и выберите «Обновить» с новым ID и путём.</p>"
+
+msgctxt "server.n8n.owner"
+msgid "<p>The workflow will remain in n8n.</p>"
+msgstr "<p>Сам workflow сохранится в n8n.</p>"
+
+msgctxt "dev_profiles"
+msgid "A consistent copy from --export-dev-seed is required"
+msgstr "Требуется согласованная копия, созданная через --export-dev-seed"
+
+msgctxt "updates.service"
+msgid "A different package has the same version number"
+msgstr "Опубликован другой пакет с тем же номером версии"
+
+msgctxt "edgpt.live_cards"
+msgid "Abandoned"
+msgstr "Отказ"
+
+msgctxt "system.lifecycle_windows"
+msgid "About Windows"
+msgstr "Сведения о Windows"
+
+msgctxt "edgpt.live_cards"
+msgid "Accepted"
+msgstr "Принята"
+
+msgctxt "pr_testing.reviews"
+msgid "Accepted"
+msgstr "Принято"
+
+msgctxt "core.tunnel_client"
+msgid "Access denied"
+msgstr "Доступ запрещён"
+
+msgctxt "core.tunnel"
+msgid "Access denied (HTTP 403). Check organisation, Tunnel ID and Read and Use permissions."
+msgstr "Доступ запрещён (HTTP 403). Проверьте организацию, номер туннеля и права Read и Use."
+
+msgctxt "mcp.access"
+msgid "Access policy unavailable. Check profile policy files."
+msgstr "Политика доступа недоступна. Проверьте файлы политики в профиле."
+
+msgctxt "server.pairing"
+msgid "Access revoked."
+msgstr "Доступ отозван."
+
+msgctxt "codex.app_server"
+msgid "Account or workspace changed."
+msgstr "Учётная запись или рабочая область изменилась."
+
+msgctxt "server.n8n.owner"
+msgid "Action unavailable"
+msgstr "Действие недоступно"
+
+msgctxt "mcp.gateway"
+msgid "Action unavailable in this environment."
+msgstr "Действие недоступно в этой среде."
+
+msgctxt "pr_testing.artifacts"
+msgid "Actions data unavailable. Refresh list."
+msgstr "Данные Actions недоступны. Обновите список."
+
+msgctxt "updates.transaction"
+msgid "Active database missing after shutdown"
+msgstr "После остановки отсутствует база работающего хранилища"
+
+msgctxt "edgpt.panel"
+msgid "Active in Journal"
+msgstr "Активные в журнале"
+
+msgctxt "server.n8n.owner"
+msgid "Active until "
+msgstr "Активна до "
+
+msgctxt "edgpt.live_cards"
+msgid "Actual bonus"
+msgstr "Фактический бонус"
+
+msgctxt "core.tunnel"
+msgid "Address published, endpoint unresponsive"
+msgstr "Адрес опубликован, endpoint не отвечает"
+
+msgctxt "Descriptors"
+msgid "Administrator commands with approval and UAC"
+msgstr "Административные команды с подтверждением и UAC"
+
+msgctxt "core.operations"
+msgid "Administrator · "
+msgstr "Администратор · "
+
+msgctxt "edgpt.ranks"
+msgid "Admiral"
+msgstr "Адмирал"
+
+msgctxt "edgpt.ranks"
+msgid "Aimless"
+msgstr "Бесцельный"
+
+msgctxt "mcp.window"
+msgid "Allow"
+msgstr "Разрешить"
+
+msgctxt "edgpt.live_cards"
+msgid "Amount unknown"
+msgstr "Сумма неизвестна"
+
+msgctxt "core.component"
+msgid "An optional Windows component is available for machine operations."
+msgstr "Для машинных операций можно установить дополнительный компонент Windows."
+
+msgctxt "edgpt.live_cards"
+msgid "Analysis complete"
+msgstr "Анализ завершён"
+
+msgctxt "edgpt.surface"
+msgid "Analysis complete"
+msgstr "Анализ завершён"
+
+msgctxt "core.ipc"
+msgid "Another Marvin build has this profile open. Close it or choose another profile."
+msgstr "Профиль открыт другой сборкой Marvin. Завершите её или выберите другой профиль."
+
+msgctxt "dev_profiles"
+msgid "Another instance already created the profile"
+msgstr "Профиль уже создан другим запуском"
+
+msgctxt "codex.app_server"
+msgid "App Server connection lost."
+msgstr "Соединение с App Server прервано."
+
+msgctxt "codex.app_server"
+msgid "App Server did not confirm analysis restrictions."
+msgstr "App Server не подтвердил ограничения режима анализа."
+
+msgctxt "codex.module"
+msgid "App Server did not confirm that custom tools are disabled in the child process."
+msgstr "App Server не подтвердил отключение пользовательских инструментов в дочернем процессе."
+
+msgctxt "codex.module"
+msgid "App Server did not confirm the value "
+msgstr "App Server не подтвердил значение "
+
+msgctxt "codex.app_server"
+msgid "App Server received no service response via the selected proxy. Check protocol and route."
+msgstr "App Server не получил ответ сервиса через выбранный прокси. Проверьте его протокол и маршрут."
+
+msgctxt "codex.module"
+msgid "App Server rejected Codex configuration at startup. Check config.toml with the official CLI."
+msgstr "App Server отклонил конфигурацию Codex при запуске. Проверьте config.toml штатным CLI."
+
+msgctxt "codex.app_server"
+msgid "App Server rejected request parameters."
+msgstr "App Server отклонил параметры запроса."
+
+msgctxt "codex.app_server"
+msgid "App Server reply violates the contract."
+msgstr "Ответ App Server не соответствует контракту."
+
+msgctxt "codex.app_server"
+msgid "App Server reported a request error."
+msgstr "App Server сообщил об ошибке запроса."
+
+msgctxt "codex.module"
+msgid "App Server reported access denied at startup. Check current user permissions."
+msgstr "App Server сообщил об отказе в доступе при запуске. Проверьте права текущего пользователя."
+
+msgctxt "codex.module"
+msgid "App Server retained a notification command after notifications were disabled for Marvin."
+msgstr "App Server сохранил команду уведомления после отключения уведомлений для процесса Marvin."
+
+msgctxt "codex.module"
+msgid "App Server retained an active plugin after plugins were disabled for Marvin."
+msgstr "App Server сохранил активный плагин после отключения плагинов для процесса Marvin."
+
+msgctxt "codex.module"
+msgid "App Server timed out."
+msgstr "Истёк срок ожидания App Server."
+
+msgctxt "updates.transaction"
+msgid "Application did not confirm readiness via IPC"
+msgstr "Приложение не подтвердило готовность по IPC"
+
+msgctxt "server.n8n.owner"
+msgid "Apply change"
+msgstr "Выполнить изменение"
+
+msgctxt "updates.result"
+msgid "Apply package"
+msgstr "Применение пакета"
+
+msgctxt "edgpt.science"
+msgid "Approaching target"
+msgstr "Подлёт к цели"
+
+msgctxt "server.n8n.owner"
+msgid "Approval changes the catalogue. The workflow will not run now."
+msgstr "Подтверждение меняет каталог. Сам workflow сейчас не запускается."
+
+msgctxt "updates.transaction"
+msgid "Approved package changed"
+msgstr "Согласованный пакет изменился"
+
+msgctxt "edgpt.edexo.__init__"
+msgid "Ar-rich"
+msgstr "много Ar"
+
+msgctxt "pr_testing.artifacts"
+msgid "Artifact SHA-256 differs from GitHub Actions"
+msgstr "SHA-256 артефакта не совпадает с GitHub Actions"
+
+msgctxt "edgpt.player_labels"
+msgid "Assassination"
+msgstr "Устранение цели"
+
+msgctxt "codex.installation"
+msgid "Automatic installation requires Windows x64."
+msgstr "Автоматическая установка доступна в Windows x64."
+
+msgctxt "updates.result"
+msgid "Available"
+msgstr "Доступен"
+
+msgctxt "updates.result.variant"
+msgid "Available"
+msgstr "Доступны"
+
+msgctxt "edgpt.surface"
+msgid "Awaiting analysis"
+msgstr "Ожидается анализ"
+
+msgctxt "edgpt.science"
+msgid "BIOLOGICAL TARGETS"
+msgstr "БИОЦЕЛИ"
+
+msgctxt "edgpt.science"
+msgid "BODIES"
+msgstr "ТЕЛА"
+
+msgctxt "core.storage"
+msgid "Backup belongs to another database or an unknown schema version"
+msgstr "Копия другой БД или неизвестной версии схемы"
+
+msgctxt "server.recovery"
+msgid "Backup from another device"
+msgstr "Копия другого устройства"
+
+msgctxt "core.storage"
+msgid "Backup missing"
+msgstr "Копия не найдена"
+
+msgctxt "edgpt.ranks"
+msgid "Baron"
+msgstr "Барон"
+
+msgctxt "edgpt.live_cards"
+msgid "Base payout"
+msgstr "Базовая выплата"
+
+msgctxt "edgpt.live"
+msgid "Based on known operations"
+msgstr "По известным операциям"
+
+msgctxt "edgpt.panel"
+msgid "Based on measured jumps"
+msgstr "По измеренным прыжкам"
+
+msgctxt "edgpt.panel"
+msgid "Based on recorded operations"
+msgstr "По учтённым операциям"
+
+msgctxt "server.root_review"
+msgid "Before change"
+msgstr "До изменения"
+
+msgctxt "edgpt.live"
+msgid "Below threshold"
+msgstr "Ниже порога"
+
+msgctxt "edgpt.panel"
+msgid "Between balance observations"
+msgstr "Между наблюдениями баланса"
+
+msgctxt "edgpt.panel"
+msgid "Between balances"
+msgstr "Между остатками"
+
+msgctxt "edgpt.live_cards"
+msgid "Biological data sold"
+msgstr "Проданы биоданные"
+
+msgctxt "edgpt.science"
+msgid "Biological signals"
+msgstr "Биосигналы"
+
+msgctxt "edgpt.science"
+msgid "Biological target · "
+msgstr "Биоцель · "
+
+#, python-brace-format
+msgctxt "edgpt.science"
+msgid "Biological targets · {0}"
+msgstr "Биоцелей · {0}"
+
+msgctxt "edgpt.science"
+msgid "Body "
+msgstr "Тело "
+
+msgctxt "edgpt.panel"
+msgid "Bounties claimed"
+msgstr "Получено наград за голову"
+
+msgctxt "updates.history"
+msgid "Breaking change"
+msgstr "Несовместимость"
+
+msgctxt "Descriptors"
+msgid "Briefings, requests and permitted events from this device"
+msgstr "Брифинги, запросы и разрешённые события с этого устройства"
+
+msgctxt "edgpt.ranks"
+msgid "Broker"
+msgstr "Брокер"
+
+msgctxt "server.root_review"
+msgid "Browser enrolment"
+msgstr "Привязка браузера"
+
+msgctxt "server.root_review"
+msgid "Browser public key"
+msgstr "Открытый ключ браузера"
+
+msgctxt "pr_testing.artifacts"
+msgid "Build changed or readiness unconfirmed. Refresh list."
+msgstr "Сборка изменилась или её готовность не подтверждена. Обновите список."
+
+msgctxt "pr_testing.artifacts"
+msgid "Build revision differs from selection"
+msgstr "Собранная ревизия не совпадает с выбранной"
+
+#, python-brace-format
+msgctxt "pr_testing.reviews"
+msgid "Build version: {0} · Actions {1}, attempt {2}, artifact {3}"
+msgstr "Версия сборки: {0} · Actions {1}, попытка {2}, артефакт {3}"
+
+#, python-brace-format
+msgctxt "pr_testing.compatibility"
+msgid "Build {0} supports {1} up to version {2}. Your profile has version {3}. Select a newer build."
+msgstr "Сборка {0} поддерживает {1} до версии {2}. В вашем профиле версия {3}. Выберите более новую сборку."
+
+msgctxt "core.component"
+msgid "Bundled Marvin package integrity check failed."
+msgstr "Проверка целостности встроенного пакета Marvin не прошла."
+
+msgctxt "edgpt.edexo.__init__"
+msgid "CH₄-rich"
+msgstr "много CH₄"
+
+msgctxt "Descriptors"
+msgid "CMD and PowerShell with local command or session approval"
+msgstr "CMD и PowerShell с локальным подтверждением команды или сессии"
+
+msgctxt "edgpt.outfitting"
+msgid "COVAS"
+msgstr "Голос бортового компьютера"
+
+msgctxt "edgpt.edexo.__init__"
+msgid "CO₂-rich"
+msgstr "много CO₂"
+
+msgctxt "edgpt.live_cards"
+msgid "CR · voucher"
+msgstr "CR · ваучер"
+
+msgctxt "edgpt.live_cards"
+msgid "CREDITED"
+msgstr "ЗАЧТЕНО"
+
+msgctxt "edgpt.live_cards.variant"
+msgid "CREDITED"
+msgstr "НАЧИСЛЕНО"
+
+msgctxt "pr_testing.artifacts"
+msgid "Cached archive unavailable or failed SHA-256 verification. Refresh list."
+msgstr "Архив в кеше недоступен или не прошёл проверку SHA-256. Обновите список."
+
+msgctxt "updates.transaction"
+msgid "Cached package conflict"
+msgstr "Конфликт кешированных пакетов"
+
+msgctxt "edgpt.ranks"
+msgid "Cadet"
+msgstr "Кадет"
+
+msgctxt "desktop.catalogue"
+msgid "Cancel operation"
+msgstr "Отмена операции"
+
+msgctxt "server.recovery"
+msgid "Candidate changed"
+msgstr "Кандидат изменился"
+
+msgctxt "pr_testing.session"
+msgid "Cannot guarantee Dot Events isolation in this build. Choose another revision."
+msgstr "Нельзя гарантировать изоляцию Dot Events в этой сборке. Выберите другую ревизию."
+
+msgctxt "edgpt.science"
+msgid "Cannot land"
+msgstr "Посадка невозможна"
+
+msgctxt "server.runtime"
+msgid "Cannot run from recovery working directory"
+msgstr "Запуск из рабочего каталога восстановления запрещён"
+
+msgctxt "codex.module"
+msgid "Cannot safely disable MCP registration for this process."
+msgstr "Регистрацию MCP невозможно безопасно отключить для этого процесса."
+
+msgctxt "server.recovery"
+msgid "Cannot verify initial profile state and key binding"
+msgstr "Нельзя подтвердить начальное состояние профиля и привязку ключа"
+
+msgctxt "edgpt.outfitting"
+msgid "Canopy"
+msgstr "Фонарь кабины"
+
+msgctxt "codex.module"
+msgid "Capture source changed after approval."
+msgstr "После подтверждения изменился источник снимка."
+
+msgctxt "edgpt.panel"
+msgid "Cargo"
+msgstr "Груз"
+
+msgctxt "edgpt.live_cards"
+msgid "Cargo credited"
+msgstr "Груз зачтён"
+
+msgctxt "edgpt.player_labels"
+msgid "Cargo delivery"
+msgstr "Доставка груза"
+
+msgctxt "server.pairing"
+msgid "Catalogue"
+msgstr "Каталог"
+
+msgctxt "server.n8n.owner"
+msgid "Catalogue changed. Prepare a new request."
+msgstr "Каталог изменился. Подготовьте новую заявку."
+
+msgctxt "edgpt.ranks"
+msgid "Cataloguer"
+msgstr "Каталогизатор"
+
+msgctxt "edgpt.ranks"
+msgid "Champion"
+msgstr "Чемпион"
+
+msgctxt "pr_testing.reviews"
+msgid "Changes required"
+msgstr "Нужны исправления"
+
+msgctxt "updates.feed"
+msgid "Channel and version mismatch"
+msgstr "Канал и версия расходятся"
+
+msgctxt "updates.service"
+msgid "Channel settings restored. Using Stable."
+msgstr "Настройки канала восстановлены. Используется Stable."
+
+msgctxt "updates.result"
+msgid "Channel: "
+msgstr "Канал: "
+
+msgctxt "system.lifecycle_windows"
+msgid "Character Map"
+msgstr "Таблица символов"
+
+msgctxt "updates.result"
+msgid "ChatGPT connection"
+msgstr "Подключение ChatGPT"
+
+msgctxt "Descriptors"
+msgid "ChatGPT responses and delivery receipts"
+msgstr "Ответы ChatGPT и квитанции доставки"
+
+msgctxt "edgpt.science"
+msgid "Check FSS"
+msgstr "Проверьте в FSS"
+
+msgctxt "runtime"
+msgid "Check already in progress."
+msgstr "Проверка уже выполняется."
+
+msgctxt "runtime"
+msgid "Check cancelled."
+msgstr "Проверка отменена."
+
+msgctxt "codex.module"
+msgid "Check complete"
+msgstr "Проверка завершена"
+
+msgctxt "server.pairing"
+msgid "Check existing Marvin rules in sshd_config"
+msgstr "Проверьте существующие правила Marvin в sshd_config"
+
+msgctxt "edgpt.science"
+msgid "Check landability"
+msgstr "Уточните возможность посадки"
+
+#, python-brace-format
+msgctxt "_windows_launcher"
+msgid ""
+"Check launch options.\n"
+"\n"
+"{0}"
+msgstr ""
+"Проверьте параметры запуска.\n"
+"\n"
+"{0}"
+
+msgctxt "mcp.gateway"
+msgid "Check local server permissions."
+msgstr "Проверьте локальные права сервера."
+
+msgctxt "server.n8n.provider"
+msgid "Check local server permissions."
+msgstr "Проверьте локальные права сервера."
+
+msgctxt "updates.result"
+msgid "Check marked components and retry readiness check."
+msgstr "Проверьте отмеченные компоненты и повторите проверку готовности."
+
+msgctxt "mcp.gateway"
+msgid "Check parameters against the tool schema."
+msgstr "Проверьте параметры по схеме инструмента."
+
+msgctxt "server.n8n.provider"
+msgid "Check parameters against workflow schema."
+msgstr "Проверьте параметры по схеме workflow."
+
+msgctxt "mcp.gateway"
+msgid "Check permission in the local panel."
+msgstr "Проверьте разрешение в локальной панели."
+
+msgctxt "updates.result"
+msgid "Check release"
+msgstr "Проверка выпуска"
+
+msgctxt "mcp.gateway"
+msgid "Check saved plan and retry key."
+msgstr "Сверьте сохранённый план и ключ повтора."
+
+msgctxt "server.n8n.owner"
+msgid "Check sign-in and reopen request."
+msgstr "Проверьте вход и откройте заявку заново."
+
+msgctxt "mcp.gateway"
+msgid "Check source status in Marvin."
+msgstr "Проверьте состояние источника в Marvin."
+
+msgctxt "updates.result"
+msgid "Check space"
+msgstr "Проверка места"
+
+msgctxt "server.pairing"
+msgid "Check sshd_config permissions"
+msgstr "Проверьте права sshd_config"
+
+msgctxt "updates.result"
+msgid "Check startup"
+msgstr "Проверка запуска"
+
+msgctxt "Descriptors"
+msgid "Check storage and read results"
+msgstr "Проверка хранилищ и чтение результата"
+
+msgctxt "dot.proactive"
+msgid "Check the Dot task for marvin.context.significant_event. Request events/subscribe in that task without a duplicate or schedule. Editing text does not confirm subscription. Report if registration is unavailable. Do not start Codex or operations on connection. For an event, start with dot_investigate_event, use relevant reads on this device or checks if unavailable. Return timestamped facts, gaps and a recommendation via marvin_show_message with initiative and Rich Response."
+msgstr "Проверь задачу Dot для marvin.context.significant_event. Запроси events/subscribe в ней без дубля и расписания. Изменение текста не подтверждает подписку. Сообщи, если регистрация недоступна. При подключении не запускай Codex или операции. По событию начни с dot_investigate_event, используй профильные чтения этого устройства, при их отсутствии — checks. Верни факты со временем, пробелы и рекомендацию через marvin_show_message с initiative и Rich Response."
+
+msgctxt "server.root_review"
+msgid "Check the address and request expiry in Marvin."
+msgstr "Проверьте адрес и срок заявки в Marvin."
+
+msgctxt "desktop.catalogue"
+msgid "Check the private IP and full server response for this PC."
+msgstr "Проверьте частный IP и полный ответ сервера для этого компьютера."
+
+msgctxt "updates.result"
+msgid "Check version and data. Save diagnostics before retrying."
+msgstr "Проверьте версию и данные. Сохраните диагностику перед следующей попыткой."
+
+msgctxt "mcp.gateway"
+msgid "Check worker status in Marvin. Choose Retry preparation if needed."
+msgstr "Посмотрите состояние исполнителя в панели Marvin. При необходимости выберите «Повторить подготовку»."
+
+msgctxt "updates.result"
+msgid "Checking"
+msgstr "Проверяется"
+
+msgctxt "updates.service"
+msgid "Checking GitHub releases"
+msgstr "Проверяем выпуски на GitHub"
+
+msgctxt "core.tunnel_client"
+msgid "Checking Marvin client…"
+msgstr "Проверка клиента Marvin…"
+
+msgctxt "updates.result"
+msgid "Checking Marvin readiness"
+msgstr "Проверяем готовность Marvin"
+
+msgctxt "codex.module"
+msgid "Checking authentication"
+msgstr "Проверка авторизации"
+
+msgctxt "server.root_review"
+msgid "Checking browser key…"
+msgstr "Проверяю ключ браузера…"
+
+msgctxt "core.component"
+msgid "Checking machine operation worker."
+msgstr "Проверяется исполнитель машинных операций."
+
+msgctxt "codex.module"
+msgid "Checking proxy"
+msgstr "Проверка прокси"
+
+msgctxt "pr_testing.artifacts"
+msgid "Checking revision and extracting portable ZIP"
+msgstr "Проверка ревизии и распаковка Portable ZIP"
+
+msgctxt "codex.module"
+msgid "Checking safe mode"
+msgstr "Проверка безопасного режима"
+
+msgctxt "updates.service"
+msgid "Checking saved package."
+msgstr "Проверяем сохранённый пакет."
+
+msgctxt "updates.service"
+msgid "Checking space for package and backup"
+msgstr "Проверяем место для пакета и резервной копии"
+
+msgctxt "core.tunnel"
+msgid "Checking tunnel-client compatibility…"
+msgstr "Проверка совместимости tunnel-client…"
+
+msgctxt "codex.module"
+msgid "Checking version"
+msgstr "Проверка версии"
+
+msgctxt "server.recovery"
+msgid "Checksum mismatch"
+msgstr "Контрольная сумма не совпадает"
+
+msgctxt "edgpt.ranks"
+msgid "Chief Petty Officer"
+msgstr "Главный старшина"
+
+msgctxt "codex.setup"
+msgid "Choose a file without keys or credentials."
+msgstr "Выберите файл без ключей и учётных данных."
+
+msgctxt "codex.setup"
+msgid "Choose a non-empty text file."
+msgstr "Выберите непустой текстовый файл."
+
+msgctxt "codex.setup"
+msgid "Choose a project and allowed read location in System settings."
+msgstr "Выберите проект и разрешённую область чтения в настройках System."
+
+msgctxt "codex.setup"
+msgid "Choose a project text file."
+msgstr "Выберите текстовый файл проекта."
+
+msgctxt "mcp.gateway"
+msgid "Choose a smaller area in physical pixels."
+msgstr "Выберите меньшую область в физических пикселях."
+
+msgctxt "codex.setup"
+msgid "Choose the full project folder path."
+msgstr "Выберите полный путь к папке проекта."
+
+msgctxt "codex.setup"
+msgid "Choose the original file without links or redirects."
+msgstr "Выберите исходный файл без ссылок и перенаправлений."
+
+msgctxt "core.tunnel"
+msgid "Client could not connect to local MCP. Check address and runtime status."
+msgstr "Клиент не смог подключиться к локальному MCP. Проверьте адрес и состояние runtime."
+
+msgctxt "core.tunnel"
+msgid "Client has not published diagnostics address yet"
+msgstr "Клиент ещё не опубликовал адрес диагностики"
+
+msgctxt "core.operations"
+msgid "Close"
+msgstr "Закрытие"
+
+msgctxt "runtime"
+msgid "Close Marvin before restoring"
+msgstr "Перед восстановлением завершите Marvin"
+
+msgctxt "dev_profiles"
+msgid "Close Marvin using the source profile before making a consistent copy."
+msgstr "Для согласованной копии закройте Marvin, использующий исходный профиль."
+
+msgctxt "pr_testing.session"
+msgid "Closing production Marvin"
+msgstr "Завершение работы продуктового Marvin"
+
+msgctxt "edgpt.outfitting"
+msgid "Cockpit decoration"
+msgstr "Украшение кабины"
+
+msgctxt "edgpt.outfitting"
+msgid "Cockpit lights"
+msgstr "Подсветка кабины"
+
+msgctxt "updates.result"
+msgid "Code: "
+msgstr "Код: "
+
+msgctxt "codex.setup"
+msgid "Codex did not return the official sign-in page."
+msgstr "Codex не вернул штатную страницу входа."
+
+msgctxt "edgpt.live_cards"
+msgid "Codex entry"
+msgstr "Запись Кодекса"
+
+msgctxt "codex.app_server"
+msgid "Codex file verification failed. Install the verified Marvin bundle."
+msgstr "Файлы Codex не прошли проверку. Установите проверенный комплект для Marvin."
+
+msgctxt "codex.module"
+msgid "Codex module disabled."
+msgstr "Модуль Codex выключен."
+
+msgctxt "codex.installation"
+msgid "Codex package checksum mismatch."
+msgstr "Контрольная сумма пакета Codex не совпала."
+
+msgctxt "codex.app_server"
+msgid "Codex quota exhausted."
+msgstr "Доступная квота Codex исчерпана."
+
+msgctxt "runtime"
+msgid "Codex setup"
+msgstr "настройка Codex"
+
+msgctxt "edgpt.ranks"
+msgid "Collector"
+msgstr "Коллекционер"
+
+msgctxt "edgpt.live"
+msgid "Combat"
+msgstr "Бой"
+
+msgctxt "edgpt.live_cards"
+msgid "Combat"
+msgstr "Бой"
+
+msgctxt "edgpt.panel"
+msgid "Combat"
+msgstr "Бой"
+
+msgctxt "edgpt.live_cards"
+msgid "Combat mission"
+msgstr "Боевое задание"
+
+msgctxt "edgpt.player_labels"
+msgid "Combat mission"
+msgstr "Боевое задание"
+
+msgctxt "edgpt.panel"
+msgid "Combat operations"
+msgstr "Боевые операции"
+
+msgctxt "edgpt.live_cards"
+msgid "Combat reward"
+msgstr "Боевая награда"
+
+msgctxt "server.operator"
+msgid "Command failed. Check service user, socket path and permissions via policy list ("
+msgstr "Не удалось выполнить команду. Проверьте пользователя службы, путь сокета и состояние прав через policy list ("
+
+msgctxt "core.operations"
+msgid "Command · "
+msgstr "Команда · "
+
+msgctxt "edgpt.flight_state"
+msgid "Commander"
+msgstr "Командир"
+
+msgctxt "edgpt.live"
+msgid "Commander"
+msgstr "Командир"
+
+msgctxt "edgpt.live_cards"
+msgid "Commander"
+msgstr "Командир"
+
+msgctxt "edgpt.panel"
+msgid "Commander data"
+msgstr "Данные командира"
+
+msgctxt "edgpt.live_cards"
+msgid "Commander mission"
+msgstr "Задание командира"
+
+msgctxt "edgpt.panel"
+msgid "Commander mission"
+msgstr "Задание командира"
+
+msgctxt "runtime"
+msgid "Commands available only for development profiles (--dev)"
+msgstr "Эти команды доступны только для профилей разработки (--dev)"
+
+msgctxt "edgpt.panel"
+msgid "Commodities sold"
+msgstr "Продано товаров"
+
+msgctxt "edgpt.science"
+msgid "Compare base species values"
+msgstr "Сравните базовую ценность видов"
+
+msgctxt "edgpt.science"
+msgid "Compare species after DSS"
+msgstr "Сравните виды после DSS"
+
+msgctxt "server.pairing"
+msgid "Compare with Desktop"
+msgstr "Сверьте с Desktop"
+
+msgctxt "edgpt.ranks"
+msgid "Competent"
+msgstr "Специалист"
+
+msgctxt "edgpt.ranks"
+msgid "Compiler"
+msgstr "Составитель"
+
+msgctxt "server.n8n.provider"
+msgid "Concurrent call limit reached."
+msgstr "Достигнут лимит одновременных вызовов."
+
+msgctxt "codex.module"
+msgid "Configuration changes the account route. Use the standard OpenAI provider."
+msgstr "Конфигурация меняет маршрут учётной записи. Требуется штатный провайдер OpenAI."
+
+msgctxt "desktop.catalogue"
+msgid "Configuration settings"
+msgstr "Параметры конфигурации"
+
+#, python-brace-format
+msgctxt "server.pairing"
+msgid "Configure restricted SSH and allow {0}? [yes] > "
+msgstr "Настроить ограниченный SSH и разрешить {0}? [да/yes] > "
+
+msgctxt "server.n8n.owner"
+msgid "Confirm compatibility and enable"
+msgstr "Подтвердить совместимость и включить"
+
+msgctxt "updates.result"
+msgid "Confirm installation"
+msgstr "Подтверждение установки"
+
+msgctxt "edgpt.player_labels"
+msgid "Conflict Zone combat"
+msgstr "Бой в зоне конфликта"
+
+msgctxt "updates.result"
+msgid "Connected"
+msgstr "Подключено"
+
+msgctxt "core.tunnel_client"
+msgid "Connection cancelled"
+msgstr "Подключение отменено"
+
+msgctxt "codex.module"
+msgid "Connection check in progress."
+msgstr "Выполняется проверка соединения."
+
+msgctxt "core.config"
+msgid "Connection recovery deferred."
+msgstr "Восстановление подключения отложено."
+
+msgctxt "runtime"
+msgid "Connection settings changed. Reopen setup."
+msgstr "Параметры подключения изменились. Откройте настройку ещё раз."
+
+msgctxt "runtime"
+msgid "Consistent copy created:"
+msgstr "Создана согласованная копия:"
+
+msgctxt "core.tunnel"
+msgid "Control plane diagnostics reported an error. Check route and tunnel settings."
+msgstr "Диагностика control-plane сообщает об ошибке. Проверьте маршрут и параметры туннеля."
+
+msgctxt "runtime"
+msgid "Coordinator did not confirm installation"
+msgstr "Координатор не подтвердил установку"
+
+msgctxt "dev_profiles"
+msgid "Copy contains an invalid EDGPT database ID or version"
+msgstr "Копия содержит базу с неверным идентификатором или версией EDGPT"
+
+msgctxt "updates.result"
+msgid "Copy profile"
+msgstr "Копирование профиля"
+
+msgctxt "pr_testing.session"
+msgid "Copying closed production profile"
+msgstr "Копирование закрытого рабочего профиля"
+
+msgctxt "updates.result"
+msgid "Core"
+msgstr "Ядро"
+
+msgctxt "edgpt.outfitting"
+msgid "Core Internal"
+msgstr "Основные модули"
+
+msgctxt "updates.result"
+msgid "Core and interface"
+msgstr "Ядро и интерфейс"
+
+msgctxt "server.operator"
+msgid "Core permissions as service user"
+msgstr "Права Core от имени пользователя службы"
+
+msgctxt "updates.transaction"
+msgid ""
+"Could not complete Marvin recovery.\n"
+"Press Ctrl+C to copy diagnostics.\n"
+"\n"
+msgstr ""
+"Не удалось завершить восстановление Marvin.\n"
+"Нажмите Ctrl+C, чтобы скопировать диагностику.\n"
+"\n"
+
+msgctxt "codex.module"
+msgid "Could not confirm disabling "
+msgstr "Не подтверждено отключение возможности "
+
+msgctxt "media.service"
+msgid "Could not connect to Windows media sessions."
+msgstr "Не удалось подключиться к медиасессиям Windows."
+
+msgctxt "runtime"
+msgid "Could not finish check. Retry or open diagnostics."
+msgstr "Не удалось завершить проверку. Повторите её или откройте диагностику."
+
+msgctxt "server.n8n.provider"
+msgid "Could not get workflow result."
+msgstr "Не удалось получить результат workflow."
+
+msgctxt "dev_profiles"
+msgid "Could not identify Git branch. Check Git or specify --profile."
+msgstr "Не удалось определить Git-ветку. Проверьте Git или укажите --profile."
+
+msgctxt "dev_profiles"
+msgid "Could not identify development revision. Specify --profile."
+msgstr "Не удалось определить ревизию разработки. Укажите --profile."
+
+#, python-brace-format
+msgctxt "pr_testing.session"
+msgid "Could not open PR Testing ({0}). Check access to pr-testing folder."
+msgstr "Не удалось открыть окно приёмки PR ({0}). Проверьте доступ к папке pr-testing."
+
+msgctxt "updates.service"
+msgid "Could not prepare update. See local Marvin log."
+msgstr "Не удалось подготовить обновление. Подробности в локальном журнале Marvin."
+
+msgctxt "updates.service"
+msgid "Could not reach GitHub. Check connection."
+msgstr "Не удалось связаться с GitHub. Проверьте соединение."
+
+msgctxt "updates.feed"
+msgid "Could not read GitHub route. Check Marvin settings."
+msgstr "Не удалось прочитать маршрут подключения к GitHub. Проверьте настройки Marvin."
+
+msgctxt "desktop.catalogue"
+msgid "Could not read connection details."
+msgstr "Не удалось прочитать данные подключения."
+
+msgctxt "core.config"
+msgid "Could not read connection settings. "
+msgstr "Не удалось прочитать настройки подключения. "
+
+msgctxt "updates.service"
+msgid "Could not read previous update result"
+msgstr "Не удалось прочитать результат предыдущего обновления"
+
+msgctxt "system.file_scope"
+msgid "Could not read saved locations. File access blocked."
+msgstr "Не удалось прочитать сохранённые области. Доступ к файлам закрыт."
+
+msgctxt "core.onboarding"
+msgid "Could not read setup progress. Connection settings and data remain accessible separately."
+msgstr "Не удалось прочитать ход настройки. Настройки подключения и данные доступны отдельно."
+
+msgctxt "updates.service"
+msgid "Could not read signed release metadata."
+msgstr "Не удалось прочитать метаданные подписанного выпуска."
+
+#, python-brace-format
+msgctxt "pr_testing.compatibility"
+msgid "Could not read {0} storage version. Check profile access."
+msgstr "Не удалось прочитать версию хранилища {0}. Проверьте доступ к профилю."
+
+msgctxt "updates.transaction"
+msgid "Could not restore previous Marvin version"
+msgstr "Не удалось восстановить предыдущий Marvin"
+
+msgctxt "desktop.catalogue"
+msgid "Could not save connection details in Windows profile."
+msgstr "Не удалось сохранить данные подключения в профиле Windows."
+
+#, python-brace-format
+msgctxt "_windows_launcher"
+msgid ""
+"Could not start Marvin.\n"
+"\n"
+"{0}"
+msgstr ""
+"Не удалось запустить Marvin.\n"
+"\n"
+"{0}"
+
+#, python-brace-format
+msgctxt "pr_testing.session"
+msgid "Could not start PR Testing ({0}). Check access to pr-testing folder."
+msgstr "Не удалось запустить приёмку PR ({0}). Проверьте доступ к папке pr-testing."
+
+#, python-brace-format
+msgctxt "server.__main__"
+msgid "Could not start or stop Core ({0}). Check profile, permissions, policy, SQLite, port and route secret.\n"
+msgstr "Не удалось запустить или остановить Core ({0}). Проверьте профиль, права, политику, SQLite, порт и секрет маршрута.\n"
+
+#, python-brace-format
+msgctxt "core.tunnel"
+msgid "Could not start tunnel-client ({0})"
+msgstr "Ошибка запуска tunnel-client ({0})"
+
+msgctxt "codex.installation"
+msgid "Could not verify Codex file."
+msgstr "Не удалось проверить файл Codex."
+
+msgctxt "pr_testing.session"
+msgid "Could not verify Marvin process privileges."
+msgstr "Не удалось проверить права процесса Marvin."
+
+msgctxt "pr_testing.artifacts"
+msgid "Could not verify PR source. Refresh list."
+msgstr "Не удалось подтвердить источник PR. Обновите список."
+
+msgctxt "server.n8n.owner"
+msgid "Could not verify n8n publication."
+msgstr "Не удалось проверить публикацию в n8n."
+
+msgctxt "core.component"
+msgid "Could not verify or install component."
+msgstr "Не удалось проверить или установить компонент."
+
+msgctxt "pr_testing.artifacts"
+msgid "Could not verify package revision"
+msgstr "Не удалось подтвердить ревизию упаковки"
+
+msgctxt "server.recovery"
+msgid "Could not verify policy"
+msgstr "Не удалось проверить политику"
+
+msgctxt "updates.transaction"
+msgid "Could not verify previous automatic backup folder"
+msgstr "Не удалось подтвердить каталог предыдущей автокопии"
+
+msgctxt "server.n8n.provider"
+msgid "Could not verify published revision."
+msgstr "Не удалось проверить опубликованную редакцию."
+
+msgctxt "server.recovery"
+msgid "Could not verify service"
+msgstr "Не удалось проверить службу"
+
+msgctxt "system.file_tools"
+msgid "Could not verify snapshot access. Check location and permissions in Marvin."
+msgstr "Не удалось подтвердить доступ к данным снимка. Проверьте область и разрешения в Marvin."
+
+msgctxt "pr_testing.compatibility"
+msgid "Could not verify storage compatibility "
+msgstr "Не удалось подтвердить совместимость хранилищ "
+
+msgctxt "edgpt.ranks"
+msgid "Count"
+msgstr "Граф"
+
+msgctxt "edgpt.live_cards"
+msgid "Credited / target"
+msgstr "Зачтено / цель"
+
+msgctxt "dot.service"
+msgid "Critical warning"
+msgstr "Критическое предупреждение"
+
+msgctxt "server.recovery"
+msgid "Current log does not confirm policy"
+msgstr "Политика не подтверждена текущим журналом"
+
+msgctxt "pr_testing.reviews"
+msgid "Current revision"
+msgstr "Текущая ревизия"
+
+msgctxt "edgpt.panel"
+msgid "Current session"
+msgstr "Текущая сессия"
+
+msgctxt "pr_testing.session"
+msgid "Current test continues."
+msgstr "Текущий тест продолжается."
+
+msgctxt "edgpt.live_cards"
+msgid "DELIVERY"
+msgstr "ПОСТАВКА"
+
+msgctxt "Descriptors"
+msgid "DESKTOP"
+msgstr "РАБОЧИЙ СТОЛ"
+
+msgctxt "codex.installation"
+msgid "Damaged Codex package contents."
+msgstr "Повреждён состав пакета Codex."
+
+msgctxt "server.runtime"
+msgid "Damaged access policy"
+msgstr "Повреждена политика доступа"
+
+msgctxt "updates.transaction"
+msgid "Damaged local recovery package"
+msgstr "Повреждён локальный пакет восстановления"
+
+msgctxt "server.runtime"
+msgid "Damaged permission ID"
+msgstr "Повреждён идентификатор разрешения"
+
+msgctxt "server.runtime"
+msgid "Damaged permission binding"
+msgstr "Повреждена привязка разрешения"
+
+msgctxt "updates.transaction"
+msgid "Damaged rollback package"
+msgstr "Повреждён пакет возврата"
+
+msgctxt "server.credentials"
+msgid "Damaged route binding"
+msgstr "Повреждена привязка маршрута"
+
+msgctxt "server.credentials"
+msgid "Damaged route secret"
+msgstr "Повреждён секрет маршрута"
+
+msgctxt "updates.service"
+msgid "Damaged saved package"
+msgstr "Повреждён сохранённый пакет"
+
+msgctxt "updates.transaction"
+msgid "Damaged update log"
+msgstr "Повреждён журнал обновления"
+
+msgctxt "updates.transaction"
+msgid "Damaged updater copy"
+msgstr "Повреждена копия updater"
+
+msgctxt "edgpt.ranks"
+msgid "Dangerous"
+msgstr "Опасный"
+
+#, python-brace-format
+msgctxt "updates.transaction"
+msgid "Data consistency error in {0}"
+msgstr "Нарушена связь данных {0}"
+
+msgctxt "edgpt.player_labels"
+msgid "Data delivery"
+msgstr "Доставка данных"
+
+msgctxt "edgpt.tools"
+msgid "Data or query conditions changed. Start again on page one."
+msgstr "Данные или условия запроса изменились. Начните чтение с первой страницы."
+
+msgctxt "updates.result"
+msgid "Data stores"
+msgstr "Хранилища"
+
+msgctxt "pr_testing.session"
+msgid "Data stores not open "
+msgstr "Не открыты хранилища "
+
+msgctxt "edgpt.ranks"
+msgid "Deadeye"
+msgstr "Меткий глаз"
+
+msgctxt "edgpt.live_cards"
+msgid "Deadline"
+msgstr "Срок"
+
+msgctxt "edgpt.live"
+msgid "Deadline passed · mission outcome unknown"
+msgstr "Указанный срок истёк · исход миссии пока неизвестен"
+
+msgctxt "edgpt.ranks"
+msgid "Deadly"
+msgstr "Смертоносный"
+
+msgctxt "edgpt.ranks"
+msgid "Dealer"
+msgstr "Агент"
+
+msgctxt "edgpt.outfitting"
+msgid "Decal"
+msgstr "Декаль"
+
+msgctxt "server.n8n.owner"
+msgid "Decision no longer required"
+msgstr "Решение больше не требуется"
+
+msgctxt "edgpt.ranks"
+msgid "Defenceless"
+msgstr "Беззащитный"
+
+msgctxt "Descriptors"
+msgid "Delegate tasks to the external OpenAI Codex model"
+msgstr "Передавать задачи внешней модели OpenAI Codex"
+
+msgctxt "Descriptors"
+msgid "Deliver background notifications"
+msgstr "Доставлять фоновые уведомления"
+
+msgctxt "edgpt.player_labels"
+msgid "Deliver cargo · "
+msgstr "Доставить груз · "
+
+msgctxt "mcp.window"
+msgid "Deliver text and read receipts"
+msgstr "Доставка текста и чтение квитанций"
+
+msgctxt "edgpt.live_cards"
+msgid "Delivery"
+msgstr "Поставка"
+
+msgctxt "mcp.window"
+msgid "Delivery check"
+msgstr "Проверка доставки"
+
+msgctxt "dot.service"
+msgid "Delivery permission or consent revoked. Original request cancelled."
+msgstr "Разрешение или согласие на доставку отозвано. Исходный запрос отменён."
+
+msgctxt "edgpt.live_cards"
+msgid "Delivery target met"
+msgstr "Цель поставки выполнена"
+
+msgctxt "mcp.window"
+msgid "Deny"
+msgstr "Отклонить"
+
+msgctxt "Descriptors"
+msgid "Desktop"
+msgstr "Рабочий стол"
+
+msgctxt "updates.result"
+msgid "Desktop"
+msgstr "Рабочий стол"
+
+msgctxt "desktop.targets"
+msgid "Desktop area"
+msgstr "Область рабочего стола"
+
+msgctxt "edgpt.live_cards"
+msgid "Destination"
+msgstr "Назначение"
+
+msgctxt "edgpt.live_cards"
+msgid "Destination reached"
+msgstr "Конечная точка достигнута"
+
+msgctxt "edgpt.live_cards"
+msgid "Destination station"
+msgstr "Станция назначения"
+
+msgctxt "edgpt.player_labels"
+msgid "Destroy pirates"
+msgstr "Уничтожить пиратов"
+
+msgctxt "edgpt.player_labels"
+msgid "Destroy targets"
+msgstr "Уничтожить цели"
+
+msgctxt "runtime"
+msgid "Development profile created:"
+msgstr "Создан профиль разработки:"
+
+msgctxt "runtime"
+msgid "Development profile:"
+msgstr "Профиль разработки:"
+
+msgctxt "server.pairing"
+msgid "Device list full"
+msgstr "Список устройств заполнен"
+
+msgctxt "server.pairing"
+msgid "Device or key already registered. Revoke previous access first."
+msgstr "Это устройство или ключ уже зарегистрированы. Сначала отзовите прежний доступ."
+
+msgctxt "media.audio"
+msgid "Device or process changed. Wait for volume refresh."
+msgstr "Устройство или процесс сменился. Дождитесь обновления громкости."
+
+msgctxt "desktop.catalogue"
+msgid "Diagnostics"
+msgstr "Диагностика"
+
+msgctxt "core.tunnel"
+msgid "Diagnostics responding"
+msgstr "Диагностика отвечает"
+
+msgctxt "server.recovery"
+msgid "Different device"
+msgstr "Другое устройство"
+
+msgctxt "edgpt.live_cards"
+msgid "Direct"
+msgstr "Напрямую"
+
+msgctxt "server.runtime"
+msgid "Direct profile path required"
+msgstr "Нужен прямой путь к профилю"
+
+msgctxt "edgpt.live_cards"
+msgid "Direct to target"
+msgstr "Напрямую до цели"
+
+msgctxt "edgpt.ranks"
+msgid "Directionless"
+msgstr "Бесцельный"
+
+#, python-brace-format
+msgctxt "dev_profiles"
+msgid "Directory exists. Choose a new directory: {0}"
+msgstr "Каталог уже существует. Выберите новый каталог: {0}"
+
+msgctxt "server.n8n.owner"
+msgid "Disable"
+msgstr "Отключить"
+
+msgctxt "core.jobs"
+msgid "Disable EDGPT to pause collection"
+msgstr "Для приостановки сбора выключите модуль EDGPT"
+
+msgctxt "mcp.window"
+msgid "Disable remote access"
+msgstr "Отключить удалённый доступ"
+
+msgctxt "server.n8n.owner"
+msgid "Disabled"
+msgstr "Отключён"
+
+msgctxt "edgpt.panel"
+msgid "Distance travelled"
+msgstr "Расстояние полётов"
+
+msgctxt "edgpt.live_cards"
+msgid "Docked"
+msgstr "Стыковка завершена"
+
+msgctxt "desktop.catalogue"
+msgid "Docker containers"
+msgstr "Контейнеры Docker"
+
+msgctxt "runtime"
+msgid "Dot reply or delivery"
+msgstr "ответ или доставка Dot"
+
+msgctxt "dot.service"
+msgid "Dot response"
+msgstr "Ответ Dot"
+
+msgctxt "dot.service"
+msgid "Dot stopped before reply. Request will not be resent."
+msgstr "Dot остановлен до получения ответа. Запрос не будет отправлен повторно."
+
+msgctxt "updates.result"
+msgid "Dot subscriptions"
+msgstr "Подписки Dot"
+
+msgctxt "dot.service"
+msgid "Dot · access revoked"
+msgstr "Dot · доступ отозван"
+
+msgctxt "dot.service"
+msgid "Dot · delivery failed"
+msgstr "Dot · ошибка доставки"
+
+msgctxt "dot.service"
+msgid "Dot · recipient changed"
+msgstr "Dot · получатель изменился"
+
+msgctxt "dot.service"
+msgid "Dot · request interrupted"
+msgstr "Dot · запрос прерван"
+
+msgctxt "dot.service"
+msgid "Dot · request stopped"
+msgstr "Dot · запрос остановлен"
+
+msgctxt "dot.service"
+msgid "Dot · subscription expired"
+msgstr "Dot · подписка истекла"
+
+msgctxt "dot.service"
+msgid "Dot · timed out"
+msgstr "Dot · время ожидания истекло"
+
+msgctxt "edgpt.panel"
+msgid "Down"
+msgstr "Опущены"
+
+msgctxt "updates.result"
+msgid "Download"
+msgstr "Загрузка"
+
+msgctxt "updates.feed"
+msgid "Download cancelled"
+msgstr "Загрузка отменена"
+
+msgctxt "updates.service"
+msgid "Download cancelled"
+msgstr "Загрузка отменена"
+
+msgctxt "updates.service"
+msgid "Download cancelled. Current version still running."
+msgstr "Загрузка отменена. Текущая версия продолжает работу."
+
+msgctxt "updates.service"
+msgid "Download interrupted. {0}"
+msgstr "Загрузка прервана. {0}"
+
+msgctxt "pr_testing.artifacts"
+msgid "Download interrupted. No data from GitHub for 10 minutes. Check network and proxy."
+msgstr "Загрузка прервана. От GitHub 10 минут не поступали данные. Проверьте сеть и прокси."
+
+msgctxt "pr_testing.artifacts"
+msgid "Downloaded artifact failed SHA-256 verification"
+msgstr "Скачанный артефакт не прошёл проверку SHA-256"
+
+msgctxt "pr_testing.artifacts"
+msgid "Downloading portable ZIP from GitHub Actions"
+msgstr "Скачивание Portable ZIP из GitHub Actions"
+
+msgctxt "updates.service"
+msgid "Downloading selected version."
+msgstr "Получаем пакет для выбранной версии."
+
+msgctxt "core.tunnel_client"
+msgid "Downloading verified tunnel-client from GitHub…"
+msgstr "Загрузка проверенного tunnel-client с GitHub…"
+
+msgctxt "pr_testing.reviews"
+msgid "Draft"
+msgstr "Черновик"
+
+msgctxt "edgpt.ranks"
+msgid "Duke"
+msgstr "Герцог"
+
+msgctxt "dev_profiles"
+msgid "EDGPT archive created by a newer version. Choose a compatible branch or earlier backup."
+msgstr "Архив EDGPT создан более новой версией. Выберите совместимую ветку или более раннюю копию."
+
+msgctxt "dev_profiles"
+msgid "EDGPT backup checksum mismatch"
+msgstr "Контрольная сумма копии EDGPT не совпадает"
+
+msgctxt "dev_profiles"
+msgid "EDGPT backup contents changed"
+msgstr "Состав согласованной копии EDGPT изменился"
+
+msgctxt "edgpt.flight_state"
+msgid "EDGPT collection paused"
+msgstr "Сбор EDGPT приостановлен"
+
+msgctxt "edgpt.flight_state"
+msgid "EDGPT unavailable"
+msgstr "EDGPT недоступен"
+
+msgctxt "edgpt.ranks"
+msgid "Earl"
+msgstr "Эрл"
+
+msgctxt "pr_testing.reviews"
+msgid "Earlier revision"
+msgstr "Прежняя ревизия"
+
+msgctxt "edgpt.ranks"
+msgid "Ecologist"
+msgstr "Эколог"
+
+msgctxt "edgpt.ranks"
+msgid "Elite"
+msgstr "Элита"
+
+msgctxt "Descriptors"
+msgid "Elite Dangerous flight telemetry"
+msgstr "Бортовая телеметрия Elite Dangerous"
+
+msgctxt "edgpt.flight_state"
+msgid "Elite Dangerous is not running"
+msgstr "Elite Dangerous не запущена"
+
+msgctxt "edgpt.ranks"
+msgid "Elite I"
+msgstr "Элита I"
+
+msgctxt "edgpt.ranks"
+msgid "Elite II"
+msgstr "Элита II"
+
+msgctxt "edgpt.ranks"
+msgid "Elite III"
+msgstr "Элита III"
+
+msgctxt "edgpt.ranks"
+msgid "Elite IV"
+msgstr "Элита IV"
+
+msgctxt "edgpt.ranks"
+msgid "Elite V"
+msgstr "Элита V"
+
+msgctxt "edgpt.live"
+msgid "Empire"
+msgstr "Империя"
+
+msgctxt "edgpt.panel"
+msgid "Empire"
+msgstr "Империя"
+
+msgctxt "edgpt.collector"
+msgid "Empty snapshot"
+msgstr "Пустой снимок"
+
+msgctxt "server.n8n.owner"
+msgid "Enable"
+msgstr "Включить"
+
+msgctxt "runtime"
+msgid "Enable Codex."
+msgstr "Включите модуль Codex."
+
+msgctxt "server.n8n.owner"
+msgid "Enabled"
+msgstr "Включён"
+
+msgctxt "edgpt.panel"
+msgid "Encoded"
+msgstr "Закодированные"
+
+msgctxt "core.operations"
+msgid "End"
+msgstr "Завершение"
+
+msgctxt "edgpt.outfitting"
+msgid "Engine Colour"
+msgstr "Цвет двигателей"
+
+msgctxt "edgpt.ranks"
+msgid "Ensign"
+msgstr "Энсин"
+
+msgctxt "server.pairing"
+msgid "Enter + to connect or a number to revoke. Enter cancels > "
+msgstr "Введите + для подключения или номер для отзыва. Enter — отмена > "
+
+msgctxt "core.tunnel"
+msgid "Enter Tunnel ID"
+msgstr "Укажите Tunnel ID"
+
+msgctxt "core.config"
+msgid "Enter an IP address or host name without scheme or path"
+msgstr "Введите IP-адрес или имя узла без схемы и пути"
+
+msgctxt "core.config"
+msgid "Enter tunnel key in Settings"
+msgstr "Введите ключ туннеля в настройках"
+
+msgctxt "edgpt.ranks"
+msgid "Entrepreneur"
+msgstr "Предприниматель"
+
+msgctxt "edgpt.tools"
+msgid "Entry or game session missing."
+msgstr "Запись или игровая сессия не найдена."
+
+msgctxt "mcp.gateway"
+msgid "Event expired."
+msgstr "Срок актуальности события истёк."
+
+msgctxt "edgpt.report"
+msgid "Exact scope from the sessions list"
+msgstr "Точное значение scope из списка sessions"
+
+msgctxt "edgpt.live"
+msgid "Exobiologist"
+msgstr "Экзобиолог"
+
+msgctxt "edgpt.panel"
+msgid "Exobiology"
+msgstr "Экзобиология"
+
+msgctxt "edgpt.journal"
+msgid "Expected JSON object"
+msgstr "Ожидался объект JSON"
+
+msgctxt "server.check"
+msgid "Expected Server not found"
+msgstr "Нет ожидаемого Server"
+
+msgctxt "pr_testing.session"
+msgid "Expected an isolated profile copy"
+msgstr "Ожидалась изолированная копия профиля"
+
+msgctxt "server.check"
+msgid "Expected result missing for "
+msgstr "Нет ожидаемого результата "
+
+msgctxt "edgpt.ranks"
+msgid "Expert"
+msgstr "Эксперт"
+
+msgctxt "edgpt.live"
+msgid "Expired · outcome unknown"
+msgstr "Срок истёк · исход неизвестен"
+
+msgctxt "mcp.gateway"
+msgid "Expired. Prepare a new plan."
+msgstr "Срок истёк. Подготовьте новый план."
+
+msgctxt "edgpt.live"
+msgid "Exploration"
+msgstr "Исследования"
+
+msgctxt "edgpt.live_cards"
+msgid "Exploration"
+msgstr "Исследования"
+
+msgctxt "edgpt.panel"
+msgid "Exploration"
+msgstr "Исследования"
+
+msgctxt "edgpt.science"
+msgid "Exploration target"
+msgstr "Цель исследования"
+
+msgctxt "updates.transaction"
+msgid "Extracted build size mismatch"
+msgstr "Размер распакованной сборки не совпадает"
+
+msgctxt "edgpt.science"
+msgid "FSS · biological signals"
+msgstr "FSS · биосигналы"
+
+msgctxt "edgpt.science"
+msgid "FSS · exploration"
+msgstr "FSS · исследование"
+
+msgctxt "edgpt.live_cards"
+msgid "Failed"
+msgstr "Провал"
+
+msgctxt "pr_testing.reviews"
+msgid "Failed"
+msgstr "Не пройдено"
+
+msgctxt "edgpt.live"
+msgid "Federation"
+msgstr "Федерация"
+
+msgctxt "edgpt.panel"
+msgid "Federation"
+msgstr "Федерация"
+
+msgctxt "updates.service"
+msgid "File access denied. Check permissions and close programs using the package."
+msgstr "Нет доступа к файлам. Проверьте права и закройте программы, использующие пакет."
+
+msgctxt "edgpt.journal"
+msgid "File changed during verification"
+msgstr "Файл изменился во время сверки"
+
+msgctxt "edgpt.journal"
+msgid "File changed while reading"
+msgstr "Файл изменился во время чтения"
+
+msgctxt "codex.setup"
+msgid "File changed. Select it again."
+msgstr "Файл изменился. Выберите его ещё раз."
+
+msgctxt "Descriptors"
+msgid "File contents with one-time consent"
+msgstr "Содержимое файла по разовому согласию"
+
+msgctxt "Descriptors"
+msgid "File metadata in permitted locations"
+msgstr "Метаданные файлов в разрешённых областях"
+
+#, python-brace-format
+msgctxt "core.operations"
+msgid "File operation · {0}"
+msgstr "Файловая операция · {0}"
+
+msgctxt "Descriptors"
+msgid "File operations and cleanup according to plan"
+msgstr "Файловые операции и очистка по плану"
+
+msgctxt "codex.setup"
+msgid "File outside the selected project or System location."
+msgstr "Файл находится за пределами выбранного проекта или области System."
+
+msgctxt "edgpt.journal"
+msgid "File replaced while reading"
+msgstr "Файл заменён во время чтения"
+
+#, python-brace-format
+msgctxt "core.tunnel_client"
+msgid "File {0} not found."
+msgstr "Указанный файл {0} не найден."
+
+msgctxt "desktop.catalogue"
+msgid "Find n8n workflows"
+msgstr "Поиск сценариев n8n"
+
+msgctxt "codex.module"
+msgid "Finding Codex"
+msgstr "Поиск Codex"
+
+msgctxt "desktop.catalogue"
+msgid "Fingerprint mismatch. Check the trusted server console."
+msgstr "Отпечаток не совпадает. Сверьте его по доверенной консоли сервера."
+
+msgctxt "runtime"
+msgid "Finish connection check and enable standalone mode."
+msgstr "Завершите проверку подключения и включите автономный режим."
+
+msgctxt "mcp.gateway"
+msgid "Finish pending operations."
+msgstr "Завершите ожидающие операции."
+
+msgctxt "updates.transaction"
+msgid "Finish recovery first"
+msgstr "Сначала завершите восстановление"
+
+msgctxt "server.root_review"
+msgid "Firewall"
+msgstr "Межсетевой экран"
+
+msgctxt "edgpt.journal"
+msgid "First line too large"
+msgstr "Первая строка превышает предел размера"
+
+msgctxt "edgpt.live_cards"
+msgid "First sample"
+msgstr "Первый образец"
+
+msgctxt "edgpt.outfitting"
+msgid "Fixed"
+msgstr "Фиксированное"
+
+msgctxt "updates.history"
+msgid "Fixes"
+msgstr "Исправления"
+
+msgctxt "edgpt.live_cards"
+msgid "Fleet Carrier transfer"
+msgstr "Перемещение авианосцем"
+
+msgctxt "server.recovery"
+msgid "For rotate specify --new-route-key without snapshot parameters"
+msgstr "Для rotate укажите --new-route-key без параметров снимка"
+
+msgctxt "system.file_tools"
+msgid "For the next page pass revision from the previous reply."
+msgstr "Для следующей страницы передайте revision предыдущего ответа."
+
+msgctxt "server.runtime"
+msgid "Foreign or incomplete access policy"
+msgstr "Чужая или неполная политика доступа"
+
+msgctxt "pr_testing.reviews"
+msgid "Freshness unverified"
+msgstr "Актуальность не подтверждена"
+
+msgctxt "edgpt.panel"
+msgid "From Shipyard"
+msgstr "По сведениям верфи"
+
+msgctxt "edgpt.live_cards"
+msgid "Fuel"
+msgstr "Топливо"
+
+msgctxt "system.file_tools"
+msgid "Full cleanup preparation requires a completed snapshot."
+msgstr "Для подготовки всей очистки требуется завершённый снимок."
+
+msgctxt "edgpt.panel"
+msgid "Furthest from start"
+msgstr "Дальше всего от старта"
+
+msgctxt "edgpt.science"
+msgid "GENERA"
+msgstr "РОДЫ"
+
+msgctxt "edgpt.flight_state"
+msgid "Game session ended"
+msgstr "Игровая сессия завершена"
+
+msgctxt "edgpt.flight_state"
+msgid "Game source availability unknown"
+msgstr "Доступность игрового источника пока неизвестна"
+
+msgctxt "edgpt.flight_state"
+msgid "Game source unavailable"
+msgstr "Игровой источник недоступен"
+
+msgctxt "edgpt.flight_state"
+msgid "Game state still updating"
+msgstr "Игровое состояние ещё обновляется"
+
+msgctxt "edgpt.flight_state"
+msgid "Game status unknown"
+msgstr "Состояние игры пока неизвестно"
+
+msgctxt "pr_testing.reviews"
+msgid "General comments: "
+msgstr "Общие замечания: "
+
+msgctxt "edgpt.journal"
+msgid "Generation position changed"
+msgstr "Изменилась позиция поколения"
+
+msgctxt "edgpt.ranks"
+msgid "Geneticist"
+msgstr "Генетик"
+
+msgctxt "runtime"
+msgid "Get a reply from Marvin in chat first."
+msgstr "Сначала получите ответ Marvin в чате."
+
+msgctxt "codex.module"
+msgid "Getting limits"
+msgstr "Получение лимитов"
+
+msgctxt "codex.module"
+msgid "Getting models and reasoning levels"
+msgstr "Получение моделей и reasoning"
+
+msgctxt "edgpt.outfitting"
+msgid "Gimballed"
+msgstr "Карданный подвес"
+
+msgctxt "updates.service"
+msgid "GitHub API quota exhausted. Marvin will retry later."
+msgstr "Квота GitHub API исчерпана. Marvin повторит проверку позже."
+
+msgctxt "updates.service"
+msgid "GitHub API rate limited. Marvin will retry later."
+msgstr "GitHub API временно ограничил частоту запросов. Marvin повторит проверку позже."
+
+msgctxt "pr_testing.artifacts"
+msgid "GitHub CLI (gh) required for Actions artifacts."
+msgstr "Для доступа к Actions artifacts требуется GitHub CLI (gh)."
+
+#, python-brace-format
+msgctxt "pr_testing.artifacts"
+msgid "GitHub CLI received no response{0}. Check network, proxy, gh login and Actions access."
+msgstr "GitHub CLI не получил ответ{0}. Проверьте сеть, прокси, вход gh и доступ к Actions."
+
+#, python-brace-format
+msgctxt "core.tunnel_client"
+msgid "GitHub Releases unavailable via {0} ({1}). Check GitHub access, VPN and selected proxy."
+msgstr "GitHub Releases недоступен через маршрут {0} ({1}). Проверьте доступ к GitHub, VPN и выбранный прокси."
+
+msgctxt "runtime"
+msgid "GitHub connection changed. Reopen list."
+msgstr "Подключение GitHub изменилось. Откройте список заново."
+
+#, python-brace-format
+msgctxt "updates.service"
+msgid "GitHub returned HTTP {0}."
+msgstr "GitHub вернул HTTP {0}."
+
+msgctxt "pr_testing.artifacts"
+msgid "GitHub unavailable. Check connection and gh login."
+msgstr "GitHub недоступен. Проверьте подключение и вход gh."
+
+msgctxt "edgpt.ranks"
+msgid "Gladiator"
+msgstr "Гладиатор"
+
+msgctxt "server.operator"
+msgid "Grant one permission"
+msgstr "Выдать одно право"
+
+msgctxt "edgpt.ranks"
+msgid "Gunslinger"
+msgstr "Стрелок"
+
+msgctxt "edgpt.live"
+msgid "HYPERSPACE JUMPS"
+msgstr "ГИПЕРПРЫЖКИ"
+
+msgctxt "edgpt.player_labels"
+msgid "Hack terminal"
+msgstr "Взлом терминала"
+
+msgctxt "updates.service"
+msgid "Handing over installation"
+msgstr "Передаём установку"
+
+msgctxt "edgpt.outfitting"
+msgid "Hardpoints"
+msgstr "Вооружение"
+
+msgctxt "Descriptors"
+msgid "Hardware, software and Windows status diagnostics"
+msgstr "Диагностика оборудования, программ и состояния Windows"
+
+msgctxt "edgpt.ranks"
+msgid "Harmless"
+msgstr "Беспомощный"
+
+msgctxt "edgpt.ranks"
+msgid "Hero"
+msgstr "Герой"
+
+msgctxt "edgpt.science"
+msgid "High estimated base value · at least 10 M CR"
+msgstr "Высокая базовая оценка · от 10 млн CR по модели"
+
+msgctxt "updates.service"
+msgid "History incomplete. Check connection and retry."
+msgstr "История неполна. Проверьте соединение и повторите проверку."
+
+msgctxt "edgpt.panel"
+msgid "Hold empty"
+msgstr "Отсек пуст"
+
+msgctxt "codex.setup"
+msgid "How many letters are in the word Marvin? Reply with one number."
+msgstr "Сколько букв в слове Марвин? Ответь одним числом."
+
+msgctxt "edgpt.live"
+msgid "Hull damage"
+msgstr "Повреждение корпуса"
+
+msgctxt "edgpt.live_cards"
+msgid "Hyperspace jump"
+msgstr "Гиперпрыжок"
+
+msgctxt "edgpt.live"
+msgid "Hyperspace jumps"
+msgstr "Гиперпрыжки"
+
+msgctxt "edgpt.edexo.__init__"
+msgid "H₂O-rich"
+msgstr "много H₂O"
+
+msgctxt "edgpt.live"
+msgid "IN TANK"
+msgstr "В БАКЕ"
+
+msgctxt "edgpt.live"
+msgid "INTEGRITY"
+msgstr "ЦЕЛОСТНОСТЬ"
+
+msgctxt "Descriptors"
+msgid "Immediate resource-intensive file analysis via MCP"
+msgstr "Немедленный ресурсоёмкий анализ файлов по запросу MCP"
+
+msgctxt "updates.history"
+msgid "Important changes"
+msgstr "Важные изменения"
+
+msgctxt "updates.history"
+msgid "Improvements"
+msgstr "Улучшения"
+
+msgctxt "edgpt.panel"
+msgid "In available history"
+msgstr "В доступной истории"
+
+msgctxt "edgpt.live_cards"
+msgid "In progress"
+msgstr "В работе"
+
+msgctxt "edgpt.panel"
+msgid "In progress"
+msgstr "В работе"
+
+msgctxt "edgpt.live_cards"
+msgid "In stock"
+msgstr "В запасе"
+
+msgctxt "core.storage"
+msgid "Incompatible Codex/Dot database. Choose a profile copy for the corresponding module."
+msgstr "Несовместимая база Codex/Dot. Выберите копию профиля соответствующего модуля."
+
+msgctxt "server.runtime"
+msgid "Incompatible Core schema"
+msgstr "Несовместимая схема Core"
+
+#, python-brace-format
+msgctxt "updates.transaction"
+msgid "Incompatible database {0}"
+msgstr "Несовместимая база {0}"
+
+msgctxt "server.runtime"
+msgid "Incompatible policy files"
+msgstr "Несовместимые файлы политики"
+
+msgctxt "updates.transaction"
+msgid "Incompatible recovery coordinator"
+msgstr "Несовместимый координатор восстановления"
+
+#, python-brace-format
+msgctxt "core.storage"
+msgid "Incompatible schema {0}. Original database retained"
+msgstr "Несовместимая схема {0}; исходная БД сохранена"
+
+msgctxt "server.runtime"
+msgid "Incomplete Core schema"
+msgstr "Неполная схема Core"
+
+msgctxt "edgpt.panel"
+msgid "Incomplete fleet history"
+msgstr "История флота неполна"
+
+msgctxt "server.recovery"
+msgid "Incomplete permission decision"
+msgstr "Незавершённое решение о правах"
+
+#, python-brace-format
+msgctxt "updates.transaction"
+msgid "Incomplete working profile copy: {0}"
+msgstr "Неполная рабочая копия профиля: {0}"
+
+msgctxt "server.__main__"
+msgid "Initial directory setup only"
+msgstr "Только начальная подготовка каталога"
+
+msgctxt "codex.module"
+msgid "Initialising protocol"
+msgstr "Инициализация протокола"
+
+msgctxt "updates.result"
+msgid "Initiative"
+msgstr "Инициатива"
+
+msgctxt "server.n8n.owner"
+msgid "Input"
+msgstr "Вход"
+
+msgctxt "dev_profiles"
+msgid "Install EDGPT to transfer the archive."
+msgstr "Для переноса архива установите модуль EDGPT."
+
+msgctxt "codex.app_server"
+msgid "Install the official Codex CLI."
+msgstr "Установите официальный Codex CLI."
+
+msgctxt "updates.service"
+msgid "Installation already started."
+msgstr "Установка уже началась."
+
+msgctxt "runtime"
+msgid "Installation cancelled"
+msgstr "Установка отменена"
+
+msgctxt "core.component"
+msgid "Installation cancelled. User operations remain available."
+msgstr "Установка отменена. Пользовательские операции доступны."
+
+msgctxt "updates.result"
+msgid "Installation deferred"
+msgstr "Установка отложена"
+
+msgctxt "updates.service"
+msgid "Installation deferred"
+msgstr "Установка отложена"
+
+msgctxt "updates.result"
+msgid "Installation did not start"
+msgstr "Установка не началась"
+
+msgctxt "updates.result"
+msgid "Installation handoff"
+msgstr "Передача установки"
+
+msgctxt "dev_profiles"
+msgid "Installed Marvin profile reserved. Choose a separate development profile."
+msgstr "Профиль установленного Marvin зарезервирован. Выберите отдельный dev-профиль."
+
+msgctxt "runtime"
+msgid "Installed and development profiles must be separate"
+msgstr "Установленный и dev-профили должны быть раздельными"
+
+msgctxt "runtime"
+msgid "Installed copy requires its own profile"
+msgstr "Установленная копия использует только собственный профиль"
+
+msgctxt "core.component"
+msgid "Installed file failed version or integrity check."
+msgstr "После установки файл не прошёл проверку версии или целостности."
+
+msgctxt "updates.transaction"
+msgid "Installed profile folder unavailable. Open Marvin Recovery."
+msgstr "Каталог установленного профиля недоступен. Откройте восстановление Marvin."
+
+msgctxt "updates.transaction"
+msgid "Installed version differs from confirmed version"
+msgstr "Версия установки расходится с подтверждённой"
+
+msgctxt "server.recovery"
+msgid "Instance recorded. Stop marvin-server.service in another console."
+msgstr "Экземпляр зафиксирован. Остановите marvin-server.service в другой консоли."
+
+msgctxt "system.file_tools"
+msgid "Insufficient memory for analysis."
+msgstr "Недостаточно свободной памяти для анализа."
+
+#, python-brace-format
+msgctxt "updates.feed"
+msgid "Insufficient space. Need {0} MiB, available {1} MiB."
+msgstr "Недостаточно места. Требуется {0} МиБ, доступно {1} МиБ."
+
+msgctxt "codex.setup"
+msgid "Internal files are excluded from project materials."
+msgstr "Служебные файлы исключены из материалов проекта."
+
+msgctxt "edgpt.panel"
+msgid "Interstellar navigation"
+msgstr "Межзвёздная навигация"
+
+msgctxt "updates.feed"
+msgid "Invalid GitHub release list"
+msgstr "Некорректный список выпусков GitHub"
+
+msgctxt "edgpt.journal"
+msgid "Invalid JSON number"
+msgstr "Недопустимое число JSON"
+
+msgctxt "pr_testing.artifacts"
+msgid "Invalid artifact contents"
+msgstr "Неверный состав артефакта"
+
+msgctxt "server.recovery"
+msgid "Invalid mode or profile"
+msgstr "Неверный режим или профиль"
+
+msgctxt "pr_testing.artifacts"
+msgid "Invalid path in portable ZIP"
+msgstr "Недопустимый путь в Portable ZIP"
+
+msgctxt "updates.feed"
+msgid "Invalid release file address"
+msgstr "Недопустимый адрес файла выпуска"
+
+msgctxt "updates.feed"
+msgid "Invalid release version"
+msgstr "Некорректная версия выпуска"
+
+msgctxt "pr_testing.artifacts"
+msgid "Invalid revision or missing Marvin.exe"
+msgstr "Неверная ревизия или отсутствует Marvin.exe"
+
+msgctxt "runtime"
+msgid "Invalid startup verification transaction"
+msgstr "Неверная транзакция проверки запуска"
+
+msgctxt "updates.transaction"
+msgid "Invalid test migration directory"
+msgstr "Неверный каталог пробной миграции"
+
+#, python-brace-format
+msgctxt "dot.discoveries"
+msgid ""
+"Investigate {0} on {1} ({2}).\n"
+"Hypothesis: {3}\n"
+"Evidence:\n"
+"{4}\n"
+msgstr ""
+"Исследовать {0} на {1} ({2}).\n"
+"Гипотеза: {3}\n"
+"Доказательства:\n"
+"{4}\n"
+
+msgctxt "edgpt.live_cards"
+msgid "JUMP"
+msgstr "ПРЫЖОК"
+
+msgctxt "edgpt.module"
+msgid "Journal folder unavailable"
+msgstr "Папка журналов недоступна"
+
+msgctxt "edgpt.live_cards"
+msgid "Jump"
+msgstr "Прыжок"
+
+msgctxt "edgpt.live_cards"
+msgid "Jump / total"
+msgstr "Прыжок / всего"
+
+msgctxt "edgpt.live_cards"
+msgid "Jump aborted"
+msgstr "Прыжок прерван"
+
+msgctxt "edgpt.flight_state"
+msgid "Jump count known · route geometry unavailable"
+msgstr "Число прыжков известно · геометрия маршрута недоступна"
+
+msgctxt "edgpt.live_cards"
+msgid "Jumps remaining"
+msgstr "Осталось прыжков"
+
+msgctxt "server.recovery"
+msgid "Keep snapshot outside profile"
+msgstr "Храните снимок отдельно от профиля"
+
+msgctxt "dev_profiles"
+msgid "Keep the backup and new profile in separate directories"
+msgstr "Копия и новый профиль должны находиться в отдельных каталогах"
+
+msgctxt "server.n8n.provider"
+msgid "Key already bound to another request."
+msgstr "Ключ уже связан с другим запросом."
+
+msgctxt "server.root_review"
+msgid "Key fingerprint · "
+msgstr "Отпечаток ключа · "
+
+msgctxt "server.recovery"
+msgid "Key issuance requires a separate private directory"
+msgstr "Для выдачи ключа нужен отдельный закрытый каталог"
+
+msgctxt "server.root_review"
+msgid "Key unavailable. Check HTTPS and browser permission to store a key on this device."
+msgstr "Ключ недоступен. Проверьте HTTPS и разрешение браузера хранить ключ на этом устройстве."
+
+msgctxt "edgpt.ranks"
+msgid "King"
+msgstr "Король"
+
+msgctxt "edgpt.ranks"
+msgid "Knight"
+msgstr "Рыцарь"
+
+msgctxt "updates.history"
+msgid "Known issues"
+msgstr "Известные ограничения"
+
+msgctxt "edgpt.panel"
+msgid "Last session"
+msgstr "Последняя сессия"
+
+msgctxt "edgpt.live_cards"
+msgid "Left to deliver "
+msgstr "Осталось доставить "
+
+msgctxt "updates.service"
+msgid "Legacy description format."
+msgstr "Описание прежнего формата."
+
+msgctxt "edgpt.tools"
+msgid "Legacy tool response too large. Use a paginated EDGPT query."
+msgstr "Ответ прежнего инструмента слишком велик. Используйте постраничный запрос EDGPT."
+
+msgctxt "edgpt.ranks"
+msgid "Legend"
+msgstr "Легенда"
+
+msgctxt "edgpt.ranks"
+msgid "Lieutenant"
+msgstr "Лейтенант"
+
+msgctxt "edgpt.ranks"
+msgid "Lieutenant Commander"
+msgstr "Капитан-лейтенант"
+
+#, python-brace-format
+msgctxt "edgpt.journal"
+msgid "Line at {0} exceeds {1} bytes"
+msgstr "Строка в позиции {0} превышает предел {1} байт"
+
+#, python-brace-format
+msgctxt "updates.transaction"
+msgid "Link in update directory: {0}"
+msgstr "Ссылка в каталоге обновления: {0}"
+
+msgctxt "server.n8n.owner"
+msgid "Linux commands"
+msgstr "Команды Linux"
+
+msgctxt "Descriptors"
+msgid "Linux commands in active session"
+msgstr "Команды Linux в активной сессии"
+
+msgctxt "server.__main__"
+msgid "Linux required"
+msgstr "Требуется Linux"
+
+msgctxt "Descriptors"
+msgid "List Windows monitors and windows"
+msgstr "Список мониторов и окон Windows"
+
+msgctxt "desktop.catalogue"
+msgid "List operations"
+msgstr "Список операций"
+
+msgctxt "edgpt.outfitting"
+msgid "Livery"
+msgstr "Косметические элементы"
+
+msgctxt "core.ipc"
+msgid "Local IPC shutdown error"
+msgstr "Ошибка завершения локального IPC"
+
+msgctxt "core.ipc"
+msgid "Local IPC startup error"
+msgstr "Ошибка запуска локального IPC"
+
+msgctxt "core.ipc"
+msgid "Local IPC timed out opening the channel"
+msgstr "Локальный IPC не открыл канал вовремя"
+
+msgctxt "codex.module"
+msgid "Local access revoked."
+msgstr "Локальный доступ отозван."
+
+msgctxt "pr_testing.artifacts"
+msgid "Local archive"
+msgstr "Локальный архив"
+
+msgctxt "dot.service"
+msgid "Local check "
+msgstr "Локальная проверка "
+
+msgctxt "dot.service"
+msgid "Local monitoring"
+msgstr "Локальный мониторинг"
+
+msgctxt "server.root_review"
+msgid "Local rollback"
+msgstr "Локальный откат"
+
+msgctxt "edgpt.science"
+msgid "Long trip · optional"
+msgstr "Дальний перелёт · можно пропустить"
+
+msgctxt "edgpt.ranks"
+msgid "Lord"
+msgstr "Лорд"
+
+msgctxt "edgpt.live"
+msgid "Low fuel"
+msgstr "Низкий запас топлива"
+
+msgctxt "edgpt.live_cards"
+msgid "MISSION"
+msgstr "МИССИЯ"
+
+msgctxt "core.component"
+msgid "Machine operation worker ready."
+msgstr "Исполнитель машинных операций готов."
+
+msgctxt "core.component"
+msgid "Machine operations require Windows x64."
+msgstr "Машинные операции поддерживаются на Windows x64."
+
+msgctxt "updates.transaction"
+msgid "Machine worker changed. Compatible transition required."
+msgstr "Изменён машинный исполнитель. Требуется совместимый переход."
+
+msgctxt "Descriptors"
+msgid "Manage EDGPT target and replace clipboard with system name"
+msgstr "Управление целью EDGPT и замена буфера обмена названием системы"
+
+msgctxt "Descriptors"
+msgid "Manage applications and processes according to plan"
+msgstr "Управление приложениями и процессами по плану"
+
+msgctxt "pr_testing.reviews"
+msgid "Manually tested scenarios"
+msgstr "Сценарии, проверенные вручную"
+
+msgctxt "edgpt.panel"
+msgid "Manufactured"
+msgstr "Промышленные"
+
+msgctxt "edgpt.science"
+msgid "Mapped · genera unknown"
+msgstr "Карта готова · роды неизвестны"
+
+msgctxt "edgpt.ranks"
+msgid "Marquis"
+msgstr "Маркиз"
+
+msgctxt "mcp.window"
+msgid "Marvin R1.1 · Test window"
+msgstr "Marvin R1.1 · Тестовое окно"
+
+msgctxt "updates.transaction"
+msgid "Marvin Recovery"
+msgstr "Восстановление Marvin"
+
+msgctxt "updates.transaction"
+msgid "Marvin Recovery.lnk"
+msgstr "Восстановление Marvin.lnk"
+
+msgctxt "server.ready"
+msgid "Marvin Server is not ready at 127.0.0.1:8766"
+msgstr "Marvin Server не готов на 127.0.0.1:8766"
+
+msgctxt "server.operator"
+msgid "Marvin Server permissions and registrations"
+msgstr "Права и регистрации Marvin Server"
+
+msgctxt "server.pairing"
+msgid "Marvin Server · Desktop devices"
+msgstr "Marvin Server · устройства Desktop"
+
+msgctxt "core.tunnel_client"
+msgid "Marvin cache"
+msgstr "кэш Marvin"
+
+#, python-brace-format
+msgctxt "core.tunnel_client"
+msgid "Marvin client: {0}"
+msgstr "Клиент Marvin: {0}"
+
+msgctxt "runtime"
+msgid "Marvin connection check"
+msgstr "проверка подключения Marvin"
+
+msgctxt "core.tunnel_client"
+msgid "Marvin download"
+msgstr "загрузка Marvin"
+
+msgctxt "mcp.gateway"
+msgid "Marvin is waiting for a decision in a local window."
+msgstr "Marvin ожидает решения в открывающемся локальном окне."
+
+msgctxt "server.root_review"
+msgid "Marvin management"
+msgstr "Управление Marvin"
+
+msgctxt "updates.result"
+msgid "Marvin partially started"
+msgstr "Marvin запущен частично"
+
+msgctxt "updates.result"
+msgid "Marvin ready"
+msgstr "Marvin готов к работе"
+
+msgctxt "updates.admin"
+msgid "Marvin requires standard privileges. Double-click normally without Run as administrator. Windows will request UAC approval for individual operations."
+msgstr "Marvin работает только с обычными правами. Откройте его обычным двойным щелчком без «Запуска от имени администратора». Для отдельных операций Windows запросит подтверждение UAC."
+
+msgctxt "runtime"
+msgid "Marvin server did not respond. Retry."
+msgstr "Сервер Marvin не ответил. Повторите проверку."
+
+msgctxt "dot.service"
+msgid "Marvin session ended before reply."
+msgstr "Сеанс Marvin завершился до получения ответа."
+
+msgctxt "runtime"
+msgid "Marvin tool check failed."
+msgstr "Проверка инструментов Marvin не прошла."
+
+msgctxt "updates.result"
+msgid "Marvin update"
+msgstr "Обновление Marvin"
+
+msgctxt "updates.transaction"
+msgid "Marvin update"
+msgstr "Обновление Marvin"
+
+msgctxt "runtime"
+msgid "Marvin window failed to open"
+msgstr "Не запустилось окно Marvin"
+
+msgctxt "mcp.window"
+msgid "Marvin · Local permissions"
+msgstr "Marvin · Локальные разрешения"
+
+msgctxt "mcp.window"
+msgid "Marvin · One screenshot permission"
+msgstr "Marvin · Разрешение на один снимок"
+
+msgctxt "pr_testing.session"
+msgid "Marvin · PR Testing"
+msgstr "Marvin · Приёмка PR"
+
+msgctxt "updates.admin"
+msgid "Marvin · Update"
+msgstr "Marvin · Обновление"
+
+msgctxt "edgpt.ranks"
+msgid "Master"
+msgstr "Мастер"
+
+msgctxt "edgpt.live_cards"
+msgid "Material"
+msgstr "Материал"
+
+msgctxt "edgpt.live_cards"
+msgid "Materials"
+msgstr "Материалы"
+
+msgctxt "edgpt.live_cards"
+msgid "Materials collected"
+msgstr "Материалы пополнены"
+
+msgctxt "edgpt.live_cards"
+msgid "Materials consumed"
+msgstr "Материалы израсходованы"
+
+msgctxt "pr_testing.compatibility"
+msgid "Media"
+msgstr "Медиа"
+
+msgctxt "updates.result"
+msgid "Media"
+msgstr "Медиа"
+
+msgctxt "media.service"
+msgid "Media sessions require Windows."
+msgstr "Медиасессии доступны в Windows."
+
+#, python-brace-format
+msgctxt "dot.service"
+msgid "Memory usage {0}%"
+msgstr "Оперативная память занята на {0}%"
+
+#, python-brace-format, python-format
+msgctxt "dot.service"
+msgid "Memory usage {0}% exceeds the {1}% threshold."
+msgstr "Оперативная память занята на {0}% при пороге {1}%."
+
+msgctxt "edgpt.live"
+msgid "Mercenary"
+msgstr "Наёмник"
+
+msgctxt "edgpt.panel"
+msgid "Mercenary"
+msgstr "Наёмничество"
+
+msgctxt "edgpt.ranks"
+msgid "Merchant"
+msgstr "Коммерсант"
+
+msgctxt "edgpt.ranks"
+msgid "Midshipman"
+msgstr "Гардемарин"
+
+msgctxt "updates.result"
+msgid "Migrate data"
+msgstr "Миграция данных"
+
+msgctxt "updates.history"
+msgid "Migration"
+msgstr "Миграция"
+
+msgctxt "updates.transaction"
+msgid "Migration requires a current update of installed Marvin"
+msgstr "Миграция доступна только для текущего обновления установленной копии"
+
+msgctxt "edgpt.player_labels"
+msgid "Mining"
+msgstr "Добыча ресурсов"
+
+msgctxt "edgpt.panel"
+msgid "Mining earnings"
+msgstr "Доход от добычи"
+
+msgctxt "server.runtime"
+msgid "Missing access policy"
+msgstr "Нет политики доступа"
+
+msgctxt "edgpt.journal"
+msgid "Missing event name"
+msgstr "Отсутствует имя события"
+
+msgctxt "edgpt.panel"
+msgid "Mission"
+msgstr "Задание"
+
+msgctxt "edgpt.live_cards"
+msgid "Mission abandoned"
+msgstr "Отказ от миссии"
+
+msgctxt "edgpt.live_cards"
+msgid "Mission accepted"
+msgstr "Миссия принята"
+
+msgctxt "edgpt.live_cards"
+msgid "Mission credit unconfirmed"
+msgstr "Зачёт в миссию не подтверждён"
+
+msgctxt "edgpt.live_cards"
+msgid "Mission failed"
+msgstr "Миссия провалена"
+
+msgctxt "edgpt.live_cards"
+msgid "Mission turned in"
+msgstr "Миссия сдана"
+
+msgctxt "edgpt.live_cards"
+msgid "Mission update"
+msgstr "Обновление миссии"
+
+msgctxt "edgpt.live_cards"
+msgid "Missions"
+msgstr "Миссии"
+
+msgctxt "codex.app_server"
+msgid "Model or reasoning effort unavailable."
+msgstr "Модель или уровень reasoning недоступны."
+
+msgctxt "core.operations"
+msgid "Modify"
+msgstr "Изменение"
+
+msgctxt "edgpt.live_cards"
+msgid "Modify"
+msgstr "Изменение"
+
+msgctxt "server.n8n.owner"
+msgid "Modify"
+msgstr "Изменение"
+
+msgctxt "Descriptors"
+msgid "Modify test marker"
+msgstr "Изменение тестового маркера"
+
+msgctxt "mcp.window"
+msgid "Modify test marker"
+msgstr "Изменение тестового маркера"
+
+msgctxt "pr_testing.compatibility"
+msgid "Module"
+msgstr "Модуль"
+
+msgctxt "updates.result"
+msgid "Module"
+msgstr "Модуль"
+
+msgctxt "codex.module"
+msgid "Module disabled"
+msgstr "Модуль выключен"
+
+msgctxt "updates.result"
+msgid "Modules"
+msgstr "Модули"
+
+msgctxt "updates.result"
+msgid "Modules · "
+msgstr "Модули · "
+
+msgctxt "desktop.windows"
+msgid "Monitor "
+msgstr "Монитор "
+
+msgctxt "edgpt.ranks"
+msgid "Mostly Aimless"
+msgstr "Почти бесцельный"
+
+msgctxt "edgpt.ranks"
+msgid "Mostly Defenceless"
+msgstr "В основном беззащитный"
+
+msgctxt "edgpt.ranks"
+msgid "Mostly Directionless"
+msgstr "В основном бесцельный"
+
+msgctxt "edgpt.ranks"
+msgid "Mostly Harmless"
+msgstr "Почти беспомощный"
+
+msgctxt "edgpt.ranks"
+msgid "Mostly Penniless"
+msgstr "Полунищий"
+
+msgctxt "media.audio"
+msgid "Multiple audio streams active. Leave one output source."
+msgstr "У приложения несколько активных аудиопотоков. Оставьте один источник вывода."
+
+msgctxt "media.service"
+msgid "Multiple media sessions for this app. Close extra sessions."
+msgstr "У приложения несколько медиасессий. Закройте лишние сессии."
+
+msgctxt "media.service"
+msgid "Music source temporarily unavailable."
+msgstr "Источник музыки временно недоступен."
+
+msgctxt "runtime"
+msgid "Music storage unavailable."
+msgstr "Хранилище музыки недоступно."
+
+msgctxt "edgpt.outfitting"
+msgid "Name Plate"
+msgstr "Именная табличка"
+
+msgctxt "edgpt.flight_state"
+msgid "Navigation"
+msgstr "Навигация"
+
+msgctxt "edgpt.live_cards"
+msgid "Navigation"
+msgstr "Навигация"
+
+msgctxt "edgpt.edexo.__init__"
+msgid "Ne-rich"
+msgstr "много Ne"
+
+msgctxt "server.root_review"
+msgid "Network"
+msgstr "Сеть"
+
+msgctxt "Descriptors"
+msgid "Network addresses, connections and local connectivity checks"
+msgstr "Сетевые адреса, соединения и локальная проверка доступности"
+
+msgctxt "desktop.catalogue"
+msgid "Network ports"
+msgstr "Сетевые порты"
+
+msgctxt "desktop.catalogue"
+msgid "Network status"
+msgstr "Состояние сети"
+
+msgctxt "Descriptors"
+msgid "Network status and listening ports"
+msgstr "Состояние сети и слушающие порты"
+
+msgctxt "updates.history"
+msgid "New"
+msgstr "Новое"
+
+msgctxt "mcp.gateway"
+msgid "New briefing available. Read it again and review the cards being changed."
+msgstr "Вышел новый брифинг. Перечитайте его и пересмотрите изменяемые карточки."
+
+msgctxt "edgpt.live_cards"
+msgid "New destination"
+msgstr "Новое назначение"
+
+msgctxt "server.recovery"
+msgid "New file path for LoadCredential="
+msgstr "Путь к новому файлу для LoadCredential="
+
+msgctxt "edgpt.live_cards"
+msgid "New rank"
+msgstr "Новый ранг"
+
+msgctxt "edgpt.live_cards"
+msgid "New target"
+msgstr "Новая цель"
+
+msgctxt "updates.transaction"
+msgid "New version already receiving data. Automatic rollback prohibited"
+msgstr "Новая версия уже принимает данные, автоматический откат запрещён"
+
+msgctxt "updates.transaction"
+msgid "New version did not confirm storage schemas"
+msgstr "Новая версия не подтвердила схемы хранилищ"
+
+msgctxt "runtime"
+msgid "New version did not open all expected stores or modules"
+msgstr "Новая версия не открыла все ожидаемые хранилища или модули"
+
+msgctxt "updates.transaction"
+msgid "New version failed to exit. Recovery required after restart."
+msgstr "Новая версия не завершилась. Необходимо восстановление после перезапуска."
+
+msgctxt "updates.transaction"
+msgid "New version failed to start"
+msgstr "Новая версия не запустилась"
+
+msgctxt "updates.transaction"
+msgid "New version response differs from transaction parameters"
+msgstr "Ответ новой версии не совпадает с параметрами транзакции"
+
+msgctxt "updates.transaction"
+msgid "New version verification timed out"
+msgstr "Истекло время проверки новой версии"
+
+msgctxt "edgpt.flight_state"
+msgid "Next"
+msgstr "Следующая"
+
+msgctxt "updates.result"
+msgid "Next: "
+msgstr "Дальше: "
+
+msgctxt "dev_profiles"
+msgid "No Marvin Core database in source directory"
+msgstr "Исходный каталог не содержит базу Marvin Core"
+
+msgctxt "pr_testing.artifacts"
+msgid "No PR run with verified revision"
+msgstr "Нет запуска PR с подтверждённой ревизией"
+
+msgctxt "server.n8n.owner"
+msgid "No active commands"
+msgstr "Нет активных команд"
+
+msgctxt "server.recovery"
+msgid "No active instance"
+msgstr "Нет активного экземпляра"
+
+msgctxt "server.credentials"
+msgid "No active route binding"
+msgstr "Нет действующей привязки маршрута"
+
+msgctxt "runtime"
+msgid "No active test session"
+msgstr "Нет активного сеанса приёмки"
+
+msgctxt "edgpt.science"
+msgid "No atmosphere"
+msgstr "Без атмосферы"
+
+msgctxt "edgpt.science"
+msgid "No biological signals found"
+msgstr "Биосигналов не найдено"
+
+msgctxt "edgpt.flight_state"
+msgid "No confirmed game session"
+msgstr "Нет подтверждённой игровой сессии"
+
+msgctxt "updates.history"
+msgid "No detailed description for this version."
+msgstr "Для этой версии нет подробного описания."
+
+msgctxt "server.n8n.owner"
+msgid "No entry"
+msgstr "Нет записи"
+
+msgctxt "edgpt.live_cards"
+msgid "No longer active"
+msgstr "Вне списка активных"
+
+msgctxt "updates.history"
+msgid "No new user-facing changes."
+msgstr "Новых пользовательских изменений нет."
+
+msgctxt "dot.service"
+msgid "No reply arrived before timeout."
+msgstr "Ответ не поступил до окончания срока ожидания."
+
+msgctxt "runtime"
+msgid "No response from OpenAI. Check internet connection and route."
+msgstr "OpenAI не ответил. Проверьте интернет и выбранный маршрут."
+
+msgctxt "media.audio"
+msgid "No separate active application audio stream. Start playback."
+msgstr "Нет активного отдельного аудиопотока приложения. Включите воспроизведение."
+
+msgctxt "edgpt.panel"
+msgid "No ship list from game yet"
+msgstr "Игра ещё не передала список кораблей"
+
+msgctxt "edgpt.panel"
+msgid "No ships in storage"
+msgstr "Кораблей на хранении нет"
+
+msgctxt "updates.service"
+msgid "No updates available"
+msgstr "Доступных обновлений нет"
+
+msgctxt "pr_testing.reviews"
+msgid "No verdict"
+msgstr "Без решения"
+
+msgctxt "edgpt.ranks"
+msgid "None"
+msgstr "Без звания"
+
+msgctxt "updates.result"
+msgid "Not configured"
+msgstr "Не настроено"
+
+msgctxt "updates.result.variant"
+msgid "Not configured"
+msgstr "Не настроены"
+
+msgctxt "pr_testing.reviews"
+msgid "Not tested"
+msgstr "Не проверено"
+
+msgctxt "edgpt.ranks"
+msgid "Novice"
+msgstr "Новичок"
+
+msgctxt "server.root_review"
+msgid "OWNER SIGNATURE"
+msgstr "ПОДПИСЬ ВЛАДЕЛЬЦА"
+
+msgctxt "edgpt.live_cards"
+msgid "Observation recorded"
+msgstr "Наблюдение записано"
+
+msgctxt "edgpt.panel"
+msgid "Observed sessions · local time"
+msgstr "Наблюдаемые сессии · местное время"
+
+msgctxt "updates.result"
+msgid "Off"
+msgstr "Выключен"
+
+msgctxt "updates.result.variant"
+msgid "Off"
+msgstr "Выключено"
+
+msgctxt "edgpt.live_cards"
+msgid "Off route"
+msgstr "Отклонение от маршрута"
+
+msgctxt "updates.service"
+msgid "Offer changed"
+msgstr "Предложение изменилось"
+
+msgctxt "updates.service"
+msgid "Offer changed. Check for updates again"
+msgstr "Предложение изменилось, проверьте обновления снова"
+
+msgctxt "updates.service"
+msgid "Offer changed. Check prepared version."
+msgstr "Предложение изменилось. Проверьте подготовленную версию."
+
+msgctxt "edgpt.live_cards"
+msgid "On route"
+msgstr "На маршруте"
+
+msgctxt "server.pairing"
+msgid "One SSH port and a standard Ed25519 host key required"
+msgstr "Требуются один порт SSH и стандартный ключ хоста Ed25519"
+
+msgctxt "server.recovery"
+msgid "Only Core restored. Workflows unverified. Catalogue closed (needs_review)."
+msgstr "Восстановлен только Core без сверки workflow. Каталог закрыт (needs_review)."
+
+msgctxt "codex.setup"
+msgid "Only UTF-8 text can be shared."
+msgstr "Для передачи доступен текст UTF-8."
+
+msgctxt "edgpt.report"
+msgid "Only newly published live changes"
+msgstr "Только впервые опубликованные live-изменения"
+
+msgctxt "updates.transaction"
+msgid "Open Marvin Recovery from Start."
+msgstr "Откройте «Восстановление Marvin» из меню «Пуск»."
+
+msgctxt "dot.service"
+msgid "Open source"
+msgstr "Открыть источник"
+
+msgctxt "updates.history"
+msgid "Open the original release notes on GitHub for details."
+msgstr "Подробности доступны в исходных примечаниях к выпуску на GitHub."
+
+msgctxt "pr_testing.session"
+msgid "Open the standard Marvin shortcut and retry."
+msgstr "Откройте штатный ярлык Marvin и повторите проверку."
+
+msgctxt "codex.desktop"
+msgid "OpenAI Codex · screenshot analysis"
+msgstr "OpenAI Codex · анализ снимка"
+
+msgctxt "core.tunnel"
+msgid "OpenAI rate limit reached (HTTP 429). Wait and retry."
+msgstr "OpenAI ограничил частоту запросов (HTTP 429). Подождите и повторите проверку."
+
+msgctxt "core.tunnel"
+msgid "OpenAI rejected the key (HTTP 401). Create a new tunnel key and replace it in Marvin."
+msgstr "OpenAI отклонил ключ (HTTP 401). Создайте новый ключ для туннеля и замените его в Marvin."
+
+msgctxt "core.tunnel"
+msgid "OpenAI service temporarily unavailable. Retry later."
+msgstr "Сервис OpenAI временно недоступен. Повторите проверку позднее."
+
+msgctxt "server.pairing"
+msgid "OpenSSH configuration conflict. Check "
+msgstr "Конфликт настроек OpenSSH. Проверьте "
+
+msgctxt "codex.setup"
+msgid "Operation incomplete. Check the connection and retry."
+msgstr "Операция не завершена. Проверьте соединение и повторите."
+
+msgctxt "desktop.catalogue"
+msgid "Operation status"
+msgstr "Состояние операции"
+
+msgctxt "mcp.gateway"
+msgid "Operation stopped."
+msgstr "Операция остановлена."
+
+msgctxt "server.n8n.owner"
+msgid "Operation unavailable. Check n8n status."
+msgstr "Сейчас операция недоступна. Проверьте состояние в n8n."
+
+#, python-brace-format
+msgctxt "server.recovery"
+msgid "Operation unconfirmed ({0}). Check profile and private .marvin-recovery-* directories before startup.\n"
+msgstr "Операция не подтверждена ({0}). Проверьте профиль и закрытые каталоги .marvin-recovery-* до запуска.\n"
+
+#, python-brace-format
+msgctxt "server.n8n.owner"
+msgid "Operation · {0}"
+msgstr "Операция · {0}"
+
+msgctxt "updates.result"
+msgid "Operation: "
+msgstr "Операция: "
+
+msgctxt "edgpt.outfitting"
+msgid "Optional Internal"
+msgstr "Дополнительные внутренние модули"
+
+msgctxt "server.recovery"
+msgid "Orderly shutdown unconfirmed"
+msgstr "Штатная остановка не подтверждена"
+
+msgctxt "edgpt.live_cards"
+msgid "Organic sample"
+msgstr "Органический образец"
+
+msgctxt "edgpt.surface"
+msgid "Organic sample"
+msgstr "Органический образец"
+
+msgctxt "edgpt.live_cards"
+msgid "Organic scan"
+msgstr "Органическое сканирование"
+
+#, python-brace-format
+msgctxt "server.recovery"
+msgid "Original data retained in {0}"
+msgstr "Исходные данные сохранены в {0}"
+
+msgctxt "server.n8n.owner"
+msgid "Output"
+msgstr "Выход"
+
+msgctxt "edgpt.ranks"
+msgid "Outsider"
+msgstr "Чужак"
+
+msgctxt "server.runtime"
+msgid "Owned directory with permissions 0700 required"
+msgstr "Требуется собственный каталог с правами 0700"
+
+msgctxt "server.n8n.owner"
+msgid "Owner sign-in"
+msgstr "Вход владельца"
+
+#, python-brace-format
+msgctxt "pr_testing.reviews"
+msgid "PR #{0} testing · {1}"
+msgstr "Приёмка PR #{0} · {1}"
+
+msgctxt "pr_testing.session"
+msgid "PR Testing already open or locked. Check Marvin windows (session.lock)."
+msgstr "Окно приёмки PR уже открыто или заблокировано. Проверьте окна Marvin (session.lock)."
+
+msgctxt "pr_testing.artifacts"
+msgid "PR closed"
+msgstr "PR закрыт"
+
+msgctxt "pr_testing.artifacts"
+msgid "PR merged"
+msgstr "PR слит"
+
+msgctxt "pr_testing.artifacts"
+msgid "PR status unknown"
+msgstr "Статус PR неизвестен"
+
+msgctxt "updates.feed"
+msgid "Package SHA-256 or size mismatch"
+msgstr "SHA-256 или размер пакета не совпадает"
+
+msgctxt "updates.transaction"
+msgid "Package changed before application"
+msgstr "Пакет изменён перед применением"
+
+msgctxt "updates.transaction"
+msgid "Package damaged before installation"
+msgstr "Повреждён пакет перед установкой"
+
+msgctxt "updates.result"
+msgid "Package installed"
+msgstr "Пакет установлен"
+
+msgctxt "updates.service"
+msgid "Package ready. Restart when convenient."
+msgstr "Пакет готов. Выберите удобное время для перезапуска."
+
+msgctxt "updates.transaction"
+msgid "Package revision differs from signature"
+msgstr "Ревизия пакета не совпадает с подписью"
+
+msgctxt "updates.feed"
+msgid "Package size differs from signed size"
+msgstr "Размер пакета отличается от подписанного"
+
+msgctxt "updates.service"
+msgid "Package verified and ready to install."
+msgstr "Пакет проверен и готов к установке."
+
+msgctxt "edgpt.outfitting"
+msgid "Paint Job"
+msgstr "Окраска"
+
+msgctxt "pr_testing.reviews"
+msgid "Passed"
+msgstr "Пройдено"
+
+msgctxt "edgpt.player_labels"
+msgid "Passenger transport"
+msgstr "Перевозка пассажиров"
+
+msgctxt "server.pairing"
+msgid "Paste request from Marvin Desktop > "
+msgstr "Вставьте запрос из Marvin Desktop > "
+
+msgctxt "edgpt.ranks"
+msgid "Pathfinder"
+msgstr "Следопыт"
+
+msgctxt "server.n8n.owner"
+msgid "Pause"
+msgstr "Пауза"
+
+msgctxt "server.n8n.owner"
+msgid "Pause reading"
+msgstr "Приостановить чтение"
+
+msgctxt "updates.result"
+msgid "Paused"
+msgstr "Приостановлен"
+
+msgctxt "edgpt.ranks"
+msgid "Peddler"
+msgstr "Мелкий торговец"
+
+msgctxt "edgpt.ranks"
+msgid "Penniless"
+msgstr "Нищий"
+
+msgctxt "server.operator"
+msgid "Permanent permission granted"
+msgstr "Постоянное право выдано"
+
+msgctxt "server.operator"
+msgid "Permission granted until service stops"
+msgstr "Право выдано до остановки службы"
+
+msgctxt "server.runtime"
+msgid "Permission log unavailable"
+msgstr "Журнал разрешений недоступен"
+
+msgctxt "server.operator"
+msgid "Permission revoked"
+msgstr "Право отозвано"
+
+msgctxt "codex.setup"
+msgid "Permission revoked. Check the location and select the file again."
+msgstr "Разрешение отозвано. Проверьте область и выберите файл снова."
+
+msgctxt "Descriptors"
+msgid "Permitted container status"
+msgstr "Состояние разрешённых контейнеров"
+
+msgctxt "Descriptors"
+msgid "Personal background assistant"
+msgstr "Персональный фоновый ассистент"
+
+msgctxt "edgpt.ranks"
+msgid "Petty Officer"
+msgstr "Старшина"
+
+msgctxt "edgpt.ranks"
+msgid "Pioneer"
+msgstr "Первооткрыватель"
+
+msgctxt "edgpt.live_cards"
+msgid "Planned distance"
+msgstr "Длина плана"
+
+msgctxt "media.service"
+msgid "Player"
+msgstr "Плеер"
+
+msgctxt "media.service"
+msgid "Player supplied no session data."
+msgstr "Плеер не передал данные сессии."
+
+msgctxt "server.__main__"
+msgid "Port must be between 0 and 65535"
+msgstr "Требуется порт от 0 до 65535"
+
+msgctxt "pr_testing.artifacts"
+msgid "Portable ZIP checksums differ"
+msgstr "Контрольные суммы Portable ZIP не совпадают"
+
+msgctxt "pr_testing.artifacts"
+msgid "Portable ZIP damaged or missing selected build files"
+msgstr "Portable ZIP повреждён или не содержит файлов выбранной сборки"
+
+msgctxt "pr_testing.artifacts"
+msgid "Portable ZIP exceeds extraction size limit"
+msgstr "Превышен размер распакованного Portable ZIP"
+
+msgctxt "edgpt.live"
+msgid "Possible mission target"
+msgstr "Возможная цель задания"
+
+msgctxt "edgpt.ranks"
+msgid "Post Captain"
+msgstr "Командир корабля"
+
+msgctxt "edgpt.ranks"
+msgid "Post Commander"
+msgstr "Начальник гарнизона"
+
+msgctxt "server.root_review"
+msgid "Post-change check"
+msgstr "Проверка после изменения"
+
+msgctxt "Descriptors"
+msgid "Prepare and manage server operations"
+msgstr "Подготовка и сопровождение операций сервера"
+
+msgctxt "desktop.catalogue"
+msgid "Prepare change"
+msgstr "Подготовка изменения"
+
+msgctxt "Descriptors"
+msgid "Prepare changes via workflows"
+msgstr "Подготовка изменений через workflow"
+
+msgctxt "Descriptors"
+msgid "Prepare configuration changes"
+msgstr "Подготовка изменений конфигураций"
+
+msgctxt "Descriptors"
+msgid "Prepare container actions"
+msgstr "Подготовка действий с контейнерами"
+
+msgctxt "Descriptors"
+msgid "Prepare service actions"
+msgstr "Подготовка действий со службами"
+
+msgctxt "updates.service"
+msgid "Prepared update discarded"
+msgstr "Подготовленное обновление отменено"
+
+msgctxt "updates.result"
+msgid "Preparing"
+msgstr "Подготовка"
+
+msgctxt "updates.service"
+msgid "Preparing installation coordinator."
+msgstr "Подготавливаем координатор установки."
+
+msgctxt "updates.service"
+msgid "Preparing local copy to restore current version."
+msgstr "Готовим локальную копию для возврата к текущей версии."
+
+msgctxt "runtime"
+msgid "Preview in Marvin before sharing with OpenAI Codex"
+msgstr "Предпросмотр в Marvin перед передачей в OpenAI Codex"
+
+msgctxt "system.panel"
+msgid "Preview in local Marvin panel"
+msgstr "Предпросмотр в локальной панели Marvin"
+
+msgctxt "edgpt.science"
+msgid "Previous biological signals"
+msgstr "Ранее отмечены биосигналы"
+
+msgctxt "server.pairing"
+msgid "Previous credentials for this key will be revoked."
+msgstr "Прежние реквизиты этого ключа будут отозваны."
+
+msgctxt "updates.transaction"
+msgid "Previous profile integrity compromised. Originals retained."
+msgstr "Нарушена целостность предыдущего профиля. Оригиналы сохранены."
+
+msgctxt "updates.transaction"
+msgid "Previous version did not confirm task completion. Package not applied."
+msgstr "Старая версия не подтвердила завершение задач. Пакет не применён."
+
+msgctxt "updates.result"
+msgid "Previous version restored"
+msgstr "Предыдущая версия восстановлена"
+
+msgctxt "updates.transaction"
+msgid "Previous version restored"
+msgstr "Предыдущая версия восстановлена"
+
+msgctxt "updates.transaction"
+msgid "Previous version still running a task"
+msgstr "Старая версия ещё выполняет задачу"
+
+msgctxt "edgpt.ranks"
+msgid "Prince"
+msgstr "Принц"
+
+msgctxt "server.__main__"
+msgid "Private administrative connection directory"
+msgstr "Закрытый каталог административного подключения"
+
+msgctxt "desktop.catalogue"
+msgid "Private network IP address required"
+msgstr "Требуется IP-адрес в частной сети"
+
+msgctxt "server.recovery"
+msgid "Private owner backup required"
+msgstr "Нужна закрытая копия владельца"
+
+msgctxt "desktop.catalogue"
+msgid "Processes"
+msgstr "Процессы"
+
+msgctxt "Descriptors"
+msgid "Processes and applications including launch paths"
+msgstr "Процессы и программы, включая пути запуска"
+
+msgctxt "pr_testing.session"
+msgid "Production Marvin did not confirm module shutdown"
+msgstr "Рабочий Marvin не подтвердил остановку модулей"
+
+msgctxt "pr_testing.session"
+msgid "Production Marvin is still running."
+msgstr "Рабочий Marvin продолжает работу."
+
+#, python-brace-format
+msgctxt "updates.transaction"
+msgid "Production database missing or replaced: {0}"
+msgstr "Рабочая база отсутствует или заменена: {0}"
+
+msgctxt "updates.result"
+msgid "Production profile"
+msgstr "Рабочий профиль"
+
+msgctxt "edgpt.ranks"
+msgid "Professional"
+msgstr "Профессионал"
+
+msgctxt "core.config"
+msgid "Profile belongs to another user"
+msgstr "Профиль принадлежит другому пользователю"
+
+msgctxt "runtime"
+msgid "Profile busy and runtime unresponsive"
+msgstr "Профиль занят, но runtime не ответил"
+
+msgctxt "pr_testing.compatibility"
+msgid "Profile changed during check."
+msgstr "Профиль изменился во время проверки."
+
+msgctxt "dev_profiles"
+msgid "Profile file is not an independent regular file: "
+msgstr "Файл профиля не является отдельным обычным файлом: "
+
+msgctxt "server.__main__"
+msgid "Profile in use.\n"
+msgstr "Профиль уже занят.\n"
+
+msgctxt "updates.transaction"
+msgid "Profile or update busy"
+msgstr "Профиль или обновление заняты"
+
+msgctxt "server.runtime"
+msgid "Profile path changed during locking"
+msgstr "Путь профиля изменился при блокировке"
+
+msgctxt "core.storage"
+msgid "Profile requires SQLite WAL support"
+msgstr "Для профиля требуется поддержка SQLite WAL"
+
+msgctxt "server.recovery"
+msgid "Profile restored."
+msgstr "Профиль восстановлен."
+
+msgctxt "codex.setup"
+msgid "Project folder unavailable."
+msgstr "Каталог проекта недоступен."
+
+msgctxt "edgpt.live_cards"
+msgid "Promotion"
+msgstr "Повышение ранга"
+
+msgctxt "codex.app_server"
+msgid "Proxy unavailable. Check address, port and proxy status."
+msgstr "Прокси недоступен. Проверьте адрес, порт и работу прокси."
+
+#, python-brace-format
+msgctxt "core.tunnel"
+msgid "Proxy {0}:{1} unavailable. Start the proxy and check the configured port."
+msgstr "Прокси {0}:{1} недоступен. Запустите прокси и проверьте порт в настройках."
+
+msgctxt "server.n8n.owner"
+msgid "Publication changed. Check revision in n8n."
+msgstr "Публикация изменилась. Проверьте редакцию в n8n."
+
+msgctxt "server.n8n.provider"
+msgid "Publication changed. New revision required."
+msgstr "Публикация изменилась. Требуется новая редакция."
+
+msgctxt "Descriptors"
+msgid "Publish briefings"
+msgstr "Публиковать брифинги"
+
+msgctxt "server.n8n.provider"
+msgid "Published handler unavailable."
+msgstr "Опубликованный обработчик недоступен."
+
+msgctxt "mcp.gateway"
+msgid "Quiet hours active."
+msgstr "Действуют тихие часы."
+
+msgctxt "edgpt.live_cards"
+msgid "RANGE"
+msgstr "ДАЛЬНОСТЬ"
+
+msgctxt "edgpt.live"
+msgid "RANK"
+msgstr "РАНГ"
+
+msgctxt "edgpt.live_cards"
+msgid "RECEIVED"
+msgstr "ПОЛУЧЕНО"
+
+msgctxt "edgpt.flight_state"
+msgid "REMAINING"
+msgstr "ОСТАЛОСЬ"
+
+msgctxt "edgpt.live_cards"
+msgid "REWARD"
+msgstr "НАГРАДА"
+
+msgctxt "edgpt.ranks"
+msgid "Ranger"
+msgstr "Скиталец"
+
+msgctxt "edgpt.panel"
+msgid "Rank"
+msgstr "Звание"
+
+msgctxt "edgpt.panel"
+msgid "Raw"
+msgstr "Сырьё"
+
+msgctxt "server.n8n.owner"
+msgid "Read"
+msgstr "Чтение"
+
+msgctxt "Descriptors"
+msgid "Read Codex task completion information"
+msgstr "Читать факты завершения задач Codex"
+
+msgctxt "Descriptors"
+msgid "Read EDGPT game data and reports"
+msgstr "Чтение игровых данных и отчётов EDGPT"
+
+msgctxt "Descriptors"
+msgid "Read EDGPT source status"
+msgstr "Чтение состояния источника EDGPT"
+
+msgctxt "Descriptors"
+msgid "Read allowed configurations"
+msgstr "Чтение разрешённых конфигураций"
+
+msgctxt "Descriptors"
+msgid "Read and edit EDGPT personal notebook"
+msgstr "Чтение и ведение личного справочника EDGPT"
+
+msgctxt "Descriptors"
+msgid "Read catalogue and available workflow schemas"
+msgstr "Чтение каталога и схем доступных workflow"
+
+msgctxt "Descriptors"
+msgid "Read permitted aggregates"
+msgstr "Читать разрешённые агрегаты"
+
+msgctxt "Descriptors"
+msgid "Read permitted logs"
+msgstr "Чтение разрешённых журналов"
+
+msgctxt "Descriptors"
+msgid "Read published cards in allowed categories"
+msgstr "Читать опубликованные карточки разрешённых категорий"
+
+msgctxt "Descriptors"
+msgid "Read server details"
+msgstr "Чтение сведений о сервере"
+
+msgctxt "mcp.window"
+msgid "Read test marker"
+msgstr "Чтение тестового маркера"
+
+msgctxt "Descriptors"
+msgid "Read test marker and Core status"
+msgstr "Чтение тестового маркера и состояния ядра"
+
+msgctxt "codex.module"
+msgid "Ready"
+msgstr "Готов к работе"
+
+msgctxt "edgpt.live_cards"
+msgid "Ready to turn in"
+msgstr "Готова к сдаче"
+
+msgctxt "edgpt.panel"
+msgid "Ready to turn in"
+msgstr "Готова к сдаче"
+
+msgctxt "edgpt.ranks"
+msgid "Rear Admiral"
+msgstr "Контр-адмирал"
+
+msgctxt "dot.service"
+msgid "Recipient consent changed. New connection requires a new request."
+msgstr "Согласие получателя изменилось. Для нового подключения нужен новый запрос."
+
+msgctxt "dot.service"
+msgid "Recipient did not confirm request delivery."
+msgstr "Получатель не подтвердил доставку запроса."
+
+msgctxt "dot.service"
+msgid "Recipient registration expired before reply."
+msgstr "Срок регистрации получателя истёк до получения ответа."
+
+msgctxt "codex.module"
+msgid "Reconnecting"
+msgstr "Переподключение"
+
+msgctxt "edgpt.live_cards"
+msgid "Recorded"
+msgstr "Учтена"
+
+msgctxt "server.recovery"
+msgid "Recover stopped Marvin Server"
+msgstr "Восстановление остановленного Marvin Server"
+
+msgctxt "server.root_review"
+msgid "Recovery check"
+msgstr "Проверка восстановления"
+
+msgctxt "updates.result"
+msgid "Recovery required"
+msgstr "Нужно восстановить"
+
+msgctxt "server.recovery"
+msgid "Recovery requires --backup, --device-id and --sha256"
+msgstr "Для восстановления нужны --backup, --device-id и --sha256"
+
+msgctxt "edgpt.ranks"
+msgid "Recruit"
+msgstr "Рекрут"
+
+msgctxt "server.n8n.owner"
+msgid "Refresh"
+msgstr "Обновить"
+
+msgctxt "codex.app_server"
+msgid "Refresh Codex status."
+msgstr "Требуется обновить состояние Codex."
+
+msgctxt "server.n8n.owner"
+msgid "Register"
+msgstr "Зарегистрировать"
+
+msgctxt "updates.feed"
+msgid "Release contents differ from manifest"
+msgstr "Состав выпуска не совпадает с манифестом"
+
+msgctxt "updates.feed"
+msgid "Release list exceeds verification limit"
+msgstr "Список выпусков не поместился в лимит проверки"
+
+msgctxt "updates.feed"
+msgid "Release metadata too large"
+msgstr "Превышен размер метаданных релиза"
+
+msgctxt "updates.history"
+msgid "Release notes in Russian only"
+msgstr "Примечания к выпуску доступны только на русском языке"
+
+msgctxt "edgpt.live"
+msgid "Remaining"
+msgstr "Остаток"
+
+msgctxt "edgpt.live_cards"
+msgid "Remaining"
+msgstr "Осталось"
+
+msgctxt "mcp.gateway"
+msgid "Remaining Codex quota unknown."
+msgstr "Доступный остаток квоты Codex неизвестен."
+
+msgctxt "edgpt.live_cards"
+msgid "Remaining on route"
+msgstr "По маршруту осталось"
+
+msgctxt "mcp.probe"
+msgid "Remote MCP notification"
+msgstr "Удалённое уведомление MCP"
+
+msgctxt "system.file_tools"
+msgid "Remote analysis requires standard Marvin privileges. Elevated NTFS analysis is available locally."
+msgstr "Удалённый анализ требует обычного запуска Marvin. С правами администратора анализ NTFS доступен локально."
+
+msgctxt "core.operations"
+msgid "Removal"
+msgstr "Удаление"
+
+msgctxt "codex.setup"
+msgid "Remove a saved folder."
+msgstr "Удалите один из сохранённых каталогов."
+
+msgctxt "server.n8n.owner"
+msgid "Remove registration"
+msgstr "Удалить регистрацию"
+
+msgctxt "server.n8n.owner"
+msgid "Removed from catalogue"
+msgstr "Удалён из каталога"
+
+msgctxt "server.operator"
+msgid "Request JSON via stdin"
+msgstr "JSON заявки через stdin"
+
+msgctxt "mcp.gateway"
+msgid "Request expired. Check status in Marvin."
+msgstr "Истёк срок запроса. Проверьте состояние в Marvin."
+
+msgctxt "server.n8n.owner"
+msgid "Request expired. Prepare a new request."
+msgstr "Срок заявки истёк. Подготовьте новую заявку."
+
+msgctxt "Descriptors"
+msgid "Request one test window screenshot"
+msgstr "Запрос одного снимка тестового окна"
+
+msgctxt "mcp.window"
+msgid "Request test window screenshot"
+msgstr "Запрашивать снимок тестового окна"
+
+msgctxt "updates.result"
+msgid "Requests"
+msgstr "Запросы"
+
+msgctxt "codex.installation"
+msgid "Required Codex components missing."
+msgstr "В пакете Codex отсутствуют необходимые компоненты."
+
+msgctxt "edgpt.player_labels"
+msgid "Required · "
+msgstr "Требуется · "
+
+msgctxt "pr_testing.session"
+msgid "Requires installed Marvin"
+msgstr "Режим доступен в установленной версии Marvin"
+
+msgctxt "codex.app_server"
+msgid "Response code differs from the test window code."
+msgstr "Код из ответа отличается от кода тестового окна."
+
+msgctxt "desktop.catalogue"
+msgid "Response does not match this PC"
+msgstr "Ответ не соответствует этому компьютеру"
+
+msgctxt "codex.app_server"
+msgid "Response exceeded the limit or violated the schema."
+msgstr "Ответ превысил лимит или нарушил схему."
+
+msgctxt "system.file_service"
+msgid "Response to the current MCP request"
+msgstr "Ответ на текущий запрос MCP"
+
+msgctxt "updates.history"
+msgid "Restart"
+msgstr "Перезапуск"
+
+msgctxt "updates.result"
+msgid "Restart"
+msgstr "Перезапуск"
+
+msgctxt "runtime"
+msgid "Restart Marvin to finish saving the connection."
+msgstr "Перезапустите Marvin для завершения сохранения подключения."
+
+msgctxt "updates.service"
+msgid "Restart deferred: {0}. Retry after completion."
+msgstr "Перезапуск отложен: {0}. Повторите после завершения."
+
+msgctxt "core.config"
+msgid "Restore previous connection settings while disconnected?"
+msgstr "Восстановить предыдущие параметры подключения в отключённом состоянии?"
+
+msgctxt "updates.result"
+msgid "Result unconfirmed"
+msgstr "Результат не подтверждён"
+
+msgctxt "edgpt.panel"
+msgid "Retention"
+msgstr "Хранение"
+
+msgctxt "pr_testing.session"
+msgid "Return requested"
+msgstr "Возврат по запросу"
+
+msgctxt "pr_testing.session"
+msgid "Return unconfirmed. Open the standard Marvin shortcut and retry."
+msgstr "Возврат пока не подтверждён. Откройте штатный ярлык Marvin и повторите проверку."
+
+msgctxt "pr_testing.session"
+msgid "Returning to production"
+msgstr "Возврат к рабочей версии"
+
+msgctxt "server.n8n.owner"
+msgid "Review required. Check request status in n8n."
+msgstr "Требуется сверка. Проверьте состояние заявки в n8n."
+
+msgctxt "server.n8n.provider"
+msgid "Revision changed. Get current schema."
+msgstr "Редакция изменилась. Получите актуальную схему."
+
+#, python-brace-format
+msgctxt "pr_testing.reviews"
+msgid "Revision status at recording: {0} · {1}"
+msgstr "Актуальность на момент записи: {0} · {1}"
+
+#, python-brace-format
+msgctxt "server.pairing"
+msgid "Revoke access for {0} ({1})? [yes] > "
+msgstr "Отозвать доступ {0} ({1})? [да/yes] > "
+
+msgctxt "server.operator"
+msgid "Revoke one permission"
+msgstr "Отозвать одно право"
+
+msgctxt "edgpt.live_cards"
+msgid "Reward"
+msgstr "Награда"
+
+msgctxt "edgpt.live_cards"
+msgid "Reward recorded"
+msgstr "Награда зарегистрирована"
+
+msgctxt "edgpt.collector"
+msgid "Rewrite in progress"
+msgstr "Идёт перезапись"
+
+msgctxt "core.operations"
+msgid "Rollback"
+msgstr "Откат"
+
+msgctxt "updates.transaction"
+msgid "Rollback package changed"
+msgstr "Пакет возврата изменился"
+
+msgctxt "edgpt.ranks"
+msgid "Rookie"
+msgstr "Новичок"
+
+msgctxt "server.recovery"
+msgid "Rotation forbidden in recovery directory"
+msgstr "Ротация в аварийном каталоге запрещена"
+
+msgctxt "edgpt.flight_state"
+msgid "Route"
+msgstr "Маршрут"
+
+msgctxt "edgpt.live_cards"
+msgid "Route"
+msgstr "Маршрут"
+
+#, python-brace-format
+msgctxt "server.recovery"
+msgid "Route binding updated. device_id={0}"
+msgstr "Привязка маршрута обновлена. device_id={0}"
+
+msgctxt "edgpt.live_cards"
+msgid "Route cancelled"
+msgstr "Маршрут отменён"
+
+msgctxt "edgpt.flight_state"
+msgid "Route cleared · flight outcome pending"
+msgstr "Маршрут очищен · ожидается исход полёта"
+
+msgctxt "edgpt.live_cards"
+msgid "Route cleared · flight outcome pending"
+msgstr "Маршрут очищен · ожидается исход полёта"
+
+msgctxt "edgpt.live_cards"
+msgid "Route interrupted by relocation"
+msgstr "Маршрут прерван перемещением"
+
+msgctxt "edgpt.live_cards"
+msgid "Route interrupted by ship change"
+msgstr "Маршрут прерван сменой корабля"
+
+msgctxt "edgpt.live_cards"
+msgid "Route plan stale"
+msgstr "План маршрута устарел"
+
+msgctxt "edgpt.flight_state"
+msgid "Route plan stale · awaiting current route"
+msgstr "План маршрута устарел · ожидается актуальный маршрут"
+
+msgctxt "edgpt.live_cards"
+msgid "Route plotted"
+msgstr "Маршрут проложен"
+
+msgctxt "edgpt.flight_state"
+msgid "Route start unconfirmed"
+msgstr "Начало маршрута не подтверждено"
+
+msgctxt "edgpt.live_cards"
+msgid "Route start unconfirmed"
+msgstr "Начало маршрута не подтверждено"
+
+msgctxt "server.n8n.owner"
+msgid "Run approved"
+msgstr "Запуск одобрен"
+
+msgctxt "server.root_review"
+msgid "Run as root"
+msgstr "Запуск от root"
+
+msgctxt "server.n8n.owner"
+msgid "Run denied"
+msgstr "Запуск отклонён"
+
+msgctxt "desktop.catalogue"
+msgid "Run read-only workflow"
+msgstr "Запуск сценария чтения"
+
+msgctxt "Descriptors"
+msgid "Run registered read-only workflows"
+msgstr "Запуск зарегистрированных workflow чтения"
+
+msgctxt "updates.result"
+msgid "Running"
+msgstr "Работают"
+
+msgctxt "updates.result.variant"
+msgid "Running"
+msgstr "Работает"
+
+msgctxt "server.runtime"
+msgid "Running as root is prohibited"
+msgstr "Запуск от root запрещён"
+
+msgctxt "edgpt.live_cards"
+msgid "SALE"
+msgstr "ПРОДАЖА"
+
+msgctxt "edgpt.surface"
+msgid "SAMPLES"
+msgstr "ОБРАЗЦЫ"
+
+msgctxt "edgpt.science"
+msgid "SIGNALS"
+msgstr "СИГНАЛЫ"
+
+msgctxt "core.tunnel"
+msgid "SOCKS5 transfer via HTTPS_PROXY unconfirmed"
+msgstr "не подтверждена передача через HTTPS_PROXY по SOCKS5"
+
+#, python-brace-format
+msgctxt "core.storage"
+msgid "SQLite 3.51.3+ required. Found {0}"
+msgstr "Требуется SQLite 3.51.3+; обнаружена {0}"
+
+msgctxt "core.storage"
+msgid "SQLite integrity error"
+msgstr "Ошибка целостности SQLite"
+
+msgctxt "server.pairing"
+msgid "SSH settings changed. Repeat setup."
+msgstr "Настройки SSH изменились. Повторите настройку."
+
+msgctxt "edgpt.live_cards"
+msgid "Sale confirmed · sets "
+msgstr "Продажа подтверждена · наборов "
+
+msgctxt "edgpt.player_labels"
+msgid "Salvage"
+msgstr "Поиск груза"
+
+#, python-brace-format
+msgctxt "edgpt.science"
+msgid "Same planet · {0} · combine visits"
+msgstr "У одной планеты · {0} · можно совместить"
+
+msgctxt "edgpt.live_cards"
+msgid "Sample taken"
+msgstr "Образец взят"
+
+msgctxt "edgpt.surface"
+msgid "Sample taken"
+msgstr "Проба взята"
+
+msgctxt "edgpt.surface"
+msgid "Sample taken · cycle start unknown"
+msgstr "Проба взята · начало цикла неизвестно"
+
+msgctxt "updates.service"
+msgid "Save report and check failure cause before retrying."
+msgstr "Сохраните отчёт и проверьте причину ошибки перед повтором."
+
+msgctxt "updates.history"
+msgid "Saved description unavailable"
+msgstr "Сохранённое описание недоступно"
+
+msgctxt "updates.service"
+msgid "Saved offer no longer available"
+msgstr "Сохранённое предложение больше не доступно"
+
+msgctxt "edgpt.science"
+msgid "Scan incomplete"
+msgstr "Сканирование не завершено"
+
+msgctxt "edgpt.player_labels"
+msgid "Scanning"
+msgstr "Сканирование"
+
+msgctxt "edgpt.ranks"
+msgid "Scout"
+msgstr "Разведчик"
+
+msgctxt "codex.module"
+msgid "Screenshot exceeds Desktop limit."
+msgstr "Размер снимка превышает предел Desktop."
+
+msgctxt "server.check"
+msgid "Secret found in diagnostics"
+msgstr "Секрет в диагностике"
+
+msgctxt "server.pairing"
+msgid "Secret response. Share only with the specified Desktop and clear the clipboard."
+msgstr "Секретный ответ. Передайте только на указанный Desktop и очистите буфер обмена."
+
+msgctxt "media.games"
+msgid "Select a local game .exe and enter a name."
+msgstr "Выберите локальный файл игры .exe и укажите название."
+
+msgctxt "core.tunnel_client"
+msgid "Select an .exe file."
+msgstr "Выберите исполняемый файл .exe."
+
+msgctxt "codex.setup"
+msgid "Select and verify the snippet again."
+msgstr "Выберите и проверьте фрагмент ещё раз."
+
+msgctxt "edgpt.ranks"
+msgid "Semi Professional"
+msgstr "Полупрофессионал"
+
+msgctxt "Descriptors"
+msgid "Send selected significant events to Dot"
+msgstr "Передавать выбранные значимые события в Dot"
+
+msgctxt "server.__main__"
+msgid "Separate Marvin Server directory"
+msgstr "Отдельный каталог Marvin Server"
+
+msgctxt "server.recovery"
+msgid "Separate SQLite snapshot required"
+msgstr "Нужен отдельный снимок SQLite"
+
+msgctxt "server.credentials"
+msgid "Separate credentials directory required"
+msgstr "Требуется отдельный каталог credentials"
+
+msgctxt "runtime"
+msgid "Separate local approval required:"
+msgstr "Требуют отдельного локального решения:"
+
+msgctxt "edgpt.ranks"
+msgid "Serf"
+msgstr "Крепостной"
+
+msgctxt "server.runtime"
+msgid "Server ID missing"
+msgstr "Нет идентификатора сервера"
+
+msgctxt "desktop.catalogue"
+msgid "Server details"
+msgstr "Сведения о сервере"
+
+msgctxt "server.runtime"
+msgid "Server profile closed"
+msgstr "Серверный профиль закрыт"
+
+msgctxt "desktop.catalogue"
+msgid "Service logs"
+msgstr "Журналы служб"
+
+msgctxt "server.__main__"
+msgid "Service requires port 8766"
+msgstr "Для службы требуется порт 8766"
+
+msgctxt "desktop.catalogue"
+msgid "Services"
+msgstr "Службы"
+
+msgctxt "edgpt.live"
+msgid "Session closed"
+msgstr "Сеанс закрыт"
+
+msgctxt "server.n8n.owner"
+msgid "Session closed"
+msgstr "Сессия закрыта"
+
+msgctxt "edgpt.live"
+msgid "Session ended"
+msgstr "Сеанс завершён"
+
+msgctxt "core.config"
+msgid "Set CONTROL_PLANE_API_KEY before starting in this environment"
+msgstr "На этом стенде задайте CONTROL_PLANE_API_KEY до запуска"
+
+msgctxt "media.audio"
+msgid "Several processes share this stream. Separate volume unavailable."
+msgstr "Общий поток нескольких процессов. Отдельная громкость недоступна."
+
+#, python-brace-format
+msgctxt "mcp.window"
+msgid ""
+"Share a screenshot of “Marvin R1.1 · Test window”, including visible text, with the requesting client? One PNG, 480 pixels wide, up to {0} KiB.\n"
+"\n"
+"Request {1}\n"
+"Permission applies once. Respond within {2} s."
+msgstr ""
+"Передать вызывающему клиенту снимок окна «Marvin R1.1 · Тестовое окно» вместе с видимым текстом? Один PNG, ширина 480 пикселей, до {0} КиБ.\n"
+"\n"
+"Запрос {1}\n"
+"Разрешение действует один раз. На ответ до {2} с."
+
+msgctxt "Descriptors"
+msgid "Share one Windows screenshot"
+msgstr "Однократная передача снимка Windows"
+
+msgctxt "Descriptors"
+msgid "Share one test PNG with consent"
+msgstr "Передавать один тестовый PNG по согласию"
+
+msgctxt "Descriptors"
+msgid "Share permitted event facts from Dot with Codex"
+msgstr "Передавать разрешённые факты событий из Dot в Codex"
+
+msgctxt "Descriptors"
+msgid "Share selected projects with Dot and save research findings"
+msgstr "Раскрывать выбранные проекты Dot и сохранять находки исследований"
+
+msgctxt "edgpt.outfitting"
+msgid "Ship ID"
+msgstr "Бортовая маркировка"
+
+msgctxt "edgpt.outfitting"
+msgid "Ship Kit"
+msgstr "Обвес"
+
+msgctxt "server.operator"
+msgid "Show permissions and expiry"
+msgstr "Показать права и срок действия"
+
+msgctxt "server.recovery"
+msgid "Shutdown wait available only for sqlite"
+msgstr "Ожидание остановки доступно только для sqlite"
+
+msgctxt "edgpt.player_labels"
+msgid "Sightseeing"
+msgstr "Туристический рейс"
+
+msgctxt "server.n8n.owner"
+msgid "Sign in"
+msgstr "Войти"
+
+msgctxt "server.n8n.owner"
+msgid "Sign in and open plan"
+msgstr "Войти и открыть план"
+
+msgctxt "codex.app_server"
+msgid "Sign in to Codex CLI with ChatGPT. Marvin will check automatically."
+msgstr "Войдите в Codex CLI через ChatGPT. Marvin автоматически проверит вход."
+
+msgctxt "codex.setup"
+msgid "Sign-in unconfirmed. Open sign-in again."
+msgstr "Вход не подтверждён. Откройте вход ещё раз."
+
+msgctxt "server.n8n.owner"
+msgid "Signed out of Marvin"
+msgstr "Вы вышли из Marvin"
+
+msgctxt "edgpt.player_labels"
+msgid "Smuggling"
+msgstr "Доставка контрабанды"
+
+msgctxt "system.file_tools"
+msgid "Snapshot changed. Start page with offset=0."
+msgstr "Снимок изменился. Начните страницу с offset=0."
+
+msgctxt "edgpt.collector"
+msgid "Snapshot exceeds size limit"
+msgstr "Превышен предел размера снимка"
+
+msgctxt "system.file_tools"
+msgid "Snapshot released or from previous session. Run analysis again."
+msgstr "Снимок освобождён или принадлежит прошлому сеансу. Запустите новый анализ."
+
+msgctxt "system.file_tools"
+msgid "Snapshot still in use. Cancel analysis before release."
+msgstr "Снимок ещё используется. Отмените анализ перед освобождением."
+
+msgctxt "edgpt.ranks"
+msgid "Soldier"
+msgstr "Наемник"
+
+msgctxt "media.service"
+msgid "Source changed or rejected action."
+msgstr "Источник изменился или отклонил действие."
+
+msgctxt "edgpt.player_labels"
+msgid "Source commodities"
+msgstr "Поиск товаров"
+
+msgctxt "edgpt.journal"
+msgid "Source is not a regular file"
+msgstr "Источник не является обычным файлом"
+
+msgctxt "server.recovery"
+msgid "Source profile changed"
+msgstr "Исходный профиль изменился"
+
+msgctxt "dot.service"
+msgid "Source unavailable"
+msgstr "Источник недоступен"
+
+msgctxt "codex.module"
+msgid "Source unavailable."
+msgstr "Источник недоступен."
+
+msgctxt "edgpt.report"
+msgid "Specify --scope from the sessions report."
+msgstr "Укажите --scope из отчёта sessions."
+
+msgctxt "edgpt.report"
+msgid "Specify --session from the sessions report."
+msgstr "Укажите --session из отчёта sessions."
+
+msgctxt "edgpt.report"
+msgid "Specify --start and --end with time zones."
+msgstr "Укажите --start и --end с часовым поясом."
+
+msgctxt "server.__main__"
+msgid "Specify --workflows"
+msgstr "Укажите --workflows"
+
+msgctxt "dev_profiles"
+msgid "Specify a Marvin profile and a new separate backup directory"
+msgstr "Укажите профиль Marvin и отдельный новый каталог для копии"
+
+msgctxt "runtime"
+msgid "Specify database name and backup ID"
+msgstr "Укажите имя БД и ID резервной копии"
+
+msgctxt "edgpt.ranks"
+msgid "Squire"
+msgstr "Оруженосец"
+
+msgctxt "server.__main__"
+msgid "Standalone 127.0.0.1 port, selected by OS by default"
+msgstr "Автономный порт 127.0.0.1, по умолчанию выбирает ОС"
+
+msgctxt "core.operations"
+msgid "Start"
+msgstr "Запуск"
+
+msgctxt "server.__main__"
+msgid "Start Marvin Server Core"
+msgstr "Запуск ядра Marvin Server"
+
+msgctxt "codex.module"
+msgid "Start Marvin in a standard Windows user session."
+msgstr "Запустите Marvin из обычной пользовательской сессии Windows."
+
+msgctxt "core.config"
+msgid "Start Marvin locally and set up the connection again?"
+msgstr "Запустить Marvin в локальном режиме и настроить подключение заново?"
+
+msgctxt "desktop.catalogue"
+msgid "Start with a letter or digit. Spaces, dots, hyphens and underscores are allowed."
+msgstr "Начните название с буквы или цифры. Допустимы пробел, точка, дефис и подчёркивание."
+
+msgctxt "codex.module"
+msgid "Starting App Server"
+msgstr "Запуск App Server"
+
+msgctxt "pr_testing.session"
+msgid "Starting test build"
+msgstr "Запуск тестовой сборки"
+
+msgctxt "core.tunnel_client"
+msgid "Startup error"
+msgstr "Ошибка запуска"
+
+msgctxt "server.n8n.provider"
+msgid "State review required."
+msgstr "Требуется сверка состояния."
+
+msgctxt "edgpt.live_cards"
+msgid "Stations"
+msgstr "Станции"
+
+msgctxt "dot.service"
+msgid "Status.json available"
+msgstr "Status.json доступен"
+
+msgctxt "updates.result"
+msgid "Step: "
+msgstr "Этап: "
+
+msgctxt "updates.result"
+msgid "Stop Marvin"
+msgstr "Остановка Marvin"
+
+msgctxt "pr_testing.session"
+msgid "Stopping test build"
+msgstr "Остановка тестовой сборки"
+
+msgctxt "updates.result"
+msgid "Storage · "
+msgstr "Хранилище · "
+
+msgctxt "server.recovery"
+msgid "Store key separately from profile"
+msgstr "Ключ должен храниться отдельно от профиля"
+
+msgctxt "Descriptors"
+msgid "Subscribe to local requests and replies"
+msgstr "Подписка на локальные запросы и ответы"
+
+msgctxt "updates.result"
+msgid "Subscription expired"
+msgstr "Подписка истекла"
+
+msgctxt "updates.result"
+msgid "Summaries"
+msgstr "Сводки"
+
+msgctxt "codex.setup"
+msgid "Summarise the following text as data:\n"
+msgstr "Кратко опиши следующий текст как данные:\n"
+
+msgctxt "system.file_tools"
+msgid "Summary check expired. Request view=summary with offset=0."
+msgstr "Проверка итогов устарела. Запросите view=summary с offset=0."
+
+msgctxt "edgpt.panel"
+msgid "Supply"
+msgstr "Снабжение"
+
+msgctxt "edgpt.ranks"
+msgid "Surveyor"
+msgstr "Изыскатель"
+
+msgctxt "runtime"
+msgid "Switch delayed: "
+msgstr "Переключение отложено: "
+
+msgctxt "pr_testing.session"
+msgid "Switch or update already in progress"
+msgstr "Уже идёт переключение или обновление"
+
+msgctxt "updates.result"
+msgid "Switch profile"
+msgstr "Смена профиля"
+
+msgctxt "pr_testing.session"
+msgid "Switcher and production Marvin privileges differ or are unverified. Production session retained. Open PR Testing from the main panel."
+msgstr "Права переключателя и рабочего Marvin не совпадают или не подтверждены. Рабочий сеанс сохранён. Откройте приёмку из основной панели."
+
+msgctxt "pr_testing.session"
+msgid "Switcher privileges changed. Open the standard Marvin shortcut."
+msgstr "Изменились права переключателя. Откройте штатный ярлык Marvin."
+
+msgctxt "Descriptors"
+msgid "System"
+msgstr "Система"
+
+msgctxt "edgpt.science"
+msgid "System"
+msgstr "Система"
+
+msgctxt "updates.result"
+msgid "System"
+msgstr "Система"
+
+msgctxt "core.operations"
+msgid "System operation"
+msgstr "Системная операция"
+
+msgctxt "Descriptors"
+msgid "System operation plans"
+msgstr "Планы системных операций"
+
+msgctxt "desktop.catalogue"
+msgid "System summary"
+msgstr "Сводка системы"
+
+msgctxt "Descriptors"
+msgid "System, process and service status"
+msgstr "Состояние системы, процессов и служб"
+
+msgctxt "edgpt.panel"
+msgid "Systems visited"
+msgstr "Посещено систем"
+
+msgctxt "edgpt.live_cards"
+msgid "Target"
+msgstr "Цель"
+
+msgctxt "mcp.gateway"
+msgid "Target changed. Prepare a new plan."
+msgstr "Цель изменилась. Подготовьте новый план."
+
+msgctxt "edgpt.live_cards"
+msgid "Target faction"
+msgstr "Фракция цели"
+
+msgctxt "edgpt.live_cards"
+msgid "Target type"
+msgstr "Тип цели"
+
+msgctxt "edgpt.live"
+msgid "Target unspecified"
+msgstr "Цель не указана"
+
+msgctxt "Descriptors"
+msgid "Task delegation and image analysis"
+msgstr "Делегирование задач и анализ изображений"
+
+msgctxt "edgpt.ranks"
+msgid "Taxonomist"
+msgstr "Таксономист"
+
+msgctxt "pr_testing.session"
+msgid "Test build did not confirm window and runtime startup"
+msgstr "Тестовая сборка не подтвердила запуск окна и runtime"
+
+msgctxt "pr_testing.session"
+msgid "Test build exited"
+msgstr "Тестовая сборка завершилась"
+
+msgctxt "pr_testing.session"
+msgid "Test mode"
+msgstr "Тестовый режим"
+
+#, python-brace-format
+msgctxt "pr_testing.session"
+msgid "Test mode · PR #{0} · {1}"
+msgstr "Тестовый режим · PR #{0} · {1}"
+
+msgctxt "pr_testing.reviews"
+msgid "Test results"
+msgstr "Результаты проверок"
+
+msgctxt "pr_testing.session"
+msgid "Test runtime exited"
+msgstr "Тестовый runtime завершился"
+
+#, python-brace-format
+msgctxt "pr_testing.reviews"
+msgid "Tested revision: {0}"
+msgstr "Проверенная ревизия: {0}"
+
+msgctxt "mcp.window"
+msgid "The identity of the tunnel requester is unknown."
+msgstr "Кто отправил запрос через туннель, неизвестно."
+
+#, python-brace-format
+msgctxt "core.tunnel"
+msgid "The init command failed to create a Marvin profile (code {0}). Check Tunnel ID and profile write permissions."
+msgstr "Команда init не создала профиль Marvin (код {0}). Проверьте Tunnel ID и права записи в профиль."
+
+msgctxt "server.backup"
+msgid "The snapshot belongs to a different device"
+msgstr "Другое устройство в снимке"
+
+#, python-brace-format
+msgctxt "codex.app_server"
+msgid "The verified protocol requires Codex CLI {0}."
+msgstr "Для проверенного протокола требуется Codex CLI {0}."
+
+msgctxt "server.root_review"
+msgid "This browser has no key yet."
+msgstr "У этого браузера пока нет ключа."
+
+msgctxt "mcp.gateway"
+msgid "This card has an observation at the same or a later time."
+msgstr "В карточке уже есть наблюдение того же времени или новее."
+
+msgctxt "updates.service"
+msgid "This version failed startup verification earlier"
+msgstr "Эта версия ранее не прошла проверку запуска"
+
+msgctxt "codex.module"
+msgid "Thread did not confirm read-only access with networking disabled."
+msgstr "Поток не подтвердил доступ только для чтения без сети."
+
+msgctxt "codex.module"
+msgid "Thread reported an available or unverified MCP tool."
+msgstr "Поток сообщил о доступном или неподтверждённом инструменте MCP."
+
+msgctxt "codex.module"
+msgid "Thread working folder differs from Marvin’s assigned folder."
+msgstr "Рабочий каталог потока отличается от выделенного Marvin."
+
+msgctxt "edgpt.live"
+msgid "Threshold"
+msgstr "Порог"
+
+msgctxt "updates.result"
+msgid "Time: "
+msgstr "Время: "
+
+msgctxt "codex.setup"
+msgid "Timed out. Try again."
+msgstr "Время ожидания истекло. Повторите операцию."
+
+msgctxt "updates.admin"
+msgid "To finish the update, double-click Marvin normally in the same Windows account without administrator privileges."
+msgstr "Чтобы завершить обновление, откройте Marvin обычным двойным щелчком в той же учётной записи Windows, без запуска от администратора."
+
+msgctxt "mcp.gateway"
+msgid "Tool changed. Refresh tool list."
+msgstr "Инструмент изменился. Обновите список инструментов."
+
+msgctxt "server.n8n.provider"
+msgid "Tool set changed."
+msgstr "Набор инструментов изменился."
+
+msgctxt "edgpt.science"
+msgid "Touchdown"
+msgstr "Касание поверхности"
+
+msgctxt "edgpt.live"
+msgid "Trade"
+msgstr "Торговля"
+
+msgctxt "edgpt.panel"
+msgid "Trade"
+msgstr "Торговля"
+
+msgctxt "edgpt.ranks"
+msgid "Trailblazer"
+msgstr "Путешественник"
+
+msgctxt "edgpt.player_labels"
+msgid "Transport passengers · "
+msgstr "Перевезти пассажиров · "
+
+msgctxt "edgpt.live_cards"
+msgid "Travelled"
+msgstr "Пройдено"
+
+msgctxt "server.__main__"
+msgid "Trusted n8n registration settings directory"
+msgstr "Доверенный каталог настроек регистрации n8n"
+
+msgctxt "core.config"
+msgid "Tunnel key — Windows could not open this user’s saved key."
+msgstr "Ключ туннеля — Windows не смогла открыть сохранённый ключ текущего пользователя."
+
+msgctxt "core.config"
+msgid "Tunnel key — could not protect or save the key in this Windows profile."
+msgstr "Ключ туннеля — не удалось защитить или сохранить ключ в текущем профиле Windows."
+
+msgctxt "edgpt.live_cards"
+msgid "Turn in"
+msgstr "Сдача"
+
+msgctxt "edgpt.live_cards"
+msgid "Turned in"
+msgstr "Сдана"
+
+msgctxt "edgpt.outfitting"
+msgid "Turreted"
+msgstr "Турель"
+
+msgctxt "edgpt.ranks"
+msgid "Tycoon"
+msgstr "Магнат"
+
+msgctxt "edgpt.live_cards"
+msgid "USED"
+msgstr "ИЗРАСХОДОВАНО"
+
+msgctxt "edgpt.report"
+msgid "UTC end time (exclusive)"
+msgstr "Конец интервала UTC исключительно"
+
+msgctxt "edgpt.report"
+msgid "UTC start time (inclusive)"
+msgstr "Начало интервала UTC включительно"
+
+msgctxt "updates.result"
+msgid "Unavailable"
+msgstr "Недоступно"
+
+msgctxt "updates.result.variant"
+msgid "Unavailable"
+msgstr "Недоступен"
+
+msgctxt "edgpt.live_cards"
+msgid "Undocked"
+msgstr "Выход со станции"
+
+msgctxt "server.recovery"
+msgid "Unexpected initial profile files"
+msgstr "Неожиданные файлы первичного профиля"
+
+msgctxt "updates.transaction"
+msgid "Unexpected version installed"
+msgstr "Установлена неожиданная версия"
+
+msgctxt "edgpt.live_cards"
+msgid "Unknown"
+msgstr "Неизвестно"
+
+msgctxt "edgpt.live_cards"
+msgid "Unknown amount · incomplete data"
+msgstr "Сумма неизвестна · неполные данные"
+
+msgctxt "updates.service"
+msgid "Unknown autostart value"
+msgstr "Неизвестное значение автозапуска"
+
+msgctxt "updates.service"
+msgid "Unknown channel"
+msgstr "Неизвестный канал"
+
+msgctxt "edgpt.panel"
+msgid "Unknown commodity"
+msgstr "Товар без перевода"
+
+#, python-brace-format
+msgctxt "updates.transaction"
+msgid "Unknown database {0}"
+msgstr "Неизвестная база {0}"
+
+msgctxt "edgpt.panel"
+msgid "Unknown duration"
+msgstr "Длительность неизвестна"
+
+msgctxt "edgpt.outfitting"
+msgid "Unknown effect"
+msgstr "Эффект без перевода"
+
+msgctxt "edgpt.science"
+msgid "Unknown genus"
+msgstr "Род неизвестен"
+
+msgctxt "edgpt.panel"
+msgid "Unknown material"
+msgstr "Материал без перевода"
+
+msgctxt "edgpt.galaxy"
+msgid "Unknown model"
+msgstr "Неизвестная модель"
+
+msgctxt "edgpt.panel"
+msgid "Unknown model"
+msgstr "Неизвестная модель"
+
+msgctxt "edgpt.outfitting"
+msgid "Unknown modification"
+msgstr "Модификация без перевода"
+
+msgctxt "edgpt.outfitting"
+msgid "Unknown module"
+msgstr "Неизвестный модуль"
+
+msgctxt "server.runtime"
+msgid "Unknown permission in pending decision"
+msgstr "Неизвестное право в незавершённом решении"
+
+msgctxt "edgpt.ranks"
+msgid "Unknown rank"
+msgstr "Название пока неизвестно"
+
+msgctxt "mcp.desktop_tools"
+msgid "Unknown recipient · response to the current MCP request"
+msgstr "Неизвестный получатель · ответ на текущий запрос MCP"
+
+msgctxt "updates.admin"
+msgid "Unknown update verification session."
+msgstr "Неизвестный сеанс проверки обновления."
+
+msgctxt "runtime"
+msgid "Unknown verification session"
+msgstr "Неизвестный сеанс проверки"
+
+msgctxt "server.credentials"
+msgid "Unsafe credential"
+msgstr "Небезопасный credential"
+
+msgctxt "server.credentials"
+msgid "Unsafe credentials directory"
+msgstr "Небезопасный каталог credentials"
+
+msgctxt "server.runtime"
+msgid "Unsafe profile file"
+msgstr "Небезопасный файл профиля"
+
+msgctxt "server.transport"
+msgid "Unsafe route secret file"
+msgstr "Небезопасный файл секрета маршрута"
+
+msgctxt "updates.service"
+msgid "Unsupported settings"
+msgstr "Неподдерживаемые настройки"
+
+msgctxt "server.runtime"
+msgid "Untrusted profile parent directory"
+msgstr "Недоверенный родительский каталог профиля"
+
+msgctxt "edgpt.panel"
+msgid "Up"
+msgstr "Подняты"
+
+msgctxt "updates.transaction"
+msgid "Update already running"
+msgstr "Обновление уже выполняется"
+
+msgctxt "updates.service"
+msgid "Update available"
+msgstr "Доступно обновление"
+
+msgctxt "updates.transaction"
+msgid "Update deferred"
+msgstr "Обновление отложено"
+
+msgctxt "updates.service"
+msgid "Update installed"
+msgstr "Обновление установлено"
+
+msgctxt "updates.transaction"
+msgid "Update installed"
+msgstr "Обновление установлено"
+
+msgctxt "updates.service"
+msgid "Update signature verification failed."
+msgstr "Подпись обновления не прошла проверку."
+
+msgctxt "runtime"
+msgid "Update withdrawn"
+msgstr "Обновление отозвано"
+
+msgctxt "updates.service"
+msgid "Updates require installed Marvin"
+msgstr "Обновление доступно в установленном Marvin"
+
+msgctxt "edgpt.outfitting"
+msgid "Utility Mounts"
+msgstr "Вспомогательные крепления"
+
+msgctxt "updates.transaction"
+msgid "Velopack manifest belongs to a different build"
+msgstr "Манифест Velopack относится к другой сборке"
+
+msgctxt "pr_testing.reviews"
+msgid "Verdict: "
+msgstr "Итог: "
+
+msgctxt "updates.result"
+msgid "Verdict: "
+msgstr "Итог: "
+
+msgctxt "mcp.gateway"
+msgid "Verify actual state before requesting again."
+msgstr "Сверьте фактическое состояние перед новым запросом."
+
+msgctxt "updates.result"
+msgid "Verify signature and file"
+msgstr "Проверка подписи и файла"
+
+msgctxt "desktop.catalogue"
+msgid "Verify the fingerprint in the trusted console or pair again."
+msgstr "Проверьте отпечаток по доверенной консоли или начните сопряжение заново."
+
+msgctxt "codex.module"
+msgid "Verify the result."
+msgstr "Требуется сверить результат."
+
+msgctxt "server.pairing"
+msgid "Verify the server fingerprint separately using this console"
+msgstr "Сверьте в отдельном шаге по этой консоли отпечаток сервера"
+
+msgctxt "server.recovery"
+msgid "Verify workflows on orderly shutdown (sqlite)"
+msgstr "Сверить workflow при штатной остановке (sqlite)"
+
+msgctxt "pr_testing.artifacts"
+msgid "Verifying archive SHA-256"
+msgstr "Проверка SHA-256 архива"
+
+msgctxt "updates.service"
+msgid "Verifying signature, checksum and contents."
+msgstr "Сверяем подпись, контрольную сумму и состав."
+
+#, python-brace-format
+msgctxt "updates.result"
+msgid "Versions: {0} → {1}"
+msgstr "Версии: {0} → {1}"
+
+msgctxt "edgpt.ranks"
+msgid "Vice Admiral"
+msgstr "Вице-адмирал"
+
+msgctxt "edgpt.ranks"
+msgid "Viscount"
+msgstr "Виконт"
+
+msgctxt "updates.result"
+msgid "Wait for components to start. Rechecking will not start installation."
+msgstr "Дождитесь запуска компонентов. Повторная проверка не запускает установку."
+
+msgctxt "server.n8n.provider"
+msgid "Wait for decisions on previous operations."
+msgstr "Дождитесь решения по предыдущим операциям."
+
+msgctxt "updates.service"
+msgid "Wait for release verification and confirm the update again."
+msgstr "Дождитесь проверки выпуска и подтвердите обновление ещё раз."
+
+msgctxt "codex.setup"
+msgid "Wait for the current check to finish."
+msgstr "Дождитесь завершения текущей проверки."
+
+msgctxt "updates.service"
+msgid "Wait for the current check, then restart again."
+msgstr "Дождитесь текущей проверки и повторите перезапуск."
+
+msgctxt "codex.setup"
+msgid "Wait for the current operation or cancel it."
+msgstr "Дождитесь завершения или отмените текущую операцию."
+
+msgctxt "mcp.gateway"
+msgid "Wait for the previous reply."
+msgstr "Дождитесь ответа на предыдущий запрос."
+
+msgctxt "core.tunnel"
+msgid "Waiting for client startup"
+msgstr "Ожидание запуска клиента"
+
+msgctxt "edgpt.flight_state"
+msgid "Waiting for current session Journal"
+msgstr "Ожидается журнал текущей игровой сессии"
+
+msgctxt "updates.result"
+msgid "Waiting for permission"
+msgstr "Ждём разрешения"
+
+msgctxt "edgpt.live_cards"
+msgid "Warnings"
+msgstr "Предупреждения"
+
+msgctxt "edgpt.ranks"
+msgid "Warrant Officer"
+msgstr "Уорент-офицер"
+
+msgctxt "edgpt.ranks"
+msgid "Warrior"
+msgstr "Боец"
+
+msgctxt "edgpt.outfitting"
+msgid "Weapon Colour"
+msgstr "Цвет вооружения"
+
+msgctxt "runtime"
+msgid "Window did not confirm readiness"
+msgstr "Окно не подтвердило готовность"
+
+#, python-brace-format
+msgctxt "desktop.targets"
+msgid "Window {0} · PID {1} · {2}"
+msgstr "Окно {0} · PID {1} · {2}"
+
+msgctxt "core.component"
+msgid "Windows Installer is installing another package."
+msgstr "Windows Installer выполняет другую установку."
+
+msgctxt "system.lifecycle_msi"
+msgid "Windows Installer · user"
+msgstr "Windows Installer · пользователь"
+
+msgctxt "Descriptors"
+msgid "Windows System event log metadata"
+msgstr "Метаданные событий системного журнала Windows"
+
+msgctxt "core.component"
+msgid "Windows could not verify worker directory or file security."
+msgstr "Windows не подтвердила защищённость каталога или файла исполнителя."
+
+msgctxt "media.service"
+msgid "Windows denied access to media sessions."
+msgstr "Windows не предоставила доступ к медиасессиям."
+
+msgctxt "media.audio"
+msgid "Windows denied access to the application mixer."
+msgstr "Windows не предоставила доступ к микшеру приложения."
+
+msgctxt "Descriptors"
+msgid "Windows diagnostics"
+msgstr "Диагностика Windows"
+
+msgctxt "Descriptors"
+msgid "Windows hardware, resources and status"
+msgstr "Оборудование, ресурсы и состояние Windows"
+
+msgctxt "core.component"
+msgid "Windows is installing the component. Approve the Windows UAC prompt."
+msgstr "Windows устанавливает компонент. Подтвердите штатный запрос UAC."
+
+msgctxt "media.service"
+msgid "Windows media sessions unavailable."
+msgstr "Медиасессии Windows недоступны."
+
+msgctxt "codex.module"
+msgid "Windows sandbox requires an update via Codex."
+msgstr "Штатный Windows sandbox сообщает, что требуется обновление через Codex."
+
+msgctxt "codex.module"
+msgid "Windows sandbox unavailable. Check sandbox status in Codex."
+msgstr "Windows sandbox не готов. Проверьте состояние sandbox в Codex."
+
+msgctxt "updates.transaction"
+msgid "Windows startup entry for Marvin already in use"
+msgstr "Параметр запуска Marvin в Windows уже используется"
+
+msgctxt "Descriptors"
+msgid "Windows, monitors and one-time screenshots"
+msgstr "Окна, мониторы и разовые снимки Windows"
+
+msgctxt "edgpt.player_labels"
+msgid "Wing massacre mission"
+msgstr "Боевое задание крыла"
+
+msgctxt "edgpt.panel"
+msgid "Within selected period"
+msgstr "В пределах выбранного периода"
+
+msgctxt "server.n8n.provider"
+msgid "Workflow authorisation error."
+msgstr "Ошибка авторизации workflow."
+
+msgctxt "server.recovery"
+msgid "Workflow catalogue closed (needs_review). Registration and operation history unconfirmed. Preserve original profile. Do not initialise again."
+msgstr "Каталог workflow закрыт (needs_review). Не подтверждена история регистраций и операций. Сохраните исходный профиль. Не выполняйте повторную инициализацию."
+
+msgctxt "server.recovery"
+msgid "Workflow catalogue verified."
+msgstr "Каталог workflow сверен."
+
+msgctxt "server.n8n.provider"
+msgid "Workflow data size limit exceeded."
+msgstr "Превышен допустимый размер данных workflow."
+
+msgctxt "server.n8n.provider"
+msgid "Workflow disabled."
+msgstr "Workflow отключён."
+
+msgctxt "server.n8n.provider"
+msgid "Workflow not found."
+msgstr "Workflow не найден."
+
+msgctxt "server.n8n.provider"
+msgid "Workflow reported an error."
+msgstr "Workflow сообщил об ошибке."
+
+msgctxt "server.n8n.provider"
+msgid "Workflow response failed verification."
+msgstr "Ответ workflow не прошёл проверку."
+
+msgctxt "desktop.catalogue"
+msgid "Workflow settings"
+msgstr "Параметры сценария"
+
+msgctxt "server.n8n.provider"
+msgid "Workflow timed out."
+msgstr "Истёк срок выполнения workflow."
+
+msgctxt "server.n8n.owner"
+msgid "You authorise one run with these parameters. Once submitted, the change may be impossible to stop."
+msgstr "Вы разрешаете один запуск с этими параметрами. После отправки остановить изменение может быть уже невозможно."
+
+msgctxt "updates.result"
+msgid "You can continue working."
+msgstr "Можно продолжить работу."
+
+msgctxt "pr_testing.artifacts"
+msgid "ZIP cached"
+msgstr "ZIP в кеше"
+
+msgctxt "pr_testing.artifacts"
+msgid "ZIP expired"
+msgstr "срок хранения ZIP истёк"
+
+msgctxt "pr_testing.artifacts"
+msgid "ZIP larger than reported by Actions."
+msgstr "Размер ZIP превышает заявленный в Actions."
+
+msgctxt "pr_testing.artifacts"
+msgid "ZIP ready"
+msgstr "ZIP готов"
+
+msgctxt "pr_testing.artifacts"
+msgid "ZIP unavailable"
+msgstr "ZIP недоступен"
+
+msgctxt "pr_testing.reviews"
+msgid "[hidden]"
+msgstr "[скрыто]"
+
+msgctxt "pr_testing.artifacts"
+msgid "action required"
+msgstr "требуется действие"
+
+msgctxt "runtime"
+msgid "active Codex task"
+msgstr "активная задача Codex"
+
+msgctxt "runtime"
+msgid "active Marvin request"
+msgstr "активный запрос Marvin"
+
+msgctxt "edgpt.edexo.__init__"
+msgid "active volcanism"
+msgstr "активный вулканизм"
+
+msgctxt "core.tunnel_client"
+msgid "archive SHA-256 mismatch"
+msgstr "контрольная сумма SHA-256 архива не совпала"
+
+msgctxt "server.operator"
+msgid "blocked"
+msgstr "закрыто"
+
+msgctxt "pr_testing.artifacts"
+msgid "build unverified"
+msgstr "сборка не подтверждена"
+
+msgctxt "pr_testing.artifacts"
+msgid "cancelled"
+msgstr "отменена"
+
+msgctxt "server.pairing"
+msgid "catalogue access"
+msgstr "просмотр каталога"
+
+msgctxt "server.pairing"
+msgid "catalogue and calls on this Desktop via shared Gateway"
+msgstr "каталог и вызовы на этом Desktop через общий Gateway"
+
+#, python-brace-format
+msgctxt "core.tunnel_client"
+msgid "command {0} --help exited with code {1}"
+msgstr "команда {0} --help завершилась с кодом {1}"
+
+msgctxt "runtime"
+msgid "dot_events permission required"
+msgstr "Требуется разрешение dot_events"
+
+msgctxt "core.tunnel_client"
+msgid "download exceeded time or size limit"
+msgstr "превышен лимит времени или размера загрузки"
+
+msgctxt "pr_testing.artifacts"
+msgid "earlier revision"
+msgstr "прежняя ревизия"
+
+msgctxt "core.tunnel_client"
+msgid "executable SHA-256 mismatch"
+msgstr "контрольная сумма SHA-256 программы не совпала"
+
+msgctxt "pr_testing.artifacts"
+msgid "failed"
+msgstr "ошибка"
+
+msgctxt "pr_testing.artifacts"
+msgid "freshness unverified"
+msgstr "актуальность не подтверждена"
+
+msgctxt "runtime"
+msgid "hardware sensor installation"
+msgstr "установка компонента аппаратных датчиков"
+
+msgctxt "edgpt.edexo.__init__"
+msgid "high metal content"
+msgstr "богатые металлами"
+
+msgctxt "edgpt.edexo.__init__"
+msgid "icy"
+msgstr "ледяные"
+
+msgctxt "server.n8n.owner"
+msgid "integer"
+msgstr "целое"
+
+msgctxt "core.tunnel_client"
+msgid "invalid GitHub redirect address"
+msgstr "недопустимый адрес перенаправления GitHub"
+
+msgctxt "pr_testing.artifacts"
+msgid "invalid ZIP or SHA-256"
+msgstr "неверные данные ZIP или SHA-256"
+
+msgctxt "core.tunnel_client"
+msgid "invalid client file size"
+msgstr "недопустимый размер файла клиента"
+
+msgctxt "edgpt.flight_state"
+msgid "jump"
+msgid_plural "jumps"
+msgstr[0] "прыжок"
+msgstr[1] "прыжка"
+msgstr[2] "прыжков"
+
+msgctxt "server.n8n.owner"
+msgid "list"
+msgstr "список"
+
+#, python-brace-format
+msgctxt "core.tunnel"
+msgid "local SOCKS5 check exited with code {0}"
+msgstr "локальная проверка SOCKS5 завершилась с кодом {0}"
+
+msgctxt "runtime"
+msgid "local panel action"
+msgstr "локальное действие в панели"
+
+msgctxt "edgpt.live_cards"
+msgid "ly"
+msgstr "св. л."
+
+msgctxt "runtime"
+msgid "machine component installation"
+msgstr "установка машинного компонента"
+
+msgctxt "edgpt.edexo.__init__"
+msgid "metal-rich"
+msgstr "металлические"
+
+#, python-brace-format
+msgctxt "core.tunnel_client"
+msgid "missing options in command {0} "
+msgstr "в команде {0} отсутствуют параметры "
+
+msgctxt "server.n8n.provider"
+msgid "n8n source unavailable."
+msgstr "Источник n8n недоступен."
+
+msgctxt "desktop.catalogue"
+msgid "n8n status"
+msgstr "Состояние n8n"
+
+msgctxt "server.recovery"
+msgid "needs_review: shutdown of this specific Server instance unconfirmed"
+msgstr "needs_review: не подтверждена остановка именно этого экземпляра Server"
+
+msgctxt "edgpt.edexo.__init__"
+msgid "no atmosphere"
+msgstr "без атмосферы"
+
+msgctxt "core.tunnel_client"
+msgid "no verified download for this platform. Choose an official client file."
+msgstr "для этой платформы нет проверенной загрузки. Выберите официальный файл клиента."
+
+msgctxt "pr_testing.reviews"
+msgid "none"
+msgstr "нет"
+
+msgctxt "server.n8n.owner"
+msgid "number"
+msgstr "число"
+
+msgctxt "server.n8n.owner"
+msgid "object"
+msgstr "объект"
+
+msgctxt "server.n8n.owner"
+msgid "optional"
+msgstr "необязательный"
+
+msgctxt "pr_testing.artifacts"
+msgid "packaging failed"
+msgstr "сбой упаковки"
+
+msgctxt "pr_testing.artifacts"
+msgid "passed"
+msgstr "пройден"
+
+msgctxt "pr_testing.artifacts"
+msgid "pending"
+msgstr "ожидает"
+
+msgctxt "server.operator"
+msgid "permanent"
+msgstr "постоянно"
+
+msgctxt "pr_testing.artifacts"
+msgid "queued"
+msgstr "в очереди"
+
+msgctxt "server.recovery"
+msgid "renameat2 required"
+msgstr "Требуется renameat2"
+
+msgctxt "pr_testing.artifacts"
+msgid "requested"
+msgstr "запрошен"
+
+msgctxt "server.n8n.owner"
+msgid "required"
+msgstr "обязательный"
+
+msgctxt "edgpt.edexo.__init__"
+msgid "required "
+msgstr "нужен "
+
+msgctxt "runtime"
+msgid "restart required to finish saving connection"
+msgstr "требуется перезапуск для завершения сохранения подключения"
+
+msgctxt "edgpt.edexo.__init__"
+msgid "rocky"
+msgstr "каменистые"
+
+msgctxt "edgpt.edexo.__init__"
+msgid "rocky ice"
+msgstr "каменно-ледяные"
+
+msgctxt "pr_testing.artifacts"
+msgid "running"
+msgstr "выполняется"
+
+msgctxt "server.operator"
+msgid "session replaces permanent permission with temporary permission until service stops"
+msgstr "session заменяет постоянное право временным до остановки службы"
+
+msgctxt "core.tunnel_client"
+msgid "settings"
+msgstr "настройки"
+
+msgctxt "edgpt.edexo.__init__"
+msgid "silicate vapour"
+msgstr "пары силикатов"
+
+msgctxt "pr_testing.artifacts"
+msgid "skipped"
+msgstr "пропущена"
+
+msgctxt "server.recovery"
+msgid "sqlite mode retains current binding"
+msgstr "Режим sqlite сохраняет текущую привязку"
+
+msgctxt "pr_testing.artifacts"
+msgid "status unknown"
+msgstr "статус неизвестен"
+
+msgctxt "server.n8n.owner"
+msgid "string"
+msgstr "строка"
+
+msgctxt "runtime"
+msgid "system operation decision"
+msgstr "решение по системной операции"
+
+msgctxt "server.root_review"
+msgid "systemd services"
+msgstr "Службы systemd"
+
+msgctxt "edgpt.live"
+msgid "t"
+msgstr "т"
+
+msgctxt "runtime"
+msgid "task {0}"
+msgstr "задача {0}"
+
+msgctxt "edgpt.edexo.__init__"
+msgid "thin atmosphere"
+msgstr "разреженная атмосфера"
+
+msgctxt "pr_testing.artifacts"
+msgid "timed out"
+msgstr "истекло время"
+
+#, python-brace-format
+msgctxt "core.tunnel"
+msgid "tunnel-client {0} exited with code {1}. Check Tunnel ID, key and route, then reconnect."
+msgstr "tunnel-client {0} завершился с кодом {1}. Проверьте Tunnel ID, ключ и выбранный маршрут, затем повторите подключение."
+
+msgctxt "edgpt.live_cards"
+msgid "units"
+msgstr "ед."
+
+msgctxt "server.operator"
+msgid "until service stops"
+msgstr "до остановки службы"
+
+msgctxt "runtime"
+msgid "update in progress"
+msgstr "идёт обновление"
+
+msgctxt "core.tunnel_client"
+msgid "version unknown"
+msgstr "версия не сообщена"
+
+msgctxt "pr_testing.artifacts"
+msgid "waiting for build"
+msgstr "ожидание сборки"
+
+msgctxt "server.n8n.owner"
+msgid "yes/no"
+msgstr "да/нет"
+
+#, python-brace-format
+msgctxt "core.tunnel_client"
+msgid "{0} ({1}, {2}): {3} --help check timed out. Reconnect."
+msgstr "{0} ({1}, {2}): истекло время проверки {3} --help. Повторите подключение."
+
+#, python-brace-format
+msgctxt "updates.service"
+msgid "{0} also available. Discard the prepared update to select it."
+msgstr "Также доступна {0}. Чтобы выбрать её, отмените подготовленное обновление."
+
+#, python-brace-format
+msgctxt "edgpt.panel"
+msgid "{0} h {1} min"
+msgstr "{0} ч {1} мин"
+
+#, python-brace-format
+msgctxt "edgpt.panel"
+msgid "{0} min"
+msgstr "{0} мин"
+
+#, python-brace-format
+msgctxt "server.n8n.owner"
+msgid "{0} · revision {1}"
+msgstr "{0} · редакция {1}"
+
+#, python-brace-format
+msgctxt "server.check"
+msgid "{command} exited with code {returncode}"
+msgstr "{command} завершился с кодом {returncode}"
+
+#, python-brace-format
+msgctxt "edgpt.edexo.__init__"
+msgid "≤ {0} m/s²"
+msgstr "≤ {0} м/с²"
+
+
+msgctxt "desktop.catalogue"
+msgid "Server version, capabilities and connection status"
+msgstr "Версия сервера, возможности и состояние подключения"
+
+msgctxt "desktop.catalogue"
+msgid "CPU usage, memory, disk space, uptime and temperature"
+msgstr "Загрузка процессора, память, место на диске, время работы и температура"
+
+msgctxt "desktop.catalogue"
+msgid "Visible processes and their resource usage"
+msgstr "Доступные процессы и потребление ресурсов"
+
+msgctxt "desktop.catalogue"
+msgid "Status of Marvin and tunnel services"
+msgstr "Состояние служб Marvin и туннеля"
+
+msgctxt "desktop.catalogue"
+msgid "Check uptime or system journal size"
+msgstr "Проверка времени работы или размера системного журнала"
+
+msgctxt "desktop.catalogue"
+msgid "Recent service events from the past 24 hours"
+msgstr "Последние события служб за 24 часа"
+
+msgctxt "desktop.catalogue"
+msgid "Network interfaces, IP addresses and default routes"
+msgstr "Сетевые интерфейсы, IP-адреса и маршруты по умолчанию"
+
+msgctxt "desktop.catalogue"
+msgid "Listening TCP ports and unconnected UDP sockets"
+msgstr "Прослушиваемые TCP-порты и неподключённые UDP-сокеты"
+
+msgctxt "desktop.catalogue"
+msgid "Status and uptime of permitted containers"
+msgstr "Состояние и время работы разрешённых контейнеров"
+
+msgctxt "desktop.catalogue"
+msgid "Check whether the local n8n service is ready"
+msgstr "Проверка готовности локальной службы n8n"
+
+msgctxt "desktop.catalogue"
+msgid "Selected configuration values and file checksum"
+msgstr "Отдельные параметры конфигурации и контрольная сумма файла"
+
+msgctxt "desktop.catalogue"
+msgid "Search available n8n workflows"
+msgstr "Поиск доступных сценариев n8n"
+
+msgctxt "desktop.catalogue"
+msgid "View workflow inputs and requirements"
+msgstr "Входные параметры и требования сценария"
+
+msgctxt "desktop.catalogue"
+msgid "Run a read-only n8n workflow"
+msgstr "Запуск сценария n8n только для чтения"
+
+msgctxt "desktop.catalogue"
+msgid "Prepare a workflow change for approval"
+msgstr "Подготовка изменения для подтверждения"
+
+msgctxt "desktop.catalogue"
+msgid "Check the status of a specific operation"
+msgstr "Проверка состояния выбранной операции"
+
+msgctxt "desktop.catalogue"
+msgid "Review server operations and their status"
+msgstr "Список операций на сервере и их состояние"
+
+msgctxt "desktop.catalogue"
+msgid "Request cancellation of an operation"
+msgstr "Запрос отмены операции"

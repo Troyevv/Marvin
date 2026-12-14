@@ -65,10 +65,10 @@ Window {
                 Glyph { symbol:"edgpt-emblem";color:FlightTheme.ink;Layout.preferredWidth:24;Layout.preferredHeight:24 }
                 Txt { text:Theme.profile.toUpperCase();size:17;strong:true;color:FlightTheme.paper;font.letterSpacing:1 }
                 Rectangle { height:16;width:1;color:FlightTheme.ink }
-                Txt { text:(hud.record.category_name || "Навигация").toUpperCase();size:13;font.letterSpacing:.7;color:FlightTheme.bright;Layout.fillWidth:true;maximumLineCount:1;elide:Text.ElideRight }
+                Txt { text:(hud.record.category_name || qsTranslate("FlightHud", "Navigation")).toUpperCase();size:13;font.letterSpacing:.7;color:FlightTheme.bright;Layout.fillWidth:true;maximumLineCount:1;elide:Text.ElideRight }
                 Txt {
                     objectName:"flightHotkeyHint"
-                    text:panel.flightHotkeyActive || "Сочетание недоступно"
+                    text:panel.flightHotkeyActive || qsTranslate("FlightHud", "Shortcut unavailable")
                     size:13;strong:true;color:panel.flightHotkeyActive?FlightTheme.paper:FlightTheme.caution
                     Layout.maximumWidth:body.width*.36;wrapMode:Text.NoWrap;fontSizeMode:Text.HorizontalFit;minimumPixelSize:11;elide:Text.ElideRight
                 }
@@ -77,10 +77,10 @@ Window {
             RowLayout {
                 Layout.fillWidth:true;spacing:7
                 Glyph { symbol:hud.route?"flag":hud.instrument.glyph || "info";color:hud.accent;Layout.preferredWidth:20;Layout.preferredHeight:20 }
-                Txt { objectName:"flightHudTitle";text:hud.route ? (hud.plan.destination || "Цель неизвестна")+(hud.record.station_name?" · "+hud.record.station_name:"") : hud.record.title || "";size:!hud.route && body.width<380 && text.length>28?17:22;strong:true;color:FlightTheme.paper;Layout.fillWidth:true;maximumLineCount:hud.route?2:3;elide:Text.ElideRight }
+                Txt { objectName:"flightHudTitle";text:hud.route ? (hud.plan.destination || qsTranslate("FlightHud", "Target unknown"))+(hud.record.station_name?" · "+hud.record.station_name:"") : hud.record.title || "";size:!hud.route && body.width<380 && text.length>28?17:22;strong:true;color:FlightTheme.paper;Layout.fillWidth:true;maximumLineCount:hud.route?2:3;elide:Text.ElideRight }
                 Txt {
                     visible:hud.route && hud.plan.map_mode==="spatial"
-                    text:body.width>=380?"ПРОЕКЦИЯ XYZ":"XYZ"
+                    text:body.width>=380?qsTranslate("FlightHud", "XYZ PROJECTION"):"XYZ"
                     size:12;color:FlightTheme.muted
                 }
             }
@@ -91,7 +91,7 @@ Window {
                     Layout.preferredHeight:112;cut:13;ink:hud.accent;prominent:true
                     Column {
                         anchors.centerIn:parent;width:parent.width-16
-                        Txt { text:hud.arrived?"ПРИБЫТИЕ":hud.instrument.caption || "";size:13;color:FlightTheme.bright;width:parent.width;horizontalAlignment:Text.AlignHCenter;maximumLineCount:1;elide:Text.ElideRight }
+                        Txt { text:hud.arrived?qsTranslate("FlightHud", "ARRIVAL"):hud.instrument.caption || "";size:13;color:FlightTheme.bright;width:parent.width;horizontalAlignment:Text.AlignHCenter;maximumLineCount:1;elide:Text.ElideRight }
                         RowLayout {
                             width:parent.width;spacing:3
                             Txt { objectName:"flightHudHero";text:hud.instrument.value || hud.instrument.state || "—";size:hud.instrument.value?52:24;font.family:FlightTheme.digits;strong:true;color:hud.accent;horizontalAlignment:Text.AlignHCenter;Layout.fillWidth:true;wrapMode:Text.NoWrap;fontSizeMode:Text.HorizontalFit;minimumPixelSize:13;maximumLineCount:1;elide:Text.ElideRight }
@@ -112,7 +112,7 @@ Window {
                 RowLayout {
                     id:nextRow;anchors.centerIn:parent;width:parent.width-24;spacing:7
                     Glyph { symbol:hud.arrived || hud.instrument.tone==="success"?"check-circle":"caret-right";color:hud.accent;Layout.preferredWidth:20;Layout.preferredHeight:20 }
-                    Txt { objectName:"flightHudStatus";text:hud.gauge && hud.readings.length ? hud.instrument.state+" · "+hud.readings[0].value : hud.arrived?(hud.record.station_name?"Вы в системе · выберите станцию в игре":"Маршрут завершён"):hud.route && hud.plan.next_system?"Далее · "+hud.plan.next_system:hud.instrument.state || hud.record.detail || ""
+                    Txt { objectName:"flightHudStatus";text:hud.gauge && hud.readings.length ? hud.instrument.state+" · "+hud.readings[0].value : hud.arrived?(hud.record.station_name?qsTranslate("FlightHud", "In system · select a station in game"):qsTranslate("FlightHud", "Route complete")):hud.route && hud.plan.next_system?qsTranslate("FlightHud", "Next · ")+hud.plan.next_system:hud.instrument.state || hud.record.detail || ""
                         size:16;strong:true;color:hud.arrived?FlightTheme.good:FlightTheme.bright;Layout.fillWidth:true;maximumLineCount:2;elide:Text.ElideRight }
                 }
             }
@@ -121,7 +121,7 @@ Window {
             id:routeMap
             Item {
                 FlightRoute { anchors.fill:parent;anchors.bottomMargin:legend.visible?21:0;nodes:hud.instrument.nodes || [];compact:true;mode:hud.plan.map_mode || "schematic";current:hud.flight.status==="current" }
-                Txt { id:legend;anchors.bottom:parent.bottom;width:parent.width;horizontalAlignment:Text.AlignHCenter;visible:hud.plan.map_mode!=="spatial";text:hud.instrument.nodes?.length?"Схема · без XYZ":"Нет координат";size:14;color:FlightTheme.muted }
+                Txt { id:legend;anchors.bottom:parent.bottom;width:parent.width;horizontalAlignment:Text.AlignHCenter;visible:hud.plan.map_mode!=="spatial";text:hud.instrument.nodes?.length?qsTranslate("FlightHud", "Diagram · no XYZ"):qsTranslate("FlightHud", "No coordinates");size:14;color:FlightTheme.muted }
             }
         }
         Component {

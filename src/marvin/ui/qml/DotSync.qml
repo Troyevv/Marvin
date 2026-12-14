@@ -15,12 +15,12 @@ Item {
     implicitHeight: compact ? 38 : 82
     Accessible.role: Accessible.Indicator
     Accessible.name: ({
-            reading: "Чтение локальных данных",
-            waiting: "Ожидание публикации",
-            pending: "Отправка запроса",
-            sent: "Ожидание ответа",
-            running: "Начало работы подтверждено получателем",
-            answered: "Ответ сохранён"
+            reading: qsTranslate("DotSync", "Reading local data"),
+            waiting: qsTranslate("DotSync", "Awaiting publication"),
+            pending: qsTranslate("DotSync", "Sending request"),
+            sent: qsTranslate("DotSync", "Waiting for response"),
+            running: qsTranslate("DotSync", "Recipient confirmed work started"),
+            answered: qsTranslate("DotSync", "Response saved")
         })[phase] || "Dot"
     Item {
         anchors.centerIn: parent

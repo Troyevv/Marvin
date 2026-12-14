@@ -51,6 +51,11 @@ def capture(output):
                             current=current, target=target if scope == "offer" else "", consent="a" if scope == "offer" else "",
                             message="Доступно обновление" if scope == "offer" else "Доступных обновлений нет")
             rows = page_rows(history.interval(doc, initial if scope == "offer" else None, "Preview"), doc["dates"])
+            from marvin.core.language import current, tr
+            from marvin.updates.history import display_rows
+            if current() == "en":
+                snapshot["message"] = tr("updates.service", "Update available" if scope == "offer" else "No updates available")
+                rows = display_rows(rows)
             stories[scope] = rows
             snapshot[scope + "Story"] = dict(rows=([r for r in rows if r.get("urgent")] or rows)[:2])
             snapshot["historyPage"] = history_page(rows, scope)
@@ -70,6 +75,14 @@ def capture(output):
                 panel.preference("assistant", theme)
                 state("offer")
                 save(theme + "-update")
+                from marvin.ui.language import install
+                install("en", panel.engine)
+                panel.languageChanged.emit()
+                state("offer")
+                save(theme + "-update-en")
+                install("ru", panel.engine)
+                panel.languageChanged.emit()
+                state("offer")
                 panel.snapshot["updates"]["whatsNew"] = dict(id=theme, version=target, previous=initial,
                     date=doc["dates"][target], rows=stories["offer"][:12], pending=True, page=0, pages=2)
                 window.requestActivate()

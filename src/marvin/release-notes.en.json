@@ -1,0 +1,482 @@
+{
+  "codex.guided-setup": [
+    "3cd7f153dc3f2f02d2baff2a20417fd2459b6c673c1f893527abad2ba08721d9",
+    "Set up Codex in Marvin",
+    "Install the client, sign in and select a project folder in the Codex panel. Preview the selected file excerpt and confirm separately before sending a test task."
+  ],
+  "core.after-update": [
+    "be05da1834410b7ccda345124e9a78c7304375ddbddf6deb3b9d7e6dc974c1d8",
+    "Read what changed after an update",
+    "When you return to the panel, Marvin shows the version, release date and changes by module, including skipped releases. Signed notes are available offline. Reopen the full history in Settings."
+  ],
+  "core.control-center-first-window": [
+    "d612ac934c48f42fb8d0d5fd23758e68261f0760634a5a25f3069bb9087eba7d",
+    "Control Center opens sooner",
+    "Marvin loads responses and one-time consent windows on demand. If the consent window fails to load, Control Center still opens and access to the requested data stays blocked."
+  ],
+  "core.device-tools": [
+    "967eea30d6eb49bb971aaa635f042b0063a71a4c07210a61d7ad1200d08592d2",
+    "Access tools on multiple devices through one connection",
+    "Select a PC on the connection page to find its tools. In server mode, ChatGPT routes calls to that PC, which checks permissions and approvals locally. If the connection drops after sending an action, check its status before trying again."
+  ],
+  "core.first-run-onboarding": [
+    "04a866f5071bcf0cafaa1723dab5fb5993fa7a92c1eb18fbd48d022ab8ab93d7",
+    "Set up Marvin on first launch",
+    "Use Marvin locally or connect ChatGPT with step-by-step checks. You can resume setup from the panel later. Importing an existing profile preserves the previous mode."
+  ],
+  "core.github-download-route": [
+    "9af5d94974b1124ec84ffaab59f7f27578bd0d68ad78e1f3a25c2840cda4867c",
+    "GitHub downloads follow your proxy settings",
+    "PR builds and regular updates use the selected route, including HTTP and SOCKS5. If the proxy fails, Marvin will not switch to a direct connection. Slow PR downloads continue past ten minutes while data is arriving."
+  ],
+  "core.installation-window": [
+    "b08614d51090f9550ed17e9ab5dbf1de737850cb61877abe899ed3909777657a",
+    "Track installation progress",
+    "The previous panel waits for the update window, which shows versions, the current step, elapsed time and what comes next. Restore it from the taskbar or Marvin Recovery in Start. The panel opens as soon as startup verification finishes."
+  ],
+  "core.installed-update-recovery": [
+    "2f5db2b098010b0332876b804e7e617a2ffa480c10763b357c9df8587ff5ed7b",
+    "Recover after a failed update",
+    "If Marvin fails to start after an update, it restores the previous version and saved profile. Resume an interrupted recovery offline with the recovery shortcut."
+  ],
+  "core.ipc-idle-wait": [
+    "ea9912a0341d6a7169601cc5092a1e4e4b5a55871fc30e08aad4dd82a817b813",
+    "Background tasks continue while the panel is idle",
+    "Database checks, backups and update preparation no longer pause periodically while Marvin waits for the next panel connection."
+  ],
+  "core.media-toast-resume": [
+    "49c0d50a71ed8f523e6adaccc8612b2c9aebc8cccfbea942ae4b4f5d3e92a2e9",
+    "Media notifications after a pause",
+    "If the track changes as you pause playback, Marvin shows any pending notification when you resume. It will not repeat a notification you already saw."
+  ],
+  "core.media": [
+    "9c7246a642e9fffed60efe6c063e1321fe5177401a1f330465619dd6bc6cccc1",
+    "Control music in game and review your listening history",
+    "Open Media or press Ctrl+Alt+P to control a compatible Windows player. Marvin follows the source that starts playback. Pin it in the player menu. Volume control requires a unique audio session. Local history is on by default. Change the shortcut, stop recording or delete history in Settings. Backups remain intact."
+  ],
+  "core.pr-build-status": [
+    "339742777ffe427c5ac4929cea5d6b66003d99d672b9665e95d2561b49007e6a",
+    "See CI and build availability in PR Testing",
+    "If a ZIP is available while checks are still running, Marvin shows both states. It verifies the revision again before launching from GitHub. Cached builds remain available after the PR closes."
+  ],
+  "core.pr-checklist": [
+    "724efbab7b4563002fea8a0c3685c48b0af8304385ee30e1d393eaadbd7b6ac3",
+    "Track PR tests locally",
+    "Update installed Marvin to check off items from the PR description or record manual tests. Notes save automatically. Recording a verdict keeps the test running. Copy the report or delete the selected PR’s history independently of its builds."
+  ],
+  "core.pr-launch": [
+    "5673efdbae4e347b7bf1b5270c9fd22d3a0ef44c30f2175ec3ff05f32de5b443",
+    "Marvin and PR builds run with standard permissions",
+    "Starting automatically no longer requests elevation. Administrator commands still require local confirmation and a separate Windows prompt. Returning from a test build no longer opens a completed update log."
+  ],
+  "core.pr-local-only": [
+    "e1254bac88b44839a509e8a000a447fcd9ef270d1814e4ea9b4e1b1151efa744",
+    "Test older PR builds locally",
+    "Before stopping Marvin, the updated switcher warns when a verified older build must run without the ChatGPT tunnel. Unknown compatibility blocks launch. Cached archives are retained."
+  ],
+  "core.pr-preparation": [
+    "2fabf811e2caf2fdb5309c86a9382ec94a1f173e1c061d1113f010eea5846696",
+    "Prepare a PR build before stopping Marvin",
+    "If a store is too new, Marvin shows the module and both schema versions while keeping your session. Launch and return require separate confirmation. Closing the test window minimizes it. You can copy error diagnostics."
+  ],
+  "core.pr-testing-recovery": [
+    "ed8908d552ec6b9158b05e1fc350cd567965aa308619ab0513e69db5c9e39b51",
+    "Reopen PR Testing",
+    "The updated installed version opens PR Testing even if files from the previous build are locked. The panel reports launch errors. Marvin retries temporary folder cleanup next time, preserving the cache and production profile."
+  ],
+  "core.pr-testing": [
+    "a110d02dcf54769fcec9eecfb897fbd704379cee44273c578cb074182e8901be",
+    "Test pull request builds",
+    "Select a GitHub Actions build in installed Marvin’s settings. Run it with a separate copy of the production profile. Return to the previous version with its settings and history."
+  ],
+  "core.preview-frequency": [
+    "557ca50ea061dfb9f4d15ec63133d77aef730af3cabbe347c60a24a3d2d7c881",
+    "Preview checks for updates every 30 minutes",
+    "Stable checks every 12 hours. Check manually in Settings on either channel."
+  ],
+  "core.release-history": [
+    "e6fbbb0723aab859826cc02394597cdbbedac4ac485b966cb258040a1b35dd10",
+    "Browse version history in Settings",
+    "Review all skipped releases before updating. Select a release and module in Settings. Important changes appear above What’s new. Previously downloaded and verified notes remain available offline."
+  ],
+  "core.rollback-receipt": [
+    "7eb3559861640feec0de1230432e41ae37f0708b5840c1bc6d7b272e39129cca",
+    "Report rollback on the first check",
+    "Marvin recognizes the rollback receipt on the first check even when the write and check timestamps differ by less than a microsecond."
+  ],
+  "core.scoped-access-lifecycle": [
+    "703cfc93d9137f9410cf3499d5c8e0e67669de52b21a2f5ad77cfaa77ea7815b",
+    "Unrelated permission changes preserve requests in progress",
+    "Change another permission while Dot awaits a response or a consent window is open. Pause a module until restart without losing permanent grants. Revoking a required permission stops the request in progress."
+  ],
+  "core.server-connected": [
+    "169703983a593949062494c8c978cbdb3b8f07674513eb03bfb225e2931539a1",
+    "Pair multiple PCs with Marvin Server",
+    "Approve each PC separately, check connectivity through the server and revoke individual devices. Switch between standalone and server modes in a test profile. The existing direct tunnel is retained."
+  ],
+  "core.server-desktop-catalogue": [
+    "5483871e2b9e63770bc4871541e451c9ff653211d4110758c836980366db5ea5",
+    "Browse the Marvin Server catalog on your PC",
+    "Pair the PC in connection settings and search tools by name or description. Marvin shows the last snapshot while reconnecting. Pairing requires server confirmation and fingerprint verification. The local ChatGPT tunnel stays active."
+  ],
+  "core.server-desktop-discovery": [
+    "2e33ae5dd8d8164888d61c16d3662a9a0e01c0e5dcd1ec54b0f364df49757f13",
+    "Discover devices before pairing and reconnect Desktop",
+    "New servers list themselves even before you add a PC. During reconnection the server waits up to one second for a request from the same Desktop session. Changes to the device or catalog block transmission. Commands are never retried automatically."
+  ],
+  "core.server-guarded-root": [
+    "68e5c66ef523d606d6dff421ecce7974f5e4be92e0de72ccefc5f5282cb4d256",
+    "Local rollback if Linux access is lost",
+    "For a short network or service change, sign the check and rollback with the change. A local timer starts recovery if the agent fails to confirm access after the check. Rebooting clears the timer. Management is disabled by default."
+  ],
+  "core.server-initial-setup": [
+    "a91b2a608d8532fdd0b68f1e205b0a077c9731036ace43b6695d6e53551eac67",
+    "Set initial Marvin Server permissions",
+    "On first install, grant ChatGPT server information access, allow n8n read tools or choose both in the console. Without confirmation access stays blocked. Use marvin-serverctl to review, grant or revoke permissions before setting up n8n. Reinstalling preserves revocations."
+  ],
+  "core.server-linux-diagnostics": [
+    "8142a1eb4c28709ebe6fc3b8558b60003a9ed6ed7eb38a2a0be60c2d77899184",
+    "Linux diagnostics through Marvin Server",
+    "With the relevant permissions, check resources, processes, networking, Marvin services and n8n readiness without further prompts. Logs and SSH client settings require separate grants. Results explain unavailable sources. Protected logs and container status are not yet available."
+  ],
+  "core.server-linux-shell": [
+    "78a8817ab0bf4bf0d9ce971825f5fc7c3c133a62d542e635068d58e45843141e",
+    "Temporary Linux access through Marvin Server",
+    "After setting up a separate connection, the owner can open a browser session for 15, 30, 60 or 120 minutes. The agent can run commands with standard permissions, read output and stop jobs. Closing the session revokes access and stops commands."
+  ],
+  "core.server-n8n-change": [
+    "a9b34ed54784e3a56b4d48d75d4989dbb1e0d0def40191dc6d0560c846db318e",
+    "Approve n8n changes before execution",
+    "After configuring execution and granting permissions, prepare a change via MCP and review its parameters on the owner page. Approve or deny the run. The same key and parameters return the existing operation. Check n8n if the response is lost."
+  ],
+  "core.server-n8n-home": [
+    "15cdfbe7ecff1e3fd9ae75f58d84b20c74f4ad1fa08914d0f464ecc2542a02c7",
+    "Register Marvin tools using an n8n form",
+    "On a configured home server, choose a published workflow, describe its parameters and confirm the catalog change in your browser. Check publication, update, disable, enable or remove registration from the form. Execution stays blocked."
+  ],
+  "core.server-n8n-read-in-place": [
+    "b1e755f382fed1c7cf2a4786a03762ca6e9cb3b86bc0d2dd8d2927dc061c346c",
+    "Update an n8n read tool in place",
+    "In My tools, pause reads before publishing and wait for calls to finish. Confirm compatibility after publishing to keep the address and schema. Initial setup requires a container restart with data preserved. Use a new ID and path if Marvin cannot verify n8n mode or the purpose changes."
+  ],
+  "core.server-n8n-read": [
+    "24660df7b969066c09828c55b37bd4bf91402127b8ca7c63868af41e153fcd8f",
+    "Read n8n data through Marvin Server",
+    "Configure execution and permissions, register a published workflow in the form, then find and run it via MCP in ChatGPT. An unknown outcome blocks retries until verified. Workflows that make changes are not yet available."
+  ],
+  "core.server-n8n-registration": [
+    "c1c3824cbeb6eca4ed6f3200b19795240b23af967a2e287594de1d4aabd6d83a",
+    "Register workflows on a Marvin Server test host",
+    "On a separately configured Linux host, review, approve or deny registration with marvin-serverctl and inspect the result. Restoring a backup blocks catalog access until history is verified. Live execution remains disabled."
+  ],
+  "core.server-planned-workflow-restore": [
+    "2ada71be4180e49d5e592a25eef0a41e4cebe095efc40932d361e2afc8b5a052",
+    "Verify registered workflows during planned SQLite recovery",
+    "On a healthy server, start sqlite recovery with --wait-stop before a normal shutdown. Matching history preserves registered workflows and current permissions. If history differs, the catalog remains closed. Full disaster recovery is unchanged."
+  ],
+  "core.server-protected-reads": [
+    "34500b8816d4b411bd7f502c81d55285a1891d286369e0b2aa6f034d93f68741",
+    "View service logs and n8n status on Linux",
+    "Enable the privileged worker socket to inspect n8n container status and read sanitized events from permitted services. Logs and container status require separate grants. The n8n log requires the journald driver."
+  ],
+  "core.server-restore-diagnostics": [
+    "4a72c08ef09d5e7432dd3dfe53aa039f160e0d45ee48777819291b491abacb88",
+    "Check workflow catalog status after Core recovery",
+    "Recovery reports whether it could verify the catalog. The catalog stays closed if verification fails. For planned verification, start recovery with --wait-stop before stopping the server."
+  ],
+  "core.server-resume-first-install": [
+    "be1f013a8711a0fd1237439e0a3fbffe217954f17fa6782b3a53cec5a4475a64",
+    "Resume an interrupted first installation of Marvin Server",
+    "Retry with the same verified package. The server checks the profile and route key before publishing. Grant permissions separately after resuming. The installer leaves existing data intact."
+  ],
+  "core.server-root-script": [
+    "f1975a66eaf7332846ae632be9a8f21af1aead7d21b8fd335a019f3ad7cceca7",
+    "Run a Linux script once as root",
+    "During an active administration session, review the script and parameters on a separate trusted page and sign one run from a paired PC or phone. Configure the worker and signing page first. Standard commands are unchanged."
+  ],
+  "core.server-signing-site": [
+    "1aa847acc1fee151588052024f6875f3c9dc336f8c56414872428a219d622f3b",
+    "Owner and signing addresses in the deployment guide",
+    "The home network example uses separate names under lab.home.arpa so the browser sends the owner cookie with the decision. A new signing hostname requires registering the browser key."
+  ],
+  "core.server-startup": [
+    "343a7a05b75a022978dde674d6a8ec861cba9d139bf5316ca8681ffff048ad7f",
+    "Start Marvin Server on slower hosts",
+    "The server waits longer for Core on cold starts. If an access file is missing or empty, systemd reports the path and stops startup. Restart the service after correcting the file. Automatic recovery from transient failures remains available."
+  ],
+  "core.server-tunnel-discovery": [
+    "c8f63e7bd0d71dac15fcddc7cb831a71f90f83501c3c05af52c5a262deba28e7",
+    "Discover Marvin Server through Secure MCP Tunnel",
+    "The server accepts discovery requests with client certificate metadata forwarded by the official tunnel. Access still requires the route secret."
+  ],
+  "core.tunnel-user-token": [
+    "b9c3acb546ace79d21a517445744ab8195e990a97da2bf85e13088b071050dd8",
+    "Connect ChatGPT when Marvin starts as administrator",
+    "Marvin requests standard user permissions for the tunnel client. If launch fails, the client check shows the step and Windows error code when available. Keep your existing proxy settings and saved key."
+  ],
+  "core.ui-language": [
+    "c762d5749701c6c98c9c3c9fd90c3a8004036f0f377d5766f94390102f8b661a",
+    "Choose your Marvin language",
+    "Choose English or Russian in the setup wizard or Settings. Marvin saves the language separately from appearance settings in each profile. Existing profiles keep the Russian interface."
+  ],
+  "core.update-check-episode": [
+    "daefa832053307a74ee5f184328a392405fb7034d1fa23c8ea939b3f2dfa549e",
+    "See why an update check failed",
+    "Before downloading a package, Marvin distinguishes GitHub API quota exhaustion from denied access. With Core and updates and the System topic enabled in Dot, repeated failures on one channel form one incident until the next successful check."
+  ],
+  "core.update-check-timing": [
+    "221352459fa43d4f1bc6b67b28f839934e58eec0f325df047736c7655ecd42fd",
+    "Manual checks reset the update timer",
+    "Marvin counts from the last manual check or channel change. If a check is running when you approve installation, the panel asks you to confirm again after it finishes."
+  ],
+  "core.update-download": [
+    "e6ff2cc7a91514d5dab3e619ea140017da0e6138d18abf31f256c876dd7c7c1d",
+    "See available updates in Control Center and the tray",
+    "Compare versions, read the changes and choose when to download. Track bytes received and elapsed time. Keep the verified package for later. Installation requires separate approval to restart."
+  ],
+  "core.update-progress": [
+    "82c54479c2eb656285779fe207a803c0ab4a5451d17154b7520b3a9512095a73",
+    "Choose when to restart Marvin",
+    "Track the step, download size and percentage in Settings. Restart or postpone after verification. Prepared packages remain available offline after a normal start. Marvin protects active jobs, shows installation and recovery progress, then opens the original profile panel even if startup normally goes to the tray."
+  ],
+  "core.update-result": [
+    "9eed8f9736082956a6dc9fa6662aaa3c18192b397dfe00139bf30175ed539b01",
+    "Check which features are ready after updating",
+    "The result shows your profile, stores, modules, connection and Dot subscriptions. Recheck readiness without reinstalling or copy diagnostics. Reopen the result from Settings."
+  ],
+  "dot.briefing-retry": [
+    "3af01bef2f18ea50050f10494d4fd91537ff2270e9b93c048d44064ecf7f1d23",
+    "Avoid duplicate briefing requests",
+    "Marvin cancels a retry if Dot acknowledged processing or published the briefing while the connection was being restored."
+  ],
+  "dot.desktop-initiative": [
+    "8e543ab98e7d46519a14108e6c9f1d8f2d72fcee7bc5ae619d93bf634bd778dc",
+    "Choose Dot initiative sources and limits",
+    "Choose sources, an interval, quiet hours and a 24-hour event limit. Enable network and Core separately. Desktop adds context only. Saving preferences grants no permissions. Related low disk space and memory pressure signals are grouped."
+  ],
+  "dot.event-investigation": [
+    "bb27b6ccd34382069e52c9208f6d7766607fbbd829eef5b910a4a34447b9c22a",
+    "Investigate significant events",
+    "Dot can investigate Windows, game and Marvin events without starting Codex. If specific tools are unavailable in the task, one fallback call can request up to four permitted checks. Screenshots and changes still need local approval."
+  ],
+  "dot.event-lifecycle": [
+    "2d81d1f259e69bedaef41d0428ff8a790b6143098f821451ae48bf3a8bc213ce",
+    "Retain Dot connections when disabled",
+    "Marvin checks current consent and leases when Dot starts. The local memory rule can run with Dot off. Diagnostics distinguish registration, renewal, receipt and display."
+  ],
+  "dot.message-delivery": [
+    "983872883c41a4aa9f582ff06319244ab1a11903c5789562c4a911b407eecbd1",
+    "Dot response details and disk information",
+    "The message catalog specifies the title, source, identifier and response format. Existing clients may need to refresh their tools. Free space thresholds reflect whether a volume holds Windows or user data."
+  ],
+  "dot.overview-activity": [
+    "9dc6e4864f62adf65bc42863a0fee7d1b42dc597dc433af7375916265a557b4e",
+    "See Dot investigations and reports on Overview",
+    "Open a recent report to see its source and delivery status. The 24-hour count includes event investigations, acknowledged requests and project research. ChatGPT responses appear once linked to a Dot event or request. Redelivery never duplicates a report or its count."
+  ],
+  "dot.pr-isolation": [
+    "18479e0c6f1cf71a9b61b16edd24c06d093e19339dd7b22a6d7c49c2d8078297",
+    "Isolate Dot subscriptions during PR Testing",
+    "The test copy no longer confirms production renewals. Manual requests, briefing refreshes and initiative are unavailable until you return. Lease time continues to elapse."
+  ],
+  "dot.receiver-consent": [
+    "e1278a9e2c2f3ae59ee1b115a4a629be608784b870f7dacf28f41714afa4f76e",
+    "Keep consent when a Dot subscription expires",
+    "If the recipient omits a term, Marvin grants 30 days. The same recipient and key can renew a current subscription without a dialog. Review requests in Marvin after expiry or a key or address change. Permanent consent is stored separately until revoked or unsubscribed."
+  ],
+  "dot.registration-status": [
+    "6a34109cca99086ca1c290947baf35159877dbe0d82971d0b9da04ca636ccc1d",
+    "Find where Dot setup stopped",
+    "Marvin distinguishes expiry, pending registration, failed recipient verification and successful connection. After expiry, request registration again in the existing Dot task and confirm the address."
+  ],
+  "dot.server-events": [
+    "e0c9fd96c6c0ec9de0ccda8b19da15b9cf518cf012c0fd540a099037cbb37720",
+    "Use Dot events through a shared server",
+    "Connect requests, briefings and initiative separately on each PC. Select the device by ID and confirm the recipient there. Only the originating device accepts the reply. Returning to standalone mode restores its active direct subscriptions."
+  ],
+  "dot.subscription-term": [
+    "3c153ec910fda35f930dd07db6ad277de9aa56c4637fa26bcb35170084fc6103",
+    "Approve a Dot subscription until revoked",
+    "If a recipient explicitly requests an indefinite connection and the channel has permanent Gateway access, select the option to allow access until revoked and confirm the address. Other registrations last up to an hour. The channel log retains registration and last successful renewal dates after expiry."
+  ],
+  "edgpt.covas-flight-115": [
+    "56241821452b425853120ec40fe785adbc29c438234b348c31dc9d4338cb3a4d",
+    "Contextual HUD and Command window",
+    "The HUD appears on route creation or change, confirmed jumps and arrival. Adjust the default seven- or five-second durations in EDGPT notifications. Ctrl+F10 or your shortcut opens Command with the HUD hidden. Select the same system on the map, leg chart and list. After Alt+Tab, Command returns with the game without taking focus."
+  ],
+  "edgpt.covas-native-shell": [
+    "339efb9e685a43121f646ebfbc99266980a16c4ee044b9cb944d493051a1318b",
+    "Navigation HUD and native Command window",
+    "HUD and Command share the route, selection, zoom and scroll position. Press Ctrl+F10 to open Command. Change or reset the shortcut in EDGPT settings. It takes effect immediately. Conflicts leave the old shortcut in place and show the reason. Only the shortcut indicator appears without context. Command provides navigation and links to existing EDGPT data. Installation requires a restart."
+  ],
+  "edgpt.e1-guidance": [
+    "b7e7a1ab37a4ec9aa8c45e5d854ff81acc613db91b2a7d9883764cc8cef4fdb4",
+    "Temporary station target in Command, HUD and ChatGPT",
+    "Confirm a station in the Encyclopedia. Marvin copies the system name and shows the target in the HUD. Plot the route in game. System arrival and docking are tracked separately. For ChatGPT, grant game data reading and target management with automatic clipboard replacement under Settings → Access → EDGPT. Target management is off by default. The target lasts for this game session."
+  ],
+  "edgpt.e1": [
+    "31a9e410ac19b8230e8d5df710e6017e67e4cd93b5ac169f1e4ca21313a7b8a6",
+    "Find stations and Material Traders",
+    "Open the Encyclopedia in Command to filter by service, trader type and landing pad. By default Marvin searches visited ports. Under Journal only, allow Spansh for Command or for Command and MCP. Copy a station or confirm a temporary target. Plot the route in game."
+  ],
+  "edgpt.e2": [
+    "d49968f3137ed758d4d586c17a51b4668750ae7d9c619dfcb8e70c5e12b7301e",
+    "Search for ship modules",
+    "Open Outfitting in the Command Encyclopedia. Choose a type, class, rating and optional variant. ChatGPT can also search. By default Marvin uses Outfitting snapshots from visited stations. Allow Spansh in Command for external searches. Check the timestamp before departure. Guidance requires a dated snapshot no more than seven days old."
+  ],
+  "edgpt.e3": [
+    "7e80ae36e91448f6fc00dcd8141d6b9dc157b58b6eb585e91a292b284a94910c",
+    "System Atlas and Shipyard search",
+    "Explore systems, body relationships and ports in the Atlas. Search by ship model to find a Shipyard and start guidance. Check snapshot age, access and availability in game. The Journal is the default source. Enable Spansh separately in Command."
+  ],
+  "edgpt.e4": [
+    "406cdc2f724b01e546153dfde88a6e5bbbaf78f92c6ece41c68ce55e6b47a2fb",
+    "Encyclopedia history, favorites and last target",
+    "Restore one of the last 30 Command searches or star a station. The last target from Command or ChatGPT is stored separately. After restarting, check the station in Favorites and confirm guidance again. Repeat the search if fresh data is missing. Lists stay on your PC."
+  ],
+  "edgpt.flight-history": [
+    "012587464e428368535fc0b3de4116d2140ac82d09a8c904c58e50fd05242919",
+    "Missions, sessions and flight history",
+    "Mission cards show known terms and deadlines. The session list uses the selected period and shows local time, duration, credit changes and recorded jumps. Incomplete history is marked."
+  ],
+  "edgpt.game-panel": [
+    "1b04c7d68026cc0ed2da64ff2e446aa369e3d53b24c5282d73a6c8d18dfcadcc",
+    "Journal data in the EDGPT panel",
+    "Summary, ship, materials, missions and sessions use the game archive. After you exit, the last observation and time remain visible. New imports refresh the open tab."
+  ],
+  "edgpt.hud-a": [
+    "6c6a51bc6251d350a5e1f8e6dee2757a94ca56a093ea1909ac0768b953f51f29",
+    "See current HUD notifications after navigation",
+    "In quiet flight the HUD shows current events after route information. Reading time starts on the first visible frame. Cards show material changes and known stock, delivery progress and remaining quantity, or combat bond value. Warnings take priority. Missed cards do not replay after quiet mode."
+  ],
+  "edgpt.route-arrival": [
+    "3bd2532e3d763f3dd236e575ae5e885a40c6807f4e20dcdee4529e898a2320ab",
+    "Detect arrival at the final waypoint",
+    "The HUD and tracker match the hyperspace target to arrival. After the route clears automatically, the HUD shows the system reached, confirmed progress and fuel. Choose a corner or inherit Marvin’s notification position."
+  ],
+  "edgpt.session-start-dot": [
+    "bebc06581e1ea0e716f537329f65865a02a67c090813ccac0dfa48d380bbcbb8",
+    "Report the start of an Elite Dangerous session to Dot",
+    "A confirmed new login goes to Dot’s significant events channel subject to permissions and initiative settings. Replaying history or restarting Marvin mid-game does not duplicate it. The update backs up the EDGPT database and adds a persistent queue. Automatic external delivery stays disabled in PR Testing."
+  ],
+  "edgpt.ship-instruments": [
+    "fc80eb7a1584379d18791e32af631ac4b59577af310c9d05c3e9a370cafa823b",
+    "Current ship instruments",
+    "View 49 detailed ship diagrams offline. Summary and ship cards show model, manufacturer and Journal readings. Known Pilots Federation ranks have badges. Fuel, cargo and shields follow the individual ship. After exit the last observed session remains visible."
+  ],
+  "edgpt.sidecar-content": [
+    "c4561b28f3e807c88fb7503807175e67ff1705c72775b87fc2485a8a48c27946",
+    "Detect changes to Elite Dangerous snapshots",
+    "EDGPT saves a new game state even if overwriting the file leaves its size and modification time unchanged."
+  ],
+  "edgpt.x1": [
+    "8455435957e21406a3c7d62b96014521fc0522dacf0a1516db02c463ace0643d",
+    "FSS and DSS science scanner in Command",
+    "Compare biological signals, landing conditions and estimated base values using the local EDEXO catalog. Select a body for a HUD hint and target it in game. Verify species and payouts in game. The Atlas opens locally."
+  ],
+  "edgpt.x2": [
+    "7baaca3485f4ee4561b36515821d32364709d5bfc3862ee5c088d00b2003da37",
+    "Field sample analyzer",
+    "Open Surface under Exploration. Command shows species traits, base value and sampling progress. With reliable coordinates the HUD shows how far to travel from the nearest sample. Undo skipping a genus or body. Zoom in on offline photos of 28 species. The scanner indicates when a photo is missing."
+  ],
+  "edgpt.x3": [
+    "be7f1319587935313cc6af33123b1582f96d520869ef769cc7a147d69e3e7c76",
+    "Expeditions and biological data sales",
+    "Open Expedition in Exploration, name it and optionally set a credit goal. Track stops, samples, estimated data value on board and confirmed payouts. Sales without a known sampling location still count toward period totals. Marvin rebuilds projections from the local Journal after updating."
+  ],
+  "system.application-lifecycle": [
+    "50347f71ca3a3aecfe2ba8971153f631b8726d39e521476d6dd1bd025c5b6fcd",
+    "Manage processes and applications",
+    "Select a target in Processes or Apps and confirm launch, graceful close, forced termination or removal of a supported Windows Installer application. Marvin warns about unsaved work before termination."
+  ],
+  "system.background-monitor": [
+    "a99642d2678d4197b1c637d985ce8f3de08f578b46843a144fbaff51fbccd936",
+    "System load and process history",
+    "Hardware, services, startup apps, disks and network connections refresh within your permissions. View partitions by drive, link speed, current traffic, sensors and unavailable sources. Search and sort processes. Marvin offers its own sensor component with signed PawnIO for CPU and motherboard readings. No separate utility is needed. Minute peaks include processes that have exited."
+  ],
+  "system.command-cancellation": [
+    "9b9f7b162c3259367c3dfbb51ed0cbdf62b3c3e8528feaf6f2fd67292876b160",
+    "Confirm child processes stopped",
+    "When cancelling a command, Marvin checks that Windows stopped the shell and its child processes. The result indicates when this could not be confirmed."
+  ],
+  "system.command-session": [
+    "b734fa125340ebc5fce454260244dfdd7efa2984a7ca60466324bbd65095c963",
+    "Ten-minute session for standard commands",
+    "Review the first command and approve it once or open a session for an MCP client that supports a session key. See remaining time and command history or end the session in Marvin. Administrator commands still require separate approval and UAC."
+  ],
+  "system.command-uac": [
+    "84e5f8d8ce665b54c23347d145e82f9c7b93fe18b64ca913cdcb7ee342d2a98a",
+    "One-time administrator command",
+    "Enable administrator commands separately in Access. Marvin shows the command, working directory and time limit before the UAC prompt. Standard commands retain user permissions."
+  ],
+  "system.confirmed-command": [
+    "dc08a7ecf48993bdeaf9af006de870b73fd13b8d17b891434140097a645f984f",
+    "Request CMD and PowerShell commands",
+    "Allow command requests in Access. Marvin shows the exact text, working directory and timeout before each run. Approval permits execution with your Windows permissions and sharing output via MCP. You can stop the command."
+  ],
+  "system.file-analysis-access": [
+    "d7a716c418c3313719a547f23176274e9ab47c5e04a0d7cbacbd7c05e2a4777b",
+    "Separate permission for immediate file analysis via MCP",
+    "Allow or block immediate file analysis under System in Access. The update preserves existing settings and does not grant this permission. Metadata access, job permission and a selected folder or drive are also required."
+  ],
+  "system.file-analysis": [
+    "504b1048e3108db515614239b30c62c5cec1351d04089472557db466560cbecb",
+    "Analyze files on demand",
+    "Start a drive or folder scan to see directories, large files and cleanup candidates as they appear. Reopen totals later. They may include files whose permissions have changed. Paths are checked before display. Snapshots stay in RAM. Used and free space history lasts 90 days. Updating removes the old index while preserving settings, permissions and files. Immediate ChatGPT analysis requires a separate grant and tool refresh."
+  ],
+  "system.file-index": [
+    "860c2729d9fd9511e1dff42472039453e376bf99ce2259daa1ab436d0ef7693c",
+    "File sizes and categories from a local index",
+    "Select a scope and allow analysis for System to collect metadata in the background. Review large files, directories, categories and verification status under Disks. Find growing folders and temporary files older than seven days. Dot can investigate rapid growth within scope. Pause or cancel indexing at any time."
+  ],
+  "system.file-scopes": [
+    "16b7f67b18fb5af657b85f62f633cb8dfbbf5ce8569289e51cb1fec1bfe3b8a9",
+    "Allow multiple drives and folders",
+    "Add and revoke folders independently. Selecting all local fixed drives requires separate confirmation. Scopes survive restarts. You may need to reselect folders after upgrading from preview.31, which kept them only until Marvin stopped."
+  ],
+  "system.hardware-inventory": [
+    "e403ec9f27157c5bb410371cb883d282286773135e76f1e8082856f289d4c006",
+    "Hardware and drivers in System and MCP",
+    "Check the motherboard, BIOS, CPU, memory modules, monitors and connected devices. Future monitor years appear as unknown. View Windows uptime down to seconds and search for a memory slot or driver vendor. GPU, storage and network details have expanded. Refresh system_get_snapshot if your MCP client rejects new fields. Physical drive IDs now hide serial numbers."
+  ],
+  "system.local-ntfs-uac": [
+    "06a8cfd3191df6b731453fa4aacfd13866701ba847eb6296730829c557b7c8ca",
+    "Local NTFS analysis with Windows approval",
+    "Request administrator access for the selected scope. Browse and search until the session ends. The snapshot stays in a separate process, is inaccessible to MCP and Dot, and is released on close."
+  ],
+  "system.mit-analysis": [
+    "d43a4c0333761681d37432a7a6a1400187c04a5943e3369340a4fb279e2be777",
+    "Analyze NTFS folders and drives",
+    "Marvin reads metadata in batches. Request elevation for local analysis at startup, including Windows sign-in. Windows asks for confirmation. Results appear after the check. Sizes reflect scan time. Access to names is checked when viewing. A new scan replaces the previous snapshot in memory. ChatGPT access and cleanup based on these results are not yet available."
+  ],
+  "system.monitor-adaptive": [
+    "f40dc8e4c90079f9ea7adf462bdbc1666c4b90a66bbe548a7feb9c0b3057864e",
+    "Background monitoring adapts to load and full-screen games",
+    "System polls resources and sensors less often in the background, under load or during full-screen play. Configuration, GPU and network adapter checks wait for idle time or the relevant page. Request a fresh snapshot at any time with the necessary permissions."
+  ],
+  "system.monitor-disks": [
+    "c8329782739e5716ec148b3a69338a0c00996eeca576b76dd33300e4a2922f78",
+    "Stop background disk polling",
+    "Disable disk monitoring while continuing to track CPU and memory. Re-enable it without restarting. File analysis and indexing have separate controls."
+  ],
+  "system.monitor-time": [
+    "21bee65dcbe4b16ddcc27e10a0b1a5346574422148be2c02dbfba3f961ffe76b",
+    "Check reading times in the panel and MCP",
+    "Load queries retain the original measurement time. CPU temperature shows its own timestamp when polled separately. The response explains unavailable sensors."
+  ],
+  "system.ordinary-snapshot-mcp": [
+    "9a92d01be5e6d11229a7dce0e1fd9e06cc5d0840d83316176c8c63a15f1ebc7c",
+    "Read standard NTFS snapshots over MCP",
+    "ChatGPT and Dot can browse allowed folders, search files and read sizes from this session. Marvin reuses compatible standard snapshots. For large trees, request full totals separately from pages and searches. Partial totals are marked. Elevated snapshots stay local. Cleanup still requires approval of the exact plan."
+  ],
+  "system.sensor-driver": [
+    "499fea7db5c0509d0fcb209aca8c58214e6fc1e43f92747984faa0d3f5c9a321",
+    "Detect incompatible PawnIO versions",
+    "CPU temperature requires a supported driver. Update PawnIO 2.0.1 separately to signed version 2.2.0. Marvin leaves the shared driver installed. Sensors distinguish CCD readings from overall CPU temperature."
+  ],
+  "system.storage-panel": [
+    "5178447f26502afb4026f1e1ea54552b41594f10baccb5f1d73aa227f435c8bc",
+    "Scan and diagnose from System",
+    "Choose a drive and permitted scope, run the scan and review folder sizes, files and excluded paths. Color highlights critically low space. Diagnostics show Windows results and reasons for unavailable sources."
+  ]
+}

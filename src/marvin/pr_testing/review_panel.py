@@ -1,12 +1,16 @@
 """Local review state for the existing acceptance window. No GitHub writes."""
+
+from marvin.ui.language import qt_tr
 from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot
 
 from .artifacts import Build, REPO
-from .reviews import Archive, Book, FRESH, MANUAL, MARKS, OUTCOMES, key, stamp
+from .reviews import outcome_label, Archive, Book, FRESH, manual, marks, OUTCOMES, key, stamp
 
-INVALID = "Файл приёмки повреждён или имеет неизвестный формат. Файл сохранён без изменений."
+
+def invalid():
+    return qt_tr("pr_testing.review_panel", "Test file damaged or format unknown. File left unchanged.")
 
 
 class Reviews(QObject):
@@ -42,9 +46,9 @@ class Reviews(QObject):
         seen = {r.get("pr") for r in rows}
         for number, book in self.books.items():
             if number not in seen and (book is None or book.attempts):
-                title = book.attempts[-1].build.title if book else "Файл недоступен"
+                title = book.attempts[-1].build.title if book else qt_tr("pr_testing.review_panel", "File unavailable")
                 rows.append(dict(pr=number, title=title, historyOnly=True, canLaunch=False,
-                                 reason="История на этом компьютере · сборка недоступна"))
+                                 reason=qt_tr("pr_testing.review_panel", "History on this PC · build unavailable")))
         for row in rows:
             number = row.get("pr")
             book = self.books.get(number)
@@ -153,8 +157,8 @@ class Reviews(QObject):
     @Property(str, notify=saving)
     def notice(self):
         if self.errors:
-            return "Не удалось сохранить изменения для PR " + ", ".join(map(str, sorted(self.errors)))
-        return "Сохранение…" if self.pending else "Изменения сохранены на этом компьютере"
+            return qt_tr("pr_testing.review_panel", "Could not save PR changes ") + ", ".join(map(str, sorted(self.errors)))
+        return qt_tr("pr_testing.review_panel", "Saving…") if self.pending else qt_tr("pr_testing.review_panel", "Changes saved on this PC")
 
     failed = Property(bool, lambda s: bool(s.errors), notify=saving)
     pendingSave = Property(bool, lambda s: bool(s.pending), notify=saving)
@@ -163,10 +167,10 @@ class Reviews(QObject):
     def form(self):
         a = self.current
         if not a:
-            return {"error": INVALID} if self.live else {}
-        return dict(number=a.build.pr, manual=a.manual, notes=a.notes, outcome=a.outcome or "",
-                    changed=a.changed, freshness=self.fresh, marks=list(MARKS),
-                    items=[dict(text=i.text or MANUAL, mark=i.mark, note=i.note) for i in a.items])
+            return {"error": invalid()} if self.live else {}
+        return dict(number=a.build.pr, manual=a.manual, notes=a.notes, outcome=outcome_label(a.outcome) or "",
+                    changed=a.changed, freshness=self.fresh, marks=list(marks()),
+                    items=[dict(text=i.text or manual(), mark=i.mark, note=i.note) for i in a.items])
 
     acceptable = Property(bool, lambda s: bool(s.current and s.current.allowed(OUTCOMES[0])), notify=edited)
     rejectable = Property(bool, lambda s: bool(s.current and s.current.allowed(OUTCOMES[1])), notify=edited)
@@ -178,7 +182,7 @@ class Reviews(QObject):
             return
         if index == -1:
             a.notes = note
-        elif 0 <= index < len(a.items) and mark in range(len(MARKS)):
+        elif 0 <= index < len(a.items) and mark in range(len(marks())):
             a.items[index].mark, a.items[index].note = mark, note
         else:
             return
@@ -211,8 +215,8 @@ class Reviews(QObject):
             return ""
         attempt = book.latest(Build.model_validate(row["build"]))
         if not attempt or attempt.changed and not attempt.outcome:
-            return "Требуется повторная проверка"
-        return attempt.outcome or "Черновик"
+            return qt_tr("pr_testing.review_panel", "Retest required")
+        return outcome_label(attempt.outcome) or qt_tr("pr_testing.review_panel", "Draft")
 
     @Slot(int, result="QVariantMap")
     def history(self, number):
@@ -220,11 +224,11 @@ class Reviews(QObject):
             return {}
         book = self.books[number]
         if not book:
-            return {"error": INVALID}
+            return {"error": invalid()}
         entries = []
         for index, a in reversed(list(enumerate(book.attempts))):
             fresh = self.freshness(a.build, a.payload)
-            entries.append(dict(index=index, outcome=a.outcome or "Черновик", version=a.build.release,
+            entries.append(dict(index=index, outcome=outcome_label(a.outcome) or qt_tr("pr_testing.review_panel", "Draft"), version=a.build.release,
                                 revision=a.build.revision[:12], date=a.updated, freshness=FRESH[fresh]))
         return dict(entries=entries, removable=any(a.outcome for a in book.attempts))
 

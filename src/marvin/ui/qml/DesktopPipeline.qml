@@ -8,11 +8,11 @@ Item {
     required property bool success
     required property bool failed
     required property color ink
-    readonly property var labels: ["Цель", "Согласие", "Захват", "Ответ"]
+    readonly property var labels: [qsTranslate("DesktopPipeline", "Target"), qsTranslate("DesktopPipeline", "Consent"), qsTranslate("DesktopPipeline", "Capture"), qsTranslate("DesktopPipeline", "Response")]
     readonly property var symbols: ["crosshair", "shield-check", "desktop-focus", "arrow-square-out"]
     implicitHeight: 66
     Accessible.role: Accessible.StaticText
-    Accessible.name: success ? "Все этапы завершены" : (working || failed) && stage >= 0 ? (failed ? "Запрос остановлен: " : "Текущий этап: ") + labels[stage] : "Ожидание запроса"
+    Accessible.name: success ? qsTranslate("DesktopPipeline", "All steps complete") : (working || failed) && stage >= 0 ? (failed ? qsTranslate("DesktopPipeline", "Request stopped: ") : qsTranslate("DesktopPipeline", "Current step: ")) + labels[stage] : qsTranslate("DesktopPipeline", "Waiting for request")
     Row {
         x: rail.width / 8
         y: 19

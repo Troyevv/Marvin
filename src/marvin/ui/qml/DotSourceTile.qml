@@ -11,7 +11,7 @@ Rectangle {
     objectName: "category-" + category
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
-    Accessible.name: Categories.labels[category] + " · " + stateLabel
+    Accessible.name: Categories.labels()[category] + " · " + stateLabel
     Accessible.onPressAction: activated()
     Keys.onSpacePressed: activated()
     Keys.onReturnPressed: activated()
@@ -19,7 +19,7 @@ Rectangle {
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     property date clock
     readonly property color ink: Categories.colors[category] || Theme.blue
-    readonly property string stateLabel: Categories.observations[Categories.observation(entry, clock.getTime())]
+    readonly property string stateLabel: Categories.observations()[Categories.observation(entry, clock.getTime())]
     implicitWidth: 165
     implicitHeight: Math.max(100, contents.implicitHeight + 28)
     radius: 9
@@ -56,7 +56,7 @@ Rectangle {
         spacing: 7
         Txt {
             Layout.fillWidth: true
-            text: Categories.labels[tile.category]
+            text: Categories.labels()[tile.category]
             size: 17
             strong: true
         }

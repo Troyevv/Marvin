@@ -29,18 +29,18 @@ ColumnLayout {
     }
     MarvinButton {
         visible: panel.state.onboarding?.mode === "paused"
-        text: "Продолжить настройку Marvin"
+        text: qsTranslate("Overview", "Continue Marvin setup")
         onClicked: shell.go("onboarding")
     }
     spacing: 12
     RowLayout {
         Layout.fillWidth: true
-        Txt { Layout.maximumWidth: overview.width * .64; text: "Обзор системы"; size: overview.width < 450 ? 24 : 30; strong: true }
-        Badge { text: panel.state.pid && !panel.errorText ? "На связи" : "Нет связи"; ink: panel.state.pid && !panel.errorText ? Theme.green : Theme.muted }
+        Txt { Layout.maximumWidth: overview.width * .64; text: qsTranslate("Overview", "System overview"); size: overview.width < 450 ? 24 : 30; strong: true }
+        Badge { text: panel.state.pid && !panel.errorText ? qsTranslate("Overview", "Online") : qsTranslate("Overview", "Offline"); ink: panel.state.pid && !panel.errorText ? Theme.green : Theme.muted }
         Item { Layout.fillWidth: true }
         MarvinButton {
             objectName: "overviewPrimary"; visible: !!panel.state.settings && !panel.state.settings.tunnel_id
-            text: overview.width < 630 ? "" : "Подключить ChatGPT"; glyph: "plug"; hint: "Подключить ChatGPT"; variant: "link"
+            text: overview.width < 630 ? "" : qsTranslate("Overview", "Connect ChatGPT"); glyph: "plug"; hint: qsTranslate("Overview", "Connect ChatGPT"); variant: "link"
             onClicked: shell.go("settings","",0)
         }
     }
@@ -54,12 +54,12 @@ ColumnLayout {
                 objectName: "overview-" + modelData
                 Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: 160
                 tight: width < 200
-                title: ["Активные модули","Задачи в работе","Ожидают подтверждения"][index]
+                title: [qsTranslate("Overview", "Active modules"),qsTranslate("Overview", "Running tasks"),qsTranslate("Overview", "Awaiting approval")][index]
                 symbol: ["cube","pulse","shield-check"][index]
                 count: index === 0 ? (panel.state.modules ? shell.activeModules : -1) :
                        index === 1 ? panel.state.counts?.active ?? -1 : panel.state.action_center?.pending ?? -1
-                statusText: count < 0 ? "Нет данных" : index === 0 ? "Из " + shell.modules.length :
-                            index === 1 ? (count ? "В работе" : "Свободно") : (count ? "Нужно решение" : "Нет запросов")
+                statusText: count < 0 ? qsTranslate("Overview", "No data") : index === 0 ? qsTranslate("Overview", "Of ") + shell.modules.length :
+                            index === 1 ? (count ? qsTranslate("Overview", "In progress") : qsTranslate("Overview", "Free")) : (count ? qsTranslate("Overview", "Decision required") : qsTranslate("Overview", "No requests"))
                 accent: index === 2 ? Theme.amber : Theme.blue
                 highlighted: index > 0 && count > 0
                 onClicked: index === 2 ? overview.openDot(0,true) : shell.go(modelData,"",1)
@@ -75,23 +75,23 @@ ColumnLayout {
             Layout.fillWidth: true; Layout.fillHeight: true; pad: 14; spacing: 8
             RowLayout {
                 Layout.fillWidth: true
-                Txt { Layout.fillWidth: true; text: "Состояние компьютера"; strong: true; size: 18 }
-                MarvinButton { variant: "link"; glyph: "caret-right"; hint: "Открыть System"; onClicked: shell.go("modules","system") }
+                Txt { Layout.fillWidth: true; text: qsTranslate("Overview", "PC status"); strong: true; size: 18 }
+                MarvinButton { variant: "link"; glyph: "caret-right"; hint: qsTranslate("Overview", "Open System"); onClicked: shell.go("modules","system") }
             }
             HardwareReadings { Layout.fillWidth: true; hardware: panel.hardware }
             StatusLabel {
                 Layout.fillWidth: true; glyph: "clock"
-                label: panel.hardware.measuredAt ? (panel.hardware.sampleStale ? "Последнее измерение " : "Нагрузка измерена ") + Theme.observationTime(panel.hardware.measuredAt*1000) : "Время измерения неизвестно"
+                label: panel.hardware.measuredAt ? (panel.hardware.sampleStale ? qsTranslate("Overview", "Last measurement ") : qsTranslate("Overview", "Load measured ")) + Theme.observationTime(panel.hardware.measuredAt*1000) : qsTranslate("Overview", "Measurement time unknown")
             }
             Disclosure {
                 visible: !!panel.state.system_snapshot?.completed_at; Layout.fillWidth: true
-                title: "Сохранённая диагностика"
-                Pair { Layout.fillWidth: true; label: "Проверка"; value: Theme.job("system_diagnostics",panel.state.system_snapshot?.category) }
-                Pair { Layout.fillWidth: true; label: "Снимок получен"; value: Theme.observationTime(panel.state.system_snapshot?.completed_at) }
+                title: qsTranslate("Overview", "Saved diagnostics")
+                Pair { Layout.fillWidth: true; label: qsTranslate("Overview", "Check"); value: Theme.job("system_diagnostics",panel.state.system_snapshot?.category) }
+                Pair { Layout.fillWidth: true; label: qsTranslate("Overview", "Snapshot received"); value: Theme.observationTime(panel.state.system_snapshot?.completed_at) }
             }
             Repeater {
                 model: (overview.initiative.history || []).filter(e => e.category === "system" && ["waiting","delivered"].includes(e.state) && e.priority > 0 && e.expires > shell.eventClock/1000).slice(0,2)
-                StatusLabel { required property var modelData; Layout.fillWidth: true; glyph: "warning"; ink: Theme.amber; label: "Предупреждение System, " + Theme.observationTime(modelData.observed*1000) }
+                StatusLabel { required property var modelData; Layout.fillWidth: true; glyph: "warning"; ink: Theme.amber; label: qsTranslate("Overview", "System warning, ") + Theme.observationTime(modelData.observed*1000) }
             }
         }
         Card {
@@ -104,8 +104,8 @@ ColumnLayout {
                 Layout.leftMargin: -5; Layout.rightMargin: -5
                 implicitHeight: 38
                 horizontalPadding: 5; verticalPadding: 3
-                text: "Активность Dot"
-                Accessible.name: "Активность Dot. Перейти к предложениям и находкам"
+                text: qsTranslate("Overview", "Dot activity")
+                Accessible.name: qsTranslate("Overview", "Dot activity. Open suggestions and findings")
                 hoverEnabled: true
                 focusPolicy: Qt.StrongFocus
                 onClicked: overview.openDot(0,false)
@@ -114,7 +114,7 @@ ColumnLayout {
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 ToolTip.visible: hovered && !pressed
                 ToolTip.delay: 550
-                ToolTip.text: "Предложения и находки Dot"
+                ToolTip.text: qsTranslate("Overview", "Dot suggestions and findings")
                 background: Rectangle {
                     radius: 7
                     color: dotHeading.down ? Theme.pressed : dotHeading.hovered ? Theme.hover : "transparent"
@@ -139,21 +139,21 @@ ColumnLayout {
                         spacing: 8
                         Txt { strong: true; size: 19; text: "Dot" }
                         Badge {
-                            text: ({off:"Только ответы", important:"Важные уведомления", active:"Активный режим", companion:"Расширенная инициатива"})[overview.initiative.policy?.level] || "Режим неизвестен"
+                            text: ({off:qsTranslate("Overview", "Replies only"), important:qsTranslate("Overview", "Important notifications"), active:qsTranslate("Overview", "Active mode"), companion:qsTranslate("Overview", "Extended initiative")})[overview.initiative.policy?.level] || qsTranslate("Overview", "Unknown mode")
                             ink: Theme.blue
                         }
                     }
                     StatusLabel { Layout.fillWidth: true; glyph: shell.dotActivity === "error" ? "warning" : "pulse"; ink: shell.dotActivity === "error" ? Theme.amber : Theme.muted
-                        label: overview.working ? overview.working.title + " · " + View.elapsed(shell.eventClock/1000-overview.working.since) : ({disabled:"Dot выключен",error:"Dot недоступен",pending:"Отправка запроса",running:"В работе",unread:"Новый брифинг",sent:"Ожидает ответа",answered:"Ответ получен",waiting:"Ожидает брифинг",idle:"Готов"})[shell.dotActivity] || "Нет данных" }
+                        label: overview.working ? overview.working.title + " · " + View.elapsed(shell.eventClock/1000-overview.working.since) : ({disabled:qsTranslate("Overview", "Dot off"),error:qsTranslate("Overview", "Dot unavailable"),pending:qsTranslate("Overview", "Sending request"),running:qsTranslate("Overview", "In progress"),unread:qsTranslate("Overview", "New briefing"),sent:qsTranslate("Overview", "Awaiting reply"),answered:qsTranslate("Overview", "Response received"),waiting:qsTranslate("Overview", "Awaiting briefing"),idle:qsTranslate("Overview", "Ready")})[shell.dotActivity] || qsTranslate("Overview", "No data") }
                 }
             }
             GridLayout {
                 Layout.fillWidth: true; columns: width < 255 ? 1 : 3
                 uniformCellWidths: true; rowSpacing: 4; columnSpacing: 5
                 Repeater {
-                    model: [{label:"Исследования за сутки",icon:"magnifying-glass",value:overview.stats.research},
-                            {label:"Новые находки",icon:"flag",value:overview.stats.new_findings},
-                            {label:"Отложенные",icon:"archive",value:overview.stats.deferred_findings}]
+                    model: [{label:qsTranslate("Overview", "Studies per day"),icon:"magnifying-glass",value:overview.stats.research},
+                            {label:qsTranslate("Overview", "New findings"),icon:"flag",value:overview.stats.new_findings},
+                            {label:qsTranslate("Overview", "Deferred"),icon:"archive",value:overview.stats.deferred_findings}]
                     Rectangle {
                         id: counter
                         required property var modelData
@@ -170,7 +170,7 @@ ColumnLayout {
                     }
                 }
             }
-            Txt { visible:overview.reports.length>0; text:"Последняя активность"; size:15; strong:true }
+            Txt { visible:overview.reports.length>0; text:qsTranslate("Overview", "Latest activity"); size:15; strong:true }
             Repeater {
                 model:overview.reports
                 DotActivityReport {
@@ -186,7 +186,7 @@ ColumnLayout {
                     }
                 }
             }
-            Txt { visible:overview.reports.length===0; Layout.fillWidth:true; text:"Отчётов и находок пока нет"; color:Theme.muted; size:14 }
+            Txt { visible:overview.reports.length===0; Layout.fillWidth:true; text:qsTranslate("Overview", "No reports or findings yet"); color:Theme.muted; size:14 }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
             InitiativeConnection {
                 Layout.fillWidth: true; compact: true
@@ -199,13 +199,13 @@ ColumnLayout {
         Layout.fillWidth: true; pad: 14; spacing: 3
         RowLayout {
             Layout.fillWidth: true
-            Txt { Layout.fillWidth: true; text: "Последняя активность"; strong: true; size: 18 }
-            MarvinButton { text: "История"; variant: "link"; onClicked: shell.go("history") }
+            Txt { Layout.fillWidth: true; text: qsTranslate("Overview", "Latest activity"); strong: true; size: 18 }
+            MarvinButton { text: qsTranslate("Overview", "History"); variant: "link"; onClicked: shell.go("history") }
         }
         Repeater { model: overview.activity
             ActivityRow { required property var modelData; Layout.fillWidth: true; entry: modelData
                 onPicked: { if (entry.audit) shell.inspect(entry.audit); else if (entry.discovery) panel.openDiscovery(entry.discovery); else if (entry.message) panel.messageDetails(entry.message); else overview.openDot(1,false) } }
         }
-        Txt { visible: !overview.activity.length; text: "Событий пока нет"; color: Theme.muted }
+        Txt { visible: !overview.activity.length; text: qsTranslate("Overview", "No events yet"); color: Theme.muted }
     }
 }

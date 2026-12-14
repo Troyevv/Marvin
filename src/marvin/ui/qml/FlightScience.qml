@@ -26,7 +26,7 @@ ColumnLayout {
             if(!c.observed)items.push(c)
         }
         for(const g of body.genera||[]){
-            if(!items.some(c=>c.genus===g.token))items.push({genus:g.token,name:g.localized||g.name||"Род неизвестен",genusOnly:true})
+            if(!items.some(c=>c.genus===g.token))items.push({genus:g.token,name:g.localized||g.name||qsTranslate("FlightScience", "Unknown genus"),genusOnly:true})
         }
         return items
     }
@@ -34,9 +34,9 @@ ColumnLayout {
         const cycles=b.cycles||[]
         const done=cycles.filter(c=>c.state==="complete").length
         const skipped=(b.skipped_genera||[]).length
-        if(b.skipped)return "Тело пропущено"
-        if(done || skipped)return "Собрано "+done+(skipped?" · пропусков "+skipped:"")
-        return cycles.some(c=>c.current)?"Идёт сбор":b.body_id===target?"Выбрано для HUD":b.previous_visit?"Прошлый визит":b.dss?"Данные DSS":b.landable===false?"Без посадки":"Обзор FSS"
+        if(b.skipped)return qsTranslate("FlightScience", "Body skipped")
+        if(done || skipped)return qsTranslate("FlightScience", "Collected ")+done+(skipped?qsTranslate("FlightScience", " · skipped ")+skipped:"")
+        return cycles.some(c=>c.current)?qsTranslate("FlightScience", "Sampling"):b.body_id===target?qsTranslate("FlightScience", "Selected for HUD"):b.previous_visit?qsTranslate("FlightScience", "Previous visit"):b.dss?qsTranslate("FlightScience", "DSS data"):b.landable===false?qsTranslate("FlightScience", "Not landable"):qsTranslate("FlightScience", "FSS scan")
     }
     property bool details:false
     readonly property var body:rows.find(v=>v.body_id===(selected||(surface && dataSet.surface_body)||target)) || rows[0] || ({})
@@ -54,29 +54,29 @@ ColumnLayout {
     onPhotosChanged:{frameIndex=0;enlarged=false}
     readonly property var genera:body.genera || []
     readonly property bool has:!!body.body_id
-    readonly property string empty:({empty:"FSS завершён · биосигналов нет",partial:"Обзор ещё не завершён",
-        inconsistent:"Счётчики FSS расходятся",complete:"Обзор завершён"})[dataSet.state] || "Нет данных FSS"
+    readonly property string empty:({empty:qsTranslate("FlightScience", "FSS complete · no biological signals"),partial:qsTranslate("FlightScience", "Scan incomplete"),
+        inconsistent:qsTranslate("FlightScience", "FSS counts differ"),complete:qsTranslate("FlightScience", "Scan complete")})[dataSet.state] || qsTranslate("FlightScience", "No FSS data")
     readonly property string counter:"FSS  "+num(dataSet.scanned)+" / "+num(dataSet.total)
     onAddressChanged:{selected="";species=0;details=false;surface=!!sampleRevision}
     onBodyChanged:if(species>=candidates.length)species=0
     function num(v,s=""){return FlightTheme.number(v,s)}
-    function flag(v){return v===true?"Да":v===false?"Нет":"—"}
+    function flag(v){return v===true?qsTranslate("FlightScience", "Yes"):v===false?qsTranslate("FlightScience", "No"):"—"}
     function shortName(b){
         const prefix=(dataSet.system||"")+" "
-        return b.name?(b.name.startsWith(prefix)?b.name.slice(prefix.length):b.name):b.body_id?"Тело "+b.body_id:"—"
+        return b.name?(b.name.startsWith(prefix)?b.name.slice(prefix.length):b.name):b.body_id?qsTranslate("FlightScience", "Body ")+b.body_id:"—"
     }
     function range(){
-        if(!estimate.covered)return "Нет оценки"
-        function m(v){return (v/1000000).toLocaleString(Qt.locale("ru_RU"),"f",2)}
-        return m(estimate.min_cr)+(estimate.min_cr!==estimate.max_cr?"–"+m(estimate.max_cr):"")+" млн CR"
+        if(!estimate.covered)return qsTranslate("FlightScience", "Not assessed")
+        function m(v){return (v/1000000).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"),"f",2)}
+        return m(estimate.min_cr)+(estimate.min_cr!==estimate.max_cr?"–"+m(estimate.max_cr):"")+qsTranslate("FlightScience", " M CR")
     }
     function environment(){
         const a=body.atmosphere
         if(!a)return "—"
-        const gas={"methane":"метан","carbon dioxide":"углекислый газ","argon":"аргон","ammonia":"аммиак","nitrogen":"азот","neon":"неон","oxygen":"кислород"}
-        return a.startsWith("thin ")?"Разреженная · "+(gas[a.slice(5).replace(" atmosphere","")]||a.slice(5)):a
+        const gas={"methane":qsTranslate("FlightScience", "methane"),"carbon dioxide":qsTranslate("FlightScience", "carbon dioxide"),"argon":qsTranslate("FlightScience", "argon"),"ammonia":qsTranslate("FlightScience", "ammonia"),"nitrogen":qsTranslate("FlightScience", "nitrogen"),"neon":qsTranslate("FlightScience", "neon"),"oxygen":qsTranslate("FlightScience", "oxygen")}
+        return a.startsWith("thin ")?qsTranslate("FlightScience", "Thin · ")+(gas[a.slice(5).replace(" atmosphere","")]||a.slice(5)):a
     }
-    function genusText(){return genera.map(g=>g.localized||g.name||g.token).join(" · ")}
+    function genusText(){return genera.map(g=>g.localized||g.name||qsTranslate("FlightScience", "Unknown genus")).join(" · ")}
     spacing:compact?6:10
     component Line: Txt {
         size:14;color:FlightTheme.paper;maximumLineCount:1;elide:Text.ElideRight;wrapMode:Text.NoWrap
@@ -86,14 +86,14 @@ ColumnLayout {
     component Note: Txt { size:14;color:FlightTheme.muted;Layout.fillWidth:true }
     RowLayout {
         Layout.fillWidth:true;spacing:7
-        FlightButton { text:"Полёт";onClicked:panel.selectFlightSection("navigation") }
+        FlightButton { text:qsTranslate("FlightScience", "Flight");onClicked:panel.selectFlightSection("navigation") }
         FlightButton { text:"FSS / DSS";selected:!root.surface && !root.expedition;onClicked:{root.expedition=false;root.details=false;root.surface=false;root.species=0} }
-        FlightButton { objectName:"surfaceTab";text:"Поверхность";selected:root.surface && !root.expedition;enabled:root.has;onClicked:{root.expedition=false;root.surface=true;root.species=0} }
-        FlightButton { objectName:"expeditionTab";text:"Экспедиция";selected:root.expedition;onClicked:root.expedition=true }
-        FlightButton { text:"Хронология";onClicked:panel.openFlightSectionDetail("research") }
+        FlightButton { objectName:"surfaceTab";text:qsTranslate("FlightScience", "Surface");selected:root.surface && !root.expedition;enabled:root.has;onClicked:{root.expedition=false;root.surface=true;root.species=0} }
+        FlightButton { objectName:"expeditionTab";text:qsTranslate("FlightScience", "Expedition");selected:root.expedition;onClicked:root.expedition=true }
+        FlightButton { text:qsTranslate("FlightScience", "Timeline");onClicked:panel.openFlightSectionDetail("research") }
         Item { Layout.fillWidth:true }
         Glyph {symbol:"planet";color:FlightTheme.bright;Layout.preferredWidth:18;Layout.preferredHeight:18}
-        Line { text:root.dataSet.system||"Система неизвестна";color:FlightTheme.muted;Layout.minimumWidth:0;Layout.maximumWidth:root.width*.32;Layout.fillWidth:true;horizontalAlignment:Text.AlignRight }
+        Line { text:root.dataSet.system||qsTranslate("FlightScience", "System unknown");color:FlightTheme.muted;Layout.minimumWidth:0;Layout.maximumWidth:root.width*.32;Layout.fillWidth:true;horizontalAlignment:Text.AlignRight }
     }
     Loader {
         Layout.fillWidth:true;Layout.fillHeight:true;active:root.expedition;visible:active
@@ -117,7 +117,7 @@ ColumnLayout {
                 anchors.fill:parent;anchors.margins:root.compact?9:14;spacing:9
                 RowLayout {
                     Layout.fillWidth:true
-                    Caption { text:"ЦЕЛИ ИССЛЕДОВАНИЯ";size:root.compact?12:14 }
+                    Caption { text:qsTranslate("FlightScience", "EXPLORATION TARGETS");size:root.compact?12:14 }
                     Line {visible:!root.compact; text:root.dataSet.system||"";horizontalAlignment:Text.AlignRight;size:12;color:FlightTheme.muted;Layout.fillWidth:true;Layout.minimumWidth:0 }
                 }
                 Note { visible:!root.has;text:root.empty }
@@ -154,11 +154,11 @@ ColumnLayout {
                                 Layout.fillWidth:true;spacing:2
                                 Line { text:root.shortName(tile.b);strong:true;size:18;Layout.fillWidth:true }
                                 Line { text:root.status(tile.b);color:FlightTheme.muted;size:13;Layout.fillWidth:true }
-                                Line { objectName:"targetDistance"+tile.index;text:root.num(tile.b.arrival_ls," св. с.");size:12;color:FlightTheme.muted;Layout.fillWidth:true }
+                                Line { objectName:"targetDistance"+tile.index;text:root.num(tile.b.arrival_ls,qsTranslate("FlightScience", " ls"));size:12;color:FlightTheme.muted;Layout.fillWidth:true }
                             }
                             ColumnLayout {
                                 spacing:6
-                                Line { text:root.num(tile.b.signals)+" био";color:tile.active?FlightTheme.good:FlightTheme.bright;size:13 }
+                                Line { text:root.num(tile.b.signals)+qsTranslate("FlightScience", " bio");color:tile.active?FlightTheme.good:FlightTheme.bright;size:13 }
                                 Row {
                                     spacing:3
                                     Repeater {
@@ -170,9 +170,9 @@ ColumnLayout {
                         }
                     }
                 }
-                Note {visible:!!root.dataSet.truncated;text:"Показано "+root.rows.length+" из "+root.dataSet.bio_bodies+" · полный срез в MCP"}
+                Note {visible:!!root.dataSet.truncated;text:qsTranslate("FlightScience", "Showing ")+root.rows.length+qsTranslate("FlightScience", " of ")+root.dataSet.bio_bodies+qsTranslate("FlightScience", " · full snapshot via MCP")}
                 Rule {}
-                Line { text:root.counter+"   ·   "+(root.dataSet.state==="partial"?(typeof root.dataSet.progress==="number"?root.num(root.dataSet.progress*100," %"):"в процессе"):root.dataSet.state==="unobserved"?"нет данных":root.num(root.dataSet.signals)+" био");strong:true;Layout.fillWidth:true }
+                Line { text:root.counter+"   ·   "+(root.dataSet.state==="partial"?(typeof root.dataSet.progress==="number"?root.num(root.dataSet.progress*100," %"):qsTranslate("FlightScience", "in progress")):root.dataSet.state==="unobserved"?qsTranslate("FlightScience", "no data"):root.num(root.dataSet.signals)+qsTranslate("FlightScience", " bio"));strong:true;Layout.fillWidth:true }
             }
         }
         FlightFrame {
@@ -181,20 +181,20 @@ ColumnLayout {
                 anchors.fill:parent;anchors.margins:root.compact?9:14;spacing:8
                 RowLayout {
                     Layout.fillWidth:true
-                    Caption { text:"НАУЧНЫЙ СКАНЕР";Layout.fillWidth:true }
+                    Caption { text:qsTranslate("FlightScience", "SCIENCE SCANNER");Layout.fillWidth:true }
                     FlightButton {
                         objectName:"photoNext";visible:root.photos.length>1
-                        text:"Кадр "+(root.frameIndex+1)+" / "+root.photos.length+"  ›"
-                        hint:"Следующий снимок этого вида";typeSize:12;implicitHeight:28
+                        text:qsTranslate("FlightScience", "Image ")+(root.frameIndex+1)+" / "+root.photos.length+"  ›"
+                        hint:qsTranslate("FlightScience", "Next image of this species");typeSize:12;implicitHeight:28
                         onClicked:{root.enlarged=false;root.frameIndex=(root.frameIndex+1)%root.photos.length}
                     }
                     FlightButton {
                         objectName:"photoZoom";visible:!!root.frame.file;enabled:photo.ready
-                        text:root.enlarged?"Весь кадр":"Увеличить"
-                        hint:"Перемещайте увеличенный кадр мышью";typeSize:12;implicitHeight:28
+                        text:root.enlarged?qsTranslate("FlightScience", "Full image"):qsTranslate("FlightScience", "Zoom in")
+                        hint:qsTranslate("FlightScience", "Drag to pan the enlarged image");typeSize:12;implicitHeight:28
                         selected:root.enlarged;onClicked:root.enlarged=!root.enlarged
                     }
-                    Line { visible:!root.photos.length;text:root.surface?"ПОЛЕВОЙ АНАЛИЗ":root.body.dss?"DSS":"FSS";color:FlightTheme.muted;size:12 }
+                    Line { visible:!root.photos.length;text:root.surface?qsTranslate("FlightScience", "FIELD ANALYSIS"):root.body.dss?"DSS":"FSS";color:FlightTheme.muted;size:12 }
                 }
                 Item {
                     id:scene
@@ -265,35 +265,35 @@ ColumnLayout {
                         Line { text:root.has?(root.body.name||root.shortName(root.body)):root.dataSet.system||"Journal";width:parent.width;color:FlightTheme.muted;size:13 }
                         RowLayout {
                             width:parent.width
-                            Line {objectName:"scienceSpecies";text:root.candidate.name||root.genusText()|| (root.has?"Вид неизвестен":"Обзор системы");strong:true;size:root.compact?18:26;Layout.fillWidth:true;fontSizeMode:Text.HorizontalFit;minimumPixelSize:13}
+                            Line {objectName:"scienceSpecies";text:root.candidate.name||root.genusText()|| (root.has?qsTranslate("FlightScience", "Species unknown"):qsTranslate("FlightScience", "System overview"));strong:true;size:root.compact?18:26;Layout.fillWidth:true;fontSizeMode:Text.HorizontalFit;minimumPixelSize:13}
                             Line {visible:(!root.compact || root.surface) && !!root.candidate.base_cr;text:root.num(root.candidate.base_cr," CR");strong:true;size:root.compact?13:17}
                         }
-                        Line {text:root.surface && root.candidate.stage?("ScanOrganic · "+(root.candidate.variant_name||root.candidate.species_name||"вид из журнала")):root.surface && root.candidate.genusOnly?"DSS · известен только род":!root.has?root.empty:root.candidate.observed?"Вид отмечен в журнале":(root.candidate.name?"Кандидат вида":"Нет прогноза")+(root.genera.length?" · DSS уточнил роды":" · по данным FSS");color:FlightTheme.caution;width:parent.width;size:13}
+                        Line {text:root.surface && root.candidate.stage?("ScanOrganic · "+(root.candidate.variant_name||root.candidate.species_name||qsTranslate("FlightScience", "Journal species"))):root.surface && root.candidate.genusOnly?qsTranslate("FlightScience", "DSS · genus only"):!root.has?root.empty:root.candidate.observed?qsTranslate("FlightScience", "Species recorded in Journal"):(root.candidate.name?qsTranslate("FlightScience", "Candidate species"):qsTranslate("FlightScience", "No prediction"))+(root.genera.length?qsTranslate("FlightScience", " · genera refined by DSS"):qsTranslate("FlightScience", " · from FSS"));color:FlightTheme.caution;width:parent.width;size:13}
                     }
                     Column {
                         visible:!root.surface
                         anchors.centerIn:parent;spacing:1
                         Line { text:root.has?root.num(root.body.signals):root.num(root.dataSet.scanned);size:Math.min(68,scene.height*.125);strong:true;font.family:FlightTheme.digits;anchors.horizontalCenter:parent.horizontalCenter }
-                        Caption { text:root.has?"БИОСИГНАЛЫ":"ТЕЛА";size:root.compact?10:13;anchors.horizontalCenter:parent.horizontalCenter }
+                        Caption { text:root.has?qsTranslate("FlightScience", "BIOLOGICAL SIGNALS"):qsTranslate("FlightScience", "BODIES");size:root.compact?10:13;anchors.horizontalCenter:parent.horizontalCenter }
                     }
                     Column {
                         visible:root.surface && !photo.ready
                         anchors.centerIn:parent;spacing:root.compact?4:10;width:parent.width*.86
-                        Caption {anchors.horizontalCenter:parent.horizontalCenter;text:photo.status===Image.Loading?"ЗАГРУЗКА СНИМКА":photo.status===Image.Error?"СНИМОК НЕДОСТУПЕН":"НЕТ СНИМКА ЭТОГО ВИДА";size:root.compact?11:13}
-                        Txt {text:root.candidate.appearance||"Вид ещё не определён";width:parent.width;strong:true;size:root.compact?15:21;color:FlightTheme.paper;horizontalAlignment:Text.AlignHCenter}
+                        Caption {anchors.horizontalCenter:parent.horizontalCenter;text:photo.status===Image.Loading?qsTranslate("FlightScience", "LOADING IMAGE"):photo.status===Image.Error?qsTranslate("FlightScience", "IMAGE UNAVAILABLE"):qsTranslate("FlightScience", "NO IMAGE FOR THIS SPECIES");size:root.compact?11:13}
+                        Txt {text:root.candidate.appearance||qsTranslate("FlightScience", "Species not yet identified");width:parent.width;strong:true;size:root.compact?15:21;color:FlightTheme.paper;horizontalAlignment:Text.AlignHCenter}
                     }
                     RowLayout {
                         anchors.left:parent.left;anchors.right:parent.right;anchors.bottom:parent.bottom;anchors.margins:10;anchors.bottomMargin:photo.ready?credits.height+5:10
                         visible:!root.enlarged
                         ColumnLayout {
                             Layout.fillWidth:true;spacing:1
-                            Caption {text:"СРЕДА";size:11}
+                            Caption {text:qsTranslate("FlightScience", "HABITAT");size:11}
                             Line {text:root.environment();size:13;strong:true;Layout.fillWidth:true}
                         }
                         ColumnLayout {
                             spacing:1
-                            Caption {text:root.compact?"ПРОБЫ":"РАЗНЕСЕНИЕ ПРОБ";size:11}
-                            Line {text:root.num(root.candidate.distance_m," м");size:13;strong:true;Layout.alignment:Qt.AlignRight}
+                            Caption {text:root.compact?qsTranslate("FlightScience", "SAMPLES"):qsTranslate("FlightScience", "SAMPLE DISTANCE");size:11}
+                            Line {text:root.num(root.candidate.distance_m,qsTranslate("FlightScience", " m"));size:13;strong:true;Layout.alignment:Qt.AlignRight}
                         }
                     }
                     Rectangle {
@@ -304,7 +304,7 @@ ColumnLayout {
                             anchors.fill:parent;anchors.leftMargin:9;anchors.rightMargin:9
                             objectName:"photoCredit";size:root.compact?12:13;color:FlightTheme.paper
                             maximumLineCount:2;minimumPixelSize:11;fontSizeMode:Text.HorizontalFit
-                            text:(root.frame.colour?(root.frame.exact?"":"Пример · ")+root.frame.colour+"  /  ":"")+
+                            text:(root.frame.colour?(root.frame.exact?"":qsTranslate("FlightScience", "Example · "))+root.frame.colour+"  /  ":"")+
                                  (root.frame.author||"")+" · EDAstro"+(credits.width<580?"\n":" · ")+
                                  (root.frame.permission||"")+" · © Frontier Developments plc"
                         }
@@ -315,13 +315,13 @@ ColumnLayout {
                             "\nAssets borrowed from Elite Dangerous, with permission of Frontier Developments plc"
                     }
                 }
-                Note {visible:!!root.frame.file && !!root.candidate.appearance;text:"Признаки  ·  "+(root.candidate.appearance||"");size:root.compact?12:14}
-                Note {visible:root.surface && !!root.candidate.habitat;text:"Среда вида  ·  "+(root.candidate.habitat||"");size:root.compact?12:14}
+                Note {visible:!!root.frame.file && !!root.candidate.appearance;text:qsTranslate("FlightScience", "Traits  ·  ")+(root.candidate.appearance||"");size:root.compact?12:14}
+                Note {visible:root.surface && !!root.candidate.habitat;text:qsTranslate("FlightScience", "Habitat  ·  ")+(root.candidate.habitat||"");size:root.compact?12:14}
                 RowLayout {
                     Layout.fillWidth:true
-                    Line {text:root.surface?(root.candidate.state==="complete"?"Собрано":(root.body.skipped_genera||[]).includes(root.candidate.genus)?"Пропущено":root.candidate.current?"Текущий образец":"Поиск на поверхности"):root.has?(root.genusText()||"Роды уточнит DSS"):root.counter;color:FlightTheme.muted;Layout.fillWidth:true}
-                    FlightButton { objectName:"nextSpecies";visible:root.candidates.length>1;text:(root.species+1)+" / "+root.candidates.length+"  ›";hint:"Следующий возможный вид";onClicked:root.species=(root.species+1)%root.candidates.length }
-                    FlightButton { objectName:"scienceAtlas";glyph:"planet";text:"В атлас";enabled:!!root.address;onClicked:{
+                    Line {text:root.surface?(root.candidate.state==="complete"?qsTranslate("FlightScience", "Collected"):(root.body.skipped_genera||[]).includes(root.candidate.genus)?qsTranslate("FlightScience", "Skipped"):root.candidate.current?qsTranslate("FlightScience", "Current sample"):qsTranslate("FlightScience", "Surface search")):root.has?(root.genusText()||qsTranslate("FlightScience", "Use DSS to identify genera")):root.counter;color:FlightTheme.muted;Layout.fillWidth:true}
+                    FlightButton { objectName:"nextSpecies";visible:root.candidates.length>1;text:(root.species+1)+" / "+root.candidates.length+"  ›";hint:qsTranslate("FlightScience", "Next possible species");onClicked:root.species=(root.species+1)%root.candidates.length }
+                    FlightButton { objectName:"scienceAtlas";glyph:"planet";text:qsTranslate("FlightScience", "Atlas");enabled:!!root.address;onClicked:{
                         const query={system_address:root.address}
                         if(root.has)query.body_id=root.body.body_id
                         root.atlasRequested(query)
@@ -341,7 +341,7 @@ ColumnLayout {
                 anchors.fill:parent;anchors.margins:root.compact?10:16;spacing:9
                 RowLayout {
                     Layout.fillWidth:true
-                    Caption {text:"СЛЕДУЮЩЕЕ ДЕЙСТВИЕ";Layout.fillWidth:true;size:root.compact?12:14}
+                    Caption {text:qsTranslate("FlightScience", "NEXT ACTION");Layout.fillWidth:true;size:root.compact?12:14}
                     Line {text:root.body.dss?"DSS":"FSS";color:FlightTheme.good;size:12;strong:true}
                 }
                 Flickable {
@@ -355,36 +355,36 @@ ColumnLayout {
                             ColumnLayout {
                                 id:summary;x:10;y:8;width:parent.width-18;spacing:4
                                 Line { text:root.has?root.range():root.counter;size:root.compact?20:26;strong:true;Layout.fillWidth:true;fontSizeMode:Text.HorizontalFit;minimumPixelSize:14 }
-                                Note { text:root.estimate.covered?"Прогноз базы · "+root.estimate.covered+" из "+root.estimate.slots+" · без бонусов":root.has?"Для оценки недостаточно данных":root.empty;size:13 }
-                                Line { text:root.num(root.dataSet.bio_bodies)+"  ·  "+root.num(root.dataSet.signals," био");size:19;strong:true;color:FlightTheme.bright }
-                                Note {text:"Тела и сигналы в системе";size:13}
+                                Note { text:root.estimate.covered?qsTranslate("FlightScience", "Estimated base · ")+root.estimate.covered+qsTranslate("FlightScience", " of ")+root.estimate.slots+qsTranslate("FlightScience", " · excluding bonuses"):root.has?qsTranslate("FlightScience", "Insufficient data for estimate"):root.empty;size:13 }
+                                Line { text:root.num(root.dataSet.bio_bodies)+"  ·  "+root.num(root.dataSet.signals,qsTranslate("FlightScience", " bio"));size:19;strong:true;color:FlightTheme.bright }
+                                Note {text:qsTranslate("FlightScience", "System bodies and signals");size:13}
                             }
                         }
-                        Caption {visible:root.has;text:root.shortName(root.body)+"  ·  "+root.num(root.body.arrival_ls," св. с.");Layout.fillWidth:true}
-                        Note {text:!root.has?(root.dataSet.state==="empty"?"Можно лететь дальше":"Проверьте систему в FSS"):root.body.landable!==true?"Проверьте посадку":root.body.dss?"Сравните ценность видов":"Уточните сигналы DSS";size:root.compact?17:21;strong:true;color:FlightTheme.paper}
-                        Note { visible:root.has;text:(root.body.reason||"")+(root.body.travel==="far" && root.body.rank!==3?" · дальний перелёт":"") }
+                        Caption {visible:root.has;text:root.shortName(root.body)+"  ·  "+root.num(root.body.arrival_ls,qsTranslate("FlightScience", " ls"));Layout.fillWidth:true}
+                        Note {text:!root.has?(root.dataSet.state==="empty"?qsTranslate("FlightScience", "Clear to move on"):qsTranslate("FlightScience", "Scan system with FSS")):root.body.landable!==true?qsTranslate("FlightScience", "Check landing"):root.body.dss?qsTranslate("FlightScience", "Compare species values"):qsTranslate("FlightScience", "Check signals with DSS");size:root.compact?17:21;strong:true;color:FlightTheme.paper}
+                        Note { visible:root.has;text:(root.body.reason||"")+(root.body.travel==="far" && root.body.rank!==3?qsTranslate("FlightScience", " · long flight"):"") }
                         FlightButton {
                             objectName:"scienceGuide";Layout.fillWidth:true;implicitHeight:46
                             visible:root.has;enabled:root.flight.active===true && (root.body.landable===true || selected)
                             selected:root.target===root.body.body_id
-                            text:selected?"Снять цель":"К цели"
+                            text:selected?qsTranslate("FlightScience", "Clear target"):qsTranslate("FlightScience", "Go to target")
                             contentItem:Line { text:parent.text;horizontalAlignment:Text.AlignHCenter;strong:true }
                             background:FlightFrame {arrow:true;cut:15;selected:true;focused:parent.visualFocus;lit:parent.hovered}
                             onClicked:panel.selectScienceBody(root.address,selected?"":root.body.body_id)
                         }
-                        Note {visible:root.has && root.target===root.body.body_id;text:"Цель HUD выбрана · отметьте тело в игре";color:FlightTheme.good}
+                        Note {visible:root.has && root.target===root.body.body_id;text:qsTranslate("FlightScience", "HUD target set · select body in game");color:FlightTheme.good}
                         Rule {visible:root.has}
-                        Note {visible:root.has;text:(root.body.kind==="moon"?"Спутник · ":"")+(({"Icy body":"Ледяное тело","Rocky body":"Каменистое тело","High metal content body":"Богатое металлами тело","Rocky ice body":"Каменисто-ледяное тело"})[root.body.subtype]||root.body.subtype||"Тип неизвестен")+"  ·  "+(typeof root.body.gravity_g==="number"?root.body.gravity_g.toLocaleString(Qt.locale("ru_RU"),"f",3)+" g":"—")+"  ·  "+root.num(root.body.temperature_k," K");color:FlightTheme.paper}
-                        Note {visible:root.has;text:"Посадка  "+root.flag(root.body.landable)+"   ·   Высадка ранее  "+root.flag(root.body.footfalled)}
-                        Note {visible:root.has;text:"Открыто ранее  "+root.flag(root.body.discovered)+"   ·   Карта ранее  "+root.flag(root.body.mapped)}
-                        Note {visible:typeof root.body.probes==="number";text:"Зондов  "+root.num(root.body.probes)+"   ·   Порог  "+root.num(root.body.efficiency_target)}
-                        Note {visible:root.has && !!root.body.previous_visit;text:"Сведения прошлого визита · проверьте в FSS";color:FlightTheme.caution}
-                        Note {visible:root.has && root.genera.length>0;text:"Роды DSS · "+root.genusText()}
+                        Note {visible:root.has;text:(root.body.kind==="moon"?qsTranslate("FlightScience", "Moon · "):"")+(({"Icy body":qsTranslate("FlightScience", "Icy body"),"Rocky body":qsTranslate("FlightScience", "Rocky body"),"High metal content body":qsTranslate("FlightScience", "High metal content body"),"Rocky ice body":qsTranslate("FlightScience", "Rocky ice body")})[root.body.subtype]||root.body.subtype||qsTranslate("FlightScience", "Unknown type"))+"  ·  "+(typeof root.body.gravity_g==="number"?root.body.gravity_g.toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"),"f",3)+" g":"—")+"  ·  "+root.num(root.body.temperature_k," K");color:FlightTheme.paper}
+                        Note {visible:root.has;text:qsTranslate("FlightScience", "Landing  ")+root.flag(root.body.landable)+qsTranslate("FlightScience", "   ·   First Footfall already claimed  ")+root.flag(root.body.footfalled)}
+                        Note {visible:root.has;text:qsTranslate("FlightScience", "Previously discovered  ")+root.flag(root.body.discovered)+qsTranslate("FlightScience", "   ·   Previously mapped  ")+root.flag(root.body.mapped)}
+                        Note {visible:typeof root.body.probes==="number";text:qsTranslate("FlightScience", "Probes  ")+root.num(root.body.probes)+qsTranslate("FlightScience", "   ·   Target  ")+root.num(root.body.efficiency_target)}
+                        Note {visible:root.has && !!root.body.previous_visit;text:qsTranslate("FlightScience", "Previous visit · verify in FSS");color:FlightTheme.caution}
+                        Note {visible:root.has && root.genera.length>0;text:qsTranslate("FlightScience", "DSS genera · ")+root.genusText()}
                         Repeater {
                             model:root.body.observations||[]
-                            Note {required property var modelData;text:"Журнал · "+(modelData.species_name||modelData.species||"Вид неизвестен")+" · "+(modelData.variant_name||modelData.variant||"Вариант неизвестен");color:FlightTheme.good}
+                            Note {required property var modelData;text:qsTranslate("FlightScience", "Journal · ")+(modelData.species_name||qsTranslate("FlightScience", "Species unknown"))+" · "+(modelData.variant_name||qsTranslate("FlightScience", "Variant unknown"));color:FlightTheme.good}
                         }
-                        Note {visible:root.details;text:"Journal · "+Theme.observationTime(root.body.source_time||root.dataSet.source_time)+"\nEDEXO 571ee1a · bahuckel · CC BY-NC-SA 3.0\nУсловия проверяются частично. Диапазон по подходящим видам, один вид на род. Выплата и бонус первой продажи не подтверждены."}
+                        Note {visible:root.details;text:"Journal · "+Theme.observationTime(root.body.source_time||root.dataSet.source_time)+qsTranslate("FlightScience", "\nEDEXO 571ee1a · bahuckel · CC BY-NC-SA 3.0\nPartial habitat check. Range covers matching species, one per genus. Payout and first sale bonus unconfirmed.")}
                         Repeater {
                             model:root.details?root.candidates:[]
                             FlightButton { required property int index;required property var modelData;Layout.fillWidth:true;typeSize:12;text:modelData.name;selected:index===root.species;onClicked:root.species=index }
@@ -392,7 +392,7 @@ ColumnLayout {
                     }
                 }
                 Rule {}
-                FlightButton {text:root.details?"Свернуть":"Виды и оценка";glyph:"info";onClicked:root.details=!root.details}
+                FlightButton {text:root.details?qsTranslate("FlightScience", "Collapse"):qsTranslate("FlightScience", "Species and value");glyph:"info";onClicked:root.details=!root.details}
             }
         }
     }

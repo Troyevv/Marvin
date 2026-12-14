@@ -118,7 +118,7 @@ Item {
         travelling: passage.moving
         activity: passage.activity
         interactive: passage.canOpen || passage.page === "briefing" || passage.moving
-        actionText: passage.page === "overview" ? "Открыть ежедневный брифинг" : "Вернуться к обзору"
+        actionText: passage.page === "overview" ? qsTranslate("DotPassage", "Open daily briefing") : qsTranslate("DotPassage", "Return to overview")
         onActivated: {
             // Coalesce a double click during the smile. During flight the same Dot can turn back.
             if (joyHold.running) return;

@@ -1,5 +1,7 @@
 """One event-driven Windows MTA. Only immutable snapshots cross to the runtime."""
 
+from marvin.core.language import tr
+
 import asyncio
 import base64
 import os
@@ -21,7 +23,7 @@ def source_label(app):
         label = package.split("_", 1)[0].split(".")[-1] if component.lower() == "app" else component.split(".")[-1]
     else:
         label = app[:-4] if app.casefold().endswith(".exe") else app.split(".", 1)[0]
-    return clean(label)[:60] if label and not any(ch in label for ch in ":/\\") else "Плеер"
+    return clean(label)[:60] if label and not any(ch in label for ch in ":/\\") else tr("media.service", "Player")
 
 
 def timeline_state(source):
@@ -155,7 +157,7 @@ class Session:
         if duplicate:
             self.sound = self.device = None
             self.checked = 0
-            self.volume_reason = "У приложения несколько медиасессий. Закройте лишние сессии."
+            self.volume_reason = tr("media.service", "Multiple media sessions for this app. Close extra sessions.")
         elif not self.checked or (service.mixing_until > time.monotonic() and time.monotonic() - self.checked > 1.5):
             reasons = []
             self.sound = audio.mixer(self.app, reasons=reasons)
@@ -247,9 +249,9 @@ class Media:
                 finally:
                     uninit_apartment()
             else:
-                self.publish({"error": "Медиасессии доступны в Windows."})
+                self.publish({"error": tr("media.service", "Media sessions require Windows.")})
         except Exception:
-            self.publish({"error": "Не удалось подключиться к медиасессиям Windows."})
+            self.publish({"error": tr("media.service", "Could not connect to Windows media sessions.")})
 
     def publish(self, view):
         current = dict(view, collecting=self.collecting, library=self.library)
@@ -279,7 +281,7 @@ class Media:
                         async with self.lock:
                             await self.sample()
                     except Exception:
-                        self.publish({"error": "Источник музыки временно недоступен."})
+                        self.publish({"error": tr("media.service", "Music source temporarily unavailable.")})
                     if not self.stopping:
                         try:
                             await asyncio.wait_for(self.wake.wait(), 3 if self.sessions else None)
@@ -348,7 +350,7 @@ class Media:
 
     async def sample(self):
         if not self.manager:
-            self.publish({"error": "Windows не предоставила доступ к медиасессиям."})
+            self.publish({"error": tr("media.service", "Windows denied access to media sessions.")})
             return
         live = list(self.manager.get_sessions())
         for s in self.sessions[:]:
@@ -386,7 +388,7 @@ class Media:
             except Exception:
                 s.observer.last = None
                 if s.id == self.selected:
-                    view = {"selected": s.id, "error": "Плеер не передал данные сессии."}
+                    view = {"selected": s.id, "error": tr("media.service", "Player supplied no session data.")}
             # A background player can take the entire metadata timeout.
             # Do not keep the selected track waiting for its thumbnail.
             if s.id == self.selected and len(self.sessions) > 1:
@@ -411,7 +413,7 @@ class Media:
         if cmd.action == "games":
             return {"games": self.games}
         if not self.loop or not self.loop.is_running():
-            return {"error": "Медиасессии Windows недоступны."}
+            return {"error": tr("media.service", "Windows media sessions unavailable.")}
         future = asyncio.run_coroutine_threadsafe(self.command(cmd), self.loop)
         return await asyncio.wrap_future(future)
 
@@ -460,4 +462,4 @@ class Media:
                     async with asyncio.timeout(3):
                         if await session.control(cmd):
                             return {}
-            return {"error": "Источник изменился или отклонил действие."}
+            return {"error": tr("media.service", "Source changed or rejected action.")}

@@ -19,8 +19,8 @@ ColumnLayout {
             id: metrics
             model: entries.length
             readonly property var entries: facts.kind === "metrics" ? facts.dataBlock.items : facts.kind === "comparison" ?
-                [{label:facts.dataBlock.label + " · До", value:facts.dataBlock.before, unit:facts.dataBlock.unit},
-                 {label:facts.dataBlock.label + " · После", value:facts.dataBlock.after, unit:facts.dataBlock.unit}] : []
+                [{label:facts.dataBlock.label + qsTranslate("ResponseFacts", " · Before"), value:facts.dataBlock.before, unit:facts.dataBlock.unit},
+                 {label:facts.dataBlock.label + qsTranslate("ResponseFacts", " · After"), value:facts.dataBlock.after, unit:facts.dataBlock.unit}] : []
             ColumnLayout {
                 id: metric
                 required property int index
@@ -63,7 +63,7 @@ ColumnLayout {
             ColumnLayout {
                 Layout.fillWidth: true; spacing: 2
                 Txt { Layout.fillWidth: true; text: modelData.label; strong: true; size: facts.textSize }
-                Txt { Layout.fillWidth: true; text: ({pending:"Ожидается",running:"Выполняется",success:"Завершено",error:"Ошибка",skipped:"Пропущено"})[modelData.state] + (modelData.detail ? " · " + modelData.detail : ""); size: facts.textSize-1; color: Theme.muted }
+                Txt { Layout.fillWidth: true; text: ({pending:qsTranslate("ResponseFacts", "Expected"),running:qsTranslate("ResponseFacts", "Running"),success:qsTranslate("ResponseFacts", "Complete"),error:qsTranslate("ResponseFacts", "Error"),skipped:qsTranslate("ResponseFacts", "Skipped")})[modelData.state] + (modelData.detail ? " · " + modelData.detail : ""); size: facts.textSize-1; color: Theme.muted }
             }
         }
     }

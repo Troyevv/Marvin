@@ -49,7 +49,7 @@ def document(name, protected=()):
     p = PurePosixPath(name)
     if any(name == entry or name.startswith(entry + "/") for entry in (*RUNTIME_DOCS, *protected)):
         return False
-    if name in {"README.md", "DEVELOPMENT.md", "ROADMAP.md", "AGENTS.md", "design-qa.md"}:
+    if name in {"README.md", "README.en.md", "DEVELOPMENT.md", "ROADMAP.md", "AGENTS.md", "design-qa.md"}:
         return True
     if p.parts[:1] != ("docs",):
         return False
@@ -75,6 +75,10 @@ def plan(paths, protected=()):
     for name in paths:
         path = PurePosixPath(name)
         if document(name, protected):
+            continue
+        if (path.suffix in {".qm", ".ts", ".po", ".mo"} or path.name in {"language.py", "LanguageChoice.qml",
+                "test_language.py", "i18n.py", "i18n-literals.json"} or "locales" in path.parts):
+            full = True
             continue
         # Author-owned fragments are validated on Linux for every PR.
         if path.parts[:1] == ("changes",) and len(path.parts) == 3 and path.suffix == ".json":

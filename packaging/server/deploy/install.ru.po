@@ -1,0 +1,249 @@
+# Russian translations for Marvin.
+# Copyright (C) 2026 Marvin contributors
+# This file is distributed under the same license as the Marvin project.
+# Marvin contributors, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Marvin 1\n"
+"Report-Msgid-Bugs-To: https://github.com/Troyevv/Marvin/issues\n"
+"POT-Creation-Date: 2026-12-14 00:00+0000\n"
+"PO-Revision-Date: 2026-12-14 00:00+0000\n"
+"Last-Translator: Marvin contributors\n"
+"Language: ru\n"
+"Language-Team: ru\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.17.0\n"
+
+msgctxt "server.install"
+msgid ""
+"\n"
+"Marvin Server initial setup\n"
+"  1  Connect ChatGPT — allow it to read the server ID, version and status.\n"
+"     Connect the tunnel separately.\n"
+"  2  Use n8n tools — allow browsing the catalog and schemas, running registered\n"
+"     read workflows and handling operation requests. Requires n8n configuration.\n"
+"     Confirm registration separately.\n"
+"  3  Both options\n"
+"\n"
+"Permissions persist across restarts until revoked. Workflow changes and\n"
+"Linux access will remain disabled."
+msgstr ""
+"\n"
+"Первоначальная настройка Marvin Server\n"
+"  1  Подключить ChatGPT — разрешить чтение идентификатора, версии\n"
+"     и состояния сервера. Туннель подключается отдельно.\n"
+"  2  Использовать инструменты n8n — разрешить просмотр каталога и схем,\n"
+"     запуск зарегистрированных чтений и работу с заявками на операции.\n"
+"     Нужна настройка n8n. Регистрацию подтверждаете отдельно.\n"
+"  3  Обе возможности\n"
+"\n"
+"Права сохранятся после перезагрузки до отзыва. Изменения через workflow\n"
+"и доступ к Linux останутся закрыты."
+
+msgctxt "server.install"
+msgid ""
+"\n"
+"Setup cancelled. No permissions granted."
+msgstr ""
+"\n"
+"Настройка отменена. Права не выданы."
+
+msgctxt "server.install"
+msgid "A dedicated system account is required for "
+msgstr "Нужна отдельная системная учётная запись "
+
+msgctxt "server.install"
+msgid "A trusted SHA-256 digest is required"
+msgstr "Нужен доверенный SHA-256"
+
+msgctxt "server.install"
+msgid "Access configuration changed"
+msgstr "Конфигурация доступа изменилась"
+
+msgctxt "server.install"
+msgid "Access settings have changed. The owner must approve the change"
+msgstr "Изменились параметры доступа. Требуется решение владельца"
+
+msgctxt "server.install"
+msgid "Ambiguous unit file state. Check current, .next and both services"
+msgstr "Неоднозначное состояние unit-файлов. Сверьте current, .next и обе службы"
+
+msgctxt "server.install"
+msgid "Another source defines unit "
+msgstr "Другой источник unit "
+
+msgctxt "server.install"
+msgid "Check owner, type, permissions and drop-ins for "
+msgstr "Проверьте владельца, тип, права и drop-in для "
+
+#, python-brace-format
+msgctxt "server.install"
+msgid "Check ownership and permissions for {path}"
+msgstr "Проверьте владельца и права {path}"
+
+msgctxt "server.install"
+msgid "Check the route secret"
+msgstr "Проверьте секрет маршрута"
+
+msgctxt "server.install"
+msgid "Connect Desktop or revoke access"
+msgstr "Подключить Desktop или отозвать доступ"
+
+msgctxt "server.install"
+msgid "External access is disabled. The owner must approve the connection."
+msgstr "Внешний вход не включён. Для подключения требуется решение владельца."
+
+msgctxt "server.install"
+msgid "Found a drop-in for "
+msgstr "Найден drop-in для "
+
+msgctxt "server.install"
+msgid "Git SHA missing"
+msgstr "Нет Git SHA"
+
+msgctxt "server.install"
+msgid "Grant the selected permissions permanently? [yes, Enter for no] > "
+msgstr "Выдать выбранные права постоянно? [да/yes, Enter — нет] > "
+
+msgctxt "server.install"
+msgid "Initial setup interrupted. The same verified package and a valid .bootstrap link are required"
+msgstr "Прервана первичная подготовка. Нужна та же проверенная поставка и исправная .bootstrap"
+
+msgctxt "server.install"
+msgid "Initial setup keys do not match"
+msgstr "Различаются ключи первичной установки"
+
+msgctxt "server.install"
+msgid "Install or update Marvin Server"
+msgstr "Установка и обновление Marvin Server"
+
+msgctxt "server.install"
+msgid "Installation configuration missing"
+msgstr "Утрачена конфигурация установки"
+
+#, python-brace-format
+msgctxt "server.install"
+msgid "Installation incomplete ({exc}). Check service status and the snapshot."
+msgstr "Установка не завершена ({exc}). Проверьте состояние служб и снимок."
+
+msgctxt "server.install"
+msgid "Invalid local secret"
+msgstr "Неверный локальный секрет"
+
+msgctxt "server.install"
+msgid "Invalid package file: "
+msgstr "Неверный файл поставки "
+
+msgctxt "server.install"
+msgid "Invalid tunnel-client"
+msgstr "Неверный tunnel-client"
+
+msgctxt "server.install"
+msgid "Marvin Server must be installed"
+msgstr "Требуется установленный Marvin Server"
+
+msgctxt "server.install"
+msgid "Marvin Server ready. Git SHA"
+msgstr "Marvin Server готов. Git SHA"
+
+msgctxt "server.install"
+msgid "Missing execute permission for "
+msgstr "Нет права запуска "
+
+msgctxt "server.install"
+msgid "No interactive console. No permissions granted."
+msgstr "Нет интерактивной консоли. Права не выданы."
+
+msgctxt "server.install"
+msgid "No permissions granted."
+msgstr "Права не выданы."
+
+msgctxt "server.install"
+msgid "Only the tunnel ID is expected"
+msgstr "Ожидается только ID туннеля"
+
+msgctxt "server.install"
+msgid "Publication interrupted. The same verified package and a valid .next link are required"
+msgstr "Незавершённая публикация. Нужна та же проверенная поставка и исправная ссылка .next"
+
+msgctxt "server.install"
+msgid "Requires root and Debian 13 amd64 with systemd"
+msgstr "Нужны root и Debian 13 amd64 с systemd"
+
+msgctxt "server.install"
+msgid "Select 1, 2 or 3 (Enter to skip) > "
+msgstr "Выберите 1, 2 или 3 (Enter — пропустить) > "
+
+msgctxt "server.install"
+msgid "Selected permissions saved."
+msgstr "Выбранные права сохранены."
+
+msgctxt "server.install"
+msgid "Service account missing"
+msgstr "Утрачена учётная запись службы"
+
+msgctxt "server.install"
+msgid "Service names already in use"
+msgstr "Имена служб уже заняты"
+
+msgctxt "server.install"
+msgid "Setup interrupted. Check the list of connected devices."
+msgstr "Настройка прервана. Сверьте список подключённых устройств."
+
+msgctxt "server.install"
+msgid "Specify the archive and SHA-256 digest"
+msgstr "Укажите архив и SHA-256"
+
+msgctxt "server.install"
+msgid "The .next link has changed"
+msgstr "Изменилась ссылка .next"
+
+msgctxt "server.install"
+msgid "The data directory appeared during installation"
+msgstr "Каталог данных появился во время установки"
+
+msgctxt "server.install"
+msgid "The package SHA-256 digest does not match"
+msgstr "SHA-256 поставки не совпадает"
+
+msgctxt "server.install"
+msgid "The saved version differs from the verified package"
+msgstr "Сохранённая версия отличается от проверенной поставки"
+
+msgctxt "server.install"
+msgid "The service is running. Some permissions may already have been granted. Check with runuser -u marvin -- /opt/marvin-server/current/marvin-serverctl policy list"
+msgstr "Служба запущена. Часть прав могла сохраниться. Проверьте runuser -u marvin -- /opt/marvin-server/current/marvin-serverctl policy list"
+
+msgctxt "server.install"
+msgid "The services require different UIDs"
+msgstr "Требуются разные UID"
+
+msgctxt "server.install"
+msgid "Unexpected access settings during initial setup"
+msgstr "Посторонние параметры доступа при начальной установке"
+
+msgctxt "server.install"
+msgid "Unit files changed during installation"
+msgstr "Unit-файлы изменились во время установки"
+
+msgctxt "server.install"
+msgid "Unrecognized installation"
+msgstr "Неизвестная установка"
+
+#, python-brace-format
+msgctxt "server.install"
+msgid "Unsafe file: {path}"
+msgstr "Небезопасный файл {path}"
+
+msgctxt "server.install"
+msgid "Username already in use: "
+msgstr "Имя пользователя уже занято "
+
+#, python-brace-format
+msgctxt "server.install"
+msgid "{path} already exists. Check the previous installation"
+msgstr "Уже существует {path}. Проверьте прежнюю установку"

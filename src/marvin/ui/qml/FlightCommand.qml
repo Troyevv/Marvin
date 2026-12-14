@@ -26,23 +26,23 @@ Window {
     readonly property var ui:panel.flightUi || ({})
     readonly property string section:ui.section || "navigation"
     readonly property var sections:[
-        {key:"navigation",title:"Навигация",glyph:"rocket"},
-        {key:"missions",title:"Миссии",glyph:"list-checks"},
-        {key:"research",title:"Исследования",glyph:"planet"},
-        {key:"port",title:"Станции",glyph:"cube"},
-        {key:"ship",title:"Корабль",glyph:"gear-six"},
-        {key:"combat",title:"Бой",glyph:"crosshair"},
-        {key:"advice",title:"Помощник",glyph:"pulse"},
-        {key:"encyclopedia",title:"Энциклопедия",glyph:"book-open"}
+        {key:"navigation",title:qsTranslate("FlightCommand", "Navigation"),glyph:"rocket"},
+        {key:"missions",title:qsTranslate("FlightCommand", "Missions"),glyph:"list-checks"},
+        {key:"research",title:qsTranslate("FlightCommand", "Research"),glyph:"planet"},
+        {key:"port",title:qsTranslate("FlightCommand", "Stations"),glyph:"cube"},
+        {key:"ship",title:qsTranslate("FlightCommand", "Ship"),glyph:"gear-six"},
+        {key:"combat",title:qsTranslate("FlightCommand", "Combat"),glyph:"crosshair"},
+        {key:"advice",title:qsTranslate("FlightCommand", "Assistant"),glyph:"pulse"},
+        {key:"encyclopedia",title:qsTranslate("FlightCommand", "Encyclopaedia"),glyph:"book-open"}
     ]
     readonly property var currentSection:sections.find(s=>s.key===section) || sections[0]
     readonly property var destinations:({
-        missions:{title:"Контракты и сроки",description:"Активные задания, подтверждённый прогресс и история изменений доступны в EDGPT.",action:"Открыть миссии",note:"Зачёт цели отображается только при подтверждении из игрового журнала."},
-        research:{title:"Исследования и открытия",description:"Подтверждённые наблюдения за системами, телами и образцами доступны в общей хронологии EDGPT.",action:"Открыть хронологию",note:"Неизвестные виды и результаты анализа не достраиваются по числу сигналов."},
-        port:{title:"Назначение и посещения",description:"События посещения систем и станций доступны в общей хронологии EDGPT.",action:"Открыть хронологию",note:"Старый снимок станции не подтверждает текущий запас, цену или доступность услуг."},
-        ship:{title:"Корабль и оснащение",description:"Текущая известная конфигурация корабля, оборудование и материалы доступны в EDGPT.",action:"Открыть корабль",note:"Состояние оборудования сохраняет время исходного наблюдения."},
-        combat:{title:"Подтверждённые боевые события",description:"Награды и подтверждённые боевые события доступны в общей хронологии EDGPT.",action:"Открыть хронологию",note:"Ваучер и выплата различаются; награда не доказывает зачёт конкретной миссии."},
-        advice:{title:"Контекст вашего полёта",description:"В этом Command работает навигация. Личный справочник и сохранённые наблюдения доступны в EDGPT.",action:"Открыть справочник",note:"Управление игровыми планами и предложения по их изменению пока недоступны."}
+        missions:{title:qsTranslate("FlightCommand", "Contracts and deadlines"),description:qsTranslate("FlightCommand", "See active missions, confirmed progress and changes in EDGPT."),action:qsTranslate("FlightCommand", "Open missions"),note:qsTranslate("FlightCommand", "Progress counts only when confirmed by the Journal.")},
+        research:{title:qsTranslate("FlightCommand", "Exploration and discoveries"),description:qsTranslate("FlightCommand", "See confirmed systems, bodies and samples in the EDGPT timeline."),action:qsTranslate("FlightCommand", "Open timeline"),note:qsTranslate("FlightCommand", "Signal counts alone cannot identify species or analysis results.")},
+        port:{title:qsTranslate("FlightCommand", "Destination and visits"),description:qsTranslate("FlightCommand", "See system and station visits in the EDGPT timeline."),action:qsTranslate("FlightCommand", "Open timeline"),note:qsTranslate("FlightCommand", "An old station snapshot cannot confirm current stock, prices or services.")},
+        ship:{title:qsTranslate("FlightCommand", "Ship and Outfitting"),description:qsTranslate("FlightCommand", "See last known loadout, equipment and materials in EDGPT."),action:qsTranslate("FlightCommand", "Open ship"),note:qsTranslate("FlightCommand", "Equipment status retains the original observation time.")},
+        combat:{title:qsTranslate("FlightCommand", "Confirmed combat events"),description:qsTranslate("FlightCommand", "See rewards and confirmed combat events in the EDGPT timeline."),action:qsTranslate("FlightCommand", "Open timeline"),note:qsTranslate("FlightCommand", "Vouchers and payouts are distinct. Rewards do not confirm mission progress.")},
+        advice:{title:qsTranslate("FlightCommand", "Flight context"),description:qsTranslate("FlightCommand", "Command provides navigation. See your personal notebook and saved observations in EDGPT."),action:qsTranslate("FlightCommand", "Open notebook"),note:qsTranslate("FlightCommand", "Game plan management and suggested changes are currently unavailable.")}
     })
     width:availableWidth
     height:availableHeight
@@ -102,7 +102,7 @@ Window {
                                 Txt { text:"EDGPT";size:23;strong:true;font.letterSpacing:1.2;color:FlightTheme.paper }
                                 Txt { text:Theme.profile.toUpperCase();size:23;strong:true;font.letterSpacing:1.2;color:FlightTheme.ink }
                             }
-                            Txt { visible:content.width>530;text:"COMMAND / БОРТОВОЙ ПОМОЩНИК";size:12;font.letterSpacing:1.45;color:FlightTheme.bright }
+                            Txt { visible:content.width>530;text:qsTranslate("FlightCommand", "COMMAND / FLIGHT ASSISTANT");size:12;font.letterSpacing:1.45;color:FlightTheme.bright }
                         }
                     }
                     FlightTabs {
@@ -113,7 +113,7 @@ Window {
                     Item { visible:content.narrow;Layout.fillWidth:true }
                     FlightButton {
                         objectName:"flightCloseButton"
-                        text:"Закрыть";glyph:"caret-left";hint:"Закрыть Command · Esc"
+                        text:qsTranslate("FlightCommand", "Close");glyph:"caret-left";hint:qsTranslate("FlightCommand", "Close Command · Esc")
                         onClicked:panel.closeFlightCommand()
                     }
                 }
@@ -128,7 +128,7 @@ Window {
                     Layout.fillWidth:true;spacing:8
                     Glyph { symbol:"info";color:FlightTheme.caution;Layout.preferredWidth:17;Layout.preferredHeight:17 }
                     Txt {
-                        text:command.flight.reason_text || (command.flight.status==="last_known"?"Последние известные данные. Текущий игровой контекст не подтверждён.":"Актуальная игровая сессия ещё не подтверждена.")
+                        text:command.flight.reason_text || (command.flight.status==="last_known"?qsTranslate("FlightCommand", "Last known data. Current game context unconfirmed."):qsTranslate("FlightCommand", "Active game session not yet confirmed."))
                         color:FlightTheme.caution;size:13;Layout.fillWidth:true
                     }
                 }
@@ -143,17 +143,17 @@ Window {
                         Glyph { symbol:"flag";color:FlightTheme.ink }
                         ColumnLayout {
                             Layout.fillWidth:true;spacing:2
-                            Txt { objectName:"stationGuideTitle"; text:"Цель выбрана · "+(guide.target.system||"")+" · "+(guide.target.name||"");strong:true;color:FlightTheme.paper;Layout.fillWidth:true;maximumLineCount:1;elide:Text.ElideRight }
+                            Txt { objectName:"stationGuideTitle"; text:qsTranslate("FlightCommand", "Target selected · ")+(guide.target.system||"")+" · "+(guide.target.name||"");strong:true;color:FlightTheme.paper;Layout.fillWidth:true;maximumLineCount:1;elide:Text.ElideRight }
                             Txt {
                                 objectName:"stationGuideStatus"
-                                text: !command.flight.active ? "Нет подтверждения игровой сессии" :
-                                    (panel.stations.state.guideError || (guide.target.clipboard==="failed"?"Не удалось скопировать систему · ":
-                                    command.flight.guide_confirmation && guide.target.clipboard==="copied"?"Система скопирована · ":"") + (command.flight.guide_note||""))
+                                text: !command.flight.active ? qsTranslate("FlightCommand", "Game session unconfirmed") :
+                                    (panel.stations.state.guideError || (guide.target.clipboard==="failed"?qsTranslate("FlightCommand", "Could not copy system · "):
+                                    command.flight.guide_confirmation && guide.target.clipboard==="copied"?qsTranslate("FlightCommand", "System copied · "):"") + (command.flight.guide_note||""))
                                 maximumLineCount:2;elide:Text.ElideRight
                                 color:FlightTheme.bright;size:14;Layout.fillWidth:true
                             }
                         }
-                        FlightButton { text:"Снять цель";onClicked:panel.stations.release() }
+                        FlightButton { text:qsTranslate("FlightCommand", "Clear target");onClicked:panel.stations.release() }
                     }
                 }
                 Loader {
@@ -167,18 +167,18 @@ Window {
                     Layout.fillWidth:true;spacing:10
                     Glyph { symbol:command.flight.status==="current"?"check-circle":"clock";color:command.flight.status==="current"?FlightTheme.ink:FlightTheme.muted;Layout.preferredWidth:16;Layout.preferredHeight:16 }
                     Txt {
-                        text:(command.flight.system || "Система неизвестна")+"  ·  "+(command.flight.commander || "Командир не определён")
+                        text:(command.flight.system || qsTranslate("FlightCommand", "System unknown"))+"  ·  "+(command.flight.commander || qsTranslate("FlightCommand", "Commander unknown"))
                         size:14;color:FlightTheme.muted;Layout.fillWidth:true;maximumLineCount:1;elide:Text.ElideRight
                     }
-                    FlightButton { text:"Источники";glyph:"info";typeSize:14;selected:command.sourceExpanded;onClicked:command.sourceExpanded=!command.sourceExpanded }
+                    FlightButton { text:qsTranslate("FlightCommand", "Sources");glyph:"info";typeSize:14;selected:command.sourceExpanded;onClicked:command.sourceExpanded=!command.sourceExpanded }
                 }
                 ColumnLayout {
                     visible:command.sourceExpanded
                     Layout.fillWidth:true;spacing:5
-                    Txt { text:"Игра → локальная телеметрия EDGPT. Время наблюдения: "+Theme.observationTime(command.flight.source_time);size:14;color:FlightTheme.muted;Layout.fillWidth:true }
-                    Txt { visible:command.section==="encyclopedia";text:"Journal содержит только локальные наблюдения. Spansh доступен по запросу с локального разрешения. Даты и ограничения приведены в досье.";size:14;color:FlightTheme.bright;Layout.fillWidth:true }
-                    Txt { visible:command.section==="navigation";text:"Маршрут: "+Theme.observationTime((command.flight.route || {}).source_time)+"  ·  Подтверждённый переход: "+Theme.observationTime((command.flight.route || {}).progress_time);size:14;color:FlightTheme.muted;Layout.fillWidth:true }
-                    Txt { visible:command.section==="navigation";text:"Выбор системы и масштаб меняют только просмотр. Маршрут в игре остаётся под вашим управлением.";size:14;color:FlightTheme.bright;Layout.fillWidth:true }
+                    Txt { text:qsTranslate("FlightCommand", "Game → local EDGPT telemetry. Observed: ")+Theme.observationTime(command.flight.source_time);size:14;color:FlightTheme.muted;Layout.fillWidth:true }
+                    Txt { visible:command.section==="encyclopedia";text:qsTranslate("FlightCommand", "Journal contains only local observations. Spansh requires local permission for queries. See details for dates and limitations.");size:14;color:FlightTheme.bright;Layout.fillWidth:true }
+                    Txt { visible:command.section==="navigation";text:qsTranslate("FlightCommand", "Route: ")+Theme.observationTime((command.flight.route || {}).source_time)+qsTranslate("FlightCommand", "  ·  Confirmed jump: ")+Theme.observationTime((command.flight.route || {}).progress_time);size:14;color:FlightTheme.muted;Layout.fillWidth:true }
+                    Txt { visible:command.section==="navigation";text:qsTranslate("FlightCommand", "Selecting a system and zooming only change the view. You control the route in game.");size:14;color:FlightTheme.bright;Layout.fillWidth:true }
                 }
             }
         }
@@ -238,7 +238,7 @@ Window {
                     Txt { text:destination.description || "";size:16;color:FlightTheme.muted;Layout.fillWidth:true }
                     Item { Layout.fillHeight:true }
                     Txt { text:destination.note || "";size:14;color:FlightTheme.muted;Layout.fillWidth:true }
-                    FlightButton { text:destination.action || "Открыть EDGPT";glyph:"arrow-square-out";onClicked:panel.openFlightSectionDetail(command.section) }
+                    FlightButton { text:destination.action || qsTranslate("FlightCommand", "Open EDGPT");glyph:"arrow-square-out";onClicked:panel.openFlightSectionDetail(command.section) }
                 }
             }
         }

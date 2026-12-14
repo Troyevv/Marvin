@@ -1,4 +1,7 @@
 """Read release history by package. Only authenticated bytes reach the panel."""
+
+from marvin.core.language import Notice, current, render, tr
+import httpx
 import base64
 import json
 
@@ -42,7 +45,7 @@ class History:
             if http is None:
                 raise
         if http is None:
-            raise UpdateError("Сохранённое описание недоступно")
+            raise UpdateError(Notice("updates.history", "Saved description unavailable"))
         raw = small(http, self.locate(version, notes.ASSET), notes.LIMIT)
         sig = None if digest else small(http, self.locate(version, notes.ASSET + ".sig"), 128)
         doc = verify(raw, sig)
@@ -51,6 +54,36 @@ class History:
         if sig:
             atomic_write(signature, sig)
         return doc
+
+    def translations(self, doc, http=None):
+        """Only verified translations may supplement the built-in, signed package."""
+        local = notes.local_translations()
+        if all(key in local and local[key][0] == owner[1] for key, owner in doc["owners"].items()):
+            return local
+        version = doc["version"]
+        path = self.directory / (version + ".en.json")
+        signature = path.with_suffix(".sig")
+
+        def verify(raw, sig):
+            self.key.verify(base64.b64decode(sig.strip(), validate=True), raw)
+            return notes.validate_english(notes.decode(raw), doc)
+
+        try:
+            if path.stat().st_size <= notes.LIMIT and signature.stat().st_size <= 128:
+                return local | verify(path.read_bytes(), signature.read_bytes())
+        except (OSError, ValueError, InvalidSignature):
+            pass
+        if http is not None:
+            try:
+                raw = small(http, self.locate(version, notes.ENGLISH), notes.LIMIT)
+                sig = small(http, self.locate(version, notes.ENGLISH + ".sig"), 128)
+                translated = verify(raw, sig)
+                atomic_write(path, raw)
+                atomic_write(signature, sig)
+                return local | translated
+            except (OSError, ValueError, InvalidSignature, httpx.HTTPError):
+                pass
+        return local
 
     def legacy(self, version, revision=None, http=None, supplied=None):
         """Cache an old signed v1 summary only if its manifest predates structured notes."""
@@ -108,7 +141,7 @@ class History:
             entries = []
             message = ""
             if doc is None:
-                message = "Для этой версии нет подробного описания."
+                message = Notice("updates.history", "No detailed description for this version.")
             else:
                 wanted = set(doc["active"]) - seen
                 for origin in sorted({doc["owners"][i][0] for i in wanted}, key=notes.version_key):
@@ -116,12 +149,44 @@ class History:
                 notes.require({e["id"] for e in entries} == wanted)
                 seen.update(wanted)
                 if not entries:
-                    message = "Новых пользовательских изменений нет."
+                    message = Notice("updates.history", "No new user-facing changes.")
             groups.append((tag, sorted(entries, key=notes.priority), message))
         return list(reversed(groups))
 
 
-def page_rows(groups, dates=None):
+def display_rows(rows):
+    rows = [dict(row, message=str(render(row["message"]))) if isinstance(row.get("message"), Notice)
+            else row for row in rows]
+    if current() == "ru":
+        return rows
+    categories = {
+        "important": tr("updates.history", "Important changes"),
+        "known_issue": tr("updates.history", "Known issues"),
+        "new": tr("updates.history", "New"),
+        "improved": tr("updates.history", "Improvements"),
+        "fixed": tr("updates.history", "Fixes"),
+    }
+    flags = {"incompatible": tr("updates.history", "Breaking change"),
+             "migration": tr("updates.history", "Migration"), "restart": tr("updates.history", "Restart")}
+    result = []
+    for row in rows:
+        if "message" in row:
+            if row.get("legacy"):
+                row = dict(row, original=True, message=tr("updates.history", "Release notes in Russian only"))
+            result.append(row)
+            continue
+        if "kind" not in row:
+            result.append(row)
+            continue
+        title, detail = row.get("english") or (
+            tr("updates.history", "Release notes in Russian only"),
+            tr("updates.history", "Open the original release notes on GitHub for details."))
+        result.append(dict(row, title=title, detail=detail, original=not row.get("english"),
+                           category=categories[row["kind"]], flags=" · ".join(flags[k] for k in row["flagIds"])))
+    return result
+
+
+def page_rows(groups, dates=None, translations=None):
     """Bound each status reply independently of the size of the complete history."""
     rows = []
     for version, items, message in groups:
@@ -129,7 +194,10 @@ def page_rows(groups, dates=None):
         if message:
             rows.append(dict(version=version, published=published, message=message))
         for item in items:
-            rows.append(dict(version=version, published=published, kind=item["category"], component=item["component"],
+            translation = (translations or notes.local_translations()).get(item.get("id"))
+            verified = translation and translation[0] == notes.checksum(notes.encode(item))
+            rows.append(dict(version=version, english=translation[1:] if verified else [],
+                             flagIds=[f for f in notes.FLAGS if f in item.get("flags", [])], published=published, kind=item["category"], component=item["component"],
                              module=notes.COMPONENTS.get(item["component"], item["component"]),
                              category=notes.CATEGORIES[item["category"]],
                              urgent=not notes.priority(item)[0], title=item["title"], detail=item["detail"],

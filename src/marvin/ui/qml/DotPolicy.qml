@@ -9,20 +9,20 @@ ColumnLayout {
     readonly property var prefs: controller.p
     readonly property string key: accessPage ? "allowed" : "categories"
     readonly property var chosen: prefs[key] || []
-    readonly property var catalog: Object.keys(Categories.labels)
+    readonly property var catalog: Object.keys(Categories.labels())
     readonly property var modes: ["daily", "always", "new"]
-    readonly property var frequencies: ["Раз в день", "Каждый полный запуск", "Только новый брифинг"]
+    readonly property var frequencies: [qsTranslate("DotPolicy", "Once a day"), qsTranslate("DotPolicy", "Every full launch"), qsTranslate("DotPolicy", "New briefing only")]
     spacing: 16
     DotHeader {
         Layout.fillWidth: true
-        kicker: page.accessPage ? "Доступ к данным" : "При открытии центра"
+        kicker: page.accessPage ? qsTranslate("DotPolicy", "Data access") : qsTranslate("DotPolicy", "When opening Control Center")
         icon: page.accessPage ? "shield-check" : "book-open"
-        title: page.accessPage ? (page.chosen.length ? "Выборочная передача" : "Выдача категорий закрыта") : !page.prefs.briefing ? "Брифинг выключен" : page.frequencies[page.modes.indexOf(page.prefs.frequency)] || "Частота не задана"
-        detail: page.accessPage ? "Клиенты Gateway получают только разрешённые категории и только с действующим правом." : "После фирменного запуска центр откроет сводку по выбранному правилу."
+        title: page.accessPage ? (page.chosen.length ? qsTranslate("DotPolicy", "Selective sharing") : qsTranslate("DotPolicy", "Category sharing blocked")) : !page.prefs.briefing ? qsTranslate("DotPolicy", "Briefing off") : page.frequencies[page.modes.indexOf(page.prefs.frequency)] || qsTranslate("DotPolicy", "Frequency unset")
+        detail: page.accessPage ? qsTranslate("DotPolicy", "Gateway clients receive only allowed categories with active permission.") : qsTranslate("DotPolicy", "After startup, Control Center opens the summary according to your rule.")
         DotSignal {
             total: page.catalog.length
             count: page.chosen.length
-            caption: page.accessPage ? "разрешено" : "выбрано"
+            caption: page.accessPage ? qsTranslate("DotPolicy", "allowed") : qsTranslate("DotPolicy", "selected")
             Layout.preferredWidth: 160
             Layout.preferredHeight: 110
         }
@@ -37,7 +37,7 @@ ColumnLayout {
             Layout.preferredWidth: 660
             Layout.alignment: Qt.AlignTop
             Txt {
-                text: page.accessPage ? "Разрешённые категории" : "Категории в сводке"
+                text: page.accessPage ? qsTranslate("DotPolicy", "Allowed categories") : qsTranslate("DotPolicy", "Summary categories")
                 strong: true
                 size: 21
                 Layout.fillWidth: true
@@ -61,13 +61,13 @@ ColumnLayout {
                             color: page.chosen.includes(modelData) ? Theme.blue : Theme.muted
                         }
                         Txt {
-                            text: Categories.labels[modelData]
+                            text: Categories.labels()[modelData]
                             strong: page.chosen.includes(modelData)
                             Layout.fillWidth: true
                         }
                         Switcher {
                             objectName: "dotCategory-" + modelData
-                            label: Categories.labels[modelData]
+                            label: Categories.labels()[modelData]
                             checked: page.chosen.includes(modelData)
                             onClicked: page.controller.save(page.key, page.chosen.includes(modelData) ? page.chosen.filter(c => c !== modelData) : page.chosen.concat([modelData]))
                         }
@@ -85,7 +85,7 @@ ColumnLayout {
                     color: Theme.blue
                 }
                 Txt {
-                    text: page.accessPage ? "Разрешения Gateway" : "Показ брифинга"
+                    text: page.accessPage ? qsTranslate("DotPolicy", "Gateway permissions") : qsTranslate("DotPolicy", "Show briefing")
                     strong: true
                     size: 21
                     Layout.fillWidth: true
@@ -94,12 +94,12 @@ ColumnLayout {
             Txt {
                 Layout.fillWidth: true
                 visible: page.accessPage
-                text: "Политика общая для клиентов MCP. Передачу каждого тестового изображения вы подтверждаете отдельно."
+                text: qsTranslate("DotPolicy", "All MCP clients share this policy. You approve each test image separately.")
                 color: Theme.muted
             }
             Pair {
-                visible: page.accessPage; Layout.fillWidth: true; label: "Чтение настроек через Gateway"
-                value: panel.dot.gateway_read_available === true ? "Локальный доступ разрешён" : panel.dot.gateway_read_available === false ? "Доступ закрыт" : "Нет сведений"
+                visible: page.accessPage; Layout.fillWidth: true; label: qsTranslate("DotPolicy", "Read settings via Gateway")
+                value: panel.dot.gateway_read_available === true ? qsTranslate("DotPolicy", "Local access allowed") : panel.dot.gateway_read_available === false ? qsTranslate("DotPolicy", "Access blocked") : qsTranslate("DotPolicy", "No information")
             }
             Repeater {
                 model: page.accessPage ? ["dot_read", "dot_briefing_read", "dot_publish", "dot_notify", "dot_events", "dot_image"] : []
@@ -112,9 +112,9 @@ ColumnLayout {
             SettingRow {
                 visible: !page.accessPage
                 Layout.fillWidth: true
-                title: "Брифинг при открытии"
+                title: qsTranslate("DotPolicy", "Briefing on open")
                 Switcher {
-                    label: "Показ брифинга"
+                    label: qsTranslate("DotPolicy", "Show briefing")
                     checked: !!page.prefs.briefing
                     onClicked: page.controller.save("briefing", !page.prefs.briefing)
                 }
@@ -122,7 +122,7 @@ ColumnLayout {
             SettingRow {
                 visible: !page.accessPage && !!page.prefs.briefing
                 Layout.fillWidth: true
-                title: "Частота"
+                title: qsTranslate("DotPolicy", "Frequency")
                 Choice {
                     model: page.frequencies
                     currentIndex: page.modes.indexOf(page.prefs.frequency)
@@ -130,13 +130,13 @@ ColumnLayout {
                 }
             }
             Disclosure {
-                visible: !page.accessPage; Layout.fillWidth: true; title: "Параметры ожидания и доставки"
+                visible: !page.accessPage; Layout.fillWidth: true; title: qsTranslate("DotPolicy", "Wait and delivery settings")
                 SettingRow {
                     visible: !!page.prefs.briefing
                     Layout.fillWidth: true
-                    title: "Ожидание при запуске, с"
+                    title: qsTranslate("DotPolicy", "Startup wait, s")
                     DotNumber {
-                        label: "Ожидание публикации в секундах"
+                        label: qsTranslate("DotPolicy", "Publication wait in seconds")
                         from: 0
                         to: 15
                         value: page.prefs.wait_seconds ?? 3
@@ -145,21 +145,21 @@ ColumnLayout {
                 }
                 SettingRow {
                     visible: !page.accessPage; Layout.fillWidth: true
-                    title: "Срок запроса брифинга, с"
-                    DotNumber { label: "Срок запроса"; from: 30; to: 900; value: page.prefs.generation_timeout ?? 180
+                    title: qsTranslate("DotPolicy", "Briefing request lifetime, s")
+                    DotNumber { label: qsTranslate("DotPolicy", "Request lifetime"); from: 30; to: 900; value: page.prefs.generation_timeout ?? 180
                         onValueModified: page.controller.save("generation_timeout", value) }
                 }
                 SettingRow {
                     visible: !page.accessPage; Layout.fillWidth: true
-                    title: "Повторные попытки доставки"
-                    DotNumber { label: "Повторные попытки"; from: 0; to: 2; value: page.prefs.generation_retries ?? 2
+                    title: qsTranslate("DotPolicy", "Delivery retries")
+                    DotNumber { label: qsTranslate("DotPolicy", "Retries"); from: 0; to: 2; value: page.prefs.generation_retries ?? 2
                         onValueModified: page.controller.save("generation_retries", value) }
                 }
             }
-            SectionTitle { visible: !page.accessPage; Layout.fillWidth: true; title: "Доставка брифинга"; glyph: "book-open" }
+            SectionTitle { visible: !page.accessPage; Layout.fillWidth: true; title: qsTranslate("DotPolicy", "Briefing delivery"); glyph: "book-open" }
             StatusLabel {
                 visible: !page.accessPage; Layout.fillWidth: true; glyph: panel.dot.briefing_subscription?.subscribed ? "check-circle" : "plug"
-                label: Categories.subscriptionStates[panel.dot.briefing_subscription?.state] || "Нет сведений"
+                label: Categories.subscriptionStates()[panel.dot.briefing_subscription?.state] || qsTranslate("DotPolicy", "No information")
                 ink: Theme.stateInk(panel.dot.briefing_subscription?.state)
             }
             Txt {
@@ -168,39 +168,39 @@ ColumnLayout {
             }
             Pair {
                 visible: !page.accessPage && (!!panel.dot.briefing_subscription?.pending_url || !!panel.dot.briefing_subscription?.subscribed)
-                Layout.fillWidth: true; label: "Получатель"
+                Layout.fillWidth: true; label: qsTranslate("DotPolicy", "Recipient")
                 value: panel.dot.briefing_subscription?.pending_url || panel.dot.briefing_subscription?.receiver_host || "—"
             }
             EventConnectionDetails { visible: !page.accessPage; Layout.fillWidth: true; lease: panel.dot.briefing_subscription }
-            Pair { visible: !page.accessPage && !!panel.dot.generation?.state; Layout.fillWidth: true; label: "Последний запрос"; value: Theme.status(panel.dot.generation?.state) }
+            Pair { visible: !page.accessPage && !!panel.dot.generation?.state; Layout.fillWidth: true; label: qsTranslate("DotPolicy", "Last request"); value: Theme.status(panel.dot.generation?.state) }
             Disclosure {
                 visible: !page.accessPage && !!panel.dot.generation?.id; Layout.fillWidth: true
-                title: "Ход последнего запроса брифинга"
+                title: qsTranslate("DotPolicy", "Last briefing request progress")
                 Repeater {
-                    model: [["Запрос создан", "created"], ["Первая попытка отправки", "first_attempt_at"],
-                            ["Webhook подтвердил доставку", "delivered_at"], ["Dot взял в работу", "started_at"],
-                            ["Выпуск получен", "published_at"], ["Выпуск показан", "displayed_at"]]
+                    model: [[qsTranslate("DotPolicy", "Request created"), "created"], [qsTranslate("DotPolicy", "First delivery attempt"), "first_attempt_at"],
+                            [qsTranslate("DotPolicy", "Webhook confirmed delivery"), "delivered_at"], [qsTranslate("DotPolicy", "Dot started work"), "started_at"],
+                            [qsTranslate("DotPolicy", "Edition received"), "published_at"], [qsTranslate("DotPolicy", "Edition shown"), "displayed_at"]]
                     Pair {
                         required property var modelData
                         Layout.fillWidth: true; label: modelData[0]
                         readonly property var stamp: panel.dot.generation?.[modelData[1]]
-                        value: stamp ? Categories.stamp(typeof stamp === "string" ? Date.parse(stamp) : stamp*1000) : "Нет отметки"
+                        value: stamp ? Categories.stamp(typeof stamp === "string" ? Date.parse(stamp) : stamp*1000) : qsTranslate("DotPolicy", "No timestamp")
                     }
                 }
             }
             EventApprovalButton {
                 visible: !page.accessPage && !!panel.dot.briefing_subscription?.pending_url
-                text: "Разрешить получение запросов брифинга"; glyph: "shield-check"
+                text: qsTranslate("DotPolicy", "Allow briefing requests"); glyph: "shield-check"
                 approvalAction: "approve_briefing"; lease: panel.dot.briefing_subscription
             }
             MarvinButton {
                 visible: !page.accessPage && !!panel.dot.briefing_subscription?.approved
-                text: "Отозвать подписку на брифинги"
+                text: qsTranslate("DotPolicy", "Revoke briefing subscription")
                 onClicked: panel.dotAction("forget_briefing", "", {})
             }
             MarvinButton {
                 visible: !page.accessPage
-                text: "Открыть брифинг"
+                text: qsTranslate("DotPolicy", "Open briefing")
                 glyph: "book-open"
                 onClicked: shell.openBriefing()
             }

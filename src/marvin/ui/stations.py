@@ -1,4 +1,6 @@
 """Trusted panel controller. Results never outlive the selected pilot or query."""
+
+from marvin.ui.language import qt_tr
 from uuid import uuid4
 
 from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot
@@ -347,7 +349,7 @@ class StationPanel(QObject):
             if context != flight.snapshot.get("context"):
                 return
             if "guidance" not in reply:
-                self.guide_error = "Цель или данные изменились. Проверьте выбор и повторите."
+                self.guide_error = qt_tr("ui.stations", "Target or data changed. Check selection and retry.")
                 self.changed.emit()
                 return
             if reply["guidance_version"] < flight.snapshot.get("guidance_version", 0):

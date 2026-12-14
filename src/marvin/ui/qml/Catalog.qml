@@ -9,10 +9,10 @@ ColumnLayout {
                             m.title + " " + m.description).toLowerCase().includes(search.text.toLowerCase()))
     Heading {
         Layout.fillWidth: true
-        title: "Модули"
-        subtitle: "Пауза действует до перезапуска Marvin. Выключение переключателем отзывает права модуля."
+        title: qsTranslate("Catalog", "Modules")
+        subtitle: qsTranslate("Catalog", "Pauses last until Marvin restarts. Switching a module off revokes its permissions.")
         Badge {
-            text: "Включено: " + shell.activeModules + "/" + shell.modules.length
+            text: qsTranslate("Catalog", "Enabled: ") + shell.activeModules + "/" + shell.modules.length
             ink: Theme.blue
         }
     }
@@ -23,14 +23,14 @@ ColumnLayout {
         Layout.bottomMargin: 12
         columns: catalog.width < 700 ? 1 : 2
         Tabs {
-            labels: ["Все модули", "Активные", "Выключенные"]
+            labels: [qsTranslate("Catalog", "All modules"), qsTranslate("Catalog", "Active"), qsTranslate("Catalog", "Disabled")]
             selected: catalog.filter
             onPick: index => catalog.filter = index
             Layout.fillWidth: true
         }
         Entry {
             id: search
-            placeholderText: "Найти модуль"
+            placeholderText: qsTranslate("Catalog", "Find a module")
             Layout.preferredWidth: catalog.width < 700 ? 200 : 300
         }
     }
@@ -54,7 +54,7 @@ ColumnLayout {
     Notice {
         Layout.fillWidth: true
         visible: !catalog.shown.length
-        message: "Модули не найдены. Измените запрос или фильтр."
+        message: qsTranslate("Catalog", "No modules found. Change the search or filter.")
     }
     Card {
         Layout.fillWidth: true
@@ -67,18 +67,18 @@ ColumnLayout {
             ColumnLayout {
                 Layout.fillWidth: true
                 Txt {
-                    text: "Инфраструктура"
+                    text: qsTranslate("Catalog", "Infrastructure")
                     size: 16
                     strong: true
                 }
                 Txt {
-                    text: "Runtime и MCP Gateway работают отдельно от пользовательских модулей."
+                    text: qsTranslate("Catalog", "Runtime and MCP Gateway run separately from user modules.")
                     color: Theme.muted
                     Layout.fillWidth: true
                 }
             }
             MarvinButton {
-                text: "Подключение"
+                text: qsTranslate("Catalog", "Connection")
                 variant: "ghost"
                 onClicked: shell.go("settings", "", 0)
             }

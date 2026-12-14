@@ -1,5 +1,7 @@
 """Resolve an EDGPT-compatible executable and install the vetted fallback per profile."""
 
+from marvin.core.language import tr
+
 from contextlib import contextmanager
 import hashlib
 import os
@@ -47,7 +49,7 @@ class Client:
 
 def check_cancelled(cancel):
     if cancel.is_set():
-        raise InterruptedError("Подключение отменено")
+        raise InterruptedError(tr("core.tunnel_client", "Connection cancelled"))
 
 
 @contextmanager
@@ -74,7 +76,7 @@ def cli(binary, args, env):
 
 
 def inspect_client(path, mode, env, source):
-    version = "версия не сообщена"
+    version = tr("core.tunnel_client", "version unknown")
     command = "--version"
     try:
         try:
@@ -104,7 +106,7 @@ def inspect_client(path, mode, env, source):
         ]:
             code, help_text = cli(path, [command, "--help"], env)
             if code:
-                raise ValueError(f"команда {command} --help завершилась с кодом {code}")
+                raise ValueError(tr("core.tunnel_client", "command {0} --help exited with code {1}").format(command, code))
             flags = set(
                 re.findall(
                     r"^\s*(?:-\w,\s*)?(--[\w.-]+)(?=[\s=]|$)", help_text, re.MULTILINE
@@ -113,19 +115,19 @@ def inspect_client(path, mode, env, source):
             missing = sorted(required - flags)
             if missing:
                 raise ValueError(
-                    f"в команде {command} отсутствуют параметры " + ", ".join(missing)
+                    tr("core.tunnel_client", "missing options in command {0} ").format(command) + ", ".join(missing)
                 )
     except InterruptedError:
         raise
     except subprocess.TimeoutExpired as exc:
         # A slow help invocation is not evidence that this executable lacks a flag.
         raise RuntimeError(
-            f"{path.name} ({version}, {source}): истекло время проверки {command} --help. Повторите подключение."
+            tr("core.tunnel_client", "{0} ({1}, {2}): {3} --help check timed out. Reconnect.").format(path.name, version, source, command)
         ) from exc
     except OSError as exc:
         cause = exc.__cause__ or exc
         code = getattr(cause, "winerror", None) or getattr(cause, "errno", None)
-        reason = "Доступ запрещён" if isinstance(exc, PermissionError) else "Ошибка запуска"
+        reason = tr("core.tunnel_client", "Access denied") if isinstance(exc, PermissionError) else tr("core.tunnel_client", "Startup error")
         detail = f"WinError {code}" if code else type(exc).__name__
         raise ValueError(f"{path.name} ({version}, {source}), {command}. {reason} ({detail}).") from exc
     except (ValueError, subprocess.SubprocessError) as exc:
@@ -158,7 +160,7 @@ def candidates(configured, name):
             path
             if path.is_absolute()
             else Path(shutil.which(configured) or configured),
-            "настройки",
+            tr("core.tunnel_client", "settings"),
         )
     for folder in edgpt_dirs():
         yield folder / name, "EDGPT"
@@ -179,7 +181,7 @@ def download(url, route, path, cancel, *, limit=LIMIT, timeout=120, report=None)
             "release-assets.githubusercontent.com",
             "objects.githubusercontent.com",
         }:
-            raise ValueError("недопустимый адрес перенаправления GitHub")
+            raise ValueError(tr("core.tunnel_client", "invalid GitHub redirect address"))
 
     proxy = None if route.mode == "direct" else route.url()
     until = time.monotonic() + timeout
@@ -202,7 +204,7 @@ def download(url, route, path, cancel, *, limit=LIMIT, timeout=120, report=None)
             for chunk in response.iter_bytes(64 * 1024):
                 check_cancelled(cancel)
                 if time.monotonic() > until or out.tell() + len(chunk) > limit:
-                    raise ValueError("превышен лимит времени или размера загрузки")
+                    raise ValueError(tr("core.tunnel_client", "download exceeded time or size limit"))
                 out.write(chunk)
                 if report:
                     report(out.tell(), total)
@@ -213,14 +215,14 @@ def download(url, route, path, cancel, *, limit=LIMIT, timeout=120, report=None)
             else type(exc).__name__
         )
         raise ValueError(
-            f"GitHub Releases недоступен через маршрут {route.mode} ({code}). Проверьте доступ к GitHub, VPN и выбранный прокси."
+            tr("core.tunnel_client", "GitHub Releases unavailable via {0} ({1}). Check GitHub access, VPN and selected proxy.").format(route.mode, code)
         ) from exc
 
 
 def install(dest, system, route, cancel):
     if system not in DIGESTS or platform.machine().lower() not in {"amd64", "x86_64"}:
         raise ValueError(
-            "для этой платформы нет проверенной загрузки. Выберите официальный файл клиента."
+            tr("core.tunnel_client", "no verified download for this platform. Choose an official client file.")
         )
     archive_hash, binary_hash = DIGESTS[system]
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -229,16 +231,16 @@ def install(dest, system, route, cancel):
         archive = Path(tmp) / "release.zip"
         download(url, route, archive, cancel)
         if digest(archive) != archive_hash:
-            raise ValueError("контрольная сумма SHA-256 архива не совпала")
+            raise ValueError(tr("core.tunnel_client", "archive SHA-256 mismatch"))
         staged = Path(tmp) / dest.name
         with zipfile.ZipFile(archive) as bundle:
             member = bundle.getinfo(dest.name)
             if not 0 < member.file_size <= LIMIT:
-                raise ValueError("недопустимый размер файла клиента")
+                raise ValueError(tr("core.tunnel_client", "invalid client file size"))
             with bundle.open(member) as src, staged.open("xb") as out:
                 shutil.copyfileobj(src, out)
         if digest(staged) != binary_hash:
-            raise ValueError("контрольная сумма SHA-256 программы не совпала")
+            raise ValueError(tr("core.tunnel_client", "executable SHA-256 mismatch"))
         check_cancelled(cancel)
         staged.chmod(0o700)
         os.replace(staged, dest)
@@ -254,8 +256,8 @@ def resolve(settings, profile, env, progress, cancel):
     for path, source in external:
         check_cancelled(cancel)
         if not path.is_file():
-            if source == "настройки":
-                reasons.append(f"Указанный файл {path.name} не найден.")
+            if source == tr("core.tunnel_client", "settings"):
+                reasons.append(tr("core.tunnel_client", "File {0} not found.").format(path.name))
             continue
         path = path.resolve()
         if path in seen or path == managed.resolve():
@@ -263,25 +265,25 @@ def resolve(settings, profile, env, progress, cancel):
         seen.add(path)
         try:
             if system == "windows" and path.suffix.lower() != ".exe":
-                raise ValueError("Выберите исполняемый файл .exe.")
+                raise ValueError(tr("core.tunnel_client", "Select an .exe file."))
             return inspect_client(path, settings.route.mode, env, source), reasons
         except ValueError as exc:
             reasons.append(str(exc))
-    progress("Проверка клиента Marvin…", reasons)
-    source = "кэш Marvin"
+    progress(tr("core.tunnel_client", "Checking Marvin client…"), reasons)
+    source = tr("core.tunnel_client", "Marvin cache")
     try:
         if not (
             managed.is_file()
             and system in DIGESTS
             and digest(managed) == DIGESTS[system][1]
         ):
-            progress("Загрузка проверенного tunnel-client с GitHub…", reasons)
+            progress(tr("core.tunnel_client", "Downloading verified tunnel-client from GitHub…"), reasons)
             check_cancelled(cancel)
             install(managed, system, settings.route, cancel)
-            source = "загрузка Marvin"
+            source = tr("core.tunnel_client", "Marvin download")
         check_cancelled(cancel)
         return inspect_client(managed, settings.route.mode, env, source), reasons
     except InterruptedError:
         raise
     except (ValueError, OSError, zipfile.BadZipFile, KeyError) as exc:
-        raise ValueError(f"Клиент Marvin: {exc}") from exc
+        raise ValueError(tr("core.tunnel_client", "Marvin client: {0}").format(exc)) from exc

@@ -38,7 +38,7 @@ Rectangle {
     readonly property bool cached: !accelerated && (strip || ["idle","work"].includes(shownMode))
     property string caption: labels[shownMode] || ""
     readonly property int frameInterval: shownMode === "idle" ? 140 : 42
-    readonly property var labels: ({boot:"Запуск", idle:"Ожидание",listen:"Приём запроса",work: demonstration ? "Анализ" : "Выполнение",answer:"Ответ",voice:"Голосовой вывод",done:"Завершено",alert:"Требуется внимание",offline:"Нет связи"})
+    readonly property var labels: ({boot:qsTranslate("SignalStage", "Start"), idle:qsTranslate("SignalStage", "Waiting"),listen:qsTranslate("SignalStage", "Receiving request"),work: demonstration ? qsTranslate("SignalStage", "Analysis") : qsTranslate("SignalStage", "Execution"),answer:qsTranslate("SignalStage", "Response"),voice:qsTranslate("SignalStage", "Voice output"),done:qsTranslate("SignalStage", "Complete"),alert:qsTranslate("SignalStage", "Needs attention"),offline:qsTranslate("SignalStage", "Offline")})
     property double start: Date.now()
     property double age: 0
     property double last: 0
@@ -216,7 +216,7 @@ Rectangle {
         visible: stage.showCaption
         anchors.top: parent.top; anchors.left: parent.left; anchors.margins: 14
         color: stage.accent; size:12; strong:true; font.letterSpacing:1.25
-        text: stage.profile.toUpperCase() + (stage.demonstration ? "  /  ПРЕДПРОСМОТР" : "")
+        text: stage.profile.toUpperCase() + (stage.demonstration ? qsTranslate("SignalStage", "  /  PREVIEW") : "")
     }
     Txt {
         anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottomMargin: 14
@@ -225,7 +225,7 @@ Rectangle {
     MarvinButton {
         visible: stage.mode==="boot" && (stage.sharedArtwork || !stage.finishedBoot) && panel.preferences.animations
         anchors.right: parent.right; anchors.top:parent.top; anchors.margins:8
-        text: "Пропустить"; objectName:"skipStartup"; variant:"ghost"; typeSize:13
+        text: qsTranslate("SignalStage", "Skip"); objectName:"skipStartup"; variant:"ghost"; typeSize:13
         onClicked: { stage.finishedBoot=true; IdentityAudio.stop(stage); stage.skip(); }
     }
     Rectangle {

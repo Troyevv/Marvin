@@ -1,4 +1,6 @@
 """Read the declarative Store limits of a verified Portable without executing it."""
+
+from marvin.core.language import tr
 import ast
 from contextlib import closing
 from pathlib import Path
@@ -16,7 +18,7 @@ class StorageError(ValueError):
 
 
 def module_name(name):
-    return {"core": "Core", "system": "System", "dot": "Dot", "edgpt": "EDGPT", "codex": "Codex", "media": "Медиа"}.get(name, "Модуль")
+    return {"core": "Core", "system": "System", "dot": "Dot", "edgpt": "EDGPT", "codex": "Codex", "media": tr("pr_testing.compatibility", "Media")}.get(name, tr("pr_testing.compatibility", "Module"))
 
 
 def schema_limit(package, name):
@@ -62,7 +64,7 @@ def read_version(path):
     result = inspect(path, immutable=True)
     if wal.exists():
         if not shm.exists():
-            raise StorageError("Профиль изменился во время проверки.")
+            raise StorageError(tr("pr_testing.compatibility", "Profile changed during check."))
         return inspect(path)
     return result
 
@@ -90,15 +92,14 @@ def preflight(build, bundle):
         try:
             identity, current = read_version(path)
         except (OSError, sql.Error, ValueError) as exc:
-            raise StorageError(f"Не удалось прочитать версию хранилища {label}. Проверьте доступ к профилю.") from exc
+            raise StorageError(tr("pr_testing.compatibility", "Could not read {0} storage version. Check profile access.").format(label)) from exc
         expected, maximum = limit
         if current > maximum:
-            raise StorageError(f"Сборка {build.version} поддерживает {label} до версии {maximum}. "
-                               f"В вашем профиле версия {current}. Выберите более новую сборку.")
+            raise StorageError(tr("pr_testing.compatibility", "Build {0} supports {1} up to version {2}. Your profile has version {3}. Select a newer build.").format(build.version, label, maximum, current))
         if identity != expected:
             # Includes legacy identities. Only the Store owner may migrate them.
             unknown.append(label)
     if unknown:
-        return ("Не удалось подтвердить совместимость хранилищ " + ", ".join(unknown)
-                + ". Проверим их после запуска на копии. При отказе вернём рабочий Marvin.")
+        return (tr("pr_testing.compatibility", "Could not verify storage compatibility ") + ", ".join(unknown)
+                + tr("pr_testing.compatibility", ". We’ll check after starting on a copy. On failure, production Marvin will return."))
     return ""

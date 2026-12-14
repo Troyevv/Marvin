@@ -14,12 +14,12 @@ GridLayout {
     property int modelOffset: 0
     property string taskId: ""
     property var catalog: []
-    readonly property var names: ["Автовыбор"].concat(catalog.map(m => m.id))
+    readonly property var names: [qsTranslate("CodexPage", "Automatic")].concat(catalog.map(m => m.id))
     readonly property string chosenModel: snapshot.selection?.model || ""
     readonly property var chosen: catalog.find(m => chosenModel ? m.id === chosenModel : m.default) || ({})
     readonly property var efforts: ["", ...(chosen.efforts || [])]
-    readonly property var levels: efforts.map(e => ({"":"По умолчанию", none:"Без рассуждения", minimal:"Минимальный",
-        low:"Низкий", medium:"Средний", high:"Высокий", xhigh:"Очень высокий"})[e] || e)
+    readonly property var levels: efforts.map(e => ({"":qsTranslate("CodexPage", "Default"), none:qsTranslate("CodexPage", "None"), minimal:qsTranslate("CodexPage", "Minimal"),
+        low:qsTranslate("CodexPage", "Low"), medium:qsTranslate("CodexPage", "Medium"), high:qsTranslate("CodexPage", "High"), xhigh:qsTranslate("CodexPage", "Extra high")})[e] || e)
     readonly property var limitGroups: Object.entries(snapshot.limit_buckets || {}).filter(pair => pair[1] && Object.keys(pair[1]).length)
     readonly property bool enabledModule: shell.modules.some(m => m.name === "codex" && m.state === "running")
     property var tasks: []
@@ -57,7 +57,7 @@ GridLayout {
         taskId = id
     }
     function routeLabel(route) {
-        if (!route || route.mode === "direct") return "Напрямую"
+        if (!route || route.mode === "direct") return qsTranslate("CodexPage", "Direct")
         return route.mode.toUpperCase() + " · " + (route.host.includes(":") ? "[" + route.host + "]" : route.host) + ":" + route.port
     }
     onEnabledModuleChanged: Qt.callLater(load)
@@ -102,15 +102,15 @@ GridLayout {
                 Glyph { symbol: "codex-branch"; Layout.preferredWidth: 22; Layout.preferredHeight: 22 }
                 Txt {
                     Layout.fillWidth: true; strong: true; size: 20
-                    text: !page.focusId ? "Ответ Codex" : page.streaming ? "Прямой ответ" : page.problem ? "Диагностика задачи" : "Ответ задачи"
+                    text: !page.focusId ? qsTranslate("CodexPage", "Codex response") : page.streaming ? qsTranslate("CodexPage", "Direct response") : page.problem ? qsTranslate("CodexPage", "Task diagnostics") : qsTranslate("CodexPage", "Task response")
                 }
                 MarvinButton {
                     objectName: "codexCancel"
-                    visible: page.streaming; text: "Отменить"; variant: "danger"; glyph: "stop-circle"
+                    visible: page.streaming; text: qsTranslate("CodexPage", "Cancel"); variant: "danger"; glyph: "stop-circle"
                     onClicked: panel.cancelJob(page.focusId)
                 }
                 MarvinButton {
-                    visible: !!page.snapshot.active && !page.streaming; text: "К активной"; variant: "link"; onClicked: page.openTask(page.snapshot.active)
+                    visible: !!page.snapshot.active && !page.streaming; text: qsTranslate("CodexPage", "Active task"); variant: "link"; onClicked: page.openTask(page.snapshot.active)
                 }
             }
             Rectangle {
@@ -131,22 +131,22 @@ GridLayout {
                     StatusLabel {
                         Layout.fillWidth: true; glyph: page.focusId ? "pulse" : "chat-text"
                         ink: page.focusId ? page.tone(page.resultState) : Theme.muted
-                        label: page.focusId ? Theme.status(page.resultState) : "Ответов пока нет"
+                        label: page.focusId ? Theme.status(page.resultState) : qsTranslate("CodexPage", "No responses yet")
                     }
                     Pair {
                         visible: page.streaming && !!page.snapshot.partial
-                        Layout.fillWidth: true; label: "Получено знаков"; value: String(page.snapshot.partial?.length ?? "—")
+                        Layout.fillWidth: true; label: qsTranslate("CodexPage", "Characters received"); value: String(page.snapshot.partial?.length ?? "—")
                     }
                     Txt {
                         objectName: "codexOutput"
                         Layout.fillWidth: true; size: 16
-                        text: !page.focusId ? "Ответ появится здесь, когда ChatGPT передаст задачу." :
-                            page.streaming ? page.snapshot.partial || page.detail.partial || "Ожидание первой части ответа…" :
-                            page.detail.result?.text || page.detail.diagnostic || Theme.error(page.row.error) || (page.resultState === "cancelled" ? "Выполнение остановлено." : "Получение результата…")
+                        text: !page.focusId ? qsTranslate("CodexPage", "The response will appear here when ChatGPT submits a task.") :
+                            page.streaming ? page.snapshot.partial || page.detail.partial || qsTranslate("CodexPage", "Waiting for the first part of the response…") :
+                            page.detail.result?.text || page.detail.diagnostic || Theme.error(page.row.error) || (page.resultState === "cancelled" ? qsTranslate("CodexPage", "Execution stopped.") : qsTranslate("CodexPage", "Getting result…"))
                     }
                     Txt {
                         visible: page.resultState === "interrupted"; Layout.fillWidth: true; color: Theme.amber; size: 14
-                        text: "Итог на стороне Codex неизвестен. Marvin не отправлял задачу повторно."
+                        text: qsTranslate("CodexPage", "Codex outcome unknown. Marvin did not retry the task.")
                     }
                 }
             }
@@ -154,28 +154,28 @@ GridLayout {
                 Layout.fillWidth: true; visible: !!page.focusId
                 Txt {
                     Layout.fillWidth: true; color: Theme.muted; size: 13
-                    text: [page.detail.input_mode === "image" ? "Изображение" : page.detail.input_mode === "text" ? "Текст" : "",
+                    text: [page.detail.input_mode === "image" ? qsTranslate("CodexPage", "Image") : page.detail.input_mode === "text" ? qsTranslate("CodexPage", "Text") : "",
                            page.detail.model || "", page.row.updated ? Theme.observationTime(page.row.updated) : ""].filter(Boolean).join("   ·   ")
                 }
             }
             Disclosure {
                 objectName: "codexTaskDetails"
-                Layout.fillWidth: true; visible: !!page.focusId; title: "Данные задачи"
-                Pair { Layout.fillWidth: true; label: "Задача"; value: page.focusId }
-                Pair { Layout.fillWidth: true; label: "Сессия"; value: page.row.session_id || "Нет сведений" }
-                Pair { Layout.fillWidth: true; visible: !!page.detail.error; label: "Код диагностики"; value: page.detail.error || "" }
+                Layout.fillWidth: true; visible: !!page.focusId; title: qsTranslate("CodexPage", "Task data")
+                Pair { Layout.fillWidth: true; label: qsTranslate("CodexPage", "Task"); value: page.focusId }
+                Pair { Layout.fillWidth: true; label: qsTranslate("CodexPage", "Session"); value: page.row.session_id || qsTranslate("CodexPage", "No information") }
+                Pair { Layout.fillWidth: true; visible: !!page.detail.error; label: qsTranslate("CodexPage", "Diagnostic code"); value: page.detail.error || "" }
             }
         }
         ColumnLayout {
             Layout.fillWidth: true; spacing: 6
             RowLayout {
                 Layout.fillWidth: true
-                Txt { Layout.fillWidth: true; text: "Задачи и сессии"; size: 20; strong: true }
+                Txt { Layout.fillWidth: true; text: qsTranslate("CodexPage", "Tasks and sessions"); size: 20; strong: true }
                 Glyph { symbol: "clock-counter-clockwise"; color: Theme.muted; Layout.preferredWidth: 19; Layout.preferredHeight: 19 }
             }
             Txt {
                 visible: !page.tasks.length; Layout.fillWidth: true; color: Theme.muted
-                text: "В этом профиле ещё нет задач Codex."
+                text: qsTranslate("CodexPage", "No Codex tasks in this profile yet.")
             }
             Repeater {
                 model: page.sessions
@@ -185,7 +185,7 @@ GridLayout {
                     RowLayout {
                         Layout.fillWidth: true; Layout.topMargin: 5; spacing: 7
                         Glyph { symbol: "codex-branch"; color: page.ink; Layout.preferredWidth: 15; Layout.preferredHeight: 15 }
-                        Txt { text: "Сессия " + modelData.session.slice(0, 8); size: 13; color: Theme.muted }
+                        Txt { text: qsTranslate("CodexPage", "Session ") + modelData.session.slice(0, 8); size: 13; color: Theme.muted }
                         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
                     }
                     Repeater {
@@ -195,7 +195,7 @@ GridLayout {
                             readonly property bool picked: page.focusId === modelData.id
                             Layout.fillWidth: true; implicitHeight: Math.max(50, contentItem.implicitHeight + 14)
                             objectName: "codexTask-" + modelData.id
-                            Accessible.name: "Открыть задачу " + Theme.status(modelData.state) + ", сессия " + modelData.session_id.slice(0,8)
+                            Accessible.name: qsTranslate("CodexPage", "Open task ") + Theme.status(modelData.state) + qsTranslate("CodexPage", ", session ") + modelData.session_id.slice(0,8)
                             selected: picked; variant: "ghost"
                             onClicked: page.openTask(modelData.id)
                             contentItem: RowLayout {
@@ -204,7 +204,7 @@ GridLayout {
                                 ColumnLayout {
                                     Layout.fillWidth: true; spacing: 2
                                     Txt { Layout.fillWidth: true; text: Theme.status(modelData.state); strong: true; size: 15 }
-                                    Txt { Layout.fillWidth: true; text: "Запрос " + modelData.id.slice(0,8); color: Theme.muted; size: 13 }
+                                    Txt { Layout.fillWidth: true; text: qsTranslate("CodexPage", "Request ") + modelData.id.slice(0,8); color: Theme.muted; size: 13 }
                                 }
                                 Txt { text: Theme.observationTime(modelData.updated); color: Theme.muted; size: 13 }
                                 Glyph { symbol: "caret-right"; color: picked ? page.ink : Theme.muted; Layout.preferredWidth: 16; Layout.preferredHeight: 16 }
@@ -220,8 +220,8 @@ GridLayout {
             }
             RowLayout {
                 visible: page.before > 0 || !!page.snapshot.next
-                MarvinButton { visible: page.before > 0; text: "Последние"; variant: "link"; onClicked: { page.taskId = ""; page.before = 0; page.load() } }
-                MarvinButton { visible: !!page.snapshot.next; text: "Предыдущие задачи"; variant: "link"; onClicked: { page.taskId = ""; page.before = page.snapshot.next; page.load() } }
+                MarvinButton { visible: page.before > 0; text: qsTranslate("CodexPage", "Latest"); variant: "link"; onClicked: { page.taskId = ""; page.before = 0; page.load() } }
+                MarvinButton { visible: !!page.snapshot.next; text: qsTranslate("CodexPage", "Previous tasks"); variant: "link"; onClicked: { page.taskId = ""; page.before = page.snapshot.next; page.load() } }
             }
         }
     }
@@ -235,24 +235,24 @@ GridLayout {
                 Layout.fillWidth: true
                 columns: width >= quotaTitle.implicitWidth + refreshButton.implicitWidth + 12 ? 2 : 1
                 columnSpacing: 12; rowSpacing: 5
-                Txt { id: quotaTitle; Layout.fillWidth: true; text: "Лимиты подписки"; strong: true; size: 19 }
+                Txt { id: quotaTitle; Layout.fillWidth: true; text: qsTranslate("CodexPage", "Subscription limits"); strong: true; size: 19 }
                 MarvinButton {
                     id: refreshButton
                     Layout.alignment: Qt.AlignLeft
-                    objectName: "codexRefresh"; text: page.requesting || page.connection.checking ? "Проверка…" : "Проверить"
+                    objectName: "codexRefresh"; text: page.requesting || page.connection.checking ? qsTranslate("CodexPage", "Checking…") : qsTranslate("CodexPage", "Check")
                     glyph: "arrows-clockwise"; spinning: !!page.connection.checking
                     enabled: page.enabledModule && !page.snapshot.active && !page.requesting && !page.connection.checking
                     onClicked: { page.requesting = true; panel.refreshCodex() }
                 }
             }
-            Txt { Layout.fillWidth: true; color: Theme.muted; size: 13; text: page.snapshot.observed_at ? "Проверено " + Theme.observationTime(page.snapshot.observed_at) : "Проверка ещё не выполнена" }
+            Txt { Layout.fillWidth: true; color: Theme.muted; size: 13; text: page.snapshot.observed_at ? qsTranslate("CodexPage", "Checked ") + Theme.observationTime(page.snapshot.observed_at) : qsTranslate("CodexPage", "Not checked yet") }
             Txt {
                 Layout.fillWidth: true; visible: !!page.connection.last_connected_at; color: Theme.muted; size: 13
-                text: "Последнее соединение " + Theme.observationTime(page.connection.last_connected_at)
+                text: qsTranslate("CodexPage", "Last connection ") + Theme.observationTime(page.connection.last_connected_at)
             }
             Pair {
                 visible: !!page.snapshot.effective_route; Layout.fillWidth: true
-                label: page.snapshot.route?.mode === "inherit" ? "Маршрут Marvin" : "Маршрут Codex"
+                label: page.snapshot.route?.mode === "inherit" ? qsTranslate("CodexPage", "Marvin route") : qsTranslate("CodexPage", "Codex route")
                 value: page.routeLabel(page.snapshot.effective_route); ink: page.ink
             }
             Repeater {
@@ -260,13 +260,13 @@ GridLayout {
                 CodexQuota {
                     required property var modelData
                     Layout.fillWidth: true
-                    label: modelData[0] === "primary" ? "Основное окно" : "Дополнительное окно"
+                    label: modelData[0] === "primary" ? qsTranslate("CodexPage", "Primary window") : qsTranslate("CodexPage", "Secondary window")
                     window: modelData[1]
                 }
             }
-            Txt { Layout.fillWidth: true; visible: !Object.keys(page.snapshot.limits || {}).length && !page.limitGroups.length; text: "Данных о лимитах нет"; color: Theme.muted; size: 14 }
+            Txt { Layout.fillWidth: true; visible: !Object.keys(page.snapshot.limits || {}).length && !page.limitGroups.length; text: qsTranslate("CodexPage", "No limit data"); color: Theme.muted; size: 14 }
             Disclosure {
-                Layout.fillWidth: true; title: "Лимиты по категориям"; visible: page.limitGroups.length > 0
+                Layout.fillWidth: true; title: qsTranslate("CodexPage", "Limits by category"); visible: page.limitGroups.length > 0
                 Repeater {
                     model: page.limitGroups
                     ColumnLayout {
@@ -278,7 +278,7 @@ GridLayout {
                             CodexQuota {
                                 required property var modelData
                                 Layout.fillWidth: true
-                                label: modelData[0] === "primary" ? "Основное окно" : "Дополнительное окно"
+                                label: modelData[0] === "primary" ? qsTranslate("CodexPage", "Primary window") : qsTranslate("CodexPage", "Secondary window")
                                 window: modelData[1]
                             }
                         }
@@ -287,7 +287,7 @@ GridLayout {
             }
             Disclosure {
                 id: routing; objectName: "codexRouteDetails"
-                Layout.fillWidth: true; title: "Маршрут App Server"
+                Layout.fillWidth: true; title: qsTranslate("CodexPage", "App Server route")
                 property var modes: ["inherit","direct","http","socks5"]
                 onExpandedChanged: if (expanded) {
                     const route = page.snapshot.route || ({mode:"inherit",host:"127.0.0.1",port:9090})
@@ -297,31 +297,31 @@ GridLayout {
                 }
                 Choice {
                     id: source; objectName: "codexRouteMode"; Layout.fillWidth: true
-                    Accessible.name: "Маршрут подключения Codex"
-                    model: ["Настройки Marvin", "Напрямую", "Собственный прокси"]
+                    Accessible.name: qsTranslate("CodexPage", "Codex connection route")
+                    model: [qsTranslate("CodexPage", "Marvin settings"), qsTranslate("CodexPage", "Direct"), qsTranslate("CodexPage", "Custom proxy")]
                 }
                 Choice {
                     id: protocol; Layout.fillWidth: true; visible: source.currentIndex === 2
-                    Accessible.name: "Протокол прокси"; model: ["HTTP", "SOCKS5"]
+                    Accessible.name: qsTranslate("CodexPage", "Proxy protocol"); model: ["HTTP", "SOCKS5"]
                 }
                 RowLayout {
                     visible: source.currentIndex === 2; Layout.fillWidth: true
-                    Entry { id: address; Layout.fillWidth: true; placeholderText: "Адрес прокси"; Accessible.name: placeholderText }
+                    Entry { id: address; Layout.fillWidth: true; placeholderText: qsTranslate("CodexPage", "Proxy address"); Accessible.name: placeholderText }
                     Entry {
-                        id: port; Layout.preferredWidth: 80; placeholderText: "Порт"; Accessible.name: placeholderText
+                        id: port; Layout.preferredWidth: 80; placeholderText: qsTranslate("CodexPage", "Port"); Accessible.name: placeholderText
                         validator: IntValidator { bottom: 1; top: 65535 }
                     }
                 }
                 MarvinButton {
-                    text: "Применить маршрут"; enabled: page.enabledModule && !page.snapshot.active && (source.currentIndex !== 2 || (address.text.trim().length > 0 && port.acceptableInput))
+                    text: qsTranslate("CodexPage", "Apply route"); enabled: page.enabledModule && !page.snapshot.active && (source.currentIndex !== 2 || (address.text.trim().length > 0 && port.acceptableInput))
                     onClicked: panel.saveCodexRoute(source.currentIndex === 2 ? (protocol.currentIndex ? "socks5" : "http") : routing.modes[source.currentIndex], address.text.trim() || "127.0.0.1", Number(port.text) || 9090)
                 }
             }
             Disclosure {
-                Layout.fillWidth: true; title: "Диагностика подключения"
-                Pair { Layout.fillWidth: true; label: "Состояние"; value: page.connection.label || "Нет сведений" }
-                Pair { Layout.fillWidth: true; visible: !!page.snapshot.installation; label: "Установка"; value: ({"npm":"npm", "native":"Нативный CLI", "override":"Указанный путь"})[page.snapshot.installation] || "" }
-                Pair { Layout.fillWidth: true; visible: !!page.connection.check; label: "Проверка"; value: page.connection.check || "" }
+                Layout.fillWidth: true; title: qsTranslate("CodexPage", "Connection diagnostics")
+                Pair { Layout.fillWidth: true; label: qsTranslate("CodexPage", "Status"); value: page.connection.label || qsTranslate("CodexPage", "No information") }
+                Pair { Layout.fillWidth: true; visible: !!page.snapshot.installation; label: qsTranslate("CodexPage", "Installation"); value: ({"npm":"npm", "native":qsTranslate("CodexPage", "Native CLI"), "override":qsTranslate("CodexPage", "Specified path")})[page.snapshot.installation] || "" }
+                Pair { Layout.fillWidth: true; visible: !!page.connection.check; label: qsTranslate("CodexPage", "Check", "alternative 1"); value: page.connection.check || "" }
                 Repeater {
                     model: page.connection.trace || []
                     Pair { required property var modelData; Layout.fillWidth: true; label: modelData.label; value: Theme.observationTime(modelData.at) }
@@ -330,11 +330,11 @@ GridLayout {
         }
         Card {
             Layout.fillWidth: true
-            Txt { text: "Параметры анализа"; strong: true; size: 19 }
+            Txt { text: qsTranslate("CodexPage", "Analysis settings"); strong: true; size: 19 }
             SettingRow {
-                Layout.fillWidth: true; title: "Модель"; description: page.chosen.id || ""
+                Layout.fillWidth: true; title: qsTranslate("CodexPage", "Model"); description: page.chosen.id || ""
                 Choice {
-                    objectName: "codexModel"; Accessible.name: "Модель Codex"
+                    objectName: "codexModel"; Accessible.name: qsTranslate("CodexPage", "Codex model")
                     model: page.names; enabled: page.enabledModule && page.catalog.length > 0
                     currentIndex: Math.max(0, page.names.indexOf(page.chosenModel))
                     onActivated: i => panel.chooseCodex(i ? page.names[i] : "", "")
@@ -342,10 +342,10 @@ GridLayout {
             }
             RowLayout {
                 visible: page.modelOffset > 0 || !!page.snapshot.more_models
-                MarvinButton { visible: page.modelOffset > 0; text: "Назад"; variant: "link"; onClicked: { page.modelOffset -= 16; page.load() } }
-                MarvinButton { visible: !!page.snapshot.more_models; text: "Ещё модели"; variant: "link"; onClicked: { page.modelOffset += 16; page.load() } }
+                MarvinButton { visible: page.modelOffset > 0; text: qsTranslate("CodexPage", "Back"); variant: "link"; onClicked: { page.modelOffset -= 16; page.load() } }
+                MarvinButton { visible: !!page.snapshot.more_models; text: qsTranslate("CodexPage", "More models"); variant: "link"; onClicked: { page.modelOffset += 16; page.load() } }
             }
-            Txt { Layout.fillWidth: true; text: "Уровень рассуждения"; strong: true }
+            Txt { Layout.fillWidth: true; text: qsTranslate("CodexPage", "Reasoning effort"); strong: true }
             Flow {
                 objectName: "codexEffort"
                 Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height
@@ -362,20 +362,20 @@ GridLayout {
                         enabled: page.enabledModule
                         Accessible.role: Accessible.RadioButton
                         Accessible.checked: selected
-                        Accessible.name: "Уровень рассуждения · " + text
+                        Accessible.name: qsTranslate("CodexPage", "Reasoning effort · ") + text
                         onClicked: panel.chooseCodex(page.chosenModel, modelData)
                     }
                 }
             }
             Txt {
                 Layout.fillWidth: true; visible: page.efforts.length <= 1; color: Theme.muted; size: 14
-                text: "Данных об уровнях рассуждения нет"
+                text: qsTranslate("CodexPage", "Reasoning effort data unavailable")
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
-            Txt { text: "Разрешения"; strong: true; size: 16 }
+            Txt { text: qsTranslate("CodexPage", "Permissions"); strong: true; size: 16 }
             CodexGrant { Layout.fillWidth: true }
-            GrantRow { Layout.fillWidth: true; grantName: "image"; description: "Для передачи каждого PNG потребуется локальное согласие." }
-            Pair { Layout.fillWidth: true; label: "Анализ одного кадра"; value: page.snapshot.vision?.ready ? "Доступен" : page.snapshot.vision?.reason === "codex_model" ? "Нужна модель с поддержкой изображений" : "Недоступен" }
+            GrantRow { Layout.fillWidth: true; grantName: "image"; description: qsTranslate("CodexPage", "Sharing each PNG requires local consent.") }
+            Pair { Layout.fillWidth: true; label: qsTranslate("CodexPage", "Single-frame analysis"); value: page.snapshot.vision?.ready ? qsTranslate("CodexPage", "Available") : page.snapshot.vision?.reason === "codex_model" ? qsTranslate("CodexPage", "An image-capable model is required") : qsTranslate("CodexPage", "Unavailable") }
         }
     }
 }

@@ -27,7 +27,7 @@ Card {
             Layout.preferredHeight: 19
         }
         Txt {
-            text: ["Процессор", "Видеокарта", "Оперативная память", "Видеопамять"][index]
+            text: [qsTranslate("MetricCard", "Processor"), qsTranslate("MetricCard", "Graphics card"), qsTranslate("MetricCard", "Memory"), qsTranslate("MetricCard", "Video memory")][index]
             size: 14
             Layout.fillWidth: true
             color: Theme.text
@@ -35,7 +35,7 @@ Card {
         Txt {
             visible: percent && metricCard.width > 245 && h[index === 0 ? "cpuTemp" : "gpuTemp"] != null
             text: h[index === 0 ? "cpuTemp" : "gpuTemp"] != null ? Theme.metric(h[index === 0 ? "cpuTemp" : "gpuTemp"])
-                                                                   + " °C" : "Темп. —"
+                                                                   + " °C" : qsTranslate("MetricCard", "Temp. —")
             size: 12
             color: Theme.muted
         }
@@ -48,16 +48,16 @@ Card {
             strong: true
         }
         Txt {
-            text: value == null ? "" : percent ? "%" : "/ " + Theme.gb(h[keyName + "Total"]) + " ГБ"
+            text: value == null ? "" : percent ? "%" : "/ " + Theme.gb(h[keyName + "Total"]) + qsTranslate("MetricCard", " GB")
             size: 15
             color: Theme.muted
         }
     }
     Txt {
-        text: index === 0 ? (h.cpuName || "Нет данных") : index === 1 ? (h.gpuName || "Датчик GPU недоступен") : value
-                                                                        == null ? "Измерение недоступно" :
+        text: index === 0 ? (h.cpuName || qsTranslate("MetricCard", "No data")) : index === 1 ? (h.gpuName || qsTranslate("MetricCard", "GPU sensor unavailable")) : value
+                                                                        == null ? qsTranslate("MetricCard", "Reading unavailable") :
                                                                                   Theme.metric(value)
-                                                                                  + "% памяти используется"
+                                                                                  + qsTranslate("MetricCard", "% memory used")
         size: 13
         color: Theme.muted
         Layout.fillWidth: true
@@ -86,7 +86,7 @@ Card {
     }
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
-    Accessible.name: ["Процессор", "Видеокарта", "Оперативная память", "Видеопамять"][index]
+    Accessible.name: [qsTranslate("MetricCard", "Processor"), qsTranslate("MetricCard", "Graphics card"), qsTranslate("MetricCard", "Memory"), qsTranslate("MetricCard", "Video memory")][index]
     Keys.onSpacePressed: picked()
     Keys.onReturnPressed: picked()
 }

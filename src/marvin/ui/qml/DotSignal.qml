@@ -12,7 +12,7 @@ Item {
     implicitWidth: 188
     implicitHeight: 134
     Accessible.role: Accessible.Indicator
-    Accessible.name: caption + " " + count + " из " + total
+    Accessible.name: caption + " " + count + qsTranslate("DotSignal", " of ") + total
     Canvas {
         id: face
         anchors.fill: parent

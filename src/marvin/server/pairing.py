@@ -1,5 +1,7 @@
 """Owner-only provisioning via the existing Debian installer, never via MCP."""
 
+from marvin.core.language import entrypoint, tr
+
 import os
 import secrets
 import stat
@@ -38,7 +40,7 @@ def add(rows, request, server, host_key, port):
         rows = [r for r in rows if r.key != request.key or (r.version == 2 and r.device_id != request.device_id)]
     if (server == request.device_id or any(
             row.device_id == request.device_id or row.key == request.key for row in rows)):
-        raise ValueError("Это устройство или ключ уже зарегистрированы. Сначала отзовите прежний доступ.")
+        raise ValueError(tr("server.pairing", "Device or key already registered. Revoke previous access first."))
     reply = Invitation(client=request, device_id=server, host_key=host_key, port=port,
                        token="md1_" + secrets.token_hex(32),
                        link_token="sc1_" + secrets.token_hex(32) if request.version == 2 else None)
@@ -57,7 +59,7 @@ def save(rows, gid, directory=SSH):
                    for row in rows)
     data = Desktops(devices=rows).model_dump_json().encode()
     if len(data) > 256 * 1024:
-        raise ValueError("Список устройств заполнен")
+        raise ValueError(tr("server.pairing", "Device list full"))
     # Invalidate a revoked token before removing its SSH key. Never send an
     # invitation until both files have been published under the installer lock.
     for name, value, mode in ((CLIENTS.name, data, 0o640), (KEYS.name, keys.encode(), 0o644)):
@@ -104,7 +106,7 @@ def configure_ssh():
     path = SSH / "sshd_config"
     info = path.lstat()
     if (info.st_uid or info.st_mode & 0o022 or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1):
-        raise ValueError("Проверьте права sshd_config")
+        raise ValueError(tr("server.pairing", "Check sshd_config permissions"))
     data = path.read_bytes()
     block = restrictions().encode()
     original = data
@@ -112,7 +114,7 @@ def configure_ssh():
     if data.endswith(legacy):
         data = data[:-len(legacy)] + block
     if ACCOUNT.encode() in data and not data.endswith(block):
-        raise ValueError("Проверьте существующие правила Marvin в sshd_config")
+        raise ValueError(tr("server.pairing", "Check existing Marvin rules in sshd_config"))
     if not data.endswith(block):
         data += block
     with NamedTemporaryFile(dir=SSH, delete_on_close=False) as tmp:
@@ -126,12 +128,12 @@ def configure_ssh():
         actual = output.lower().splitlines()
         for rule in restrictions().splitlines():
             if rule.startswith("    ") and rule.strip().lower() not in actual:
-                raise ValueError("Конфликт настроек OpenSSH. Проверьте " + rule.split()[0])
+                raise ValueError(tr("server.pairing", "OpenSSH configuration conflict. Check ") + rule.split()[0])
         ports = [int(line.split()[1]) for line in actual if line.startswith("port ")]
         if len(ports) != 1 or "hostkey /etc/ssh/ssh_host_ed25519_key" not in actual:
-            raise ValueError("Требуются один порт SSH и стандартный ключ хоста Ed25519")
+            raise ValueError(tr("server.pairing", "One SSH port and a standard Ed25519 host key required"))
         if original != path.read_bytes():
-            raise ValueError("Настройки SSH изменились. Повторите настройку.")
+            raise ValueError(tr("server.pairing", "SSH settings changed. Repeat setup."))
         if data != original:
             os.replace(tmp.name, path)
     if original != data:
@@ -147,7 +149,11 @@ def configure_ssh():
     return ports[0]
 
 
+@entrypoint
 def console(account, server):
+    from marvin.core import language
+    profile = language.server_profile()
+    language.activate(language.resolve(profile) if (profile / language.FILE).is_file() else "ru")
     import pwd
 
     try:
@@ -155,21 +161,21 @@ def console(account, server):
     except FileNotFoundError:
         rows = []
     gid = pwd.getpwnam("marvin").pw_gid
-    print("Marvin Server · устройства Desktop")
+    print(tr("server.pairing", "Marvin Server · Desktop devices"))
     for index, row in enumerate(rows, 1):
-        print(index, row.label, row.device_id, "Server Connected" if row.link_digest else "Каталог")
-    action = input("Введите + для подключения или номер для отзыва. Enter — отмена > ").strip()
+        print(index, row.label, row.device_id, "Server Connected" if row.link_digest else tr("server.pairing", "Catalogue"))
+    action = input(tr("server.pairing", "Enter + to connect or a number to revoke. Enter cancels > ")).strip()
     if action == "+":
         from marvin.core.metadata import fingerprint
 
-        request = Request.model_validate_json(input("Вставьте запрос из Marvin Desktop > "))
-        print("Сверьте с Desktop", request.label, request.device_id, fingerprint(request.key))
-        scope = "просмотр каталога"
+        request = Request.model_validate_json(input(tr("server.pairing", "Paste request from Marvin Desktop > ")))
+        print(tr("server.pairing", "Compare with Desktop"), request.label, request.device_id, fingerprint(request.key))
+        scope = tr("server.pairing", "catalogue access")
         if request.version == 2:
-            scope = "каталог и вызовы на этом Desktop через общий Gateway"
+            scope = tr("server.pairing", "catalogue and calls on this Desktop via shared Gateway")
             if any(row.key == request.key for row in rows):
-                print("Прежние реквизиты этого ключа будут отозваны.")
-        if input(f"Настроить ограниченный SSH и разрешить {scope}? [да/yes] > ").strip().lower() not in ("да", "yes"):
+                print(tr("server.pairing", "Previous credentials for this key will be revoked."))
+        if input(tr("server.pairing", "Configure restricted SSH and allow {0}? [yes] > ").format(scope)).strip().lower() not in ("да", "yes"):
             return
         host = " ".join((SSH / "ssh_host_ed25519_key.pub").read_text().split()[:2])
         # Do not provision an account on a duplicate or invalid request.
@@ -179,11 +185,11 @@ def console(account, server):
             save([], gid)
         reply.port = configure_ssh()
         save(rows, gid)
-        print("Секретный ответ. Передайте только на указанный Desktop и очистите буфер обмена.")
+        print(tr("server.pairing", "Secret response. Share only with the specified Desktop and clear the clipboard."))
         print(reply.model_dump_json())
-        print("Сверьте в отдельном шаге по этой консоли отпечаток сервера", fingerprint(host))
+        print(tr("server.pairing", "Verify the server fingerprint separately using this console"), fingerprint(host))
     elif action.isdecimal() and 1 <= int(action) <= len(rows):
         row = rows.pop(int(action) - 1)
-        if input(f"Отозвать доступ {row.label} ({row.device_id})? [да/yes] > ").strip().lower() in ("да", "yes"):
+        if input(tr("server.pairing", "Revoke access for {0} ({1})? [yes] > ").format(row.label, row.device_id)).strip().lower() in ("да", "yes"):
             save(rows, gid)
-            print("Доступ отозван.")
+            print(tr("server.pairing", "Access revoked."))

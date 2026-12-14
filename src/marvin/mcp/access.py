@@ -1,5 +1,7 @@
 """Local consent and in-flight permission checks shared with the spawned panel."""
 
+from marvin.core.language import tr
+
 import logging
 import multiprocessing as mp
 from pathlib import Path
@@ -60,7 +62,7 @@ class LocalAccess:
                 for key in disk.allowed:
                     self.permanent[key].value = True
             except (OSError, ValidationError) as exc:
-                self.policy_problem = "Политика доступа недоступна. Проверьте файлы политики в профиле."
+                self.policy_problem = tr("mcp.access", "Access policy unavailable. Check profile policy files.")
                 logging.getLogger(__name__).warning("%s (%s)", self.policy_problem, type(exc).__name__)
 
     def grant_identity(self, grant):

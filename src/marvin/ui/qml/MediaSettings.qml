@@ -30,7 +30,7 @@ Item {
     Connections { target:panel.media;function onProfiles(value){s.games=value} }
     MediaScene { anchors.fill:parent;quiet:true }
     Rectangle { visible:!s.small;x:s.previewX-s.margin/2;y:s.start;width:1;height:parent.height-y-26;color:"#51779092" }
-    MediaText { x:s.margin;y:s.start;px:28;strong:true;text:"Настройки" }
+    MediaText { x:s.margin;y:s.start;px:28;strong:true;text:qsTranslate("MediaSettings", "Settings") }
     component RowTitle:Item {
         property string label:""
         property string glyph:""
@@ -46,7 +46,7 @@ Item {
         property int selected:values.indexOf(s.prefs[field])
         anchors.right:parent.right;y:s.stacked?36:2
         width:s.stacked?parent.width:Math.min(220,parent.width-190);height:34;px:14
-        MediaText { x:12;width:parent.width-41;px:14;height:parent.height;text:pick.labels[pick.selected]??"Активный" }
+        MediaText { x:12;width:parent.width-41;px:14;height:parent.height;text:pick.labels[pick.selected]??qsTranslate("MediaSettings", "Active") }
         Glyph { x:parent.width-25;y:10;width:14;height:14;symbol:"caret-down";color:s.ink }
         onClicked:menu.open()
         MediaMenu {
@@ -70,12 +70,12 @@ Item {
     Column {
         id:settingsList;x:s.margin;y:s.start+54;spacing:4
         RowTitle {
-            glyph:"key";label:"Горячая клавиша"
+            glyph:"key";label:qsTranslate("MediaSettings", "Shortcut")
             MediaButton {
                 anchors.right:parent.right;y:s.stacked?36:2;width:150;height:34;hint:s.prefs.mediaHotkey
                 MediaText {
                     anchors.centerIn:parent;width:parent.width-18;horizontalAlignment:Text.AlignHCenter
-                    text:s.capture?"Нажмите…":s.prefs.mediaHotkey;px:14;fontSizeMode:Text.HorizontalFit;minimumPixelSize:12
+                    text:s.capture?qsTranslate("MediaSettings", "Press…"):s.prefs.mediaHotkey;px:14;fontSizeMode:Text.HorizontalFit;minimumPixelSize:12
                 }
                 onClicked:{s.capture=true;forceActiveFocus()}
                 onActiveFocusChanged:if(!activeFocus)s.capture=false
@@ -90,33 +90,33 @@ Item {
                 }
             }
         }
-        RowTitle { glyph:"monitor";label:"Монитор";Select { field:"mediaScreen";values:[""].concat(panel.screens);labels:["Активный"].concat(panel.screens) } }
-        RowTitle { glyph:"corners-out";label:"Положение";Select {field:s.anchorKey;values:[0,1,2,3,4,5,6,7,8];labels:["Слева вверху","Вверху","Справа вверху","Слева","По центру","Справа","Слева внизу","Внизу","Справа внизу"]} }
-        RowTitle { glyph:"desktop";label:"Размер";Select { field:s.sizeKey;values:[75,85,100,115,125,150];labels:values.map(x=>x+"%") } }
+        RowTitle { glyph:"monitor";label:qsTranslate("MediaSettings", "Monitor");Select { field:"mediaScreen";values:[""].concat(panel.screens);labels:[qsTranslate("MediaSettings", "Active")].concat(panel.screens) } }
+        RowTitle { glyph:"corners-out";label:qsTranslate("MediaSettings", "Position");Select {field:s.anchorKey;values:[0,1,2,3,4,5,6,7,8];labels:[qsTranslate("MediaSettings", "Top left"),qsTranslate("MediaSettings", "Top"),qsTranslate("MediaSettings", "Top right"),qsTranslate("MediaSettings", "Left"),qsTranslate("MediaSettings", "Centre"),qsTranslate("MediaSettings", "Right"),qsTranslate("MediaSettings", "Bottom left"),qsTranslate("MediaSettings", "Bottom"),qsTranslate("MediaSettings", "Bottom right")]} }
+        RowTitle { glyph:"desktop";label:qsTranslate("MediaSettings", "Size");Select { field:s.sizeKey;values:[75,85,100,115,125,150];labels:values.map(x=>x+"%") } }
         RowTitle {
-            glyph:"circle";label:"Непрозрачность"
+            glyph:"circle";label:qsTranslate("MediaSettings", "Opacity")
             MediaScale { x:s.stacked?0:181;y:s.stacked?36:0;width:parent.width-x-50;height:36;line:6;accent:s.ink;value:(s.prefs.mediaOpacity-85)/15;onSetValue:f=>panel.preference("mediaOpacity",85+Math.round(15*f)) }
             MediaText { anchors.right:parent.right;y:s.stacked?44:8;text:s.prefs.mediaOpacity+"%";px:14 }
         }
-        RowTitle { glyph:"timer";label:"Время показа";Select { field:"mediaSeconds";values:[0,3,5,8,10];labels:values.map(v=>v?v+" с":"Выкл.") } }
-        RowTitle { height:38;glyph:"pulse";label:"Анимации";Toggle { hint:parent.label;checkedState:s.prefs.mediaMotion;onClicked:panel.preference("mediaMotion",!checkedState) } }
-        RowTitle { height:38;glyph:"media-games";label:"Показывать в играх";Toggle { hint:parent.label;checkedState:s.prefs.mediaGames;onClicked:panel.preference("mediaGames",!checkedState) } }
+        RowTitle { glyph:"timer";label:qsTranslate("MediaSettings", "Display time");Select { field:"mediaSeconds";values:[0,3,5,8,10];labels:values.map(v=>v?v+qsTranslate("MediaSettings", " s"):qsTranslate("MediaSettings", "Off")) } }
+        RowTitle { height:38;glyph:"pulse";label:qsTranslate("MediaSettings", "Animations");Toggle { hint:parent.label;checkedState:s.prefs.mediaMotion;onClicked:panel.preference("mediaMotion",!checkedState) } }
+        RowTitle { height:38;glyph:"media-games";label:qsTranslate("MediaSettings", "Show in games");Toggle { hint:parent.label;checkedState:s.prefs.mediaGames;onClicked:panel.preference("mediaGames",!checkedState) } }
         Rectangle { width:s.listWidth;height:1;color:"#507997af" }
-        MediaText { height:52;px:24;strong:true;text:"История" }
+        MediaText { height:52;px:24;strong:true;text:qsTranslate("MediaSettings", "History") }
         RowTitle {
-            height:38;glyph:"clock-counter-clockwise";label:"Сохранять историю"
+            height:38;glyph:"clock-counter-clockwise";label:qsTranslate("MediaSettings", "Save history")
             Toggle { hint:parent.label;checkedState:!!s.controller.session.collecting;onClicked:panel.media.send("collect",{value:checkedState?0:1}) }
         }
-        MediaButton { objectName:"clearMusic";x:-10;px:14;height:36;text:"Удалить историю";flatInk:true;ink:s.ink;symbol:"trash";onClicked:confirm.open() }
+        MediaButton { objectName:"clearMusic";x:-10;px:14;height:36;text:qsTranslate("MediaSettings", "Delete history");flatInk:true;ink:s.ink;symbol:"trash";onClicked:confirm.open() }
     }
     Column {
         id:preview;objectName:"mediaPreview";x:s.previewX;y:s.previewY
         width:s.width-x-s.margin;spacing:14
-        MediaText { px:28;strong:true;text:"Предпросмотр" }
+        MediaText { px:28;strong:true;text:qsTranslate("MediaSettings", "Preview") }
         Flow {
             width:parent.width;spacing:6
-            MediaButton { text:"Смена трека";chosen:!s.expanded;px:14;height:36;onClicked:s.expanded=false }
-            MediaButton { text:"Плеер";chosen:s.expanded;px:14;height:36;onClicked:s.expanded=true }
+            MediaButton { text:qsTranslate("MediaSettings", "Track change");chosen:!s.expanded;px:14;height:36;onClicked:s.expanded=false }
+            MediaButton { text:qsTranslate("MediaSettings", "Player");chosen:s.expanded;px:14;height:36;onClicked:s.expanded=true }
         }
     Item {
         width:parent.width;height:Math.max(150,Math.min(248,width*.35));clip:true
@@ -136,14 +136,14 @@ Item {
     MediaText {
         visible:!!s.prefs.mediaScreen&&!panel.screens.includes(s.prefs.mediaScreen)
         width:parent.width;px:14;wrapMode:Text.Wrap;color:s.ink
-        text:"Монитор отключён. Используется экран активного окна."
+        text:qsTranslate("MediaSettings", "Monitor disconnected. Using the active window’s display.")
     }
     Rectangle { width:parent.width;height:1;color:"#557997af" }
-    MediaText { width:parent.width;wrapMode:Text.Wrap;px:23;strong:true;text:"Цветовая палитра" }
+    MediaText { width:parent.width;wrapMode:Text.Wrap;px:23;strong:true;text:qsTranslate("MediaSettings", "Colour palette") }
     Column {
         width:parent.width;spacing:3
         Repeater {
-            model:["Палитра обложки","Палитра темы","Фон обложки + акценты темы"]
+            model:[qsTranslate("MediaSettings", "Cover palette"),qsTranslate("MediaSettings", "Theme palette"),qsTranslate("MediaSettings", "Cover background + theme accents")]
             MediaButton {
                 required property int index
                 required property string modelData
@@ -158,12 +158,12 @@ Item {
         }
     }
     Rectangle { width:parent.width;height:1;color:"#557997af" }
-    MediaButton { objectName:"mediaExample";anchors.horizontalCenter:parent.horizontalCenter;width:Math.min(234,parent.width);height:40;px:15;text:"Показать пример";symbol:"play";onClicked:panel.media.show(s.expanded,true) }
+    MediaButton { objectName:"mediaExample";anchors.horizontalCenter:parent.horizontalCenter;width:Math.min(234,parent.width);height:40;px:15;text:qsTranslate("MediaSettings", "Show example");symbol:"play";onClicked:panel.media.show(s.expanded,true) }
     }
     MediaButton {
         id:gameButton;objectName:"manageGames"
         x:s.margin;y:settingsList.y+settingsList.implicitHeight+12;width:s.listWidth;height:40;px:15
-        symbol:"media-games";text:"Игры для статистики";onClicked:profiles.open()
+        symbol:"media-games";text:qsTranslate("MediaSettings", "Games to track");onClicked:profiles.open()
     }
     component Sheet:MediaPopup {
         id:sheet
@@ -184,34 +184,34 @@ Item {
     component Action:MediaButton { px:16;height:40 }
     Sheet {
         id:confirm;objectName:"clearMusicDialog";preferredWidth:520
-        MediaText { px:23;strong:true;width:parent.width;wrapMode:Text.Wrap;text:"Удалить историю музыки?" }
+        MediaText { px:23;strong:true;width:parent.width;wrapMode:Text.Wrap;text:qsTranslate("MediaSettings", "Delete music history?") }
         MediaText {
             width:parent.width;px:16;wrapMode:Text.Wrap
             objectName:"mediaDeletionNotice"
-            text:"Вся история прослушиваний текущего профиля, включая статистику, рейтинги и итоги года, будет удалена. Ранее созданные резервные копии не будут изменены."
+            text:qsTranslate("MediaSettings", "All listening history in this profile, including stats, rankings and yearly reviews, will be deleted. Existing backups will stay unchanged.")
         }
         Flow {
             width:parent.width;spacing:12
-            Action { text:"Отмена";onClicked:confirm.close() }
-            Action { text:"Удалить всю историю";ink:Theme.danger;onClicked:{confirm.close();panel.media.send("delete",{})} }
+            Action { text:qsTranslate("MediaSettings", "Cancel");onClicked:confirm.close() }
+            Action { text:qsTranslate("MediaSettings", "Delete all history");ink:Theme.danger;onClicked:{confirm.close();panel.media.send("delete",{})} }
         }
     }
     Sheet {
         id:profiles;objectName:"gamesDialog"
-        MediaText { px:24;strong:true;width:parent.width;wrapMode:Text.Wrap;text:"Игры для статистики" }
-        MediaText { px:16;width:parent.width;wrapMode:Text.Wrap;text:"Встроенные профили     Elite Dangerous   ·   Forza Horizon 5" }
+        MediaText { px:24;strong:true;width:parent.width;wrapMode:Text.Wrap;text:qsTranslate("MediaSettings", "Games to track") }
+        MediaText { px:16;width:parent.width;wrapMode:Text.Wrap;text:qsTranslate("MediaSettings", "Built-in profiles     Elite Dangerous   ·   Forza Horizon 5") }
         Rectangle { width:parent.width;height:1;color:"#447997af" }
         Flow {
             id:form;width:parent.width;spacing:10
-            Action { id:browse;objectName:"browseGame";text:"Выбрать .exe";symbol:"folder-open";iconSize:18;onClicked:picker.open() }
+            Action { id:browse;objectName:"browseGame";text:qsTranslate("MediaSettings", "Choose .exe");symbol:"folder-open";iconSize:18;onClicked:picker.open() }
             TextField {
                 id:title;objectName:"gameTitle"
                 width:form.width>=browse.width+add.width+195 ? form.width-browse.width-add.width-2*form.spacing : form.width
-                height:40;padding:10;font.family:Theme.family;font.pixelSize:16;placeholderText:"Название игры";maximumLength:80;color:Theme.text;placeholderTextColor:Theme.muted
+                height:40;padding:10;font.family:Theme.family;font.pixelSize:16;placeholderText:qsTranslate("MediaSettings", "Game name");maximumLength:80;color:Theme.text;placeholderTextColor:Theme.muted
                 background:Rectangle { color:Theme.bg;radius:12;border.color:s.ink }
             }
             Action {
-                id:add;objectName:"addGame";text:"Добавить";enabled:!!s.file && !!title.text.trim();opacity:enabled?1:.4
+                id:add;objectName:"addGame";text:qsTranslate("MediaSettings", "Add");enabled:!!s.file && !!title.text.trim();opacity:enabled?1:.4
                 onClicked:{panel.media.send("add_game",{executable:s.file,title:title.text});s.file="";title.clear()}
             }
         }
@@ -226,13 +226,13 @@ Item {
                     MediaText { width:parent.width;text:s.games[modelData]||"";px:16;strong:true;wrapMode:Text.Wrap }
                     MediaText { width:parent.width;text:modelData;px:14;color:Theme.muted;wrapMode:Text.Wrap }
                 }
-                Action { id:remove;anchors.right:parent.right;symbol:"trash";iconSize:18;hint:"Убрать игру";onClicked:panel.media.send("remove_game",{executable:modelData,title:s.games[modelData]}) }
+                Action { id:remove;anchors.right:parent.right;symbol:"trash";iconSize:18;hint:qsTranslate("MediaSettings", "Remove game");onClicked:panel.media.send("remove_game",{executable:modelData,title:s.games[modelData]}) }
             }
         }
-        Action { objectName:"gamesDone";x:parent.width-width;text:"Готово";onClicked:profiles.close() }
+        Action { objectName:"gamesDone";x:parent.width-width;text:qsTranslate("MediaSettings", "Done");onClicked:profiles.close() }
     }
     Dialogs.FileDialog {
-        id:picker;title:"Исполняемый файл игры";nameFilters:["Игра (*.exe)"]
+        id:picker;title:qsTranslate("MediaSettings", "Game executable");nameFilters:[qsTranslate("MediaSettings", "Game (*.exe)")]
         onAccepted:{s.file=panel.media.localPath(selectedFile);title.text=s.file.split("/").pop().slice(0,-4)}
     }
 }

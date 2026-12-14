@@ -12,8 +12,8 @@ Item {
     readonly property bool summary:p.mode==="summary"
     readonly property bool empty:!d.count
     readonly property var kinds:["artists","albums","tracks","history","games"]
-    readonly property var names:["Исполнители","Альбомы","Треки","История","Во время игр"]
-    readonly property var week:["Пн","Вт","Ср","Чт","Пт","Сб","Вс"]
+    readonly property var names:[qsTranslate("MediaLibrary", "Artists"),qsTranslate("MediaLibrary", "Albums"),qsTranslate("MediaLibrary", "Tracks"),qsTranslate("MediaLibrary", "History"),qsTranslate("MediaLibrary", "While gaming")]
+    readonly property var week:[qsTranslate("MediaLibrary", "Mon"),qsTranslate("MediaLibrary", "Tue"),qsTranslate("MediaLibrary", "Wed"),qsTranslate("MediaLibrary", "Thu"),qsTranslate("MediaLibrary", "Fri"),qsTranslate("MediaLibrary", "Sat"),qsTranslate("MediaLibrary", "Sun")]
     readonly property real margin:p.gutter
     readonly property real room:width-2*margin
     readonly property bool small:room<774
@@ -25,13 +25,13 @@ Item {
     MediaHorizon { x:6;y:65;width:parent.width-12;height:420;opacity:.53;visible:lib.summary }
     MediaButton {
         id:back;visible:!lib.summary;x:lib.margin;y:lib.p.headerBottom+8
-        px:15;height:36;text:"Назад";symbol:"caret-left";onClicked:lib.p.back()
+        px:15;height:36;text:qsTranslate("MediaLibrary", "Back");symbol:"caret-left";onClicked:lib.p.back()
     }
     MediaText {
         id:caption;objectName:"mediaCaption"
         x:lib.summary?lib.margin:back.x+back.width+12;y:back.y
         width:parent.width-x-lib.margin;height:36;px:lib.summary?14:19;strong:!lib.summary
-        text:lib.summary?"Моя музыка  ·  "+(lib.p.anchor||new Date().toLocaleDateString(Qt.locale("ru_RU"),"d MMMM yyyy")):lib.p.caption
+        text:lib.summary?qsTranslate("MediaLibrary", "My music  ·  ")+(lib.p.anchor||new Date().toLocaleDateString(Qt.locale(Qt.uiLanguage || "ru_RU"),"d MMMM yyyy")):lib.p.caption
         MediaHint { requested:captionHover.hovered && caption.truncated;message:caption.text }
         HoverHandler { id:captionHover }
     }
@@ -60,7 +60,7 @@ Item {
     }
     MediaText {
         x:lib.margin;y:periods.y+periods.implicitHeight+4;px:14;color:lib.ink
-        text:lib.p.session.collecting===false?"Сбор истории выключен":lib.p.anchor?"Период с "+lib.p.anchor:""
+        text:lib.p.session.collecting===false?qsTranslate("MediaLibrary", "History collection off"):lib.p.anchor?qsTranslate("MediaLibrary", "Period from ")+lib.p.anchor:""
     }
     Loader {
         id:content
@@ -75,14 +75,14 @@ Item {
                 id:overview;columns:lib.small?1:2;columnSpacing:36;rowSpacing:18
                 Item {
                     width:lib.half;height:188
-                    MediaText { text:"Время прослушивания";px:18;color:Theme.warm?"#e4be96":"#b9d9ed" }
+                    MediaText { text:qsTranslate("MediaLibrary", "Listening time");px:18;color:Theme.warm?"#e4be96":"#b9d9ed" }
                     MediaText {
                         y:24;px:70;strong:true;width:parent.width;height:88
                         text:lib.empty?"—":M.duration(lib.d.ms);fontSizeMode:Text.HorizontalFit;minimumPixelSize:26
                     }
                     Rectangle { x:parent.width*.44;y:123;height:48;width:1;color:"#7094b6c4" }
                     Repeater {
-                        model:["Прослушано","Уникальные треки"]
+                        model:[qsTranslate("MediaLibrary", "Listened"),qsTranslate("MediaLibrary", "Unique tracks")]
                         Item {
                             required property int index
                             required property string modelData
@@ -114,21 +114,21 @@ Item {
                             }
                         }
                         Rectangle { visible:!lib.empty;x:12;width:parent.width*.55;height:64;radius:8;gradient:Gradient{GradientStop{position:0;color:"#ba020910"}GradientStop{position:1;color:"transparent"}} }
-                        MediaText { visible:!lib.empty;x:12;width:parent.width*.52;horizontalAlignment:Text.AlignRight;text:"Чаще всего";px:18;strong:true }
+                        MediaText { visible:!lib.empty;x:12;width:parent.width*.52;horizontalAlignment:Text.AlignRight;text:qsTranslate("MediaLibrary", "Most played");px:18;strong:true }
                         MediaText { visible:!lib.empty;x:12;y:26;width:parent.width*.52;horizontalAlignment:Text.AlignRight;text:lib.d.artists?.[0]?.name||lib.d.tracks?.[0]?.name||"";px:16 }
-                        MediaText { visible:lib.empty;anchors.centerIn:parent;width:parent.width-24;wrapMode:Text.Wrap;px:22;text:lib.p.loading?"Загружаем историю…":"За этот период нет прослушиваний" }
+                        MediaText { visible:lib.empty;anchors.centerIn:parent;width:parent.width-24;wrapMode:Text.Wrap;px:22;text:lib.p.loading?qsTranslate("MediaLibrary", "Loading history…"):qsTranslate("MediaLibrary", "No plays in this period") }
                     }
                 }
                 Item {
                     width:lib.half;height:178
-                    MediaButton { x:-12;flatInk:true;px:20;text:"Ритм недели";hint:"По дням и часам";onClicked:lib.p.go("rhythm","tracks","Ритм прослушивания") }
-                    MediaChart { y:52;width:parent.width;height:126;values:lib.d.weekdays||[];labels:lib.week;TapHandler { onTapped:lib.p.go("rhythm","tracks","Ритм прослушивания") } }
+                    MediaButton { x:-12;flatInk:true;px:20;text:qsTranslate("MediaLibrary", "Weekly rhythm");hint:qsTranslate("MediaLibrary", "By day and hour");onClicked:lib.p.go("rhythm","tracks",qsTranslate("MediaLibrary", "Listening patterns")) }
+                    MediaChart { y:52;width:parent.width;height:126;values:lib.d.weekdays||[];labels:lib.week;TapHandler { onTapped:lib.p.go("rhythm","tracks",qsTranslate("MediaLibrary", "Listening patterns")) } }
                 }
                 Item {
                     width:lib.half;height:186
                     Rectangle { visible:!lib.small;x:-18;y:8;width:1;height:169;color:"#406699bb" }
-                    MediaButton { x:-12;flatInk:true;px:20;text:"Во время игр";onClicked:lib.p.go("list","games","Во время игр") }
-                    MediaText { y:84;visible:!lib.d.games?.length;px:15;color:Theme.muted;width:parent.width;wrapMode:Text.Wrap;text:"Нет подтверждённых игровых интервалов" }
+                    MediaButton { x:-12;flatInk:true;px:20;text:qsTranslate("MediaLibrary", "While gaming");onClicked:lib.p.go("list","games",qsTranslate("MediaLibrary", "While gaming")) }
+                    MediaText { y:84;visible:!lib.d.games?.length;px:15;color:Theme.muted;width:parent.width;wrapMode:Text.Wrap;text:qsTranslate("MediaLibrary", "No confirmed gaming periods") }
                     Repeater {
                         model:Math.min(2,lib.d.games?.length||0)
                         MediaButton {
@@ -163,15 +163,15 @@ Item {
                 }
                 Row {
                     width:lib.half;height:lib.small?48:82;spacing:12
-                    MediaButton { anchors.verticalCenter:parent.verticalCenter;width:(parent.width-12)/2;height:48;text:"История   ›";symbol:lib.tiny?"":"clock-counter-clockwise";px:15;onClicked:lib.p.go("list","history","История") }
-                    MediaButton { objectName:"mediaYearButton";anchors.verticalCenter:parent.verticalCenter;width:(parent.width-12)/2;height:48;text:"Итоги года   ›";symbol:lib.tiny?"":"media-bars";px:15;onClicked:lib.p.go("year","tracks","Итоги года") }
+                    MediaButton { anchors.verticalCenter:parent.verticalCenter;width:(parent.width-12)/2;height:48;text:qsTranslate("MediaLibrary", "History   ›");symbol:lib.tiny?"":"clock-counter-clockwise";px:15;onClicked:lib.p.go("list","history",qsTranslate("MediaLibrary", "History")) }
+                    MediaButton { objectName:"mediaYearButton";anchors.verticalCenter:parent.verticalCenter;width:(parent.width-12)/2;height:48;text:qsTranslate("MediaLibrary", "Year in review   ›");symbol:lib.tiny?"":"media-bars";px:15;onClicked:lib.p.go("year","tracks",qsTranslate("MediaLibrary", "Year in review")) }
                 }
             }
             Grid {
                 id:links;objectName:"mediaRankLinks"
                 columns:lib.room<340?1:lib.small?2:4;y:history.y+history.implicitHeight+18;spacing:12
                 Repeater {
-                    model:lib.names.slice(0,3).concat(["Личные рекорды"])
+                    model:lib.names.slice(0,3).concat([qsTranslate("MediaLibrary", "Personal records")])
                     MediaButton {
                         required property int index
                         required property string modelData
@@ -183,7 +183,7 @@ Item {
             }
             MediaText {
                 id:record;y:links.y+links.implicitHeight+17;width:lib.room;wrapMode:Text.Wrap
-                px:15;color:Theme.muted;text:lib.d.records?.length?"Самый музыкальный день   ·   "+lib.d.records[0].date+"     "+M.duration(lib.d.records[0].ms):""
+                px:15;color:Theme.muted;text:lib.d.records?.length?qsTranslate("MediaLibrary", "Top listening day   ·   ")+lib.d.records[0].date+"     "+M.duration(lib.d.records[0].ms):""
             }
         }
     }
@@ -191,9 +191,9 @@ Item {
         id:rhythm
         Column {
             spacing:14
-            MediaText { text:"По дням недели";px:21;strong:true }
+            MediaText { text:qsTranslate("MediaLibrary", "By weekday");px:21;strong:true }
             MediaChart { values:lib.d.weekdays||[];labels:lib.week;width:lib.room;height:144 }
-            MediaText { text:"По времени суток";px:21;strong:true }
+            MediaText { text:qsTranslate("MediaLibrary", "By time of day");px:21;strong:true }
             MediaChart { values:lib.d.hours||[];width:lib.room;height:144 }
             Grid {
                 objectName:"mediaRecords";columns:lib.small?1:2;spacing:14
@@ -203,7 +203,7 @@ Item {
                         required property int index
                         readonly property var modelData:lib.d.records?.[index]||{}
                         width:lib.small?lib.room:(lib.room-14)/2;height:54;px:lib.tiny?13:15
-                        text:(modelData.period==="day"?"День":"Неделя")+"  ·  "+modelData.date+"  ·  "+M.duration(modelData.ms)
+                        text:(modelData.period==="day"?qsTranslate("MediaLibrary", "Day"):qsTranslate("MediaLibrary", "Week"))+"  ·  "+modelData.date+"  ·  "+M.duration(modelData.ms)
                         onClicked:{lib.p.go("list","history",text);lib.p.periodAt(modelData.period==="day"?0:1,modelData.date)}
                     }
                 }
@@ -216,7 +216,7 @@ Item {
             implicitHeight:rows.y+rows.height+42
             MediaText {
                 width:parent.width;height:34;px:23;strong:true;fontSizeMode:Text.HorizontalFit;minimumPixelSize:13
-                text:M.duration(lib.d.ms)+"    ·    Прослушано "+(lib.d.count||0)
+                text:M.duration(lib.d.ms)+qsTranslate("MediaLibrary", "    ·    Listened ")+(lib.d.count||0)
             }
             Flow {
                 id:filters;objectName:"mediaFilters";width:parent.width;y:46;spacing:8
@@ -231,7 +231,7 @@ Item {
                     }
                 }
             }
-            MediaText { visible:!lib.d.rows?.length;y:rows.y;px:17;text:lib.p.loading?"Загрузка…":"За этот период нет записей" }
+            MediaText { visible:!lib.d.rows?.length;y:rows.y;px:17;text:lib.p.loading?qsTranslate("MediaLibrary", "Loading…"):qsTranslate("MediaLibrary", "No entries in this period") }
             Item {
                 id:rows
                 y:filters.y+filters.implicitHeight+12;width:parent.width
@@ -256,7 +256,7 @@ Item {
                             MediaText { width:cover.x-3;height:parent.height;text:lib.d.section==="history"?"":((lib.d.offset||0)+index+1);px:14;color:lib.ink }
                             MediaCover { id:cover;x:lib.tiny?23:40;anchors.verticalCenter:parent.verticalCenter;width:lib.tiny?40:56;cover:modelData.cover||"" }
                             MediaText { x:parent.labelX;y:9;width:parent.labelWidth;px:17;strong:true;text:modelData.name||"" }
-                            MediaText { x:parent.labelX;y:34;width:parent.labelWidth;px:14;color:Theme.muted;text:(modelData.artist||"")+(modelData.start?"   "+new Date(modelData.start).toLocaleString(Qt.locale("ru_RU"),"d MMM yyyy, HH:mm"):"")+(modelData.repeated?"  ·  Повтор":"") }
+                            MediaText { x:parent.labelX;y:34;width:parent.labelWidth;px:14;color:Theme.muted;text:(modelData.artist||"")+(modelData.start?"   "+new Date(modelData.start).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"),"d MMM yyyy, HH:mm"):"")+(modelData.repeated?qsTranslate("MediaLibrary", "  ·  Repeat"):"") }
                             MediaText { id:duration;x:rows.folded?parent.labelX:parent.width-230;y:rows.folded?55:0;height:rows.folded?23:parent.height;width:rows.folded?parent.width-x-80:134;px:rows.folded?14:16;text:M.duration(modelData.ms) }
                             MediaText { x:parent.width-(rows.folded?76:90);y:duration.y;height:duration.height;width:rows.folded?64:68;px:14;text:"× "+modelData.count }
                             Glyph { visible:!(lib.p.filters.tracks&&lib.d.section==="history");x:parent.width-19;y:23;width:18;height:18;symbol:"caret-right";color:lib.ink }
@@ -266,8 +266,8 @@ Item {
                 }
                 Row {
                     y:rows.height;spacing:8
-                    MediaButton { visible:lib.p.offset>0;px:15;height:36;text:"Предыдущие";onClicked:{lib.p.offset-=25;lib.p.scrollTo();lib.p.request()} }
-                    MediaButton { visible:lib.p.offset+25<lib.d.size;px:15;height:36;text:"Ещё 25";onClicked:{lib.p.offset+=25;lib.p.scrollTo();lib.p.request()} }
+                    MediaButton { visible:lib.p.offset>0;px:15;height:36;text:qsTranslate("MediaLibrary", "Previous");onClicked:{lib.p.offset-=25;lib.p.scrollTo();lib.p.request()} }
+                    MediaButton { visible:lib.p.offset+25<lib.d.size;px:15;height:36;text:qsTranslate("MediaLibrary", "25 more");onClicked:{lib.p.offset+=25;lib.p.scrollTo();lib.p.request()} }
                 }
             }
         }

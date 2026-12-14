@@ -8,20 +8,31 @@ ColumnLayout {
     spacing: 20
     Heading {
         Layout.fillWidth: true
-        title: "Настройки"
-        subtitle: "Подключение, разрешения, окно ответов и хранение данных."
+        title: qsTranslate("SettingsPage", "Settings")
+        subtitle: qsTranslate("SettingsPage", "Connection, permissions, response window and data storage.")
 
     }
-    MarvinButton {
-        objectName: "openOnboarding"
-        text: panel.state.onboarding?.mode === "paused" ? "Продолжить настройку" : "Первоначальная настройка"
-        glyph: "plug"
-        onClicked: shell.go("onboarding")
+    GridLayout {
+        Layout.fillWidth: true
+        columns: width >= 580 ? 2 : 1
+        columnSpacing: 28
+        rowSpacing: 12
+        MarvinButton {
+            objectName: "openOnboarding"
+            text: panel.state.onboarding?.mode === "paused" ? qsTranslate("SettingsPage", "Continue setup") : qsTranslate("SettingsPage", "Initial setup")
+            glyph: "plug"
+            onClicked: shell.go("onboarding")
+        }
+        LanguageChoice {
+            Layout.alignment: Qt.AlignRight
+            Layout.preferredWidth: 260
+            Layout.maximumWidth: 300
+        }
     }
     Tabs {
         Layout.fillWidth: true
         compact: settings.width < 820
-        labels: ["Подключение", "Доступ", "Окно ответов", "Данные", "Приложение", "Персонализация"]
+        labels: [qsTranslate("SettingsPage", "Connection"), qsTranslate("SettingsPage", "Access"), qsTranslate("SettingsPage", "Response window"), qsTranslate("SettingsPage", "Data"), qsTranslate("SettingsPage", "Application"), qsTranslate("SettingsPage", "Personalisation")]
         icons: ["plug", "shield-check", "desktop", "database", "gear-six","monitor"]
         Layout.bottomMargin: settings.width > 820 ? 22 : 28
         selected: shell.settingsTab
@@ -35,7 +46,7 @@ ColumnLayout {
     Component { id: personalisation; Personalisation {} }
     FileDialog {
         id: reportDialog
-        title: "Диагностический отчёт"
+        title: qsTranslate("SettingsPage", "Diagnostic report")
         fileMode: FileDialog.SaveFile
         defaultSuffix: "json"
         nameFilters: ["JSON (*.json)"]
@@ -61,42 +72,42 @@ ColumnLayout {
                 Layout.alignment: Qt.AlignTop
                 spacing: 18
                 Txt {
-                    text: "Внешний вид окна ответов"
+                    text: qsTranslate("SettingsPage", "Response window appearance")
                     strong: true
                     size: 17
                 }
                 SettingRow {
                     Layout.fillWidth: true
-                    title: "Монитор"
+                    title: qsTranslate("SettingsPage", "Monitor")
                     description: panel.overlayGeometry.missingScreen
-                        ? "Дисплей отключён. Используется основной" : panel.overlayGeometry.screen || ""
+                        ? qsTranslate("SettingsPage", "Display disconnected. Using primary") : panel.overlayGeometry.screen || ""
                     Choice {
                         objectName: "overlay-monitor"
                         readonly property var ids: [""].concat(panel.screens, ["@active"],
                             panel.overlayGeometry.missingScreen ? [panel.preferences.screen] : [])
-                        model: ids.map(id => id === "" ? "Основной" : id === "@active" ? "Активное приложение" : id)
+                        model: ids.map(id => id === "" ? qsTranslate("SettingsPage", "Primary") : id === "@active" ? qsTranslate("SettingsPage", "Active application") : id)
                         currentIndex: Math.max(0, ids.indexOf(ids.includes(panel.preferences.screen) ? panel.preferences.screen : panel.overlayGeometry.selectedScreen))
                         onActivated: index => panel.preference("screen", ids[index])
                     }
                 }
                 SettingRow {
                     Layout.fillWidth: true
-                    title: "Ширина окна"
-                    description: panel.preferences.widthMode === "adaptive" ? "Отчёт расширяется для таблиц и графиков" : "Одинаковая для любого ответа"
+                    title: qsTranslate("SettingsPage", "Window width")
+                    description: panel.preferences.widthMode === "adaptive" ? qsTranslate("SettingsPage", "Reports expand for tables and charts") : qsTranslate("SettingsPage", "Same for every response")
                     Choice {
                         objectName: "overlay-widthMode"
-                        model: ["Фиксированная", "По содержимому"]
+                        model: [qsTranslate("SettingsPage", "Fixed"), qsTranslate("SettingsPage", "Fit content")]
                         currentIndex: panel.preferences.widthMode === "adaptive" ? 1 : 0
                         onActivated: index => panel.preference("widthMode", index ? "adaptive" : "fixed")
                     }
                 }
                 SettingRow {
                     Layout.fillWidth: true
-                    title: "Высота окна"
-                    description: panel.preferences.heightMode === "fixed" ? "Одинаковая для любого ответа" : "По длине ответа до заданного предела"
+                    title: qsTranslate("SettingsPage", "Window height")
+                    description: panel.preferences.heightMode === "fixed" ? qsTranslate("SettingsPage", "Same for every response") : qsTranslate("SettingsPage", "Fit response up to the limit")
                     Choice {
                         objectName: "overlay-heightMode"
-                        model: ["Автоматическая", "Фиксированная"]
+                        model: [qsTranslate("SettingsPage", "Automatic"), qsTranslate("SettingsPage", "Fixed")]
                         currentIndex: panel.preferences.heightMode === "fixed" ? 1 : 0
                         onActivated: index => panel.preference("heightMode", index ? "fixed" : "auto")
                     }
@@ -122,16 +133,16 @@ ColumnLayout {
                     }
                 }
                 Repeater {
-                    model: [["font","Размер текста",15,24," px"],["duration","Время показа",3,120," с"]]
+                    model: [["font",qsTranslate("SettingsPage", "Text size"),15,24," px"],["duration",qsTranslate("SettingsPage", "Display time"),3,120,qsTranslate("SettingsPage", " s")]]
                     RangeSetting {}
                 }
                 Disclosure {
-                    objectName: "overlayDetails"; Layout.fillWidth: true; title: "Точные размеры и оформление"
+                    objectName: "overlayDetails"; Layout.fillWidth: true; title: qsTranslate("SettingsPage", "Dimensions and style")
                     Repeater {
                         model: [
-                            ["width", panel.preferences.widthMode === "adaptive" ? "Ширина простого ответа" : "Ширина карточки",320,800," px"],
-                            ["maxHeightPercent", panel.preferences.heightMode === "fixed" ? "Высота окна" : "Максимальная высота",20,90,"%"],
-                            ["opacity","Непрозрачность",60,100,"%"],["offset","Отступ от края",0,100," px"]
+                            ["width", panel.preferences.widthMode === "adaptive" ? qsTranslate("SettingsPage", "Simple response width") : qsTranslate("SettingsPage", "Card width"),320,800," px"],
+                            ["maxHeightPercent", panel.preferences.heightMode === "fixed" ? qsTranslate("SettingsPage", "Window height") : qsTranslate("SettingsPage", "Maximum height"),20,90,"%"],
+                            ["opacity",qsTranslate("SettingsPage", "Opacity"),60,100,"%"],["offset",qsTranslate("SettingsPage", "Edge margin"),0,100," px"]
                         ]
                         RangeSetting {}
                     }
@@ -139,10 +150,10 @@ ColumnLayout {
                 SettingRow {
                     Layout.fillWidth: true
                     visible: !!panel.preferences.animations
-                    title: "Постепенное появление текста"
+                    title: qsTranslate("SettingsPage", "Show text gradually")
                     Switcher {
                         objectName: "overlay-typingEnabled"
-                        label: "Постепенное появление текста"
+                        label: qsTranslate("SettingsPage", "Show text gradually")
                         checked: panel.preferences.typingEnabled
                         onClicked: panel.preference("typingEnabled", checked)
                     }
@@ -150,10 +161,10 @@ ColumnLayout {
                 ColumnLayout {
                     Layout.fillWidth: true
                     visible: panel.preferences.typingEnabled && panel.preferences.animations
-                    Pair { Layout.fillWidth: true; label: "Скорость печати"; value: panel.preferences.typingSpeed + " зн./с" }
+                    Pair { Layout.fillWidth: true; label: qsTranslate("SettingsPage", "Typing speed"); value: panel.preferences.typingSpeed + qsTranslate("SettingsPage", " chars/s") }
                     RangeControl {
                         objectName: "overlay-typingSpeed"
-                        Accessible.name: "Скорость печати"
+                        Accessible.name: qsTranslate("SettingsPage", "Typing speed")
                         Layout.fillWidth: true; from: 20; to: 240; stepSize: 1
                         value: panel.preferences.typingSpeed
                         onMoved: panel.setNumber("typingSpeed", Math.round(value))
@@ -161,7 +172,7 @@ ColumnLayout {
                 }
                 MarvinButton {
                     objectName: "resetOverlay"
-                    text: "Восстановить по умолчанию"
+                    text: qsTranslate("SettingsPage", "Restore defaults")
                     glyph: "arrows-clockwise"
                     onClicked: panel.resetOverlay()
                 }
@@ -174,7 +185,7 @@ ColumnLayout {
                 Card {
                     Layout.fillWidth: true
                     Txt {
-                        text: "Предпросмотр"
+                        text: qsTranslate("SettingsPage", "Preview")
                         size: 17
                         strong: true
                     }
@@ -210,11 +221,11 @@ ColumnLayout {
                         MarvinButton {
                             visible: stage.dismissed
                             anchors.centerIn: parent
-                            text: "Открыть предпросмотр"
+                            text: qsTranslate("SettingsPage", "Open preview")
                             onClicked: stage.dismissed = false
                         }
                     }
-                    Pair { Layout.fillWidth: true; label: "Ответы и уведомления"; value: picker.selectedLabel }
+                    Pair { Layout.fillWidth: true; label: qsTranslate("SettingsPage", "Responses and notifications"); value: picker.selectedLabel }
                     PositionPicker {
                         id: picker
                         Layout.fillWidth: true
@@ -223,21 +234,21 @@ ColumnLayout {
                     }
                     MarvinButton {
                         objectName: "previewOverlay"
-                        text: "Показать окно ответов"
+                        text: qsTranslate("SettingsPage", "Show response window")
                         glyph: "monitor"
                         onClicked: stage.longExample ? panel.previewLongAnswer() : panel.previewAnswer()
                     }
                     MarvinButton {
                         objectName: "previewNotification"
-                        text: "Показать уведомление"
+                        text: qsTranslate("SettingsPage", "Show notification")
                         glyph: "monitor"
                         enabled: !panel.preferences.dnd
-                        hint: panel.preferences.dnd ? "Включён режим «Не беспокоить»" : ""
+                        hint: panel.preferences.dnd ? qsTranslate("SettingsPage", "Do not disturb is on") : ""
                         onClicked: panel.previewNotification()
                     }
                     MarvinButton {
                         Layout.fillWidth: true
-                        text: stage.longExample ? "Короткий пример" : "Пример длинного ответа"
+                        text: stage.longExample ? qsTranslate("SettingsPage", "Short example") : qsTranslate("SettingsPage", "Long response example")
                         glyph: "file-text"
                         objectName: "toggleLongPreview"
                         onClicked: { stage.longExample = !stage.longExample; stage.dismissed = false; panel.updateOpenPreview(stage.longExample) }
@@ -247,21 +258,21 @@ ColumnLayout {
                     Layout.fillWidth: true
                     SettingRow {
                         Layout.fillWidth: true
-                        title: "Не беспокоить"
-                        description: "Обычные ответы остаются в очереди"
+                        title: qsTranslate("SettingsPage", "Do not disturb")
+                        description: qsTranslate("SettingsPage", "Standard responses stay queued")
                         Switcher {
                             objectName: "overlay-dnd"
-                            label: "Не беспокоить"
+                            label: qsTranslate("SettingsPage", "Do not disturb")
                             checked: panel.preferences.dnd
                             onClicked: panel.preference("dnd", checked)
                         }
                     }
                     SettingRow {
                         Layout.fillWidth: true
-                        title: "Анимации интерфейса"
+                        title: qsTranslate("SettingsPage", "Interface animations")
                         Switcher {
                             objectName: "overlay-animations"
-                            label: "Анимации интерфейса"
+                            label: qsTranslate("SettingsPage", "Interface animations")
                             checked: panel.preferences.animations
                             onClicked: panel.preference("animations", checked)
                         }
@@ -282,18 +293,18 @@ ColumnLayout {
                 Layout.preferredWidth: 737
                 spacing: 18
                 Txt {
-                    text: "История и сроки хранения"
+                    text: qsTranslate("SettingsPage", "History and retention")
                     strong: true
                     size: 17
                 }
                 Repeater {
-                    model: [["messages", "Ответы Marvin"], ["audit", "Журнал аудита"]]
+                    model: [["messages", qsTranslate("SettingsPage", "Marvin responses")], ["audit", qsTranslate("SettingsPage", "Audit log")]]
                     SettingRow {
                         required property var modelData
                         Layout.fillWidth: true
                         title: modelData[1]
                         Choice {
-                            model: [7, 14, 30, 90, 180, 365].map(v => v + " дн.")
+                            model: [7, 14, 30, 90, 180, 365].map(v => v + qsTranslate("SettingsPage", " d"))
                             currentIndex: [7, 14, 30, 90, 180, 365].indexOf(panel.state.retention?.[modelData[0]] ?? (
                                                                                 modelData[0] === "audit" ? 180 : 30))
                             onActivated: index => panel.keepDays(modelData[0], [7, 14, 30, 90, 180, 365][index])
@@ -302,17 +313,17 @@ ColumnLayout {
                 }
                 Pair {
                     Layout.fillWidth: true
-                    label: "Диагностические снимки"
-                    value: "История сборов System"
+                    label: qsTranslate("SettingsPage", "Diagnostic snapshots")
+                    value: qsTranslate("SettingsPage", "System collection history")
                 }
                 Pair {
                     Layout.fillWidth: true
-                    label: "Игровые журналы"
-                    value: "Без автоудаления"
+                    label: qsTranslate("SettingsPage", "Game Journals")
+                    value: qsTranslate("SettingsPage", "No automatic deletion")
                 }
                 Notice {
                     Layout.fillWidth: true
-                    message: "Активные задачи, ожидающие ответы, планы и материалы отката сохраняются."
+                    message: qsTranslate("SettingsPage", "Active tasks, pending responses, plans and rollback data are retained.")
                 }
             }
             ColumnLayout {
@@ -325,19 +336,18 @@ ColumnLayout {
                     Layout.fillHeight: true
                     spacing: 15
                     Txt {
-                        text: "Локальные данные"
+                        text: qsTranslate("SettingsPage", "Local data")
                         strong: true
                         size: 17
                     }
                     Txt {
                         readonly property var stores: panel.state.storage || []
-                        text: stores.length ? (stores.reduce((total, item) => total + item.bytes, 0) / 1048576).toFixed(
-                                                  2) + " МБ" : "—"
+                        text: stores.length ? (stores.reduce((total, item) => total + item.bytes, 0) / 1048576).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", 2) + qsTranslate("SettingsPage", " MB") : "—"
                         size: 29
                         strong: true
                     }
                     Disclosure {
-                        Layout.fillWidth: true; title: "Занято по хранилищам"
+                        Layout.fillWidth: true; title: qsTranslate("SettingsPage", "Storage usage")
                         Repeater {
                             model: panel.state.storage || []
                             ColumnLayout {
@@ -346,7 +356,7 @@ ColumnLayout {
                                 Pair {
                                     Layout.fillWidth: true
                                     label: modelData.label || modelData.name + ".sqlite"
-                                    value: (modelData.bytes / 1048576).toFixed(2) + " МБ"
+                                    value: (modelData.bytes / 1048576).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", 2) + qsTranslate("SettingsPage", " MB")
                                 }
                                 Bar {
                                     Layout.fillWidth: true
@@ -361,22 +371,22 @@ ColumnLayout {
                 Card {
                     Layout.fillWidth: true
                     Txt {
-                        text: "Диагностический отчёт"
+                        text: qsTranslate("SettingsPage", "Diagnostic report")
                         strong: true
                         size: 17
                     }
                     Txt {
-                        text: "Состояние модулей, маршрут и версии компонентов."
+                        text: qsTranslate("SettingsPage", "Module status, route and component versions.")
                         Layout.fillWidth: true
                         color: Theme.muted
                     }
                     MarvinButton {
-                        text: "Скачать JSON"
+                        text: qsTranslate("SettingsPage", "Download JSON")
                         glyph: "download-simple"
                         onClicked: reportDialog.open()
                     }
                     MarvinButton {
-                        text: "Резервная копия"
+                        text: qsTranslate("SettingsPage", "Backup")
                         glyph: "database"
                         enabled: !panel.action
                         onClicked: {
@@ -385,7 +395,7 @@ ColumnLayout {
                         }
                     }
                     MarvinButton {
-                        text: "Проверить хранилища"
+                        text: qsTranslate("SettingsPage", "Verify storage")
                         glyph: "check-circle"
                         enabled: !panel.action
                         onClicked: {
@@ -416,7 +426,7 @@ ColumnLayout {
                 MarvinButton {
                     visible: !!panel.state.updates?.enabled
                     objectName: "openPrTesting"
-                    text: "Приёмка pull request…"
+                    text: qsTranslate("SettingsPage", "PR Testing…")
                     glyph: "arrow-square-out"
                     onClicked: panel.openPrTesting()
                 }
@@ -425,16 +435,16 @@ ColumnLayout {
                     Layout.fillHeight: true
                     spacing: 20
                     Txt {
-                        text: "Запуск и поведение"
+                        text: qsTranslate("SettingsPage", "Startup and behaviour")
                         strong: true
                         size: 17
                     }
                     SettingRow {
                         Layout.fillWidth: true
-                        title: "Запускать вместе с Windows"
-                        description: panel.state.updates?.enabled ? "Для текущего пользователя Windows" : "Доступно в установленном Marvin"
+                        title: qsTranslate("SettingsPage", "Start with Windows")
+                        description: panel.state.updates?.enabled ? qsTranslate("SettingsPage", "For the current Windows user") : qsTranslate("SettingsPage", "Available in installed Marvin")
                         Switcher {
-                            label: "Автозапуск"
+                            label: qsTranslate("SettingsPage", "Autostart")
                             enabled: !!panel.state.updates?.enabled
                             checked: !!panel.state.updates?.autostart
                             onClicked: panel.updateAction("autostart", checked ? "on" : "off")
@@ -442,32 +452,32 @@ ColumnLayout {
                     }
                     SettingRow {
                         Layout.fillWidth: true
-                        title: "Запускать свёрнутым"
-                        description: "При следующем запуске с системным треем"
+                        title: qsTranslate("SettingsPage", "Start minimised")
+                        description: qsTranslate("SettingsPage", "On next launch with system tray")
                         Switcher {
                             checked: panel.preferences.startHidden
-                            label: "Запускать свёрнутым"
+                            label: qsTranslate("SettingsPage", "Start minimised")
                             onClicked: panel.preference("startHidden", checked)
                         }
                     }
                     Pair {
                         Layout.fillWidth: true
-                        label: "Закрытие окна"
-                        value: "Скрывать в трей"
+                        label: qsTranslate("SettingsPage", "Closing window")
+                        value: qsTranslate("SettingsPage", "Hide in tray")
                     }
                     SettingRow {
                         Layout.fillWidth: true
-                        title: "Анимации интерфейса"
-                        description: "Переходы, индикаторы и окно ответов"
+                        title: qsTranslate("SettingsPage", "Interface animations")
+                        description: qsTranslate("SettingsPage", "Transitions, indicators and response window")
                         Switcher {
-                            label: "Анимации интерфейса"
+                            label: qsTranslate("SettingsPage", "Interface animations")
                             checked: panel.preferences.animations
                             onClicked: panel.preference("animations", checked)
                         }
                     }
                     SettingRow {
                         Layout.fillWidth: true
-                        title: "Масштаб интерфейса"
+                        title: qsTranslate("SettingsPage", "Interface scale")
                         Choice {
                             model: ["85%", "100%", "110%", "125%", "150%"]
                             currentIndex: [85, 100, 110, 125, 150].indexOf(panel.preferences.scale)
@@ -476,7 +486,7 @@ ColumnLayout {
                     }
                     MarvinButton {
                         objectName: "quitRuntime"
-                        text: "Завершить приложение"
+                        text: qsTranslate("SettingsPage", "Exit application")
                         glyph: "power"
                         onClicked: panel.quitRuntime()
                     }
@@ -486,12 +496,12 @@ ColumnLayout {
                     Layout.alignment: Qt.AlignTop
                     Layout.minimumHeight: 237
                     Txt {
-                        text: "Экстренная остановка"
+                        text: qsTranslate("SettingsPage", "Emergency stop")
                         size: 17
                         strong: true
                     }
                     Txt {
-                        text: "Отключает удалённый доступ локально."
+                        text: qsTranslate("SettingsPage", "Disables remote access locally.")
                         color: Theme.muted
                         Layout.fillWidth: true
                     }
@@ -518,40 +528,40 @@ ColumnLayout {
                     Layout.preferredWidth: 447
                     Layout.alignment: Qt.AlignTop
                     Txt {
-                        text: "О Marvin"
+                        text: qsTranslate("SettingsPage", "About Marvin")
                         strong: true
                         size: 17
                     }
                     Txt {
-                        text: "Версия " + marvinVersion
+                        text: qsTranslate("SettingsPage", "Version ") + marvinVersion
                         color: Theme.muted
                         Layout.fillWidth: true
                     }
                     MarvinButton {
-                        text: "Репозиторий проекта"
+                        text: qsTranslate("SettingsPage", "Project repository")
                         variant: "link"
                         onClicked: panel.link("https://github.com/Troyevv/Marvin")
                     }
                     Disclosure {
-                        Layout.fillWidth: true; title: "Технические сведения"; expanded: !!panel.state.helper?.retry
+                        Layout.fillWidth: true; title: qsTranslate("SettingsPage", "Technical information"); expanded: !!panel.state.helper?.retry
                         MarvinButton {
-                            text: "Техническое задание"
+                            text: qsTranslate("SettingsPage", "Specification")
                             variant: "link"
                             onClicked: panel.link("https://github.com/Troyevv/Marvin/blob/main/docs/SPEC_V1.md")
                         }
                         Txt {
-                            text: "Нативный исполнитель"
+                            text: qsTranslate("SettingsPage", "Native worker")
                             strong: true
                             size: 16
                         }
                         Txt {
-                            text: panel.state.helper?.message || "Ожидание runtime"
+                            text: panel.state.helper?.message || qsTranslate("SettingsPage", "Waiting for runtime")
                             color: Theme.muted
                             Layout.fillWidth: true
                         }
                         MarvinButton {
                             visible: panel.state.helper?.retry || false
-                            text: panel.state.helper?.state === "optional" ? "Установить компонент" : "Повторить подготовку"
+                            text: panel.state.helper?.state === "optional" ? qsTranslate("SettingsPage", "Install component") : qsTranslate("SettingsPage", "Retry preparation")
                             onClicked: panel.retryHelper()
                         }
                     }
@@ -562,16 +572,16 @@ ColumnLayout {
                     SectionTitle {
                         Layout.fillWidth: true
                         glyph: "database"
-                        title: "Локальный профиль"
+                        title: qsTranslate("SettingsPage", "Local profile")
                     }
                     Pair {
                         Layout.fillWidth: true
-                        label: "Хранение"
-                        value: "На этом компьютере"
+                        label: qsTranslate("SettingsPage", "Retention")
+                        value: qsTranslate("SettingsPage", "On this PC")
                     }
                     Pair {
                         Layout.fillWidth: true
-                        label: "Активные модули"
+                        label: qsTranslate("SettingsPage", "Active modules")
                         value: shell.activeModules + " / " + shell.modules.length
                     }
                 }

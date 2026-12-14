@@ -1,5 +1,7 @@
 """Durable local selection and push-only delivery of significant events."""
 
+from marvin.core.language import tr
+
 import asyncio
 import hashlib
 import hmac
@@ -25,13 +27,11 @@ from .service import get, put
 from .sources import LEGACY, PERMISSIONS, SOURCE, Source, companion
 
 
-CONNECTION_PROMPT = (
-    "Проверь задачу Dot для marvin.context.significant_event. Запроси events/subscribe в ней без дубля "
-    "и расписания. Изменение текста не подтверждает подписку. Сообщи, если регистрация недоступна. "
-    "При подключении не запускай Codex или операции. По событию начни с dot_investigate_event, "
-    "используй профильные чтения этого устройства, при их отсутствии — checks. Верни факты со временем, "
-    "пробелы и рекомендацию через marvin_show_message с initiative и Rich Response."
-)
+def connection_prompt():
+    return tr("dot.proactive", "Check the Dot task for marvin.context.significant_event. Request events/subscribe in that task without a duplicate or schedule. Editing text does not confirm subscription. Report if registration is unavailable. Do not start Codex or operations on connection. For an event, start with dot_investigate_event, use relevant reads on this device or checks if unavailable. Return timestamped facts, gaps and a recommendation via marvin_show_message with initiative and Rich Response.")
+
+CONNECTION_PROMPT = connection_prompt()
+
 
 Effort = Literal["low", "medium", "high", "xhigh"]
 PRIORITIES = ("normal", "important", "critical")

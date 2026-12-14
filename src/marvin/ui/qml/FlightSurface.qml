@@ -22,18 +22,18 @@ FlightFrame {
     onSelectionChanged:feedback=""
     Connections {
         target:panel.stations
-        function onSurfaceMarked(ok){root.feedback=ok?"Отметка сохранена":"Контекст изменился · повторите выбор"}
+        function onSurfaceMarked(ok){root.feedback=ok?qsTranslate("FlightSurface", "Marker saved"):qsTranslate("FlightSurface", "Context changed · select again")}
     }
     function next(){
-        if(complete)return "Анализ завершён. Выберите другой род или продолжайте полёт."
-        if(body.skipped || skipped)return "Пропущено по вашему выбору. Можно вернуться позже."
-        if(sample.state==="interrupted")return "Цикл прерван. Сверьте состояние проб в игре."
-        if(count===null)return "Нет начала цикла. Число проб неизвестно."
-        if(count===3)return "Третья проба отмечена. Ожидается Analyse."
-        if(!count)return body.dss?"Сверьте фильтр DSS и осмотрите местность с корабля или ТРП. Для пробы выйдите пешком.":"Уточните род через DSS. Зона сигнала не указывает точную позицию."
-        if(!measured)return pos.reason==="missing_sample_position"?"Нет надёжной позиции пробы. Сверьте расстояние по сканеру.":"Нет свежей позиции на этом теле. Сверьте сканер."
-        if(!known)return "Норма вида неизвестна. Сверьте сканер."
-        return remaining?"Удалитесь от ближайшей пробы.":"Порог достигнут. Проверьте генетическое разнообразие сканером."
+        if(complete)return qsTranslate("FlightSurface", "Analysis complete. Choose another genus or continue flying.")
+        if(body.skipped || skipped)return qsTranslate("FlightSurface", "Skipped by choice. You can return later.")
+        if(sample.state==="interrupted")return qsTranslate("FlightSurface", "Cycle interrupted. Verify samples in game.")
+        if(count===null)return qsTranslate("FlightSurface", "Cycle start missing. Sample count unknown.")
+        if(count===3)return qsTranslate("FlightSurface", "Third sample recorded. Awaiting Analyse.")
+        if(!count)return body.dss?qsTranslate("FlightSurface", "Check the DSS filter and survey from your ship or SRV. Disembark to sample."):qsTranslate("FlightSurface", "Use DSS to identify the genus. The signal area does not give an exact position.")
+        if(!measured)return pos.reason==="missing_sample_position"?qsTranslate("FlightSurface", "Sample location uncertain. Check distance with the scanner."):qsTranslate("FlightSurface", "No recent location on this body. Check scanner.")
+        if(!known)return qsTranslate("FlightSurface", "Species distance unknown. Check scanner.")
+        return remaining?qsTranslate("FlightSurface", "Move away from the nearest sample."):qsTranslate("FlightSurface", "Threshold reached. Check genetic diversity with the Genetic Sampler.")
     }
     component Note:Txt { Layout.fillWidth:true;size:root.compact?13:15;color:FlightTheme.muted }
     Flickable {
@@ -43,8 +43,8 @@ FlightFrame {
         ColumnLayout {
             id:field;width:parent.width-5;spacing:root.compact?7:12
             RowLayout {
-                Note {text:"ПОЛЕВОЙ АНАЛИЗАТОР";size:root.compact?12:14;font.letterSpacing:.7;color:FlightTheme.bright}
-                Txt {visible:field.width>280;text:"SCAN ORGANIC";size:11;color:FlightTheme.muted}
+                Note {text:qsTranslate("FlightSurface", "GENETIC SAMPLER");size:root.compact?12:14;font.letterSpacing:.7;color:FlightTheme.bright}
+                Txt {visible:field.width>280;text:qsTranslate("FlightSurface", "SCAN ORGANIC");size:11;color:FlightTheme.muted}
             }
             RowLayout {
                 Layout.fillWidth:true;spacing:root.compact?4:12
@@ -73,18 +73,18 @@ FlightFrame {
                     }
                     Column {
                         anchors.centerIn:parent;width:parent.width*.73
-                        Txt {objectName:"sampleRange";width:parent.width;horizontalAlignment:Text.AlignHCenter;text:FlightTheme.number(root.pos.nearest_m," м");strong:true;color:FlightTheme.paper;size:Math.min(26,parent.width*.24);fontSizeMode:Text.HorizontalFit;minimumPixelSize:12}
-                        Txt {width:parent.width;horizontalAlignment:Text.AlignHCenter;text:"от пробы";size:root.compact?10:13;color:FlightTheme.muted}
+                        Txt {objectName:"sampleRange";width:parent.width;horizontalAlignment:Text.AlignHCenter;text:FlightTheme.number(root.pos.nearest_m,qsTranslate("FlightSurface", " m"));strong:true;color:FlightTheme.paper;size:Math.min(26,parent.width*.24);fontSizeMode:Text.HorizontalFit;minimumPixelSize:12}
+                        Txt {width:parent.width;horizontalAlignment:Text.AlignHCenter;text:qsTranslate("FlightSurface", "from sample");size:root.compact?10:13;color:FlightTheme.muted}
                     }
                 }
                 ColumnLayout {
                     spacing:4;Layout.fillWidth:true
-                    Note {text:!root.measured || !root.known?"Разнесение":root.remaining?"Ещё отойти":"Порог пройден";color:FlightTheme.bright;strong:true}
-                    Note {text:root.measured && root.known?FlightTheme.number(root.remaining," м"):FlightTheme.number(root.sample.distance_m," м");size:root.compact?19:25;strong:true;color:FlightTheme.paper}
-                    Note {text:!root.known?"Нет нормы":root.measured?"Порог "+root.sample.distance_m+" м":"Норма вида";size:12}
+                    Note {text:!root.measured || !root.known?qsTranslate("FlightSurface", "Spacing"):root.remaining?qsTranslate("FlightSurface", "Move further"):qsTranslate("FlightSurface", "Threshold reached");color:FlightTheme.bright;strong:true}
+                    Note {text:root.measured && root.known?FlightTheme.number(root.remaining,qsTranslate("FlightSurface", " m")):FlightTheme.number(root.sample.distance_m,qsTranslate("FlightSurface", " m"));size:root.compact?19:25;strong:true;color:FlightTheme.paper}
+                    Note {text:!root.known?qsTranslate("FlightSurface", "Unknown distance"):root.measured?qsTranslate("FlightSurface", "Threshold ")+root.sample.distance_m+qsTranslate("FlightSurface", " m"):qsTranslate("FlightSurface", "Species distance");size:12}
                 }
             }
-            Note {objectName:"sampleProgress";text:root.complete?"3 из 3 · собрано":root.count===null?"Счётчик неизвестен":root.count+" из 3 образцов";size:root.compact?18:22;strong:true;color:root.complete?FlightTheme.good:FlightTheme.paper}
+            Note {objectName:"sampleProgress";text:root.complete?qsTranslate("FlightSurface", "3 of 3 · collected"):root.count===null?qsTranslate("FlightSurface", "Count unknown"):root.count+qsTranslate("FlightSurface", " of 3 samples");size:root.compact?18:22;strong:true;color:root.complete?FlightTheme.good:FlightTheme.paper}
             Note {text:root.next()}
             RowLayout {
                 Layout.fillWidth:true;spacing:4
@@ -98,18 +98,18 @@ FlightFrame {
                     }
                 }
             }
-            Note {visible:root.measured && (root.pos.distances_m||[]).length>1;text:"До проб  "+(root.pos.distances_m||[]).join(" м   ·   ")+" м";size:13}
+            Note {visible:root.measured && (root.pos.distances_m||[]).length>1;text:qsTranslate("FlightSurface", "To samples  ")+(root.pos.distances_m||[]).join(qsTranslate("FlightSurface", " m   ·   "))+qsTranslate("FlightSurface", " m");size:13}
             Rectangle {Layout.fillWidth:true;implicitHeight:1;color:FlightTheme.edge}
             FlightButton {
                 objectName:"sampleGenus";Layout.fillWidth:true;visible:root.canMark && (!root.complete || root.skipped)
-                enabled:root.active;text:root.skipped?"Вернуть род":"Пропустить род"
+                enabled:root.active;text:root.skipped?qsTranslate("FlightSurface", "Restore genus"):qsTranslate("FlightSurface", "Skip genus")
                 background:FlightFrame {arrow:true;cut:13;selected:true;focused:parent.visualFocus;lit:parent.hovered}
                 onClicked:panel.stations.markSurface(root.body.system_address,root.body.body_id,root.sample.genus,!root.skipped)
             }
-            FlightButton {objectName:"sampleBody";Layout.fillWidth:true;enabled:root.active;text:root.body.skipped?"Вернуть тело":"Пропустить тело";onClicked:panel.stations.markSurface(root.body.system_address,root.body.body_id,"",!root.body.skipped)}
+            FlightButton {objectName:"sampleBody";Layout.fillWidth:true;enabled:root.active;text:root.body.skipped?qsTranslate("FlightSurface", "Restore body"):qsTranslate("FlightSurface", "Skip body");onClicked:panel.stations.markSurface(root.body.system_address,root.body.body_id,"",!root.body.skipped)}
             Note {visible:!!root.feedback;text:root.feedback;size:12}
-            FlightButton {text:"К анализу системы";glyph:"planet";onClicked:root.overview()}
-            Note {text:"Journal · Status · EDEXO\nБазовая цена без бонусов";size:12}
+            FlightButton {text:qsTranslate("FlightSurface", "System analysis");glyph:"planet";onClicked:root.overview()}
+            Note {text:qsTranslate("FlightSurface", "Journal · Status · EDEXO\nBase price excluding bonuses");size:12}
         }
     }
 }

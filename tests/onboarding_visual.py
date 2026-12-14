@@ -55,6 +55,22 @@ def capture(*args):
         wait(lambda: win.property("page") == "onboarding")
         wait(lambda: page().property("step") == "welcome")
         shot("marvin-welcome")
+        welcome = page()
+        for theme in ("marvin", "covas"):
+            panel.preference("assistant", theme)
+            for code in ("en", "ru"):
+                panel.chooseLanguage(code)
+                wait(lambda: not panel.savingLanguage and panel.language == code)
+                assert page() == welcome and page().property("step") == "welcome"
+                if panel.tray:
+                    labels = [a.text() for a in panel.menu.actions()]
+                    assert labels[0] == ("Open Control Center" if code == "en" else "Открыть центр управления"), labels
+                    if code == "en":
+                        assert not any("А" <= char <= "я" for label in labels for char in label), labels
+                for width, height in ((470, 350), (1920, 1080)):
+                    win.resize(width, height)
+                    shot(f"{theme}-{code}-{width}")
+        panel.preference("assistant", "marvin")
         click(win, "startSetupChat")
         wait(lambda: page().property("step") == "account")
         shot("marvin-tunnel")
@@ -73,6 +89,12 @@ def capture(*args):
         shot("marvin-key")
         secret = visual_item(win, "setupRuntimeKey")
         secret.setProperty("text", "synthetic-test-field")
+        for code in ("en", "ru"):
+            panel.chooseLanguage(code)
+            wait(lambda: not panel.savingLanguage and panel.language == code)
+            assert page().property("step") == "key"
+            assert visual_item(win, "setupRuntimeKey") == secret
+            assert secret.property("text") == "synthetic-test-field"
         click(win, "setupBack")
         wait(lambda: page().property("step") == "account")
         assert secret.property("text") == ""
@@ -81,6 +103,15 @@ def capture(*args):
         click(win, "pauseSetup")
         wait(lambda: win.property("page") == "overview")
         win.go("settings", "", 0)
+        wait(lambda: win.property("page") == "settings")
+        selector = visual_item(win, "languageChoice")
+        for code in ("en", "ru"):
+            panel.chooseLanguage(code)
+            wait(lambda: not panel.savingLanguage and panel.language == code)
+            assert win.property("page") == "settings" and win.property("settingsTab") == 0
+            assert visual_item(win, "languageChoice") == selector
+            assert selector.property("displayText") == ("English" if code == "en" else "Русский")
+            shot(f"settings-{code}")
         click(win, "openOnboarding")
         wait(lambda: page().property("step") == "key")
         panel.preference("assistant", "covas")

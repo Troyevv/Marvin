@@ -12,7 +12,7 @@ ApplicationWindow {
     minimumWidth: 540
     minimumHeight: 450
     color: Theme.bg
-    title: "Marvin · Приёмка PR"
+    title: qsTranslate("PrTesting", "Marvin · PR Testing")
     property var selected: panel.builds[choice.currentIndex] || null
     property bool returning: false
     property bool browsing: false
@@ -85,18 +85,18 @@ ApplicationWindow {
             Layout.fillWidth: true
             Txt {
                 Layout.fillWidth: true
-                text: "Приёмка PR"
+                text: qsTranslate("PrTesting", "PR Testing")
                 strong: true; size: win.width < 650 ? 18 : 23; color: Theme.blue
             }
             MarvinButton {
                 objectName: "browsePr"
-                text: win.browsing ? "К проверке" : "Другие сборки"
+                text: win.browsing ? qsTranslate("PrTesting", "Review") : qsTranslate("PrTesting", "Other builds")
                 visible: !!panel.current && !win.returning && !panel.ready && !win.reportText
                 enabled: !panel.busy
                 onClicked: win.browsing = !win.browsing
             }
             MarvinButton {
-                text: "Обновить сведения"; glyph: "arrows-clockwise"
+                text: qsTranslate("PrTesting", "Refresh details"); glyph: "arrows-clockwise"
                 visible: !panel.complete && !win.returning && !panel.ready && !win.reportText
                 enabled: !panel.busy
                 onClicked: panel.refresh()
@@ -109,8 +109,8 @@ ApplicationWindow {
             Txt { Layout.fillWidth: true; text: panel.current; strong: true; color: Theme.blue }
             Txt {
                 Layout.fillWidth: true
-                text: win.returning ? "Тест завершится. Marvin откроет исходный профиль. Изменения из копии не переносятся."
-                      : "Закрытие окна свернёт приёмку. Тест продолжится. Обновления основной версии доступны после возврата."
+                text: win.returning ? qsTranslate("PrTesting", "Testing will end and Marvin will open the original profile. Changes in the copy stay separate.")
+                      : qsTranslate("PrTesting", "Closing minimises PR Testing. The test continues. Production updates resume after returning.")
                 color: Theme.muted
             }
         }
@@ -128,14 +128,14 @@ ApplicationWindow {
                 Card {
                     Layout.fillWidth: true
                     visible: !!win.reportText
-                    Txt { text: "Отчёт для передачи Codex"; strong: true; size: 18 }
+                    Txt { text: qsTranslate("PrTesting", "Report to share with Codex"); strong: true; size: 18 }
                     Txt {
                         Layout.fillWidth: true; color: Theme.muted
-                        text: "Перед отправкой проверьте текст. Marvin ничего не отправляет автоматически."
+                        text: qsTranslate("PrTesting", "Review before sharing. Marvin sends nothing automatically.")
                     }
                     ReviewText {
                         objectName: "reviewReportText"
-                        Accessible.name: "Текст отчёта"
+                        Accessible.name: qsTranslate("PrTesting", "Report text")
                         readOnly: true
                         text: win.reportText
                     }
@@ -147,12 +147,12 @@ ApplicationWindow {
                     border.color: Theme.danger
                     Txt {
                         Layout.fillWidth: true
-                        text: panel.unconfirmed ? "Возврат пока не подтверждён"
-                              : panel.complete ? "Тест завершён" : "Не удалось подготовить сборку"
+                        text: panel.unconfirmed ? qsTranslate("PrTesting", "Return unconfirmed")
+                              : panel.complete ? qsTranslate("PrTesting", "Test finished") : qsTranslate("PrTesting", "Could not prepare build")
                         strong: true; size: 18; color: Theme.danger
                     }
                     Txt { Layout.fillWidth: true; text: panel.status; Accessible.role: Accessible.StaticText }
-                    UpdateDiagnostic { report: panel.diagnostic; accessibleTitle: "Диагностика приёмки PR" }
+                    UpdateDiagnostic { report: panel.diagnostic; accessibleTitle: qsTranslate("PrTesting", "PR Testing diagnostics") }
                 }
                 PrReview {
                     visible: win.reviewing && !win.returning && !win.reportText
@@ -163,8 +163,8 @@ ApplicationWindow {
                     id: choice
                     Layout.fillWidth: true
                     visible: win.catalog && count > 0
-                    Accessible.name: "Pull request или сохранённая сборка"
-                    model: panel.builds.map(row => "#" + row.pr + (row.cached ? " · кеш " + row.build.revision.slice(0, 9) : "") + " · " + row.title)
+                    Accessible.name: qsTranslate("PrTesting", "Pull request or saved build")
+                    model: panel.builds.map(row => "#" + row.pr + (row.cached ? qsTranslate("PrTesting", " · cache ") + row.build.revision.slice(0, 9) : "") + " · " + row.title)
                     enabled: !panel.busy && !panel.ready
                 }
                 Card {
@@ -191,33 +191,33 @@ ApplicationWindow {
                     Txt {
                         Layout.fillWidth: true
                         visible: !!win.localResult
-                        text: "Локальная приёмка · " + win.localResult
-                        strong: true; color: win.localResult === "Принято" && win.selected?.ready ? Theme.green : Theme.amber
+                        text: qsTranslate("PrTesting", "Local testing · ") + win.localResult
+                        strong: true; color: win.localResult === qsTranslate("PrTesting", "Received") && win.selected?.ready ? Theme.green : Theme.amber
                     }
                     MarvinButton {
-                        text: "Изменения на GitHub"; variant: "link"; glyph: "arrow-square-out"
+                        text: qsTranslate("PrTesting", "Changes on GitHub"); variant: "link"; glyph: "arrow-square-out"
                         onClicked: Qt.openUrlExternally("https://github.com/Troyevv/Marvin/pull/" + win.selected.pr + "/files")
                     }
                 }
                 Txt {
                     Layout.fillWidth: true
                     visible: win.catalog && !!win.selected && !win.selected.historyOnly
-                    text: "Сборка получит временную копию профиля с разрешениями. Dot Events и ручные запросы недоступны. Рабочие подписки могут истечь. Для старых сборок доступен только локальный режим."
+                    text: qsTranslate("PrTesting", "This build gets a temporary profile copy with permissions. Dot Events and manual requests are unavailable. Production subscriptions may expire. Older builds support local mode only.")
                     color: Theme.muted
                 }
                 Card {
                     visible: win.catalog && !!win.selected && !win.selected.historyOnly
                     Layout.fillWidth: true
                     pad: 16; spacing: 8
-                    Txt { Layout.fillWidth: true; text: "Что проверить"; strong: true; size: 17 }
+                    Txt { Layout.fillWidth: true; text: qsTranslate("PrTesting", "What to test"); strong: true; size: 17 }
                     Txt {
                         objectName: "prChecklistPreview"
                         Layout.fillWidth: true
                         text: !win.selected ? "" : !win.selected.checklist
-                              ? "Для этой сборки нет сохранённого чек-листа."
+                              ? qsTranslate("PrTesting", "No checklist saved for this build.")
                               : win.selected.checklist.length
                                 ? "•  " + win.selected.checklist.join("\n•  ")
-                                : "В описании PR нет пунктов для пользовательской приёмки."
+                                : qsTranslate("PrTesting", "No user acceptance items in PR description.")
                         color: win.selected?.checklist?.length ? Theme.text : Theme.muted
                     }
                 }
@@ -234,13 +234,13 @@ ApplicationWindow {
             MarvinButton {
                 id: copyButton
                 objectName: "copyReview"
-                text: "Скопировать отчёт"; variant: "primary"
+                text: qsTranslate("PrTesting", "Copy report"); variant: "primary"
                 onClicked: win.feedback = panel.copyUpdateDiagnostic(win.reportText)
-                           ? "Отчёт скопирован" : "Буфер недоступен. Выделите текст вручную."
+                           ? qsTranslate("PrTesting", "Report copied") : qsTranslate("PrTesting", "Clipboard unavailable. Select text manually.")
             }
             MarvinButton {
                 objectName: "closeReviewReport"
-                text: "Закрыть отчёт"
+                text: qsTranslate("PrTesting", "Close report")
                 onClicked: { win.reportText = ""; win.top() }
             }
             Txt { Layout.fillWidth: true; text: win.feedback; color: Theme.blue }
@@ -254,7 +254,7 @@ ApplicationWindow {
             }
             MarvinButton {
                 visible: panel.reviews.failed
-                text: "Повторить запись"; onClicked: panel.reviews.flush()
+                text: qsTranslate("PrTesting", "Retry save"); onClicked: panel.reviews.flush()
             }
         }
         Txt {
@@ -278,7 +278,7 @@ ApplicationWindow {
                 height: 6; radius: 3; color: Theme.raised
                 Rectangle { height: parent.height; radius: 3; color: Theme.blue; width: panel.length ? parent.width * panel.downloaded / panel.length : 0 }
             }
-            Txt { text: (panel.downloaded/1048576).toFixed(1) + " из " + (panel.length/1048576).toFixed(1) + " МиБ" }
+            Txt { text: (panel.downloaded/1048576).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", 1) + qsTranslate("PrTesting", " of ") + (panel.length/1048576).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", 1) + qsTranslate("PrTesting", " MiB") }
         }
         Flow {
             visible: !win.reportText
@@ -290,21 +290,21 @@ ApplicationWindow {
                 visible: win.catalog && !panel.canCancel && !win.selected?.historyOnly
                 enabled: !!win.selected?.canLaunch && !panel.busy
                 variant: "primary"
-                text: panel.ready ? "Запустить PR #" + win.selected?.pr
-                      : win.selected?.cached && !win.selected.ready ? "Подготовить из кеша" : "Подготовить сборку"
+                text: panel.ready ? qsTranslate("PrTesting", "Start PR #") + win.selected?.pr
+                      : win.selected?.cached && !win.selected.ready ? qsTranslate("PrTesting", "Prepare from cache") : qsTranslate("PrTesting", "Prepare build")
                 onClicked: panel.ready ? panel.confirm() : panel.accept(choice.currentIndex)
             }
             MarvinButton {
                 objectName: "cancelPr"
                 visible: panel.canCancel || panel.ready && !panel.busy
-                text: panel.canCancel ? "Отменить подготовку" : "Отменить запуск"
+                text: panel.canCancel ? qsTranslate("PrTesting", "Cancel preparation") : qsTranslate("PrTesting", "Cancel launch")
                 onClicked: panel.cancel()
             }
             MarvinButton {
                 objectName: "returnProduct"
                 visible: !!panel.current && !panel.ready
                 enabled: !panel.busy
-                text: win.returning ? "Подтвердить возврат" : "Вернуться к основной версии…"
+                text: win.returning ? qsTranslate("PrTesting", "Confirm return") : qsTranslate("PrTesting", "Return to production…")
                 variant: win.returning ? "primary" : "normal"
                 onClicked: {
                     if (win.returning) {
@@ -315,22 +315,22 @@ ApplicationWindow {
             }
             MarvinButton {
                 visible: win.returning
-                text: "Продолжить тест"
+                text: qsTranslate("PrTesting", "Continue test")
                 onClicked: win.returning = false
             }
             MarvinButton {
                 visible: panel.unconfirmed
                 enabled: !panel.busy
-                text: "Проверить возврат через ярлык"
+                text: qsTranslate("PrTesting", "Check return via shortcut")
                 variant: "primary"
                 onClicked: panel.retryReturn()
             }
             MarvinButton {
                 visible: panel.hasReport && !win.returning
-                text: "Технический отчёт"
+                text: qsTranslate("PrTesting", "Technical report")
                 onClicked: panel.report()
             }
-            MarvinButton { visible: panel.complete; text: "Закрыть"; onClicked: win.close() }
+            MarvinButton { visible: panel.complete; text: qsTranslate("PrTesting", "Close"); onClicked: win.close() }
         }
     }
 }

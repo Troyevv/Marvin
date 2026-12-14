@@ -1,3 +1,5 @@
+[Русский](README.md) · [English](README.en.md)
+
 <div align="center">
   <h1><img src="docs/design/r1.4/identity/approved/marvin-icon.svg" width="48" align="middle" alt=""> Marvin</h1>
   <p><strong>Управляйте Windows и следите за полётом в Elite Dangerous.</strong><br>Подключите ChatGPT, когда нужна помощь с вашим ПК. Доступ к данным и действиям задаёте вы.</p>
@@ -115,11 +117,11 @@ EDGPT читает журналы и свежие снимки состояни�
 
 ## Статус поставки
 
-На 14 декабря 2026 года [Preview .120](https://github.com/Troyevv/Marvin/releases/tag/v0.1.0-preview.120) собран из той же ревизии, что и `main` после [#225](https://github.com/Troyevv/Marvin/pull/225). Стабильный выпуск ещё не опубликован.
+На 14 декабря 2026 года последний стабильный выпуск для Windows — [v0.1.123](https://github.com/Troyevv/Marvin/releases/tag/v0.1.123), предварительный — [v0.1.0-preview.120](https://github.com/Troyevv/Marvin/releases/tag/v0.1.0-preview.120). Стабильный выпуск включает исправление уведомлений Media из [#232](https://github.com/Troyevv/Marvin/pull/232). Для выбора языка нужна [тестовая сборка #235](https://github.com/Troyevv/Marvin/pull/235) или более поздний выпуск с локализацией.
 
 | Статус | Что доступно |
 | --- | --- |
-| **Опубликовано в Windows Preview** | Desktop, System, управление приложениями и подтверждённые команды, ChatGPT, Dot, Codex и обновления. Marvin Media доступен с Preview .120. В EDGPT выпущены HUD и Command, поиск и атлас E1–E4 и экзобиология X1–X3. Совместная игровая приёмка сбора проб и экспедиций остаётся открытой. |
+| **Опубликовано в Stable и Preview для Windows** | Desktop, System, управление приложениями и подтверждённые команды, ChatGPT, Dot, Codex и обновления. Marvin Media доступен с Preview .120. В EDGPT выпущены HUD и Command, поиск и атлас E1–E4 и экзобиология X1–X3. Совместная игровая приёмка сбора проб и экспедиций остаётся открытой. |
 | **Экспериментальные сценарии** | Server собирается из репозитория. Часть его возможностей, включая подключение нескольких ПК и каналы Dot, уже доступна со стороны Desktop Preview. Диагностика, n8n и адресные вызовы проверялись на стендах. Полная приёмка на Beelink, с физическими Windows-ПК и всеми каналами Dot ещё открыта. Поиск Spansh в EDGPT доступен как отдельная опция, при этом наличие товаров и услуг нужно проверять в игре. [Приёмка Server](docs/integration/Marvin-Server/acceptance-218/README.md) · [MVP #126](https://github.com/Troyevv/Marvin/issues/126) |
 | **В планах** | Остальные сценарии Galaxy Search, Galaxy Knowledge и игрового сопровождения, фотографии оставшихся видов, автономная инициатива самого Server и мобильный центр управления. [EDGPT](ROADMAP.md#edgpt-после-115) · [Инициатива Server](https://github.com/Troyevv/Marvin/issues/221) · [Экосистема](https://github.com/Troyevv/Marvin/issues/34) |
 

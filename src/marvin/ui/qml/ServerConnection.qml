@@ -44,6 +44,11 @@ ColumnLayout {
     Component.onCompleted: read(true)
     Connections {
         target: panel
+        function onLanguageChanged() {
+            if (root.pairing) return
+            if (root.busy) root.deferred = true
+            else root.read(false)
+        }
         function onChanged() {
             if (root.pairing || panel.state.server_generation === undefined ||
                 panel.state.server_generation === root.catalogue.generation) return
@@ -66,7 +71,7 @@ ColumnLayout {
             if (operation !== "server_catalogue" && operation !== "server_refresh") root.device = ""
             root.catalogue = result
             root.page = result.page
-            if (again && result.generation !== panel.state.server_generation && !root.pairing)
+            if (again && !root.pairing)
                 Qt.callLater(root.read, false)
             if (operation === "server_pair_confirm" || operation === "server_forget") {
                 root.pairing = false
@@ -87,9 +92,9 @@ ColumnLayout {
                 Layout.fillWidth: true
                 glyph: root.viaServer ? "stack" : "plug"
                 titleSize: 17
-                title: "Режим подключения"
-                subtitle: root.viaServer ? "Через сервер · прямой туннель приостановлен"
-                                         : "Автономный · прямое подключение этого компьютера"
+                title: qsTranslate("ServerConnection", "Connection mode")
+                subtitle: root.viaServer ? qsTranslate("ServerConnection", "Via server · direct tunnel paused")
+                                         : qsTranslate("ServerConnection", "Standalone · direct connection from this PC")
             }
             GridLayout {
                 Layout.fillWidth: root.compact
@@ -98,7 +103,7 @@ ColumnLayout {
                 columns: root.width < 310 ? 1 : 2
                 enabled: !root.working && !root.pairing
                 Repeater {
-                    model: ["Автономный", "Через сервер"]
+                    model: [qsTranslate("ServerConnection", "Standalone"), qsTranslate("ServerConnection", "Via server")]
                     MarvinButton {
                         required property int index
                         required property string modelData
@@ -120,15 +125,15 @@ ColumnLayout {
             Layout.fillWidth: true
             visible: !!text
             color: root.catalogue.problem ? Theme.amber : Theme.muted
-            text: root.catalogue.action === "check" ? "Проверяем доступность инструментов через общий Gateway…"
-                : root.catalogue.action ? "Ждём подтверждения от сервера…"
-                : root.catalogue.problem === "upgrade" ? "Для переключения обновите сервер до версии с адресными вызовами."
-                : root.catalogue.problem === "catalogue" ? "Не удалось обновить каталог. Показаны последние доступные данные."
-                : root.catalogue.problem === "probe" ? "Безопасное чтение не прошло. Проверьте право чтения и доступность Gateway."
-                : root.catalogue.problem ? "Сервер не подтвердил действие. Проверьте состояние подключения."
+            text: root.catalogue.action === "check" ? qsTranslate("ServerConnection", "Checking tools via shared Gateway…")
+                : root.catalogue.action ? qsTranslate("ServerConnection", "Waiting for server confirmation…")
+                : root.catalogue.problem === "upgrade" ? qsTranslate("ServerConnection", "Update the server to a version supporting targeted calls before switching.")
+                : root.catalogue.problem === "catalogue" ? qsTranslate("ServerConnection", "Could not refresh catalogue. Showing last known data.")
+                : root.catalogue.problem === "probe" ? qsTranslate("ServerConnection", "Safe read failed. Check read permission and Gateway availability.")
+                : root.catalogue.problem ? qsTranslate("ServerConnection", "Server did not confirm action. Check connection status.")
                 : root.confirmMode ? (root.showServer
-                    ? "Новые вызовы пойдут через сервер после проверки инструментов. Локальные разрешения сохранятся."
-                    : "Новые вызовы пойдут через сохранённый прямой туннель. Связь с каталогом останется.")
+                    ? qsTranslate("ServerConnection", "New calls will go via the server after tool verification. Local permissions will remain.")
+                    : qsTranslate("ServerConnection", "New calls will use the saved direct tunnel. Catalogue connection will remain."))
                 : ""
         }
         Flow {
@@ -141,14 +146,14 @@ ColumnLayout {
                 objectName: "server-switch"
                 variant: "primary"
                 enabled: !root.working && (!root.showServer || root.catalogue.state === "connected")
-                text: root.confirmMode ? "Подтвердить" : !root.showServer ? "Включить автономный режим" :
-                      root.catalogue.problem ? "Повторить проверку" : "Проверить и переключить"
+                text: root.confirmMode ? qsTranslate("ServerConnection", "Confirm") : !root.showServer ? qsTranslate("ServerConnection", "Enable standalone mode") :
+                      root.catalogue.problem ? qsTranslate("ServerConnection", "Check again") : qsTranslate("ServerConnection", "Check and switch")
                 onClicked: {
                     if (root.confirmMode) root.request("server_mode", {mode: root.showServer ? "server" : "standalone"})
                     root.confirmMode = !root.confirmMode
                 }
             }
-            MarvinButton { visible: root.confirmMode; text: "Отмена"; onClicked: root.confirmMode = false }
+            MarvinButton { visible: root.confirmMode; text: qsTranslate("ServerConnection", "Cancel"); onClicked: root.confirmMode = false }
         }
     }
     ConnectionPage { Layout.fillWidth: true; visible: !root.showServer; enabled: !root.viaServer && !root.working }
@@ -162,12 +167,12 @@ ColumnLayout {
                 Layout.fillWidth: true
                 glyph: "stack"
                 title: "Marvin Server"
-                subtitle: root.catalogue.state ? root.paired ? "Подключён только каталог. Подтвердите новый допуск на сервере." : "Сначала выполните сопряжение. Режим изменится только после проверки."
-                                          : "Получаем состояние подключения…"
+                subtitle: root.catalogue.state ? root.paired ? qsTranslate("ServerConnection", "Only the catalogue is connected. Confirm new access on the server.") : qsTranslate("ServerConnection", "Pair first. Mode changes after verification.")
+                                          : qsTranslate("ServerConnection", "Getting connection status…")
             }
             MarvinButton {
                 objectName: "server-connect"
-                text: "Подключить Marvin Server"
+                text: qsTranslate("ServerConnection", "Connect Marvin Server")
                 variant: "primary"
                 enabled: !root.busy
                 onClicked: root.wizard(true)

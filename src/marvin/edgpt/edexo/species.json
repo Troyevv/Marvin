@@ -26,7 +26,8 @@
           "tokens": [
             "$codex_ent_aleoids_01_name;"
           ],
-          "appearance_ru": "Пучок длинных зубчатых листьев"
+          "appearance_ru": "Пучок длинных зубчатых листьев",
+          "appearance_en": "Cluster of long serrated leaves"
         },
         {
           "id": "aleoida_aleoida_coronamus",
@@ -49,7 +50,8 @@
           "tokens": [
             "$codex_ent_aleoids_02_name;"
           ],
-          "appearance_ru": "Крапчатая корона и коробочки на выступающих стеблях"
+          "appearance_ru": "Крапчатая корона и коробочки на выступающих стеблях",
+          "appearance_en": "Speckled crown and pods on protruding stems"
         },
         {
           "id": "aleoida_aleoida_gravis",
@@ -72,7 +74,8 @@
           "tokens": [
             "$codex_ent_aleoids_05_name;"
           ],
-          "appearance_ru": "Широкие плоские листья, тяжёлое основание и купол"
+          "appearance_ru": "Широкие плоские листья, тяжёлое основание и купол",
+          "appearance_en": "Broad flat leaves, heavy base and dome"
         },
         {
           "id": "aleoida_aleoida_laminiae",
@@ -91,7 +94,8 @@
           "tokens": [
             "$codex_ent_aleoids_04_name;"
           ],
-          "appearance_ru": "Кольцо узорчатых листьев вокруг мясистой капсулы"
+          "appearance_ru": "Кольцо узорчатых листьев вокруг мясистой капсулы",
+          "appearance_en": "Ring of patterned leaves around a fleshy pod"
         },
         {
           "id": "aleoida_aleoida_spica",
@@ -110,7 +114,8 @@
           "tokens": [
             "$codex_ent_aleoids_03_name;"
           ],
-          "appearance_ru": "Высокие шипы вокруг центрального стебля"
+          "appearance_ru": "Высокие шипы вокруг центрального стебля",
+          "appearance_en": "Tall spikes around a central stem"
         }
       ]
     },
@@ -148,7 +153,8 @@
           "tokens": [
             "$codex_ent_vents_name;"
           ],
-          "appearance_ru": "Зеленоватые трубки в форме амфоры"
+          "appearance_ru": "Зеленоватые трубки в форме амфоры",
+          "appearance_en": "Green amphora-shaped tubes"
         }
       ]
     },
@@ -184,7 +190,8 @@
           "tokens": [
             "$codex_ent_sphere_name;"
           ],
-          "appearance_ru": "Жёлтая розетка"
+          "appearance_ru": "Жёлтая розетка",
+          "appearance_en": "Yellow rosette"
         },
         {
           "id": "anemone_croceum",
@@ -217,7 +224,8 @@
             "$codex_ent_sphereabcd_01_name;",
             "$codex_ent_sphereabcd_name;"
           ],
-          "appearance_ru": "Шафрановая розетка"
+          "appearance_ru": "Шафрановая розетка",
+          "appearance_en": "Saffron rosette"
         },
         {
           "id": "anemone_puniceum",
@@ -250,7 +258,8 @@
           "tokens": [
             "$codex_ent_sphereabcd_02_name;"
           ],
-          "appearance_ru": "Багровая розетка"
+          "appearance_ru": "Багровая розетка",
+          "appearance_en": "Crimson rosette"
         },
         {
           "id": "anemone_roseum",
@@ -281,7 +290,8 @@
           "tokens": [
             "$codex_ent_sphereabcd_03_name;"
           ],
-          "appearance_ru": "Розовая розетка"
+          "appearance_ru": "Розовая розетка",
+          "appearance_en": "Pink rosette"
         },
         {
           "id": "anemone_blatteum_bioluminescent",
@@ -311,7 +321,8 @@
           "tokens": [
             "$codex_ent_sphereefgh_name;"
           ],
-          "appearance_ru": "Фиолетовое свечение"
+          "appearance_ru": "Фиолетовое свечение",
+          "appearance_en": "Violet glow"
         },
         {
           "id": "anemone_rubeum_bioluminescent",
@@ -344,7 +355,8 @@
           "tokens": [
             "$codex_ent_sphereefgh_01_name;"
           ],
-          "appearance_ru": "Красное свечение"
+          "appearance_ru": "Красное свечение",
+          "appearance_en": "Red glow"
         },
         {
           "id": "anemone_prasinum_bioluminescent",
@@ -377,7 +389,8 @@
           "tokens": [
             "$codex_ent_sphereefgh_02_name;"
           ],
-          "appearance_ru": "Зелёное свечение"
+          "appearance_ru": "Зелёное свечение",
+          "appearance_en": "Green glow"
         },
         {
           "id": "anemone_roseum_bioluminescent",
@@ -406,7 +419,8 @@
           "tokens": [
             "$codex_ent_sphereefgh_03_name;"
           ],
-          "appearance_ru": "Розовое свечение"
+          "appearance_ru": "Розовое свечение",
+          "appearance_en": "Pink glow"
         }
       ]
     },
@@ -433,7 +447,8 @@
           "tokens": [
             "$codex_ent_bacterial_04_name;"
           ],
-          "appearance_ru": "Яркие петли на грунте"
+          "appearance_ru": "Яркие петли на грунте",
+          "appearance_en": "Bright loops on the ground"
         },
         {
           "id": "bacterium_bacterium_alcyoneum",
@@ -449,7 +464,8 @@
           "tokens": [
             "$codex_ent_bacterial_06_name;"
           ],
-          "appearance_ru": "Рисунок лабиринта на грунте"
+          "appearance_ru": "Рисунок лабиринта на грунте",
+          "appearance_en": "Maze pattern on the ground"
         },
         {
           "id": "bacterium_bacterium_bullaris",
@@ -466,7 +482,8 @@
           "tokens": [
             "$codex_ent_bacterial_10_name;"
           ],
-          "appearance_ru": "Цепочки пузырьков"
+          "appearance_ru": "Цепочки пузырьков",
+          "appearance_en": "Chains of bubbles"
         },
         {
           "id": "bacterium_bacterium_cerbrus",
@@ -484,7 +501,8 @@
           "tokens": [
             "$codex_ent_bacterial_12_name;"
           ],
-          "appearance_ru": "Складки, похожие на извилины мозга"
+          "appearance_ru": "Складки, похожие на извилины мозга",
+          "appearance_en": "Folds resembling brain tissue"
         },
         {
           "id": "bacterium_bacterium_informem",
@@ -500,7 +518,8 @@
           "tokens": [
             "$codex_ent_bacterial_08_name;"
           ],
-          "appearance_ru": "Бесформенное пятно на грунте"
+          "appearance_ru": "Бесформенное пятно на грунте",
+          "appearance_en": "Irregular patch on the ground"
         },
         {
           "id": "bacterium_bacterium_nebulus",
@@ -516,7 +535,8 @@
           "tokens": [
             "$codex_ent_bacterial_02_name;"
           ],
-          "appearance_ru": "Радиальные узоры"
+          "appearance_ru": "Радиальные узоры",
+          "appearance_en": "Radial patterns"
         },
         {
           "id": "bacterium_bacterium_omentum",
@@ -533,7 +553,8 @@
           "tokens": [
             "$codex_ent_bacterial_11_name;"
           ],
-          "appearance_ru": "Плоская колония в зоне азотного или аммиачного вулканизма"
+          "appearance_ru": "Плоская колония в зоне азотного или аммиачного вулканизма",
+          "appearance_en": "Flat colony near nitrogen or ammonia volcanism"
         },
         {
           "id": "bacterium_bacterium_scopulum",
@@ -550,7 +571,8 @@
           "tokens": [
             "$codex_ent_bacterial_03_name;"
           ],
-          "appearance_ru": "Ребристый узор на грунте"
+          "appearance_ru": "Ребристый узор на грунте",
+          "appearance_en": "Ribbed ground pattern"
         },
         {
           "id": "bacterium_bacterium_tela",
@@ -580,7 +602,8 @@
           "tokens": [
             "$codex_ent_bacterial_07_name;"
           ],
-          "appearance_ru": "Рисунок паутины"
+          "appearance_ru": "Рисунок паутины",
+          "appearance_en": "Web pattern"
         },
         {
           "id": "bacterium_bacterium_verrata",
@@ -596,7 +619,8 @@
           "tokens": [
             "$codex_ent_bacterial_13_name;"
           ],
-          "appearance_ru": "Пятна в зоне водного вулканизма"
+          "appearance_ru": "Пятна в зоне водного вулканизма",
+          "appearance_en": "Patches near water volcanism"
         },
         {
           "id": "bacterium_bacterium_vesicula",
@@ -618,7 +642,8 @@
           "tokens": [
             "$codex_ent_bacterial_05_name;"
           ],
-          "appearance_ru": "Тесные группы петель"
+          "appearance_ru": "Тесные группы петель",
+          "appearance_en": "Tight clusters of loops"
         },
         {
           "id": "bacterium_bacterium_aurasus",
@@ -635,7 +660,8 @@
           "tokens": [
             "$codex_ent_bacterial_01_name;"
           ],
-          "appearance_ru": "Расходящиеся полосы"
+          "appearance_ru": "Расходящиеся полосы",
+          "appearance_en": "Radiating stripes"
         },
         {
           "id": "bacterium_bacterium_volu",
@@ -651,7 +677,8 @@
           "tokens": [
             "$codex_ent_bacterial_09_name;"
           ],
-          "appearance_ru": "Вихревой рисунок на поверхности"
+          "appearance_ru": "Вихревой рисунок на поверхности",
+          "appearance_en": "Swirls on the surface"
         }
       ]
     },
@@ -689,7 +716,8 @@
             "$codex_ent_cone_name;",
             "$codex_ent_name;"
           ],
-          "appearance_ru": "Бугры с поверхностью, похожей на древесную кору"
+          "appearance_ru": "Бугры с поверхностью, похожей на древесную кору",
+          "appearance_en": "Mounds with a bark-like surface"
         }
       ]
     },
@@ -721,7 +749,8 @@
           "tokens": [
             "$codex_ent_seedefgh_01_name;"
           ],
-          "appearance_ru": "Древовидный ствол с наростами в форме мозга"
+          "appearance_ru": "Древовидный ствол с наростами в форме мозга",
+          "appearance_en": "Tree-like trunk with brain-shaped growths"
         },
         {
           "id": "brain_trees_brain_tree_ostrinum",
@@ -747,7 +776,8 @@
           "tokens": [
             "$codex_ent_seedabcd_02_name;"
           ],
-          "appearance_ru": "Древовидный ствол с наростами в форме мозга"
+          "appearance_ru": "Древовидный ствол с наростами в форме мозга",
+          "appearance_en": "Tree-like trunk with brain-shaped growths"
         },
         {
           "id": "brain_trees_brain_tree_puniceum",
@@ -770,7 +800,8 @@
           "tokens": [
             "$codex_ent_seedefgh_02_name;"
           ],
-          "appearance_ru": "Древовидный ствол с наростами в форме мозга"
+          "appearance_ru": "Древовидный ствол с наростами в форме мозга",
+          "appearance_en": "Tree-like trunk with brain-shaped growths"
         },
         {
           "id": "brain_trees_brain_tree_lindigoticum",
@@ -797,7 +828,8 @@
           "tokens": [
             "$codex_ent_seedefgh_03_name;"
           ],
-          "appearance_ru": "Древовидный ствол с наростами в форме мозга"
+          "appearance_ru": "Древовидный ствол с наростами в форме мозга",
+          "appearance_en": "Tree-like trunk with brain-shaped growths"
         },
         {
           "id": "brain_trees_brain_tree_gypseeum",
@@ -824,7 +856,8 @@
             "$codex_ent_seedabcd_01_name;",
             "$codex_ent_seedabcd_name;"
           ],
-          "appearance_ru": "Древовидный ствол с наростами в форме мозга"
+          "appearance_ru": "Древовидный ствол с наростами в форме мозга",
+          "appearance_en": "Tree-like trunk with brain-shaped growths"
         },
         {
           "id": "brain_trees_brain_tree_lividum",
@@ -850,7 +883,8 @@
           "tokens": [
             "$codex_ent_seedefgh_name;"
           ],
-          "appearance_ru": "Древовидный ствол с наростами в форме мозга"
+          "appearance_ru": "Древовидный ствол с наростами в форме мозга",
+          "appearance_en": "Tree-like trunk with brain-shaped growths"
         },
         {
           "id": "brain_trees_brain_tree_viride",
@@ -877,7 +911,8 @@
           "tokens": [
             "$codex_ent_seedabcd_03_name;"
           ],
-          "appearance_ru": "Древовидный ствол с наростами в форме мозга"
+          "appearance_ru": "Древовидный ствол с наростами в форме мозга",
+          "appearance_en": "Tree-like trunk with brain-shaped growths"
         },
         {
           "id": "brain_trees_brain_tree_roseum",
@@ -913,7 +948,8 @@
           "tokens": [
             "$codex_ent_seed_name;"
           ],
-          "appearance_ru": "Древовидный ствол с наростами в форме мозга"
+          "appearance_ru": "Древовидный ствол с наростами в форме мозга",
+          "appearance_en": "Tree-like trunk with brain-shaped growths"
         }
       ]
     },
@@ -941,7 +977,8 @@
           "tokens": [
             "$codex_ent_cactoid_01_name;"
           ],
-          "appearance_ru": "Высокие отростки с закрытыми капсулами"
+          "appearance_ru": "Высокие отростки с закрытыми капсулами",
+          "appearance_en": "Tall shoots with closed pods"
         },
         {
           "id": "cactoida_cactoida_pullulanta",
@@ -964,7 +1001,8 @@
           "tokens": [
             "$codex_ent_cactoid_04_name;"
           ],
-          "appearance_ru": "Шаровидное основание и высокие цилиндры с гроздьями капсул"
+          "appearance_ru": "Шаровидное основание и высокие цилиндры с гроздьями капсул",
+          "appearance_en": "Spherical base and tall cylinders with clusters of pods"
         },
         {
           "id": "cactoida_cactoida_lapis",
@@ -983,7 +1021,8 @@
           "tokens": [
             "$codex_ent_cactoid_02_name;"
           ],
-          "appearance_ru": "Приземистая решётчатая поверхность и гроздья капсул"
+          "appearance_ru": "Приземистая решётчатая поверхность и гроздья капсул",
+          "appearance_en": "Low lattice with clusters of pods"
         },
         {
           "id": "cactoida_cactoida_peperatis",
@@ -1002,7 +1041,8 @@
           "tokens": [
             "$codex_ent_cactoid_05_name;"
           ],
-          "appearance_ru": "Пять выпуклых граней и перекрёстная корона"
+          "appearance_ru": "Пять выпуклых граней и перекрёстная корона",
+          "appearance_en": "Five convex faces and a cross-shaped crown"
         },
         {
           "id": "cactoida_cactoida_vermis",
@@ -1024,7 +1064,8 @@
           "tokens": [
             "$codex_ent_cactoid_03_name;"
           ],
-          "appearance_ru": "Высокие цилиндры с перепонками и шипастой короной"
+          "appearance_ru": "Высокие цилиндры с перепонками и шипастой короной",
+          "appearance_en": "Tall webbed cylinders with a spiky crown"
         }
       ]
     },
@@ -1054,7 +1095,8 @@
           "tokens": [
             "$codex_ent_clypeus_01_name;"
           ],
-          "appearance_ru": "Широкий каплевидный щит"
+          "appearance_ru": "Широкий каплевидный щит",
+          "appearance_en": "Broad teardrop-shaped shield"
         },
         {
           "id": "clypeus_clypeus_margaritus",
@@ -1079,7 +1121,8 @@
           "tokens": [
             "$codex_ent_clypeus_02_name;"
           ],
-          "appearance_ru": "Изогнутый жемчужный щит на ложе из листьев"
+          "appearance_ru": "Изогнутый жемчужный щит на ложе из листьев",
+          "appearance_en": "Curved pearly shield on a bed of leaves"
         },
         {
           "id": "clypeus_clypeus_speculumi",
@@ -1123,7 +1166,8 @@
           "tokens": [
             "$codex_ent_clypeus_03_name;"
           ],
-          "appearance_ru": "Угловатый отражающий щит над шипами"
+          "appearance_ru": "Угловатый отражающий щит над шипами",
+          "appearance_en": "Angular reflective shield above spikes"
         }
       ]
     },
@@ -1147,7 +1191,8 @@
           "tokens": [
             "$codex_ent_conchas_02_name;"
           ],
-          "appearance_ru": "Округлый камень со стеблями в форме петель"
+          "appearance_ru": "Округлый камень со стеблями в форме петель",
+          "appearance_en": "Rounded stone with looped stems"
         },
         {
           "id": "concha_concha_biconcavis",
@@ -1166,7 +1211,8 @@
           "tokens": [
             "$codex_ent_conchas_04_name;"
           ],
-          "appearance_ru": "Ребристое яйцо со стеблем и кольцом"
+          "appearance_ru": "Ребристое яйцо со стеблем и кольцом",
+          "appearance_en": "Ribbed egg with a stem and ring"
         },
         {
           "id": "concha_concha_labiata",
@@ -1190,7 +1236,8 @@
           "tokens": [
             "$codex_ent_conchas_03_name;"
           ],
-          "appearance_ru": "Щель в форме губ с вертикальными шипами"
+          "appearance_ru": "Щель в форме губ с вертикальными шипами",
+          "appearance_en": "Lip-shaped opening with upright spikes"
         },
         {
           "id": "concha_concha_renibus",
@@ -1228,7 +1275,8 @@
           "tokens": [
             "$codex_ent_conchas_01_name;"
           ],
-          "appearance_ru": "Центральный стебель со светящимися ветвями"
+          "appearance_ru": "Центральный стебель со светящимися ветвями",
+          "appearance_en": "Central stem with glowing branches"
         }
       ]
     },
@@ -1284,7 +1332,8 @@
             "$codex_ent_ground_struct_ice_name;",
             "$codex_ent_ground_struct_name;"
           ],
-          "appearance_ru": "Острые кристаллические выступы"
+          "appearance_ru": "Острые кристаллические выступы",
+          "appearance_en": "Sharp crystalline projections"
         }
       ]
     },
@@ -1325,7 +1374,8 @@
           "tokens": [
             "$codex_ent_electricae_01_name;"
           ],
-          "appearance_ru": "Четыре соединённые светящиеся петли над льдом"
+          "appearance_ru": "Четыре соединённые светящиеся петли над льдом",
+          "appearance_en": "Four linked glowing loops above ice"
         },
         {
           "id": "electricae_electricae_radialem",
@@ -1350,7 +1400,8 @@
           "tokens": [
             "$codex_ent_electricae_02_name;"
           ],
-          "appearance_ru": "Светящиеся стебли расходятся во все стороны"
+          "appearance_ru": "Светящиеся стебли расходятся во все стороны",
+          "appearance_en": "Glowing stems radiating in all directions"
         }
       ]
     },
@@ -1382,7 +1433,8 @@
           "tokens": [
             "$codex_ent_fonticulus_02_name;"
           ],
-          "appearance_ru": "Высокие крупные листовидные пластины"
+          "appearance_ru": "Высокие крупные листовидные пластины",
+          "appearance_en": "Tall broad leaf-like plates"
         },
         {
           "id": "fonticulua_fonticulua_digitos",
@@ -1403,7 +1455,8 @@
           "tokens": [
             "$codex_ent_fonticulus_06_name;"
           ],
-          "appearance_ru": "Пучок полых цилиндрических трубок над льдом"
+          "appearance_ru": "Пучок полых цилиндрических трубок над льдом",
+          "appearance_en": "Cluster of hollow tubes above ice"
         },
         {
           "id": "fonticulua_fonticulua_fluctus",
@@ -1424,7 +1477,8 @@
           "tokens": [
             "$codex_ent_fonticulus_05_name;"
           ],
-          "appearance_ru": "Волнообразные пластины"
+          "appearance_ru": "Волнообразные пластины",
+          "appearance_en": "Wavy plates"
         },
         {
           "id": "fonticulua_fonticulua_lapida",
@@ -1445,7 +1499,8 @@
           "tokens": [
             "$codex_ent_fonticulus_04_name;"
           ],
-          "appearance_ru": "Стебель с капсулами в форме самоцветов"
+          "appearance_ru": "Стебель с капсулами в форме самоцветов",
+          "appearance_en": "Stem with gem-shaped pods"
         },
         {
           "id": "fonticulua_fonticulua_segmentatus",
@@ -1473,7 +1528,8 @@
           "tokens": [
             "$codex_ent_fonticulus_01_name;"
           ],
-          "appearance_ru": "Сегментированные пирамиды"
+          "appearance_ru": "Сегментированные пирамиды",
+          "appearance_en": "Segmented pyramids"
         },
         {
           "id": "fonticulua_fonticulua_upupam",
@@ -1500,7 +1556,8 @@
           "tokens": [
             "$codex_ent_fonticulus_03_name;"
           ],
-          "appearance_ru": "Кольца в форме обруча"
+          "appearance_ru": "Кольца в форме обруча",
+          "appearance_en": "Hoop-shaped rings"
         }
       ]
     },
@@ -1525,7 +1582,8 @@
           "tokens": [
             "$codex_ent_shrubs_01_name;"
           ],
-          "appearance_ru": "Веерообразный куст"
+          "appearance_ru": "Веерообразный куст",
+          "appearance_en": "Fan-shaped shrub"
         },
         {
           "id": "frutexa_frutexa_flammasis",
@@ -1545,7 +1603,8 @@
           "tokens": [
             "$codex_ent_shrubs_04_name;"
           ],
-          "appearance_ru": "Густое ветвление"
+          "appearance_ru": "Густое ветвление",
+          "appearance_en": "Dense branches"
         },
         {
           "id": "frutexa_frutexa_metallicum",
@@ -1574,7 +1633,8 @@
           "tokens": [
             "$codex_ent_shrubs_03_name;"
           ],
-          "appearance_ru": "Массивный минерализованный куст"
+          "appearance_ru": "Массивный минерализованный куст",
+          "appearance_en": "Large mineralised shrub"
         },
         {
           "id": "frutexa_frutexa_acus",
@@ -1595,7 +1655,8 @@
           "tokens": [
             "$codex_ent_shrubs_02_name;"
           ],
-          "appearance_ru": "Игольчатые колючки"
+          "appearance_ru": "Игольчатые колючки",
+          "appearance_en": "Needle-like spines"
         },
         {
           "id": "frutexa_frutexa_fera",
@@ -1616,7 +1677,8 @@
           "tokens": [
             "$codex_ent_shrubs_05_name;"
           ],
-          "appearance_ru": "Раскидистая поросль"
+          "appearance_ru": "Раскидистая поросль",
+          "appearance_en": "Spreading shoots"
         },
         {
           "id": "frutexa_frutexa_collum",
@@ -1638,7 +1700,8 @@
           "tokens": [
             "$codex_ent_shrubs_07_name;"
           ],
-          "appearance_ru": "Вытянутые колонны"
+          "appearance_ru": "Вытянутые колонны",
+          "appearance_en": "Elongated columns"
         },
         {
           "id": "frutexa_frutexa_sponsae",
@@ -1658,7 +1721,8 @@
           "tokens": [
             "$codex_ent_shrubs_06_name;"
           ],
-          "appearance_ru": "Тонкие ветвящиеся побеги"
+          "appearance_ru": "Тонкие ветвящиеся побеги",
+          "appearance_en": "Thin branching shoots"
         }
       ]
     },
@@ -1690,7 +1754,8 @@
           "tokens": [
             "$codex_ent_fumerolas_04_name;"
           ],
-          "appearance_ru": "Скопление тёмных складок"
+          "appearance_ru": "Скопление тёмных складок",
+          "appearance_en": "Cluster of dark folds"
         },
         {
           "id": "fumerola_fumerola_carbosis",
@@ -1717,7 +1782,8 @@
           "tokens": [
             "$codex_ent_fumerolas_01_name;"
           ],
-          "appearance_ru": "Тонкие трубчатые структуры"
+          "appearance_ru": "Тонкие трубчатые структуры",
+          "appearance_en": "Thin tubular structures"
         },
         {
           "id": "fumerola_fumerola_extremus",
@@ -1747,7 +1813,8 @@
           "tokens": [
             "$codex_ent_fumerolas_02_name;"
           ],
-          "appearance_ru": "Наросты на вулканических источниках"
+          "appearance_ru": "Наросты на вулканических источниках",
+          "appearance_en": "Growths on volcanic vents"
         },
         {
           "id": "fumerola_fumerola_nitris",
@@ -1774,7 +1841,8 @@
           "tokens": [
             "$codex_ent_fumerolas_03_name;"
           ],
-          "appearance_ru": "Яйцевидная форма с точками"
+          "appearance_ru": "Яйцевидная форма с точками",
+          "appearance_en": "Spotted egg shape"
         }
       ]
     },
@@ -1803,7 +1871,8 @@
           "tokens": [
             "$codex_ent_fungoids_03_name;"
           ],
-          "appearance_ru": "Гроздья пузырей на центральном стебле"
+          "appearance_ru": "Гроздья пузырей на центральном стебле",
+          "appearance_en": "Clusters of bubbles on a central stem"
         },
         {
           "id": "fungoida_fungoida_gelata",
@@ -1836,7 +1905,8 @@
           "tokens": [
             "$codex_ent_fungoids_04_name;"
           ],
-          "appearance_ru": "Форма медузы над поверхностью"
+          "appearance_ru": "Форма медузы над поверхностью",
+          "appearance_en": "Jellyfish shape above ground"
         },
         {
           "id": "fungoida_fungoida_setisis",
@@ -1860,7 +1930,8 @@
           "tokens": [
             "$codex_ent_fungoids_01_name;"
           ],
-          "appearance_ru": "Пучки вертикальных стеблей со споровыми капсулами"
+          "appearance_ru": "Пучки вертикальных стеблей со споровыми капсулами",
+          "appearance_en": "Clusters of upright stems with spore pods"
         },
         {
           "id": "fungoida_fungoida_stabitis",
@@ -1893,7 +1964,8 @@
           "tokens": [
             "$codex_ent_fungoids_02_name;"
           ],
-          "appearance_ru": "Плотные цилиндрические гроздья на колонне"
+          "appearance_ru": "Плотные цилиндрические гроздья на колонне",
+          "appearance_en": "Dense cylindrical clusters on a column"
         }
       ]
     },
@@ -1924,7 +1996,8 @@
           "tokens": [
             "$codex_ent_osseus_05_name;"
           ],
-          "appearance_ru": "Разветвлённые рога"
+          "appearance_ru": "Разветвлённые рога",
+          "appearance_en": "Branching antlers"
         },
         {
           "id": "osseus_osseus_discus",
@@ -1949,7 +2022,8 @@
           "tokens": [
             "$codex_ent_osseus_02_name;"
           ],
-          "appearance_ru": "Широкий диск из слоистых пластин"
+          "appearance_ru": "Широкий диск из слоистых пластин",
+          "appearance_en": "Broad disc of layered plates"
         },
         {
           "id": "osseus_osseus_fractus",
@@ -1975,7 +2049,8 @@
           "tokens": [
             "$codex_ent_osseus_01_name;"
           ],
-          "appearance_ru": "Обломанные кристаллические шипы"
+          "appearance_ru": "Обломанные кристаллические шипы",
+          "appearance_en": "Broken crystal spikes"
         },
         {
           "id": "osseus_osseus_pellebantus",
@@ -2001,7 +2076,8 @@
           "tokens": [
             "$codex_ent_osseus_06_name;"
           ],
-          "appearance_ru": "Гладкие округлые слоистые наросты"
+          "appearance_ru": "Гладкие округлые слоистые наросты",
+          "appearance_en": "Smooth rounded layers"
         },
         {
           "id": "osseus_osseus_pumice",
@@ -2026,7 +2102,8 @@
           "tokens": [
             "$codex_ent_osseus_04_name;"
           ],
-          "appearance_ru": "Пористый камень, похожий на пемзу"
+          "appearance_ru": "Пористый камень, похожий на пемзу",
+          "appearance_en": "Porous stone resembling pumice"
         },
         {
           "id": "osseus_osseus_spiralis",
@@ -2048,7 +2125,8 @@
           "tokens": [
             "$codex_ent_osseus_03_name;"
           ],
-          "appearance_ru": "Минеральная спираль"
+          "appearance_ru": "Минеральная спираль",
+          "appearance_en": "Mineral spiral"
         }
       ]
     },
@@ -2079,7 +2157,8 @@
           "tokens": [
             "$codex_ent_recepta_03_name;"
           ],
-          "appearance_ru": "Шар в защитной оболочке"
+          "appearance_ru": "Шар в защитной оболочке",
+          "appearance_en": "Sphere in a protective shell"
         },
         {
           "id": "recepta_recepta_deltahedronix",
@@ -2105,7 +2184,8 @@
           "tokens": [
             "$codex_ent_recepta_02_name;"
           ],
-          "appearance_ru": "Решётка из треугольных граней"
+          "appearance_ru": "Решётка из треугольных граней",
+          "appearance_en": "Lattice of triangular facets"
         },
         {
           "id": "recepta_recepta_umbrux",
@@ -2131,7 +2211,8 @@
           "tokens": [
             "$codex_ent_recepta_01_name;"
           ],
-          "appearance_ru": "Полупрозрачная решётчатая оболочка"
+          "appearance_ru": "Полупрозрачная решётчатая оболочка",
+          "appearance_en": "Translucent lattice shell"
         }
       ]
     },
@@ -2163,7 +2244,8 @@
           "tokens": [
             "$codex_ent_tubeabcd_02_name;"
           ],
-          "appearance_ru": "Светлые трубки"
+          "appearance_ru": "Светлые трубки",
+          "appearance_en": "Pale tubes"
         },
         {
           "id": "sinuous_tuber_sinuous_tubers_blatteum",
@@ -2190,7 +2272,8 @@
           "tokens": [
             "$codex_ent_tubeefgh_name;"
           ],
-          "appearance_ru": "Тёмные группы трубок"
+          "appearance_ru": "Тёмные группы трубок",
+          "appearance_en": "Dark clusters of tubes"
         },
         {
           "id": "sinuous_tuber_sinuous_tubers_caeruleum",
@@ -2217,7 +2300,8 @@
           "tokens": [
             "$codex_ent_tubeabcd_03_name;"
           ],
-          "appearance_ru": "Голубоватые трубки"
+          "appearance_ru": "Голубоватые трубки",
+          "appearance_en": "Bluish tubes"
         },
         {
           "id": "sinuous_tuber_sinuous_tubers_lindigoticum",
@@ -2244,7 +2328,8 @@
           "tokens": [
             "$codex_ent_tubeefgh_01_name;"
           ],
-          "appearance_ru": "Ветвящиеся трубки цвета индиго"
+          "appearance_ru": "Ветвящиеся трубки цвета индиго",
+          "appearance_en": "Branching indigo tubes"
         },
         {
           "id": "sinuous_tuber_sinuous_tubers_prasinum",
@@ -2276,7 +2361,8 @@
             "$codex_ent_tubeabcd_01_name;",
             "$codex_ent_tubeabcd_name;"
           ],
-          "appearance_ru": "Зеленоватые наросты"
+          "appearance_ru": "Зеленоватые наросты",
+          "appearance_en": "Greenish growths"
         },
         {
           "id": "sinuous_tuber_sinuous_tubers_roseum",
@@ -2307,7 +2393,8 @@
           "tokens": [
             "$codex_ent_tube_name;"
           ],
-          "appearance_ru": "Розово-красные трубки"
+          "appearance_ru": "Розово-красные трубки",
+          "appearance_en": "Pink and red tubes"
         },
         {
           "id": "sinuous_tuber_sinuous_tubers_violaceum",
@@ -2334,7 +2421,8 @@
           "tokens": [
             "$codex_ent_tubeefgh_02_name;"
           ],
-          "appearance_ru": "Фиолетовые трубки"
+          "appearance_ru": "Фиолетовые трубки",
+          "appearance_en": "Violet tubes"
         },
         {
           "id": "sinuous_tuber_sinuous_tubers_viride",
@@ -2361,7 +2449,8 @@
           "tokens": [
             "$codex_ent_tubeefgh_03_name;"
           ],
-          "appearance_ru": "Зелёные ветвящиеся трубки"
+          "appearance_ru": "Зелёные ветвящиеся трубки",
+          "appearance_en": "Green branching tubes"
         }
       ]
     },
@@ -2389,7 +2478,8 @@
           "tokens": [
             "$codex_ent_stratum_04_name;"
           ],
-          "appearance_ru": "Полупрозрачные купола с отростками, похожими на щупальца"
+          "appearance_ru": "Полупрозрачные купола с отростками, похожими на щупальца",
+          "appearance_en": "Translucent domes with tentacle-like growths"
         },
         {
           "id": "stratum_stratum_cucumisis",
@@ -2416,7 +2506,8 @@
           "tokens": [
             "$codex_ent_stratum_06_name;"
           ],
-          "appearance_ru": "Цепочки продолговатых овалов на грунте"
+          "appearance_ru": "Цепочки продолговатых овалов на грунте",
+          "appearance_en": "Chains of elongated ovals on the ground"
         },
         {
           "id": "stratum_stratum_excutitus",
@@ -2441,7 +2532,8 @@
           "tokens": [
             "$codex_ent_stratum_01_name;"
           ],
-          "appearance_ru": "Концентрические кольца с тёмными пятнами"
+          "appearance_ru": "Концентрические кольца с тёмными пятнами",
+          "appearance_en": "Concentric rings with dark spots"
         },
         {
           "id": "stratum_stratum_frigus",
@@ -2467,7 +2559,8 @@
           "tokens": [
             "$codex_ent_stratum_08_name;"
           ],
-          "appearance_ru": "Широкие соединённые гребни"
+          "appearance_ru": "Широкие соединённые гребни",
+          "appearance_en": "Broad joined ridges"
         },
         {
           "id": "stratum_stratum_laminamus",
@@ -2490,7 +2583,8 @@
           "tokens": [
             "$codex_ent_stratum_03_name;"
           ],
-          "appearance_ru": "Перекрывающиеся пласты, похожие на плато"
+          "appearance_ru": "Перекрывающиеся пласты, похожие на плато",
+          "appearance_en": "Overlapping plateau-like layers"
         },
         {
           "id": "stratum_stratum_limaxus",
@@ -2515,7 +2609,8 @@
           "tokens": [
             "$codex_ent_stratum_05_name;"
           ],
-          "appearance_ru": "Раздельные овальные выступы"
+          "appearance_ru": "Раздельные овальные выступы",
+          "appearance_en": "Separate oval outcrops"
         },
         {
           "id": "stratum_stratum_paleas",
@@ -2542,7 +2637,8 @@
           "tokens": [
             "$codex_ent_stratum_02_name;"
           ],
-          "appearance_ru": "Переплетённые лозы с неровными полосами"
+          "appearance_ru": "Переплетённые лозы с неровными полосами",
+          "appearance_en": "Intertwined vines with irregular stripes"
         },
         {
           "id": "stratum_stratum_tectonicas",
@@ -2573,7 +2669,8 @@
           "tokens": [
             "$codex_ent_stratum_07_name;"
           ],
-          "appearance_ru": "Толстая каменистая корка с неровной сеткой ячеек"
+          "appearance_ru": "Толстая каменистая корка с неровной сеткой ячеек",
+          "appearance_en": "Thick rocky crust with an irregular mesh"
         }
       ]
     },
@@ -2603,7 +2700,8 @@
           "tokens": [
             "$codex_ent_tubus_02_name;"
           ],
-          "appearance_ru": "Колонии полых стеблей с шапками"
+          "appearance_ru": "Колонии полых стеблей с шапками",
+          "appearance_en": "Colonies of capped hollow stems"
         },
         {
           "id": "tubus_tubus_rosarium",
@@ -2627,7 +2725,8 @@
           "tokens": [
             "$codex_ent_tubus_04_name;"
           ],
-          "appearance_ru": "Трубчатые шпили с капсулами наверху"
+          "appearance_ru": "Трубчатые шпили с капсулами наверху",
+          "appearance_en": "Tubular spires topped with pods"
         },
         {
           "id": "tubus_tubus_cavas",
@@ -2651,7 +2750,8 @@
           "tokens": [
             "$codex_ent_tubus_03_name;"
           ],
-          "appearance_ru": "Светлые вертикальные трубки из сегментов"
+          "appearance_ru": "Светлые вертикальные трубки из сегментов",
+          "appearance_en": "Pale upright segmented tubes"
         },
         {
           "id": "tubus_tubus_compagibus",
@@ -2675,7 +2775,8 @@
           "tokens": [
             "$codex_ent_tubus_05_name;"
           ],
-          "appearance_ru": "Сегменты трубок с переплетёнными ветвями"
+          "appearance_ru": "Сегменты трубок с переплетёнными ветвями",
+          "appearance_en": "Tube segments with interwoven branches"
         },
         {
           "id": "tubus_tubus_conifer",
@@ -2699,7 +2800,8 @@
           "tokens": [
             "$codex_ent_tubus_01_name;"
           ],
-          "appearance_ru": "Высокие полые цилиндры с перевёрнутыми коронами"
+          "appearance_ru": "Высокие полые цилиндры с перевёрнутыми коронами",
+          "appearance_en": "Tall hollow cylinders with inverted crowns"
         }
       ]
     },
@@ -2729,7 +2831,8 @@
           "tokens": [
             "$codex_ent_tussocks_08_name;"
           ],
-          "appearance_ru": "Раздвоенные полосатые листья"
+          "appearance_ru": "Раздвоенные полосатые листья",
+          "appearance_en": "Forked striped leaves"
         },
         {
           "id": "tussock_tussock_capillum",
@@ -2752,7 +2855,8 @@
           "tokens": [
             "$codex_ent_tussocks_15_name;"
           ],
-          "appearance_ru": "Плотные пучки волосовидных листьев"
+          "appearance_ru": "Плотные пучки волосовидных листьев",
+          "appearance_en": "Dense tufts of hair-like leaves"
         },
         {
           "id": "tussock_tussock_caputus",
@@ -2777,7 +2881,8 @@
           "tokens": [
             "$codex_ent_tussocks_11_name;"
           ],
-          "appearance_ru": "Сегменты внизу и вытянутые верхушки"
+          "appearance_ru": "Сегменты внизу и вытянутые верхушки",
+          "appearance_en": "Segmented bases with elongated tips"
         },
         {
           "id": "tussock_tussock_catena",
@@ -2798,7 +2903,8 @@
           "tokens": [
             "$codex_ent_tussocks_05_name;"
           ],
-          "appearance_ru": "Цепочки стеблей с равномерно расположенными капсулами"
+          "appearance_ru": "Цепочки стеблей с равномерно расположенными капсулами",
+          "appearance_en": "Chains of stems with evenly spaced pods"
         },
         {
           "id": "tussock_tussock_cultro",
@@ -2819,7 +2925,8 @@
           "tokens": [
             "$codex_ent_tussocks_04_name;"
           ],
-          "appearance_ru": "Высокие острые тростинки с узкими полосами"
+          "appearance_ru": "Высокие острые тростинки с узкими полосами",
+          "appearance_en": "Tall pointed reeds with narrow stripes"
         },
         {
           "id": "tussock_tussock_divisa",
@@ -2840,7 +2947,8 @@
           "tokens": [
             "$codex_ent_tussocks_10_name;"
           ],
-          "appearance_ru": "Вытянутые и сегментированные листья со светлыми спорами"
+          "appearance_ru": "Вытянутые и сегментированные листья со светлыми спорами",
+          "appearance_en": "Long segmented leaves with pale spores"
         },
         {
           "id": "tussock_tussock_ignis",
@@ -2865,7 +2973,8 @@
           "tokens": [
             "$codex_ent_tussocks_03_name;"
           ],
-          "appearance_ru": "Переплетённые листья с прямыми стеблями"
+          "appearance_ru": "Переплетённые листья с прямыми стеблями",
+          "appearance_en": "Interwoven leaves with straight stems"
         },
         {
           "id": "tussock_tussock_pennata",
@@ -2890,7 +2999,8 @@
           "tokens": [
             "$codex_ent_tussocks_01_name;"
           ],
-          "appearance_ru": "Перистые отростки над густой листвой"
+          "appearance_ru": "Перистые отростки над густой листвой",
+          "appearance_en": "Feathery shoots above dense foliage"
         },
         {
           "id": "tussock_tussock_pennatis",
@@ -2915,7 +3025,8 @@
           "tokens": [
             "$codex_ent_tussocks_06_name;"
           ],
-          "appearance_ru": "Центральный стебель с перистыми отростками"
+          "appearance_ru": "Центральный стебель с перистыми отростками",
+          "appearance_en": "Central stem with feathery shoots"
         },
         {
           "id": "tussock_tussock_propagito",
@@ -2940,7 +3051,8 @@
           "tokens": [
             "$codex_ent_tussocks_09_name;"
           ],
-          "appearance_ru": "Сужающиеся листья с яркими капсулами на концах"
+          "appearance_ru": "Сужающиеся листья с яркими капсулами на концах",
+          "appearance_en": "Tapering leaves tipped with bright pods"
         },
         {
           "id": "tussock_tussock_serrati",
@@ -2965,7 +3077,8 @@
           "tokens": [
             "$codex_ent_tussocks_07_name;"
           ],
-          "appearance_ru": "Зубчатые листья с тёмными капсулами"
+          "appearance_ru": "Зубчатые листья с тёмными капсулами",
+          "appearance_en": "Serrated leaves with dark pods"
         },
         {
           "id": "tussock_tussock_stigmasis",
@@ -2987,7 +3100,8 @@
           "tokens": [
             "$codex_ent_tussocks_13_name;"
           ],
-          "appearance_ru": "Жёсткая трава с дисками на стеблях"
+          "appearance_ru": "Жёсткая трава с дисками на стеблях",
+          "appearance_en": "Stiff grass with discs on stems"
         },
         {
           "id": "tussock_tussock_triticum",
@@ -3012,7 +3126,8 @@
           "tokens": [
             "$codex_ent_tussocks_12_name;"
           ],
-          "appearance_ru": "Тонкие полосатые листья с высокими стеблями"
+          "appearance_ru": "Тонкие полосатые листья с высокими стеблями",
+          "appearance_en": "Thin striped leaves with tall stems"
         },
         {
           "id": "tussock_tussock_ventusa",
@@ -3037,7 +3152,8 @@
           "tokens": [
             "$codex_ent_tussocks_02_name;"
           ],
-          "appearance_ru": "Тростинки со светлыми гроздьями спор"
+          "appearance_ru": "Тростинки со светлыми гроздьями спор",
+          "appearance_en": "Reeds with pale clusters of spores"
         },
         {
           "id": "tussock_tussock_virgam",
@@ -3058,7 +3174,8 @@
           "tokens": [
             "$codex_ent_tussocks_14_name;"
           ],
-          "appearance_ru": "Тонкие тростинки вокруг центрального стебля"
+          "appearance_ru": "Тонкие тростинки вокруг центрального стебля",
+          "appearance_en": "Thin reeds around a central stem"
         }
       ]
     }

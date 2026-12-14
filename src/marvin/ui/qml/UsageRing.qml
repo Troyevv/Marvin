@@ -10,7 +10,7 @@ Item {
     implicitWidth: 64
     implicitHeight: 64
     Accessible.role: Accessible.Indicator
-    Accessible.name: value == null ? "Объём неизвестен" : "Занято " + Math.round(value) + "%"
+    Accessible.name: value == null ? qsTranslate("UsageRing", "Size unknown") : qsTranslate("UsageRing", "Used ") + Math.round(value) + "%"
     Shape {
         preferredRendererType: Shape.CurveRenderer
         anchors.fill: parent

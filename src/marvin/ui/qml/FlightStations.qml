@@ -14,16 +14,16 @@ Item {
     readonly property bool busy:state.phase==="loading"
     readonly property bool online:state.access!=="off"
     readonly property bool stale:(page.limitations||[]).includes("expired_cache")
-    readonly property var traders:({raw:"Сырьевой",manufactured:"Промышленный",encoded:"Закодированный"})
-    readonly property var ports:({Coriolis:"Кориолис",Ocellus:"Оцеллус",Orbis:"Орбис",Outpost:"Аванпост",
-        CraterPort:"Планетарный порт",CraterOutpost:"Наземный аванпост",AsteroidBase:"База в астероиде",Dodec:"Додек"})
-    readonly property var services:({repair:"Ремонт",refuel:"Заправка",restock:"Боеприпасы",outfitting:"Оснащение",
-        market:"Рынок",shipyard:"Верфь",technology_broker:"Техноброкер",material_trader:"Торговец материалами",
-        interstellar_factors:"Межзвёздные факторы",cartographics:"Картография"})
-    readonly property var errors:({busy:"Запрос Spansh уже выполняется",rate_limited:"Spansh · лимит запросов",offline:"Spansh недоступен",timeout:"Spansh не ответил вовремя",
-        server_error:"Сбой Spansh",provider_rejected:"Запрос отклонён Spansh",schema_changed:"Формат ответа Spansh изменился",
-        response_too_large:"Слишком большой ответ Spansh",confirm_origin:"Уточните исходную систему вручную",
-        world_unsupported:"Spansh доступен только в Live",ambiguous_origin:"Неоднозначная система",unknown_origin:"Система не найдена"})
+    readonly property var traders:({raw:qsTranslate("FlightStations", "Raw"),manufactured:qsTranslate("FlightStations", "Manufactured"),encoded:qsTranslate("FlightStations", "Encoded")})
+    readonly property var ports:({Coriolis:qsTranslate("FlightStations", "Coriolis"),Ocellus:qsTranslate("FlightStations", "Ocellus"),Orbis:qsTranslate("FlightStations", "Orbis"),Outpost:qsTranslate("FlightStations", "Outpost"),
+        CraterPort:qsTranslate("FlightStations", "Planetary Port"),CraterOutpost:qsTranslate("FlightStations", "Planetary Outpost"),AsteroidBase:qsTranslate("FlightStations", "Asteroid Base"),Dodec:qsTranslate("FlightStations", "Dodec")})
+    readonly property var services:({repair:qsTranslate("FlightStations", "Repair"),refuel:qsTranslate("FlightStations", "Refuel"),restock:qsTranslate("FlightStations", "Restock"),outfitting:qsTranslate("FlightStations", "Outfitting"),
+        market:qsTranslate("FlightStations", "Commodities Market"),shipyard:qsTranslate("FlightStations", "Shipyard"),technology_broker:qsTranslate("FlightStations", "Technology Broker"),material_trader:qsTranslate("FlightStations", "Material Trader"),
+        interstellar_factors:qsTranslate("FlightStations", "Interstellar Factors"),cartographics:qsTranslate("FlightStations", "Universal Cartographics")})
+    readonly property var errors:({busy:qsTranslate("FlightStations", "Spansh request already running"),rate_limited:qsTranslate("FlightStations", "Spansh · request limit"),offline:qsTranslate("FlightStations", "Spansh unavailable"),timeout:qsTranslate("FlightStations", "Spansh timed out"),
+        server_error:qsTranslate("FlightStations", "Spansh failure"),provider_rejected:qsTranslate("FlightStations", "Spansh rejected request"),schema_changed:qsTranslate("FlightStations", "Spansh response format changed"),
+        response_too_large:qsTranslate("FlightStations", "Spansh response too large"),confirm_origin:qsTranslate("FlightStations", "Specify reference system manually"),
+        world_unsupported:qsTranslate("FlightStations", "Spansh is only available in Live"),ambiguous_origin:qsTranslate("FlightStations", "Ambiguous system"),unknown_origin:qsTranslate("FlightStations", "System not found")})
     property string shipFilter:""
     property bool atlasOpen:false
     property var initialAtlas:null
@@ -70,11 +70,11 @@ Item {
     property string expectedTarget:""
     onFormChanged:if(form==="guide")expectedTarget=currentTarget
     onCurrentTargetChanged:if(form==="guide" && expectedTarget!==currentTarget){
-        form="";notice="Цель изменилась. Подтвердите выбор заново.";clear.restart()
+        form="";notice=qsTranslate("FlightStations", "Target changed. Confirm again.");clear.restart()
     }
     property bool ready:false
     readonly property bool external:!!state.external
-    readonly property string providerNote:(errors[page.provider]||"")+(page.retry_after_s?" · повтор через "+page.retry_after_s+" с":"")
+    readonly property string providerNote:(errors[page.provider]||"")+(page.retry_after_s?qsTranslate("FlightStations", " · retry in ")+page.retry_after_s+qsTranslate("FlightStations", " s"):"")
     readonly property bool canGuide:!!flight.active && !!selected.market_id && selected.eligibility==="eligible"
     function restore(){
         const f=saved
@@ -88,7 +88,7 @@ Item {
     Connections {
         target:panel.stations
         function onSaved(ok){
-            root.notice=ok?"Станция в избранном":"Не сохранено · обновите поиск"
+            root.notice=ok?qsTranslate("FlightStations", "Station in favourites"):qsTranslate("FlightStations", "Not saved · refresh search")
             clear.restart()
         }
     }
@@ -136,14 +136,14 @@ Item {
         form=name;notice=""
     }
     function pick(i){ choice=i;form="";notice="";compare=-1 }
-    function copy(i,k){panel.stations.act(i,k);notice=k==="name"?"Станция скопирована":"Система скопирована";clear.restart()}
+    function copy(i,k){panel.stations.act(i,k);notice=k==="name"?qsTranslate("FlightStations", "Station copied"):qsTranslate("FlightStations", "System copied");clear.restart()}
     function pair(i){
         if(items.length<2)return
         compare=i===choice?(i===0?1:0):i;form="compare"
     }
     function pads(r){
         const p=r.pads||{}
-        return p.L?p.L+" L":p.M?p.M+" M":p.S?p.S+" S":"Размер неизвестен"
+        return p.L?p.L+" L":p.M?p.M+" M":p.S?p.S+" S":qsTranslate("FlightStations", "Size unknown")
     }
     function moduleTitle(m){
         if(!m)return ""
@@ -153,39 +153,39 @@ Item {
     function match(r){
         if(r.matched_ship)return r.matched_ship.name+" · "+pads(r)
         if(r.matched_module)return moduleTitle(r.matched_module)+" · "+pads(r)
-        return (traders[r.trader]||wanted.map(k=>services[k]).join(" + ")||"Станция")+" · "+pads(r)
+        return (traders[r.trader]||wanted.map(k=>services[k]).join(" + ")||qsTranslate("FlightStations", "Station"))+" · "+pads(r)
     }
-    function freshness(r){return r.freshness==="stale"?"Давний снимок":r.freshness==="recent"?"В снимке":"Дата неизвестна"}
-    function stamp(t){return t && Number.isFinite(Date.parse(t))?new Date(t).toISOString().slice(0,16).replace("T"," ")+" UTC":"Дата неизвестна"}
+    function freshness(r){return r.freshness==="stale"?qsTranslate("FlightStations", "Old snapshot"):r.freshness==="recent"?qsTranslate("FlightStations", "In snapshot"):qsTranslate("FlightStations", "Date unknown")}
+    function stamp(t){return t && Number.isFinite(Date.parse(t))?new Date(t).toISOString().slice(0,16).replace("T"," ")+" UTC":qsTranslate("FlightStations", "Date unknown")}
     function why(r){
         const a=r.reasons||[]
-        if(a.includes("shipyard_unknown"))return "Дата верфи неизвестна. Проверьте в игре"
-        if(a.includes("shipyard_stale"))return "Снимок верфи старше 7 суток. Проверьте в игре"
-        if(a.includes("outfitting_unknown"))return "Дата оснащения неизвестна. Проверьте в игре"
-        if(a.includes("outfitting_stale"))return "Снимок оснащения старше 7 суток. Проверьте в игре"
-        if(a.includes("pad_unknown"))return "Размер площадки требует проверки"
-        if(a.includes("ship_unknown"))return "Укажите размер площадки"
-        if(a.includes("check_ship"))return "Проверьте совместимость с кораблём"
-        if(a.includes("check_date"))return "Сверьте сведения в игре перед вылетом"
-        if(a.length)return "Дистанция не подтверждена"
-        if(state.verifying)return "Станция совпала по обоим идентификаторам"
-        if(r.market_id!==items[0].market_id || !firstPage)return "Подходит по выбранным условиям"
-        return sort==="distance_ly"?"Ближайшая к опоре среди подходящих в выборке":"Кратчайший перелёт от звезды в выборке"
+        if(a.includes("shipyard_unknown"))return qsTranslate("FlightStations", "Shipyard date unknown. Check in game")
+        if(a.includes("shipyard_stale"))return qsTranslate("FlightStations", "Shipyard snapshot over 7 days old. Check in game")
+        if(a.includes("outfitting_unknown"))return qsTranslate("FlightStations", "Outfitting date unknown. Check in game")
+        if(a.includes("outfitting_stale"))return qsTranslate("FlightStations", "Outfitting snapshot over 7 days old. Check in game")
+        if(a.includes("pad_unknown"))return qsTranslate("FlightStations", "Check pad size")
+        if(a.includes("ship_unknown"))return qsTranslate("FlightStations", "Specify pad size")
+        if(a.includes("check_ship"))return qsTranslate("FlightStations", "Check ship compatibility")
+        if(a.includes("check_date"))return qsTranslate("FlightStations", "Verify in game before departure")
+        if(a.length)return qsTranslate("FlightStations", "Distance unconfirmed")
+        if(state.verifying)return qsTranslate("FlightStations", "Both station IDs match")
+        if(r.market_id!==items[0].market_id || !firstPage)return qsTranslate("FlightStations", "Matches selected criteria")
+        return sort==="distance_ly"?qsTranslate("FlightStations", "Nearest match to reference in sample"):qsTranslate("FlightStations", "Shortest trip from star in sample")
     }
     readonly property bool firstPage:!state.continuation
     function emptyText(){
         const reasons=page.limitations||[]
-        if(busy)return "Ищем подходящие станции…"
-        if(state.phase==="expired")return "Срок выдачи истёк. Повторите поиск."
-        if(state.phase==="cancelled")return "Поиск отменён"
-        if(state.phase==="unavailable")return "Не удалось получить ответ EDGPT. Повторите поиск."
-        if(reasons.includes("saved_unconfirmed"))return "Нет свежего совпадения по станции и фильтрам. Повторите обычный поиск."
-        if(reasons.includes("missing_origin"))return "Нет текущей системы. Укажите опору вручную."
-        if(reasons.includes("ambiguous_origin"))return "Найдено несколько систем с таким названием"
-        if(reasons.includes("unknown_origin"))return "Нет координат этой системы в журнале"
-        if(shipFilter)return "Нет совпадений для "+shipFilter+" в снимках верфей"
-        if(equipmentFilter)return "Нет подтверждённых совпадений для "+moduleTitle(equipmentFilter)+" в "+(page.source==="Journal"?"журнале":"выборке Spansh")
-        return page.source==="Journal"?"Среди посещённых станций нет подтверждённых совпадений":"В выборке нет подходящих станций"
+        if(busy)return qsTranslate("FlightStations", "Finding suitable stations…")
+        if(state.phase==="expired")return qsTranslate("FlightStations", "Results expired. Search again.")
+        if(state.phase==="cancelled")return qsTranslate("FlightStations", "Search cancelled")
+        if(state.phase==="unavailable")return qsTranslate("FlightStations", "No EDGPT response. Search again.")
+        if(reasons.includes("saved_unconfirmed"))return qsTranslate("FlightStations", "No recent match for station and filters. Run a standard search again.")
+        if(reasons.includes("missing_origin"))return qsTranslate("FlightStations", "Current system unavailable. Set a reference manually.")
+        if(reasons.includes("ambiguous_origin"))return qsTranslate("FlightStations", "Multiple systems share this name")
+        if(reasons.includes("unknown_origin"))return qsTranslate("FlightStations", "No coordinates for this system in Journal")
+        if(shipFilter)return qsTranslate("FlightStations", "No matches for ")+shipFilter+qsTranslate("FlightStations", " in Shipyard snapshots")
+        if(equipmentFilter)return qsTranslate("FlightStations", "No confirmed matches for ")+moduleTitle(equipmentFilter)+qsTranslate("FlightStations", " in ")+(page.source==="Journal"?qsTranslate("FlightStations", "Journal"):qsTranslate("FlightStations", "Spansh sample"))
+        return page.source==="Journal"?qsTranslate("FlightStations", "No confirmed matches among visited stations"):qsTranslate("FlightStations", "No suitable stations in sample")
     }
     Timer { id:clear;interval:2300;onTriggered:root.notice="" }
     component LabelLine:Txt {
@@ -204,10 +204,10 @@ Item {
         property var port:({})
         property bool big:false
         spacing:1
-        LabelLine {text:FlightTheme.number(parent.port.distance_ly," св. л.");size:parent.big?22:15;strong:true;font.family:FlightTheme.digits}
-        LabelLine {text:"до системы";size:12;color:FlightTheme.muted}
-        LabelLine {text:FlightTheme.number(parent.port.arrival_ls," св. с.");size:parent.big?22:15;strong:true;font.family:FlightTheme.digits}
-        LabelLine {text:"от звезды прибытия";size:12;color:FlightTheme.muted}
+        LabelLine {text:FlightTheme.number(parent.port.distance_ly,qsTranslate("FlightStations", " ly"));size:parent.big?22:15;strong:true;font.family:FlightTheme.digits}
+        LabelLine {text:qsTranslate("FlightStations", "to system");size:12;color:FlightTheme.muted}
+        LabelLine {text:FlightTheme.number(parent.port.arrival_ls,qsTranslate("FlightStations", " ls"));size:parent.big?22:15;strong:true;font.family:FlightTheme.digits}
+        LabelLine {text:qsTranslate("FlightStations", "from arrival star");size:12;color:FlightTheme.muted}
     }
     component Card:FlightFrame {
         id:tile
@@ -224,17 +224,17 @@ Item {
             StationArt { visible:!root.compact && (tile.lead||tile.width>470);kind:tile.port.port_type||"";Layout.preferredWidth:tile.lead?tile.width*.22:68;Layout.fillHeight:true }
             ColumnLayout {
                 spacing:tile.lead?5:2;Layout.fillWidth:true
-                LabelLine { visible:tile.lead && !root.state.verifying && root.firstPage && tile.port.eligibility==="eligible";objectName:"stationCriterion"+tile.position;text:root.sort==="distance_ly"?"⊙  БЛИЖЕ ВСЕГО К ОПОРЕ В ВЫБОРКЕ":"⊙  БЛИЖЕ ВСЕГО К ЗВЕЗДЕ В ВЫБОРКЕ";color:FlightTheme.bright;size:13;font.letterSpacing:.8 }
+                LabelLine { visible:tile.lead && !root.state.verifying && root.firstPage && tile.port.eligibility==="eligible";objectName:"stationCriterion"+tile.position;text:root.sort==="distance_ly"?qsTranslate("FlightStations", "⊙  NEAREST TO REFERENCE IN SAMPLE"):qsTranslate("FlightStations", "⊙  NEAREST TO STAR IN SAMPLE");color:FlightTheme.bright;size:13;font.letterSpacing:.8 }
                 LabelLine { objectName:"stationName"+tile.position;text:tile.port.name||"";strong:true;size:tile.lead?28:root.small?17:19;Layout.fillWidth:true }
-                LabelLine { text:(tile.port.system||"")+" · "+(root.ports[tile.port.port_type]||"Порт");color:FlightTheme.muted;Layout.fillWidth:true }
+                LabelLine { text:(tile.port.system||"")+" · "+(root.ports[tile.port.port_type]||qsTranslate("FlightStations", "Port"));color:FlightTheme.muted;Layout.fillWidth:true }
                 LabelLine { text:root.match(tile.port)+" · "+root.freshness(tile.port);size:13;color:tile.port.eligibility==="eligible"?FlightTheme.good:FlightTheme.caution;Layout.fillWidth:true }
             }
             Readout {port:tile.port;big:tile.lead}
             GridLayout {
                 columns:tile.big||root.compact||root.small?3:1;columnSpacing:3;rowSpacing:2
-                SmallButton {objectName:"stationGuideIcon"+tile.position;glyph:"rocket";hint:"К сопровождению";implicitWidth:30;implicitHeight:30;enabled:tile.port.eligibility==="eligible" && !!root.flight.active;onClicked:{root.pick(tile.position);root.form="guide"}}
-                SmallButton {objectName:"stationCopyIcon"+tile.position;glyph:"copy";hint:"Копировать систему";implicitWidth:30;implicitHeight:30;onClicked:root.copy(tile.position,"system")}
-                SmallButton {objectName:"stationCompareIcon"+tile.position;glyph:"stack";hint:"Сравнить с выбранной";implicitWidth:30;implicitHeight:30;enabled:root.items.length>1;onClicked:root.pair(tile.position)}
+                SmallButton {objectName:"stationGuideIcon"+tile.position;glyph:"rocket";hint:qsTranslate("FlightStations", "Track");implicitWidth:30;implicitHeight:30;enabled:tile.port.eligibility==="eligible" && !!root.flight.active;onClicked:{root.pick(tile.position);root.form="guide"}}
+                SmallButton {objectName:"stationCopyIcon"+tile.position;glyph:"copy";hint:qsTranslate("FlightStations", "Copy system");implicitWidth:30;implicitHeight:30;onClicked:root.copy(tile.position,"system")}
+                SmallButton {objectName:"stationCompareIcon"+tile.position;glyph:"stack";hint:qsTranslate("FlightStations", "Compare with selection");implicitWidth:30;implicitHeight:30;enabled:root.items.length>1;onClicked:root.pair(tile.position)}
             }
         }
     }
@@ -242,23 +242,23 @@ Item {
         anchors.fill:parent;spacing:root.small?5:9;enabled:!root.form
         RowLayout {
             Layout.fillWidth:true;spacing:7
-            SmallButton {objectName:"stationSearchTab";text:"Поиск";selected:!root.atlasOpen && !root.shelf;onClicked:{
+            SmallButton {objectName:"stationSearchTab";text:qsTranslate("FlightStations", "Search");selected:!root.atlasOpen && !root.shelf;onClicked:{
                 root.shelf=""
                 if(root.atlasBusy)panel.stations.cancel()
                 root.atlasOpen=false;root.restore();root.form=""
                 if(root.state.phase==="idle")root.run(false,"",false)
             }}
-            SmallButton {objectName:"atlasTab";text:"Атлас";selected:root.atlasOpen;onClicked:if(!root.atlasOpen)root.showAtlas({})}
-            SmallButton {objectName:"historyTab";text:"История";selected:root.shelf==="history";onClicked:root.browse("history")}
-            SmallButton {objectName:"favoriteTab";text:"Избранное";selected:root.shelf==="favorite";onClicked:root.browse("favorite")}
-            SmallButton {objectName:"stationProvider";text:root.online?(root.state.access==="mcp"?"Spansh + MCP":"Spansh"):"Только журнал";glyph:root.small?"":"database";onClicked:root.openForm("access")}
+            SmallButton {objectName:"atlasTab";text:qsTranslate("FlightStations", "Atlas");selected:root.atlasOpen;onClicked:if(!root.atlasOpen)root.showAtlas({})}
+            SmallButton {objectName:"historyTab";text:qsTranslate("FlightStations", "History");selected:root.shelf==="history";onClicked:root.browse("history")}
+            SmallButton {objectName:"favoriteTab";text:qsTranslate("FlightStations", "Favourites");selected:root.shelf==="favorite";onClicked:root.browse("favorite")}
+            SmallButton {objectName:"stationProvider";text:root.online?(root.state.access==="mcp"?"Spansh + MCP":"Spansh"):qsTranslate("FlightStations", "Journal only");glyph:root.small?"":"database";onClicked:root.openForm("access")}
             LabelLine { Layout.fillWidth:true;color:FlightTheme.good;text:root.notice }
             LabelLine {
-                visible:!root.small || !root.notice; Layout.minimumWidth:0;Layout.maximumWidth:root.width*.26; text:root.shelf||root.atlasOpen?("Система  "+(root.flight.system||"—")):(root.origin?"Опора  ":root.page.origin_mode==="last_known"?"Последняя  ":"Система  ")+(root.origin||root.page.origin||root.flight.system||"—")
+                visible:!root.small || !root.notice; Layout.minimumWidth:0;Layout.maximumWidth:root.width*.26; text:root.shelf||root.atlasOpen?(qsTranslate("FlightStations", "System  ")+(root.flight.system||"—")):(root.origin?qsTranslate("FlightStations", "Reference  "):root.page.origin_mode==="last_known"?qsTranslate("FlightStations", "Last  "):qsTranslate("FlightStations", "System  "))+(root.origin||root.page.origin||root.flight.system||"—")
                 strong:true
             }
-            LabelLine { objectName:"stationHull";Layout.minimumWidth:0;Layout.maximumWidth:root.width*.18; text:(root.page.ship||"Корабль неизвестен")+" · "+(root.page.ship_pad||"?");color:FlightTheme.muted }
-            SmallButton {visible:!root.atlasOpen && !root.shelf;objectName:"stationOrigin";text:root.small?"Опора":"Сменить опору";onClicked:root.openForm("origin")}
+            LabelLine { objectName:"stationHull";Layout.minimumWidth:0;Layout.maximumWidth:root.width*.18; text:(root.page.ship||qsTranslate("FlightStations", "Unknown ship"))+" · "+(root.page.ship_pad||"?");color:FlightTheme.muted }
+            SmallButton {visible:!root.atlasOpen && !root.shelf;objectName:"stationOrigin";text:root.small?qsTranslate("FlightStations", "Reference"):qsTranslate("FlightStations", "Change reference");onClicked:root.openForm("origin")}
         }
         Loader {
             active:root.atlasOpen;visible:active;Layout.fillWidth:true;Layout.fillHeight:true
@@ -280,7 +280,7 @@ Item {
                         anchors.fill:parent;anchors.margins:root.small?9:14;spacing:root.small?5:9
                         RowLayout {
                             visible:!root.small;Layout.fillWidth:true
-                            LabelLine { text:"ПОИСК ПУНКТА НАЗНАЧЕНИЯ";font.letterSpacing:1.1;color:FlightTheme.bright;Layout.fillWidth:true }
+                            LabelLine { text:qsTranslate("FlightStations", "DESTINATION SEARCH");font.letterSpacing:1.1;color:FlightTheme.bright;Layout.fillWidth:true }
                             LabelLine { text:root.page.source==="Spansh"?"SPANSH":"JOURNAL";size:12;color:FlightTheme.muted }
                         }
                         FontMetrics {
@@ -292,15 +292,15 @@ Item {
                             readonly property real available:parent.width
                             readonly property bool compact:root.width<1250 || requiredWidth(false)>available
                             readonly property bool wrap:compact && requiredWidth(true)>available
-                            readonly property var shortNames:({raw:"Сырьё",manufactured:"Пром.",encoded:"Данные",maintenance:"Сервис"})
+                            readonly property var shortNames:({raw:qsTranslate("FlightStations", "Raw", "alternative 1"),manufactured:qsTranslate("FlightStations", "Mfg."),encoded:qsTranslate("FlightStations", "Data"),maintenance:qsTranslate("FlightStations", "Service")})
                             function title(code,shorten){
                                 if(shorten)return shortNames[code]
-                                if(code==="maintenance")return root.width<1320?"Сервис":"Ремонт и заправка"
-                                return root.traders[code]+(code==="raw" && root.width>=1320?" торговец":"")
+                                if(code==="maintenance")return root.width<1320?qsTranslate("FlightStations", "Service"):qsTranslate("FlightStations", "Repair and refuel")
+                                return root.traders[code]+(code==="raw" && root.width>=1320?qsTranslate("FlightStations", " trader"):"")
                             }
                             function requiredWidth(shorten){
                                 const labels=Object.keys(shortNames).map(k=>title(k,shorten))
-                                labels.push(shorten?"Модули":"Оборудование","Корабль","Фильтры")
+                                labels.push(shorten?qsTranslate("FlightStations", "Modules"):qsTranslate("FlightStations", "Equipment"),qsTranslate("FlightStations", "Ship"),qsTranslate("FlightStations", "Filters"))
                                 return labels.reduce((w,t)=>w+Math.ceil(presetFont.advanceWidth(t))+16,35)
                             }
                             columns:wrap?4:8
@@ -309,39 +309,39 @@ Item {
                                 SmallButton {
                                     required property string modelData
                                     objectName:"preset_"+modelData
-                                    hint:root.traders[modelData]||"Ремонт и заправка"
+                                    hint:root.traders[modelData]||qsTranslate("FlightStations", "Repair and refuel")
                                     text:presets.title(modelData,presets.compact)
                                     selected:root.trader===modelData || (modelData==="maintenance" && !root.trader && root.wanted.join()==="repair,refuel")
                                     onClicked:root.preset(modelData)
                                 }
                             }
-                            SmallButton {objectName:"preset_equipment";text:presets.compact?"Модули":"Оборудование";hint:"Корабельное оборудование";selected:!!root.equipmentFilter;onClicked:root.openForm("equipment")}
-                            SmallButton {objectName:"preset_ship";text:"Корабль";hint:"Найти верфь по модели корабля";selected:!!root.shipFilter;onClicked:root.openForm("ship")}
+                            SmallButton {objectName:"preset_equipment";text:presets.compact?qsTranslate("FlightStations", "Modules"):qsTranslate("FlightStations", "Equipment");hint:qsTranslate("FlightStations", "Ship equipment");selected:!!root.equipmentFilter;onClicked:root.openForm("equipment")}
+                            SmallButton {objectName:"preset_ship";text:qsTranslate("FlightStations", "Ship");hint:qsTranslate("FlightStations", "Find Shipyard by ship model");selected:!!root.shipFilter;onClicked:root.openForm("ship")}
                             Item { visible:!presets.wrap;Layout.fillWidth:true }
-                            SmallButton { objectName:"stationFilters";text:"Фильтры";onClicked:root.openForm("filters") }
+                            SmallButton { objectName:"stationFilters";text:qsTranslate("FlightStations", "Filters");onClicked:root.openForm("filters") }
                         }
                         Rectangle {Layout.fillWidth:true;height:1;color:FlightTheme.edge}
                         RowLayout {
                             Layout.fillWidth:true;spacing:5
                             LabelLine {
                                 Layout.fillWidth:true;size:13;color:FlightTheme.muted
-                                text:(root.page.total||0)+(root.small?"":" в выборке")+(root.ly?" · до "+root.ly+" св. л.":"")+(root.ls?" · "+root.ls+" св. с.":"")+" · "+(root.page.required_pad||root.pad)
+                                text:(root.page.total||0)+(root.small?"":qsTranslate("FlightStations", " in sample"))+(root.ly?qsTranslate("FlightStations", " · up to ")+root.ly+qsTranslate("FlightStations", " ly"):"")+(root.ls?" · "+root.ls+qsTranslate("FlightStations", " ls"):"")+" · "+(root.page.required_pad||root.pad)
                             }
                             Repeater {
                                 model:["distance_ly","arrival_ls"]
                                 SmallButton {
                                     required property string modelData
-                                    objectName:"stationSort_"+modelData;text:modelData==="distance_ly"?"До системы":"До станции"
+                                    objectName:"stationSort_"+modelData;text:modelData==="distance_ly"?qsTranslate("FlightStations", "To system"):qsTranslate("FlightStations", "To station")
                                     selected:root.sort===modelData;onClicked:{root.sort=modelData;root.run(root.online)}
                                 }
                             }
-                            SmallButton {glyph:"file-text";hint:"Компактный список";selected:root.compact;onClicked:root.compact=!root.compact}
-                            SmallButton {text:"Сравнить";enabled:root.items.length>1;onClicked:root.pair(root.choice)}
-                            SmallButton {objectName:"stationRepeat";glyph:root.busy?"x":"arrows-clockwise";hint:root.busy?"Отменить":"Повторить поиск";onClicked:root.busy?panel.stations.cancel():root.run(root.online)}
+                            SmallButton {glyph:"file-text";hint:qsTranslate("FlightStations", "Compact list");selected:root.compact;onClicked:root.compact=!root.compact}
+                            SmallButton {text:qsTranslate("FlightStations", "Compare");enabled:root.items.length>1;onClicked:root.pair(root.choice)}
+                            SmallButton {objectName:"stationRepeat";glyph:root.busy?"x":"arrows-clockwise";hint:root.busy?qsTranslate("FlightStations", "Cancel"):qsTranslate("FlightStations", "Search again");onClicked:root.busy?panel.stations.cancel():root.run(root.online)}
                         }
                         LabelLine {
                             visible:!!root.providerNote || root.stale
-                            text:root.providerNote+(root.stale?" · сохранённый снимок":root.page.source==="Journal"?" · показан журнал":"")
+                            text:root.providerNote+(root.stale?qsTranslate("FlightStations", " · saved snapshot"):root.page.source==="Journal"?qsTranslate("FlightStations", " · showing Journal"):"")
                             color:FlightTheme.caution;Layout.fillWidth:true
                         }
                         Flickable {
@@ -365,8 +365,8 @@ Item {
                                 }
                                 RowLayout {
                                     Layout.columnSpan:grid.columns;Layout.fillWidth:true
-                                    SmallButton { visible:!!root.page.next_cursor; text:"Ещё станции";onClicked:root.run(root.external,root.page.next_cursor) }
-                                    SmallButton { visible:!root.firstPage; text:"К началу";onClicked:root.run(root.external) }
+                                    SmallButton { visible:!!root.page.next_cursor; text:qsTranslate("FlightStations", "More stations");onClicked:root.run(root.external,root.page.next_cursor) }
+                                    SmallButton { visible:!root.firstPage; text:qsTranslate("FlightStations", "Top");onClicked:root.run(root.external) }
                                     Item { Layout.fillWidth:true }
                                 }
                             }
@@ -376,7 +376,7 @@ Item {
                             Item {Layout.fillHeight:true}
                             Glyph {symbol:root.busy?"clock":"magnifying-glass";color:FlightTheme.ink;Layout.alignment:Qt.AlignHCenter;Layout.preferredWidth:32;Layout.preferredHeight:32}
                             Txt {objectName:"stationEmpty";text:root.emptyText();horizontalAlignment:Text.AlignHCenter;Layout.fillWidth:true;size:root.small?16:21;strong:true;color:FlightTheme.paper}
-                            Txt {visible:!root.busy;Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;color:FlightTheme.muted;size:14;text:root.online?"Смените опору, проверьте фильтры или повторите поиск.":"Для внешнего поиска откройте «Только журнал» и разрешите Spansh."}
+                            Txt {visible:!root.busy;Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;color:FlightTheme.muted;size:14;text:root.online?qsTranslate("FlightStations", "Change reference, check filters or search again."):qsTranslate("FlightStations", "For external searches, open “Journal only” and allow Spansh.")}
                             Item {Layout.fillHeight:true}
                         }
                     }
@@ -387,10 +387,10 @@ Item {
                     background:FlightFrame {arrow:true;lit:parent.hovered;focused:parent.visualFocus}
                     contentItem:ColumnLayout {
                         spacing:0
-                        LabelLine {visible:!root.small;text:"К СОПРОВОЖДЕНИЮ";color:FlightTheme.bright;size:11;font.letterSpacing:1;Layout.alignment:Qt.AlignHCenter}
+                        LabelLine {visible:!root.small;text:qsTranslate("FlightStations", "TRACK");color:FlightTheme.bright;size:11;font.letterSpacing:1;Layout.alignment:Qt.AlignHCenter}
                         LabelLine {
                             Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter
-                            text:root.items.length?(root.canGuide?"❯❯  ":"Проверить в игре · ")+root.selected.system+" · "+root.selected.name:"Выберите подходящую станцию"
+                            text:root.items.length?(root.canGuide?"❯❯  ":qsTranslate("FlightStations", "Check in game · "))+root.selected.system+" · "+root.selected.name:qsTranslate("FlightStations", "Choose a suitable station")
                             strong:true;size:root.small?14:17
                         }
                     }
@@ -410,42 +410,42 @@ Item {
                         id:dossier;width:parent.width-5;spacing:root.small?6:11
                         RowLayout {
                             Layout.fillWidth:true
-                            LabelLine {text:"ДАННЫЕ НАЗНАЧЕНИЯ";font.letterSpacing:.7;size:root.small?12:14;color:FlightTheme.bright;Layout.fillWidth:true}
+                            LabelLine {text:qsTranslate("FlightStations", "DESTINATION DATA");font.letterSpacing:.7;size:root.small?12:14;color:FlightTheme.bright;Layout.fillWidth:true}
                             LabelLine {text:root.page.source||"EDGPT";size:12;color:FlightTheme.muted}
                         }
                         StationArt { visible:!root.small && !!root.items.length;Layout.fillWidth:true;Layout.preferredHeight:Math.min(198,root.height*.26);sky:true;kind:root.selected.port_type||"" }
-                        Txt { Layout.fillWidth:true;text:root.selected.name||"Поиск станций";strong:true;size:root.small?19:26;color:FlightTheme.paper;wrapMode:Text.Wrap }
-                        Txt { Layout.fillWidth:true;text:root.items.length?root.selected.system+" · "+root.ports[root.selected.port_type]:"Проверяем все условия на одной станции.";color:FlightTheme.muted;size:14 }
+                        Txt { Layout.fillWidth:true;text:root.selected.name||qsTranslate("FlightStations", "Station search");strong:true;size:root.small?19:26;color:FlightTheme.paper;wrapMode:Text.Wrap }
+                        Txt { Layout.fillWidth:true;text:root.items.length?root.selected.system+" · "+root.ports[root.selected.port_type]:qsTranslate("FlightStations", "Checking all conditions at the same station.");color:FlightTheme.muted;size:14 }
                         Rectangle {
                             Layout.fillWidth:true;implicitHeight:note.implicitHeight+14;color:Qt.alpha(FlightTheme.ink,.09)
                             Rectangle {color:FlightTheme.ink;width:2;height:parent.height}
                             Txt {id:note;x:10;y:7;width:parent.width-19;color:FlightTheme.bright;size:root.small?13:15
-                                text:root.items.length?root.why(root.selected)+" · "+root.match(root.selected):"Световые годы — по прямой от опоры. Световые секунды — от звезды прибытия."}
+                                text:root.items.length?root.why(root.selected)+" · "+root.match(root.selected):qsTranslate("FlightStations", "Light years measure direct distance from the reference. Light seconds measure distance from the arrival star.")}
                         }
                         Txt {
                             visible:!!root.selected.matched_module;objectName:"moduleObservation";Layout.fillWidth:true;size:root.small?13:15
                             color:root.selected.eligibility==="eligible"?FlightTheme.good:FlightTheme.caution
-                            text:"Оснащение · "+root.stamp(root.selected.outfitting_updated_at)+"\nНаличие при покупке уточните в игре."
+                            text:qsTranslate("FlightStations", "Outfitting · ")+root.stamp(root.selected.outfitting_updated_at)+qsTranslate("FlightStations", "\nCheck stock in game before purchase.")
                         }
                         Txt {
                             objectName:"shipObservation";visible:!!root.selected.matched_ship;Layout.fillWidth:true;size:root.small?13:15
                             color:root.selected.eligibility==="eligible"?FlightTheme.good:FlightTheme.caution
-                            text:"Верфь · "+root.stamp(root.selected.shipyard_updated_at)+"\nНаличие и доступ уточните в игре."
+                            text:qsTranslate("FlightStations", "Shipyard · ")+root.stamp(root.selected.shipyard_updated_at)+qsTranslate("FlightStations", "\nCheck stock and access in game.")
                         }
                         Flow {
                             visible:root.items.length>0;Layout.fillWidth:true;spacing:4;Layout.preferredHeight:implicitHeight
-                            SmallButton {objectName:"saveStation";glyph:"station-star";hint:"Добавить станцию в избранное";onClicked:panel.stations.favorite(root.choice)}
-                            SmallButton {objectName:"copySystem";text:root.small?"Система":"Копировать систему";glyph:"copy";hint:"Копировать систему";onClicked:root.copy(root.choice,"system")}
-                            SmallButton {objectName:"openSystem";text:"Атлас";hint:"Открыть систему станции";onClicked:root.showAtlas({name:root.selected.system,system_address:root.selected.system_address})}
-                            SmallButton {objectName:"copyStation";text:"Станция";glyph:"copy";hint:"Копировать станцию";onClicked:root.copy(root.choice,"name")}
+                            SmallButton {objectName:"saveStation";glyph:"station-star";hint:qsTranslate("FlightStations", "Add station to favourites");onClicked:panel.stations.favorite(root.choice)}
+                            SmallButton {objectName:"copySystem";text:root.small?qsTranslate("FlightStations", "System"):qsTranslate("FlightStations", "Copy system");glyph:"copy";hint:qsTranslate("FlightStations", "Copy system");onClicked:root.copy(root.choice,"system")}
+                            SmallButton {objectName:"openSystem";text:qsTranslate("FlightStations", "Atlas");hint:qsTranslate("FlightStations", "Open station system");onClicked:root.showAtlas({name:root.selected.system,system_address:root.selected.system_address})}
+                            SmallButton {objectName:"copyStation";text:qsTranslate("FlightStations", "Station");glyph:"copy";hint:qsTranslate("FlightStations", "Copy station");onClicked:root.copy(root.choice,"name")}
                         }
                         Repeater {
                             model:root.items.length?[
-                                ["Услуги",(root.selected.services||[]).map(k=>root.services[k]).join(", ")||"Нет сведений"],
-                                ["Стыковка",root.pads(root.selected)+" · допуск сверить в игре"],
-                                [root.selected.matched_module||root.selected.matched_ship?"Станция":"Снимок "+root.page.source,root.stamp(root.selected.source_time)],
-                                ["Обмен",root.selected.trader && root.page.source==="Journal"?root.stamp(root.selected.trader_time):""],
-                                ["Получено",root.selected.fetched_at?root.stamp(root.selected.fetched_at):""]]:[]
+                                [qsTranslate("FlightStations", "Services"),(root.selected.services||[]).map(k=>root.services[k]).join(", ")||qsTranslate("FlightStations", "No information")],
+                                [qsTranslate("FlightStations", "Docking"),root.pads(root.selected)+qsTranslate("FlightStations", " · verify access in game")],
+                                [root.selected.matched_module||root.selected.matched_ship?qsTranslate("FlightStations", "Station"):qsTranslate("FlightStations", "Snapshot ")+root.page.source,root.stamp(root.selected.source_time)],
+                                [qsTranslate("FlightStations", "Trade"),root.selected.trader && root.page.source==="Journal"?root.stamp(root.selected.trader_time):""],
+                                [qsTranslate("FlightStations", "Received"),root.selected.fetched_at?root.stamp(root.selected.fetched_at):""]]:[]
                             ColumnLayout {
                                 required property var modelData
                                 visible:!!modelData[1];Layout.fillWidth:true;spacing:4
@@ -454,9 +454,9 @@ Item {
                             }
                         }
                         Txt {Layout.fillWidth:true;color:FlightTheme.bright;size:13;text:root.page.source==="Spansh"?
-                             (root.page.cached?"Кэш · ":"")+"Spansh · "+((root.page.limitations||[]).includes("limited_sample")?"частичная выборка, до 12 портов":"выборка по фильтрам")+(root.shipFilter?". Данные верфи указаны отдельно.":root.equipmentFilter?". Совместимость со слотами не проверена.":". Дата относится к станции."):
-                             root.equipmentFilter?"Journal · только посещённые порты со снимком оснащения. Совместимость слотов не проверена.":"Journal · только известные порты. Тип торговца подтверждается обменом материалов."}
-                        Txt {visible:root.page.origin_mode==="last_known";Layout.fillWidth:true;color:FlightTheme.caution;size:13;text:"Последняя позиция · "+root.stamp(root.page.origin_time)}
+                             (root.page.cached?qsTranslate("FlightStations", "Cache · "):"")+"Spansh · "+((root.page.limitations||[]).includes("limited_sample")?qsTranslate("FlightStations", "partial sample, up to 12 ports"):qsTranslate("FlightStations", "filtered sample"))+(root.shipFilter?qsTranslate("FlightStations", ". Shipyard data shown separately."):root.equipmentFilter?qsTranslate("FlightStations", ". Slot compatibility unchecked."):qsTranslate("FlightStations", ". Date applies to station.")):
+                             root.equipmentFilter?qsTranslate("FlightStations", "Journal · visited ports with Outfitting snapshots only. Slot compatibility unchecked."):qsTranslate("FlightStations", "Journal · known ports only. Material trades confirm trader type.")}
+                        Txt {visible:root.page.origin_mode==="last_known";Layout.fillWidth:true;color:FlightTheme.caution;size:13;text:qsTranslate("FlightStations", "Last position · ")+root.stamp(root.page.origin_time)}
                     }
                 }
             }
@@ -500,39 +500,39 @@ Item {
                             RowLayout {
                                 Layout.fillWidth:true
                                 LabelLine {Layout.fillWidth:true;size:19;strong:true;color:FlightTheme.bright
-                                    text:({ship:"Корабль на верфи",equipment:"Корабельное оборудование",access:"Источник данных",origin:"Исходная система",filters:"Условия поиска",compare:"Сравнение станций",guide:"Цель сопровождения"})[root.form]||""}
-                                SmallButton {glyph:"x";hint:"Закрыть";onClicked:{root.restore();root.form=""}}
+                                    text:({ship:qsTranslate("FlightStations", "Ship in Shipyard"),equipment:qsTranslate("FlightStations", "Ship equipment"),access:qsTranslate("FlightStations", "Data source"),origin:qsTranslate("FlightStations", "Reference system"),filters:qsTranslate("FlightStations", "Search criteria"),compare:qsTranslate("FlightStations", "Compare stations"),guide:qsTranslate("FlightStations", "Tracked target")})[root.form]||""}
+                                SmallButton {glyph:"x";hint:qsTranslate("FlightStations", "Close");onClicked:{root.restore();root.form=""}}
                             }
                             ColumnLayout {
                                 visible:root.form==="origin";Layout.fillWidth:true;spacing:12
-                                Txt {text:"Укажите точное название системы. Ручная опора сохранится после прыжка.";color:FlightTheme.paper;Layout.fillWidth:true}
-                                Input {id:manual;objectName:"manualSystem";Layout.fillWidth:true;placeholderText:"Например, Sol";maximumLength:96;onAccepted:if(text.trim()){root.origin=text.trim();root.run(root.online)}}
+                                Txt {text:qsTranslate("FlightStations", "Enter exact system name. Manual reference persists after jumps.");color:FlightTheme.paper;Layout.fillWidth:true}
+                                Input {id:manual;objectName:"manualSystem";Layout.fillWidth:true;placeholderText:qsTranslate("FlightStations", "For example, Sol");maximumLength:96;onAccepted:if(text.trim()){root.origin=text.trim();root.run(root.online)}}
                                 RowLayout {
-                                    SmallButton {objectName:"applyOrigin";text:"Искать отсюда";enabled:!!manual.text.trim();onClicked:{root.origin=manual.text.trim();root.run(root.online)}}
-                                    SmallButton {text:"К текущей системе";onClicked:{root.origin="";root.run(root.online)}}
+                                    SmallButton {objectName:"applyOrigin";text:qsTranslate("FlightStations", "Search from here");enabled:!!manual.text.trim();onClicked:{root.origin=manual.text.trim();root.run(root.online)}}
+                                    SmallButton {text:qsTranslate("FlightStations", "Current system");onClicked:{root.origin="";root.run(root.online)}}
                                 }
                             }
                             ColumnLayout {
                                 visible:root.form==="access";Layout.fillWidth:true;spacing:12
-                                Txt {Layout.fillWidth:true;color:FlightTheme.paper;text:"Личный режим Spansh. При поиске Marvin отправит название или ID выбранной либо текущей системы и фильтры, включая площадку, модуль или модель корабля. Имя командира и журнал остаются на ПК."}
-                                Txt {Layout.fillWidth:true;color:FlightTheme.muted;text:"Вариант с MCP также разрешает клиентам с доступом к EDGPT отправлять такие запросы. Ответы хранятся в памяти до часа. Разрешение действует до отключения или остановки EDGPT. Интерфейс поиска Spansh может измениться."}
+                                Txt {Layout.fillWidth:true;color:FlightTheme.paper;text:qsTranslate("FlightStations", "Personal Spansh mode. Searches send the selected or current system name or ID and filters including pad, module or ship model. Commander name and Journal stay on this PC.")}
+                                Txt {Layout.fillWidth:true;color:FlightTheme.muted;text:qsTranslate("FlightStations", "The MCP option also allows clients with EDGPT access to send these queries. Replies stay in memory for up to an hour. Permission lasts until revoked or EDGPT stops. The Spansh search interface may change.")}
                                 RowLayout {
                                     Repeater {
                                         model:["off","command","mcp"]
                                         SmallButton {
                                             required property string modelData
                                             objectName:"provider_"+modelData;selected:root.state.access===modelData
-                                            text:({off:"Только журнал",command:"Разрешить в Command",mcp:"Разрешить в Command и MCP"})[modelData]
+                                            text:({off:qsTranslate("FlightStations", "Journal only"),command:qsTranslate("FlightStations", "Allow in Command"),mcp:qsTranslate("FlightStations", "Allow in Command and MCP")})[modelData]
                                             onClicked:{root.form="";root.atlasOpen=false;root.shelf="";panel.stations.configure(modelData)}
                                         }
                                     }
                                 }
-                                Txt {Layout.fillWidth:true;color:FlightTheme.bright;text:"Выберите пресет или повторите поиск для запроса. Отключение очищает кэш Spansh."}
+                                Txt {Layout.fillWidth:true;color:FlightTheme.bright;text:qsTranslate("FlightStations", "Choose a preset or repeat the search to send a query. Disabling clears the Spansh cache.")}
                             }
                             ColumnLayout {
                                 visible:root.form==="ship";Layout.fillWidth:true;spacing:8
-                                Txt {Layout.fillWidth:true;color:FlightTheme.muted;text:"Выберите точную модель. Площадка проверяется для вашего текущего корабля."}
-                                Input {id:shipName;objectName:"shipName";Layout.fillWidth:true;maximumLength:64;placeholderText:"Модель или игровой символ"}
+                                Txt {Layout.fillWidth:true;color:FlightTheme.muted;text:qsTranslate("FlightStations", "Choose the exact model. Pad size is checked for your current ship.")}
+                                Input {id:shipName;objectName:"shipName";Layout.fillWidth:true;maximumLength:64;placeholderText:qsTranslate("FlightStations", "Model or game symbol")}
                                 ListView {
                                     id:hulls;Layout.fillWidth:true;Layout.preferredHeight:root.small?165:260;clip:true
                                     objectName:"shipOptions"
@@ -548,7 +548,7 @@ Item {
                                             root.run(root.online)
                                         }
                                     }
-                                    LabelLine {visible:hulls.count===0;text:"Нет такой модели в справочнике EDGPT"}
+                                    LabelLine {visible:hulls.count===0;text:qsTranslate("FlightStations", "Model missing from EDGPT catalogue")}
                                 }
                             }
                             ColumnLayout {
@@ -584,11 +584,11 @@ Item {
                                     Layout.fillWidth:true
                                     Input {
                                         id:typeName;objectName:"moduleName";Layout.fillWidth:true;maximumLength:80
-                                        placeholderText:"Тип модуля · название на русском или английском"
+                                        placeholderText:qsTranslate("FlightStations", "Module type · Russian or English name")
                                         onTextEdited:{variant.text="";options.positionViewAtBeginning()}
                                         onAccepted:if(equipment.matches.length===1)equipment.choose(equipment.matches[0])
                                     }
-                                    Input {id:variant;objectName:"moduleVariant";Layout.preferredWidth:180;maximumLength:80;placeholderText:"Вариант · SCO"}
+                                    Input {id:variant;objectName:"moduleVariant";Layout.preferredWidth:180;maximumLength:80;placeholderText:qsTranslate("FlightStations", "Variant · SCO")}
                                 }
                                 ListView {
                                     id:options;Layout.fillWidth:true;Layout.preferredHeight:root.small?93:111
@@ -607,10 +607,10 @@ Item {
                                         onClicked:equipment.choose(modelData)
                                     }
                                     Txt {visible:!options.count;anchors.centerIn:parent;width:parent.width;color:FlightTheme.muted
-                                        text:"Такой подсказки нет. Для Spansh укажите точное английское название."}
+                                        text:qsTranslate("FlightStations", "No suggestion. Enter the exact English name for Spansh.")}
                                 }
                                 RowLayout {
-                                    LabelLine {text:"Класс";Layout.preferredWidth:88}
+                                    LabelLine {text:qsTranslate("FlightStations", "Class");Layout.preferredWidth:88}
                                     Repeater {
                                         model:9
                                         SmallButton {required property int index;objectName:"moduleClass"+index;text:String(index)
@@ -618,7 +618,7 @@ Item {
                                     }
                                 }
                                 RowLayout {
-                                    LabelLine {text:"Рейтинг";Layout.preferredWidth:88}
+                                    LabelLine {text:qsTranslate("FlightStations", "Rating");Layout.preferredWidth:88}
                                     Repeater {
                                         model:["A","B","C","D","E","F","G","H","I"]
                                         SmallButton {required property string modelData;objectName:"moduleRating"+modelData;text:modelData
@@ -628,9 +628,9 @@ Item {
                                 RowLayout {
                                     Layout.fillWidth:true
                                     Txt { Layout.fillWidth:true;size:13;color:FlightTheme.muted
-                                        text:"Выберите подсказку или введите английское название. Базовая модель — без варианта." }
+                                        text:qsTranslate("FlightStations", "Choose a suggestion or enter an English name. Base model has no variant.") }
                                     SmallButton {
-                                        objectName:"applyModule";text:"Найти "+equipment.grade+equipment.rating;glyph:"magnifying-glass"
+                                        objectName:"applyModule";text:qsTranslate("FlightStations", "Find ")+equipment.grade+equipment.rating;glyph:"magnifying-glass"
                                         enabled:equipment.valid(typeName.text) && (!variant.text.trim() || equipment.valid(variant.text))
                                         onClicked:{
                                             root.equipmentFilter={name:equipment.englishName,"class":equipment.grade,
@@ -645,27 +645,27 @@ Item {
                             ColumnLayout {
                                 visible:root.form==="filters";Layout.fillWidth:true;spacing:root.small?5:10
                                 RowLayout {
-                                    LabelLine {text:"Площадка"}
+                                    LabelLine {text:qsTranslate("FlightStations", "Landing pad")}
                                     Repeater {
                                         model:["auto","S","M","L"]
-                                        SmallButton {required property string modelData;text:modelData==="auto"?"По кораблю":modelData;selected:root.pad===modelData;onClicked:root.pad=modelData}
+                                        SmallButton {required property string modelData;text:modelData==="auto"?qsTranslate("FlightStations", "Match ship"):modelData;selected:root.pad===modelData;onClicked:root.pad=modelData}
                                     }
                                     Item {Layout.fillWidth:true}
-                                    Input {id:radius;Layout.preferredWidth:86;placeholderText:"Любая";maximumLength:6;validator:IntValidator{bottom:0;top:100000}}
-                                    LabelLine {text:"св. л."}
-                                    Input {id:arrival;Layout.preferredWidth:94;placeholderText:"Любая";maximumLength:10;validator:IntValidator{bottom:0;top:1000000000}}
-                                    LabelLine {text:"св. с."}
+                                    Input {id:radius;Layout.preferredWidth:86;placeholderText:qsTranslate("FlightStations", "Any");maximumLength:6;validator:IntValidator{bottom:0;top:100000}}
+                                    LabelLine {text:qsTranslate("FlightStations", "ly")}
+                                    Input {id:arrival;Layout.preferredWidth:94;placeholderText:qsTranslate("FlightStations", "Any");maximumLength:10;validator:IntValidator{bottom:0;top:1000000000}}
+                                    LabelLine {text:qsTranslate("FlightStations", "ls")}
                                 }
                                 RowLayout {
-                                    LabelLine {text:"Торговец"}
+                                    LabelLine {text:qsTranslate("FlightStations", "Trader")}
                                     Repeater {
                                         model:["","raw","manufactured","encoded"]
-                                        SmallButton {required property string modelData;text:root.traders[modelData]||"Любой";selected:root.trader===modelData;onClicked:root.trader=modelData}
+                                        SmallButton {required property string modelData;text:root.traders[modelData]||qsTranslate("FlightStations", "Any", "alternative 1");selected:root.trader===modelData;onClicked:root.trader=modelData}
                                     }
                                 }
-                                LabelLine {visible:!!root.shipFilter;text:"Корабль · "+root.shipFilter;Layout.fillWidth:true;color:FlightTheme.bright}
-                                LabelLine {visible:!!root.equipmentFilter;text:"Модуль · "+root.moduleTitle(root.equipmentFilter);Layout.fillWidth:true;color:FlightTheme.bright}
-                                LabelLine {text:"Все отмеченные услуги на одной станции";color:FlightTheme.bright}
+                                LabelLine {visible:!!root.shipFilter;text:qsTranslate("FlightStations", "Ship · ")+root.shipFilter;Layout.fillWidth:true;color:FlightTheme.bright}
+                                LabelLine {visible:!!root.equipmentFilter;text:qsTranslate("FlightStations", "Module · ")+root.moduleTitle(root.equipmentFilter);Layout.fillWidth:true;color:FlightTheme.bright}
+                                LabelLine {text:qsTranslate("FlightStations", "All selected services at one station");color:FlightTheme.bright}
                                 Flow {
                                     Layout.fillWidth:true;Layout.preferredHeight:implicitHeight;spacing:4
                                     Repeater {
@@ -677,10 +677,10 @@ Item {
                                     }
                                 }
                                 RowLayout {
-                                    SmallButton {objectName:"applyFilters";text:"Найти станции";glyph:"magnifying-glass"
+                                    SmallButton {objectName:"applyFilters";text:qsTranslate("FlightStations", "Find stations");glyph:"magnifying-glass"
                                         enabled:(!radius.text || radius.acceptableInput && Number.isFinite(Number(radius.text))) && (!arrival.text || arrival.acceptableInput && Number.isFinite(Number(arrival.text)))
                                         onClicked:{root.ly=radius.text;root.ls=arrival.text;root.run(root.online)}}
-                                    SmallButton {text:"Сбросить";onClicked:{root.pad="auto";root.wanted=[];root.trader="";root.equipmentFilter=null;radius.text="";arrival.text=""}}
+                                    SmallButton {text:qsTranslate("FlightStations", "Reset");onClicked:{root.pad="auto";root.wanted=[];root.trader="";root.equipmentFilter=null;radius.text="";arrival.text=""}}
                                 }
                             }
                             RowLayout {
@@ -695,8 +695,8 @@ Item {
                                         Txt {Layout.fillWidth:true;text:parent.port.system||"";color:FlightTheme.bright}
                                         Readout {port:parent.port;big:!root.small}
                                         Txt {Layout.fillWidth:true;text:root.match(parent.port);color:FlightTheme.paper}
-                                        Txt {Layout.fillWidth:true;text:parent.port.matched_ship?"Верфь · "+root.stamp(parent.port.shipyard_updated_at):parent.port.matched_module?"Оснащение · "+root.stamp(parent.port.outfitting_updated_at):root.stamp(parent.port.source_time);color:FlightTheme.muted}
-                                        SmallButton {text:"Выбрать";onClicked:root.pick(parent.modelData)}
+                                        Txt {Layout.fillWidth:true;text:parent.port.matched_ship?qsTranslate("FlightStations", "Shipyard · ")+root.stamp(parent.port.shipyard_updated_at):parent.port.matched_module?qsTranslate("FlightStations", "Outfitting · ")+root.stamp(parent.port.outfitting_updated_at):root.stamp(parent.port.source_time);color:FlightTheme.muted}
+                                        SmallButton {text:qsTranslate("FlightStations", "Select");onClicked:root.pick(parent.modelData)}
                                     }
                                 }
                             }
@@ -704,10 +704,10 @@ Item {
                                 visible:root.form==="guide";Layout.fillWidth:true;spacing:12
                                 Txt {visible:!!root.state.guideError;Layout.fillWidth:true;color:FlightTheme.caution;text:root.state.guideError||""}
                                 Txt {Layout.fillWidth:true;text:(root.selected.system||"")+" · "+(root.selected.name||"");strong:true;size:22;color:FlightTheme.paper}
-                                Txt {Layout.fillWidth:true;color:FlightTheme.muted;text:"Marvin скопирует название системы. Проложите маршрут в Elite Dangerous. Цель появится в HUD при включённых уведомлениях навигации. Сопровождение действует до конца сеанса."}
+                                Txt {Layout.fillWidth:true;color:FlightTheme.muted;text:qsTranslate("FlightStations", "Marvin will copy the system name. Plot a route in Elite Dangerous. Enable navigation notifications to see the target on the HUD. Tracking lasts until the session ends.")}
                                 RowLayout {
-                                    SmallButton {objectName:"confirmStation";text:root.currentTarget?"Заменить цель":"Подтвердить цель";enabled:root.canGuide && root.expectedTarget===root.currentTarget;glyph:"flag";onClicked:panel.stations.act(root.choice,"guide")}
-                                    SmallButton {text:"Копировать систему";onClicked:root.copy(root.choice,"system")}
+                                    SmallButton {objectName:"confirmStation";text:root.currentTarget?qsTranslate("FlightStations", "Replace target"):qsTranslate("FlightStations", "Confirm target");enabled:root.canGuide && root.expectedTarget===root.currentTarget;glyph:"flag";onClicked:panel.stations.act(root.choice,"guide")}
+                                    SmallButton {text:qsTranslate("FlightStations", "Copy system");onClicked:root.copy(root.choice,"system")}
                                 }
                             }
                         }

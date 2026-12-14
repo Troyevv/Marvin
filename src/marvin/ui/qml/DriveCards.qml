@@ -39,13 +39,13 @@ GridLayout {
                     spacing: 5
                     Txt {
                         Layout.fillWidth: true
-                        text: disk.modelData.title || "Накопители"
+                        text: disk.modelData.title || qsTranslate("DriveCards", "Drives")
                         strong: true
                         size: 20
                     }
                     Txt {
                         Layout.fillWidth: true
-                        text: [disk.modelData.detail, Theme.diskWarning(disk.modelData.percent)].filter(Boolean).join(" · ") || "Нет сведений о томе"
+                        text: [disk.modelData.detail, Theme.diskWarning(disk.modelData.percent)].filter(Boolean).join(" · ") || qsTranslate("DriveCards", "No volume information")
                         color: Theme.diskWarning(disk.modelData.percent) ? disk.tint : Theme.muted
                         size: 14
                     }
@@ -65,7 +65,7 @@ GridLayout {
                 Layout.fillWidth: true
                 spacing: 16
                 Repeater {
-                    model: [["Занято", disk.modelData.used], ["Свободно", disk.modelData.free], ["Объём", disk.modelData.total]]
+                    model: [[qsTranslate("DriveCards", "Used"), disk.modelData.used], [qsTranslate("DriveCards", "Free"), disk.modelData.free], [qsTranslate("DriveCards", "Capacity"), disk.modelData.total]]
                     ColumnLayout {
                         required property var modelData
                         Layout.fillWidth: true
@@ -94,7 +94,7 @@ GridLayout {
                 drives.choose(modelData.path)
             Accessible.role: Accessible.RadioButton
             Accessible.checked: chosen
-            Accessible.name: modelData.title || "Нет накопителей"
+            Accessible.name: modelData.title || qsTranslate("DriveCards", "No drives")
             Accessible.onPressAction: if (available)
                 drives.choose(modelData.path)
         }

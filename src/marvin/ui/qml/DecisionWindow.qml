@@ -16,12 +16,12 @@ Window {
     readonly property bool rollback: !!plan.rollback_of
     readonly property string hive: plan.elevation ? "HKLM" : "HKCU"
     readonly property string heading: ({
-                                           plan: "Подтверждение операции",
-                                           capture: d.archive ? "Архивировать запись справочника?" : "Разрешить передачу данных?",
-                                           result: ["approved", "running"].includes(d.state) ? "Выполнение операции" :
-                                                                                               "Результат операции",
-                                           message: "Ответ ChatGPT",
-                                           job: "Подробности задачи"
+                                           plan: qsTranslate("DecisionWindow", "Confirm operation"),
+                                           capture: d.archive ? qsTranslate("DecisionWindow", "Archive notebook entry?") : qsTranslate("DecisionWindow", "Allow data transfer?"),
+                                           result: ["approved", "running"].includes(d.state) ? qsTranslate("DecisionWindow", "Running operation") :
+                                                                                               qsTranslate("DecisionWindow", "Operation result"),
+                                           message: qsTranslate("DecisionWindow", "ChatGPT response"),
+                                           job: qsTranslate("DecisionWindow", "Task details")
                                        })[kind] || "Marvin"
     title: Theme.profile.toUpperCase() + " · " + heading
     color: Theme.surface
@@ -49,7 +49,7 @@ Window {
     minimumWidth: Math.min(360, Screen.desktopAvailableWidth)
     minimumHeight: 220
     function val(v) {
-        return v == null ? "отсутствует" : String(v);
+        return v == null ? qsTranslate("DecisionWindow", "missing") : String(v);
     }
     function path(s) {
         return hive + "\\Software\\MarvinR13Probe" + s.slot;
@@ -101,14 +101,14 @@ Window {
                     Layout.fillWidth: true
                 }
                 Txt {
-                    text: dialog.operation ? "Система · локальное решение" : dialog.kind === "capture"
-                                             ? (dialog.d.archive ? "EDGPT · личный справочник" : dialog.d.file ? "Однократный запрос · System" : "Однократный запрос · Desktop") : "Локальная история"
+                    text: dialog.operation ? qsTranslate("DecisionWindow", "System · local decision") : dialog.kind === "capture"
+                                             ? (dialog.d.archive ? qsTranslate("DecisionWindow", "EDGPT · personal notebook") : dialog.d.file ? qsTranslate("DecisionWindow", "One-time request · System") : qsTranslate("DecisionWindow", "One-time request · Desktop")) : qsTranslate("DecisionWindow", "Local history")
                     color: Theme.muted
                 }
             }
             MarvinButton {
                 glyph: "x"
-                hint: "Закрыть"
+                hint: qsTranslate("DecisionWindow", "Close")
                 variant: "ghost"
                 onClicked: dialog.dismiss()
             }
@@ -135,7 +135,7 @@ Window {
                 Fact {
                     visible: !!dialog.d.archive
                     Layout.fillWidth: true
-                    label: "Запись · " + (dialog.d.archive?.entry_id || "") + " · ревизия " + (dialog.d.archive?.revision || "")
+                    label: qsTranslate("DecisionWindow", "Entry · ") + (dialog.d.archive?.entry_id || "") + qsTranslate("DecisionWindow", " · revision ") + (dialog.d.archive?.revision || "")
                     value: dialog.d.archive?.title || ""
                     glyph: "archive"
                 }
@@ -159,32 +159,32 @@ Window {
                 ColumnLayout {
                     visible: dialog.operation && dialog.plan.action === "file_changes"
                     Layout.fillWidth: true
-                    Fact { Layout.fillWidth:true; label:"Область файлов"; value:dialog.plan.scope || ""; glyph:"folder"; ink:Theme.blue }
-                    Txt { Layout.fillWidth:true; strong:true; text:dialog.plan.risk === "irreversible_files" ? "План включает окончательное удаление" : "Файловая операция" }
+                    Fact { Layout.fillWidth:true; label:qsTranslate("DecisionWindow", "File location"); value:dialog.plan.scope || ""; glyph:"folder"; ink:Theme.blue }
+                    Txt { Layout.fillWidth:true; strong:true; text:dialog.plan.risk === "irreversible_files" ? qsTranslate("DecisionWindow", "Plan includes permanent deletion") : qsTranslate("DecisionWindow", "File operation") }
                     Repeater {
                         model: dialog.operation && dialog.plan.action === "file_changes" ? dialog.steps : []
                         Card {
                             required property var modelData
                             required property int index
                             Layout.fillWidth: true
-                            Txt { Layout.fillWidth:true;strong:true;text:({"cleanup_batch":"Окончательная очистка по списку","create_text":"Создать текст","replace_text":"Заменить текст","create_directory":"Создать каталог","remove_empty_directory":"Удалить пустой каталог","copy":"Копировать","move":"Переместить","recycle":"В Корзину","delete":"Удалить окончательно","empty_recycle":"Удалить из Корзины"})[modelData.method] || "" }
+                            Txt { Layout.fillWidth:true;strong:true;text:({"cleanup_batch":qsTranslate("DecisionWindow", "Permanently delete listed items"),"create_text":qsTranslate("DecisionWindow", "Create text"),"replace_text":qsTranslate("DecisionWindow", "Replace text"),"create_directory":qsTranslate("DecisionWindow", "Create folder"),"remove_empty_directory":qsTranslate("DecisionWindow", "Delete empty folder"),"copy":qsTranslate("DecisionWindow", "Copy"),"move":qsTranslate("DecisionWindow", "Move"),"recycle":qsTranslate("DecisionWindow", "Move to Recycle Bin"),"delete":qsTranslate("DecisionWindow", "Delete permanently"),"empty_recycle":qsTranslate("DecisionWindow", "Delete from Recycle Bin")})[modelData.method] || "" }
                             Txt { Layout.fillWidth:true;text:modelData.path + (modelData.destination ? " → " + modelData.destination : "") }
-                            Txt { Layout.fillWidth:true;text:modelData.bytes + " байт" + (modelData.before ? " · исходный размер " + modelData.before.size : "") }
+                            Txt { Layout.fillWidth:true;text:modelData.bytes + qsTranslate("DecisionWindow", " bytes") + (modelData.before ? qsTranslate("DecisionWindow", " · original size ") + modelData.before.size : "") }
                             Disclosure {
                                 Layout.fillWidth:true; visible: dialog.kind === "plan" && !!modelData.content_hash
-                                title:"Содержимое после записи"
+                                title:qsTranslate("DecisionWindow", "Contents after writing")
                                 Txt { Layout.fillWidth:true; text:(dialog.d.file_preview || [])[index] || "" }
                             }
                             Txt { Layout.fillWidth:true;visible:!!modelData.content_hash;text:"SHA-256: " + (modelData.content_hash || "") }
                             readonly property var receipt: (dialog.d.file_results || [])[index] || ({})
                             Txt {
                                 Layout.fillWidth:true; visible:dialog.kind === "result"
-                                text: ({"applied":"Выполнено", "pending":"В ожидании", "intent":"Требуется сверка", "error":"Ошибка", "skipped":"Пропущено"})[receipt.outcome] || receipt.outcome || ""
+                                text: ({"applied":qsTranslate("DecisionWindow", "Complete"), "pending":qsTranslate("DecisionWindow", "Pending"), "intent":qsTranslate("DecisionWindow", "Review required"), "error":qsTranslate("DecisionWindow", "Error"), "skipped":qsTranslate("DecisionWindow", "Skipped")})[receipt.outcome] || receipt.outcome || ""
                             }
                             Txt { Layout.fillWidth:true;visible:!!receipt.reason;text:receipt.reason || "" }
                             Txt {
                                 Layout.fillWidth:true;visible:receipt.measured_free_delta != null
-                                text:"Оценка удалённых данных: " + receipt.estimated_removed_bytes + " Б · изменение свободного места: " + receipt.measured_free_delta + " Б"
+                                text:qsTranslate("DecisionWindow", "Estimated data deleted: ") + receipt.estimated_removed_bytes + qsTranslate("DecisionWindow", " B · free space change: ") + receipt.measured_free_delta + qsTranslate("DecisionWindow", " B")
                             }
                         }
                     }
@@ -192,25 +192,25 @@ Window {
                         Layout.fillWidth: true
                         visible: !!dialog.d.cleanup_targets
                         readonly property var page: dialog.d.cleanup_targets || ({})
-                        Txt { Layout.fillWidth:true; strong:true; text:"Цели очистки: " + (parent.page.total || 0) }
+                        Txt { Layout.fillWidth:true; strong:true; text:qsTranslate("DecisionWindow", "Cleanup targets: ") + (parent.page.total || 0) }
                         Txt { Layout.fillWidth:true; text:"SHA-256: " + (parent.page.manifest_hash || ""); wrapMode: Text.WrapAnywhere }
                         Repeater {
                             model: dialog.d.cleanup_targets?.items || []
                             Txt { required property var modelData; Layout.fillWidth:true
-                                text: (modelData.ordinal+1) + ". " + modelData.path + " · " + modelData.bytes + " Б · " + modelData.provider + (modelData.reason ? " · " + modelData.reason : "") }
+                                text: (modelData.ordinal+1) + ". " + modelData.path + " · " + modelData.bytes + qsTranslate("DecisionWindow", " B · ") + modelData.provider + (modelData.reason ? " · " + modelData.reason : "") }
                         }
                         RowLayout {
-                            MarvinButton { text:"Назад"; enabled: (dialog.d.cleanup_offset || 0)>0; onClicked:panel.cleanupPage(Math.max(0,dialog.d.cleanup_offset-20)) }
-                            MarvinButton { text:"Далее"; enabled:dialog.d.cleanup_targets?.next_offset != null; onClicked:panel.cleanupPage(dialog.d.cleanup_targets.next_offset) }
+                            MarvinButton { text:qsTranslate("DecisionWindow", "Back"); enabled: (dialog.d.cleanup_offset || 0)>0; onClicked:panel.cleanupPage(Math.max(0,dialog.d.cleanup_offset-20)) }
+                            MarvinButton { text:qsTranslate("DecisionWindow", "Next"); enabled:dialog.d.cleanup_targets?.next_offset != null; onClicked:panel.cleanupPage(dialog.d.cleanup_targets.next_offset) }
                         }
                     }
-                    Txt { Layout.fillWidth:true;text:dialog.plan.reversible ? "Восстановление потребует нового решения и проверки файлов." : "Общий откат плана недоступен." }
+                    Txt { Layout.fillWidth:true;text:dialog.plan.reversible ? qsTranslate("DecisionWindow", "Restoring requires new approval and file verification.") : qsTranslate("DecisionWindow", "Full plan rollback unavailable.") }
                 }
                 ColumnLayout {
                     visible: dialog.kind === "capture" && !!dialog.d.file
                     Layout.fillWidth: true
-                    Fact { Layout.fillWidth:true;label:"Передать содержимое файла";value:dialog.d.file || "";glyph:"shield-check";ink:Theme.amber }
-                    Txt { Layout.fillWidth:true;text:"Смещение + максимум байтов: " + (dialog.d.byte_range || "") }
+                    Fact { Layout.fillWidth:true;label:qsTranslate("DecisionWindow", "Share file contents");value:dialog.d.file || "";glyph:"shield-check";ink:Theme.amber }
+                    Txt { Layout.fillWidth:true;text:qsTranslate("DecisionWindow", "Offset + maximum bytes: ") + (dialog.d.byte_range || "") }
                     Txt { Layout.fillWidth:true;text:dialog.d.recipient || "" }
                 }
                 ColumnLayout {
@@ -222,16 +222,16 @@ Window {
                         Tile { glyph:"desktop-focus";ink:Theme.moduleStyle("desktop").ink;implicitWidth:54;implicitHeight:54 }
                         ColumnLayout {
                             Layout.fillWidth:true
-                            Txt { text:"Цель захвата";color:Theme.muted;size:13 }
+                            Txt { text:qsTranslate("DecisionWindow", "Capture target");color:Theme.muted;size:13 }
                             Txt { Layout.fillWidth:true;text:dialog.d.target || "";strong:true;size:21 }
                             Txt { Layout.fillWidth:true;text:dialog.d.geometry || "";color:Theme.muted }
                         }
                     }
                     Rectangle { Layout.fillWidth:true;height:1;color:Theme.border }
-                    Fact { Layout.fillWidth:true;label:"Получатель одного PNG";value:dialog.d.recipient || "";glyph:"shield-check";ink:Theme.amber }
-                    Txt { Layout.fillWidth:true;text:"Снимок включает видимый текст. Для следующей передачи потребуется новое решение.";color:Theme.muted }
+                    Fact { Layout.fillWidth:true;label:qsTranslate("DecisionWindow", "Recipient of one PNG");value:dialog.d.recipient || "";glyph:"shield-check";ink:Theme.amber }
+                    Txt { Layout.fillWidth:true;text:qsTranslate("DecisionWindow", "Visible text is included. The next transfer requires new approval.");color:Theme.muted }
                     Disclosure {
-                        Layout.fillWidth:true; title:"Идентификатор запроса"
+                        Layout.fillWidth:true; title:qsTranslate("DecisionWindow", "Request ID")
                         Txt { Layout.fillWidth:true;text:dialog.d.requestId || "";size:13;color:Theme.muted }
                     }
                 }
@@ -241,7 +241,7 @@ Window {
                     spacing: 13
                     Notice {
                         Layout.fillWidth: true
-                        message: dialog.d.recipient === "codex" ? "Разрешить захват одного снимка тестового окна и передачу PNG внешней модели OpenAI Codex для чтения кода?" : dialog.d.target ? "Передать один снимок выбранной цели, включая видимый текст?" : "Запрашиваемые данные — один снимок тестового окна Marvin, включая видимый текст."
+                        message: dialog.d.recipient === "codex" ? qsTranslate("DecisionWindow", "Allow one screenshot of the test window to be sent as a PNG to the external OpenAI Codex model to read the code?") : dialog.d.target ? qsTranslate("DecisionWindow", "Share one screenshot of the selected target, including visible text?") : qsTranslate("DecisionWindow", "One screenshot of the Marvin test window, including visible text, was requested.")
                     }
                     GridLayout {
                         Layout.fillWidth: true
@@ -252,40 +252,40 @@ Window {
                         Fact {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            label: "Что передать"
-                            value: "Один PNG"
+                            label: qsTranslate("DecisionWindow", "Data to share")
+                            value: qsTranslate("DecisionWindow", "One PNG")
                             glyph: "camera"
                         }
                         Fact {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            label: "Размер"
-                            value: dialog.d.geometry || "480 px · до 256 КиБ"
+                            label: qsTranslate("DecisionWindow", "Size")
+                            value: dialog.d.geometry || qsTranslate("DecisionWindow", "480 px · up to 256 KiB")
                             glyph: "desktop"
                         }
                     }
                     Fact {
                         Layout.fillWidth: true
-                        label: "Цель захвата"
-                        value: dialog.d.target || "Marvin R1.1 · Тестовое окно"
+                        label: qsTranslate("DecisionWindow", "Capture target")
+                        value: dialog.d.target || qsTranslate("DecisionWindow", "Marvin R1.1 · Test window")
                         glyph: "monitor"
                     }
                     Fact {
                         Layout.fillWidth: true
-                        label: "Отправитель"
-                        value: dialog.d.dot ? "Канал Dot Vision · личность клиента не установлена" : "Неизвестен · через MCP"
+                        label: qsTranslate("DecisionWindow", "Sender")
+                        value: dialog.d.dot ? qsTranslate("DecisionWindow", "Dot Vision · client identity unknown") : qsTranslate("DecisionWindow", "Unknown · via MCP")
                         glyph: "shield-check"
                     }
                     Fact {
                         Layout.fillWidth: true
-                        label: "Получатель"
-                        value: dialog.d.recipient || "Неизвестный клиент · через MCP"
+                        label: qsTranslate("DecisionWindow", "Recipient")
+                        value: dialog.d.recipient || qsTranslate("DecisionWindow", "Unknown client · via MCP")
                         glyph: "shield-check"
                         ink: Theme.amber
                     }
                     Disclosure {
                         Layout.fillWidth: true
-                        title: "Идентификатор запроса"
+                        title: qsTranslate("DecisionWindow", "Request ID")
                         Txt {
                             text: dialog.d.requestId || ""
                             Layout.fillWidth: true
@@ -293,7 +293,7 @@ Window {
                         }
                     }
                     Txt {
-                        text: "Следующий запрос потребует нового решения."
+                        text: qsTranslate("DecisionWindow", "The next request requires new approval.")
                         Layout.fillWidth: true
                         color: Theme.muted
                     }
@@ -313,7 +313,7 @@ Window {
                         uniformCellWidths: true
                         Fact {
                             Layout.fillWidth: true
-                            label: "Состояние"
+                            label: qsTranslate("DecisionWindow", "Status")
                             value: Theme.status(dialog.d.state)
                             glyph: "check-circle"
                             ink: Theme.tone(dialog.d.state)
@@ -321,8 +321,8 @@ Window {
                         Fact {
                             Layout.fillWidth: true
                             visible: dialog.d.jobKind !== "codex"
-                            label: dialog.d.jobKind === "system_file_analysis" ? "Проверено записей" : dialog.d.jobKind === "edgpt_import" ? "Прочитано файлов" : "Завершено шагов"
-                            value: dialog.d.jobKind === "system_file_analysis" ? (dialog.d.scan_progress?.entries?.toLocaleString(Qt.locale("ru_RU")) ?? "Нет данных") : (dialog.d.checkpoint || 0) + " / " + (dialog.d.total || 0)
+                            label: dialog.d.jobKind === "system_file_analysis" ? qsTranslate("DecisionWindow", "Entries checked") : dialog.d.jobKind === "edgpt_import" ? qsTranslate("DecisionWindow", "Files read") : qsTranslate("DecisionWindow", "Steps complete")
+                            value: dialog.d.jobKind === "system_file_analysis" ? (dialog.d.scan_progress?.entries?.toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU")) ?? qsTranslate("DecisionWindow", "No data")) : (dialog.d.checkpoint || 0) + " / " + (dialog.d.total || 0)
                             glyph: "list-checks"
                         }
                     }
@@ -333,15 +333,15 @@ Window {
                     }
                     Fact {
                         Layout.fillWidth:true; visible: dialog.d.jobKind === "system_file_analysis" && dialog.d.scan_progress?.rate != null
-                        glyph:"pulse"; label:"Скорость на последнем интервале"
-                        value:(dialog.d.scan_progress?.rate ?? 0).toLocaleString(Qt.locale("ru_RU"),"f",1)+" записей/с"
+                        glyph:"pulse"; label:qsTranslate("DecisionWindow", "Latest interval rate")
+                        value:(dialog.d.scan_progress?.rate ?? 0).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"),"f",1)+qsTranslate("DecisionWindow", " entries/s")
                     }
                     Repeater {
                         model: dialog.d.result?.verified || dialog.d.result?.databases || []
                         Fact {
                             required property string modelData
                             Layout.fillWidth: true
-                            label: "Хранилище"
+                            label: qsTranslate("DecisionWindow", "Storage")
                             value: modelData + ".sqlite"
                             glyph: "database"
                             ink: Theme.green
@@ -357,13 +357,13 @@ Window {
                         Layout.fillWidth: true
                         Pair {
                             Layout.fillWidth: true
-                            label: "Задача"
+                            label: qsTranslate("DecisionWindow", "Task")
                             value: dialog.d.id || ""
                         }
                         Pair {
                             visible: !!dialog.d.result?.backup_id
                             Layout.fillWidth: true
-                            label: "Копия"
+                            label: qsTranslate("DecisionWindow", "Copy", "alternative 1")
                             value: dialog.d.result?.backup_id || "—"
                         }
                     }
@@ -388,12 +388,12 @@ Window {
                     }
                     Pair {
                         Layout.fillWidth: true
-                        label: "Доставка"
+                        label: qsTranslate("DecisionWindow", "Delivery")
                         value: Theme.status(dialog.d.delivery)
                     }
                     Pair {
                         Layout.fillWidth: true
-                        label: "Источник"
+                        label: qsTranslate("DecisionWindow", "Source")
                         value: dialog.d.source || "—"
                     }
                 }
@@ -411,27 +411,27 @@ Window {
                 Layout.fillWidth: true
             }
             MarvinButton {
-                text: "Скопировать"
+                text: qsTranslate("DecisionWindow", "Copy", "alternative 2")
                 visible: dialog.kind === "message"
                 glyph: "copy"
                 onClicked: panel.copyResponse(dialog.d)
             }
             MarvinButton {
                 visible: dialog.kind === "result" && (dialog.d.steps || []).includes("applied") && !dialog.rollback && !!dialog.plan.reversible
-                text: "Подготовить откат"
+                text: qsTranslate("DecisionWindow", "Prepare rollback")
                 enabled: !panel.action
                 onClicked: panel.rollback(dialog.plan.operation_id)
             }
             MarvinButton {
                 visible: dialog.kind === "result" && dialog.plan.action === "windows_command"
                          && ["approved", "running"].includes(dialog.d.state)
-                text: "Остановить команду"
+                text: qsTranslate("DecisionWindow", "Stop command")
                 variant: "danger"
                 onClicked: panel.cancelJob(dialog.d.task_id)
             }
             MarvinButton {
                 visible: dialog.kind === "job" && dialog.d.jobKind !== "edgpt_import" && ["running", "queued"].includes(dialog.d.state)
-                text: "Отменить задачу"
+                text: qsTranslate("DecisionWindow", "Cancel task")
                 onClicked: {
                     panel.cancelJob(dialog.d.id);
                     panel.closeDialog();
@@ -440,7 +440,7 @@ Window {
             MarvinButton {
                 id: deny
                 objectName: "declineDecision"
-                text: ["plan", "capture"].includes(dialog.kind) ? "Отклонить" : "Закрыть"
+                text: ["plan", "capture"].includes(dialog.kind) ? qsTranslate("DecisionWindow", "Deny") : qsTranslate("DecisionWindow", "Close")
                 onClicked: dialog.dismiss()
             }
             MarvinButton {
@@ -448,9 +448,9 @@ Window {
                 visible: dialog.kind === "plan" || dialog.kind === "capture"
                 enabled: !!dialog.consentKey && panel.presentedDecision === dialog.consentKey
                 variant: "primary"
-                text: dialog.kind === "capture" ? "Разрешить один раз"
+                text: dialog.kind === "capture" ? qsTranslate("DecisionWindow", "Allow once")
                       : dialog.plan.action === "windows_command" && dialog.plan.elevation
-                        ? "Запросить UAC" : dialog.plan.verification_code ? "Только эту команду" : "Подтвердить этот план"
+                        ? qsTranslate("DecisionWindow", "Request UAC") : dialog.plan.verification_code ? qsTranslate("DecisionWindow", "This command only") : qsTranslate("DecisionWindow", "Approve this plan")
                 property string pressedId: ""
                 property string pressedDigest: ""
                 onPressed: {

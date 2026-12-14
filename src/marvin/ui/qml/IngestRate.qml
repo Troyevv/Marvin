@@ -10,19 +10,19 @@ Card {
     readonly property real span: samples.length ? Math.max(1, Math.min(60, -samples[0][0])) : 0
     readonly property real peak: samples.reduce((value, s) => Math.max(value, s[2]), 0)
     readonly property string rate: last && measuring && last[1] >= -2 ?
-        last[2].toLocaleString(Qt.locale("ru_RU"), "f", last[2] > 0 && last[2] < 10 ? 1 : 0) : "—"
+        last[2].toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", last[2] > 0 && last[2] < 10 ? 1 : 0) : "—"
     pad: 20
     spacing: 5
     RowLayout {
         Layout.fillWidth: true
-        SectionTitle { Layout.fillWidth: true; title: "Приём событий"; glyph: "pulse"; ink: graph.ink }
-        Txt { visible: !graph.measuring && graph.samples.length > 0; text: "Последние замеры"; size: 13; color: Theme.muted }
+        SectionTitle { Layout.fillWidth: true; title: qsTranslate("IngestRate", "Event ingestion"); glyph: "pulse"; ink: graph.ink }
+        Txt { visible: !graph.measuring && graph.samples.length > 0; text: qsTranslate("IngestRate", "Recent readings"); size: 13; color: Theme.muted }
     }
     RowLayout {
         Layout.fillWidth: true
         spacing: 7
         Txt { text: graph.rate; size: 34; strong: true; font.letterSpacing: -1 }
-        Txt { text: "событий/с"; size: 15; color: Theme.muted }
+        Txt { text: qsTranslate("IngestRate", "events/s"); size: 15; color: Theme.muted }
     }
     Item {
         Layout.fillWidth: true
@@ -33,7 +33,7 @@ Card {
             anchors.fill: parent
             visible: graph.samples.length > 0
             Accessible.role: Accessible.Graphic
-            Accessible.name: "Скорость записи событий. Максимум за показанный интервал " + graph.peak + " событий в секунду"
+            Accessible.name: qsTranslate("IngestRate", "Event write rate. Peak in displayed interval ") + graph.peak + qsTranslate("IngestRate", " events per second")
             property var intervals: graph.samples
             property color ink: graph.ink
             property color gridInk: Theme.border
@@ -78,14 +78,14 @@ Card {
         Txt {
             anchors.centerIn: parent
             visible: !trace.visible
-            text: graph.measuring ? "Ожидание замеров" : "Нет сохранённых замеров"
+            text: graph.measuring ? qsTranslate("IngestRate", "Waiting for readings") : qsTranslate("IngestRate", "No saved readings")
             color: Theme.muted; size: 14
         }
     }
     RowLayout {
         visible: graph.samples.length > 0
         Layout.fillWidth: true
-        Txt { text: "−" + Math.ceil(graph.span) + " с"; size: 13; color: Theme.muted; Layout.fillWidth: true }
-        Txt { text: "Пик " + graph.peak.toLocaleString(Qt.locale("ru_RU"), "f", graph.peak > 0 && graph.peak < 10 ? 1 : 0) + " событий/с"; size: 13; color: Theme.muted }
+        Txt { text: "−" + Math.ceil(graph.span) + qsTranslate("IngestRate", " s"); size: 13; color: Theme.muted; Layout.fillWidth: true }
+        Txt { text: qsTranslate("IngestRate", "Peak ") + graph.peak.toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", graph.peak > 0 && graph.peak < 10 ? 1 : 0) + qsTranslate("IngestRate", " events/s"); size: 13; color: Theme.muted }
     }
 }

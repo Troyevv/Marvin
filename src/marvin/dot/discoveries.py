@@ -1,5 +1,7 @@
 """Dot-owned discovery queue. Future local GitHub views use this owner service."""
 
+from marvin.core.language import tr
+
 import hashlib
 import json
 import time
@@ -511,11 +513,9 @@ class Discoveries:
                     f"- {e.link} — {e.observation}" for e in finding.evidence
                 )
                 handoff = (
-                    f"Исследовать {finding.repository} на {finding.sha} ({finding.branch}).\n"
-                    f"Гипотеза: {finding.hypothesis}\nДоказательства:\n{links}\n"
+                    tr("dot.discoveries", "Investigate {0} on {1} ({2}).\nHypothesis: {3}\nEvidence:\n{4}\n").format(finding.repository, finding.sha, finding.branch, finding.hypothesis, links)
                     + "\n".join(f"- {step}" for step in finding.plan)
-                    + "\nСверить текущий SHA, открытые issues/PR и активные задачи. Вернуть подтверждение или опровержение. "
-                    "Для исправления и отдельного PR требуется новое разрешение. Автослияние запрещено."
+                    + tr("dot.discoveries", "\nCheck the current SHA, open issues and PRs, and active tasks. Confirm or refute the finding. Fixes and a separate PR require new permission. Do not auto-merge.")
                 )
             now = time.time()
             if action == "delete":

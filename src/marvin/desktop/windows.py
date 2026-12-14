@@ -1,5 +1,7 @@
 """Native target inventory in the interactive Windows session. No pixel reads."""
 
+from marvin.core.language import tr
+
 import ctypes as C
 import json
 import secrets
@@ -123,7 +125,7 @@ def monitors(active):
         rows.append(
             {
                 "display_id": key,
-                "name": "Монитор " + device.split("DISPLAY")[-1],
+                "name": tr("desktop.windows", "Monitor ") + device.split("DISPLAY")[-1],
                 "primary": bool(info["Flags"] & 1),
                 "bounds": rectangle(info["Monitor"]),
                 "work_area": rectangle(info["Work"]),

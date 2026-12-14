@@ -9,10 +9,10 @@ MediaButton {
     required property var session
     property bool demo:false
     property var choices:session.sources || []
-    readonly property string name:choices.find(s=>s.id===(session.source||session.selected))?.label || "Источник"
+    readonly property string name:choices.find(s=>s.id===(session.source||session.selected))?.label || qsTranslate("MediaSource", "Source")
     readonly property var badge:M.badges[name.toLowerCase()]
     readonly property bool automatic:session.automatic!==false
-    hint:(automatic?"Автоматически · ":"Закреплено · ")+name
+    hint:(automatic?qsTranslate("MediaSource", "Automatic · "):qsTranslate("MediaSource", "Pinned · "))+name
     onClicked:if(!demo && choices.length) menu.open()
     visible:choices.length>0
     Rectangle {
@@ -25,7 +25,7 @@ MediaButton {
     MediaMenu {
         id:menu;objectName:"mediaSources";prefix:"mediaChoice"
         trigger:box;accent:box.accent;textSize:box.px
-        labels:["Автоматически"].concat(box.choices.map(s=>"Закрепить · "+s.label+(s.title?" · "+s.title:"")))
+        labels:[qsTranslate("MediaSource", "Automatic")].concat(box.choices.map(s=>qsTranslate("MediaSource", "Pin · ")+s.label+(s.title?" · "+s.title:"")))
         current:box.automatic?0:1+box.choices.findIndex(s=>s.id===(box.session.source||box.session.selected))
         onChosenAt:i=>{
             if(i===0)panel.media.send("select",{source:""})

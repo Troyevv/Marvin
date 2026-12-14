@@ -1,5 +1,7 @@
 """Binary offsets and content-verified journal generations. All inputs are read-only."""
 
+from marvin.core.language import tr
+
 import hashlib
 import json
 import os
@@ -21,7 +23,7 @@ class InputError(ValueError):
 
 def signature(info):
     if not stat.S_ISREG(info.st_mode):
-        raise InputError("Источник не является обычным файлом")
+        raise InputError(tr("edgpt.journal", "Source is not a regular file"))
     # On Windows CPython 3.12 stat(path).st_ctime can mean creation time,
     # while fstat(fd).st_ctime is the NTFS change time for the same file.
     stamp = info.st_birthtime_ns if os.name == "nt" else info.st_ctime_ns
@@ -29,7 +31,7 @@ def signature(info):
 
 
 def reject_constant(value):
-    raise ValueError("Недопустимое число JSON")
+    raise ValueError(tr("edgpt.journal", "Invalid JSON number"))
 
 
 def parse(raw):
@@ -40,7 +42,7 @@ def parse(raw):
         parse_constant=reject_constant,
     )
     if not isinstance(value, dict):
-        raise InputError("Ожидался объект JSON")
+        raise InputError(tr("edgpt.journal", "Expected JSON object"))
     return value
 
 
@@ -116,7 +118,7 @@ def read_batch(stream, digest):
                 stream.seek(pos)
                 break
             raise InputError(
-                f"Строка в позиции {pos} превышает предел {MAX_RECORD} байт"
+                tr("edgpt.journal", "Line at {0} exceeds {1} bytes").format(pos, MAX_RECORD)
             )
         if not raw.endswith(b"\n"):
             stream.seek(pos)
@@ -125,7 +127,7 @@ def read_batch(stream, digest):
         try:
             data = parse(raw)
             if not field(data, "event"):
-                raise ValueError("Отсутствует имя события")
+                raise ValueError(tr("edgpt.journal", "Missing event name"))
             data = {
                 k: data[k]
                 for k in ("event", "timestamp", "FID", "gameversion", "beta")
@@ -157,7 +159,7 @@ def commit_batch(db, source, name, generation, header, records, watch_since=None
         "SELECT offset,context FROM generations WHERE id=?", (generation,)
     ).fetchone()
     if offset != records[0].start:
-        raise RuntimeError("Изменилась позиция поколения")
+        raise RuntimeError(tr("edgpt.journal", "Generation position changed"))
     ctx = json.loads(context)
     observed = now()
     damaged = 0
@@ -236,7 +238,7 @@ def match_generation(store, stream, header, size):
         while stream.tell() < end:
             block = stream.read(min(BATCH_BYTES, end - stream.tell()))
             if not block:
-                raise InputError("Файл изменился во время сверки")
+                raise InputError(tr("edgpt.journal", "File changed during verification"))
             digest.update(block)
             yield header
         if digest.digest() == expected:
@@ -254,7 +256,7 @@ def ingest_file(store, source, path, *, except_header=None, watch_since=None):
         stamp = signature(info)
         first = stream.readline(MAX_RECORD + 1)
         if len(first) > MAX_RECORD:
-            raise InputError("Первая строка превышает предел размера")
+            raise InputError(tr("edgpt.journal", "First line too large"))
         generation = None
         if first.endswith(b"\n"):
             # The beta journal filename is explicit world evidence even if its
@@ -282,7 +284,7 @@ def ingest_file(store, source, path, *, except_header=None, watch_since=None):
                 if not batch:
                     break
                 if signature(os.fstat(stream.fileno())) != stamp:
-                    raise InputError("Файл изменился во время чтения")
+                    raise InputError(tr("edgpt.journal", "File changed while reading"))
                 generation = store.run(
                     commit_batch, source, path.name, generation, header, batch, watch_since
                 )
@@ -290,7 +292,7 @@ def ingest_file(store, source, path, *, except_header=None, watch_since=None):
         else:
             stream.seek(0)
         if signature(path.stat()) != stamp:
-            raise InputError("Файл заменён во время чтения")
+            raise InputError(tr("edgpt.journal", "File replaced while reading"))
         pending = info.st_size - stream.tell()
         store.run(
             lambda db: db.execute(

@@ -1,5 +1,7 @@
 """Bounded stdio client for the reviewed OpenAI app-server v2 contract."""
 
+from marvin.core.language import messages, tr
+
 import asyncio
 import base64
 import ctypes
@@ -108,25 +110,29 @@ ANALYSIS_SETTINGS = {
     "otel.log_guardian_assessments": False,
     "otel.log_sse_deltas": False,
 }
-ERRORS = {
-    "codex_proxy": "Прокси недоступен. Проверьте адрес, порт и работу прокси.",
-    "codex_proxy_upstream": "App Server не получил ответ сервиса через выбранный прокси. Проверьте его протокол и маршрут.",
-    "codex_missing": "Установите официальный Codex CLI.",
-    "codex_installation": "Файлы Codex не прошли проверку. Установите проверенный комплект для Marvin.",
-    "codex_version": f"Для проверенного протокола требуется Codex CLI {VERSION}.",
-    "codex_login": "Войдите в Codex CLI через ChatGPT. Marvin автоматически проверит вход.",
-    "codex_limits": "Доступная квота Codex исчерпана.",
-    "codex_model": "Модель или уровень reasoning недоступны.",
-    "codex_policy": "App Server не подтвердил ограничения режима анализа.",
-    "codex_transport": "Соединение с App Server прервано.",
-    "codex_rpc_error": "App Server сообщил об ошибке запроса.",
-    "codex_rpc_argument": "App Server отклонил параметры запроса.",
-    "codex_protocol": "Ответ App Server не соответствует контракту.",
-    "codex_output": "Ответ превысил лимит или нарушил схему.",
-    "codex_account": "Учётная запись или рабочая область изменилась.",
-    "codex_stale": "Требуется обновить состояние Codex.",
-    "codex_probe": "Код из ответа отличается от кода тестового окна.",
-}
+
+
+@messages
+def ERRORS():
+    return {
+        "codex_proxy": tr("codex.app_server", "Proxy unavailable. Check address, port and proxy status."),
+        "codex_proxy_upstream": tr("codex.app_server", "App Server received no service response via the selected proxy. Check protocol and route."),
+        "codex_missing": tr("codex.app_server", "Install the official Codex CLI."),
+        "codex_installation": tr("codex.app_server", "Codex file verification failed. Install the verified Marvin bundle."),
+        "codex_version": tr("codex.app_server", "The verified protocol requires Codex CLI {0}.").format(VERSION),
+        "codex_login": tr("codex.app_server", "Sign in to Codex CLI with ChatGPT. Marvin will check automatically."),
+        "codex_limits": tr("codex.app_server", "Codex quota exhausted."),
+        "codex_model": tr("codex.app_server", "Model or reasoning effort unavailable."),
+        "codex_policy": tr("codex.app_server", "App Server did not confirm analysis restrictions."),
+        "codex_transport": tr("codex.app_server", "App Server connection lost."),
+        "codex_rpc_error": tr("codex.app_server", "App Server reported a request error."),
+        "codex_rpc_argument": tr("codex.app_server", "App Server rejected request parameters."),
+        "codex_protocol": tr("codex.app_server", "App Server reply violates the contract."),
+        "codex_output": tr("codex.app_server", "Response exceeded the limit or violated the schema."),
+        "codex_account": tr("codex.app_server", "Account or workspace changed."),
+        "codex_stale": tr("codex.app_server", "Refresh Codex status."),
+        "codex_probe": tr("codex.app_server", "Response code differs from the test window code."),
+    }
 
 
 def rpc_error(error):

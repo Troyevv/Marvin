@@ -7,7 +7,9 @@ import json
 
 from .atlas import body_id
 from .domains import credits, organic_receipt
-from .edexo import identify
+from marvin.core import language
+from .edexo import catalogue, identify
+from .player_labels import localised
 from .stations import text, uid
 from .surface import moment
 
@@ -46,6 +48,8 @@ def species(data):
     obs = {k.lower(): text(data.get(k)) for k in ("Species", "Genus", "Variant")}
     obs["species_name"] = text(data.get("Species_Localised"))
     ref = identify(obs) or {}
+    if language.current() == "en":
+        obs["species_name"] = ref.get("name") or localised(obs["species_name"])
     return dict(**obs, name=ref.get("name") or obs["species_name"], base_cr=ref.get("base_cr"))
 
 
@@ -262,8 +266,14 @@ def read(db, control, scope, bounds=None):
         elif action == "SAASignalsFound":
             genera = data.get("Genuses")
             if isinstance(genera, list):
-                event["genera"] = [s for v in genera[:4] if isinstance(v, dict)
-                                   and (s := text(v.get("Genus_Localised")))]
+                def label(genus):
+                    original = text(genus.get("Genus_Localised"))
+                    if language.current() == "ru":
+                        return original
+                    known = catalogue()["genera"].get(text(genus.get("Genus")), {})
+                    return known.get("name") or localised(original)
+
+                event["genera"] = [s for v in genera[:4] if isinstance(v, dict) and (s := label(v))]
         elif action == "FSSBodySignals":
             signals = data.get("Signals")
             if isinstance(signals, list):

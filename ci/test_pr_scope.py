@@ -7,6 +7,12 @@ from suite import ordinary_analysis_case
 
 
 class RoutingTests(unittest.TestCase):
+    def test_translation_inputs_require_full_acceptance(self):
+        for path in ("src/marvin/ui/marvin_ru.ts", "src/marvin/core/language.py", "ci/i18n.py",
+                     "src/marvin/edgpt/locales/materials.en.json", "tests/test_language.py"):
+            self.assertEqual(plan([path]), plan([]))
+        self.assertFalse(required_plan(["README.en.md"])["code"])
+
     def test_media_is_local_and_has_visual_coverage(self):
         self.assertEqual(plan(["src/marvin/media/history.py"])["domains"], ["media"])
         self.assertEqual(plan(["src/marvin/ui/qml/MediaPage.qml"])["visuals"], ["media"])

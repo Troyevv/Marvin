@@ -245,6 +245,12 @@ jobs:
       - name: Qt libraries for offscreen Linux tests
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libpulse0
+      - name: Check Qt, gettext and Elite Dangerous translations
+        if: runner.os == 'Linux' && matrix.client == '0.0.21' && !inputs.legacy_revision
+        working-directory: 'Marvin исходники'
+        env:
+          PYTHONUTF8: '1'
+        run: uv run --no-sync --with babel==2.17.0 python ci/i18n.py
       - name: Fetch verified official client for loopback wire tests
         shell: pwsh
         run: |

@@ -72,7 +72,6 @@ def journal_offer(symbol):
         return equipment().get(key)
 
 
-@cache
 def suggestions():
     from .outfitting import catalogue
 

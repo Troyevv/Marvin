@@ -24,11 +24,11 @@ ScrollView {
             Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
             Layout.preferredWidth: 690
             pad: width < 500 ? 12 : 20
-            SectionTitle { Layout.fillWidth: true; title: "Обновления"; glyph: "package" }
+            SectionTitle { Layout.fillWidth: true; title: qsTranslate("UpdateResult", "Updates"); glyph: "package" }
             Flow {
                 Layout.fillWidth: true; spacing: 12
-                Txt { text: "Установлено   " + result.summary.current; strong: true }
-                Txt { text: "Целевая версия   " + result.summary.target; color: Theme.muted }
+                Txt { text: qsTranslate("UpdateResult", "Installed   ") + result.summary.current; strong: true }
+                Txt { text: qsTranslate("UpdateResult", "Target version   ") + result.summary.target; color: Theme.muted }
                 Badge { text: result.summary.channel; ink: Theme.blue }
             }
             Rectangle {
@@ -63,13 +63,13 @@ ScrollView {
                 Layout.fillWidth: true; spacing: 8
                 MarvinButton {
                     objectName: "refreshUpdateResult"
-                    text: "Повторить проверку готовности"; variant: "primary"
+                    text: qsTranslate("UpdateResult", "Retry readiness check"); variant: "primary"
                     onClicked: panel.refreshUpdateResult()
                 }
                 MarvinButton {
                     visible: result.summary.status !== "error"
                     objectName: "resultNews"
-                    text: "Что нового"
+                    text: qsTranslate("UpdateResult", "What’s new")
                     onClicked: result.newsRequested()
                 }
                 Repeater {
@@ -78,7 +78,7 @@ ScrollView {
                     MarvinButton {
                         required property var modelData
                         objectName: "resultOpen-" + modelData.dest
-                        text: ({storage:"Хранилища", connection:"Подключение", dot:"Открыть Dot"})[modelData.dest] || "Открыть · " + modelData.name
+                        text: ({storage:qsTranslate("UpdateResult", "Data stores"), connection:qsTranslate("UpdateResult", "Connection"), dot:qsTranslate("UpdateResult", "Open Dot")})[modelData.dest] || qsTranslate("UpdateResult", "Open · ") + modelData.name
                         onClicked: result.navigate(modelData.dest)
                     }
                 }
@@ -90,12 +90,12 @@ ScrollView {
             Layout.preferredWidth: 425
             Txt {
                 Layout.fillWidth: true; strong: true; size: 21
-                text: result.summary.status === "error" ? "Что делать дальше" : "Изменения в " + result.summary.current
+                text: result.summary.status === "error" ? qsTranslate("UpdateResult", "Next steps") : qsTranslate("UpdateResult", "Changes in ") + result.summary.current
             }
             Txt {
                 Layout.fillWidth: true; color: Theme.muted
                 visible: !result.receipt.rows?.length
-                text: result.summary.status === "error" ? "Откройте технические сведения. Скопируйте отчёт или выделите текст вручную. Не запускайте установку повторно до проверки результата." : "Список изменений доступен в истории версий."
+                text: result.summary.status === "error" ? qsTranslate("UpdateResult", "Open technical details. Copy the report or select text manually. Verify the result before trying installation again.") : qsTranslate("UpdateResult", "See version history for changes.")
             }
             Repeater {
                 model: (result.receipt.rows || []).slice(0, 3)

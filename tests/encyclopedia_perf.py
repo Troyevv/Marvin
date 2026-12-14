@@ -37,7 +37,9 @@ def measure(name, values):
 def ui():
     app = QApplication([])
     fixture = FlightFixture("marvin")
+    from marvin.ui.language import install
     engine = QQmlApplicationEngine()
+    install("ru", engine)
     engine.rootContext().setContextProperty("panel", fixture)
     component = QQmlComponent(engine, QUrl.fromLocalFile(str(Path("src/marvin/ui/qml/FlightCommand.qml").resolve())))
     win = component.create()

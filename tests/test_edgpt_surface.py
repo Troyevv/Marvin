@@ -114,6 +114,37 @@ class Surface(unittest.IsolatedAsyncioTestCase):
     def body(self, bid="2"):
         return next(b for b in self.f.page()["flight"]["science"]["bodies"] if b["body_id"] == bid)
 
+    def test_english_command_preserves_original_mcp_projection(self):
+        from datetime import datetime
+        from unittest.mock import patch
+        from marvin.core import language
+
+        self.addCleanup(language.activate, language.current())
+        fix(self.f, 0, "Log", taxon=dict(Variant_Localised="Дигитос", Genus_Localised="Фонтикула"))
+        queries = Queries(self.f.module.game)
+
+        def wire():
+            # Cockpit reads the simulated Journal clock. Use that same instant
+            # for MCP so the live Status.json freshness window cannot advance.
+            with patch("marvin.edgpt.game.datetime", wraps=datetime) as clock:
+                clock.now.return_value = self.f.clock
+                return queries.page("exploration", "", None, 10, view="science")["rows"]
+
+        russian = self.body()
+        original = wire()
+        sample = next(row["value"] for row in original if row["key"] == "2")
+        self.assertEqual(sample["separation"]["nearest_m"], 0)
+        language.activate("en")
+        english = self.body()
+        self.assertNotRegex(json.dumps(english, ensure_ascii=False), "[а-яА-ЯёЁ]")
+        self.assertEqual(english["cycles"][0]["name"], "Fonticulua digitos")
+        for field in ("id", "genus", "species", "variant", "progress", "base_cr", "distance_m", "revision"):
+            self.assertEqual(english["cycles"][0][field], russian["cycles"][0][field])
+        self.assertNotEqual(english["cycles"][0]["appearance"], russian["cycles"][0]["appearance"])
+        self.assertEqual(original, wire())
+        language.activate("ru")
+        self.assertEqual(russian["cycles"], self.body()["cycles"])
+
     def test_cycle(self):
         f = self.f
         fix(f, 0, "Log")

@@ -1,5 +1,7 @@
 """Public System file tools. Paths are relative to the folder selected in local Access."""
 
+from marvin.core.language import tr
+
 import asyncio
 from typing import Annotated, Literal
 
@@ -64,15 +66,15 @@ class ScopeInfo(Model):
 
 def register(gateway, files):
     gateway.errors.update(
-        ordinary_token_required="Удалённый анализ требует обычного запуска Marvin. С правами администратора анализ NTFS доступен локально.",
-        summary_expired="Проверка итогов устарела. Запросите view=summary с offset=0.",
-        snapshot_expired="Снимок освобождён или принадлежит прошлому сеансу. Запустите новый анализ.",
-        snapshot_visibility_unavailable="Не удалось подтвердить доступ к данным снимка. Проверьте область и разрешения в Marvin.",
-        snapshot_revision_changed="Снимок изменился. Начните страницу с offset=0.",
-        snapshot_revision_required="Для следующей страницы передайте revision предыдущего ответа.",
-        analysis_incomplete="Для подготовки всей очистки требуется завершённый снимок.",
-        analysis_busy="Снимок ещё используется. Отмените анализ перед освобождением.",
-        resource_limit="Недостаточно свободной памяти для анализа.",
+        ordinary_token_required=tr("system.file_tools", "Remote analysis requires standard Marvin privileges. Elevated NTFS analysis is available locally."),
+        summary_expired=tr("system.file_tools", "Summary check expired. Request view=summary with offset=0."),
+        snapshot_expired=tr("system.file_tools", "Snapshot released or from previous session. Run analysis again."),
+        snapshot_visibility_unavailable=tr("system.file_tools", "Could not verify snapshot access. Check location and permissions in Marvin."),
+        snapshot_revision_changed=tr("system.file_tools", "Snapshot changed. Start page with offset=0."),
+        snapshot_revision_required=tr("system.file_tools", "For the next page pass revision from the previous reply."),
+        analysis_incomplete=tr("system.file_tools", "Full cleanup preparation requires a completed snapshot."),
+        analysis_busy=tr("system.file_tools", "Snapshot still in use. Cancel analysis before release."),
+        resource_limit=tr("system.file_tools", "Insufficient memory for analysis."),
     )
 
     def wrap(value):

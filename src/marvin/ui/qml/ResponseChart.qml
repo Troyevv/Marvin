@@ -224,7 +224,7 @@ ColumnLayout {
             Txt { width:2*ringPlot.r-20; horizontalAlignment:Text.AlignHCenter; strong:true;size:chart.textSize+6;
                 text:chart.number(ringPlot.chosen<0?chart.range.total:ringPlot.weights[ringPlot.chosen]) }
             Txt { width:2*ringPlot.r-20; horizontalAlignment:Text.AlignHCenter;size:13;color:Theme.muted;
-                text:ringPlot.chosen<0 ? "Всего" : chart.labels[ringPlot.chosen]; elide:Text.ElideRight; maximumLineCount:1 }
+                text:ringPlot.chosen<0 ? qsTranslate("ResponseChart", "Total") : chart.labels[ringPlot.chosen]; elide:Text.ElideRight; maximumLineCount:1 }
         }
         ToolTip.visible:ringPlot.chosen>=0;ToolTip.text:ringPlot.chosen<0?"":chart.labels[ringPlot.chosen]+" · "+chart.valueText(ringPlot.weights[ringPlot.chosen])
     }
@@ -257,5 +257,5 @@ ColumnLayout {
             }
         }
     }
-    Txt { visible:!chart.range.count; text:"Нет измерений";color:Theme.muted;size:chart.textSize-1 }
+    Txt { visible:!chart.range.count; text:qsTranslate("ResponseChart", "No measurements");color:Theme.muted;size:chart.textSize-1 }
 }

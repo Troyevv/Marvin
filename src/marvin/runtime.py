@@ -1,5 +1,7 @@
 """Per-profile bootstrap shared by development and packaged entry points."""
 
+from marvin.core.language import Notice, entrypoint, tr
+
 import argparse
 import asyncio
 import json
@@ -83,7 +85,7 @@ class PanelHost:
         if args and args[0] == "system_file_read":
             if project_preview.get():
                 grant, epoch, fields = args
-                args = (grant, epoch, {**fields, "recipient": "Предпросмотр в Marvin перед передачей в OpenAI Codex"})
+                args = (grant, epoch, {**fields, "recipient": tr("runtime", "Preview in Marvin before sharing with OpenAI Codex")})
         return self.current.call(*args)
 
     def close(self):
@@ -202,13 +204,13 @@ class Management:
                     async with asyncio.timeout(5):
                         self.setup.local_ready = await self.setup.probe(self.tunnel.port)
                     if not self.setup.local_ready:
-                        raise ValueError("Проверка инструментов Marvin не прошла.")
+                        raise ValueError(tr("runtime", "Marvin tool check failed."))
                     break
                 if time.monotonic() >= until:
-                    raise ValueError("OpenAI не ответил. Проверьте интернет и выбранный маршрут.")
+                    raise ValueError(tr("runtime", "No response from OpenAI. Check internet connection and route."))
                 await asyncio.sleep(0.3)
             if self.trial_cancel.is_set():
-                raise ValueError("Проверка отменена.")
+                raise ValueError(tr("runtime", "Check cancelled."))
             # Revoke old-recipient authorities before making a new identity durable.
             if self.settings.tunnel_id != cmd.settings.tunnel_id:
                 if self.requests:
@@ -228,7 +230,7 @@ class Management:
             self.trial_status = {"state": "succeeded"}
         except Exception as exc:
             self.trial_status = {"state": "error", "message": str(exc) if isinstance(exc, ValueError)
-                                 else "Не удалось завершить проверку. Повторите её или откройте диагностику."}
+                                 else tr("runtime", "Could not finish check. Retry or open diagnostics.")}
         finally:
             await asyncio.to_thread(self.tunnel.stop)
             self.observed = None
@@ -320,13 +322,13 @@ class Management:
         if cmd.action == "add_github_projects":
             selection = ProjectSelection.model_validate(cmd.changes)
             if self.registry.modules["dot"].state != "running" or catalog_revision(self.registry.modules) != selection.revision:
-                raise ValueError("Подключение GitHub изменилось. Откройте список заново.")
+                raise ValueError(tr("runtime", "GitHub connection changed. Reopen list."))
             await asyncio.to_thread(engine.configure, {}, add_repositories=selection.repositories)
         if cmd.action == "connect_initiative":
-            from .dot.proactive import CONNECTION_PROMPT
+            from .dot.proactive import connection_prompt
             status = engine.describe()
             if status["state"] not in {"registered", "approved", "verifying"} and not status["pending_url"]:
-                await self.requests.submit(CONNECTION_PROMPT, initiative_setup=True)
+                await self.requests.submit(connection_prompt(), initiative_setup=True)
         if cmd.action in {"discovery_defer","discovery_delete","discovery_send"}:
             await asyncio.to_thread(engine.discoveries.decide,cmd.key,cmd.action.removeprefix("discovery_"))
         if cmd.action == "initiative_settings":
@@ -374,7 +376,7 @@ class Management:
             try:
                 self.windows.access.require("dot_events")
             except ValueError:
-                raise ValueError("Требуется разрешение dot_events") from None
+                raise ValueError(tr("runtime", "dot_events permission required")) from None
             if cmd.action == "approve_callback":
                 self.requests.approve(cmd.key, cmd.changes.get("proposal_token"))
             else:
@@ -455,36 +457,36 @@ class Management:
 
     def update_blocker(self, *, owns_request=False):
         if (self.active.locked() and not owns_request) or self.transitions or self.active_requests:
-            return "активный запрос Marvin"
+            return Notice("runtime", "active Marvin request")
         if self.trial and not self.trial.done():
-            return "проверка подключения Marvin"
+            return Notice("runtime", "Marvin connection check")
         if (self.profile / "connection-commit.json").exists():
-            return "требуется перезапуск для завершения сохранения подключения"
+            return Notice("runtime", "restart required to finish saving connection")
         if self.components.worker and self.components.worker.is_alive():
-            return "установка машинного компонента"
+            return Notice("runtime", "machine component installation")
         sensors = getattr(self.registry.modules.get("system"), "sensor_package", None)
         if sensors and sensors.task and not sensors.task.done():
-            return "установка компонента аппаратных датчиков"
+            return Notice("runtime", "hardware sensor installation")
         if self.requests:
             owners = (self.requests, self.requests.briefings, self.requests.proactive)
             briefing = self.requests.briefings.snapshot()
             if (briefing.get("state") in {"retry", "sending", "delivered", "running"} and briefing.get("expires", 0) > time.time()
                     or any(owner.jobs or any(ticket[1] > time.time() for ticket in owner.tokens.values()) for owner in owners)):
-                return "ответ или доставка Dot"
+                return Notice("runtime", "Dot reply or delivery")
         codex = self.registry.modules.get("codex")
         if getattr(codex, "active", None):
-            return "активная задача Codex"
+            return Notice("runtime", "active Codex task")
         setup_job = getattr(getattr(codex, "setup", None), "job", None)
         if setup_job and not setup_job.done():
-            return "настройка Codex"
+            return Notice("runtime", "Codex setup")
         if self.windows.current and self.windows.current.lock.locked():
-            return "локальное действие в панели"
+            return Notice("runtime", "local panel action")
         def pending(db):
             job = db.execute("SELECT kind FROM jobs WHERE kind<>'edgpt_import' AND state IN ('queued','running') LIMIT 1").fetchone()
             if job:
-                return "задача " + job[0]
+                return Notice("runtime", "task {0}", job[0])
             if db.execute("SELECT 1 FROM operations WHERE state IN ('approved','running','awaiting_approval') LIMIT 1").fetchone():
-                return "решение по системной операции"
+                return Notice("runtime", "system operation decision")
             return ""
         return self.jobs.core.run(pending)
 
@@ -520,20 +522,25 @@ class Management:
                 raise ValueError("source_unavailable")
         if cmd.op in {"check_connection", "configure", "disconnect"} and (
                 self.catalogue.connected_mode or self.catalogue.action):
-            raise ValueError("Завершите проверку подключения и включите автономный режим.")
+            raise ValueError(tr("runtime", "Finish connection check and enable standalone mode."))
         match cmd.op:
             case "server_mode" | "server_rename" | "server_revoke" | "server_pair_begin" | "server_pair_inspect" | "server_pair_confirm" | "server_forget" | "server_catalogue" | "server_refresh":
                 if not getattr(cmd, "panel_token", None):
                     raise ValueError("permission_denied")
                 return await self.catalogue.command(cmd)
+            case "ui_language":
+                from .core import language
+                await asyncio.to_thread(language.save, self.profile, cmd.code)
+                language.activate(cmd.code)
+                return {"code": cmd.code}
             case "pr_handoff":
                 from .pr_testing.session import ACTIVE, ROOT
 
                 if not self.updates.enabled or not ACTIVE.exists() or update_tx.read(ACTIVE)["id"] != cmd.session:
-                    raise ValueError("Нет активного сеанса приёмки")
+                    raise ValueError(tr("runtime", "No active test session"))
                 busy = self.update_blocker(owns_request=True)
                 if busy or self.updates.view["phase"] in {"preflight", "download", "verify", "prepare", "waiting", "install"} or update_tx.JOURNAL.exists():
-                    raise ValueError("Переключение отложено: " + (busy or "идёт обновление"))
+                    raise ValueError(tr("runtime", "Switch delayed: ") + (busy or tr("runtime", "update in progress")))
                 self.pr_exit = (ROOT / (cmd.session + ".stopped"),
                                 {k: v.error for k, v in self.registry.modules.items() if v.state == "running"})
                 self.maintenance = self.closing = self.server.should_exit = True
@@ -615,7 +622,7 @@ class Management:
                 return await module.galaxy.command(cmd)
             case "media":
                 if not getattr(self, "media", None):
-                    return {"error": "Хранилище музыки недоступно."}
+                    return {"error": tr("runtime", "Music storage unavailable.")}
                 return await self.media.handle(cmd)
             case "edgpt_cockpit":
                 module = self.registry.modules.get("edgpt")
@@ -849,11 +856,11 @@ class Management:
                 return {"task_id": id_}
             case "check_connection":
                 if (self.profile / "connection-commit.json").exists():
-                    raise ValueError("Перезапустите Marvin для завершения сохранения подключения.")
+                    raise ValueError(tr("runtime", "Restart Marvin to finish saving the connection."))
                 if self.trial and not self.trial.done():
-                    raise ValueError("Проверка уже выполняется.")
+                    raise ValueError(tr("runtime", "Check already in progress."))
                 if cmd.previous_id != self.settings.tunnel_id or not cmd.settings.tunnel_id or not cmd.settings.connect_at_start:
-                    raise ValueError("Параметры подключения изменились. Откройте настройку ещё раз.")
+                    raise ValueError(tr("runtime", "Connection settings changed. Reopen setup."))
                 self.trial_status = {"state": "checking"}
                 self.trial_cancel.clear()
                 self.trial = asyncio.create_task(self.check_connection(cmd))
@@ -869,10 +876,10 @@ class Management:
                     except Exception:
                         pass
                     if not self.setup.local_ready:
-                        raise ValueError("Сервер Marvin не ответил. Повторите проверку.")
+                        raise ValueError(tr("runtime", "Marvin server did not respond. Retry."))
                 if cmd.action == "confirm":
                     if self.tunnel.check_result != "succeeded":
-                        raise ValueError("Сначала получите ответ Marvin в чате.")
+                        raise ValueError(tr("runtime", "Get a reply from Marvin in chat first."))
                     self.setup.local_ready = True
                     await asyncio.to_thread(self.setup.save, "ready", "connected")
                 elif cmd.action == "local":
@@ -895,7 +902,7 @@ class Management:
                 return job
             case "codex_setup":
                 if codex.state != "running":
-                    raise ValueError("Включите модуль Codex.")
+                    raise ValueError(tr("runtime", "Enable Codex."))
                 setup = codex.setup
                 if cmd.action in {"install", "login", "preview"}:
                     setup.start(cmd.action, getattr(self.registry.modules.get("system"), "files", None), cmd.path)
@@ -1083,7 +1090,7 @@ async def run(profile, headless, port):
                 state = update_tx.read(update_tx.JOURNAL)
                 healthy = {m for m, module in registry.modules.items() if not getattr(module, "registration_error", None)}
                 if set(stores) != set(SCHEMAS) or not set(state["modules"]).issubset(healthy):
-                    raise RuntimeError("Новая версия не открыла все ожидаемые хранилища или модули")
+                    raise RuntimeError(tr("runtime", "New version did not open all expected stores or modules"))
                 await verify_update_start(profile, windows, stores, state)
                 await asyncio.to_thread(cleanup_retired_index, profile)
                 await start_modules()
@@ -1149,17 +1156,17 @@ async def verify_update_start(profile, windows, stores, state):
     from .version import application_version
     nonce = os.environ["MARVIN_UPDATE_PROBE"]
     if profile != update_tx.PROFILE or state["nonce"] != nonce or state["phase"] != "probe":
-        raise RuntimeError("Неверная транзакция проверки запуска")
+        raise RuntimeError(tr("runtime", "Invalid startup verification transaction"))
     txn = update_tx.WORK / state["id"]
     await asyncio.to_thread(windows.open)
     for _ in range(300):
         if (txn / "panel-ready").is_file() and windows.is_alive():
             break
         if not windows.is_alive() or (txn / "abort").exists():
-            raise RuntimeError("Не запустилось окно Marvin")
+            raise RuntimeError(tr("runtime", "Marvin window failed to open"))
         await asyncio.sleep(.1)
     else:
-        raise RuntimeError("Окно не подтвердило готовность")
+        raise RuntimeError(tr("runtime", "Window did not confirm readiness"))
     # The previous release owns the updater. Keep the boundaries in this transaction;
     # only a committed transaction nominated by last.json may present them.
     preferences = update_tx.WORK / "preferences.json"
@@ -1175,14 +1182,14 @@ async def verify_update_start(profile, windows, stores, state):
                                                  for name, store in stores.items()}))
     for _ in range(900):
         if (txn / "abort").exists():
-            raise RuntimeError("Установка отменена")
+            raise RuntimeError(tr("runtime", "Installation cancelled"))
         if not update_tx.JOURNAL.exists():
             if update_tx.read(update_tx.WORK / "installed.json")["sha256"] == state["new"]["sha256"]:
                 break
-            raise RuntimeError("Обновление отозвано")
+            raise RuntimeError(tr("runtime", "Update withdrawn"))
         await asyncio.sleep(.1)
     else:
-        raise RuntimeError("Координатор не подтвердил установку")
+        raise RuntimeError(tr("runtime", "Coordinator did not confirm installation"))
     os.environ.pop("MARVIN_UPDATE_PROBE", None)
 
 
@@ -1197,7 +1204,10 @@ def default_profile(dev):
     return profile_home() / "user"
 
 
+@entrypoint
 def main():
+    from .core import language
+    language.activate(language.system_language())
     multiprocessing.freeze_support()
     parser = argparse.ArgumentParser()
     parser.add_argument("--dev", action="store_true")
@@ -1222,17 +1232,17 @@ def main():
     if (
         args.dev_profile_info or args.export_dev_seed or args.init_dev_profile
     ) and not args.dev:
-        parser.error("Эти команды доступны только для профилей разработки (--dev)")
+        parser.error(tr("runtime", "Commands available only for development profiles (--dev)"))
     if not 1 <= args.port <= 65535:
         parser.error("invalid MCP port")
     managed = update_tx.installed()
     profile = (args.profile or (update_tx.PROFILE if managed and not args.dev else default_profile(args.dev))).resolve()
     if managed and (args.dev or profile != update_tx.PROFILE):
-        parser.error("Установленная копия использует только собственный профиль")
+        parser.error(tr("runtime", "Installed copy requires its own profile"))
     if profile.is_relative_to(update_tx.WORK) or (
         profile.is_relative_to(update_tx.PROFILE.parent) and (not managed or args.dev or profile != update_tx.PROFILE)
     ) or (args.dev and profile == default_profile(False).resolve()):
-        parser.error("Установленный и dev-профили должны быть раздельными")
+        parser.error(tr("runtime", "Installed and development profiles must be separate"))
     # Older supervisors could inherit a completed update from the panel.
     # An active installed journal is still validated under entry.lock below.
     if os.environ.get("MARVIN_UPDATE_PROBE"):
@@ -1244,6 +1254,9 @@ def main():
             except FileNotFoundError:
                 os.environ.pop("MARVIN_UPDATE_PROBE")
     from .updates.admin import handoff
+    # A probe always represents an existing, possibly pre-language installation.
+    probe = os.environ.get("MARVIN_UPDATE_PROBE") and profile == update_tx.PROFILE
+    language.activate("ru" if probe and not (profile / language.FILE).exists() else language.resolve(profile))
     if handoff(args, profile, managed):
         return
     if args.dev:
@@ -1254,7 +1267,7 @@ def main():
 
         if args.export_dev_seed:
             dev_profiles.export_seed(*args.export_dev_seed)
-            print("Создана согласованная копия:", args.export_dev_seed[1].resolve())
+            print(tr("runtime", "Consistent copy created:"), args.export_dev_seed[1].resolve())
             return
         profile = dev_profiles.dev_destination(profile)
         if args.dev_profile_info:
@@ -1271,12 +1284,12 @@ def main():
             return
         if args.init_dev_profile:
             skipped = dev_profiles.initialize_from_seed(args.init_dev_profile, profile)
-            print("Создан профиль разработки:", profile)
+            print(tr("runtime", "Development profile created:"), profile)
             if skipped:
-                print("Требуют отдельного локального решения:", ", ".join(skipped))
+                print(tr("runtime", "Separate local approval required:"), ", ".join(skipped))
             return
         if not (args.status or args.stop or args.audit is not None or args.module):
-            print("Профиль разработки:", profile, file=sys.stderr)
+            print(tr("runtime", "Development profile:"), profile, file=sys.stderr)
     if managed:
         prepare_profile(update_tx.WORK)
     with update_tx.exclusive(update_tx.WORK / "entry.lock", 45000) if managed else nullcontext():
@@ -1290,7 +1303,7 @@ def main():
             if os.environ.get("MARVIN_UPDATE_PROBE"):
                 state = update_tx.read(update_tx.JOURNAL)
                 if state["phase"] != "probe" or state["nonce"] != os.environ["MARVIN_UPDATE_PROBE"]:
-                    raise ValueError("Неизвестный сеанс проверки")
+                    raise ValueError(tr("runtime", "Unknown verification session"))
                 update_tx.require_databases(profile, state["databases"])
             if not (args.status or args.stop or args.audit is not None or args.module or os.environ.get("MARVIN_UPDATE_PROBE")):
                 from .pr_testing.session import installed_entry
@@ -1324,15 +1337,18 @@ def main():
         return
     if not acquired:
         if args.restore:
-            raise ValueError("Перед восстановлением завершите Marvin")
+            raise ValueError(tr("runtime", "Close Marvin before restoring"))
         for attempt in range(30):
             try:
                 ipc.request(profile, "status" if args.headless else "open_ui")
                 return
             except (ConnectionError, FileNotFoundError):
                 time.sleep(0.1)
-        raise RuntimeError("Профиль занят, но runtime не ответил")
+        raise RuntimeError(tr("runtime", "Profile busy and runtime unresponsive"))
     try:
+        from .core import language
+        if not os.environ.get("MARVIN_UPDATE_PROBE"):
+            language.activate(language.resolve(profile, initialize=True))
         handler = RotatingFileHandler(
             profile / "runtime.log", maxBytes=512000, backupCount=3, encoding="utf8"
         )
@@ -1346,7 +1362,7 @@ def main():
             if name not in SCHEMAS or not re.fullmatch(
                 "[0-9a-f]{32}|before-restore|before-v[1-9][0-9]*", backup
             ):
-                parser.error("Укажите имя БД и ID резервной копии")
+                parser.error(tr("runtime", "Specify database name and backup ID"))
             with closing(Store(profile, name)) as store:
                 store.restore(profile / "backups" / backup / store.path.name)
             logger.info("Restored %s", name)

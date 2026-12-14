@@ -1,5 +1,7 @@
 """Codex lifecycle, session ownership and durable task coordination."""
 
+from marvin.core.language import messages, tr
+
 import asyncio
 import hashlib
 import json
@@ -23,50 +25,64 @@ from marvin.core.vision import AuthorizedFrame, VisionCapabilities
 from .app_server import ERRORS, MAX_PNG, TURN_TIMEOUT, AppServer, PolicyFailure
 
 PROBE_PROMPT = "Read the six hexadecimal characters from the image. Return the code and a short observation."
-DIAGNOSTICS = {
-    **ERRORS,
-    "codex_checking": "Выполняется проверка соединения.",
-    "module_disabled": "Модуль Codex выключен.",
-    "timeout": "Истёк срок ожидания App Server.",
-    "stale_target": "После подтверждения изменился источник снимка.",
-    "size_limit": "Размер снимка превышает предел Desktop.",
-    "permission_denied": "Локальный доступ отозван.",
-    "source_unavailable": "Источник недоступен.",
-    "needs_review": "Требуется сверить результат.",
-}
+
+
+@messages
+def DIAGNOSTICS():
+    return {
+        **ERRORS,
+        "codex_checking": tr("codex.module", "Connection check in progress."),
+        "module_disabled": tr("codex.module", "Codex module disabled."),
+        "timeout": tr("codex.module", "App Server timed out."),
+        "stale_target": tr("codex.module", "Capture source changed after approval."),
+        "size_limit": tr("codex.module", "Screenshot exceeds Desktop limit."),
+        "permission_denied": tr("codex.module", "Local access revoked."),
+        "source_unavailable": tr("codex.module", "Source unavailable."),
+        "needs_review": tr("codex.module", "Verify the result."),
+    }
+
+
 TTL = 90
 CHECK_INTERVAL = 60
 BACKOFF = (2, 4, 8, 16, 32, 60)
-STAGES = {
-    "proxy": "Проверка прокси",
-    "locating": "Поиск Codex",
-    "version": "Проверка версии",
-    "starting": "Запуск App Server",
-    "handshake": "Инициализация протокола",
-    "account": "Проверка авторизации",
-    "models": "Получение моделей и reasoning",
-    "limits": "Получение лимитов",
-    "sandbox": "Проверка безопасного режима",
-    "ready": "Готов к работе",
-    "reconnecting": "Переподключение",
-    "error": "Проверка завершена",
-    "off": "Модуль выключен",
-}
-CHECK_HELP = {
-    "startup.config": "App Server отклонил конфигурацию Codex при запуске. Проверьте config.toml штатным CLI.",
-    "startup.access": "App Server сообщил об отказе в доступе при запуске. Проверьте права текущего пользователя.",
-    "process.elevated": "Запустите Marvin из обычной пользовательской сессии Windows.",
-    "account.route": "Конфигурация меняет маршрут учётной записи. Требуется штатный провайдер OpenAI.",
-    "config.notify": "App Server сохранил команду уведомления после отключения уведомлений для процесса Marvin.",
-    "config.plugins_enabled": "App Server сохранил активный плагин после отключения плагинов для процесса Marvin.",
-    "config.mcp_enabled": "App Server не подтвердил отключение пользовательских инструментов в дочернем процессе.",
-    "config.mcp_names": "Регистрацию MCP невозможно безопасно отключить для этого процесса.",
-    "thread.mcp_inventory": "Поток сообщил о доступном или неподтверждённом инструменте MCP.",
-    "thread.cwd": "Рабочий каталог потока отличается от выделенного Marvin.",
-    "thread.sandbox": "Поток не подтвердил доступ только для чтения без сети.",
-    "windows.update_required": "Штатный Windows sandbox сообщает, что требуется обновление через Codex.",
-    "windows.not_ready": "Windows sandbox не готов. Проверьте состояние sandbox в Codex.",
-}
+
+
+@messages
+def STAGES():
+    return {
+        "proxy": tr("codex.module", "Checking proxy"),
+        "locating": tr("codex.module", "Finding Codex"),
+        "version": tr("codex.module", "Checking version"),
+        "starting": tr("codex.module", "Starting App Server"),
+        "handshake": tr("codex.module", "Initialising protocol"),
+        "account": tr("codex.module", "Checking authentication"),
+        "models": tr("codex.module", "Getting models and reasoning levels"),
+        "limits": tr("codex.module", "Getting limits"),
+        "sandbox": tr("codex.module", "Checking safe mode"),
+        "ready": tr("codex.module", "Ready"),
+        "reconnecting": tr("codex.module", "Reconnecting"),
+        "error": tr("codex.module", "Check complete"),
+        "off": tr("codex.module", "Module disabled"),
+    }
+
+
+@messages
+def CHECK_HELP():
+    return {
+        "startup.config": tr("codex.module", "App Server rejected Codex configuration at startup. Check config.toml with the official CLI."),
+        "startup.access": tr("codex.module", "App Server reported access denied at startup. Check current user permissions."),
+        "process.elevated": tr("codex.module", "Start Marvin in a standard Windows user session."),
+        "account.route": tr("codex.module", "Configuration changes the account route. Use the standard OpenAI provider."),
+        "config.notify": tr("codex.module", "App Server retained a notification command after notifications were disabled for Marvin."),
+        "config.plugins_enabled": tr("codex.module", "App Server retained an active plugin after plugins were disabled for Marvin."),
+        "config.mcp_enabled": tr("codex.module", "App Server did not confirm that custom tools are disabled in the child process."),
+        "config.mcp_names": tr("codex.module", "Cannot safely disable MCP registration for this process."),
+        "thread.mcp_inventory": tr("codex.module", "Thread reported an available or unverified MCP tool."),
+        "thread.cwd": tr("codex.module", "Thread working folder differs from Marvin’s assigned folder."),
+        "thread.sandbox": tr("codex.module", "Thread did not confirm read-only access with networking disabled."),
+        "windows.update_required": tr("codex.module", "Windows sandbox requires an update via Codex."),
+        "windows.not_ready": tr("codex.module", "Windows sandbox unavailable. Check sandbox status in Codex."),
+    }
 
 
 @dataclass
@@ -343,15 +359,15 @@ class Codex(Module):
             detail = CHECK_HELP.get(self.detail_code)
             if ".feature." in self.detail_code:
                 detail = (
-                    "Не подтверждено отключение возможности "
+                    tr("codex.module", "Could not confirm disabling ")
                     + self.detail_code.rsplit(".", 1)[-1]
                     + "."
                 )
             elif not detail and self.detail_code.startswith("config."):
                 detail = (
-                    "App Server не подтвердил значение "
+                    tr("codex.module", "App Server did not confirm the value ")
                     + self.detail_code[7:]
-                    + " для процесса Marvin."
+                    + tr("codex.module", " for the Marvin process.")
                 )
             return " ".join(
                 part for part in (base, detail, f"[{self.detail_code}]") if part

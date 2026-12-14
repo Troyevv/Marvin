@@ -172,7 +172,7 @@ Item {
                 required property int index
                 objectName:map.portrait?"":"atlasZoom"+index
                 text:modelData;typeSize:18;implicitWidth:31;implicitHeight:28;leftPadding:1;rightPadding:1
-                hint:["Увеличить","Уменьшить","Сбросить вид · Home"][index]
+                hint:[qsTranslate("AtlasMap", "Zoom in"),qsTranslate("AtlasMap", "Zoom out"),qsTranslate("AtlasMap", "Reset view · Home")][index]
                 onClicked:index===2?map.resetView():map.magnify(index?1/1.25:1.25,map.width/2,map.height/2)
             }
         }

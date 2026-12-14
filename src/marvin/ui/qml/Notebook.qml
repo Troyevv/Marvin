@@ -44,11 +44,11 @@ ColumnLayout {
         Layout.fillWidth: true
         SectionTitle {
             Layout.fillWidth: true
-            title: "Личный справочник"
-            subtitle: "Пользовательские записи хранятся отдельно от телеметрии."
+            title: qsTranslate("Notebook", "Personal notebook")
+            subtitle: qsTranslate("Notebook", "User entries are stored separately from telemetry.")
         }
         MarvinButton {
-            text: "Обновить"
+            text: qsTranslate("Notebook", "Refresh")
             onClicked: notebook.loadPage(false)
         }
     }
@@ -59,7 +59,7 @@ ColumnLayout {
         columns: notebook.width > 600 ? 2 : 1
         columnSpacing: 20
         Tabs {
-            labels: ["Записи", "Архив"]
+            labels: [qsTranslate("Notebook", "Entries"), qsTranslate("Notebook", "Archive")]
             selected: notebook.archived ? 1 : 0
             onPick: index => notebook.archived = index === 1
             Layout.preferredWidth: 180
@@ -70,13 +70,13 @@ ColumnLayout {
             Layout.preferredWidth: Math.min(320, notebook.width)
             maximumLength: 256
             onTextChanged: debounce.restart()
-            placeholderText: "Система, ресурс или текст записи"
+            placeholderText: qsTranslate("Notebook", "System, resource or entry text")
         }
         Choice {
             id: category
             Layout.columnSpan: parent.columns
             Layout.fillWidth: true
-            model: ["Все категории"].concat(notebook.cards.map(e => e.category).filter((v,i,a) => v && a.indexOf(v) === i))
+            model: [qsTranslate("Notebook", "All categories")].concat(notebook.cards.map(e => e.category).filter((v,i,a) => v && a.indexOf(v) === i))
 
         }
     }
@@ -95,7 +95,7 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth: true
                     Badge {
-                        text: modelData.category || "Заметки"
+                        text: modelData.category || qsTranslate("Notebook", "Notes")
                     }
                     Item {
                         Layout.fillWidth: true
@@ -124,13 +124,13 @@ ColumnLayout {
     }
     MarvinButton {
         visible: notebook.cursor.length > 0
-        text: "Следующая страница"
+        text: qsTranslate("Notebook", "Next page")
         onClicked: notebook.loadPage(true)
     }
     Notice {
         Layout.fillWidth: true
         visible: !!notebook.problem || notebook.loading || !notebook.selectedRows.length
         warning: !!notebook.problem
-        message: notebook.problem ? Theme.error(notebook.problem) : notebook.loading ? "Чтение справочника…" : "Записей по выбранному фильтру нет."
+        message: notebook.problem ? Theme.error(notebook.problem) : notebook.loading ? qsTranslate("Notebook", "Reading notebook…") : qsTranslate("Notebook", "No entries match this filter.")
     }
 }

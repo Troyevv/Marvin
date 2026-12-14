@@ -1,5 +1,7 @@
 """Loopback-only MCP and small local probes for the Linux composition."""
 
+from marvin.core.language import tr
+
 import asyncio
 import os
 import secrets
@@ -62,7 +64,7 @@ def route_secret(path):
         info = os.fstat(fd)
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
                 or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600):
-            raise PermissionError("Небезопасный файл секрета маршрута")
+            raise PermissionError(tr("server.transport", "Unsafe route secret file"))
         return read_key(stream)
 
 

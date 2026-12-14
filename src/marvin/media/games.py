@@ -1,5 +1,7 @@
 """Match only a foreground executable, never infer a title from fullscreen."""
 
+from marvin.core.language import tr
+
 from pathlib import PureWindowsPath
 
 BUILTIN = {"elitedangerous64.exe": "Elite Dangerous", "elitedangerous.exe": "Elite Dangerous",
@@ -10,7 +12,7 @@ def profile(path, title):
     file = PureWindowsPath(path)
     if (not file.is_absolute() or len(file.drive) != 2 or file.suffix.lower() != ".exe"
             or ".." in file.parts or not title.strip()):
-        raise ValueError("Выберите локальный файл игры .exe и укажите название.")
+        raise ValueError(tr("media.games", "Select a local game .exe and enter a name."))
     return str(file).casefold(), title.strip()
 
 

@@ -1,5 +1,7 @@
 """Gateway bindings for the built-in Desktop subsystem."""
 
+from marvin.core.language import tr
+
 import asyncio
 import base64
 import json
@@ -14,9 +16,8 @@ from .probe import READ, Result, result
 
 
 class MCPRecipient:
-    label = "Неизвестный получатель · ответ на текущий запрос MCP"
-
     def __init__(self, response_format):
+        self.label = tr("mcp.desktop_tools", "Unknown recipient · response to the current MCP request")
         self.response_format = response_format
         self.destination = Destination("mcp_reply", uuid4().hex, self.label)
 

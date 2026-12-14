@@ -16,14 +16,14 @@ FlightFrame {
     Component.onCompleted:Qt.callLater(reveal)
     ColumnLayout {
         anchors.fill:parent;anchors.margins:12;spacing:5
-        Txt { text:"ДЛИНА УЧАСТКОВ  ·  СВ. Л.";size:13;font.letterSpacing:1;color:FlightTheme.bright;Layout.fillWidth:true }
+        Txt { text:qsTranslate("FlightLegs", "LEG DISTANCES  ·  LY");size:13;font.letterSpacing:1;color:FlightTheme.bright;Layout.fillWidth:true }
         Item {
             Layout.fillWidth:true;Layout.fillHeight:true
             Repeater {
                 model:4
                 Rectangle { required property int index;width:parent.width;height:1;y:(parent.height-24)*index/3+4;color:FlightTheme.edge;opacity:.5 }
             }
-            Txt { visible:!graph.legs.length;anchors.centerIn:parent;text:"Нет данных об участках";size:15;color:FlightTheme.muted }
+            Txt { visible:!graph.legs.length;anchors.centerIn:parent;text:qsTranslate("FlightLegs", "No leg data");size:15;color:FlightTheme.muted }
             ListView {
                 id:chart;objectName:"flightLegs";anchors.fill:parent;clip:true
                 orientation:ListView.Horizontal;boundsBehavior:Flickable.StopAtBounds
@@ -37,7 +37,7 @@ FlightFrame {
                     objectName:"flightLeg_"+modelData.index
                     width:Math.max(94,chart.width/Math.max(1,chart.count));height:chart.height
                     hoverEnabled:true
-                    Accessible.name:(modelData.name || "Система")+" · "+FlightTheme.number(modelData.leg_ly," св. л.")
+                    Accessible.name:(modelData.name || qsTranslate("FlightLegs", "System"))+" · "+FlightTheme.number(modelData.leg_ly,qsTranslate("FlightLegs", " ly"))
                     onClicked:panel.selectFlightNode(modelData.key)
                     background:Rectangle {
                         color:bar.selected || bar.hovered ? Qt.rgba(FlightTheme.ink.r,FlightTheme.ink.g,FlightTheme.ink.b,bar.down?.24:.11):"transparent"

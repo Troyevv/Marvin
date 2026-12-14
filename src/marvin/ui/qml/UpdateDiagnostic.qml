@@ -5,7 +5,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: details
     required property string report
-    property string accessibleTitle: "Диагностика обновления"
+    property string accessibleTitle: qsTranslate("UpdateDiagnostic", "Update diagnostics")
     property bool expanded: false
     property string feedback: ""
     onReportChanged: feedback = ""
@@ -14,18 +14,18 @@ ColumnLayout {
         Layout.fillWidth: true; spacing: 8
         MarvinButton {
             objectName: "toggleUpdateDiagnostic"
-            text: details.expanded ? "Скрыть сведения" : "Технические сведения"
+            text: details.expanded ? qsTranslate("UpdateDiagnostic", "Hide details") : qsTranslate("UpdateDiagnostic", "Technical information")
             variant: "link"
             onClicked: details.expanded = !details.expanded
         }
         MarvinButton {
             objectName: "copyUpdateDiagnostic"
-            text: "Скопировать диагностику"
+            text: qsTranslate("UpdateDiagnostic", "Copy diagnostics")
             variant: "link"
             onClicked: {
                 details.expanded = true
                 details.feedback = panel.copyUpdateDiagnostic(details.report)
-                    ? "Диагностика скопирована" : "Буфер недоступен. Выделите текст вручную."
+                    ? qsTranslate("UpdateDiagnostic", "Diagnostics copied") : qsTranslate("UpdateDiagnostic", "Clipboard unavailable. Select text manually.")
             }
         }
     }

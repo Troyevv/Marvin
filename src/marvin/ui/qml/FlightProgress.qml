@@ -39,7 +39,7 @@ Item {
             Glyph { anchors.horizontalCenter:parent.horizontalCenter;symbol:dial.route.status==="arrived"?"check-circle":"rocket";width:parent.width*.21;height:width;color:dial.ink }
             Txt { width:parent.width;horizontalAlignment:Text.AlignHCenter;size:Math.min(42,face.width*.24);strong:true;font.family:FlightTheme.digits;color:FlightTheme.paper
                 text:FlightTheme.number(dial.route.remaining_jumps);fontSizeMode:Text.HorizontalFit;minimumPixelSize:16;wrapMode:Text.NoWrap }
-            Txt { width:parent.width;horizontalAlignment:Text.AlignHCenter;size:13;color:FlightTheme.bright;text:"ОСТАЛОСЬ" }
+            Txt { width:parent.width;horizontalAlignment:Text.AlignHCenter;size:13;color:FlightTheme.bright;text:qsTranslate("FlightProgress", "REMAINING") }
         }
     }
 }

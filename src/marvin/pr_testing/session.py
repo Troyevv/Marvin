@@ -1,4 +1,6 @@
 """Short-lived coordinator belonging to the installed build, outside every candidate."""
+
+from marvin.core.language import tr
 import hashlib
 import os
 import shutil
@@ -62,7 +64,7 @@ def reopen():
                 # Qt can append the application display name, e.g. " - COVAS".
                 if (win32process.GetWindowThreadProcessId(hwnd)[1] == pid
                         and win32gui.IsWindowVisible(hwnd)
-                        and win32gui.GetWindowText(hwnd).partition(" - ")[0] == "Marvin · Приёмка PR"):
+                        and win32gui.GetWindowText(hwnd).partition(" - ")[0] == tr("pr_testing.session", "Marvin · PR Testing")):
                     found.append(hwnd)
             except pywintypes.error:
                 pass  # An unrelated window disappeared during enumeration.
@@ -168,9 +170,9 @@ def _startup(proc):
     if reply == b"ready":
         return
     if reply == b"busy":
-        raise ValueError("Окно приёмки PR уже открыто или заблокировано. Проверьте окна Marvin (session.lock).")
+        raise ValueError(tr("pr_testing.session", "PR Testing already open or locked. Check Marvin windows (session.lock)."))
     code = reply.decode("ascii") if re.fullmatch(rb"[A-Za-z]+/[A-Za-z]+/[0-9]+", reply) else f"exit/{proc.poll()}"
-    raise ValueError(f"Не удалось открыть окно приёмки PR ({code}). Проверьте доступ к папке pr-testing.")
+    raise ValueError(tr("pr_testing.session", "Could not open PR Testing ({0}). Check access to pr-testing folder.").format(code))
 
 
 def _launch_environment():
@@ -183,7 +185,7 @@ def _launch_environment():
 
 def open_window(theme, token):
     if not tx.installed():
-        raise ValueError("Режим доступен в установленной версии Marvin")
+        raise ValueError(tr("pr_testing.session", "Requires installed Marvin"))
     try:
         prepare_profile(ROOT)
         if reopen():
@@ -198,7 +200,7 @@ def open_window(theme, token):
             _startup(proc)
     except OSError as exc:
         detail = diagnostic("launch", exc)
-        raise ValueError(f"Не удалось запустить приёмку PR ({detail}). Проверьте доступ к папке pr-testing.") from None
+        raise ValueError(tr("pr_testing.session", "Could not start PR Testing ({0}). Check access to pr-testing folder.").format(detail)) from None
 
 
 def local_only(bundle):
@@ -216,12 +218,12 @@ def local_only(bundle):
             "c1c57bf6136804bc7beb3a9c3fd7778e62cb81aa549d34c691e52f61c5366cfb"
         ):
             return True
-    raise ValueError("Нельзя гарантировать изоляцию Dot Events в этой сборке. Выберите другую ревизию.")
+    raise ValueError(tr("pr_testing.session", "Cannot guarantee Dot Events isolation in this build. Choose another revision."))
 
 
 def offline_profile(profile):
     if not (profile / MARKER).is_file() or profile.resolve() == tx.PROFILE.resolve():
-        raise ValueError("Ожидалась изолированная копия профиля")
+        raise ValueError(tr("pr_testing.session", "Expected an isolated profile copy"))
     for path in profile.iterdir():
         if (path.name.casefold() in {"settings.json", "connection-commit.json"}
                 or path.match("settings.*.json") or path.match("key-*.dpapi")):
@@ -294,7 +296,7 @@ def check_profile(build, bundle, *, active=False):
     try:
         return preflight(build, bundle)
     except StorageError as exc:
-        outcome = "Текущий тест продолжается." if active else "Рабочий Marvin продолжает работу."
+        outcome = tr("pr_testing.session", "Current test continues.") if active else tr("pr_testing.session", "Production Marvin is still running.")
         detail = f"{exc} {outcome}"
         try:
             report = tx.read(REPORT) if REPORT.is_file() else {}
@@ -325,7 +327,7 @@ def stop_test(child, profile):
 
 
 def monitor(build, bundle, profile, port, expected, incoming, notify):
-    notify("Запуск тестовой сборки")
+    notify(tr("pr_testing.session", "Starting test build"))
     child = launch_test(bundle, profile, port)
     try:
         deadline = time.monotonic() + 90
@@ -333,7 +335,7 @@ def monitor(build, bundle, profile, port, expected, incoming, notify):
         while child.poll() is None and not RETURN.exists():
             if runtime_pid is None:
                 if time.monotonic() >= deadline:
-                    raise ValueError("Тестовая сборка не подтвердила запуск окна и runtime")
+                    raise ValueError(tr("pr_testing.session", "Test build did not confirm window and runtime startup"))
                 try:
                     state = ipc.request(profile, "status")
                 except (ConnectionError, FileNotFoundError, TimeoutError):
@@ -341,7 +343,7 @@ def monitor(build, bundle, profile, port, expected, incoming, notify):
                     continue
                 missing = expected.difference(item["name"] for item in state["storage"])
                 if missing:
-                    raise StorageError("Не открыты хранилища " + ", ".join(map(module_name, sorted(missing))) + ".")
+                    raise StorageError(tr("pr_testing.session", "Data stores not open ") + ", ".join(map(module_name, sorted(missing))) + ".")
                 if state["ui_pid"] and state["mcp"] == "listening":
                     panel_pid = psutil.Process(state["ui_pid"])
                     runtime_pid = psutil.Process(state["pid"])
@@ -351,18 +353,18 @@ def monitor(build, bundle, profile, port, expected, incoming, notify):
                         ipc.request(profile, "open_ui")
                     except ValueError:
                         pass
-                    notify(f"Тестовый режим · PR #{build.pr} · {build.version}")
+                    notify(tr("pr_testing.session", "Test mode · PR #{0} · {1}").format(build.pr, build.version))
             elif not runtime_pid.is_running() or not panel_pid.is_running():
-                raise ValueError("Тестовый runtime завершился")
+                raise ValueError(tr("pr_testing.session", "Test runtime exited"))
             try:
                 return incoming.get(timeout=.35)
             except queue.Empty:
                 pass
         if not RETURN.exists():
-            raise ValueError("Тестовая сборка завершилась")
+            raise ValueError(tr("pr_testing.session", "Test build exited"))
     finally:
         try:
-            notify("Остановка тестовой сборки")
+            notify(tr("pr_testing.session", "Stopping test build"))
         finally:
             stop_test(child, profile)
 
@@ -382,7 +384,7 @@ def _launch_identity(pid):
                     info(token, sec.TokenElevationType), bool(info(token, sec.TokenElevation)),
                     sid.GetSubAuthority(sid.GetSubAuthorityCount() - 1))
     except pywintypes.error as exc:
-        raise PermissionError("Не удалось проверить права процесса Marvin.") from exc
+        raise PermissionError(tr("pr_testing.session", "Could not verify Marvin process privileges.")) from exc
 
 
 def _same_launch(status, original):
@@ -407,13 +409,13 @@ def product_ready(original=None):
 
 def confirm_product(original=None):
     if not product_ready(original):
-        raise ReturnError("Откройте штатный ярлык Marvin и повторите проверку.")
+        raise ReturnError(tr("pr_testing.session", "Open the standard Marvin shortcut and retry."))
     ipc.request(tx.PROFILE, "open_ui")
 
 
 def restore_product(port, original=None):
     if original is not None and _launch_identity(os.getpid()) != original:
-        raise ReturnError("Изменились права переключателя. Откройте штатный ярлык Marvin.")
+        raise ReturnError(tr("pr_testing.session", "Switcher privileges changed. Open the standard Marvin shortcut."))
     launch_product(port)
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
@@ -422,7 +424,7 @@ def restore_product(port, original=None):
             return
         except (OSError, ValueError):
             time.sleep(.3)
-    raise ReturnError("Откройте штатный ярлык Marvin и повторите проверку.")
+    raise ReturnError(tr("pr_testing.session", "Open the standard Marvin shortcut and retry."))
 
 
 def run_session(first, incoming, token, notify):
@@ -431,32 +433,31 @@ def run_session(first, incoming, token, notify):
     check_profile(*first)
     original = _launch_identity(os.getpid()) if tx.installed() else None
     if original is not None and not _same_launch(ipc.request(tx.PROFILE, "status"), original):
-        raise LaunchError("Права переключателя и рабочего Marvin не совпадают или не подтверждены. "
-                          "Рабочий сеанс сохранён. Откройте приёмку из основной панели.")
+        raise LaunchError(tr("pr_testing.session", "Switcher and production Marvin privileges differ or are unverified. Production session retained. Open PR Testing from the main panel."))
     session_id = uuid4().hex
     history = []
     with tx.exclusive(tx.WORK / "entry.lock", 5000):
         if tx.JOURNAL.exists() or ACTIVE.exists():
-            raise ValueError("Уже идёт переключение или обновление")
+            raise ValueError(tr("pr_testing.session", "Switch or update already in progress"))
         tx.write(ACTIVE, {"id": session_id})
     port = 8765
     stopped = ROOT / (session_id + ".stopped")
-    result = "Возврат по запросу"
+    result = tr("pr_testing.session", "Return requested")
     restored = False
     try:
-        notify("Завершение работы продуктового Marvin")
+        notify(tr("pr_testing.session", "Closing production Marvin"))
         state = ipc.request(tx.PROFILE, "pr_handoff", panel_token=token, session=session_id)
         port = state["port"]
         with tx.exclusive(tx.PROFILE / "runtime.lock", 90000):
             if not stopped.exists():
-                raise ValueError("Рабочий Marvin не подтвердил остановку модулей")
+                raise ValueError(tr("pr_testing.session", "Production Marvin did not confirm module shutdown"))
             current = first
             while current and not RETURN.exists():
                 build, bundle = current
                 started = time.monotonic()
                 with workspace() as tmp:
                     profile = tmp / "profile"
-                    notify("Копирование закрытого рабочего профиля")
+                    notify(tr("pr_testing.session", "Copying closed production profile"))
                     size = copy_profile(tx.PROFILE, profile)
                     if RETURN.exists():
                         break
@@ -465,9 +466,9 @@ def run_session(first, incoming, token, notify):
                                  artifact=build.artifact, bytes=size)
                     history.append(entry)
                     def status(message):
-                        if message.startswith("Тестовый режим"):
+                        if message.startswith(tr("pr_testing.session", "Test mode")):
                             if offline:
-                                message += " · без туннеля"
+                                message += tr("pr_testing.session", " · no tunnel")
                             entry["startup_seconds"] = round(time.monotonic() - started, 2)
                             tx.write(REPORT, dict(builds=history, result=message))
                         notify(message)
@@ -485,11 +486,11 @@ def run_session(first, incoming, token, notify):
         with tx.exclusive(tx.WORK / "entry.lock", 45000):
             ACTIVE.unlink(missing_ok=True)
         try:
-            notify("Возврат к рабочей версии")
+            notify(tr("pr_testing.session", "Returning to production"))
             restore_product(port, original)
             restored = True
         except Exception as exc:
-            result = "Возврат пока не подтверждён. Откройте штатный ярлык Marvin и повторите проверку."
+            result = tr("pr_testing.session", "Return unconfirmed. Open the standard Marvin shortcut and retry.")
             raise ReturnError(result) from exc
         finally:
             stopped.unlink(missing_ok=True)

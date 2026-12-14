@@ -1,5 +1,7 @@
 """System file capabilities; metadata snapshots are process-local and native."""
 
+from marvin.core.language import tr
+
 import asyncio
 import base64
 import time
@@ -86,7 +88,7 @@ class Files:
         offset,
         length,
         *,
-        recipient="Ответ на текущий запрос MCP",
+        recipient=None,
         scope_id=None,
     ):
         epoch = self.check("system_file_read")
@@ -115,7 +117,7 @@ class Files:
                 dict(
                     file=path,
                     byte_range=f"{offset} + {length}",
-                    recipient=recipient,
+                    recipient=recipient if recipient is not None else tr("system.file_service", "Response to the current MCP request"),
                 ),
             )
             if accepted is not True:

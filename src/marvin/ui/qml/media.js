@@ -4,9 +4,9 @@
 var badges = {spotify:{icon:"media-spotify",color:"#15d670"}}
 
 function duration(ms) {
-    if (!ms) return "0 мин"
+    if (!ms) return qsTranslate("media", "0 min")
     var h = Math.floor(ms/3600000), m = Math.floor(ms/60000)%60
-    return (h ? h + " ч " : "") + (h || m ? m + " мин" : Math.floor(ms/1000) + " с")
+    return (h ? h + qsTranslate("media", " h ") : "") + (h || m ? m + qsTranslate("media", " min") : Math.floor(ms/1000) + qsTranslate("media", " s"))
 }
 function clock(ms) {
     if (ms == null) return "—"

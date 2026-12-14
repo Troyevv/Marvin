@@ -1,10 +1,13 @@
 """Portable release-note format shared by the publisher and installed readers."""
 from datetime import date
+from functools import cache
+from pathlib import Path
 import hashlib
 import json
 import re
 import unicodedata
 
+ENGLISH = "release-notes-en-v1.json"
 ASSET = "release-notes-v1.json"
 LIMIT = 2 * 1024 * 1024
 CATEGORIES = {"important": "Важные изменения", "known_issue": "Известные ограничения",
@@ -155,3 +158,28 @@ def legacy_summary(doc):
             break
         lines.append(line)
     return lines + [LEGACY_HINT]
+
+
+@cache
+def local_translations():
+    return decode(Path(__file__).with_name("release-notes.en.json").read_bytes())
+
+
+def english_resource(doc):
+    translations = {key: row for key, row in local_translations().items()
+                    if key in doc["owners"] and doc["owners"][key][1] == row[0]}
+    return dict(schema=1, package=doc["package"], version=doc["version"], revision=doc["revision"],
+                manifest=doc["manifest"], translations=translations)
+
+
+def validate_english(resource, doc):
+    require(isinstance(resource, dict) and set(resource) == {
+        "schema", "package", "version", "revision", "manifest", "translations"})
+    require(all(resource[k] == doc[k] for k in ("schema", "package", "version", "revision", "manifest")))
+    require(type(resource["schema"]) is int and resource["manifest"] is not None)
+    translations = resource["translations"]
+    require(isinstance(translations, dict))
+    for key, row in translations.items():
+        require(key in doc["owners"] and isinstance(row, list) and len(row) == 3
+                and doc["owners"][key][1] == row[0] and prose(row[1], 120) and prose(row[2], 600))
+    return translations
