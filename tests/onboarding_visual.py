@@ -98,6 +98,15 @@ def capture(*args):
         click(win, "pauseSetup")
         wait(lambda: win.property("page") == "overview")
         win.go("settings", "", 0)
+        wait(lambda: win.property("page") == "settings")
+        selector = visual_item(win, "languageChoice")
+        for code in ("en", "ru"):
+            panel.chooseLanguage(code)
+            wait(lambda: not panel.savingLanguage and panel.language == code)
+            assert win.property("page") == "settings" and win.property("settingsTab") == 0
+            assert visual_item(win, "languageChoice") == selector
+            assert selector.property("displayText") == ("English" if code == "en" else "Русский")
+            shot(f"settings-{code}")
         click(win, "openOnboarding")
         wait(lambda: page().property("step") == "key")
         panel.preference("assistant", "covas")

@@ -12,12 +12,22 @@ ColumnLayout {
         subtitle: qsTranslate("SettingsPage", "Connection, permissions, response window and data storage.")
 
     }
-    LanguageChoice {}
-    MarvinButton {
-        objectName: "openOnboarding"
-        text: panel.state.onboarding?.mode === "paused" ? qsTranslate("SettingsPage", "Continue setup") : qsTranslate("SettingsPage", "Initial setup")
-        glyph: "plug"
-        onClicked: shell.go("onboarding")
+    GridLayout {
+        Layout.fillWidth: true
+        columns: width >= 580 ? 2 : 1
+        columnSpacing: 28
+        rowSpacing: 12
+        MarvinButton {
+            objectName: "openOnboarding"
+            text: panel.state.onboarding?.mode === "paused" ? qsTranslate("SettingsPage", "Continue setup") : qsTranslate("SettingsPage", "Initial setup")
+            glyph: "plug"
+            onClicked: shell.go("onboarding")
+        }
+        LanguageChoice {
+            Layout.alignment: Qt.AlignRight
+            Layout.preferredWidth: 260
+            Layout.maximumWidth: 300
+        }
     }
     Tabs {
         Layout.fillWidth: true

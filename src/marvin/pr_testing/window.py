@@ -1,6 +1,6 @@
 """Local acceptance window, launched from the installed panel."""
 
-from marvin.core.language import entrypoint
+from marvin.core.language import timestamp, entrypoint
 from marvin.ui.language import qt_tr
 from pathlib import Path
 from datetime import datetime, timezone
@@ -95,7 +95,7 @@ class Acceptance(QObject):
     def explain(self, operation, outcome, action):
         build = self.build
         about = f"PR #{build.pr} · {build.version} · {build.revision[:12]}" if build else qt_tr("pr_testing.window", "PR catalogue")
-        stamp = datetime.now(timezone.utc).strftime("%d.%m.%Y %H:%M UTC")
+        stamp = timestamp(datetime.now(timezone.utc), "%d.%m.%Y %H:%M UTC")
         self.details = "\n".join(("Marvin · " + operation, stamp, about, qt_tr("pr_testing.window", "Step · ") + self.note,
                                   qt_tr("pr_testing.window", "Result · ") + outcome, qt_tr("pr_testing.window", "Next · ") + action))
 

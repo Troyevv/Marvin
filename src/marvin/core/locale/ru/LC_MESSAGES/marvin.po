@@ -684,6 +684,10 @@ msgctxt "edgpt.panel"
 msgid "Bounties claimed"
 msgstr "Получено наград за голову"
 
+msgctxt "updates.history"
+msgid "Breaking change"
+msgstr "Несовместимость"
+
 msgctxt "Descriptors"
 msgid "Briefings, requests and permitted events from this device"
 msgstr "Брифинги, запросы и разрешённые события с этого устройства"
@@ -2148,6 +2152,10 @@ msgctxt "edgpt.outfitting"
 msgid "Fixed"
 msgstr "Фиксированное"
 
+msgctxt "updates.history"
+msgid "Fixes"
+msgstr "Исправления"
+
 msgctxt "edgpt.live_cards"
 msgid "Fleet Carrier transfer"
 msgstr "Перемещение авианосцем"
@@ -2354,6 +2362,14 @@ msgstr "ЦЕЛОСТНОСТЬ"
 msgctxt "Descriptors"
 msgid "Immediate resource-intensive file analysis via MCP"
 msgstr "Немедленный ресурсоёмкий анализ файлов по запросу MCP"
+
+msgctxt "updates.history"
+msgid "Important changes"
+msgstr "Важные изменения"
+
+msgctxt "updates.history"
+msgid "Improvements"
+msgstr "Улучшения"
 
 msgctxt "edgpt.panel"
 msgid "In available history"
@@ -2623,6 +2639,10 @@ msgstr "Король"
 msgctxt "edgpt.ranks"
 msgid "Knight"
 msgstr "Рыцарь"
+
+msgctxt "updates.history"
+msgid "Known issues"
+msgstr "Известные ограничения"
 
 msgctxt "edgpt.panel"
 msgid "Last session"
@@ -2933,6 +2953,10 @@ msgctxt "updates.result"
 msgid "Migrate data"
 msgstr "Миграция данных"
 
+msgctxt "updates.history"
+msgid "Migration"
+msgstr "Миграция"
+
 msgctxt "updates.transaction"
 msgid "Migration requires a current update of installed Marvin"
 msgstr "Миграция доступна только для текущего обновления установленной копии"
@@ -3104,6 +3128,10 @@ msgstr "Состояние сети"
 msgctxt "Descriptors"
 msgid "Network status and listening ports"
 msgstr "Состояние сети и слушающие порты"
+
+msgctxt "updates.history"
+msgid "New"
+msgstr "Новое"
 
 msgctxt "mcp.gateway"
 msgid "New briefing available. Read it again and review the cards being changed."
@@ -3324,6 +3352,10 @@ msgstr "Откройте «Восстановление Marvin» из меню �
 msgctxt "dot.service"
 msgid "Open source"
 msgstr "Открыть источник"
+
+msgctxt "updates.history"
+msgid "Open the original release notes on GitHub for details."
+msgstr "Подробности доступны в исходных примечаниях к выпуску на GitHub."
 
 msgctxt "pr_testing.session"
 msgid "Open the standard Marvin shortcut and retry."
@@ -3951,6 +3983,10 @@ msgctxt "updates.feed"
 msgid "Release metadata too large"
 msgstr "Превышен размер метаданных релиза"
 
+msgctxt "updates.history"
+msgid "Release notes in Russian only"
+msgstr "Примечания к выпуску доступны только на русском языке"
+
 msgctxt "edgpt.live"
 msgid "Remaining"
 msgstr "Остаток"
@@ -4042,6 +4078,10 @@ msgstr "Ответ превысил лимит или нарушил схему.
 msgctxt "system.file_service"
 msgid "Response to current MCP request"
 msgstr "Ответ на текущий запрос MCP"
+
+msgctxt "updates.history"
+msgid "Restart"
+msgstr "Перезапуск"
 
 msgctxt "updates.result"
 msgid "Restart"

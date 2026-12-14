@@ -1,6 +1,6 @@
 """Read the control centre's active tab from one committed game edition."""
 
-from marvin.core.language import current, tr
+from marvin.core.language import timestamp, current, tr
 from .player_labels import material_names
 from marvin.core.language import messages
 
@@ -27,7 +27,7 @@ def CATEGORIES():
 
 def local_time(stamp):
     try:
-        return datetime.fromisoformat(stamp).astimezone().strftime("%d.%m.%Y · %H:%M")
+        return timestamp(datetime.fromisoformat(stamp).astimezone(), "%d.%m.%Y · %H:%M")
     except (TypeError, ValueError, OverflowError):
         return None
 

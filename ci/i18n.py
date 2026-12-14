@@ -178,12 +178,43 @@ def game():
     print("Game IDs", total, "EDEXO species", len(species))
 
 
+def delivery():
+    from marvin import release_notes as notes
+
+    translations = notes.local_translations()
+    ids = set()
+    for path in Path("changes").glob("*/*.json"):
+        item = notes.fragment(notes.decode(path.read_bytes()))
+        key = item["id"]
+        ids.add(key)
+        if key in translations:
+            digest, title, detail = translations[key]
+            check(digest == notes.checksum(notes.encode(item)), key, "stale release translation")
+            notes.fragment(dict(item, title=title, detail=detail))
+            validate(key, title, item["title"])
+            validate(key, detail, item["detail"])
+    same("release translations", ids, translations.keys())
+    launcher = Path("packaging/launcher/Marvin.cpp").read_text("utf8")
+    pairs = re.findall(r'startup_error\(L"(.+?)",\s*L"(.+?)",', launcher)
+    check(launcher.count("startup_error(") == len(pairs) + 1 and len(pairs) >= 3, "launcher translations")
+    check(launcher.count("MessageBox") == 1, "launcher dialogs must use startup_error")
+    for en, escaped in pairs:
+        ru = escaped.encode("ascii").decode("unicode_escape")
+        validate("launcher", en, ru)
+        check(CYRILLIC.search(ru), en, "missing Russian launcher text")
+    for script in Path("packaging").glob("windows-*.ps1"):
+        text = script.read_text("utf8")
+        check(not re.search(r"(?i)MessageBox|ShowDialog|Read-Host", text), script, "uncatalogued dialog")
+    print("Release notes", len(ids), "launcher errors", len(pairs))
+
+
 def main(build):
     paths, keys, installer, literals = sources()
     qt(paths, build)
     gettext_catalog(PO, keys, build)
     gettext_catalog(DEPLOY / "install.ru.po", installer, build)
     game()
+    delivery()
     approved = json.loads(Path("ci/i18n-literals.json").read_bytes())
     same("literal exemption", literals, {(path, field, value) for path, field, value, reason in approved if reason})
     if errors:

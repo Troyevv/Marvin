@@ -345,7 +345,7 @@ class PublishTests(unittest.TestCase):
                         str(directory), version, revision, str(history)], check=True,
                        env=dict(os.environ, MARVIN_SIGNING_KEY=base64.b64encode(key.private_bytes_raw()).decode()))
         with patch.dict(os.environ, MARVIN_UPDATE_PUBLIC_KEY=public.decode()):
-            for name in ("marvin-update.json.sig", release.notes.ASSET + ".sig"):
+            for name in ("marvin-update.json.sig", release.notes.ASSET + ".sig", release.notes.ENGLISH + ".sig"):
                 path = directory / name
                 original = path.read_bytes()
                 path.write_bytes(base64.b64encode(bytes(64)))
@@ -356,7 +356,7 @@ class PublishTests(unittest.TestCase):
                 path.write_bytes(original)
             release.publish(*args)
             self.assertFalse(self.releases[version]["draft"])
-            self.assertEqual(len(self.releases[version]["assets"]), 9)
+            self.assertEqual(len(self.releases[version]["assets"]), 11)
 
         from marvin.updates import feed
 

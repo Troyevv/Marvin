@@ -330,8 +330,14 @@ class AcceptanceTest(unittest.TestCase):
         grant_ids = PolicyFiles(path, CATALOG.bindings).saved.grant_ids
         (source/'instance.json').write_text('fixture')
         (source/'key-tunnel_test.dpapi').write_bytes(b'sealed test bytes')
+        from marvin.core import language
+        language.save(source, "en")
         before = tx.inventory(source)
         session.copy_profile(source, target)
+        self.assertEqual(language.resolve(target), "en")
+        language.save(target, "ru")
+        self.assertEqual(language.resolve(target), "ru")
+        self.assertEqual(language.resolve(source), "en")
         self.assertEqual(tx.inventory(source), before)
         self.assertFalse((target/'instance.json').exists())
         self.assertEqual((target/'key-tunnel_test.dpapi').read_bytes(), b'sealed test bytes')

@@ -1,5 +1,5 @@
 
-from marvin.core.language import tr
+from marvin.core.language import timestamp, tr
 import asyncio
 import logging
 import os
@@ -18,7 +18,7 @@ from marvin.core.config import atomic_write, prepare_profile
 from marvin.version import application_version
 from marvin import release_notes as notes
 from .result import diagnostic, error_code, present
-from .history import History, history_page, page_rows
+from .history import display_rows, History, history_page, page_rows
 from . import transaction as tx
 from .feed import MANIFEST, UpdateError, client, discover, download, http_reason, signed_release, version_key, digest
 
@@ -87,6 +87,9 @@ class Updates:
 
     def snapshot(self, core, ui, modules, tunnel):
         view = self.view.copy()
+        for key in ("historyPage", "offerStory", "installedStory", "whatsNew"):
+            if key in view and "rows" in view[key]:
+                view[key] = dict(view[key], rows=display_rows(view[key]["rows"]))
         if self.operation:
             requests = self.host.requests
             tunnel = dict(tunnel, disabled=self.host.tunnel.user_disconnected)
@@ -197,10 +200,10 @@ class Updates:
         except (FileNotFoundError, httpx.HTTPStatusError) as error:
             if manifest or isinstance(error, httpx.HTTPStatusError) and error.response.status_code != 404:
                 raise
-            return history.legacy(version, revision, http)
+            return [dict(row, legacy=True) for row in history.legacy(version, revision, http)]
         channel = self.view["channel"] if scope == "offer" else ("Preview" if "-preview." in version else "Stable")
         groups = history.interval(doc, current if scope == "offer" else None, channel, http)
-        return page_rows(groups, doc.get("dates"))
+        return page_rows(groups, doc.get("dates"), history.translations(doc, http))
 
     def read_operation(self):
         # The previous release owns the worker. Older workers only wrote a
@@ -257,7 +260,7 @@ class Updates:
             try:
                 doc = store.read(version, revision=revision)
             except FileNotFoundError:
-                rows = store.legacy(version, revision)
+                rows = [dict(row, legacy=True) for row in store.legacy(version, revision)]
                 date = ""
             else:
                 channel = receipt.get("channel") or self.view["channel"]
@@ -347,7 +350,7 @@ class Updates:
                     reason = "connection" if isinstance(exc, httpx.HTTPError) else "metadata"
                 await self.observation(update_check, channel, reason, status)
             raise
-        self.view["checked"] = datetime.now().astimezone().strftime("%d.%m.%Y %H:%M")
+        self.view["checked"] = timestamp(datetime.now().astimezone())
         self.retry = None
         if staged:
             if latest and version_key(latest[0].version) > version_key(self.view["target"]):
@@ -390,7 +393,7 @@ class Updates:
         else:
             store = History(tx.WORK / "history", (tx.CURRENT / "update-key.txt").read_bytes())
             rows = await asyncio.to_thread(store.legacy, release.version, supplied=self.offer[1:])
-            self.set_story("offer", rows)
+            self.set_story("offer", [dict(row, legacy=True) for row in rows])
             self.preferences["historyTarget"] = self.view["historyTarget"] = release.version
             self.view["offerNotice"] = tr("updates.service", "Legacy description format.")
         self.preferences["checked"] = self.view["checked"]

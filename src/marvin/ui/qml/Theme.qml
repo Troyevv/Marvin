@@ -30,7 +30,7 @@ QtObject {
         const d = new Date(value);
         return d.toDateString() === new Date().toDateString()
             ? d.toLocaleTimeString(Qt.locale(Qt.uiLanguage || "ru_RU"), "HH:mm:ss")
-            : d.toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "dd.MM.yy HH:mm:ss");
+            : d.toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), Qt.uiLanguage.startsWith("en") ? "yyyy-MM-dd HH:mm:ss" : "dd.MM.yy HH:mm:ss");
     }
     function outcome(s) {
         return ({received:qsTranslate("Theme", "Received"), succeeded:qsTranslate("Theme", "Completed"), failed:qsTranslate("Theme", "Tool error"),permission_denied:qsTranslate("Theme", "Access blocked")})[s] || (s ? error(s) : "—");

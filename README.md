@@ -1,3 +1,5 @@
+[Русский](README.md) · [English](README.en.md)
+
 <div align="center">
   <h1><img src="docs/design/r1.4/identity/approved/marvin-icon.svg" width="48" align="middle" alt=""> Marvin</h1>
   <p><strong>Управляйте Windows и следите за полётом в Elite Dangerous.</strong><br>Подключите ChatGPT, когда нужна помощь с вашим ПК. Доступ к данным и действиям задаёте вы.</p>

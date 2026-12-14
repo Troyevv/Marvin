@@ -247,4 +247,3 @@ msgstr "Имя пользователя уже занято "
 msgctxt "server.install"
 msgid "{path} already exists. Check the previous installation"
 msgstr "Уже существует {path}. Проверьте прежнюю установку"
-

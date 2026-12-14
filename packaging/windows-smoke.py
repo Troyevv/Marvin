@@ -42,7 +42,9 @@ def check_bundle(root, version, revision):
     assert hashlib.sha256(PACKAGE.read_bytes()).hexdigest() == MSI_SHA256
     assert pysqlite3.sqlite_version
     package = Path(marvin.__file__).parent
-    for path in ("core/locale/ru/LC_MESSAGES/marvin.mo", "ui/marvin_ru.qm", "edgpt/locales/outfitting.en.json"):
+    for path in ("core/locale/ru/LC_MESSAGES/marvin.mo", "ui/marvin_ru.qm", "release-notes.en.json",
+                 "edgpt/locales/outfitting.en.json", "edgpt/locales/materials.en.json",
+                 "edgpt/locales/commodities.en.json", "edgpt/locales/engineering.en.json"):
         assert (package / path).is_file(), path
     # Load only the library shipped with this installed System package. The full
     # VHDX acceptance exercises its scan API with an ordinary account.

@@ -94,6 +94,12 @@ def entrypoint(main):
     return wrapped
 
 
+def timestamp(value, pattern="%d.%m.%Y %H:%M"):
+    if current() == "en":
+        pattern = pattern.replace("%d.%m.%Y", "%Y-%m-%d")
+    return value.strftime(pattern)
+
+
 def current():
     return _active
 

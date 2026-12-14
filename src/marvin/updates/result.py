@@ -1,6 +1,6 @@
 """Presentation of the updater receipt and Core's current status. No probes or retries."""
 
-from marvin.core.language import messages, tr
+from marvin.core.language import timestamp, messages, tr
 import re
 import time
 from datetime import datetime, timezone
@@ -39,7 +39,7 @@ def diagnostic(op, action, rows=()):
     # Only allowlisted facts. Neither exception text nor raw module/connection payloads cross this boundary.
     phase = str(op.get("phase"))
     stamp = op.get("time")
-    when = (datetime.fromtimestamp(stamp, timezone.utc).strftime("%d.%m.%Y %H:%M UTC")
+    when = (timestamp(datetime.fromtimestamp(stamp, timezone.utc), "%d.%m.%Y %H:%M UTC")
             if isinstance(stamp, (int, float)) and 0 < stamp < 32503680000 else "—")
     channel = op.get("channel")
     lines = [tr("updates.result", "Marvin update"), tr("updates.result", "Versions: {0} → {1}").format(version(op.get('previous')), version(op.get('target'))),
