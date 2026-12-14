@@ -52,3 +52,16 @@ class PanelTarget:
                 self.info["windows"].append(dict(lost=handle, winerror=error.winerror))
                 self.alive()
         return None
+
+
+def editor_window(handles, title, launcher, gui, api):
+    """The Windows venv launcher may own a separate python.exe with the Qt window."""
+    if not launcher.is_running():
+        raise RuntimeError(f"Editor launcher {launcher.pid} exited")
+    processes = {p.pid: p for p in [launcher, *launcher.children(recursive=True)]}
+    for handle in handles:
+        process = processes.get(owner(handle, gui, api))
+        if process and process.is_running() and gui.IsWindowVisible(handle):
+            if gui.GetWindowText(handle) == title and owner(handle, gui, api) == process.pid:
+                return handle, process
+    return None
