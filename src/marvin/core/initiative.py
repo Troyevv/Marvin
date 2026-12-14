@@ -1,4 +1,5 @@
 """Desktop lifecycle transitions. Reuse Core's task outbox and the existing runtime tick."""
+import time
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import Literal
@@ -115,7 +116,7 @@ class Lifecycle:
             else:
                 self.partial = None
             if (op["outcome"] == "restored" and view["current"] == op.get("previous")
-                    and isinstance(op.get("time"), (float, int)) and 0 < op["time"] <= datetime.now(UTC).timestamp()
+                    and isinstance(op.get("time"), (float, int)) and 0 < op["time"] <= time.time()
                     and self.last_update != op["id"]):
                 changed |= host.jobs.core.run(stage, "core.update_rollback", op["id"], op["id"],
                                               Release(version=view["current"], channel=op["channel"]), op["time"])

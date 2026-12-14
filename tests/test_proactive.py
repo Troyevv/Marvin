@@ -238,6 +238,41 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.engine.snapshot()["history"]), 1)
         self.assertFalse(any(k.startswith("desktop.") for k in CATALOG.events.kinds))
 
+    def test_rollback_receipt_at_float_clock_boundary(self):
+        from math import nextafter, inf
+        from marvin.core.initiative import Lifecycle
+        from marvin.updates.transaction import operation
+
+        host = Mock(maintenance=False, closing=False, observed=None)
+        host.registry.modules = {}
+        host.jobs.core = self.core
+        host.updates.view = {"phase": "idle"}
+        host.updates.snapshot.return_value = dict(current="1.0", result=dict(status="error"))
+        lifecycle = Lifecycle(host)
+        now = nextafter(1_790_000_000.0, inf)
+        rounded = datetime.fromtimestamp(now, UTC)
+        self.assertLess(rounded.timestamp(), now)
+        with patch("time.time", return_value=now), patch(
+            "marvin.core.initiative.datetime", wraps=datetime
+        ) as clock:
+            clock.now.return_value = rounded
+            state = {"old": {"version": "1.0"}, "new": {"channel": "Stable"}}
+            receipt = operation(Path(uuid4().hex), state, "rollback", "restored")
+            host.updates.operation = receipt
+            self.assertTrue(lifecycle.sample())
+            self.assertFalse(lifecycle.sample())
+            self.assertFalse(Lifecycle(host).sample())
+            rows = self.core.run(lambda db: db.execute("SELECT observation FROM observation_outbox").fetchall())
+            self.assertEqual([json.loads(r[0])["kind"] for r in rows], ["core.update_rollback"])
+            receipt.update(id=uuid4().hex, time=nextafter(now, inf))
+            self.assertFalse(lifecycle.sample())
+            receipt.pop("time")
+            self.assertFalse(lifecycle.sample())
+            receipt.update(time=now - 3600)
+            self.assertTrue(lifecycle.sample())
+            receipt.pop("channel")
+            self.assertFalse(Lifecycle(host).sample())
+
     async def test_core_transitions_use_shared_outbox_and_only_after_running(self):
         from marvin.core.initiative import Lifecycle, Release, stage
         from marvin.core.observations import drain_outbox
