@@ -209,7 +209,7 @@ class PublicationTests(unittest.TestCase):
         self.enterContext(patch.object(installer, "unit_paths", return_value=[self.units]))
 
     def local_command(self, *args, **kwargs):
-        if args[0] == "-m":
+        if args[0] in ("-m", "-c"):
             subprocess.run([sys.executable, "-IB", *args], stdout=subprocess.DEVNULL, check=True)
 
     def bundle(self, version, **changes):
@@ -310,6 +310,67 @@ class PublicationTests(unittest.TestCase):
                 os._exit(82)
             os._exit(83)
         self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), 81)
+
+    def test_crash_before_first_publication_resumes_only_same_archive(self):
+        pid = os.fork()
+        if pid == 0:
+            try:
+                original = installer.provision
+
+                def cut(*args):
+                    original(*args)
+                    os._exit(81)
+                with patch.object(installer, "provision", cut):
+                    self.install(self.a)
+            except BaseException:
+                os._exit(82)
+        self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), 81)
+        self.assertFalse(self.current.exists())
+        state = self.state()
+        with self.assertRaises(ValueError):
+            self.install(self.b)
+        with patch.object(installer, "initial_setup") as setup:
+            self.install(self.a)
+        setup.assert_not_called()
+        self.assertEqual(self.state(), state)
+        self.assertFalse(os.path.lexists(self.base / ".bootstrap"))
+        self.assertEqual(os.readlink(self.current), self.a[1])
+
+    def test_resume_from_complete_data_before_key_and_reject_foreign_key(self):
+        self.interrupt(self.data)
+        self.assertTrue((self.data / "initial-route").exists())
+        state = {p: p.read_bytes() for p in self.profile.iterdir()}
+        self.route.write_bytes(b"f" * 64)
+        self.route.chmod(0o600)
+        with self.assertRaises((subprocess.CalledProcessError, ValueError)):
+            self.install(self.b)
+        self.ctl.assert_not_called()
+        self.route.unlink()
+        self.install(self.b)
+        self.assertEqual(self.state()[1], state)
+        self.assertFalse((self.data / "initial-route").exists())
+
+    def test_resume_at_account_config_and_route_boundaries(self):
+        for point in (".bootstrap", "marvin-route"):
+            with self.subTest(point=point), tempfile.TemporaryDirectory() as root:
+                self.layout(Path(root))
+                self.check_interruption(True, self.base / point if point == ".bootstrap" else self.route)
+        with tempfile.TemporaryDirectory() as root:
+            self.layout(Path(root))
+            with patch.object(installer, "provision", side_effect=InterruptedError), self.assertRaises(InterruptedError):
+                self.install(self.a)
+            self.assertTrue(self.config.is_dir())
+            self.assertFalse(self.data.exists())
+            self.install(self.a)
+            self.assertEqual(os.readlink(self.current), self.a[1])
+
+    def test_foreign_bootstrap_does_not_adopt_existing_config(self):
+        self.config.mkdir(mode=0o700)
+        (self.base / ".bootstrap").symlink_to(self.root)
+        with self.assertRaisesRegex(ValueError, "bootstrap"):
+            self.install(self.a)
+        self.assertFalse(self.data.exists())
+        self.ctl.assert_not_called()
 
     def test_crash_and_retry_every_publication_boundary(self):
         for fresh in (True, False):

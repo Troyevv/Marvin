@@ -162,15 +162,40 @@ def initial_setup(*, desktop=False):
 
 
 def provision(uid, release):
+    python = release / "python/bin/python3.12"
     output = DATA / "initial-route"
-    as_server("-m", "marvin.server.recovery", "--profile", PROFILE,
-              "--mode", "rotate", "--new-route-key", output, python=release / "python/bin/python3.12")
-    key, _ = private(output, uid)
-    require(re.fullmatch(b"[0-9a-f]{64}", key), "Неверный локальный секрет")
-    with os.fdopen(os.open(ROUTE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
-        stream.write(key)
-        stream.flush()
-        os.fsync(stream.fileno())
+    if not os.path.lexists(DATA):
+        # Only a complete, bound profile becomes visible at the final path.
+        # Incomplete scratch directories are never candidates for adoption.
+        scratch = Path(tempfile.mkdtemp(prefix=".marvin-initial-", dir=DATA.parent))
+        os.chown(scratch, uid, -1)
+        as_server("-m", "marvin.server.recovery", "--profile", scratch / "state",
+                  "--mode", "rotate", "--new-route-key", scratch / output.name, python=python)
+        require(not os.path.lexists(DATA), "Каталог данных появился во время установки")
+        scratch.rename(DATA)
+    else:
+        directory(DATA, uid, 0o700, False)
+        directory(PROFILE, uid, 0o700, False)
+        # Never substitute an unbound key on retry. Check as the service UID.
+        source = private(ROUTE, os.geteuid())[0] if os.path.lexists(ROUTE) else private(output, uid)[0]
+        as_server("-c", "import sys; from pathlib import Path; "
+                  "from marvin.server.recovery import verify_initial; "
+                  "verify_initial(Path(sys.argv[1]), sys.argv[2])",
+                  PROFILE, hashlib.sha256(source).hexdigest(), python=python)
+    if os.path.lexists(ROUTE):
+        key = private(ROUTE, os.geteuid())[0]
+        require(re.fullmatch(b"[0-9a-f]{64}", key), "Проверьте секрет маршрута")
+        if not os.path.lexists(output):
+            return
+        require(private(output, uid)[0] == key, "Различаются ключи первичной установки")
+    else:
+        key, _ = private(output, uid)
+        require(re.fullmatch(b"[0-9a-f]{64}", key), "Неверный локальный секрет")
+        with tempfile.NamedTemporaryFile(dir=CONFIG, prefix=".route-", delete=False) as stream:
+            stream.write(key)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(stream.name, ROUTE)
     output.unlink()
 
 
@@ -266,7 +291,13 @@ def install(bundle, expected, work):
     first = not os.path.lexists(CURRENT)
     pending = BASE / ".next"
     retry = os.path.lexists(pending)
-    if first and not retry:
+    bootstrap = BASE / ".bootstrap"
+    resuming = os.path.lexists(bootstrap)
+    if resuming:
+        require(first and not retry and bootstrap.is_symlink() and os.readlink(bootstrap) == expected
+                and bootstrap.lstat().st_uid == os.geteuid() and bootstrap.is_dir(),
+                "Прервана первичная подготовка. Нужна та же проверенная поставка и исправная .bootstrap")
+    if first and not retry and not resuming:
         for path in (DATA, CONFIG, UNITS / SERVER, UNITS / TUNNEL):
             require(not os.path.lexists(path), f"Уже существует {path}. Проверьте прежнюю установку")
     tree = unpack(bundle, expected, work)
@@ -288,15 +319,32 @@ def install(bundle, expected, work):
     require(before == previous or retry and before in ([after[0], previous[1]], after),
             "Неоднозначное состояние unit-файлов. Сверьте current, .next и обе службы")
     release = stage(tree, expected)
-    fresh = first and not retry
-    server = account("marvin", fresh)
-    tunnel = account("marvin-tunnel", fresh)
-    require(server.pw_uid != tunnel.pw_uid, "Требуются разные UID")
-    directory(CONFIG, os.geteuid(), 0o700, fresh)
-    directory(DATA, server.pw_uid, 0o700, fresh)
+    fresh = first and not retry and not resuming
+    initializing = fresh or resuming
     if fresh:
+        names_in_use = {u.pw_name for u in pwd.getpwall()} | {g.gr_name for g in grp.getgrall()}
+        require(not names_in_use.intersection(("marvin", "marvin-tunnel")), "Имена служб уже заняты")
+        bootstrap.symlink_to(release.name)
+    if initializing:
+        require(not os.path.lexists(DATA) or os.path.lexists(CONFIG), "Утрачена конфигурация установки")
+
+    def creating(name):
+        return fresh or (resuming and not os.path.lexists(CONFIG)
+                         and name not in {u.pw_name for u in pwd.getpwall()})
+
+    server = account("marvin", creating("marvin"))
+    tunnel = account("marvin-tunnel", creating("marvin-tunnel"))
+    require(server.pw_uid != tunnel.pw_uid, "Требуются разные UID")
+    directory(CONFIG, os.geteuid(), 0o700, initializing)
+    if initializing:
+        require(all(path == ROUTE or re.fullmatch(r"\.route-[a-z0-9_]+", path.name) for path in CONFIG.iterdir())
+                and (os.path.lexists(DATA) or not os.path.lexists(ROUTE)),
+                "Посторонние параметры доступа при начальной установке")
         provision(server.pw_uid, release)
+        os.replace(bootstrap, pending)
+        retry = True
     else:
+        directory(DATA, server.pw_uid, 0o700, False)
         directory(PROFILE, server.pw_uid, 0o700, False)
         require(re.fullmatch(b"[0-9a-f]{64}", private(ROUTE, os.geteuid())[0]), "Проверьте секрет маршрута")
     resume = None

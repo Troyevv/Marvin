@@ -31,6 +31,24 @@ from .runtime import (
 )
 
 
+class RecoveryError(ValueError):
+    """Only constant operator-facing diagnostics, never external error text."""
+
+
+def verify_initial(profile, digest):
+    """Verify a completed, unpublished first profile as marvin without creating sidecars."""
+    with locked_profile(profile, create=False) as (locked, _):
+        if any(item.name not in {"core.sqlite", "access-policy.json", "access-policy.modules.json"}
+               for item in locked.iterdir()):
+            raise RecoveryError("Неожиданные файлы первичного профиля")
+        policy = server_policy(locked / "access-policy.json")
+        with closing(sql.connect((locked / "core.sqlite").as_uri() + "?immutable=1", uri=True)) as db:
+            verified(db)
+            check_device(db)
+            if policy.allowed or policy.inactive or fingerprint(db) != digest or history.has_history(db):
+                raise RecoveryError("Нельзя подтвердить начальное состояние профиля и привязку ключа")
+
+
 def _unit():
     try:
         output = subprocess.check_output(
@@ -38,7 +56,7 @@ def _unit():
              "--property=ActiveState,InvocationID,Result"], text=True, timeout=5,
             env={"PATH": "/usr/bin:/bin"})
     except subprocess.SubprocessError as exc:
-        raise ValueError("Не удалось проверить службу") from exc
+        raise RecoveryError("Не удалось проверить службу") from exc
     return dict(line.split("=", 1) for line in output.splitlines())
 
 
@@ -47,7 +65,7 @@ def _wait_stop():
     unit = _unit()
     invocation = unit.get("InvocationID", "")
     if unit.get("ActiveState") != "active" or not re.fullmatch("[a-f0-9]{32}", invocation) or not int(invocation, 16):
-        raise ValueError("Нет активного экземпляра")
+        raise RecoveryError("Нет активного экземпляра")
     print("Экземпляр зафиксирован. Остановите marvin-server.service в другой консоли.", flush=True)
     deadline = time.monotonic() + 180
     while time.monotonic() < deadline:
@@ -57,19 +75,19 @@ def _wait_stop():
             return invocation
         if unit.get("ActiveState") not in ("active", "deactivating") or unit.get("InvocationID") != invocation:
             break
-    raise ValueError("Штатная остановка не подтверждена")
+    raise RecoveryError("Штатная остановка не подтверждена")
 
 
 def _handoff(db, invocation):
     events = db.execute("SELECT event,object_id FROM audit WHERE event IN "
                         "('server.started','server.handoff','server.stopped') ORDER BY id DESC LIMIT 3").fetchall()
     if len(events) != 3:
-        raise ValueError("needs_review")
+        raise RecoveryError("needs_review: не подтверждена остановка именно этого экземпляра Server")
     instance = events[0][1]
     if events != [("server.stopped", instance), ("server.handoff", invocation + ":" + instance),
                   ("server.started", instance)] or db.execute(
                       "SELECT event FROM audit ORDER BY id DESC LIMIT 1").fetchone() != ("server.stopped",):
-        raise ValueError("needs_review")
+        raise RecoveryError("needs_review: не подтверждена остановка именно этого экземпляра Server")
 
 
 def _registrations(db, device_id):
@@ -147,13 +165,13 @@ def _current(profile, mode, device_id, stack, invocation):
         db.execute("BEGIN")
         row = db.execute("SELECT value FROM local_preferences WHERE name='server.device_id'").fetchone()
         if row and row[0] != device_id:
-            raise ValueError("Другое устройство")
+            raise RecoveryError("Другое устройство")
         if mode == "full":
             return None
         check_device(db)
         verified(db)
         if db.execute("SELECT 1 FROM local_preferences WHERE name GLOB ?", (_PENDING + "*",)).fetchone():
-            raise ValueError("Незавершённое решение о правах")
+            raise RecoveryError("Незавершённое решение о правах")
         policy = server_policy(profile / "access-policy.json")
         # Audit can veto a stale file, never grant access. A previous
         # recovery is a boundary between independent histories.
@@ -167,7 +185,7 @@ def _current(profile, mode, device_id, stack, invocation):
                 ORDER BY id DESC LIMIT 1
             """, (grant, CATALOG.owners[grant])).fetchone()
             if not last or last[0] not in ("policy.always", "recovery.kept"):
-                raise ValueError("Политика не подтверждена текущим журналом")
+                raise RecoveryError("Политика не подтверждена текущим журналом")
         if invocation:
             _handoff(db, invocation)
         return policy, fingerprint(db), db if invocation else None
@@ -178,7 +196,7 @@ def _current(profile, mode, device_id, stack, invocation):
 
 def _copy(backup, dest, checksum):
     if any(backup.with_name(backup.name + suffix).exists() for suffix in ("-wal", "-journal")):
-        raise ValueError("Нужен отдельный снимок SQLite")
+        raise RecoveryError("Нужен отдельный снимок SQLite")
     fd = os.open(backup, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as source:
         info = os.fstat(fd)
@@ -190,7 +208,7 @@ def _copy(backup, dest, checksum):
             shutil.copyfileobj(source, target)
     with dest.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != checksum:
-            raise ValueError("Контрольная сумма не совпадает")
+            raise RecoveryError("Контрольная сумма не совпадает")
 
 
 def _bind(db, digest, device_id):
@@ -220,7 +238,7 @@ def _prepare(stage, backup, checksum, device_id, mode, current, output, fd):
     database = stage / "core.sqlite"
     _copy(backup, database, checksum)
     if read_device(database) != device_id:
-        raise ValueError("Копия другого устройства")
+        raise RecoveryError("Копия другого устройства")
     # Never import a service binding from the snapshot, even if it looks valid.
     current, digest, source = current or (None, None, None)
     # PolicyFiles binds the extension to the inode of its base file.
@@ -325,7 +343,7 @@ def rotate(profile: Path, new_route_key: Path, *, device_id=None):
             return core.device_id
     with locked_profile(profile, create=False) as (locked, _):
         if read_device(locked / "core.sqlite") != device_id:
-            raise ValueError("Другое устройство")
+            raise RecoveryError("Другое устройство")
         with closing(Store(locked, "core", schemas=CATALOG.schemas)) as store:
             store.run(_bind, _generate(output), device_id)
     return device_id
@@ -342,7 +360,7 @@ def recover(profile: Path, backup: Path, *, mode: str, device_id: str, sha256: s
     if backup.resolve().is_relative_to(profile):
         raise ValueError("Храните снимок отдельно от профиля")
     if wait_stop and mode != "sqlite":
-        raise ValueError("Ожидание остановки доступно только для sqlite")
+        raise RecoveryError("Ожидание остановки доступно только для sqlite")
     invocation = _wait_stop() if wait_stop else None
     with ExitStack() as stack:
         parent_fd = os.open(profile.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -370,8 +388,13 @@ def recover(profile: Path, backup: Path, *, mode: str, device_id: str, sha256: s
         # may contain the only copy of newer audit data. Never clean it up.
         _publish(parent_fd, candidate.name, profile.name, existing)
         os.fsync(parent_fd)
-        if wait_stop:
-            print("Каталог workflow сверен." if reconciled else "Каталог workflow закрыт (needs_review).")
+        if reconciled:
+            print("Каталог workflow сверен.")
+        elif wait_stop:
+            print("Каталог workflow закрыт (needs_review). Не подтверждена история регистраций и операций. "
+                  "Сохраните исходный профиль. Не выполняйте повторную инициализацию.")
+        else:
+            print("Восстановлен только Core без сверки workflow. Каталог закрыт (needs_review).")
         return candidate if existing else None
 
 
@@ -396,7 +419,8 @@ def main():
             parser.error("Для восстановления нужны --backup, --device-id и --sha256")
         archive = recover(**vars(args))
     except (OSError, ValueError, RuntimeError, sql.Error) as exc:
-        parser.exit(1, f"Операция не подтверждена ({type(exc).__name__}). "
+        reason = str(exc) if isinstance(exc, RecoveryError) else type(exc).__name__
+        parser.exit(1, f"Операция не подтверждена ({reason}). "
                        "Проверьте профиль и закрытые каталоги .marvin-recovery-* до запуска.\n")
     print("Профиль восстановлен.")
     if archive:

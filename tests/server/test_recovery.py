@@ -1,6 +1,7 @@
 """Offline recovery through the installed Linux wheel. All data is synthetic."""
 
 import hashlib
+import io
 import os
 import subprocess
 import sys
@@ -260,6 +261,27 @@ with open_core(Path(sys.argv[1])) as core:
         self.check_restored("full")
         self.restore("full")
         self.check_restored("full")
+
+    def test_cli_explains_refusal_without_printing_untrusted_details(self):
+        args = ["recovery", "--profile", str(self.profile), "--backup", str(self.backup),
+                "--mode", "sqlite", "--sha256", self.sha, "--device-id", self.device, "--wait-stop"]
+        for error, expected in ((None, "Нет активного экземпляра"),
+                                (ValueError("untrusted-input"), "ValueError")):
+            with (self.subTest(error=error), patch.object(sys, "argv", args),
+                  patch.object(recovery, "_unit", return_value={}, side_effect=error),
+                  patch("sys.stderr", new_callable=io.StringIO) as stream, self.assertRaises(SystemExit) as exit):
+                recovery.main()
+            self.assertEqual(exit.exception.code, 1)
+            self.assertIn(expected, stream.getvalue())
+            self.assertNotIn("untrusted-input", stream.getvalue())
+
+    def test_cli_core_only_restore_warns_about_catalogue(self):
+        args = ["recovery", "--profile", str(self.profile), "--backup", str(self.backup),
+                "--mode", "sqlite", "--sha256", self.sha, "--device-id", self.device]
+        with patch.object(sys, "argv", args), patch("sys.stdout", new_callable=io.StringIO) as stream:
+            recovery.main()
+        self.assertIn("needs_review", stream.getvalue())
+        self.assertIn("без сверки", stream.getvalue())
 
     def test_full_cli_recovers_to_missing_directory_only_with_expected_identity(self):
         self.profile.rename(self.root / "saved")
