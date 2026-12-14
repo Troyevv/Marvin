@@ -1,4 +1,4 @@
-"""Single, locally reviewed command. Only the summary is durable."""
+"""One command under a local decision or a temporary command session. Only the summary is durable."""
 
 from typing import Annotated, Literal
 
@@ -32,8 +32,16 @@ class CommandPlan(Model, frozen=True):
     elevation: bool = False
     risk: Literal["user_command", "admin_command"] = "user_command"
 
+    # Public correlation values only. Keep the canonical form of PR1/PR2 plans.
+    verification_code: str | None = Field(None, pattern=r"^[0-9]{6}$", exclude_if=lambda v: v is None)
+    session_id: Identifier | None = Field(None, exclude_if=lambda v: v is None)
+
     @model_validator(mode="after")
     def match_privilege(self):
+        if self.session_id and self.verification_code:
+            raise ValueError("invalid_argument")
+        if self.elevation and (self.session_id or self.verification_code):
+            raise ValueError("invalid_argument")
         if self.elevation != (self.risk == "admin_command"):
             raise ValueError("invalid_argument")
         return self

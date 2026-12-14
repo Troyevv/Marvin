@@ -1175,6 +1175,32 @@
                 ],
                 "title": "Risk",
                 "type": "string"
+              },
+              "verification_code": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{6}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Verification Code"
+              },
+              "session_id": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9a-f]{32}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Session Id"
               }
             },
             "required": [
@@ -2185,6 +2211,32 @@
                 ],
                 "title": "Risk",
                 "type": "string"
+              },
+              "verification_code": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{6}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Verification Code"
+              },
+              "session_id": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9a-f]{32}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Session Id"
               }
             },
             "required": [
@@ -3614,6 +3666,32 @@
                 ],
                 "title": "Risk",
                 "type": "string"
+              },
+              "verification_code": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{6}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Verification Code"
+              },
+              "session_id": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9a-f]{32}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Session Id"
               }
             },
             "required": [
@@ -4581,6 +4659,32 @@
                 ],
                 "title": "Risk",
                 "type": "string"
+              },
+              "verification_code": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{6}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Verification Code"
+              },
+              "session_id": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9a-f]{32}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Session Id"
               }
             },
             "required": [
@@ -5577,6 +5681,32 @@
                 ],
                 "title": "Risk",
                 "type": "string"
+              },
+              "verification_code": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{6}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Verification Code"
+              },
+              "session_id": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9a-f]{32}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Session Id"
               }
             },
             "required": [
@@ -6540,6 +6670,32 @@
                 ],
                 "title": "Risk",
                 "type": "string"
+              },
+              "verification_code": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{6}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Verification Code"
+              },
+              "session_id": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9a-f]{32}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Session Id"
               }
             },
             "required": [
@@ -7533,6 +7689,32 @@
                 ],
                 "title": "Risk",
                 "type": "string"
+              },
+              "verification_code": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{6}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Verification Code"
+              },
+              "session_id": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9a-f]{32}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Session Id"
               }
             },
             "required": [

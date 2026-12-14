@@ -8,7 +8,7 @@ import time
 import tempfile
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QUrl, Qt
+from PySide6.QtCore import QPointF, QUrl, Qt
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -107,6 +107,28 @@ def capture(output):
                 QTest.qWait(350)
                 assert visual_item(control.window,"reopenPrTesting").isVisible()
                 assert control.window.grabWindow().save(str(output/f"{theme}-entry.png"))
+                # The build label and the emergency stop must coexist even at minimum size.
+                control.command_session = dict(id="1"*32, code="073125", seconds=525)
+                control.commandSessionChanged.emit()
+                for width, height in ((470, 350), (1000, 700)):
+                    control.window.resize(width, height)
+                    QTest.qWait(160)
+                    reopen = visual_item(control.window, "reopenPrTesting")
+                    stop = visual_item(control.window, "stopCommandSession")
+                    history = visual_item(control.window, "commandSessionHistory")
+                    assert reopen.mapToScene(QPointF(0, reopen.height())).y() <= stop.mapToScene(QPointF()).y()
+                    for button in (reopen, history, stop):
+                        pos = button.mapToScene(QPointF())
+                        assert button.isEnabled() and 0 <= pos.x() <= control.window.width() - button.width()
+                        assert 0 <= pos.y() <= control.window.height() - button.height()
+                    assert control.window.grabWindow().save(str(output/f"{theme}-session-{width}.png"))
+                with patch.object(control, "request") as send:
+                    press(control.window, "stopCommandSession")
+                    send.assert_any_call("command_session_stop", {"id": "1"*32}, key="command-stop", trusted=True)
+                assert panel.incoming.empty() and not session.RETURN.exists()
+                control.command_session = {}
+                control.commandSessionChanged.emit()
+                QTest.qWait(120)
                 if os.name == "nt":
                     with patch.object(session,"ROOT",fixture.root), patch.object(session,"INSTALLED_PYTHON",Path(psutil.Process().exe()).parent), \
                             tx.exclusive(fixture.root/"session.lock"):
