@@ -16,6 +16,8 @@ from pydantic import Field, PositiveInt
 from marvin.core.config import Model, atomic_write
 from marvin.updates.feed import REPO, check_space, digest, github_proxy
 
+from . import checklist
+
 CI_STATUS = {"success": "пройден", "pending": "ожидает", "requested": "запрошен", "queued": "в очереди", "in_progress": "выполняется", "waiting": "ожидает",
              "failure": "ошибка", "cancelled": "отменена", "timed_out": "истекло время",
              "skipped": "пропущена", "action_required": "требуется действие"}
@@ -45,6 +47,10 @@ class Build(Model):
     @property
     def version(self):
         return self.name.split("-")[2]
+
+    @property
+    def release(self):
+        return self.name.removeprefix("Marvin-v").split("-Windows-")[0]
 
     @property
     def attempt(self):
@@ -377,6 +383,7 @@ def catalog(root):
         if not official(pr):
             continue
         row = selection(pr)
+        row["checklist"] = checklist.items(pr.get("body"))
         local = by_pr.pop(pr["number"], {})
         if row["build"]:
             match = local.pop(Build.model_validate(row["build"]).identity, None)
@@ -406,6 +413,8 @@ def recheck(build):
     if not current["ready"] or Build.model_validate(current["build"]) != build:
         raise SelectionChanged("Сборка изменилась или её готовность не подтверждена. Обновите список.")
 
+    return checklist.items(pr.get("body"))
+
 
 def safe_members(archive):
     entries = archive.infolist()
@@ -422,11 +431,13 @@ def safe_members(archive):
     return entries
 
 
-def copy_stream(source, destination, transfer):
+def copy_stream(source, destination, transfer, payload=None):
     while block := source.read(1024**2):
         if transfer:
             transfer.check()
         destination.write(block)
+        if payload is not None:
+            payload.update(block)
 
 
 def unpack(build, cached, target, transfer=None):
@@ -457,7 +468,10 @@ def unpack(build, cached, target, transfer=None):
                     raise ValueError("Неверная ревизия или отсутствует Marvin.exe")
                 check_space(target.parent, sum(e.file_size for e in entries))
                 target.mkdir()
-                for entry in entries:
+                # Canonical stream: UTF-8 relative path and raw file bytes, each
+                # framed by an unsigned 64-bit big-endian length. No ZIP metadata.
+                payload = hashlib.sha256()
+                for entry in sorted(entries, key=lambda member: member.filename):
                     if transfer:
                         transfer.check()
                     dest = target / entry.filename
@@ -466,7 +480,11 @@ def unpack(build, cached, target, transfer=None):
                     else:
                         dest.parent.mkdir(parents=True, exist_ok=True)
                         with bundle.open(entry) as source, dest.open("xb") as out:
-                            copy_stream(source, out, transfer)
+                            name = entry.filename.encode("utf-8")
+                            payload.update(len(name).to_bytes(8, "big") + name)
+                            payload.update(entry.file_size.to_bytes(8, "big"))
+                            copy_stream(source, out, transfer, payload)
+                return payload.hexdigest()
 
 
 def prepare(build, root, target, notify, *, cached_only=False, transfer=None):
@@ -499,7 +517,8 @@ def prepare(build, root, target, notify, *, cached_only=False, transfer=None):
         transfer.check()
     notify("Проверка ревизии и распаковка Portable ZIP")
     try:
-        unpack(build, cached, target, transfer)
+        payload = unpack(build, cached, target, transfer)
     except (BadZipFile, KeyError, UnicodeDecodeError) as exc:
         raise ValueError("Portable ZIP повреждён или не содержит файлов выбранной сборки") from exc
     atomic_write(cached.with_suffix(".json"), build.model_dump_json().encode())
+    return payload

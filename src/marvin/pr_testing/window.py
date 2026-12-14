@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from marvin.updates import transaction as tx
 from . import artifacts, session
+from .review_panel import Reviews
 
 
 class Acceptance(QObject):
@@ -33,6 +34,8 @@ class Acceptance(QObject):
         self.token, self.workspace = token, workspace
         self.theme = {"assistant": theme, "animations": True}
         self.incoming = queue.Queue()
+        self.review = Reviews(session.ROOT)
+        self.payload = self.plan = None
         self.rows = []
         self.loading = self.running = self.ended = False
         self.note = self.active_build = ""
@@ -53,6 +56,7 @@ class Acceptance(QObject):
         self.failed.connect(self.failure)
         self.finished.connect(self.finish)
 
+    reviews = Property(QObject, lambda s: s.review, constant=True)
     preferences = Property("QVariantMap", lambda s: s.theme, constant=True)
     builds = Property("QVariantList", lambda s: s.rows, notify=catalogChanged)
     status = Property(str, lambda s: s.note, notify=changed)
@@ -78,9 +82,12 @@ class Acceptance(QObject):
 
     @Slot(str, result=bool)
     def copyUpdateDiagnostic(self, report):
-        clipboard = QApplication.clipboard()
-        clipboard.setText(report)
-        return clipboard.text() == report
+        try:
+            clipboard = QApplication.clipboard()
+            clipboard.setText(report)
+            return clipboard.text() == report
+        except (AttributeError, RuntimeError):
+            return False
 
     def explain(self, operation, outcome, action):
         build = self.build
@@ -105,8 +112,11 @@ class Acceptance(QObject):
         if text.startswith(("Копирование", "Запуск тестовой", "Тестовый режим", "Переключение", "Завершение работы")):
             self.last_stage = text
         self.note = text
-        if text.startswith("Тестовый режим"):
+        if text.startswith("Тестовый режим") and not self.active_build:
             self.live = self.build
+            if self.live and self.payload:
+                self.review.activate(self.live, self.payload, self.plan,
+                                     self.review.freshness(self.live, self.payload))
             self.active_build = text
             self.loading = False
         self.changed.emit()
@@ -149,9 +159,12 @@ class Acceptance(QObject):
     def set_rows(self, rows):
         if self.ended:
             return
+        if isinstance(rows, tuple):
+            rows, loaded = rows
+            self.review.update_rows(rows, loaded)
         self.rows, self.loading = rows, False
         self.catalogChanged.emit()
-        self.display(self.cleanup_note or ("Выберите сборку" if rows else "Нет открытых PR из официального репозитория"))
+        self.display(self.active_build or self.cleanup_note or ("Выберите сборку" if rows else "Нет открытых PR из официального репозитория"))
 
     @Slot()
     def refresh(self):
@@ -167,7 +180,14 @@ class Acceptance(QObject):
                 for old in session.ROOT.glob("session-*"):
                     if old != self.workspace and (reason := session.cleanup(old)):
                         self.cleanup_note = f"Очистка прошлого сеанса отложена ({reason}). Можно выбрать сборку."
-            self.listed.emit(artifacts.catalog(session.ROOT))
+            loaded = None if self.review.loaded else self.review.archive.load()
+            try:
+                rows = artifacts.catalog(session.ROOT)
+            except artifacts.READ_ERRORS:
+                if not (loaded or self.review.books):
+                    raise
+                rows = []
+            self.listed.emit((rows, loaded))
         self.background(load)
 
     @Slot(int)
@@ -192,14 +212,14 @@ class Acceptance(QObject):
                 if row["ready"]:
                     artifacts.recheck(build)
                 transfer.check()
-                artifacts.prepare(build, session.ROOT, directory, self.message.emit,
-                                  cached_only=not row["ready"], transfer=transfer)
+                payload = artifacts.prepare(build, session.ROOT, directory, self.message.emit,
+                                            cached_only=not row["ready"], transfer=transfer)
                 transfer.check()
                 self.message.emit("Проверка изоляции и совместимости хранилищ")
                 offline = session.local_only(directory)
                 warning = session.check_profile(build, directory, active=active)
                 transfer.check()
-                self.prepared.emit((build, directory, offline, row["ready"], warning))
+                self.prepared.emit((build, directory, offline, row["ready"], warning, payload, row.get("checklist")))
             except Exception:
                 shutil.rmtree(directory, ignore_errors=True)
                 raise
@@ -215,8 +235,9 @@ class Acceptance(QObject):
         self.transfer = None
         self.loading = False
         self.received = self.total = 0
-        self.pending = prepared
-        self.warning = prepared[-1]
+        self.pending = prepared[:5]
+        self.payload, self.plan = prepared[5:] if len(prepared) > 5 else (None, None)
+        self.warning = self.pending[-1]
         self.display(f"{self.build.version} готова к запуску. "
                      + ("Текущий тест будет остановлен." if self.running else "Рабочий Marvin будет остановлен."))
 
@@ -241,8 +262,7 @@ class Acceptance(QObject):
         self.loading = True
         self.display("Повторная сверка ревизии и хранилищ")
         def validate():
-            if online:
-                artifacts.recheck(build)
+            plan = artifacts.recheck(build) if online else self.plan
             cached = session.ROOT / "cache" / build.revision / (build.checksum[7:] + ".zip")
             if (cached.stat().st_size != build.size or "sha256:" + artifacts.digest(cached) != build.checksum
                     or (directory / "REVISION.txt").read_text(encoding="ascii").strip() != build.revision):
@@ -250,7 +270,7 @@ class Acceptance(QObject):
             if (session.local_only(directory) != offline
                     or session.check_profile(build, directory, active=active) != warning):
                 raise session.StorageError("Условия запуска изменились. Подготовьте сборку заново.")
-            self.validated.emit((build, directory, offline))
+            self.validated.emit((build, directory, offline, plan))
         self.background(validate)
 
     @Slot(object)
@@ -259,7 +279,9 @@ class Acceptance(QObject):
             return
         self.pending = None
         self.warning = ""
-        build, directory, offline = selection
+        build, directory, offline = selection[:3]
+        if len(selection) == 4:
+            self.plan = selection[3]
         if offline and QMessageBox.warning(
             None, "Только локальная проверка",
             f"PR #{build.pr} · {build.revision[:12]} не поддерживает изоляцию Dot Events. "
@@ -272,6 +294,7 @@ class Acceptance(QObject):
             return
         self.loading = True
         self.live = None
+        self.review.stop()
         self.active_build = ""
         self.display("Переключение на " + build.version)
         selection = build, directory
@@ -298,6 +321,7 @@ class Acceptance(QObject):
             self.transfer.cancel()
         self.transfer = self.pending = None
         self.running, self.ended, self.loading = False, True, False
+        self.review.stop()
         self.build = self.live or self.build
         self.active_build = self.warning = self.details = ""
         self.return_failed = not restored
@@ -329,6 +353,7 @@ class Acceptance(QObject):
     @Slot()
     def restore(self):
         if self.running:
+            self.review.flush()
             self.loading = True
             session.RETURN.touch()
             self.incoming.put(None)
@@ -369,6 +394,7 @@ def main():
             finally:
                 panel.cancel()
                 panel.restore()
+                panel.review.close()
                 for thread in panel.threads:
                     thread.join()
 

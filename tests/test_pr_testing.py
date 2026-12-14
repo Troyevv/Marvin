@@ -67,6 +67,55 @@ class CatalogSources(unittest.TestCase):
         path.with_suffix(".json").write_text(obj.model_dump_json(), encoding="utf-8")
         return path
 
+    def test_checklist_uses_only_the_current_pr_section_without_importing_github_votes(self):
+        pr, _ = self.add(1)
+        pr["body"] = """## Изменения и проверка
+- [x] Служебная проверка
+
+<!--
+## Пользовательская приёмка
+- [ ] Пример из шаблона
+-->
+## Пользовательская приёмка
+- [x] Первое условие
+- [ ] Второе условие
+  и продолжение
+- [X] Первое условие
+- [ ]
+> - [ ] Цитата
+
+```md
+- [ ] Пример кода
+```
+## Другой раздел
+- [ ] Не относится к приёмке"""
+        row, = artifacts.catalog(self.root)
+        self.assertEqual(row["checklist"], ["Первое условие", "Второе условие\nи продолжение", "Первое условие"])
+        self.assertEqual(row["acceptance"], "unreviewed")
+        self.assertNotIn("checklist", row["build"])
+        self.assertFalse(list(self.root.iterdir()))
+        self.cache(row["build"])
+        pr["head"]["sha"] = "b" * 40
+        self.runs[pr["head"]["sha"]] = []
+        pr["body"] = "## Пользовательская приёмка\n- [ ] Для нового Head"
+        current, previous = artifacts.catalog(self.root)
+        self.assertEqual(current["checklist"], ["Для нового Head"])
+        self.assertNotIn("checklist", previous)
+        self.api.side_effect = ConnectionError("offline")
+        offline, = artifacts.catalog(self.root)
+        self.assertNotIn("checklist", offline)
+
+    def test_empty_or_missing_checklist_does_not_create_checks(self):
+        pr, _ = self.add(1)
+        for body in (None, "", "- [x] За пределами раздела",
+                     "## Пользовательская приёмка\r\n<!-- - [ ] Пример -->",
+                     "## Пользовательская приёмка\n- [ ]\n- Обычный список"):
+            with self.subTest(body=body):
+                pr["body"] = body
+                row, = artifacts.catalog(self.root)
+                self.assertEqual(row["checklist"], [])
+                self.assertTrue(row["canLaunch"])
+
     def test_independent_states_and_no_automatic_download(self):
         self.add(1)
         self.add(2, "queued", None, None, False)
