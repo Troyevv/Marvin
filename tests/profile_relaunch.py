@@ -8,7 +8,7 @@ import traceback
 from pathlib import Path
 from unittest.mock import patch
 from PySide6.QtCore import Qt
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QTest, QSignalSpy
 from PySide6.QtWidgets import QApplication
 from marvin import runtime
 from marvin.core import tunnel
@@ -16,6 +16,25 @@ from marvin.core.config import atomic_write
 import psutil
 from marvin.ui.panel import RuntimePanel
 from control_center_capture import click, visual_item
+
+
+def skip_demo(w, wait):
+    preview = visual_item(w, "profilePreview")
+    button = next(item for item in preview.childItems() if item.objectName() == "skipStartup")
+    clicked = QSignalSpy(button.clicked)
+    phase = "start"
+    try:
+        click(w, "sample-boot")
+        wait(lambda: preview.property("mode") == preview.property("shownMode") == "boot")
+        phase = "skipStartup"
+        wait(lambda: button.isVisible() and button.isEnabled() and button.width() > 0 and button.height() > 0)
+        click(w, "skipStartup", item=button)
+        phase = "idle"
+        wait(lambda: clicked.count() == 1 and preview.property("mode") == preview.property("shownMode") == "idle")
+    except Exception as error:
+        error.add_note(f"demo={phase} mode={preview.property('mode')} shown={preview.property('shownMode')} "
+                       f"visible={button.isVisible()} enabled={button.isEnabled()} clicks={clicked.count()}")
+        raise
 
 
 def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, media_dirty=None):
@@ -35,7 +54,9 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
         raise AssertionError(
             f"Timeout {stage}: {p.problem}, busy={p.busy!r}, pending={sorted(p.pending)}, "
             f"edgpt={edgpt.get('state')}, enabled={p.access.enabled('edgpt')}, "
-            f"tunnel={p.snapshot.get('tunnel', {})}, configured={p.snapshot.get('settings', {}).get('connect_at_start')}"
+            f"ui_pid={os.getpid()} channel={w.property('channel')} "
+            f"outcome={p.snapshot.get('tunnel', {}).get('last_remote_outcome')} "
+            f"setup={p.snapshot.get('tunnel', {}).get('setup_check')}"
         )
 
     def capture(state):
@@ -182,7 +203,8 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
         )
         wait(
             lambda: (
-                p.snapshot["tunnel"].get("last_remote_outcome") == "permission_denied"
+                p.snapshot.get("tunnel", {}).get("last_remote_outcome") == "permission_denied"
+                and p.snapshot["tunnel"].get("setup_check") == "permission_denied"
                 and w.property("channel") in ("recent_activity", "connected")
             )
         )
@@ -195,10 +217,14 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
         assert visual_item(w, "lastRemoteRequest").property("text") != "—"
         capture("permission-denied")
         click(w, "connectionNextAction")
-        QTest.qWait(120)
-        click(w, "grant-read")
-        QTest.qWait(80)
-        click(w, "grant-read-option-1")
+        for name in ("grant-read", "grant-read-option-1"):
+            def available():
+                try:
+                    return visual_item(w, name).isEnabled()
+                except AssertionError:
+                    return False
+            wait(available)
+            click(w, name)
         wait(lambda: any(row["name"] == "read" and row["enabled"] for row in p.grants))
         atomic_write(root / ("granted-" + stage), status_id.encode())
         # A failed status poll temporarily clears the panel snapshot. Keep the
@@ -270,10 +296,7 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
             assert (
                 p.prefs.sound and p.prefs.volume == 35 and p.prefs.effectIntensity == 80
             )
-            click(w, "sample-boot")
-            QTest.qWait(250)
-            click(w, "skipStartup")
-            assert visual_item(w, "profilePreview").property("shownMode") == "idle"
+            skip_demo(w, wait)
             w.go("settings", "", 2)
             QTest.qWait(120)
             p.preference("heightMode", "fixed")
@@ -318,9 +341,11 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
         wait(shutdown.is_set)
         (root / ("done-" + stage)).write_text(str(os.getpid()))
     except BaseException:
-        (root / ("failure-" + stage)).write_text(
-            traceback.format_exc(), encoding="utf8"
-        )
+        report = traceback.format_exc()
+        (root / ("failure-" + stage)).write_text(report, encoding="utf8")
+        if target := os.getenv("MARVIN_TEST_CAPTURE_CONNECTION"):
+            Path(target).mkdir(exist_ok=True, parents=True)
+            (Path(target) / f"relaunch-{stage}.txt").write_text(report, encoding="utf8")
         p.quitRuntime()
     finally:
         p.close()

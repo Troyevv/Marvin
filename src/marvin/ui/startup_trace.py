@@ -52,6 +52,8 @@ def mark(stage, **fields):
 
 
 def observe_window(window):
+    if _events is None and (directory := os.environ.get("MARVIN_QA_PANEL_TRACE")):
+        _open_events(Path(directory))
     if _events is None:
         return
     from PySide6.QtCore import QEvent, QObject, Qt
@@ -82,6 +84,16 @@ def observe_window(window):
         mark("window.first_frame")
         if _stacks is not None:
             faulthandler.cancel_dump_traceback_later()
+
+    # The control centre is exposed before its firstOpen() tick. At that
+    # point booting is still false and Windows already advertises a caption.
+    def opening_changed():
+        if not window.property("firstExposure") and not window.property("booting"):
+            mark("window.first_open_complete")
+
+    if hasattr(window, "firstExposureChanged") and hasattr(window, "bootingChanged"):
+        window.firstExposureChanged.connect(opening_changed)
+        window.bootingChanged.connect(opening_changed)
 
     snapshot("window.observed")
     window.installEventFilter(Exposure(window))

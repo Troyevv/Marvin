@@ -146,6 +146,18 @@ def plan(paths, protected=()):
                 wire=wire or full or packaging, cockpit=cockpit or "edgpt" in visuals,
                 server="server" in selected, system="system" in domains, package=full or packaging, domains=sorted(selected))
 
+def required_plan(paths, protected=()):
+    # A shipped module (including Server) gets the same coverage as main.
+    # Retain selective routes for test-only changes and documentation.
+    if any(name.startswith(("src/", "native/", "packaging/", "assets/", "resources/", "migrations/"))
+           or name in {"pyproject.toml", "uv.lock", "LICENSE"} for name in paths):
+        return plan([])
+    route = plan(paths, protected)
+    if route["system"] or route["frame"]:
+        route["package"] = True
+    return route
+
+
 def changed(base, head, changes=None):
     # Comparing base tree to the tested merge tree excludes base-only changes.
     # No rename detection: moving a file includes both the old and new names.
@@ -235,7 +247,7 @@ if __name__ == "__main__":
         # Only the existing plan and clients below are exported to workflow conditions.
         with ThreadPoolExecutor(max_workers=1) as pool:
             candidate = pool.submit(shadow.assess, base, revision, changes, protected)
-            result = plan(paths, protected)
+            result = required_plan(paths, protected)
             impact = candidate.result()
             if parents != [revision, base, os.environ["PR_SHADOW_HEAD"]]:
                 # A stale event base cannot justify a narrower profile.
@@ -243,7 +255,7 @@ if __name__ == "__main__":
             report = shadow.compare(base, revision, changes, protected, result, impact)
             Path(os.environ["PR_SHADOW_FILE"]).write_text(json.dumps(report), encoding="utf8")
     else:
-        result = plan(paths, protected)
+        result = required_plan(paths, protected)
     if os.getenv("LEGACY_REVISION", "").lower() == "true":
         result["updater"] = Path("packaging/windows-update-test.ps1").is_file()
         result["server"] = Path("packaging/server/pyproject.toml").is_file()

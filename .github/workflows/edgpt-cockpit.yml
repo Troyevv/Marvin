@@ -20,25 +20,32 @@ jobs:
       QT_QPA_PLATFORM: windows
       MARVIN_NO_PAUSE: '1'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.revision || github.sha }}
-      - uses: astral-sh/setup-uv@v7
+      - id: uv
+        uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
         with:
+          version: '0.13.9'
           enable-cache: ${{ !inputs.cold_uv }}
-      - run: uv sync --locked --python 3.12
+      - name: uv cache=${{ steps.uv.outputs.cache-hit || 'unknown' }}
+        shell: pwsh
+        run: |
+          Write-Host "Image=$env:ImageOS version=$env:ImageVersion arch=$env:RUNNER_ARCH"
+          uv --version
+      - run: uv sync --locked --python 3.12.14
       - name: Record windowed and borderless background delivery with Dot and Codex disabled
-        run: uv run --no-sync --with pillow python tests/cockpit_windows.py "$env:RUNNER_TEMP/cockpit"
+        run: uv run --no-sync --with pillow==13.0.0 python tests/cockpit_windows.py "$env:RUNNER_TEMP/cockpit"
       - name: Capture route instruments and EDGPT tracker in both profiles
         run: |
           foreach ($name in @("marvin","covas")) {
-            uv run --no-sync --with pillow python tests/cockpit_visual.py $name "$env:RUNNER_TEMP/cockpit"
+            uv run --no-sync --with pillow==13.0.0 python tests/cockpit_visual.py $name "$env:RUNNER_TEMP/cockpit"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
       - name: Capture native QML Command, HUD, reduced motion and minimum geometry
         run: |
           foreach ($name in @("marvin","covas")) {
-            uv run --no-sync --with pillow python tests/covas_visual.py $name "$env:RUNNER_TEMP/cockpit"
+            uv run --no-sync --with pillow==13.0.0 python tests/covas_visual.py $name "$env:RUNNER_TEMP/cockpit"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
       - name: Compare baseline and native shell UI cost on the same runner
@@ -51,11 +58,11 @@ jobs:
         shell: pwsh
         run: |
           foreach ($mode in @("backend","ui")) {
-            uv run --no-sync --with pillow python tests/encyclopedia_perf.py $mode --e3 > "$env:RUNNER_TEMP/cockpit/performance/e3-$mode.json"
+            uv run --no-sync --with pillow==13.0.0 python tests/encyclopedia_perf.py $mode --e3 > "$env:RUNNER_TEMP/cockpit/performance/e3-$mode.json"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: EDGPT-cockpit-Windows
           path: ${{ runner.temp }}/cockpit/

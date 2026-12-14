@@ -38,14 +38,14 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       number: ${{ steps.plan.outputs.number }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: '3.12'
+          python-version: '3.12.14'
       - name: Check merged PR files and resolve the version
         id: plan
         env:
@@ -68,18 +68,6 @@ jobs:
             echo "legacy=false" >> "$GITHUB_OUTPUT"
           fi
 
-
-  build:
-    needs: prepare
-    if: needs.prepare.outputs.eligible == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/windows-package.yml
-    with:
-      revision: ${{ needs.prepare.outputs.revision }}
-      legacy_revision: ${{ needs.prepare.outputs.legacy == 'true' }}
-      version: ${{ needs.prepare.outputs.version }}
-
   regression:
     needs: prepare
     if: needs.prepare.outputs.eligible == 'true'
@@ -90,9 +78,17 @@ jobs:
     with:
       revision: ${{ needs.prepare.outputs.revision }}
       legacy_revision: ${{ needs.prepare.outputs.legacy == 'true' }}
+      version: ${{ needs.prepare.outputs.version }}
 
   publish:
-    needs: [prepare, build, regression]
+    needs: [prepare, regression]
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      REVISION: ${{ needs.prepare.outputs.revision }}
+      ARTIFACT_ID: ${{ needs.regression.outputs.artifact }}
+      FINGERPRINT: ${{ needs.regression.outputs.fingerprint }}
+      INSTALLABLE: ${{ needs.regression.outputs.installable }}
+      MARVIN_UPDATE_PUBLIC_KEY: ${{ vars.MARVIN_UPDATE_PUBLIC_KEY }}
     if: >-
       success() &&
       (github.event_name == 'push' || inputs.publish)
@@ -103,40 +99,44 @@ jobs:
       queue: max
     permissions:
       contents: write
+      actions: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: '3.12'
-      - uses: actions/download-artifact@v4
+          python-version: '3.12.14'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: ${{ needs.build.outputs.artifact }}
+          artifact-ids: ${{ needs.regression.outputs.artifact }}
+          merge-multiple: true
           path: release
+      - name: Verify trusted handoff before composing or signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python ci/candidate.py publish release
       - name: Resolve fragment ownership against published releases under the publication lock
         id: history
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.prepare.outputs.number }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-          REVISION: ${{ needs.prepare.outputs.revision }}
         run: python packaging/windows-release.py compose --notes release/release-notes.md
+      - name: Install signature verifier
+        if: steps.history.outputs.ready == 'true' && needs.regression.outputs.installable == 'true'
+        run: python -m pip install 'cryptography==51.0.0'
       - name: Sign update manifest for the trusted build
-        if: steps.history.outputs.ready == 'true' && needs.build.outputs.installable == 'true'
+        if: steps.history.outputs.ready == 'true' && needs.regression.outputs.installable == 'true'
         env:
           MARVIN_SIGNING_KEY: ${{ secrets.MARVIN_UPDATE_SIGNING_KEY }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-          REVISION: ${{ needs.prepare.outputs.revision }}
         run: |
-          python -m pip install 'cryptography==51.0.0'
           python packaging/update-manifest.py release "$VERSION" "$REVISION" release/release-notes-v1.json
       - name: Verify assets and publish the release
         if: steps.history.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-          REVISION: ${{ needs.prepare.outputs.revision }}
-        run: python packaging/windows-release.py publish --notes release/release-notes.md --assets release
+        run: |
+          python ci/candidate.py final release
+          python packaging/windows-release.py publish --notes release/release-notes.md --assets release
