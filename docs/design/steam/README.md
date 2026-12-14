@@ -1,57 +1,79 @@
-# Marvin Steam · визуальные макеты
+# Marvin Steam · финальные макеты
 
-Экраны для согласования в Центре управления Marvin. [Скачать автономную HTML-галерею](Steam-mockups.html) через Download raw и открыть в браузере. Галерея содержит все кадры целиком, внутренние ссылки навигации и шагов мастера, загрузка из сети не требуется. Остальные контролы показывают предусмотренное состояние макета. Заголовки игр, цены, аккаунт, даты наблюдений и результаты Dot в кадрах демонстрационные.
+[**Скачать автономную HTML-галерею**](Steam-mockups.html) через Download raw. В галерее есть оглавление для каждой темы и размера, переходы между ключевыми состояниями, раскрытие курса и оснований Dot. Галерея открывается локально, без загрузки ресурсов из сети. Игры, аккаунт, цены, даты и результаты Dot демонстрационные.
 
-| Экран | MARVIN | COVAS |
-|---|---|---|
-| Обзор | [Кадр](screens/marvin-overview.jpg) | [Кадр](screens/covas-overview.jpg) |
-| Библиотека | [Кадр](screens/marvin-library.jpg) | [Кадр](screens/covas-library.jpg) |
-| Карточка игры | [Кадр](screens/marvin-game.jpg) | [Кадр](screens/covas-game.jpg) |
-| Список желаемого | [Кадр](screens/marvin-wishlist.jpg) | [Кадр](screens/covas-wishlist.jpg) |
-| Сессии и статистика | [Кадр](screens/marvin-sessions.jpg) | [Кадр](screens/covas-sessions.jpg) |
-| Новости | [Кадр](screens/marvin-news.jpg) | [Кадр](screens/covas-news.jpg) |
-| Находки Dot | [Кадр](screens/marvin-findings.jpg) | [Кадр](screens/covas-findings.jpg) |
-| Настройки | [Кадр](screens/marvin-settings.jpg) | [Кадр](screens/covas-settings.jpg) |
-| Мастер · источники | [Кадр](screens/marvin-wizard.jpg) | [Кадр](screens/covas-wizard.jpg) |
-| Мастер · аккаунт и проверка | [Кадр](screens/marvin-wizard-account.jpg) | [Кадр](screens/covas-wizard-account.jpg) |
-| Мастер · регион и наблюдение | [Кадр](screens/marvin-wizard-options.jpg) | [Кадр](screens/covas-wizard-options.jpg) |
-| Мастер · итог при частичном доступе | [Кадр](screens/marvin-wizard-done.jpg) | [Кадр](screens/covas-wizard-done.jpg) |
-| Настройки оценки в RUB · автоматически + поправка | [Кадр](screens/marvin-fx-settings.jpg) | [Кадр](screens/covas-fx-settings.jpg) |
-| Настройки оценки в RUB · ручной курс | [Кадр](screens/marvin-fx-manual.jpg) | [Кадр](screens/covas-fx-manual.jpg) |
-| Настройки оценки · только KZT | [Кадр](screens/marvin-fx-off.jpg) | [Кадр](screens/covas-fx-off.jpg) |
-| Список желаемого · курс устарел | [Кадр](screens/marvin-fx-unavailable.jpg) | [Кадр](screens/covas-fx-unavailable.jpg) |
-| Смена витрины · отдельная история EUR | [Кадр](screens/marvin-fx-other-region.jpg) | [Кадр](screens/covas-fx-other-region.jpg) |
-| Состояния · 15 кадров на тему | [Лист](screens/marvin-states.jpg) | [Лист](screens/covas-states.jpg) |
-| Компактная библиотека · 470×350 | [Кадр](screens/marvin-compact.jpg) | [Кадр](screens/covas-compact.jpg) |
-| Компактное желаемое · 470×350, после прокрутки | [Кадр](screens/marvin-wishlist-compact.jpg) | [Кадр](screens/covas-wishlist-compact.jpg) |
+Визуальное направление утверждено по коммиту `010df63`. Эта итерация уточняет компоновку и взаимодействия. [Таблица исправлений, проверка и ограничения](Audit-follow-up.md)
 
-![Обзор Steam в теме MARVIN](screens/marvin-overview.jpg)
+## Основные экраны и мастер
 
-![Список желаемого в теме COVAS](screens/covas-wishlist.jpg)
+| Экран | MARVIN | MARVIN 470×350 | COVAS | COVAS 470×350 |
+|---|---|---|---|---|
+| Обзор Steam | [Кадр](screens/marvin-overview.jpg) | [Кадр](screens/marvin-compact-overview.jpg) | [Кадр](screens/covas-overview.jpg) | [Кадр](screens/covas-compact-overview.jpg) |
+| Библиотека | [Кадр](screens/marvin-library.jpg) | [Кадр](screens/marvin-compact-library.jpg) | [Кадр](screens/covas-library.jpg) | [Кадр](screens/covas-compact-library.jpg) |
+| Карточка игры | [Кадр](screens/marvin-game.jpg) | [Кадр](screens/marvin-compact-game.jpg) | [Кадр](screens/covas-game.jpg) | [Кадр](screens/covas-compact-game.jpg) |
+| Список желаемого | [Кадр](screens/marvin-wishlist.jpg) | [Кадр](screens/marvin-compact-wishlist.jpg) | [Кадр](screens/covas-wishlist.jpg) | [Кадр](screens/covas-compact-wishlist.jpg) |
+| Игровые сессии | [Кадр](screens/marvin-sessions.jpg) | [Кадр](screens/marvin-compact-sessions.jpg) | [Кадр](screens/covas-sessions.jpg) | [Кадр](screens/covas-compact-sessions.jpg) |
+| Новости Steam | [Кадр](screens/marvin-news.jpg) | [Кадр](screens/marvin-compact-news.jpg) | [Кадр](screens/covas-news.jpg) | [Кадр](screens/covas-compact-news.jpg) |
+| Находки Dot | [Кадр](screens/marvin-findings.jpg) | [Кадр](screens/marvin-compact-findings.jpg) | [Кадр](screens/covas-findings.jpg) | [Кадр](screens/covas-compact-findings.jpg) |
+| Настройки | [Кадр](screens/marvin-settings.jpg) | [Кадр](screens/marvin-compact-settings.jpg) | [Кадр](screens/covas-settings.jpg) | [Кадр](screens/covas-compact-settings.jpg) |
+| Мастер · источники | [Кадр](screens/marvin-wizard.jpg) | [Кадр](screens/marvin-compact-wizard.jpg) | [Кадр](screens/covas-wizard.jpg) | [Кадр](screens/covas-compact-wizard.jpg) |
+| Мастер · найденный аккаунт | [Кадр](screens/marvin-wizard-account.jpg) | [Кадр](screens/marvin-compact-wizard-account.jpg) | [Кадр](screens/covas-wizard-account.jpg) | [Кадр](screens/covas-compact-wizard-account.jpg) |
+| Мастер · витрина и сессии | [Кадр](screens/marvin-wizard-options.jpg) | [Кадр](screens/marvin-compact-wizard-options.jpg) | [Кадр](screens/covas-wizard-options.jpg) | [Кадр](screens/covas-compact-wizard-options.jpg) |
+| Мастер · частичный успех | [Кадр](screens/marvin-wizard-done.jpg) | [Кадр](screens/marvin-compact-wizard-done.jpg) | [Кадр](screens/covas-wizard-done.jpg) | [Кадр](screens/covas-compact-wizard-done.jpg) |
 
-## Поведение
 
-| Место | Сценарий и соответствие компонентам Marvin |
-|---|---|
-| Оболочка | Вход из «Модули», путь и внешний shell остаются Marvin. Используем `Main`, `Catalog`, `Theme`, общие `Tabs`, `MarvinButton`, `StatusLabel`. Главные акценты MARVIN `#a6d4ff` и COVAS `#ffb55e`. В компактном режиме остаётся узкая навигация с подсказками, разделы прокручиваются. Широкое окно повторяет стандартные размеры и интервалы R1.4. |
-| Обзор | Последняя подтверждённая игра ведёт в карточку. Рядом актуальные предложения для витрины Казахстана и вторичная оценка в рублях, когда курс доступен. Краткая активность и новости ведут в профильные разделы. Активная сессия при наличии показывает подтверждённое время и явный статус. |
-| Библиотека и карточка | Идентичность игры и статус установки читаются до чисел. Поиск и фильтры по жанрам/категориям/установке, сортировка и пагинация относятся к общему снимку. По возврате из игры сохраняются выбранные фильтры и позиция. Скрытое достижение, неизвестное время и 0 различимы. Горизонтальный scroll допустим только у полосы вкладок/таблицы в компактном режиме. |
-| Wishlist | При выборе строки раскрывается цена с историей и источником. Перечёркнутая стоимость и предыдущее наблюдение имеют разные подписи. Смена региона переключает ценовой ряд страны и валюты, а таймаут сохраняет предыдущий снимок этого же ряда со временем. KZT — основной размер цены и единица графика, минимума и скидки. RUB рядом с текущей ценой — вторичная оценка. Общая строка показывает источник, направление, дату курса, время проверки и поправку. Неопределённый состав списка отличим от подтверждённо пустого. |
-| Сессии | `Chart` и `TableSection` показывают период, наблюдаемое время, начало/конец и отдельные состояния сессий. История остаётся видимой, пока открытая сессия идёт. Пробел наблюдения и восстановление отражаются в строке и деталях. |
-| Новости | Вкладки основаны на разрешённых источниках пользователя. Локальное сочетание фильтров не вызывает повторный Steam GET. Строка сообщает тип и ведёт к исходной публикации. При отсутствии типа используется «Объявление». |
-| Находки Dot | Предложение по варианту B из [проекта общей ленты](../../integration/Marvin-Steam/Dot-Discoveries.md). Тот же владелец, статусы «Новые» / «Отложенные», фильтр Steam. «Все находки Dot» ведёт к общей ленте. Подробности открывают связанный Rich Response. Действия репозитория GitHub не применяются к Steam. |
-| Настройки и мастер | `SetupGuide`, поля и баннеры Marvin, четыре коротких шага, повтор проверки без потери ранее выбранных источников. При подтверждённой доступности всех источников итог перечисляет доступные каналы и ведёт в обзор. При частичном доступе показывается конкретный канал и способ проверки. Регион, язык, наблюдение, локальные уведомления и разрешения Dot управляются независимо. В профиле владельца Казахстан предварительно выбран. «Оценка в RUB» открывает настройки автоматического курса и поправки, ручного курса со сроком действия или показа только KZT. |
+![Что нового в Steam · MARVIN](screens/marvin-overview.jpg)
 
-## Состояния и переходы
+![Список желаемого · COVAS, 470×350](screens/covas-compact-wishlist.jpg)
 
-- Курс недоступен или устарел → текущие и прошлые цены KZT, скидка и история остаются видимыми. Сумма в рублях скрыта. «Настроить курс» ведёт к ручному и автоматическому режимам. Метки «Оценка в RUB» и «≈» показывают, что сумма списания зависит от реальной конвертации. [Проверенные источники курса](../../integration/Marvin-Steam/FX-sources.md)
+## Дополнительные состояния
 
-- Первичная загрузка с неопределённым прогрессом → факты либо оформленное ограничение. Запись продолжается при переходе на другой экран. Повторный опрос с данными оставляет контент видимым.
-- Вторичная ошибка подключения → восстановление по источнику с сохранением даты успешной выборки. Отдельный кадр ошибки ключа у соответствующего шага мастера. Закрытый профиль и неизвестный ответ wishlist показывают разные сообщения.
-- Steam недоступен → сохранённый вид обзора/новостей с отметкой времени и ожидаемой попыткой, если состояние планировщика известно. Недоступность Steam не прекращает выбранное локальное наблюдение.
-- Подтверждённая пустота, пустые фильтры, отсутствие локальных сессий и выключенная инициатива имеют свои действия и подсказки. Неизвестность отображается текстом, состояние различимо без цвета.
-- Использовать существующие переходы `Theme.motion` 130/200 мс, OutCubic. В режиме без анимаций всё состояние сразу видно. Нативная проверка фокуса, DPI 100/125/150 %, управления прокруткой, живых данных и переходов относится к PR 2.
+| Экран | MARVIN | MARVIN 470×350 | COVAS | COVAS 470×350 |
+|---|---|---|---|---|
+| Переключатель разделов | — | [Кадр](screens/marvin-compact-compact-nav.jpg) | — | [Кадр](screens/covas-compact-compact-nav.jpg) |
+| Обзор · без новых событий | [Кадр](screens/marvin-overview-quiet.jpg) | [Кадр](screens/marvin-compact-overview-quiet.jpg) | [Кадр](screens/covas-overview-quiet.jpg) | [Кадр](screens/covas-compact-overview-quiet.jpg) |
+| Обзор · после частичного подключения | [Кадр](screens/marvin-overview-connected.jpg) | [Кадр](screens/marvin-compact-overview-connected.jpg) | [Кадр](screens/covas-overview-connected.jpg) | [Кадр](screens/covas-compact-overview-connected.jpg) |
+| Обзор · только публичные источники | [Кадр](screens/marvin-overview-public.jpg) | [Кадр](screens/marvin-compact-overview-public.jpg) | [Кадр](screens/covas-overview-public.jpg) | [Кадр](screens/covas-compact-overview-public.jpg) |
+| Обзор · Steam недоступен | [Кадр](screens/marvin-offline.jpg) | [Кадр](screens/marvin-compact-offline.jpg) | [Кадр](screens/covas-offline.jpg) | [Кадр](screens/covas-compact-offline.jpg) |
+| Библиотека · длинное название | [Кадр](screens/marvin-library-long.jpg) | [Кадр](screens/marvin-compact-library-long.jpg) | [Кадр](screens/covas-library-long.jpg) | [Кадр](screens/covas-compact-library-long.jpg) |
+| Библиотека · не запускались | [Кадр](screens/marvin-library-filtered.jpg) | [Кадр](screens/marvin-compact-library-filtered.jpg) | [Кадр](screens/covas-library-filtered.jpg) | [Кадр](screens/covas-compact-library-filtered.jpg) |
+| Библиотека · установленные | [Кадр](screens/marvin-library-installed.jpg) | [Кадр](screens/marvin-compact-library-installed.jpg) | [Кадр](screens/covas-library-installed.jpg) | [Кадр](screens/covas-compact-library-installed.jpg) |
+| Библиотека · давно не играл | [Кадр](screens/marvin-library-old.jpg) | [Кадр](screens/marvin-compact-library-old.jpg) | [Кадр](screens/covas-library-old.jpg) | [Кадр](screens/covas-compact-library-old.jpg) |
+| Библиотека · недавно играл | [Кадр](screens/marvin-library-recent.jpg) | [Кадр](screens/marvin-compact-library-recent.jpg) | [Кадр](screens/covas-library-recent.jpg) | [Кадр](screens/covas-compact-library-recent.jpg) |
+| Библиотека · фильтры | [Кадр](screens/marvin-library-filters.jpg) | [Кадр](screens/marvin-compact-library-filters.jpg) | [Кадр](screens/covas-library-filters.jpg) | [Кадр](screens/covas-compact-library-filters.jpg) |
+| Библиотека · загрузка | [Кадр](screens/marvin-loading.jpg) | [Кадр](screens/marvin-compact-loading.jpg) | [Кадр](screens/covas-loading.jpg) | [Кадр](screens/covas-compact-loading.jpg) |
+| Библиотека · приватность | [Кадр](screens/marvin-privacy.jpg) | [Кадр](screens/marvin-compact-privacy.jpg) | [Кадр](screens/covas-privacy.jpg) | [Кадр](screens/covas-compact-privacy.jpg) |
+| Карточка · достижения | [Кадр](screens/marvin-achievements.jpg) | [Кадр](screens/marvin-compact-achievements.jpg) | [Кадр](screens/covas-achievements.jpg) | [Кадр](screens/covas-compact-achievements.jpg) |
+| Желаемое · только со скидкой | [Кадр](screens/marvin-wishlist-sale.jpg) | [Кадр](screens/marvin-compact-wishlist-sale.jpg) | [Кадр](screens/covas-wishlist-sale.jpg) | [Кадр](screens/covas-compact-wishlist-sale.jpg) |
+| Желаемое · сведения о курсе | [Кадр](screens/marvin-wishlist-rate.jpg) | [Кадр](screens/marvin-compact-wishlist-rate.jpg) | [Кадр](screens/covas-wishlist-rate.jpg) | [Кадр](screens/covas-compact-wishlist-rate.jpg) |
+| Желаемое · отдельная история EUR | [Кадр](screens/marvin-fx-other-region.jpg) | [Кадр](screens/marvin-compact-fx-other-region.jpg) | [Кадр](screens/covas-fx-other-region.jpg) | [Кадр](screens/covas-compact-fx-other-region.jpg) |
+| Желаемое · устаревший курс | [Кадр](screens/marvin-fx-unavailable.jpg) | [Кадр](screens/marvin-compact-fx-unavailable.jpg) | [Кадр](screens/covas-fx-unavailable.jpg) | [Кадр](screens/covas-compact-fx-unavailable.jpg) |
+| Желаемое · пустой список | [Кадр](screens/marvin-empty.jpg) | [Кадр](screens/marvin-compact-empty.jpg) | [Кадр](screens/covas-empty.jpg) | [Кадр](screens/covas-compact-empty.jpg) |
+| Желаемое · состав неизвестен | [Кадр](screens/marvin-wish-unverified.jpg) | [Кадр](screens/marvin-compact-wish-unverified.jpg) | [Кадр](screens/covas-wish-unverified.jpg) | [Кадр](screens/covas-compact-wish-unverified.jpg) |
+| Сессии · подтверждённый ноль | [Кадр](screens/marvin-sessions-zero.jpg) | [Кадр](screens/marvin-compact-sessions-zero.jpg) | [Кадр](screens/covas-sessions-zero.jpg) | [Кадр](screens/covas-compact-sessions-zero.jpg) |
+| Сессии · нет наблюдений | [Кадр](screens/marvin-sessions-empty.jpg) | [Кадр](screens/marvin-compact-sessions-empty.jpg) | [Кадр](screens/covas-sessions-empty.jpg) | [Кадр](screens/covas-compact-sessions-empty.jpg) |
+| Новости · открытая публикация | [Кадр](screens/marvin-news-open.jpg) | [Кадр](screens/marvin-compact-news-open.jpg) | [Кадр](screens/covas-news-open.jpg) | [Кадр](screens/covas-compact-news-open.jpg) |
+| Новости · нет результатов | [Кадр](screens/marvin-news-empty.jpg) | [Кадр](screens/marvin-compact-news-empty.jpg) | [Кадр](screens/covas-news-empty.jpg) | [Кадр](screens/covas-compact-news-empty.jpg) |
+| Новости · сохранённая лента | [Кадр](screens/marvin-news-unavailable.jpg) | [Кадр](screens/marvin-compact-news-unavailable.jpg) | [Кадр](screens/covas-news-unavailable.jpg) | [Кадр](screens/covas-compact-news-unavailable.jpg) |
+| Находки · раскрытые основания | [Кадр](screens/marvin-finding-detail.jpg) | [Кадр](screens/marvin-compact-finding-detail.jpg) | [Кадр](screens/covas-finding-detail.jpg) | [Кадр](screens/covas-compact-finding-detail.jpg) |
+| Находки · просмотренные | [Кадр](screens/marvin-findings-history.jpg) | [Кадр](screens/marvin-compact-findings-history.jpg) | [Кадр](screens/covas-findings-history.jpg) | [Кадр](screens/covas-compact-findings-history.jpg) |
+| Находки · обработанные и отложенные | [Кадр](screens/marvin-findings-processed.jpg) | [Кадр](screens/marvin-compact-findings-processed.jpg) | [Кадр](screens/covas-findings-processed.jpg) | [Кадр](screens/covas-compact-findings-processed.jpg) |
+| Находки · инициатива отключена | [Кадр](screens/marvin-dot-off.jpg) | [Кадр](screens/marvin-compact-dot-off.jpg) | [Кадр](screens/covas-dot-off.jpg) | [Кадр](screens/covas-compact-dot-off.jpg) |
+| Настройки · частичный отказ | [Кадр](screens/marvin-settings-partial.jpg) | [Кадр](screens/marvin-compact-settings-partial.jpg) | [Кадр](screens/covas-settings-partial.jpg) | [Кадр](screens/covas-compact-settings-partial.jpg) |
+| Настройки · автоматический курс | [Кадр](screens/marvin-fx-settings.jpg) | [Кадр](screens/marvin-compact-fx-settings.jpg) | [Кадр](screens/covas-fx-settings.jpg) | [Кадр](screens/covas-compact-fx-settings.jpg) |
+| Настройки · ручной курс | [Кадр](screens/marvin-fx-manual.jpg) | [Кадр](screens/marvin-compact-fx-manual.jpg) | [Кадр](screens/covas-fx-manual.jpg) | [Кадр](screens/covas-compact-fx-manual.jpg) |
+| Настройки · оценка выключена | [Кадр](screens/marvin-fx-off.jpg) | [Кадр](screens/marvin-compact-fx-off.jpg) | [Кадр](screens/covas-fx-off.jpg) | [Кадр](screens/covas-compact-fx-off.jpg) |
+| Настройки · доступ Dot | [Кадр](screens/marvin-dot-access.jpg) | [Кадр](screens/marvin-compact-dot-access.jpg) | [Кадр](screens/covas-dot-access.jpg) | [Кадр](screens/covas-compact-dot-access.jpg) |
+| Настройки · подтверждение отключения | [Кадр](screens/marvin-disconnect.jpg) | [Кадр](screens/marvin-compact-disconnect.jpg) | [Кадр](screens/covas-disconnect.jpg) | [Кадр](screens/covas-compact-disconnect.jpg) |
+| Steam отключён | [Кадр](screens/marvin-disconnected.jpg) | [Кадр](screens/marvin-compact-disconnected.jpg) | [Кадр](screens/covas-disconnected.jpg) | [Кадр](screens/covas-compact-disconnected.jpg) |
+| Мастер · SteamID вручную | [Кадр](screens/marvin-wizard-manual-id.jpg) | [Кадр](screens/marvin-compact-wizard-manual-id.jpg) | [Кадр](screens/covas-wizard-manual-id.jpg) | [Кадр](screens/covas-compact-wizard-manual-id.jpg) |
+| Мастер · источники без ключа | [Кадр](screens/marvin-wizard-public.jpg) | [Кадр](screens/marvin-compact-wizard-public.jpg) | [Кадр](screens/covas-wizard-public.jpg) | [Кадр](screens/covas-compact-wizard-public.jpg) |
+| Мастер · настройки публичной витрины | [Кадр](screens/marvin-wizard-public-options.jpg) | [Кадр](screens/marvin-compact-wizard-public-options.jpg) | [Кадр](screens/covas-wizard-public-options.jpg) | [Кадр](screens/covas-compact-wizard-public-options.jpg) |
+| Мастер · итог без ключа | [Кадр](screens/marvin-wizard-public-done.jpg) | [Кадр](screens/marvin-compact-wizard-public-done.jpg) | [Кадр](screens/covas-wizard-public-done.jpg) | [Кадр](screens/covas-compact-wizard-public-done.jpg) |
+| Мастер · запросить новый ключ | [Кадр](screens/marvin-wizard-error.jpg) | [Кадр](screens/marvin-compact-wizard-error.jpg) | [Кадр](screens/covas-wizard-error.jpg) | [Кадр](screens/covas-compact-wizard-error.jpg) |
 
-В макетах переиспользованы [утверждённые эталоны R1.4](../r1.4/), вордмарки и пиктограммы Marvin, [токены QML](../../../src/marvin/ui/qml/Theme.qml), демонстрационные сцены из [Marvin Media](../../../src/marvin/ui/qml/media/). Значок игрового контроллера обращает внимание на тип модуля на стадии проекта. Продуктовый знак Steam и атрибуция остаются на проверке условий использования. [Правила бренда Valve](https://partner.steamgames.com/doc/marketing/branding)
+## Дизайн-язык
 
-Кадры растеризованы в Chromium в широкой области 1920×1080 с окном 1272×920, компактные библиотека и желаемое проверены при 470×350. Галерея содержит 56 кадров, из них 30 состояний в двух темах. Это фото статических макетов; критерии реального QML и пользовательской проверки приведены в [плане приёмки](../../integration/Marvin-Steam/Delivery.md).
+Сохранены оболочка Центра управления, типографика, цветовые профили и утверждённые материалы R1.4. Для MARVIN основной акцент `#a6d4ff`, для COVAS — `#ffb55e`. В макетах использованы исходные вордмарки, знак Dot, пиктограммы Marvin и демонстрационные сцены Marvin Media. [R1.4](../r1.4/) · [Тема QML](../../../src/marvin/ui/qml/Theme.qml) · [Изображения Media](../../../src/marvin/ui/qml/media/)
+
+В продукте поведение, обработка данных, реальная производительность виртуализированного списка, нативный фокус, DPI и динамика принимаются отдельно в PR 2. Настоящая итерация предназначена для визуального согласования. [Проект Marvin Steam](../../integration/Marvin-Steam/README.md) · [План двух PR](../../integration/Marvin-Steam/Delivery.md)
