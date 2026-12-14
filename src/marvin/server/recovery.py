@@ -4,16 +4,21 @@ import argparse
 import ctypes
 import hashlib
 import os
+import re
 import secrets
 import shutil
 import stat
+import subprocess
 import tempfile
+import time
 from contextlib import ExitStack, closing
+from itertools import zip_longest
 from pathlib import Path
 
 import pysqlite3 as sql
 
 from marvin.core.config import atomic_write
+from marvin.core.operations import canonical, sha
 from marvin.core.storage import PermissionJournal, Store, audit, invalidate_restored_jobs, verified
 from marvin.mcp.access import LocalAccess
 from marvin.mcp.policy import PolicyFiles
@@ -26,38 +31,146 @@ from .runtime import (
 )
 
 
-def _current(profile, mode, device_id):
+def _unit():
+    try:
+        output = subprocess.check_output(
+            ["/usr/bin/systemctl", "--system", "show", "marvin-server.service",
+             "--property=ActiveState,InvocationID,Result"], text=True, timeout=5,
+            env={"PATH": "/usr/bin:/bin"})
+    except subprocess.SubprocessError as exc:
+        raise ValueError("Не удалось проверить службу") from exc
+    return dict(line.split("=", 1) for line in output.splitlines())
+
+
+def _wait_stop():
+    # Pin the live invocation in this process, never in a reusable file or CLI argument.
+    unit = _unit()
+    invocation = unit.get("InvocationID", "")
+    if unit.get("ActiveState") != "active" or not re.fullmatch("[a-f0-9]{32}", invocation) or not int(invocation, 16):
+        raise ValueError("Нет активного экземпляра")
+    print("Экземпляр зафиксирован. Остановите marvin-server.service в другой консоли.", flush=True)
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        time.sleep(1)
+        unit = _unit()
+        if unit.get("ActiveState") == "inactive" and unit.get("Result") == "success":
+            return invocation
+        if unit.get("ActiveState") not in ("active", "deactivating") or unit.get("InvocationID") != invocation:
+            break
+    raise ValueError("Штатная остановка не подтверждена")
+
+
+def _handoff(db, invocation):
+    events = db.execute("SELECT event,object_id FROM audit WHERE event IN "
+                        "('server.started','server.handoff','server.stopped') ORDER BY id DESC LIMIT 3").fetchall()
+    if len(events) != 3:
+        raise ValueError("needs_review")
+    instance = events[0][1]
+    if events != [("server.stopped", instance), ("server.handoff", invocation + ":" + instance),
+                  ("server.started", instance)] or db.execute(
+                      "SELECT event FROM audit ORDER BY id DESC LIMIT 1").fetchone() != ("server.stopped",):
+        raise ValueError("needs_review")
+
+
+def _registrations(db, device_id):
+    # Follow every confirmed transition, including disable, remove and refresh.
+    from .operations import RegistrationPlan
+
+    prior = None
+    rows = db.execute("SELECT a.object_id, o.manifest, o.digest, o.decision_hash, o.state "
+                      "FROM audit a LEFT JOIN operations o ON o.id=a.object_id AND o.kind='catalog_registration' "
+                      "WHERE a.event='catalogue.confirmed' ORDER BY a.id")
+    for oid, manifest, digest, decision, state in rows:
+        if oid == "initialize" and prior is None:
+            from .n8n.catalogue import Snapshot
+
+            initial = Snapshot(schema_version=1, device_id=device_id, revision=0, registrations=(), tombstones=())
+            prior = history.Head(revision=0, digest=initial.digest)
+            continue
+        if not manifest or sha(manifest) != digest or decision != digest or state != "succeeded":
+            raise ValueError("needs_review")
+        plan = RegistrationPlan.model_validate_json(manifest)
+        step, = plan.steps
+        if (plan.device_id != device_id or plan.operation_id != oid or step.before != prior
+                or step.revision != step.before.revision + 1):
+            raise ValueError("needs_review")
+        prior = history.Head(revision=step.revision, digest=step.digest, operation_id=oid)
+    return prior
+
+
+def _evidence(db, candidate, profile, device_id):
+    """The backup must precede this stop on the same branch of history."""
+    from .n8n.catalogue import Snapshot
+
+    current = history.head(db)
+    if (not current or current != history.head(candidate) or current != _registrations(db, device_id)
+            or history.records(db) or db.execute("PRAGMA foreign_key_check").fetchone()):
+        raise ValueError("needs_review")
+    data = history.read_file(profile / "workflows.json")
+    saved = Snapshot.model_validate_json(data)
+    if (saved.encode() != data or saved.device_id != device_id or current.digest != saved.digest
+            or current.revision != saved.revision):
+        raise ValueError("needs_review")
+    # Compare the whole audit prefix, including revocations and recovery boundaries.
+    audit_rows = "SELECT id,at,event,object_id FROM audit ORDER BY id"
+    source = db.execute(audit_rows)
+    for index, row in enumerate(candidate.execute(audit_rows), 1):
+        if row[0] != index or next(source, None) != tuple(row):
+            raise ValueError("needs_review")
+    # A second copy of the just stopped database cannot be its own witness.
+    if (not any(row[2] == "server.started" for row in source)
+            or db.execute("SELECT count(*)=max(id) FROM audit").fetchone() != (1,)):
+        raise ValueError("needs_review")
+    # A matching head alone can hide a completed change, a superseded
+    # approval or a missing idempotency key. Never splice two ledgers.
+    query = ("SELECT o.*, j.*, s.* FROM operations o LEFT JOIN jobs j ON j.id=o.task_id "
+             "LEFT JOIN operation_steps s ON s.operation_id=o.id "
+             "WHERE o.kind IN ('catalog_registration','workflow_change') ORDER BY o.id,s.ordinal")
+    for live, old in zip_longest(db.execute(query), candidate.execute(query)):
+        if live is None or old is None or live != tuple(old):
+            raise ValueError("needs_review")
+    if db.execute("SELECT 1 FROM operations WHERE kind IN ('catalog_registration','workflow_change') "
+                  "AND state IN ('awaiting_approval','approved','running','needs_review') LIMIT 1").fetchone():
+        raise ValueError("needs_review")
+    return history.Evidence(device_id=device_id, head=current, outstanding_digest=sha(canonical(history.records(db))),
+                            effects_digest=history.effect_digest(db))
+
+
+def _current(profile, mode, device_id, stack, invocation):
     path = profile / "core.sqlite"
     # Inspect committed WAL pages after a crash. With no journal, avoid even
     # creating SQLite sidecars in the stopped original.
     journal = any(path.with_name(path.name + suffix).exists() for suffix in ("-wal", "-journal"))
     uri = path.as_uri() + ("?mode=ro" if journal else "?mode=ro&immutable=1")
     try:
-        with closing(sql.connect(uri, uri=True)) as db:
-            row = db.execute("SELECT value FROM local_preferences WHERE name='server.device_id'").fetchone()
-            if row and row[0] != device_id:
-                raise ValueError("Другое устройство")
-            if mode == "full":
-                return None
-            check_device(db)
-            verified(db)
-            if db.execute("SELECT 1 FROM local_preferences WHERE name GLOB ?", (_PENDING + "*",)).fetchone():
-                raise ValueError("Незавершённое решение о правах")
-            policy = server_policy(profile / "access-policy.json")
-            # Audit can veto a stale file, never grant access. A previous
-            # recovery is a boundary between independent histories.
-            for grant in policy.allowed:
-                last = db.execute("""
-                    SELECT event FROM audit WHERE
-                      (object_id=? AND event IN ('policy.always','policy.session','policy.denied',
-                                                 'policy.recovered','recovery.kept'))
-                      OR (object_id=? AND event='policy.revoked')
-                      OR event IN ('recovery.sqlite','recovery.full')
-                    ORDER BY id DESC LIMIT 1
-                """, (grant, CATALOG.owners[grant])).fetchone()
-                if not last or last[0] not in ("policy.always", "recovery.kept"):
-                    raise ValueError("Политика не подтверждена текущим журналом")
-            return policy, fingerprint(db)
+        db = stack.enter_context(closing(sql.connect(uri, uri=True)))
+        db.execute("BEGIN")
+        row = db.execute("SELECT value FROM local_preferences WHERE name='server.device_id'").fetchone()
+        if row and row[0] != device_id:
+            raise ValueError("Другое устройство")
+        if mode == "full":
+            return None
+        check_device(db)
+        verified(db)
+        if db.execute("SELECT 1 FROM local_preferences WHERE name GLOB ?", (_PENDING + "*",)).fetchone():
+            raise ValueError("Незавершённое решение о правах")
+        policy = server_policy(profile / "access-policy.json")
+        # Audit can veto a stale file, never grant access. A previous
+        # recovery is a boundary between independent histories.
+        for grant in policy.allowed:
+            last = db.execute("""
+                SELECT event FROM audit WHERE
+                  (object_id=? AND event IN ('policy.always','policy.session','policy.denied',
+                                             'policy.recovered','recovery.kept'))
+                  OR (object_id=? AND event='policy.revoked')
+                  OR event IN ('recovery.sqlite','recovery.full')
+                ORDER BY id DESC LIMIT 1
+            """, (grant, CATALOG.owners[grant])).fetchone()
+            if not last or last[0] not in ("policy.always", "recovery.kept"):
+                raise ValueError("Политика не подтверждена текущим журналом")
+        if invocation:
+            _handoff(db, invocation)
+        return policy, fingerprint(db), db if invocation else None
     except sql.Error:
         if mode != "full":
             raise
@@ -103,13 +216,13 @@ def _invalidate(db, mode, checksum, grants, digest, device_id):
         audit(db, "recovery.kept", grant)
 
 
-def _prepare(stage, backup, checksum, device_id, mode, current, output):
+def _prepare(stage, backup, checksum, device_id, mode, current, output, fd):
     database = stage / "core.sqlite"
     _copy(backup, database, checksum)
     if read_device(database) != device_id:
         raise ValueError("Копия другого устройства")
     # Never import a service binding from the snapshot, even if it looks valid.
-    current, digest = current or (None, None)
+    current, digest, source = current or (None, None, None)
     # PolicyFiles binds the extension to the inode of its base file.
     policy = PolicyFiles(stage / "access-policy.json", CATALOG.bindings)
     if current:
@@ -117,7 +230,7 @@ def _prepare(stage, backup, checksum, device_id, mode, current, output):
         policy.inactive = current.inactive.copy()
     grants = policy.save(current.allowed if current else set())
     saved = server_policy(policy.path)
-    if saved.allowed != grants or saved.grant_ids != policy.grant_ids:
+    if saved.allowed != grants or saved.grant_ids != policy.grant_ids or saved.inactive != policy.inactive:
         raise ValueError("Не удалось проверить политику")
     if current and (key := current.path.with_name("mcp-route.key")).exists():
         from .transport import route_secret
@@ -131,13 +244,28 @@ def _prepare(stage, backup, checksum, device_id, mode, current, output):
         companion = backup.with_name("workflows.json")
         if store.run(lambda db: history.head(db, restoring=True)) and companion.exists():
             store.run(history.backup_catalogue, backup.parent, stage)
+        proof = None
+        if source is not None and companion.exists():
+            try:
+                proof = _evidence(source, store.db, current.path.parent, device_id)
+            except (ValueError, OSError, RecursionError):
+                pass  # Restore Core only. HOLD is unconditional below.
         store.run(_invalidate, mode, checksum, grants, digest, device_id)
         # Recovery runs offline. Effective rights stay closed until normal startup.
         PermissionJournal(store, LocalAccess(catalog=CATALOG)).record()
         store.verify()
+        if proof:
+            try:
+                history.reconcile(history.Staged(device_id, store, fd), lambda _: proof)
+            except ValueError:
+                proof = None
+        if source is not None and not proof:
+            store.run(audit, "catalogue.needs_review", checksum)
+        reconciled = bool(proof)
     for path in stage.iterdir():
         with path.open("rb") as stream:
             os.fsync(stream.fileno())
+    return reconciled
 
 
 def _publish(parent_fd, candidate, target, existing):
@@ -203,7 +331,7 @@ def rotate(profile: Path, new_route_key: Path, *, device_id=None):
     return device_id
 
 
-def recover(profile: Path, backup: Path, *, mode: str, device_id: str, sha256: str, new_route_key=None):
+def recover(profile: Path, backup: Path, *, mode: str, device_id: str, sha256: str, new_route_key=None, wait_stop=False):
     profile = profile_path(profile)
     if mode not in {"sqlite", "full"} or profile.name.startswith(RECOVERY_PREFIX):
         raise ValueError("Неверный режим или профиль")
@@ -213,6 +341,9 @@ def recover(profile: Path, backup: Path, *, mode: str, device_id: str, sha256: s
         new_route_key = _output(profile, new_route_key)
     if backup.resolve().is_relative_to(profile):
         raise ValueError("Храните снимок отдельно от профиля")
+    if wait_stop and mode != "sqlite":
+        raise ValueError("Ожидание остановки доступно только для sqlite")
+    invocation = _wait_stop() if wait_stop else None
     with ExitStack() as stack:
         parent_fd = os.open(profile.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
         stack.callback(os.close, parent_fd)
@@ -220,11 +351,11 @@ def recover(profile: Path, backup: Path, *, mode: str, device_id: str, sha256: s
         current = None
         if existing or mode == "sqlite":
             original, old_fd = stack.enter_context(locked_profile(profile, create=False))
-            current = _current(original, mode, device_id)
+            current = _current(original, mode, device_id, stack, invocation)
         candidate = Path(tempfile.mkdtemp(prefix=RECOVERY_PREFIX, dir=profile.parent))
         stage, fd = stack.enter_context(locked_profile(candidate, create=False))
         try:
-            _prepare(stage, backup, sha256, device_id, mode, current, new_route_key)
+            reconciled = _prepare(stage, backup, sha256, device_id, mode, current, new_route_key, fd)
             os.fsync(fd)
             os.fsync(parent_fd)
             if existing and not os.path.samestat(os.fstat(old_fd), profile.lstat()):
@@ -239,6 +370,8 @@ def recover(profile: Path, backup: Path, *, mode: str, device_id: str, sha256: s
         # may contain the only copy of newer audit data. Never clean it up.
         _publish(parent_fd, candidate.name, profile.name, existing)
         os.fsync(parent_fd)
+        if wait_stop:
+            print("Каталог workflow сверен." if reconciled else "Каталог workflow закрыт (needs_review).")
         return candidate if existing else None
 
 
@@ -249,11 +382,12 @@ def main():
     parser.add_argument("--mode", required=True, choices=("sqlite", "full", "rotate"))
     parser.add_argument("--device-id")
     parser.add_argument("--sha256")
+    parser.add_argument("--wait-stop", action="store_true", help="Сверить workflow при штатной остановке (sqlite)")
     parser.add_argument("--new-route-key", type=Path, help="Путь к новому файлу для LoadCredential=")
     args = parser.parse_args()
     try:
         if args.mode == "rotate":
-            if not args.new_route_key or args.backup or args.sha256:
+            if not args.new_route_key or args.backup or args.sha256 or args.wait_stop:
                 parser.error("Для rotate укажите --new-route-key без параметров снимка")
             device_id = rotate(args.profile, args.new_route_key, device_id=args.device_id)
             print(f"Привязка маршрута обновлена. device_id={device_id}")
