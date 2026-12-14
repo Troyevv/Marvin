@@ -558,6 +558,8 @@ def capture(dest):
                 ),1):
                     copyfile(dest/profile/(name+".png"),review/f"{index:02}-{profile}-{name}.png")
                 for profile in ("marvin","covas"):
+                    for width in (1920, 470):
+                        copyfile(dest/profile/f"sources-{width}.png", review/f"{profile}-sources-{width}.png")
                     copyfile(dest/profile/"hardware-two-volumes-1920x1080.png",review/f"{profile}-disks.png")
                     copyfile(dest/profile/"initiative-empty-companion.png",review/f"{profile}-initiative-empty.png")
                     copyfile(dest/profile/"projects-with-test-provider.png",review/f"{profile}-project-picker.png")
