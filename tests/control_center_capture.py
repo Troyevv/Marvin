@@ -89,14 +89,14 @@ def click(window, name):
     )
 
 
-def capture_panel(channel, access, profile, focus, shutdown, token, opened=None):
+def capture_panel(channel, access, profile, focus, shutdown, token, opened=None, media_dirty=None):
     phase("ui.enter")
     # Keep this one-shot dump armed through interpreter/thread-pool shutdown,
     # including a stall after the callback returns. Never stop the scenario.
     faulthandler.dump_traceback_later(180, repeat=False, exit=False)
     out = Path(os.environ["MARVIN_CAPTURE_DEST"])
     app = QApplication([])
-    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened)
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened, media_dirty)
     phase("ui.ready")
     win = panel.window
     # Render the full-size evidence surface even on a smaller CI monitor.

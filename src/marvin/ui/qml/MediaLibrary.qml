@@ -24,11 +24,21 @@ Item {
         x:lib.summary?86:280;y:lib.small?162:115;px:lib.summary?20:30;strong:!lib.summary;width:lib.small?510:1110
         text:lib.summary?"Моя музыка  ·  "+(lib.p.anchor||new Date().toLocaleDateString(Qt.locale("ru_RU"),"d MMMM yyyy")):lib.p.caption
     }
+    component Selector: MediaButton {
+        id:selector
+        // The selected label switches to bold. Reserve that width in both states.
+        TextMetrics {
+            id:measure
+            font.family:Theme.family;font.pixelSize:Math.round(selector.px)
+            font.weight:Font.Bold;text:selector.text
+        }
+        width:Math.ceil(measure.advanceWidth)+32
+    }
     Row {
         x:lib.small?42:84;y:lib.small?220:159;spacing:5
         Repeater {
             model:lib.p.titles
-            MediaButton {
+            Selector {
                 required property int index
                 required property string modelData
                 text:modelData;chosen:index===lib.p.period;flatInk:!chosen;px:22;height:48
@@ -168,7 +178,7 @@ Item {
                 width:lib.small?754:1380;x:lib.small?40:86;y:334;spacing:12
                 Repeater {
                     model:lib.kinds
-                    MediaButton {
+                    Selector {
                         required property int index
                         required property string modelData
                         visible:!(modelData in lib.p.filters) && (!lib.p.filters.tracks || index>=3) && (!lib.p.filters.albums||index>=2)

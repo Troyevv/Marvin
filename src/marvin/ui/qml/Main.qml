@@ -244,6 +244,7 @@ ApplicationWindow {
     Connections { target: panel; function onChanged() { shell.firstSetup() } }
     property bool commandHistory: false
     property string page: "overview"
+    property var mediaNavigation: null
     property string moduleId: ""
     property int settingsTab: 0
     readonly property var updateState: panel.state.updates || ({})
@@ -285,6 +286,10 @@ ApplicationWindow {
         if (dest === "settings")
             settingsTab = tab || 0;
         commandHistory = dest === "history" && tab === 1;
+        if (page === "media" && mainLoader.item) {
+            if (dest === page) return;
+            mediaNavigation = mainLoader.item.navigation();
+        }
         page = dest;
         categoryScroll.stop();
         briefingTail = 0;

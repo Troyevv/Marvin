@@ -118,9 +118,9 @@ class FileDecisionViewTest(unittest.TestCase):
         self.assertEqual(operation["plan"]["directories"][0]["inode"], inode)
 
 
-def operate_panel(channel, access, profile, focus, shutdown, token, opened=None):
+def operate_panel(channel, access, profile, focus, shutdown, token, opened=None, media_dirty=None):
     app = QApplication([])
-    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened)
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened, media_dirty)
 
     def text_tree(item):
         if not item.isVisible():

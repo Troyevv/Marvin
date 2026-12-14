@@ -15,14 +15,14 @@ import httpx
 import psutil
 
 
-def drive(channel, access, profile, focus, shutdown, token, opened=None):
+def drive(channel, access, profile, focus, shutdown, token, opened=None, media_dirty=None):
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
     from marvin.ui.panel import RuntimePanel
     from control_center_capture import click, visual_item
 
     app = QApplication([])
-    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened)
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened, media_dirty)
     stage = os.environ["MARVIN_POLICY_TEST"]
     try:
         window = panel.window

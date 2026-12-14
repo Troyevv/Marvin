@@ -84,7 +84,25 @@ Item {
         var f={};f[k]=row.track||row.id
         go("detail",k==="artists"?"albums":k==="tracks"?"history":"tracks",row.name,f)
     }
-    Component.onCompleted:request()
+    // The shell destroys its page Loader on navigation. Keep the last
+    // music view only for the lifetime of this window, never in preferences.
+    function navigation(){
+        return {tab,period,anchor,section,mode,filters,caption,offset,stack,keepHeight,chapter,years,
+            musicSnapshot:tab===1?library:musicSnapshot,
+            musicScroll:tab===1?(viewport?.contentY||0):musicScroll}
+    }
+    Component.onCompleted:{
+        let saved=Window.window?.mediaNavigation
+        if(saved){
+            Window.window.mediaNavigation=null
+            for(let key in saved)rootMedia[key]=saved[key]
+            if(tab===1){
+                library=musicSnapshot
+                Qt.callLater(()=>{if(tab===1)scrollTo(musicScroll)})
+            }
+        }
+        request()
+    }
     Connections {
         target:panel.media
         function onResults(result){
