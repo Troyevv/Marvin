@@ -11,6 +11,7 @@ from mcp.types import CallToolResult
 from marvin.core.event_schema import registration_attempt
 from marvin.core.link import canonical, Frame, LIMIT, PATH, STATUS, proof, revision
 from marvin.core.metadata import LINK_HOST
+from marvin.mcp.dependencies import delivery_checks, verify_delivery
 
 
 class Mismatch(Exception):
@@ -144,7 +145,8 @@ class Link:
             registration_attempt.reset(token)
 
     async def respond(self, call, allowed):
-        worker = asyncio.create_task(self.execute(call, allowed))
+        with delivery_checks() as checks:
+            worker = asyncio.create_task(self.execute(call, allowed))
         try:
             while not worker.done():
                 await asyncio.wait((worker,), timeout=3)
@@ -152,8 +154,13 @@ class Link:
                     raise ConnectionError
                 if not worker.done():
                     await self.exchange("heartbeat")
+            result = worker.result()
+            try:
+                await verify_delivery(checks)
+            except Exception:
+                result = {"request_id": call["request_id"], "error": "permission_denied"}
             if allowed():
-                await self.exchange("reply", result=worker.result())
+                await self.exchange("reply", result=result)
         finally:
             if not worker.done():
                 worker.cancel()

@@ -320,16 +320,21 @@ def run():
                 assert snapshot.native.historical and len(files.analysis.snapshots) == 1
                 gateway_start = time.perf_counter()
                 reply = core(gateway.call_tool("system_get_file_analysis",
-                             dict(scope_id=scope, request_id=current_page["request_id"])))
-                wire = reply.model_dump_json()
+                             dict(scope_id=scope, request_id=current_page["request_id"],
+                                  view="files", name_contains="archive.zip")))
+                assert isinstance(reply, tuple), reply
+                wire = json.dumps(reply[1])
                 finished = time.perf_counter()
-                assert reply.isError and reply.structuredContent["code"] == "snapshot_visibility_unavailable"
-                assert "archive.zip" not in wire and "logical_bytes" not in wire
+                data = json.loads(wire)["data"]
+                assert data["snapshot_id"] == current_page["snapshot_id"]
+                assert data["summary"]["file_count"] == 67
+                assert [(r["path"], r["logical_bytes"]) for r in data["items"]] == [
+                    (r"Projects\Archive\archive.zip", 1400)]
                 metrics = dict(fixture="NTFS VHDX / 67 files / 3 directories", renderer="QML offscreen",
-                               transport="QLocalSocket + Management, in-process Gateway", external_ready=False,
+                               transport="QLocalSocket + Management, in-process Gateway", external_ready=True,
                                click_to_frame_ms=1000 * (painted - started),
-                               click_to_serialized_refusal_ms=1000 * (finished - started),
-                               gateway_refusal_ms=1000 * (finished - gateway_start),
+                               click_to_serialized_page_ms=1000 * (finished - started),
+                               gateway_page_ms=1000 * (finished - gateway_start),
                                timings=current_page["timings"], coverage=current_page["coverage"],
                                memory=current_page["memory"])
                 if os.getenv("MARVIN_95_CAPTURE_DIR"):

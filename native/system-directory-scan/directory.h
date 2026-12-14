@@ -84,6 +84,9 @@ void enumerate(const Grant&, const Task&, Ancestors&, const Check&, const Reserv
 void enumerate_blocks(const Grant&, const Task&, const std::vector<Id>& expected,
                       const Check&, const EntriesOutput&);
 void private_files(const Grant&, const Check&, const std::function<void(Id)>&);
+struct Sibling { std::wstring name; Id id; bool directory; };
+void verify_siblings(const Grant&, const Task&, const std::vector<Id>&,
+                     const std::vector<Sibling>&, unsigned* errors);
 void verify_observation(const Grant&, const Task& parent, const std::vector<Id>& expected,
                         const std::wstring& leaf, Id identity);
 bool single_link(const Grant&, const std::wstring& path, Id identity);

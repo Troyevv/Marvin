@@ -401,6 +401,37 @@ void verify_observation(const Grant& g, const Task& parent, const std::vector<Id
     }
 }
 
+// One sealed Store page only. Hold the full, identity-checked chain throughout
+// the batch, then reopen it and recheck all ancestor DACLs before publication.
+// No handle or positive access decision survives the call.
+void verify_siblings(const Grant& g, const Task& parent, const std::vector<Id>& expected,
+                     const std::vector<Sibling>& entries, unsigned* errors) {
+    HANDLE value = nullptr;
+    checked(OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &value) != FALSE);
+    Handle token(value);
+    Work work{};
+    Chain chain(g, parent, &expected);
+    auto pin = [&]() {
+        auto held = chain.pin(nullptr, work, {}, true);
+        for (const auto& dir : held) access_allowed(dir->handle.get(), token.get(), list_access | READ_CONTROL);
+        return held;
+    };
+    auto held = pin();
+    for (size_t i = 0; i < entries.size(); ++i) {
+        const auto& row = entries[i];
+        try {
+            auto child = open_entry(g, join(chain.path, row.name), row.id, row.directory, true);
+            access_allowed(child.handle.get(), token.get(),
+                           (row.directory ? list_access : FILE_READ_ATTRIBUTES) | READ_CONTROL);
+            errors[i] = ERROR_SUCCESS;
+        } catch (const Error& e) {
+            if (e.code == ERROR_ACCESS_DISABLED_BY_POLICY || !e.code) throw;
+            errors[i] = e.code;
+        }
+    }
+    pin();
+}
+
 bool single_link(const Grant& g, const std::wstring& path, Id identity) {
     try { return open_entry(g, path, identity, false).info.nNumberOfLinks == 1; }
     catch (const Error&) { return false; }
