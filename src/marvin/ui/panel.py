@@ -651,7 +651,9 @@ class RuntimePanel(QObject):
             self.window.firstOpen()
         t = time.monotonic()
         phase = self.snapshot.get("updates", {}).get("phase")
+        checking = self.snapshot.get("connection_check", {}).get("state") == "checking"
         if t - self.last_status >= (
+            .3 if checking and self.window.isVisible() else
             .65 if self.window.isVisible() and phase in {"preflight", "download", "verify", "prepare", "install"} else
             3 if self.window.isVisible() or self.follow_id else 12
         ):
@@ -957,7 +959,19 @@ class RuntimePanel(QObject):
                     self.profile, "configure", settings=settings.model_dump()
                 )
 
-            self.schedule("connect", connect, lambda _: self.connectionSaved.emit())
+            def accepted(result):
+                # A status request already in flight can still describe the old child.
+                if self.pending.get("status") == self.display:
+                    self.pending["status"] = None
+                if previous_id is not None:
+                    tunnel = {**self.snapshot.get("tunnel", {}), "channel": "connecting",
+                              "phase": "connecting", "stage": "Проверяем подключение…",
+                              "error": None, "retry_seconds": None}
+                    self.snapshot = {**self.snapshot, "connection_check": result, "tunnel": tunnel}
+                    self.changed.emit()
+                self.connectionSaved.emit()
+
+            self.schedule("connect", connect, accepted)
 
     @Slot(str, str)
     def setupStep(self, step, action):

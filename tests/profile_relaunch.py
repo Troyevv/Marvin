@@ -80,7 +80,13 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
             return
         w.resize(1272, 880)
         w.go("settings", "", 0)
-        QTest.qWait(100)
+        def route_visible():
+            try:
+                return visual_item(w, "connection-port").isVisible()
+            except AssertionError:
+                return False
+
+        wait(route_visible)
         assert visual_item(w, "connection-tunnelId").property("text") == (
             "tunnel_" + "1" * 32
         )
@@ -163,6 +169,16 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
                 timeout=35,
             )
             assert not p.snapshot["tunnel"].get("last_remote_request")
+        # The original handler covered only the inner layout, leaving its margins inert.
+        before = p.snapshot["tunnel"].get("pid")
+        for mode, x, y in [("socks5", 0.03, 0.5), ("direct", 0.5, 0.75), ("http", 0.5, 0.3)]:
+            card = visual_item(w, "connection-route-" + mode)
+            click(w, card.objectName(), item=card, x=x, y=y)
+            assert card.property("selected"), mode
+            p.changed.emit()
+            assert card.property("selected"), mode
+        assert p.snapshot["tunnel"].get("pid") == before
+        assert not p.busy
         previous = p.snapshot["tunnel"].get("pid")
         saved = []
         p.connectionSaved.connect(lambda: saved.append(True))

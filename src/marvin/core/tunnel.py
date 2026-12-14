@@ -335,6 +335,7 @@ class Tunnel:
                 cancel,
             )
             check_cancelled(cancel)
+            self.stage = "Подготовка профиля tunnel-client…"
             directory = init_client_profile(
                 self.client.path, settings, self.port, self.profile
             )
@@ -342,6 +343,7 @@ class Tunnel:
                 settings.route.mode == "socks5"
                 and digest(self.client.path) not in SOCKS_TESTED
             ):
+                self.stage = "Проверка поддержки SOCKS5…"
                 verify_socks(
                     self.client.path, settings, directory, self.profile, cancel
                 )
@@ -354,6 +356,7 @@ class Tunnel:
                 self.transport_tag = uuid4().hex
             # Per-child provenance for diagnostics only. Never grants MCP access.
             env["MCP_EXTRA_HEADERS"] = "X-Marvin-Transport: " + self.transport_tag
+            self.stage = "Запуск tunnel-client…"
             self.child = spawn(args, env, self.profile)
         except InterruptedError:
             return
@@ -402,16 +405,8 @@ class Tunnel:
             if request_id == self.last_request_id:
                 self.last_outcome = outcome
 
-    def status(self, settings):
-        route = settings.route
-        proxy = "direct"
-        if route.mode != "direct":
-            try:
-                with socket.create_connection((route.host, route.port), timeout=0.5):
-                    proxy = "reachable"
-            except OSError:
-                proxy = "unreachable"
-        result = {
+    def initial_status(self, settings, proxy="unknown"):
+        return {
             "proxy": proxy,
             "configured": bool(settings.tunnel_id),
             "automatic": settings.connect_at_start,
@@ -429,6 +424,17 @@ class Tunnel:
             "client_readiness": "unknown",
             "error": self.error,
         }
+
+    def status(self, settings):
+        route = settings.route
+        proxy = "direct"
+        if route.mode != "direct":
+            try:
+                with socket.create_connection((route.host, route.port), timeout=0.5):
+                    proxy = "reachable"
+            except OSError:
+                proxy = "unreachable"
+        result = self.initial_status(settings, proxy)
         if self.child:
             code = self.child.poll()
             if code is not None:

@@ -120,11 +120,11 @@ class Management:
         self.wake_monitor = asyncio.Event()
         self.observed = None
 
-    def connect(self):
+    def connect(self, *, verified=False):
         if self.settings.connect_at_start and not self.catalogue.connected_mode:
             self.cancel.clear()
             self.wake_monitor.clear()
-            self.connecting = asyncio.create_task(self.supervise())
+            self.connecting = asyncio.create_task(self.supervise(verified))
 
     async def switch_mode(self, connected):
         if self.closing or self.maintenance or self.trial and not self.trial.done():
@@ -144,10 +144,13 @@ class Management:
         else:
             self.connect()
 
-    async def supervise(self):
+    async def supervise(self, verified=False):
         backoff = 2
         while not self.cancel.is_set():
-            await asyncio.to_thread(self.tunnel.start, self.settings, self.cancel)
+            if not verified:
+                await asyncio.to_thread(self.tunnel.start, self.settings, self.cancel)
+            verified = False
+            startup_delay = 0.3
             while not self.cancel.is_set():
                 self.observed = await asyncio.to_thread(
                     self.tunnel.status, self.settings
@@ -156,6 +159,11 @@ class Management:
                 if self.observed["channel"] == "connected":
                     backoff = 2
                 delay = 4 if running else backoff
+                if running and self.observed["channel"] == "unknown":
+                    delay = startup_delay
+                    startup_delay = min(4, startup_delay * 2)
+                else:
+                    startup_delay = 4
                 if not running:
                     self.observed["retry_seconds"] = delay
                     backoff = min(60, backoff * 2)
@@ -188,10 +196,14 @@ class Management:
         # The active configuration and DPAPI blob are untouched until a successful poll.
         self.tunnel.testing = True
         committed = False
+        verified = False
+        self.trial_status = {"state": "checking", "stage": "Останавливаем прежнее подключение…"}
         try:
             await self.disconnect()
+            self.trial_status = {"state": "checking"}
             sealed = base64.b64decode(cmd.sealed_key, validate=True)
             await asyncio.to_thread(self.tunnel.start, cmd.settings, self.trial_cancel, sealed)
+            self.trial_status["stage"] = "Ждём подтверждения связи с OpenAI…"
             until = time.monotonic() + 45
             while not self.trial_cancel.is_set():
                 state = await asyncio.to_thread(self.tunnel.status, cmd.settings)
@@ -199,8 +211,13 @@ class Management:
                 if state["error"]:
                     raise ValueError(state["error"])
                 if state["channel"] == "connected":
-                    async with asyncio.timeout(5):
-                        self.setup.local_ready = await self.setup.probe(self.tunnel.port)
+                    self.trial_status["stage"] = "Проверяем инструменты локального MCP Gateway…"
+                    self.setup.local_ready = False
+                    try:
+                        async with asyncio.timeout(5):
+                            self.setup.local_ready = await self.setup.probe(self.tunnel.port)
+                    except Exception as exc:
+                        raise ValueError("Локальный MCP Gateway не ответил на проверку инструментов.") from exc
                     if not self.setup.local_ready:
                         raise ValueError("Проверка инструментов Marvin не прошла.")
                     break
@@ -209,6 +226,7 @@ class Management:
                 await asyncio.sleep(0.3)
             if self.trial_cancel.is_set():
                 raise ValueError("Проверка отменена.")
+            self.trial_status["stage"] = "Сохраняем проверенные настройки…"
             # Revoke old-recipient authorities before making a new identity durable.
             if self.settings.tunnel_id != cmd.settings.tunnel_id:
                 if self.requests:
@@ -225,15 +243,21 @@ class Management:
             codex = self.registry.modules.get("codex")
             if changed_route and hasattr(codex, "configure_route"):
                 await codex.configure_route(self.settings.route, inherited=True)
+            verified = True
             self.trial_status = {"state": "succeeded"}
         except Exception as exc:
             self.trial_status = {"state": "error", "message": str(exc) if isinstance(exc, ValueError)
                                  else "Не удалось завершить проверку. Повторите её или откройте диагностику."}
         finally:
-            await asyncio.to_thread(self.tunnel.stop)
-            self.observed = None
+            # Keep the verified child and its transport tag. Admission remains closed
+            # through the local probe, recipient revocation and durable publication.
+            if not verified:
+                await asyncio.to_thread(self.tunnel.stop)
+                self.observed = None
             self.tunnel.testing = False
-            if not committed or self.trial_status["state"] == "succeeded":
+            if verified:
+                self.connect(verified=True)
+            elif not committed:
                 self.connect()
 
     async def configure(self, settings):
@@ -554,11 +578,6 @@ class Management:
                 self.components.start(retry=True)
             case "status":
                 await asyncio.to_thread(self.windows.journal.record)
-                tunnel = (
-                    self.tunnel.describe(self.observed)
-                    if self.observed
-                    else await asyncio.to_thread(self.tunnel.status, self.settings)
-                )
                 history = History(self.jobs.core)
                 if time.monotonic() - self.last_prune > 3600:
                     await asyncio.to_thread(history.prune)
@@ -575,12 +594,21 @@ class Management:
                 modules = [self.module_status(m) for m in self.registry.modules.values()]
                 ui_pid = self.windows.current.process.pid if self.windows.is_alive() else None
                 listening = self.server.started and not self.server.should_exit
+                retention = await asyncio.to_thread(history.settings)
+                if self.observed is None and not self.tunnel.testing and not self.connecting:
+                    tunnel = await asyncio.to_thread(self.tunnel.status, self.settings)
+                else:
+                    # Only the owner of the starting child probes its health and proxy.
+                    tunnel = self.tunnel.describe(self.observed or self.tunnel.initial_status(self.settings))
+                if self.tunnel.testing or (self.connecting and not self.observed):
+                    stage = self.trial_status.get("stage") or self.tunnel.stage or "Запускаем tunnel-client…"
+                    tunnel.update(channel="connecting", phase="connecting", stage=stage, retry_seconds=None)
                 return {
                     "updates": self.updates.snapshot(listening, bool(ui_pid), modules, tunnel),
-                    "retention": await asyncio.to_thread(history.settings),
+                    "retention": retention,
                     "storage": sizes,
                     "onboarding": self.setup.view(),
-                    "connection_check": self.trial_status,
+                    "connection_check": dict(self.trial_status),
                     "server_connected": self.catalogue.connected_mode,
                     "server_generation": self.catalogue.generation,
                     "pid": os.getpid(),
