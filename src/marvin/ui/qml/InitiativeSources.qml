@@ -165,7 +165,7 @@ ColumnLayout {
                 InitiativeNumber {
                     required property string modelData
                     objectName: "initiative-field-" + modelData
-                    label: modelData === "quiet_start" ? qsTranslate("InitiativeSources", "From") : qsTranslate("InitiativeSources", "Up to")
+                    label: modelData === "quiet_start" ? qsTranslate("InitiativeSources", "From") : qsTranslate("InitiativeSources", "To")
                     format: "clock"; from: 0; to: 23
                     value: editor.changes[modelData] ?? editor.policy[modelData] ?? 0
                     onValueModified: editor.edit(modelData, value)

@@ -16,9 +16,8 @@ from .probe import READ, Result, result
 
 
 class MCPRecipient:
-    label = tr("mcp.desktop_tools", "Unknown recipient · response to current MCP request")
-
     def __init__(self, response_format):
+        self.label = tr("mcp.desktop_tools", "Unknown recipient · response to the current MCP request")
         self.response_format = response_format
         self.destination = Destination("mcp_reply", uuid4().hex, self.label)
 

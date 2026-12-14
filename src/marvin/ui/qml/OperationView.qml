@@ -84,7 +84,7 @@ ColumnLayout {
         Fact {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            label: qsTranslate("OperationView", "Change risk")
+            label: qsTranslate("OperationView", "Risk")
             value: op.plan.elevation ? qsTranslate("OperationView", "Machine settings") : qsTranslate("OperationView", "User settings")
             glyph: "shield-check"
             ink: Theme.amber
@@ -94,7 +94,7 @@ ColumnLayout {
             Layout.fillHeight: true
             label: qsTranslate("OperationView", "Elevation")
             value: op.review ? (op.plan.elevation ? qsTranslate("OperationView", "UAC consent required") : qsTranslate("OperationView", "Not required"))
-                    : (op.plan.elevation ? qsTranslate("OperationView", "Plan required elevation") : qsTranslate("OperationView", "Elevation unnecessary"))
+                    : (op.plan.elevation ? qsTranslate("OperationView", "Plan required elevation") : qsTranslate("OperationView", "No elevation required"))
             glyph: "lock-simple"
             ink: op.plan.elevation ? Theme.amber : Theme.green
         }
@@ -110,8 +110,8 @@ ColumnLayout {
             text: op.undo && op.good ? qsTranslate("OperationView", "Saved values restored and verified.") : !op.review && !op.applied
                                        && ["cancelled", "failed", "expired"].includes(op.operation.state)
                                        ? qsTranslate("OperationView", "No confirmed changes to roll back.") : op.undo
-                                         ? qsTranslate("OperationView", "Rollback restores saved values if current values match.") :
-                                           qsTranslate("OperationView", "Rollback available as a separate plan until values change again.")
+                                         ? qsTranslate("OperationView", "Rollback restores the saved values only if the current values match the plan.") :
+                                           qsTranslate("OperationView", "Rollback requires a separate plan and is available until the values change again.")
             Layout.fillWidth: true
             color: Theme.muted
             size: 15
@@ -155,7 +155,7 @@ ColumnLayout {
                 Fact {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
-                    label: qsTranslate("OperationView", "Up to")
+                    label: qsTranslate("OperationView", "Before")
                     value: op.val(modelData.before)
                     ink: Theme.muted
                     glyph: "clock-counter-clockwise"
@@ -178,7 +178,7 @@ ColumnLayout {
     }
     Txt {
         visible: op.review
-        text: qsTranslate("OperationView", "Marvin will verify initial values, apply steps in order and read back the result. One decision by ") + (
+        text: qsTranslate("OperationView", "Marvin will check the original values, apply each step in order and verify the result. Decide by ") + (
                   op.plan.expires ? new Date(op.plan.expires * 1000).toLocaleTimeString(Qt.locale(Qt.uiLanguage || "ru_RU"), "HH:mm:ss") :
                                     "—") + "."
         Layout.fillWidth: true

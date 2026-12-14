@@ -4072,7 +4072,7 @@ msgid "Response exceeded the limit or violated the schema."
 msgstr "Ответ превысил лимит или нарушил схему."
 
 msgctxt "system.file_service"
-msgid "Response to current MCP request"
+msgid "Response to the current MCP request"
 msgstr "Ответ на текущий запрос MCP"
 
 msgctxt "updates.history"
@@ -4991,7 +4991,7 @@ msgid "Unknown rank"
 msgstr "Название пока неизвестно"
 
 msgctxt "mcp.desktop_tools"
-msgid "Unknown recipient · response to current MCP request"
+msgid "Unknown recipient · response to the current MCP request"
 msgstr "Неизвестный получатель · ответ на текущий запрос MCP"
 
 msgctxt "updates.admin"

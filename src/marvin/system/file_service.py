@@ -88,7 +88,7 @@ class Files:
         offset,
         length,
         *,
-        recipient=tr("system.file_service", "Response to current MCP request"),
+        recipient=None,
         scope_id=None,
     ):
         epoch = self.check("system_file_read")
@@ -117,7 +117,7 @@ class Files:
                 dict(
                     file=path,
                     byte_range=f"{offset} + {length}",
-                    recipient=recipient,
+                    recipient=recipient if recipient is not None else tr("system.file_service", "Response to the current MCP request"),
                 ),
             )
             if accepted is not True:

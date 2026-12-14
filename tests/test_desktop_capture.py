@@ -140,14 +140,20 @@ class CapturePolicy(IsolatedAsyncioTestCase):
         self.assertNotIn(
             "source", schemas["desktop_get_screenshot"].inputSchema["properties"]
         )
-        for fmt in ("image", "with_metadata"):
+        from marvin.core import language
+        self.addCleanup(language.activate, language.current())
+        for fmt, code, recipient in (
+            ("image", "ru", "Неизвестный получатель · ответ на текущий запрос MCP"),
+            ("with_metadata", "en", "Unknown recipient · response to the current MCP request"),
+        ):
+            language.activate(code)
             reply = await self.gateway.call_tool(
                 "desktop_get_screenshot", dict(self.args, response_format=fmt)
             )
             self.assertFalse(reply.isError, reply)
             self.assertEqual(base64.b64decode(reply.content[-1].data), self.png)
             entry = self.service.recent[0]
-            self.assertEqual(entry["recipient"], MCPRecipient.label)
+            self.assertEqual(entry["recipient"], recipient)
             self.assertNotIn(self.png.decode(), str(entry))
             self.assertEqual(entry["metadata"]["source_id"], W)
             if fmt == "image":

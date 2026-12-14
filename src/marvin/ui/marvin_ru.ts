@@ -8592,7 +8592,7 @@ Base price excluding bonuses</source>
         <translation>С</translation>
     </message>
     <message>
-        <source>Up to</source>
+        <source>To</source>
         <translation>До</translation>
     </message>
     <message>
@@ -12246,7 +12246,7 @@ Last step  </source>
         <translation> из </translation>
     </message>
     <message>
-        <source>Change risk</source>
+        <source>Risk</source>
         <translation>Риск изменения</translation>
     </message>
     <message>
@@ -12274,7 +12274,7 @@ Last step  </source>
         <translation>План требовал повышения прав</translation>
     </message>
     <message>
-        <source>Elevation unnecessary</source>
+        <source>No elevation required</source>
         <translation>Повышение не требовалось</translation>
     </message>
     <message>
@@ -12286,11 +12286,11 @@ Last step  </source>
         <translation>Подтверждённых изменений для отката нет.</translation>
     </message>
     <message>
-        <source>Rollback restores saved values if current values match.</source>
+        <source>Rollback restores the saved values only if the current values match the plan.</source>
         <translation>Откат восстановит сохранённые значения при совпадении текущих.</translation>
     </message>
     <message>
-        <source>Rollback available as a separate plan until values change again.</source>
+        <source>Rollback requires a separate plan and is available until the values change again.</source>
         <translation>Откат доступен отдельным планом, пока значения не изменены повторно.</translation>
     </message>
     <message>
@@ -12302,7 +12302,7 @@ Last step  </source>
         <translation>Шаги операции</translation>
     </message>
     <message>
-        <source>Up to</source>
+        <source>Before</source>
         <translation>До</translation>
     </message>
     <message>
@@ -12318,7 +12318,7 @@ Last step  </source>
         <translation>После</translation>
     </message>
     <message>
-        <source>Marvin will verify initial values, apply steps in order and read back the result. One decision by </source>
+        <source>Marvin will check the original values, apply each step in order and verify the result. Decide by </source>
         <translation>Marvin сверит исходные значения, применит шаги по порядку и перечитает результат. Одно решение до </translation>
     </message>
     <message>
