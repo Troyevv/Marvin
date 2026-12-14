@@ -347,6 +347,27 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "permission_denied"):
                 module.prepare(step, mode+"-later", credential=credential)
 
+    async def test_server_mode_revokes_command_session(self):
+        from unittest.mock import Mock
+        from marvin.runtime import Management
+
+        manager = Management(self.folder, None, SimpleNamespace(access=self.access), Mock(), None, self.jobs)
+        manager.catalogue.path.mkdir(exist_ok=True)
+        module = self.system.commands
+        step = CommandStep(**{k: v for k, v in self.args.items() if k != "idempotency_key"})
+        first, key = module.prepare(step, "open", offer=True)
+        root = first.operation_id
+        self.ops.decide(root, self.ops.get(root).digest, True, start_session=True)
+        follow, _ = module.prepare(step, "queued", credential=key)
+        await manager.switch_mode(True)
+        manager.tunnel.stop.assert_called_once()
+        self.assertIsNone(module.session)
+        for oid in (root, follow.operation_id):
+            self.assertEqual(self.ops.get(oid).state, "cancelled")
+        await manager.switch_mode(False)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            module.prepare(step, "after-return", credential=key)
+
     async def test_running_session_expires_without_panel_poll(self):
         module = self.system.commands
         step = CommandStep(**{k: v for k, v in self.args.items() if k != "idempotency_key"})

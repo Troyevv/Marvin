@@ -165,7 +165,8 @@ class Management:
                     break
 
     async def disconnect(self):
-        commands = self.jobs.operations.providers.get("windows_command") if self.jobs.operations else None
+        operations = self.jobs.operations if self.jobs is not None else None
+        commands = operations.providers.get("windows_command") if operations else None
         if commands:
             await asyncio.to_thread(commands.stop_session)
         self.cancel.set()
