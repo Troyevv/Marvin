@@ -152,8 +152,5 @@ class PublicationGuard:
                     return
                 await send(start)
             await send(message)
-            if message["type"] == "http.response.body" and (observe := scope.get("marvin.command_trace")):
-                if not message.get("more_body"):
-                    await asyncio.to_thread(observe, message["body"])
 
         await self.app(scope, receive, guarded)

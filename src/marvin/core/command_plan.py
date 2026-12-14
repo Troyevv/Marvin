@@ -36,11 +36,14 @@ class CommandPlan(Model, frozen=True):
     verification_code: str | None = Field(None, pattern=r"^[0-9]{6}$", exclude_if=lambda v: v is None)
     session_id: Identifier | None = Field(None, exclude_if=lambda v: v is None)
 
+    # Public scope only. A request cannot present this value to establish its origin.
+    tunnel_generation: Identifier | None = Field(None, exclude_if=lambda v: v is None)
+
     @model_validator(mode="after")
     def match_privilege(self):
         if self.session_id and self.verification_code:
             raise ValueError("invalid_argument")
-        if self.elevation and (self.session_id or self.verification_code):
+        if self.elevation and (self.session_id or self.verification_code or self.tunnel_generation):
             raise ValueError("invalid_argument")
         if self.elevation != (self.risk == "admin_command"):
             raise ValueError("invalid_argument")

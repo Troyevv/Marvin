@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+import httpx
 import uvicorn
 
 from marvin.core.command_plan import CommandOutput, CommandStep
@@ -25,7 +26,7 @@ from marvin.core.storage import Store
 from marvin.mcp.access import LocalAccess
 from marvin.mcp.probe import create_server
 from marvin.system import command_uac, command_windows
-from marvin.system.commands import SESSION_META
+from marvin.core.tunnel import Tunnel
 
 GRANTS = {"system_command", "operations", "jobs"}
 
@@ -55,8 +56,22 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         self.listener = self.enterContext(socket.socket())
         self.listener.bind(("127.0.0.1", 0))
         self.port = self.listener.getsockname()[1]
+        self.tunnel = probe.window.tunnel = Tunnel(root, self.port, None)
+        self.tunnel.child = SimpleNamespace(poll=lambda: None)
+        self.tag = "a"*64
+        self.generation = "b"*32
+        self.tunnel.transport_tag = self.tag
+        self.tunnel._command_generation = self.generation
         self.gateway = create_server(probe, self.port, self.jobs, self.ops, registry)
         self.enterContext(patch("marvin.system.commands.WINDOWS", True))
+
+    @asynccontextmanager
+    async def connection(self, headers):
+        async with httpx.AsyncClient(headers=headers, timeout=30) as http, streamable_http_client(
+            f"http://127.0.0.1:{self.port}/mcp", http_client=http
+        ) as (read, write, _), ClientSession(read, write) as session:
+            await session.initialize()
+            yield session
 
     @asynccontextmanager
     async def client(self):
@@ -67,10 +82,8 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
             async with asyncio.timeout(10):
                 while not server.started:
                     await asyncio.sleep(0.01)
-            async with streamable_http_client(f"http://127.0.0.1:{self.port}/mcp") as (read, write, _):
-                async with ClientSession(read, write) as session:
-                    await session.initialize()
-                    yield session
+            async with self.connection({"X-Marvin-Transport": self.tag}) as session:
+                yield session
         finally:
             server.should_exit = True
             await asyncio.wait_for(task, 5)
@@ -148,7 +161,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(reply.isError, reply)
                     oid = reply.structuredContent["data"]["operation_id"]
                     op = self.ops.get(oid)
-                    self.assertNotIn(SESSION_META, reply.meta or {})
+                    self.assertNotIn("marvin.dev/command-session", reply.meta or {})
                     self.assertIsNone(op.plan.verification_code)
                     self.assertTrue(op.plan.elevation)
                     self.assertEqual(op.plan.risk, "admin_command")
@@ -181,7 +194,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(hidden.isError)
                     self.access.set_grant(admin, True)
 
-    async def test_private_session_over_http(self):
+    async def test_tunnel_session_over_http(self):
         module = self.system.commands
         self.access.set_grant("system_command_admin", True)
         with patch.object(command_windows, "run", return_value=CommandOutput(
@@ -192,9 +205,8 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                 await other.initialize()
                 first = await client.call_tool("system_prepare_command", self.args)
                 self.assertFalse(first.isError)
-                credential = first.meta[SESSION_META]
-                proof = {SESSION_META: credential}
-                self.assertFalse(credential in str(first.content) + str(first.structuredContent))
+                self.assertNotIn("marvin.dev/command-session", first.meta or {})
+                self.assertNotIn(self.tag, str(first))
                 data = first.structuredContent["data"]
                 oid = data["operation_id"]
                 op = self.ops.get(oid)
@@ -202,7 +214,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(data["verification_code"], op.plan.verification_code)
                 self.assertIsNone(data["session_expires"])
                 follow = dict(self.args, command="echo next", idempotency_key="next", use_session=True)
-                before = await client.call_tool("system_prepare_command", follow, meta=proof)
+                before = await client.call_tool("system_prepare_command", follow)
                 self.assertTrue(before.isError)
                 self.ops.decide(oid, op.digest, True, start_session=True)
                 self.jobs.wake.set()
@@ -212,23 +224,19 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                 active = module.session_state()
                 self.assertEqual(active["id"], oid)
                 self.assertTrue(0 < active["seconds"] <= 600)
-                # Even the initiating HTTP client must explicitly return the private metadata.
-                missing = await client.call_tool("system_prepare_command", follow)
-                self.assertTrue(missing.isError)
-                self.assertEqual(missing.structuredContent["code"], "permission_denied")
-                replay = await other.call_tool("system_prepare_command", self.args)
-                self.assertFalse(replay.isError)
-                self.assertNotIn(SESSION_META, replay.meta or {})
-                self.assertFalse(credential in str(replay))
-                for wrong in (None, {SESSION_META: active["code"]}, {SESSION_META: oid},
-                              {SESSION_META: "x"*64}, {SESSION_META: []}):
-                    rejected = await other.call_tool("system_prepare_command", follow, meta=wrong)
-                    self.assertTrue(rejected.isError)
+                replay = await client.call_tool("system_prepare_command", self.args)
+                self.assertEqual(replay.structuredContent["data"]["operation_id"], oid)
+                for meta in (None, {"openai/session": "same", "openai/subject": "same"},
+                             {"marvin.dev/command-session": oid}, {"marvin.dev/command-session": self.generation}):
+                    for request in (follow, self.args, dict(self.args, idempotency_key="foreign")):
+                        rejected = await other.call_tool("system_prepare_command", request, meta=meta)
+                        self.assertEqual(rejected.structuredContent["code"], "permission_denied")
+                self.assertTrue((await other.call_tool("system_get_command_result", {"operation_id": oid})).isError)
                 self.assertTrue((await client.call_tool("system_prepare_command",
-                                                        dict(follow, elevated=True), meta=proof)).isError)
+                                                        dict(follow, elevated=True))).isError)
                 shell.assert_called_once()
                 second, repeat = await asyncio.gather(*(
-                    client.call_tool("system_prepare_command", follow, meta=proof) for _ in range(2)))
+                    client.call_tool("system_prepare_command", follow) for _ in range(2)))
                 self.assertFalse(second.isError, second.content)
                 result = second.structuredContent["data"]
                 self.assertTrue(result["task_id"])
@@ -242,11 +250,11 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                 reply = await client.call_tool("system_get_command_result", {"operation_id": sid})
                 self.assertEqual(reply.structuredContent["data"]["output"]["stdout"], "first")
                 self.assertEqual(shell.call_count, 2)
-                self.assertFalse(credential in str(reply))
-                self.assertFalse(credential in str(module.session_state()))
+                self.assertFalse(self.tag in str(reply))
+                self.assertFalse(self.tag in str(module.session_state()))
                 for table in ("operations", "jobs", "operation_steps", "audit"):
                     rows = self.ops.core.run(lambda db: [tuple(r) for r in db.execute(f"SELECT * FROM {table}")])
-                    self.assertFalse(credential in str(rows), table)
+                    self.assertFalse(self.tag in str(rows), table)
                 events = self.ops.history(0, 100)["items"]
                 self.assertIn("operation.session_started", {e["event"] for e in events})
                 self.assertIn("operation.session_authorized", {e["event"] for e in events})
@@ -255,11 +263,11 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([r["object_id"] for r in page["items"]], [sid])
                 module.session_state(stop=oid)
                 self.assertFalse(module.session_state())
-                stale = await client.call_tool("system_prepare_command", dict(follow, idempotency_key="last"), meta=proof)
+                stale = await client.call_tool("system_prepare_command", dict(follow, idempotency_key="last"))
                 self.assertTrue(stale.isError)
                 self.assertEqual(shell.call_count, 2)
 
-    async def test_followups_reuse_returned_metadata_over_http(self):
+    async def test_automatic_followups_over_http(self):
         self.access.set_grant("system_command_admin", True)
         module = self.system.commands
         with patch.object(command_windows, "run", return_value=CommandOutput(
@@ -278,7 +286,6 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
 
                 prepare = "system_prepare_command"
                 first = await client.call_tool(prepare, self.args)
-                proof = {SESSION_META: first.meta[SESSION_META]}
                 root = first.structuredContent["data"]["operation_id"]
                 self.ops.decide(root, self.ops.get(root).digest, True, start_session=True)
                 self.jobs.wake.set()
@@ -287,24 +294,24 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                 for key, kind, command, flags in (
                     ("ps", "powershell", "Get-Date", {}),
                     ("cmd", "cmd", "echo follow", {"use_session": True}),
-                    ("ps2", "powershell", "Get-Location", {}),
+                    ("ps2", "powershell", "Get-Location", {"use_session": False}),
                 ):
                     args = dict(self.args, shell=kind, command=command, idempotency_key=key, **flags)
-                    reply = await client.call_tool(prepare, args, meta=proof)
+                    reply = await client.call_tool(prepare, args)
                     data = reply.structuredContent["data"]
                     self.assertTrue(data["task_id"], data["state"])
                     self.assertIsNone(data["verification_code"])
-                    self.assertNotIn(SESSION_META, reply.meta or {})
+                    self.assertNotIn("marvin.dev/command-session", reply.meta or {})
                     oid = data["operation_id"]
                     self.assertEqual(self.ops.get(oid).plan.session_id, root)
                     self.assertEqual(await completed(oid), deadline)
-                    retry = await client.call_tool(prepare, dict(args, use_session=True), meta=proof)
+                    retry = await client.call_tool(prepare, dict(args, use_session=True))
                     self.assertEqual(retry.structuredContent["data"]["task_id"], data["task_id"])
                 self.assertEqual(shell.call_count, 4)
 
-                async def requires_decision(key, meta, **flags):
+                async def requires_decision(key, **flags):
                     args = dict(self.args, idempotency_key=key, **flags)
-                    reply = await client.call_tool(prepare, args, meta=meta)
+                    reply = await client.call_tool(prepare, args)
                     data = reply.structuredContent["data"]
                     self.assertEqual(data["state"], "awaiting_approval")
                     self.assertIsNone(data["task_id"])
@@ -312,108 +319,132 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNone(op.plan.session_id)
                     self.ops.decide(op.plan.operation_id, op.digest, False)
 
-                for flags, meta in (({}, {SESSION_META: "x" * 64}), ({"use_session": None}, proof)):
-                    rejected = await client.call_tool(prepare, dict(self.args, idempotency_key="bad", **flags),
-                                                      meta=meta)
-                    self.assertTrue(rejected.isError)
-                await requires_decision("one", proof, use_session=False)
-                await requires_decision("admin", proof, elevated=True)
-                await requires_decision("no-key", None)
+                self.assertTrue((await client.call_tool(prepare, dict(self.args, use_session=None))).isError)
+                await requires_decision("admin", elevated=True)
                 with patch.object(type(module.session), "remaining", return_value=0):
-                    await requires_decision("elapsed", proof)
+                    await requires_decision("elapsed")
                 module.stop_session()
-                await requires_decision("stopped", proof)
+                await requires_decision("stopped")
                 admin.assert_not_called()
                 self.assertEqual(shell.call_count, 4)
 
-    async def test_pr_session_diagnostics_over_http(self):
-        from marvin.pr_testing.isolation import MARKER
-
-        (self.jobs.profile / MARKER).touch()
-        self.gateway = create_server(self.system.probe, self.port, self.jobs, self.ops, self.registry)
-        with self.assertLogs("marvin.system.commands", level="INFO") as captured, patch.object(
-                command_windows, "run", return_value=CommandOutput(status="exited", exit_code=0)):
-            async with self.client() as client:
-                first = await client.call_tool("system_prepare_command", self.args)
-                key = first.meta[SESSION_META]
-                oid = first.structuredContent["data"]["operation_id"]
-                self.ops.decide(oid, self.ops.get(oid).digest, True, start_session=True)
+    async def test_session_only_through_current_managed_tunnel(self):
+        prepare = "system_prepare_command"
+        header = "X-Marvin-Transport"
+        module = self.system.commands
+        with patch.object(command_windows, "run", return_value=CommandOutput(status="exited", exit_code=0)) as shell:
+            async with self.client() as first:
+                async with self.connection({}) as direct:
+                    op = await direct.call_tool(prepare, dict(self.args, idempotency_key="direct"))
+                    data = op.structuredContent["data"]
+                    self.assertIsNone(data["verification_code"])
+                    self.assertIsNone(data["task_id"])
+                    oid = data["operation_id"]
+                    with self.assertRaises(ValueError):
+                        self.ops.decide(oid, self.ops.get(oid).digest, True, start_session=True)
+                    self.ops.decide(oid, self.ops.get(oid).digest, False)
+                plan = await first.call_tool(prepare, self.args)
+                root = plan.structuredContent["data"]["operation_id"]
+                self.ops.decide(root, self.ops.get(root).digest, True, start_session=True)
                 self.jobs.wake.set()
-                follow = dict(self.args, use_session=True, idempotency_key="private-retry")
-                missing = await client.call_tool("system_prepare_command", follow)
-                self.assertEqual(missing.structuredContent["code"], "permission_denied")
-                wrong = await client.call_tool("system_prepare_command", follow, meta={SESSION_META: "wrong-secret"})
-                self.assertTrue(wrong.isError)
-                accepted = await client.call_tool("system_prepare_command", follow, meta={SESSION_META: key})
-                self.assertFalse(accepted.isError)
-        log = "\n".join(captured.output)
-        for secret in (key, "wrong-secret", "private-retry", self.args["command"], oid):
-            self.assertFalse(secret in log)
-        self.assertIn("issued=True outgoing=present error=False", log)
-        self.assertIn("request=" + missing.structuredContent["request_id"] + " use=True active=True", log)
-        self.assertIn("incoming=absent sdk=False check=missing", log)
-        self.assertIn("incoming=present sdk=True check=mismatch", log)
-        self.assertIn("incoming=present sdk=True check=validated", log)
+                for headers in ({header: "c"*64}, {header: self.generation},
+                                [(header, self.tag), (header, self.tag)]):
+                    async with self.connection(headers) as foreign:
+                        denied = await foreign.call_tool(prepare, dict(self.args, idempotency_key="rejected"))
+                        self.assertEqual(denied.structuredContent["code"], "permission_denied")
+                async with self.connection({header: self.tag}) as same:
+                    reply = await same.call_tool(prepare, dict(self.args, idempotency_key="shared"),
+                                                 meta={"openai/session": "another-chat"})
+                    oid = reply.structuredContent["data"]["operation_id"]
+                    self.assertEqual(self.ops.get(oid).plan.session_id, root)
+                    async with asyncio.timeout(5):
+                        while self.ops.get(oid).state in ("approved", "running"):
+                            await asyncio.sleep(.02)
+                self.assertEqual(shell.call_count, 2)
+                self.tunnel.transport_tag = "d"*64
+                self.tunnel._command_generation = "e"*32
+                async with self.connection({header: self.tunnel.transport_tag}) as replacement:
+                    reply = await replacement.call_tool(prepare, dict(self.args, idempotency_key="fresh"))
+                    self.assertEqual(reply.structuredContent["data"]["state"], "awaiting_approval")
+                    self.assertIsNone(reply.structuredContent["data"]["task_id"])
+                self.assertFalse(module.session_state())
+                self.assertEqual(shell.call_count, 2)
 
-    async def test_pr_context_labels_never_authorize_commands(self):
-        import httpx
-        from marvin.pr_testing.isolation import MARKER
+    async def test_dead_tunnel_cannot_approve_or_run_queued_work(self):
+        module = self.system.commands
+        step = CommandStep(**{k: v for k, v in self.args.items() if k != "idempotency_key"})
+        first = module.prepare(step, "start", generation=self.generation)
+        root = first.operation_id
+        plan = self.ops.get(root)
+        with patch.object(self.tunnel, "testing", True), self.assertRaises(ValueError):
+            self.ops.decide(root, plan.digest, True, start_session=True)
+        self.ops.decide(root, plan.digest, True, start_session=True)
+        follow = module.prepare(step, "next", generation=self.generation)
+        self.tunnel.child.poll = lambda: 1
+        with patch.object(command_windows, "run") as run:
+            self.ops.execute(follow.task_id)
+            run.assert_not_called()
+        self.assertFalse(module.session_state())
+        self.assertEqual(self.ops.get(root).state, "cancelled")
+        self.assertEqual(self.ops.get(follow.operation_id).state, "cancelled")
 
-        self.assertIsNone(self.gateway.command_observer)
-        (self.jobs.profile / MARKER).touch()
-        probe = self.system.probe
-        probe.window.tunnel = SimpleNamespace(
-            current_transport=lambda tag: tag in ("test-route-a", "test-route-b"),
-            request_received=lambda *args: None, request_finished=lambda *args: None,
-        )
-        self.gateway = create_server(probe, self.port, self.jobs, self.ops, self.registry)
-        meta = {"openai/session": "conversation-one", "openai/subject": "user-one",
-                "openai/organization": "organization-one", "openai/userAgent": "example-agent"}
-        headers = {"x-marvin-transport": "test-route-a", "authorization": "Bearer private-test"}
-        with self.assertLogs("marvin.pr_testing.command_context", level="INFO") as captured, patch.object(
-                command_windows, "run", return_value=CommandOutput(status="exited", exit_code=0)) as shell:
-            async with self.client() as client:
-                first = await client.call_tool("system_prepare_command", self.args, meta=meta)
-                oid = first.structuredContent["data"]["operation_id"]
-                self.ops.decide(oid, self.ops.get(oid).digest, True, start_session=True)
-                self.jobs.wake.set()
-                async with httpx.AsyncClient(headers=headers) as http, streamable_http_client(
-                    f"http://127.0.0.1:{self.port}/mcp", http_client=http
-                ) as (read, write, _), ClientSession(read, write) as other:
-                    await other.initialize()
-                    args = dict(self.args, use_session=True, idempotency_key="second")
-                    for chat in ("conversation-one", "conversation-two"):
-                        rejected = await other.call_tool("system_prepare_command", args,
-                                                         meta=meta | {"openai/session": chat})
-                        self.assertEqual(rejected.structuredContent["code"], "permission_denied")
-                    http.headers["x-marvin-transport"] = "test-route-b"
-                    await other.call_tool("marvin_get_status", {}, meta=meta)
-                async with asyncio.timeout(5):
-                    while self.ops.get(oid).state in ("approved", "running"):
-                        await asyncio.sleep(.02)
-                shell.assert_called_once()
-        log = "\n".join(captured.output)
-        for value in (*meta.values(), "test-route-a", "private-test", first.meta[SESSION_META], self.args["command"]):
-            self.assertFalse(value in log)
-        self.assertIn("route=0 subject=1 chat=1", log)
-        self.assertIn("route=1 subject=1 chat=1", log)
-        self.assertIn("route=1 subject=1 chat=2", log)
-        self.assertIn("route=2 subject=1 chat=1", log)
-        self.assertIn("auth=1", log)
+    @unittest.skipUnless(os.environ.get("MARVIN_TEST_TUNNEL_CLIENT"), "requires official tunnel-client")
+    async def test_session_through_managed_tunnel(self):
+        from contextlib import ExitStack
+        from tunnel_loopback import forward, command_for
+
+        def command(key):
+            return {"name": "system_prepare_command", "arguments": dict(self.args, idempotency_key=key)}
+
+        # Only the hosted queue and shell are simulated. Each launch injects its own local header.
+        with patch.object(command_windows, "run", return_value=CommandOutput(status="exited", exit_code=0)) as run:
+            async with self.client() as other:
+                for attempt in range(2):
+                    with ExitStack() as stack:
+                        queues = []
+                        relay = forward(self.folder, self.port, "tools/call", command(f"start-{attempt}"),
+                                        on_client=lambda t: setattr(self.system.probe.window, "tunnel", t),
+                                        on_queue=queues.append)
+                        _, _, replies = await asyncio.to_thread(stack.enter_context, relay)
+
+                        async def result():
+                            response = await asyncio.to_thread(replies.get, True, 20)
+                            return response["resp_json"]["result"]["structuredContent"]["data"]
+
+                        first = await result()
+                        self.assertEqual(first["state"], "awaiting_approval")
+                        self.assertIsNone(first["task_id"])
+                        self.assertTrue(first["verification_code"])
+                        if attempt:
+                            self.assertFalse(self.system.commands.session_state())
+                            self.assertEqual(run.call_count, 2)
+                            break
+                        root = first["operation_id"]
+                        self.ops.decide(root, self.ops.get(root).digest, True, start_session=True)
+                        self.jobs.wake.set()
+                        queues[0].put(command_for("tools/call", command("next")))
+                        data = await result()
+                        self.assertTrue(data["task_id"])
+                        self.assertEqual(self.ops.get(data["operation_id"]).plan.session_id, root)
+                        foreign = await other.call_tool("system_prepare_command", command("foreign")["arguments"])
+                        self.assertEqual(foreign.structuredContent["code"], "permission_denied")
+                        async with asyncio.timeout(5):
+                            while self.ops.get(data["operation_id"]).state in ("approved", "running"):
+                                await asyncio.sleep(.02)
 
     async def test_session_queue_and_restart(self):
         from marvin.system.commands import Commands
 
         module = self.system.commands
         step = CommandStep(**{k: v for k, v in self.args.items() if k != "idempotency_key"})
-        first, key = module.prepare(step, "start", offer=True)
+        first = module.prepare(step, "start", generation=self.generation)
         root = first.operation_id
         self.ops.decide(root, self.ops.get(root).digest, True, start_session=True)
         for i in range(15):
-            follow, _ = module.prepare(step, f"follow-{i}", credential=key)
+            follow = module.prepare(step, f"follow-{i}", generation=self.generation, require_session=True)
         with self.assertRaisesRegex(ValueError, "queue_full"):
-            module.prepare(step, "overflow", credential=key)
-        retry, _ = module.prepare(step, "follow-14", credential=key)
+            module.prepare(step, "overflow", generation=self.generation, require_session=True)
+        retry = module.prepare(step, "follow-14", generation=self.generation, require_session=True)
         self.assertEqual(retry.task_id, follow.task_id)
         self.ops.core.run(lambda db: db.execute(
             "UPDATE operation_steps SET state='intent' WHERE operation_id=?", (follow.operation_id,)))
@@ -422,7 +453,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         self.jobs.recover_queue()
         self.assertFalse(restarted.session_state())
         with self.assertRaisesRegex(ValueError, "permission_denied"):
-            restarted.prepare(step, "follow-14", credential=key)
+            restarted.prepare(step, "follow-14", generation=self.generation, require_session=True)
         with patch.object(command_windows, "run") as run:
             self.ops.execute(follow.task_id)
             run.assert_not_called()
@@ -434,7 +465,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
 
         module = self.system.commands
         step = CommandStep(**{k: v for k, v in self.args.items() if k != "idempotency_key"})
-        first, _ = module.prepare(step, "panel", offer=True)
+        first = module.prepare(step, "panel", generation=self.generation)
         oid = first.operation_id
         panel = SimpleNamespace(is_alive=lambda: True, panel_token="a"*64)
         runtime = SimpleNamespace(windows=panel, jobs=self.jobs)
@@ -453,13 +484,13 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         module = self.system.commands
         step = CommandStep(**{k: v for k, v in self.args.items() if k != "idempotency_key"})
         for mode in ("once", "deny", "expire", "revoke", "stop"):
-            first, credential = module.prepare(step, mode, offer=True)
+            first = module.prepare(step, mode, generation=self.generation)
             op = self.ops.get(first.operation_id)
             root = first.operation_id
             self.ops.decide(root, op.digest, mode != "deny", start_session=mode not in ("deny", "once"))
             if mode in ("once", "deny"):
                 with self.assertRaisesRegex(ValueError, "permission_denied"):
-                    module.prepare(step, mode + "-next", credential=credential)
+                    module.prepare(step, mode + "-next", generation=self.generation, require_session=True)
                 self.ops.cancel(root)
                 continue
             self.access.set_grant("system_command_admin", True)
@@ -470,8 +501,8 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
             self.ops.decide(admin.plan.operation_id, admin.digest, False)
             module.session_state(stop="0"*32)
             self.assertTrue(module.session_state())
-            next_op, issued = module.prepare(step, mode + "-next", credential=credential)
-            self.assertIsNone(issued)
+            next_op = module.prepare(step, mode + "-next", generation=self.generation, require_session=True)
+            self.assertIsNone(next_op.verification_code)
             if mode == "expire":
                 with patch("marvin.system.commands.time.monotonic", return_value=module.session.deadline):
                     self.assertFalse(module.session_state())
@@ -488,7 +519,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                 self.ops.execute(next_op.task_id)
                 run.assert_not_called()
             with self.assertRaisesRegex(ValueError, "permission_denied"):
-                module.prepare(step, mode+"-later", credential=credential)
+                module.prepare(step, mode+"-later", generation=self.generation, require_session=True)
 
     async def test_server_mode_revokes_command_session(self):
         from unittest.mock import Mock
@@ -498,10 +529,10 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         manager.catalogue.path.mkdir(exist_ok=True)
         module = self.system.commands
         step = CommandStep(**{k: v for k, v in self.args.items() if k != "idempotency_key"})
-        first, key = module.prepare(step, "open", offer=True)
+        first = module.prepare(step, "open", generation=self.generation)
         root = first.operation_id
         self.ops.decide(root, self.ops.get(root).digest, True, start_session=True)
-        follow, _ = module.prepare(step, "queued", credential=key)
+        follow = module.prepare(step, "queued", generation=self.generation, require_session=True)
         await manager.switch_mode(True)
         manager.tunnel.stop.assert_called_once()
         self.assertIsNone(module.session)
@@ -509,15 +540,15 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.ops.get(oid).state, "cancelled")
         await manager.switch_mode(False)
         with self.assertRaisesRegex(ValueError, "permission_denied"):
-            module.prepare(step, "after-return", credential=key)
+            module.prepare(step, "after-return", generation=self.generation, require_session=True)
 
     async def test_running_session_expires_without_panel_poll(self):
         module = self.system.commands
         step = CommandStep(**{k: v for k, v in self.args.items() if k != "idempotency_key"})
-        first, key = module.prepare(step, "open", offer=True)
+        first = module.prepare(step, "open", generation=self.generation)
         root = first.operation_id
         self.ops.decide(root, self.ops.get(root).digest, True, start_session=True)
-        follow, _ = module.prepare(step, "queued", credential=key)
+        follow = module.prepare(step, "queued", generation=self.generation, require_session=True)
 
         def running(step, check):
             check()
@@ -682,10 +713,9 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
             self.ops.decide(root, self.ops.get(root).digest, True, start_session=True)
             self.jobs.wake.set()
             self.assertEqual((await completed(root))["state"], "succeeded")
-            proof = {SESSION_META: first.meta[SESSION_META]}
             args = dict(self.args, timeout=20, idempotency_key="ps", shell="powershell",
                         command="[Console]::Write('ok'); [Console]::Error.Write('err')")
-            second = await client.call_tool("system_prepare_command", args, meta=proof)
+            second = await client.call_tool("system_prepare_command", args)
             self.assertTrue(second.structuredContent["data"]["task_id"])
             data = await completed(second.structuredContent["data"]["operation_id"])
             out = data["output"]
@@ -694,7 +724,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
             command = ('powershell.exe -NoProfile -NonInteractive -Command '
                        '"[IO.File]::WriteAllText((Join-Path $pwd child.pid),[string]$PID); Start-Sleep 30"')
             third = await client.call_tool("system_prepare_command", dict(
-                self.args, use_session=True, timeout=25, idempotency_key="tree", command=command), meta=proof)
+                self.args, use_session=True, timeout=25, idempotency_key="tree", command=command))
             oid = third.structuredContent["data"]["operation_id"]
             async with asyncio.timeout(20):
                 while not child_pid.exists() or not child_pid.stat().st_size:
@@ -746,7 +776,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                     async with asyncio.timeout(15):
                         while not child_pid.exists() or not child_pid.stat().st_size:
                             if self.ops.get(oid).state not in ("approved", "running"):
-                                self.fail(self.system.commands.read(oid))
+                                self.fail(self.system.commands.read(oid, self.generation))
                             await asyncio.sleep(.05)
                     child = psutil.Process(int(child_pid.read_text(encoding="utf-8-sig")))
                     # Pin this specific PowerShell across cancellation, independent

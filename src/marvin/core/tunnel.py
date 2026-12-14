@@ -299,6 +299,7 @@ class Tunnel:
         self.check_requests = set()
         self.check_result = None
         self.transport_tag = None
+        self._command_generation = None
         self.user_disconnected = False
         self.last_request = None
         self.last_request_id = None
@@ -350,11 +351,15 @@ class Tunnel:
             args, env = launch_spec(
                 settings, str(self.client.path), key, self.health, directory
             )
+            # Private local hop. All callers allowed through this tunnel share this origin.
+            tag = secrets.token_hex(32)
+            env["MCP_EXTRA_HEADERS"] = "X-Marvin-Transport: " + tag
+            child = spawn(args, env, self.profile)
             with self.observation_lock:
-                self.transport_tag = uuid4().hex
-            # Per-child provenance for diagnostics only. Never grants MCP access.
-            env["MCP_EXTRA_HEADERS"] = "X-Marvin-Transport: " + self.transport_tag
-            self.child = spawn(args, env, self.profile)
+                self.child = child
+                self.transport_tag = tag
+                # Independent, non-secret scope for immutable plans. Never persist the tag.
+                self._command_generation = uuid4().hex
         except InterruptedError:
             return
         except (ValueError, RuntimeError) as exc:
@@ -372,6 +377,24 @@ class Tunnel:
             and self.transport_tag
             and secrets.compare_digest(tag, self.transport_tag)
         )
+
+    def command_generation(self, headers):
+        """Authenticate the local hop before assigning a command to this tunnel."""
+        tags = headers.getlist("x-marvin-transport")
+        with self.observation_lock:
+            if len(tags) == 1 and self.current_transport(tags[0]) and self._command_live():
+                return self._command_generation
+        return None
+
+    def _command_live(self):
+        try:
+            return not self.testing and self.child is not None and self.child.poll() is None
+        except (NativeError, OSError):
+            return False
+
+    def command_current(self, generation):
+        with self.observation_lock:
+            return bool(generation and generation == self._command_generation and self._command_live())
 
     def begin_check(self):
         with self.observation_lock:
@@ -551,6 +574,7 @@ class Tunnel:
     def stop(self):
         with self.observation_lock:
             self.transport_tag = None
+            self._command_generation = None
             self.check_requests.clear()
             self.check_armed = False
             self.check_result = None

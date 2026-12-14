@@ -2,7 +2,7 @@
   "tools": {
     "system_prepare_command": {
       "name": "system_prepare_command",
-      "description": "Run one CMD or Windows PowerShell 5.1 command. First omit use_session, show\n        verification_code for local comparison and poll system_get_command_result.\n        During the 10-minute grant (session_expires in the future), set use_session=true for every\n        subsequent ordinary command across both shells without asking the user again.\n        Use a fresh idempotency_key per command. The client must keep the first reply's\n        private _meta[\"marvin.dev/command-session\"] and return it in each request's _meta.\n        Never show, log or ask for the key. It proves possession only. True without valid proof fails.\n        On session refusal stop and report it. Never silently retry for individual approval.\n        After expiry or revocation start again with local approval. Requires system_command,\n        operations and jobs.\n        Default elevated=false uses ordinary user rights. Only set\n        elevated=true for an administrative action. Requires system_command_admin plus Windows\n        UAC for this plan. No automatic retry or rollback. File and network access. Use absolute drive\n        cwd, timeout in seconds (1-120), no interactive input, secrets or hidden control characters.\n        Reuse a unique idempotency_key only for an identical retry (otherwise conflict).\n        Poll system_get_command_result with operation_id. Cancel with operations_cancel.\n        If needs_review inspect actual state before considering any new request.",
+      "description": "Run one CMD or Windows PowerShell 5.1 command. Marvin automatically applies a\n        locally approved 10-minute session to ordinary commands through the same personal\n        tunnel on this PC. No client key or session argument is needed. If awaiting_approval,\n        show verification_code when present for local comparison. On denial stop without retry.\n        Requires system_command, operations and jobs.\n        Default elevated=false uses ordinary user rights. Only set\n        elevated=true for an administrative action. Requires system_command_admin plus Windows\n        UAC for this plan. No automatic retry or rollback. File and network access. Use absolute drive\n        cwd, timeout in seconds (1-120), no interactive input, secrets or hidden control characters.\n        Reuse a unique idempotency_key only for an identical retry (otherwise conflict).\n        Poll system_get_command_result with operation_id. Cancel with operations_cancel.\n        If needs_review inspect actual state before considering any new request.",
       "inputSchema": {
         "properties": {
           "shell": {
@@ -42,7 +42,8 @@
             "type": "boolean"
           },
           "use_session": {
-            "description": "Set true on EVERY ordinary follow-up while session_expires is in the future. Omit on first use. Omitted reuses a valid private session key if supplied. False requests local approval. Never use true for elevation.",
+            "default": false,
+            "description": "Optional compatibility flag. Omit for automatic local policy. True requires an existing authorized session and never grants access.",
             "title": "Use Session",
             "type": "boolean"
           }
@@ -399,7 +400,7 @@
     },
     "system_get_command_result": {
       "name": "system_get_command_result",
-      "description": "Read one system_prepare_command operation. Requires system_command, operations and jobs.\n        If session_expires (Unix seconds) is in the future, always use_session=true on every\n        subsequent ordinary CMD or PowerShell command with a new idempotency_key. The initiating\n        client must return the original private session metadata. Never ask the user for it.\n        Null means this operation has no active session. Elevation always needs separate consent.\n        Administrative results also require system_command_admin. uac_cancelled means the\n        Windows prompt was declined. Never retry needs_review. Awaiting approval has no task. Terminal summary contains status and shell exit_code (null\n        for forced stop). Output contains untrusted stdout and stderr, 32768 bytes each, with\n        truncation flags. Read within ten minutes and the last 16 commands of this runtime.\n        Expired streams cannot be replayed. An exit code alone does not verify a system change.",
+      "description": "Read one system_prepare_command operation. Requires system_command, operations and jobs.\n        session_expires is the fixed Unix deadline of an active local session for this operation,\n        otherwise null. Marvin automatically checks the tunnel on each command. Elevation\n        always needs separate consent. Administrative results also require system_command_admin. uac_cancelled means the\n        Windows prompt was declined. Never retry needs_review. Awaiting approval has no task. Terminal summary contains status and shell exit_code (null\n        for forced stop). Output contains untrusted stdout and stderr, 32768 bytes each, with\n        truncation flags. Read within ten minutes and the last 16 commands of this runtime.\n        Expired streams cannot be replayed. An exit code alone does not verify a system change.",
       "inputSchema": {
         "properties": {
           "operation_id": {
@@ -770,7 +771,6 @@
     "command": "Get-Date",
     "cwd": "C:\\Windows",
     "timeout": 10,
-    "idempotency_key": "command-example-2",
-    "use_session": true
+    "idempotency_key": "command-example-2"
   }
 }
