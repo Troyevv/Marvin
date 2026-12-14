@@ -1,5 +1,8 @@
 .pragma library
 
+// Artwork from the approved design. Player logic does not use this catalogue.
+var badges = {spotify:{icon:"media-spotify",color:"#15d670"}}
+
 function duration(ms) {
     if (!ms) return "0 мин"
     var h = Math.floor(ms/3600000), m = Math.floor(ms/60000)%60

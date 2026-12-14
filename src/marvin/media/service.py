@@ -14,6 +14,28 @@ def clean(text):
     return " ".join((text or "").split())[:220]
 
 
+def source_label(app):
+    # An unpackaged window ID can contain paths and profile names.
+    package, _, component = app.partition("!")
+    if component:
+        label = package.split("_", 1)[0].split(".")[-1] if component.lower() == "app" else component.split(".")[-1]
+    else:
+        label = app[:-4] if app.casefold().endswith(".exe") else app.split(".", 1)[0]
+    return clean(label)[:60] if label and not any(ch in label for ch in ":/\\") else "Плеер"
+
+
+def timeline_state(source):
+    try:
+        timeline = source.get_timeline_properties()
+        stamp = round(timeline.last_updated_time.timestamp()*1000)
+        duration = round((timeline.end_time-timeline.start_time).total_seconds()*1000)
+        position = round((timeline.position-timeline.start_time).total_seconds()*1000)
+        return stamp, duration if duration > 0 else None, position
+    except (AttributeError, TypeError, ValueError, OverflowError, OSError):
+        # Live streams may expose commands and metadata without a timeline.
+        return 0, None, None
+
+
 def capabilities(info, duration):
     c = info.controls
     result = [name for name in ("play", "pause", "previous", "next", "repeat", "shuffle")
@@ -60,8 +82,8 @@ class Session:
         self.source = source
         self.id = uuid4().hex
         self.token = uuid4().hex
-        self.app = source.source_app_user_model_id
-        self.label = "Spotify" if self.app.casefold().startswith("spotify") else self.app.split("!")[-1][:60]
+        self.app = source.source_app_user_model_id or ""
+        self.label = source_label(self.app)
         self.observer = history.Observer()
         self.track = {}
         self.dirty = True
@@ -74,7 +96,11 @@ class Session:
         self.service = service
         for event in ("media_properties", "playback_info", "timeline_properties"):
             callback = lambda *_, name=event: service.loop.call_soon_threadsafe(self.change, name)
-            token = getattr(source, f"add_{event}_changed")(callback)
+            try:
+                token = getattr(source, f"add_{event}_changed")(callback)
+            except OSError:
+                self.events.close()
+                raise
             self.events.callback(unsubscribe, getattr(source, f"remove_{event}_changed"), token)
 
     def change(self, event):
@@ -89,8 +115,15 @@ class Session:
             props = await self.source.try_get_media_properties_async()
             track = dict(title=clean(props.title), artist=clean(props.artist), album=clean(props.album_title),
                          cover="", tones={}, jpeg=b"") if props else {}
-            if props and (selected or service.collecting) and props.thumbnail:
-                track["cover"], track["jpeg"], track["tones"] = await artwork(props.thumbnail)
+            if props and (selected or service.collecting):
+                try:
+                    thumbnail = props.thumbnail
+                    if thumbnail:
+                        async with asyncio.timeout(1):
+                            track["cover"], track["jpeg"], track["tones"] = await artwork(thumbnail)
+                except OSError:
+                    # Missing/protected artwork must not disable transport.
+                    pass
             if version != self.generation:
                 return None
             identity = ("title", "artist", "album")
@@ -98,17 +131,9 @@ class Session:
                 self.token = uuid4().hex
             self.track, self.dirty = track, False
         info = self.source.get_playback_info()
-        timeline = self.source.get_timeline_properties()
-        try:
-            stamp = round(timeline.last_updated_time.timestamp()*1000)
-        except (ValueError, OverflowError, OSError):
-            stamp = 0
+        stamp, duration, position = timeline_state(self.source)
         now = round(time.time()*1000)
-        duration = round((timeline.end_time-timeline.start_time).total_seconds()*1000)
-        position = round((timeline.position-timeline.start_time).total_seconds()*1000)
-        if duration <= 0:
-            duration = None
-        if stamp <= 0 or position < 0 or stamp > now+1000 or (duration and position > duration):
+        if stamp <= 0 or position is None or position < 0 or stamp > now+1000 or (duration and position > duration):
             position = None
         running = info.playback_status.name == "PLAYING"
         if not running and info.playback_status.name != "PAUSED":
@@ -275,16 +300,23 @@ class Media:
                 self.sessions.remove(s)
         for src in live:
             if not any(s.source == src for s in self.sessions):
-                self.sessions.append(Session(src, self))
+                try:
+                    self.sessions.append(Session(src, self))
+                except OSError:
+                    # An app may exit between enumeration and subscription.
+                    continue
         if not any(s.id == self.selected for s in self.sessions):
-            default = self.manager.get_current_session()
+            try:
+                default = self.manager.get_current_session()
+            except OSError:
+                default = None
             self.selected = next((s.id for s in self.sessions if s.source == default),
                                  self.sessions[0].id if self.sessions else "")
         view = {}
         game = games.foreground(self.games) if self.sessions else None
         def publish_selection():
             sources = [dict(id=s.id, label=s.label, title=s.track.get("title","")[:60])
-                       for s in self.sessions[:32]]
+                       for s in self.sessions]
             self.publish(dict(view, sources=sources, game=game[0] if game else ""))
 
         for s in sorted(self.sessions, key=lambda x: x.id != self.selected):
@@ -297,7 +329,7 @@ class Media:
             except Exception:
                 s.observer.last = None
                 if s.id == self.selected:
-                    view = {"error": "Плеер не передал данные сессии."}
+                    view = {"selected": s.id, "error": "Плеер не передал данные сессии."}
             # A background player can take the entire metadata timeout.
             # Do not keep the selected track waiting for its thumbnail.
             if s.id == self.selected and len(self.sessions) > 1:

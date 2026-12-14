@@ -145,6 +145,25 @@ class MediaUI(unittest.TestCase):
                     self.assertEqual(len(updates),1)
                     self.assertEqual(volume.property("pending"),-1)
                     panel.media.restore()
+                sources = [dict(id=str(n)*32,label=name) for n,name in enumerate(("Spotify","MSEdge","LocalPlayer"))]
+                player = panel.media.player
+                for n, source in enumerate(sources):
+                    panel.media.accept(dict(source=source["id"],sources=sources,token="d"*32,
+                                            title="Song",volume=20+n,caps=["play"],revision=n))
+                    if not n:
+                        panel.media.show(True,False)
+                    QTest.qWait(120)
+                    button=find(player.contentItem(),"mediaSource")
+                    self.assertEqual(button.property("name"),source["label"])
+                    button.clicked.emit()
+                    QTest.qWait(120)
+                    switch = sources[(n+1)%3]["id"]
+                    choice=find(player.contentItem(),"mediaChoice"+switch)
+                    self.assertIsNotNone(choice)
+                    choice.clicked.emit()
+                    self.assertEqual(request.call_args.args[1],dict(action="select",source=switch))
+                    QTest.qWait(80)
+                panel.media.restore()
                 self.assertFalse(any(c.args and c.args[0]=="media" and c.args[1]["action"] in
                                      {"collect","play","volume","delete"} for c in request.call_args_list))
             finally:

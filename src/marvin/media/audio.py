@@ -25,12 +25,18 @@ def invoke(obj, slot, *args):
     return hr
 
 
-def session_pid(control):
+class SharedAudio(Exception):
+    """The selected app started a stream shared with other processes."""
+
+
+def session_pid(control, app=None):
     # GetProcessId may succeed with only the initial PID of a shared session.
     # This neither identifies the other clients nor invalidates other sessions.
     pid = UInt()
     hr = invoke(control, 14, c.pointer(pid))
     if hr == AUDCLNT_S_NO_SINGLE_PROCESS:
+        if app and pid.value and matches(app, pid.value):
+            raise SharedAudio
         return None
     return pid.value if hr == 0 else None
 
@@ -46,21 +52,72 @@ def release(obj):
     c.WINFUNCTYPE(UInt, Ptr)(table[2])(obj)
 
 
-def matches(app, pid):
-    process = psutil.Process(pid)
-    if "!" not in app:
-        name = process.name().casefold()
-        return app.casefold() in {name, name.removesuffix(".exe")}
+def process_app_id(pid):
     kernel = c.windll.kernel32
     kernel.OpenProcess.restype = Ptr
     handle = Ptr(kernel.OpenProcess(0x1000, False, pid))
     if not handle:
-        return False
+        return ""
     try:
         size, value = UInt(512), c.create_unicode_buffer(512)
-        return kernel.GetApplicationUserModelId(handle, c.byref(size), value) == 0 and value.value == app
+        if kernel.GetApplicationUserModelId(handle, c.byref(size), value) == 0:
+            return value.value
+        return ""
     finally:
         kernel.CloseHandle(handle)
+
+
+def window_app_ids(process):
+    """Desktop AUMIDs can belong to a window above an audio subprocess."""
+    import pywintypes
+    import win32gui
+    import win32process
+    from win32com.propsys import propsys, pscon
+
+    owners = {process.pid}
+    image = process.exe().casefold()
+    while parent := process.parent():
+        if parent.name().casefold() != process.name().casefold() or parent.exe().casefold() != image:
+            break
+        owners.add(parent.pid)
+        process = parent
+
+    ids = set()
+    def visit(hwnd, _):
+        try:
+            if not win32gui.IsWindowVisible(hwnd):
+                return
+            _, owner = win32process.GetWindowThreadProcessId(hwnd)
+            if owner in owners:
+                props = propsys.SHGetPropertyStoreForWindow(hwnd, propsys.IID_IPropertyStore)
+                key = props.GetValue(pscon.PKEY_AppUserModel_ID).GetValue()
+                if key:
+                    ids.add(key.casefold())
+        except (pywintypes.error, pywintypes.com_error, OSError):
+            # A destroyed window is not proof of an association.
+            return
+    try:
+        win32gui.EnumWindows(visit, None)
+    except pywintypes.error:
+        return set()
+    return ids
+
+
+def matches(app, pid):
+    if not app:
+        return False
+    process = psutil.Process(pid)
+    name = process.name().casefold()
+    key = app.casefold()
+    if key in {name, name.removesuffix(".exe")}:
+        return True
+    if key.endswith(".exe"):
+        return False
+    model = process_app_id(pid)
+    if model and model.casefold() == key:
+        return True
+    # No prefix guesses, profile path parsing or matching by window title.
+    return "!" not in app and window_app_ids(process) == {key}
 
 
 def candidates(stack, app):
@@ -83,7 +140,7 @@ def candidates(stack, app):
                 continue
             control = own(out(session, 0, c.pointer(guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"))))
             try:
-                pid = session_pid(control)
+                pid = session_pid(control, app)
                 if pid and matches(app, pid):
                     volume = own(out(session, 0, c.pointer(guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"))))
                     identifier = out(control, 13)
@@ -119,5 +176,7 @@ def mixer(app, action="", value=0, expected=None, *, reasons=None):
                 elif action == "mute":
                     invoke(volume, 5, UInt(bool(value)), Ptr())
             return identity, round(100*out(volume, 4, kind=Float).value), bool(out(volume, 6, kind=UInt).value)
+    except SharedAudio:
+        return reject("Общий поток нескольких процессов. Отдельная громкость недоступна.")
     except (OSError, ValueError, psutil.Error):
         return reject("Windows не предоставила доступ к микшеру приложения.")

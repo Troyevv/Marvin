@@ -240,6 +240,16 @@ class Library(unittest.TestCase):
                         audio.session_pid(target)
                 else:
                     self.assertEqual(audio.session_pid(target), expected)
+                    if expected is None:
+                        with patch.object(audio,"matches",return_value=False):
+                            self.assertIsNone(audio.session_pid(target,"unrelated.exe"))
+                        with patch.object(audio,"matches",return_value=True):
+                            with self.assertRaises(audio.SharedAudio):
+                                audio.session_pid(target,"player.exe")
+        reasons = []
+        with patch.object(audio,"candidates",side_effect=audio.SharedAudio):
+            self.assertIsNone(audio.mixer("player.exe","mute",1,reasons=reasons))
+        self.assertIn("Общий поток",reasons[0])
 
     def test_device_process_and_ambiguous_audio_changes(self):
         from unittest.mock import Mock
@@ -301,3 +311,138 @@ class Library(unittest.TestCase):
             asyncio.run(service.sample())
         self.assertEqual(observed,["A"])
         self.assertEqual(service.view["sources"][0]["title"],"B")
+
+    def test_application_identity_uses_exact_executable_package_or_window(self):
+        from unittest.mock import Mock
+        process = Mock()
+        process.name.return_value = "engine.exe"
+        with (patch.object(audio.psutil,"Process",return_value=process),
+              patch.object(audio,"process_app_id",return_value="") as package,
+              patch.object(audio,"window_app_ids",return_value={"engine.profile.one"}) as windows):
+            self.assertTrue(audio.matches("ENGINE.EXE",22))
+            self.assertFalse(audio.matches("Other.exe",22))
+            self.assertTrue(audio.matches("Engine.Profile.One",22))
+            self.assertFalse(audio.matches("Engine.Profile.Two",22))
+            windows.return_value.add("engine.profile.two")
+            self.assertFalse(audio.matches("Engine.Profile.One",22))
+            package.return_value = "Vendor.Player_123!App"
+            self.assertTrue(audio.matches("Vendor.Player_123!App",22))
+            self.assertFalse(audio.matches("Vendor.Player_123!Other",22))
+            self.assertFalse(audio.matches("",22))
+
+    def test_three_simultaneous_sources_switch_controls_covers_history_and_loss(self):
+        from datetime import UTC, timedelta
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, Mock
+        apps = ["Spotify.exe","MSEdge._/C:/profile/index.html.Browser.Default","LocalPlayer.exe"]
+        live = []
+        for i, app in enumerate(apps):
+            source = Mock(source_app_user_model_id=app)
+            source.try_get_media_properties_async = AsyncMock(return_value=SimpleNamespace(
+                title=f"Track {i}",artist=f"Artist {i}",album_title=f"Album {i}",thumbnail=i+1))
+            source.try_pause_async = AsyncMock(return_value=True)
+            source.try_skip_next_async = AsyncMock(return_value=True)
+            info = source.get_playback_info.return_value
+            info.playback_type, info.playback_rate, info.playback_status.name = 1, 1., "PLAYING"
+            info.auto_repeat_mode, info.is_shuffle_active = None, None
+            info.controls = Mock(is_next_enabled=i==0,is_playback_position_enabled=i!=1,
+                                 is_pause_enabled=True,is_play_pause_toggle_enabled=False)
+            args = source.get_timeline_properties.return_value
+            args.start_time, args.end_time = timedelta(), timedelta(minutes=3)
+            live.append(source)
+
+        service = Media(self.store)
+        service.collecting = True
+        service.manager = Mock()
+        service.wake, service.lock = asyncio.Event(), asyncio.Lock()
+        service.manager.get_sessions.return_value = live
+        service.manager.get_current_session.return_value = live[0]
+        loop = self.enterContext(asyncio.Runner())
+        levels = dict(zip(apps,[18,45,82]))
+        def mix(app, action="", value=0, expected=None, **kw):
+            identity = ("endpoint", apps.index(app), 1)
+            if action:
+                self.assertEqual(expected,identity)
+                levels[app] = value
+            return identity, levels[app], False
+        async def artwork(number):
+            return str(number)*64,bytes([number]),{"accent":str(number)}
+        def sample(second):
+            stamp = self.start+second*1000
+            for src in live:
+                timeline = src.get_timeline_properties.return_value
+                timeline.last_updated_time = datetime.fromtimestamp(stamp/1000,UTC)
+                timeline.position = timedelta(seconds=second)
+            with patch("marvin.media.service.time.time",return_value=stamp/1000):
+                loop.run(service.sample())
+        def send(action,target,token="",value=0):
+            return loop.run(service.command(MediaRequest(op="media",action=action,source=target,
+                            track=token,panel_token="b"*64,value=value)))
+        with (patch.object(audio,"mixer",side_effect=mix),patch.object(games,"foreground",return_value=None),
+              patch("marvin.media.service.artwork",side_effect=artwork)):
+            sample(0)
+            choices = service.view["sources"]
+            self.assertEqual([x["label"] for x in choices],["Spotify","MSEdge","LocalPlayer"])
+            ids = [row["id"] for row in choices]
+            self.assertEqual(len(set(ids)),3)
+            for second,i in enumerate((0,1,2,0),1):
+                old = service.view
+                self.assertEqual(send("select",ids[i]),{})
+                sample(second)
+                view = service.view
+                self.assertEqual(view["source"],ids[i])
+                self.assertEqual(view["title"],f"Track {i}")
+                self.assertEqual(view["artist"],f"Artist {i}")
+                self.assertEqual(view["album"],f"Album {i}")
+                self.assertEqual(view["cover"],str(i+1)*64)
+                self.assertEqual(view["tones"],{"accent":str(i+1)})
+                self.assertEqual("next" in view["caps"],i==0)
+                self.assertEqual("seek" in view["caps"],i!=1)
+                self.assertEqual(view["volume"],levels[apps[i]])
+                previous = levels.copy()
+                if old["source"]!=ids[i]:
+                    self.assertIn("error",send("volume",old["source"],old["token"],5))
+                self.assertEqual(send("volume",ids[i],view["token"],30+second),{})
+                self.assertEqual(levels,previous|{apps[i]:30+second})
+                self.assertEqual(send("pause",ids[i],view["token"]),{})
+                if i:
+                    self.assertIn("error",send("next",ids[i],view["token"]))
+                    live[i].try_skip_next_async.assert_not_awaited()
+            self.assertEqual([src.try_pause_async.await_count for src in live],[2,1,1])
+            report = history.report(self.store,"all")
+            self.assertEqual((report["count"],report["unique"],report["ms"]),(3,3,4000))
+            self.assertEqual([item["ms"] for item in report["tracks"]],[4000]*3)
+            live.pop(0)
+            service.manager.get_current_session.return_value = live[1]
+            self.assertIn("error",send("mute",ids[0],view["token"],1))
+            live[1].get_timeline_properties.side_effect=OSError()
+            live[1].try_get_media_properties_async.return_value.thumbnail=None
+            service.sessions[2].change("media_properties")
+            sample(5)
+            self.assertEqual(service.view["source"],ids[2])
+            self.assertIsNone(service.view["position"])
+            self.assertNotIn("seek",service.view["caps"])
+            self.assertEqual(service.view["cover"],"")
+            self.assertIn("pause",service.view["caps"])
+            live.clear()
+            sample(6)
+            self.assertEqual(service.view["sources"],[])
+            self.assertNotIn("source",service.view)
+
+    def test_discovery_does_not_truncate_or_lose_the_other_players_on_exit(self):
+        from unittest.mock import AsyncMock, Mock
+        service = Media(self.store)
+        service.manager = Mock()
+        active = [Mock(source_app_user_model_id=f"Player{i}.exe") for i in range(34)]
+        vanished = Mock(source_app_user_model_id="Closed.exe")
+        vanished.add_playback_info_changed.side_effect = OSError()
+        service.manager.get_sessions.return_value = [vanished, *active]
+        service.manager.get_current_session.return_value = active[-1]
+        with (patch("marvin.media.service.Session.read",new=AsyncMock(return_value={})),
+              patch.object(games,"foreground",return_value=None)):
+            asyncio.run(service.sample())
+        self.assertEqual(len(service.view["sources"]),34)
+        self.assertEqual(service.view["sources"][-1]["id"],service.selected)
+        vanished.remove_media_properties_changed.assert_called_once()
+        for item in service.sessions:
+            item.events.close()
