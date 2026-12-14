@@ -98,10 +98,11 @@ class Lifecycle:
                                               name, Component(module=name))
             self.running.discard(name)
         updates = host.updates
-        if updates.operation:
+        op = updates.operation
+        # Older receipts may omit the release channel or timestamp.
+        if op and op.get("channel") in {"Stable", "Preview"}:
             view = updates.snapshot(host.server.started, host.windows.is_alive(), modules,
                                     host.tunnel.describe(host.observed) if host.observed else {})
-            op = updates.operation
             result = view["result"]
             if result["status"] == "partial":
                 now = datetime.now(UTC).timestamp()
@@ -114,6 +115,7 @@ class Lifecycle:
             else:
                 self.partial = None
             if (op["outcome"] == "restored" and view["current"] == op.get("previous")
+                    and isinstance(op.get("time"), (float, int)) and 0 < op["time"] <= datetime.now(UTC).timestamp()
                     and self.last_update != op["id"]):
                 changed |= host.jobs.core.run(stage, "core.update_rollback", op["id"], op["id"],
                                               Release(version=view["current"], channel=op["channel"]), op["time"])

@@ -207,6 +207,37 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.engine.snapshot()["history"][0]["state"], "superseded")
         self.assertEqual(self.engine.snapshot()["used"], 0)
 
+    async def test_optional_display_metadata_uses_existing_read_and_never_opens_an_episode(self):
+        from types import SimpleNamespace
+        from marvin.desktop.contracts import Display, Rect
+        from marvin.mcp import desktop_tools
+
+        await self.subscribe()
+        self.access.module("desktop", True)
+        self.access.configure(self.grants | {"read", "desktop_metadata"})
+        self.engine.configure(dict(categories=["system"], sources=["core", "desktop"]))
+        bounds = Rect(x=0, y=0, width=1920, height=1080)
+        display = Display(display_id="a"*32, name="Demo", primary=True, bounds=bounds, work_area=bounds,
+                          dpi=96, orientation_degrees=0, active_window_display=True, revision="b"*32)
+        desktop = Mock(inventory=AsyncMock(return_value=SimpleNamespace(displays=[display])))
+        desktop_tools.register(self.server, desktop)
+        publish = CATALOG.events.bind("core", self.engine.receive)
+        publish(self.observation(kind="core.update_check_failed", subject_id="Stable", transition="entered",
+                                 facts=dict(channel="Stable", phase="checking", reason="api_quota", http_status=403)))
+        event = self.store.run(self.engine.claim, self.engine.sub)
+        args = dict(correlation={k: event["data"][k] for k in Correlation.model_fields}, checks=["displays"])
+        response = await self.server.call_tool("dot_investigate_event", args)
+        facts = {f["name"]: f["value"] for f in response[1]["facts"]}
+        self.assertEqual(facts["checks.displays.data[0].dpi"], 96)
+        self.assertEqual((facts["reason"], facts["http_status"]), ("api_quota", 403))
+        desktop.inventory.assert_awaited_once_with(False)
+        self.access.set_grant("desktop_metadata", False)
+        response = await self.server.call_tool("dot_investigate_event", args)
+        self.assertIn({"name":"checks.displays.status", "value":"partial"}, response[1]["facts"])
+        desktop.inventory.assert_awaited_once()
+        self.assertEqual(len(self.engine.snapshot()["history"]), 1)
+        self.assertFalse(any(k.startswith("desktop.") for k in CATALOG.events.kinds))
+
     async def test_core_transitions_use_shared_outbox_and_only_after_running(self):
         from marvin.core.initiative import Lifecycle, Release, stage
         from marvin.core.observations import drain_outbox

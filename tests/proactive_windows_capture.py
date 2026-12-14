@@ -273,6 +273,7 @@ def capture(dest):
                 )
                 sample = dict(
                     id=did,
+                    category="development",
                     repo=finding["repository"],
                     sha=sha,
                     hypothesis=finding["hypothesis"],
