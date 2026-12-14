@@ -55,7 +55,7 @@
 {
   "browser": {
     "bind": "192.168.1.20",
-    "origin": "https://marvin.home.arpa:18443",
+    "origin": "https://marvin.lab.home.arpa:18443",
     "n8n_origin": "https://forms.home.arpa"
   }
 }
