@@ -246,6 +246,34 @@ class Effects(Fixture):
                 attach(core, self.peer.server_port)
         self.assertEqual(len(self.peer.posts), 1)
 
+    def test_planned_restore_after_completed_change_stays_closed(self):
+        from pathlib import Path
+        import subprocess
+        import sys
+        from marvin.core.storage import audit
+        from marvin.server.recovery import recover
+        from marvin.server.runtime import open_core
+
+        with self.opened(True) as reg:
+            self.start(reg)
+        output = subprocess.check_output([sys.executable, "-I", "packaging/server/deploy/backup.py",
+                                          str(self.profile)], text=True)
+        files = dict(line.split("=", 1) for line in output.splitlines())
+        invocation = "a3" * 16
+        with self.opened() as reg:
+            ops = self.start(reg)
+            ops.execute(self.decide(self.prepare()).task_id)
+            self.assertEqual(self.prepare().state, "succeeded")
+            self.assertFalse(ops.core.run(history.records))
+            ops.core.run(audit, "server.handoff", invocation + ":" + self.core.instance_id)
+        with patch("marvin.server.recovery._wait_stop", return_value=invocation):
+            recover(self.profile, Path(files["backup"]), mode="sqlite", wait_stop=True,
+                    device_id=files["device_id"], sha256=files["sha256"])
+        with open_core(self.profile) as core:
+            with self.assertRaisesRegex(ValueError, "needs_review"):
+                attach(core, self.peer.server_port)
+        self.assertEqual(len(self.peer.posts), 1)
+
     def test_process_loss_either_side_of_send_never_rearms_a_change(self):
         import subprocess
         import sys

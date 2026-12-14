@@ -1,5 +1,6 @@
 """Small independent commitments in Core. No workflow payload or second catalogue."""
 
+from dataclasses import dataclass
 from hashlib import sha256
 import os
 import stat
@@ -8,7 +9,7 @@ from pydantic import Field, model_validator
 
 from marvin.core.config import Model
 from marvin.core.operations import Digest, Id, canonical, sha
-from marvin.core.storage import audit
+from marvin.core.storage import Store, audit
 
 HEAD = "server.n8n.head"
 HOLD = "server.n8n.restore"
@@ -144,10 +145,19 @@ class Evidence(Model, frozen=True):
     effects_digest: Digest | None = None
 
 
+@dataclass(frozen=True)
+class Staged:
+    """A locked recovery candidate without a runtime, Jobs or live grants."""
+    device_id: str
+    store: Store
+    directory_fd: int
+
+
 def reconcile(core, lookup):
-    """Offline, before attachment. No evidence source is installed by default."""
+    """Offline, before attachment. A staged restore only accepts an exact pair."""
     proof = Evidence.model_validate(lookup(core.device_id))
-    store = core.registry.core
+    staged = isinstance(core, Staged)
+    store = core.store if staged else core.registry.core
     with store.lock:
         from .catalogue import Snapshot
 
@@ -155,9 +165,9 @@ def reconcile(core, lookup):
         saved = Snapshot.model_validate_json(data)
         if (proof.device_id != core.device_id or saved.device_id != proof.device_id
                 or proof.head.revision != saved.revision or proof.head.digest != saved.digest
-                or saved.encode() != data or core.operations.registration.book is not None):
+                or saved.encode() != data or (not staged and core.operations.registration.book is not None)):
             raise ValueError("needs_review")
-        os.fsync(core._profile_fd)
+        os.fsync(core.directory_fd if staged else core._profile_fd)
 
         def check(db):
             prior = head(db, restoring=True)
@@ -169,7 +179,7 @@ def reconcile(core, lookup):
                 raise ValueError("needs_review")
             if prior != proof.head:
                 # A restore must have the independently attested *complete* pair.
-                if db.execute("SELECT 1 FROM local_preferences WHERE name=?", (HOLD,)).fetchone():
+                if staged or db.execute("SELECT 1 FROM local_preferences WHERE name=?", (HOLD,)).fetchone():
                     raise ValueError("needs_review")
                 op = core.operations._view(db, proof.head.operation_id)
                 if (op.plan.action != "catalog_registration" or op.state != "needs_review"

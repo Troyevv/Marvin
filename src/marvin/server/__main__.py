@@ -84,6 +84,12 @@ def main():
             policy_socket = args.profile.absolute().parent / "operator.sock" if args.systemd else None
             asyncio.run(serve(core, port, args.systemd, args.workflows, args.provision_workflows,
                               args.admin, policy_socket))
+            # Only an orderly return after draining the listeners can hand off
+            # this particular systemd invocation to a waiting offline restore.
+            if args.systemd and (invocation := os.environ.get("INVOCATION_ID")):
+                from marvin.core.storage import audit
+
+                core.registry.core.run(audit, "server.handoff", invocation + ":" + core.instance_id)
     except BlockingIOError:
         parser.exit(1, "Профиль уже занят.\n")
     except (OSError, ValueError, RuntimeError, sql.Error) as exc:
