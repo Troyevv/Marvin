@@ -31,6 +31,21 @@ curl -fsS 'https://api.steampowered.com/IWishlistService/GetWishlist/v1/?steamid
 
 Последний SteamID приведён Valve в [Web API Overview](https://partner.steamgames.com/doc/webapi_overview). Отдельные персональные пробы на других ID в материалах обезличены.
 
+## Дополнительная проверка Казахстана
+
+14 декабря 2026, около 21:10:38 UTC, анонимные GET с `cc=kz&l=russian`. Во всех строках HTTP 200 JSON и `success:true`.
+
+| AppID и страна | Исходный ответ | Интерпретация |
+|---|---|---|
+| Portal 2 (620), KZ | `currency:"KZT", initial:288000, final:288000, discount_percent:0, final_formatted:"2 880₸"` | 2 880,00 KZT, цена без скидки |
+| Dirt Town (5275590), KZ | `currency:"KZT", initial:634000, final:507200, discount_percent:20, initial_formatted:"6 340₸", final_formatted:"5 072₸"` | 6 340,00 → 5 072,00 KZT, 20%. Тот же снимок найден через `featuredcategories?cc=kz&l=russian` |
+| Counter-Strike 2 (730), KZ | `is_free:true`, `price_overview` отсутствует | Бесплатная игра. Отдельный статус, валюта отсутствующей цены не додумывается |
+| Portal 2 (620), DE | `currency:"EUR", initial:969, final:969, final_formatted:"9,69€"`, язык тот же | При одинаковом языке параметр страны изменил валюту и цену. Снимок KZ и снимок DE принадлежат разным рядам |
+
+Для этих ответов Steam целое делится на 100. У KZT нормализованный `Money.scale=2`: `507200` означает 5 072,00 KZT, даже если Steam показывает целые тенге. Сравнение с `final_formatted` подтверждает шкалу при исследовании. Запись сохраняет исходное значение и шкалу поставщика, а расчёт идёт по числу без локализованной строки. Для KZ ожидаем KZT. Ответ с иной валютой — неподтверждённая витрина, без записи в KZ-ряд или уведомления. `cc=kz` проверяет публичную витрину. Цена списания и авторизованная корзина в этот эксперимент не входят. [Portal 2 · KZ](https://store.steampowered.com/api/appdetails?appids=620&cc=kz&l=russian) · [Dirt Town · KZ](https://store.steampowered.com/api/appdetails?appids=5275590&cc=kz&l=russian) · [Portal 2 · DE](https://store.steampowered.com/api/appdetails?appids=620&cc=de&l=russian)
+
+[Источники курса KZT → RUB](FX-sources.md) рассмотрены отдельно от условий Steam Store.
+
 ## Авторизация, устойчивость и условия
 
 | Источник | Доступ и приватность | Регионы, стабильность, лимиты и решение |
