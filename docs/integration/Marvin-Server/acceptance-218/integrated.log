@@ -1,0 +1,46 @@
+[guest-time]
+runner startup exceeds grant token TTL 30s
+ Container marvin-p2d-n8n-1  Recreate
+ Container marvin-p2d-n8n-1  Recreated
+ Container marvin-p2d-n8n-1  Starting
+ Container marvin-p2d-n8n-1  Started
+Registered runner
+curl: (22) The requested URL returned error: 503
+{"status":"ok"}
+
+[guest-form2]
+form 200
+owner HTTPS verified, approve create
+elapsed 58.749591208999846
+Зарегистрирован
+
+[guest-first]
+wf_echo_report error False None ok ['workflow_id', 'revision', 'result']
+{'workflow_id': 'echo_report', 'revision': 1, 'result': {'count': 1, 'label': 'first'}}
+
+[verified-files]
+root:root 600 tunnel.env
+root:root 600 control-plane
+enabled
+
+[retained]
+active
+active
+install.py: OK
+marvin-server-dc65c421c3bf3f8a308fc7c29f93ca51c5aae9f9.tar.gz: OK
+workflows_sha256=e8aa34c9f0798a14abb6a6579bf3b22692a74e2a35e20edf511f6ea04f22aaf2
+device_id=3f8c242c-171c-4b79-b779-d69c30e8b1c9
+sha256=ad46422d0b549de0eb3b6b0b2c7fc2b23364e1515605f578f19fefa4b91c043a
+Marvin Server готов. Git SHA dc65c421c3bf3f8a308fc7c29f93ca51c5aae9f9
+enabled
+active
+{"core":true,"policy":true,"gateway":true,"transport":"loopback","tunnel":"not_configured","linux":"running","n8n":"running"}
+/etc/ssh/marvin-desktops.json: OK
+/etc/ssh/marvin-desktops.keys: OK
+/etc/marvin-server/marvin-route: OK
+/var/lib/marvin-server/state/access-policy.json: OK
+/var/lib/marvin-server/state/workflows.json: OK
+active
+wf_echo_report error False None ok ['workflow_id', 'revision', 'result']
+{'workflow_id': 'echo_report', 'revision': 1, 'result': {'count': 1, 'label': 'retained'}}
+roster [('Marvin Server', '3f8c242c-171c-4b79-b779-d69c30e8b1c9', True, 5), ('Test-PC', '37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec', True, 17)]

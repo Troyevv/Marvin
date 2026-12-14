@@ -1,0 +1,190 @@
+{
+  "initial": {
+    "id": "3f8c242c-171c-4b79-b779-d69c30e8b1c9",
+    "before": {
+      "pc": true,
+      "laptop": false
+    },
+    "afterDiscovery": [
+      [
+        "Marvin Server",
+        true
+      ],
+      [
+        "Test-PC",
+        true
+      ],
+      [
+        "Test-Laptop",
+        true
+      ]
+    ]
+  },
+  "test_calls": [
+    {
+      "dev": "pc",
+      "mode": "text",
+      "error": false,
+      "types": [
+        [
+          "text",
+          null,
+          null,
+          "{\"device_id\":\"37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec\",\"label\":\"Test-PC\",\"request_id\":\"6d19e0e4b8d642efbbe2a6ead910c073\",\"source_request_id\":\"b67f58d9dd7244e59ecdb96857bd70cc\"}"
+        ]
+      ],
+      "structured": [
+        "device_id",
+        "request_id",
+        "label",
+        "source_request_id"
+      ]
+    },
+    {
+      "dev": "pc",
+      "mode": "image",
+      "error": false,
+      "types": [
+        [
+          "text",
+          null,
+          null,
+          "{\"device_id\":\"37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec\",\"label\":\"Test-PC\",\"request_id\":\"566dee771870464da138c6cf41098b04\",\"source_request_id\":\"6608d4341c2f4e60a2ecd8f9e75a71e1\"}"
+        ],
+        [
+          "image",
+          "image/png",
+          236,
+          null
+        ]
+      ],
+      "structured": [
+        "device_id",
+        "request_id",
+        "label",
+        "source_request_id"
+      ]
+    },
+    {
+      "dev": "pc",
+      "mode": "error",
+      "error": true,
+      "types": [
+        [
+          "text",
+          null,
+          null,
+          "{\"device_id\":\"37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec\",\"error\":\"test_error\",\"label\":\"Test-PC\",\"request_id\":\"ed2de9cee19b497eb9f63b14e0377c98\",\"source_request_id\":\"4508a4abcde94c7e86edbb2885eb15bc\"}"
+        ]
+      ],
+      "structured": [
+        "device_id",
+        "request_id",
+        "label",
+        "error",
+        "source_request_id",
+        "error_code"
+      ]
+    },
+    {
+      "dev": "lt",
+      "mode": "image",
+      "error": false,
+      "types": [
+        [
+          "text",
+          null,
+          null,
+          "{\"device_id\":\"f762a079-4b0d-4399-945d-ca2ce5b85a4d\",\"label\":\"Test-Laptop\",\"request_id\":\"77827eb409b8441e868ab04f5be1751c\",\"source_request_id\":\"bea2f386e25d45159ceaa95a3e8510e6\"}"
+        ],
+        [
+          "image",
+          "image/png",
+          236,
+          null
+        ]
+      ],
+      "structured": [
+        "device_id",
+        "request_id",
+        "label",
+        "source_request_id"
+      ]
+    }
+  ],
+  "clean_before": {
+    "code": "invalid_argument",
+    "device_id": "cd3177f2-6cc0-4145-9b00-e816d0a20782",
+    "device_label": "Marvin Server",
+    "request_id": "f22c6a1644a14971bcd3d136587edcd1",
+    "status": "error"
+  },
+  "updated_calls": [
+    {
+      "label": "Test-PC",
+      "device_id": "37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec",
+      "request_id": "af0909efac374e709b3d5917558c4004",
+      "source_request_id": "28a93412a8a44a3dae92753ddca01e3a",
+      "error": false
+    },
+    {
+      "label": "Test-Laptop",
+      "device_id": "f762a079-4b0d-4399-945d-ca2ce5b85a4d",
+      "request_id": "b6800f205c07416ca65166e4fba960ca",
+      "source_request_id": "adbc9fa6ed6a4ee0ad36ba3f0b291a54",
+      "error": false
+    }
+  ],
+  "factory_calls": [
+    {
+      "scenario": "clean_install",
+      "device_id": "2ea7ab98-4cab-4c2d-bbcd-d51357e93fa1",
+      "device_label": "Marvin Server",
+      "capabilities": 1
+    },
+    {
+      "scenario": "restart_tunnel",
+      "device_id": "2ea7ab98-4cab-4c2d-bbcd-d51357e93fa1",
+      "device_label": "Marvin Server",
+      "capabilities": 1
+    },
+    {
+      "scenario": "restore_outbound_network",
+      "device_id": "2ea7ab98-4cab-4c2d-bbcd-d51357e93fa1",
+      "device_label": "Marvin Server",
+      "capabilities": 1
+    }
+  ],
+  "direct_plugin_after_registration": {
+    "id": "3f8c242c-171c-4b79-b779-d69c30e8b1c9",
+    "capabilities": [
+      "marvin_server_find_workflows",
+      "marvin_server_get_info",
+      "marvin_server_get_workflow_schema",
+      "marvin_server_run_workflow",
+      "marvin_server_wf_echo_report"
+    ],
+    "revision": "b989cea474cfd33e1555945bdae3874e171e5d3417c86683d0a845524965fa79",
+    "tools_count": 5
+  },
+  "boot_and_reinstall": [
+    "rebooted 2ea7ab98-4cab-4c2d-bbcd-d51357e93fa1 Marvin Server",
+    "reinstalled 2ea7ab98-4cab-4c2d-bbcd-d51357e93fa1 Marvin Server"
+  ],
+  "after_reinstall_with_workflow": [
+    {
+      "device_id": "3f8c242c-171c-4b79-b779-d69c30e8b1c9",
+      "device_label": "Marvin Server",
+      "available": true,
+      "capabilities_count": 5,
+      "has_echo": true
+    },
+    {
+      "device_id": "37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec",
+      "device_label": "Test-PC",
+      "available": true,
+      "capabilities_count": 17,
+      "has_echo": false
+    }
+  ]
+}
