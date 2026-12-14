@@ -857,7 +857,11 @@ jobs:
           if-no-files-found: error
 
       - name: Verify the selected checks on this revision
+        id: verified
         env:
           NEEDS: ${{ toJSON(needs) }}
           REVISION: ${{ inputs.revision || github.sha }}
         run: python3 ci/gate.py
+      - name: Full PR ${{ github.event.pull_request.number }} ${{ github.event.pull_request.head.sha }} ${{ github.sha }} ${{ needs.scope.outputs.tree }} run ${{ github.run_id }}/${{ github.run_attempt }}
+        if: github.event_name == 'pull_request' && steps.verified.outputs.full == 'true'
+        run: echo "Full PR gate verified"
