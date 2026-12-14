@@ -18,7 +18,7 @@ from marvin import release_notes as notes
 from .result import diagnostic, error_code, present
 from .history import History, history_page, page_rows
 from . import transaction as tx
-from .feed import MANIFEST, UpdateError, client, discover, download, signed_release, version_key, digest
+from .feed import MANIFEST, UpdateError, client, discover, download, http_reason, signed_release, version_key, digest
 
 
 class Updates:
@@ -141,6 +141,12 @@ class Updates:
                 message = "Не удалось прочитать метаданные подписанного выпуска."
             elif isinstance(exc, httpx.HTTPStatusError):
                 message = f"GitHub вернул HTTP {exc.response.status_code}."
+                if self.view["phase"] == "checking":
+                    reason = http_reason(exc.response)
+                    if reason == "api_quota":
+                        message = "Квота GitHub API исчерпана. Marvin повторит проверку позже."
+                    elif reason == "rate_limited":
+                        message = "GitHub API временно ограничил частоту запросов. Marvin повторит проверку позже."
                 delay = exc.response.headers.get("Retry-After", "")
                 self.retry = max(900, min(int(delay), 86400)) if delay.isdigit() else 3600
             elif isinstance(exc, httpx.HTTPError):
@@ -301,7 +307,18 @@ class Updates:
         if scope == "offer":
             self.view["historyTarget"] = self.preferences["historyTarget"] = version
 
+    async def observation(self, publish, *args):
+        if not self.enabled or not getattr(self.host, "requests", None):
+            return
+        try:
+            if await asyncio.to_thread(self.host.jobs.core.run, publish, *args):
+                self.host.requests.proactive.signal()
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Update observation unavailable (%s)", type(exc).__name__)
+
     async def check(self):
+        from marvin.core.initiative import update_check
+
         self.last_check = time.monotonic()
         self.deadline_changed.set()
         staged = self.prepared is not None
@@ -312,7 +329,18 @@ class Updates:
             with client() as http:
                 return discover(http, self.view["current"], self.view["channel"], (tx.CURRENT / "update-key.txt").read_bytes(), self.metadata)
         await self.read_story("installed", self.view["current"])
-        latest = await asyncio.to_thread(fetch)
+        channel = self.view["channel"]
+        try:
+            latest = await asyncio.to_thread(fetch)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, InvalidSignature) as exc:
+            if not staged:
+                status = None
+                if isinstance(exc, httpx.HTTPStatusError):
+                    reason, status = http_reason(exc.response), exc.response.status_code
+                else:
+                    reason = "connection" if isinstance(exc, httpx.HTTPError) else "metadata"
+                await self.observation(update_check, channel, reason, status)
+            raise
         self.view["checked"] = datetime.now().astimezone().strftime("%d.%m.%Y %H:%M")
         self.retry = None
         if staged:
@@ -326,6 +354,7 @@ class Updates:
             self.preferences.pop("historyTarget", None)
             tx.write(self.path, self.preferences)
             self.view.update(phase="current", knownTarget="", message="Доступных обновлений нет")
+            await self.observation(update_check, channel, "recovered", None)
             return
         release = self.offer[0]
         seen = self.preferences.setdefault("offers", {})
@@ -343,15 +372,11 @@ class Updates:
             self.offer = None
             self.view.update(phase="error", knownTarget="", failedPhase="checking", message="Эта версия ранее не прошла проверку запуска")
             return
-        if new_offer and getattr(self.host, "requests", None):
+        await self.observation(update_check, channel, "recovered", None)
+        if new_offer:
             from marvin.core.initiative import Release, stage
-            channel = self.view["channel"]
-            try:
-                if await asyncio.to_thread(self.host.jobs.core.run, stage, "core.update_available",
-                                           release.sha256, channel, Release(version=release.version, channel=channel)):
-                    self.host.requests.proactive.signal()
-            except Exception as exc:
-                logging.getLogger(__name__).warning("Update observation unavailable (%s)", type(exc).__name__)
+            await self.observation(stage, "core.update_available", release.sha256, channel,
+                                   Release(version=release.version, channel=channel))
         if self.preferences.get("historyTarget") != release.version:
             self.set_story("offer", [])
         if notes.LEGACY_HINT in release.changes:

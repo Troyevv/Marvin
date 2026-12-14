@@ -25,6 +25,7 @@ ALLOWED = {
     "edgpt.mission_attention": ("missions", "navigation", "source"),
     "edgpt.source_degraded": ("source", "modules"),
     "core.component_failed": ("modules",),
+    "core.update_check_failed": ("modules",),
     "core.update_available": ("modules",),
     "core.update_rollback": ("modules",),
     "core.readiness_degraded": ("modules",),

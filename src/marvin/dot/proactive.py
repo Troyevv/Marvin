@@ -235,7 +235,8 @@ class SignificantEvents(EventSubscription):
                         )
             if live and transition == "cleared":
                 db.execute(
-                    "UPDATE significant_events SET state='superseded' WHERE provider=? AND kind=? AND subject=? AND state='waiting'",
+                    """UPDATE significant_events SET state='superseded' WHERE provider=? AND kind=? AND subject=?
+                    AND (state='waiting' OR (kind='core.update_check_failed' AND state IN ('sending','delivered')))""",
                     key,
                 )
             priority = (
@@ -591,7 +592,8 @@ class SignificantEvents(EventSubscription):
                     self.delivery_status(row, now)
                     for row in db.execute(
                         """SELECT id,provider,kind,category,observed,expires,priority,state,first_sent,first_attempt_at,delivered_at,reply_by,message_id,operation_id,plan_digest,investigated_at,executor_source,briefing_id,briefing_received,due,deliver_by,attempts,
-                json_extract(body,'$.skip') AS skip
+                json_extract(body,'$.skip') AS skip,
+                CASE WHEN kind='core.update_check_failed' THEN json_extract(body,'$.facts.reason') END AS check_reason
                 FROM significant_events WHERE state!='suppressed' OR json_extract(body,'$.skip') IS NOT NULL ORDER BY created DESC LIMIT 100"""
                     )
                 ],

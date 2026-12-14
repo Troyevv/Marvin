@@ -22,7 +22,15 @@ class Release(Facts):
     channel: Literal["Stable", "Preview"]
 
 
+class UpdateCheck(Facts):
+    channel: Literal["Stable", "Preview"]
+    phase: Literal["checking"] = "checking"
+    reason: Literal["api_quota", "rate_limited", "forbidden", "http", "connection", "metadata", "recovered"]
+    http_status: int | None = Field(default=None, ge=100, le=599)
+
+
 KINDS = (
+    EventKind("core.update_check_failed", "system", "read", ("entered", "cleared"), UpdateCheck),
     EventKind("core.component_failed", "system", "read", ("point",), Component),
     EventKind("core.operation_needs_review", "system", "operations", ("point",), Review),
     EventKind("core.update_available", "system", "read", ("point",), Release),
@@ -31,7 +39,7 @@ KINDS = (
 )
 
 
-def stage(db, kind, key, subject, facts, at=None):
+def stage(db, kind, key, subject, facts, at=None, *, transition="point"):
     observed = datetime.now(UTC) if at is None else datetime.fromtimestamp(at, UTC)
     source = sha256(f"{kind}:{key}".encode()).hexdigest()
     if not db.in_transaction:
@@ -41,8 +49,24 @@ def stage(db, kind, key, subject, facts, at=None):
     enqueue(db, Observation(schema_version=1, source_event_id=source, kind=kind,
                             subject_id=subject, position=int(observed.timestamp() * 1_000_000),
                             observed_at=observed, expires_at=observed + timedelta(minutes=15),
-                            transition="point", facts=facts.model_dump(), historical=False))
+                            transition=transition, facts=facts.model_dump(), historical=False))
     return True
+
+
+def update_check(db, channel, reason, status):
+    """Commit one edge and its per-channel latch atomically, including after restart."""
+    key = "updates.check_failed." + channel
+    db.execute("BEGIN IMMEDIATE")
+    if reason == "recovered":
+        changed = db.execute("DELETE FROM local_preferences WHERE name=?", (key,))
+        transition = "cleared"
+    else:
+        changed = db.execute("INSERT OR IGNORE INTO local_preferences VALUES (?,?)", (key, reason))
+        transition = "entered"
+    if not changed.rowcount:
+        return False
+    return stage(db, "core.update_check_failed", uuid4().hex, channel,
+                 UpdateCheck(channel=channel, reason=reason, http_status=status), transition=transition)
 
 
 def review(db, oid):

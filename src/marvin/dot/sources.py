@@ -20,7 +20,7 @@ GROUPS = {
     "network": ("system.network_degraded",),
     "edgpt": ("edgpt.session", "edgpt.navigation_risk", "edgpt.mission_attention", "edgpt.source_degraded"),
     "core": ("core.component_failed", "core.operation_needs_review", "core.update_available",
-             "core.update_rollback", "core.readiness_degraded"),
+             "core.update_check_failed", "core.update_rollback", "core.readiness_degraded"),
     "codex": ("codex.task_completed",),
 }
 SOURCE = {kind: group for group, kinds in GROUPS.items() for kind in kinds}

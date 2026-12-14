@@ -30,6 +30,7 @@ var eventTitles = {
     "edgpt.navigation_risk":"Топливо или корпус корабля", "edgpt.mission_attention":"Внимание к миссии",
     "edgpt.source_degraded":"Устаревшие данные игры", "core.component_failed":"Сбой компонента",
     "core.operation_needs_review":"Нужна сверка операции", "core.update_available":"Доступно обновление",
+    "core.update_check_failed":"Не удалось проверить выпуски GitHub",
     "core.update_rollback":"Восстановлена предыдущая версия", "core.readiness_degraded":"Неполная готовность Marvin",
     "codex.task_completed":"Результат Codex"
 }
@@ -56,7 +57,9 @@ function rows(s, theme) {
     for (const e of s.history || []) {
         if (e.message_id && out.some(r => r.message === e.message_id)) continue
         out.push({key:e.id, kind:"event", state:e.state, at:e.observed, title:eventTitles[e.kind] || labels[e.category] || titles.event,
-                  detail:skipped[e.skip] || "",
+                  detail:skipped[e.skip] || ({api_quota:"Квота GitHub API исчерпана", forbidden:"GitHub отказал в доступе (HTTP 403)",
+                      rate_limited:"GitHub ограничил частоту запросов", http:"Ошибка HTTP при проверке",
+                      connection:"Нет соединения с GitHub", metadata:"Не удалось проверить метаданные выпуска"})[e.check_reason] || "",
                   status:({source_expired_during_dwell:"Данные устарели за время выдержки",
                            source_expired_before_delivery:"Данные устарели до отправки",
                            delivery_window_closed:"Время на отправку истекло"})[e.expiry_reason] ||
@@ -84,7 +87,7 @@ function latestReports(s, requests, theme) {
     for (const event of s.history || []) {
         if (event.briefing_id && !reports.some(r => r.message && r.message === event.message_id)) {
             reports.push({key:event.id, briefing:event.briefing_id, category:event.category, title:"Дополнение к брифингу",
-                detail:labels[event.category] || event.kind, source:event.provider,
+                detail:labels[event.category] || event.kind, source:event.provider || "Dot",
                 at:Date.parse(event.briefing_received)/1000 || event.observed, status:"Сохранено в брифинге",state:"stored"})
         }
     }

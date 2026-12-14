@@ -187,6 +187,26 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(facts["checks.adapters.status"], "partial")
         self.assertEqual(facts["checks.adapters.limitation"], "source_unavailable")
 
+    async def test_successful_check_retires_pending_failure_without_a_new_notification(self):
+        from marvin.core.initiative import update_check
+        from marvin.core.observations import drain_outbox
+
+        await self.subscribe()
+        self.access.configure(self.grants | {"read"})
+        self.engine.configure(dict(categories=["system"], sources=["core"]))
+        publish = CATALOG.events.bind("core", self.engine.receive)
+        for reason in ("api_quota", "api_quota", "forbidden"):
+            self.core.run(update_check, "Stable", reason, 403)
+        self.assertEqual(drain_outbox(self.core, publish), 1)
+        event, = self.engine.snapshot()["history"]
+        self.assertEqual((event["state"], event["check_reason"]), ("waiting", "api_quota"))
+        self.assertFalse(self.core.run(update_check, "Preview", "recovered", None))
+        self.assertTrue(self.core.run(update_check, "Stable", "recovered", None))
+        self.assertEqual(drain_outbox(self.core, publish), 1)
+        self.assertIsNone(self.store.run(self.engine.claim, self.engine.sub))
+        self.assertEqual(self.engine.snapshot()["history"][0]["state"], "superseded")
+        self.assertEqual(self.engine.snapshot()["used"], 0)
+
     async def test_core_transitions_use_shared_outbox_and_only_after_running(self):
         from marvin.core.initiative import Lifecycle, Release, stage
         from marvin.core.observations import drain_outbox
