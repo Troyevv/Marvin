@@ -115,12 +115,11 @@ EDGPT читает журналы и свежие снимки состояни�
 
 ## Статус поставки
 
-Сверено с [Preview .119](https://github.com/Troyevv/Marvin/releases/tag/v0.1.0-preview.119) и [main после #225](https://github.com/Troyevv/Marvin/pull/225) на 14 декабря 2026 года.
+На 14 декабря 2026 года [Preview .120](https://github.com/Troyevv/Marvin/releases/tag/v0.1.0-preview.120) собран из той же ревизии, что и `main` после [#225](https://github.com/Troyevv/Marvin/pull/225). Стабильный выпуск ещё не опубликован.
 
 | Статус | Что доступно |
 | --- | --- |
-| **Опубликовано в Windows Preview** | Desktop, System, управление приложениями и подтверждённые команды, ChatGPT, Dot, Codex и обновления. В EDGPT выпущены HUD и Command, поиск и атлас E1–E4 и экзобиология X1–X3. Совместная игровая приёмка сбора проб и экспедиций остаётся открытой. |
-| **В main, после Preview .119** | Marvin Media слит в [#225](https://github.com/Troyevv/Marvin/pull/225). Preview .119 предшествует этому слиянию. |
+| **Опубликовано в Windows Preview** | Desktop, System, управление приложениями и подтверждённые команды, ChatGPT, Dot, Codex и обновления. Marvin Media доступен с Preview .120. В EDGPT выпущены HUD и Command, поиск и атлас E1–E4 и экзобиология X1–X3. Совместная игровая приёмка сбора проб и экспедиций остаётся открытой. |
 | **Экспериментальные сценарии** | Server собирается из репозитория. Часть его возможностей, включая подключение нескольких ПК и каналы Dot, уже доступна со стороны Desktop Preview. Диагностика, n8n и адресные вызовы проверялись на стендах. Полная приёмка на Beelink, с физическими Windows-ПК и всеми каналами Dot ещё открыта. Поиск Spansh в EDGPT доступен как отдельная опция, при этом наличие товаров и услуг нужно проверять в игре. [Приёмка Server](docs/integration/Marvin-Server/acceptance-218/README.md) · [MVP #126](https://github.com/Troyevv/Marvin/issues/126) |
 | **В планах** | Остальные сценарии Galaxy Search, Galaxy Knowledge и игрового сопровождения, фотографии оставшихся видов, автономная инициатива самого Server и мобильный центр управления. [EDGPT](ROADMAP.md#edgpt-после-115) · [Инициатива Server](https://github.com/Troyevv/Marvin/issues/221) · [Экосистема](https://github.com/Troyevv/Marvin/issues/34) |
 
