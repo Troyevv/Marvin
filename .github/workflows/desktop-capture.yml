@@ -9,7 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 1fc19661e991e6005876c560e36ded0bd4af1b52
+          ref: 557cdd40a693910502ad2614cd28ad7585d7e860
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -17,39 +17,19 @@ jobs:
           architecture: x64
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --no-install-project --python-platform x86_64-pc-windows-msvc --python "$env:pythonLocation/python.exe"
-      - name: Windows Qt · checklist preview and revision selection
+      - name: Windows Qt · обычный пользователь, чек-лист, история и Clipboard
         shell: pwsh
         env:
           QT_QUICK_BACKEND: software
-          PYTHONUTF8: "1"
-          PYTHONPATH: src
+          QT_QPA_PLATFORM: windows
         run: |
-          @'
-          from pathlib import Path
-          p=Path("tests/pr_status_capture.py")
-          s=p.read_text()
-          i=s.index("                view.resize")
-          s=s[:i]+"""                    if scenario in ('ready','offline'):
-                                  area=preview.parentItem()
-                                  while area is not None and area.property('contentHeight') is None:
-                                      area=area.parentItem()
-                                  assert area is not None
-                                  area.setProperty('contentY',max(0.,area.property('contentHeight')-area.height()))
-                                  QTest.qWait(250)
-                                  box=preview.mapToScene(preview.boundingRect().bottomLeft())
-                                  assert box.y() <= area.mapToScene(area.boundingRect().bottomLeft()).y()+1
-                                  assert preview.mapToScene(preview.boundingRect().topLeft()).y() >= area.mapToScene(area.boundingRect().topLeft()).y()-1
-                                  assert view.grabWindow().save(str(root/(theme+'-'+scenario+'-preview.png')))
-                                  area.setProperty('contentY',0.)
-                                  QTest.qWait(150)
-          """+s[i:]
-          p.write_text(s)
-          '@ | .\.venv\Scripts\python.exe -
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $python = (Resolve-Path '.venv/Scripts/python.exe').Path
+          $out = "$env:RUNNER_TEMP/visual"
+          $vars = @{PYTHONPATH="$PWD/src;$PWD/tests"}
+          & ./ci/analysis-test-account.ps1 -Python $python -Environment $vars -Arguments @('-m','unittest','-v','test_pr_reviews','test_windows_updates.DownloadOffer.test_pr_release_does_not_interrupt_test_or_failed_return')
           foreach ($scale in @("1","1.5","2")) {
             $env:QT_SCALE_FACTOR = $scale
-            .\.venv\Scripts\python.exe tests/pr_status_capture.py "$env:RUNNER_TEMP/visual/$scale"
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & ./ci/analysis-test-account.ps1 -Python $python -Environment $vars -Writable @("$out/$scale") -Arguments @('tests/pr_review_capture.py',"$out/$scale")
           }
       - uses: actions/upload-artifact@v4
         if: always()
