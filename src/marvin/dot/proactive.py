@@ -22,14 +22,15 @@ from .activity import dot_reports, initiative_messages
 from .contracts import Contract
 from .events import EventSubscription
 from .service import get, put
+from .sources import LEGACY, PERMISSIONS, SOURCE, Source, companion
 
 
 CONNECTION_PROMPT = (
-    "Проверь существующую событийную задачу Dot для marvin.context.significant_event. "
-    "Запроси регистрацию через events/subscribe в этой задаче без создания дубля. "
-    "Обновление текста задачи не подтверждает подписку. Если регистрация недоступна, сообщи об этом. "
-    "По событию исследуй его в пределах разрешений и сообщи полезный результат через Rich Response. "
-    "Используй триггер без расписания. Для подключения не запускай Codex или операции."
+    "Проверь задачу Dot для marvin.context.significant_event. Запроси events/subscribe в ней без дубля "
+    "и расписания. Изменение текста не подтверждает подписку. Сообщи, если регистрация недоступна. "
+    "При подключении не запускай Codex или операции. По событию начни с dot_investigate_event, "
+    "используй профильные чтения этого устройства, при их отсутствии — checks. Верни факты со временем, "
+    "пробелы и рекомендацию через marvin_show_message с initiative и Rich Response."
 )
 
 Effort = Literal["low", "medium", "high", "xhigh"]
@@ -37,6 +38,7 @@ PRIORITIES = ("normal", "important", "critical")
 
 
 class Policy(Contract):
+    sources: list[Source] = Field(default_factory=lambda: list(LEGACY), max_length=7)
     discovery: bool = False
     repositories: list[RepositoryName] = Field(default_factory=list, max_length=30)
     research_per_day: int = Field(2, ge=1, le=24)
@@ -104,6 +106,7 @@ class SignificantEvents(EventSubscription):
         self.loop = None
         self.registry = None
         self.source_access = None
+        self.flight_scope = None
         self.operations = None
         self.codex = None
         self.file_analysis = None
@@ -162,6 +165,11 @@ class SignificantEvents(EventSubscription):
                     "UPDATE discovery_research SET grant_id='' WHERE state='open'"
                 )
                 db.execute("UPDATE discovery_queue SET notify=0 WHERE notify=1")
+            removed = [kind for kind, group in SOURCE.items() if group not in updated.sources]
+            db.execute("""UPDATE significant_events SET grant_id=NULL,
+                state=CASE WHEN state='answered' THEN state ELSE 'revoked' END
+                WHERE work_request_id IS NULL AND kind IN (SELECT value FROM json_each(?))
+                AND state IN ('waiting','sending','delivered','answered')""", (json.dumps(removed),))
             put(db, "initiative", updated.model_dump())
             db.execute(
                 """UPDATE significant_events SET grant_id=NULL,state=CASE WHEN state='answered' THEN state ELSE 'revoked' END WHERE
@@ -187,12 +195,13 @@ class SignificantEvents(EventSubscription):
                 if old["digest"] != digest:
                     raise ValueError("conflict")
                 return Receipt(status="duplicate", event_id=old["id"])
-            live = advance(db, owner, obs)
+            live = advance(db, owner, obs) and obs.kind != "system.log_error"
             if obs.observed_at.timestamp() > now + 5:
                 raise ValueError("invalid_event")
             cfg = policy(db)
             key = (owner, obs.kind, obs.subject_id)
             transition = obs.transition
+            reason = None
             if live and transition == "measurement":
                 # Other measurement types need an explicit policy with declared units.
                 if obs.kind != "system.volume_space" or obs.facts.get("volume_role") not in {"user", "system"}:
@@ -226,7 +235,8 @@ class SignificantEvents(EventSubscription):
                         )
             if live and transition == "cleared":
                 db.execute(
-                    "UPDATE significant_events SET state='superseded' WHERE provider=? AND kind=? AND subject=? AND state='waiting'",
+                    """UPDATE significant_events SET state='superseded' WHERE provider=? AND kind=? AND subject=?
+                    AND (state='waiting' OR (kind='core.update_check_failed' AND state IN ('sending','delivered')))""",
                     key,
                 )
             priority = (
@@ -238,9 +248,24 @@ class SignificantEvents(EventSubscription):
             allowed = (
                 live and expires > now and permitted(cfg, kind.category, priority, now)
             )
+            if live and transition != "measurement":
+                if expires <= now:
+                    reason = "expired"
+                elif cfg.level == "off" or kind.category not in cfg.categories:
+                    reason = "category"
+                elif SOURCE.get(obs.kind, owner) not in cfg.sources and obs.kind in SOURCE:
+                    reason = "source"
+                elif now < cfg.paused_until:
+                    reason = "paused"
+                elif cfg.level == "important" and not priority:
+                    reason = "priority"
+                elif not allowed:
+                    reason = "quiet"
+            allowed = allowed and (obs.kind not in SOURCE or SOURCE[obs.kind] in cfg.sources)
             # This transition closes the pending start above; ending a flight
             # does not itself ask Dot to send a farewell or start new work.
-            if obs.kind == "edgpt.session" and transition == "cleared":
+            if transition == "cleared" and obs.kind != "system.volume_space":
+                reason = None
                 allowed = False
             grant = source_grant = receiver = None
             if allowed:
@@ -251,7 +276,10 @@ class SignificantEvents(EventSubscription):
                         self.sub.id if self.sub else (self.parked or {}).get("id")
                     )
                     allowed = bool(receiver)
+                    if not allowed:
+                        reason = "receiver"
                 except ValueError:
+                    reason = "permission"
                     allowed = False
             if transition == "updated" and cfg.level != "companion":
                 allowed = False
@@ -264,6 +292,12 @@ class SignificantEvents(EventSubscription):
                 ).fetchone()
             ):
                 allowed = False
+                reason = "cooldown"
+            linked = companion(db, obs, transition, now, grant, receiver) if allowed else None
+            if linked:
+                allowed = False
+                db.execute("UPDATE significant_events SET priority=max(priority,?) WHERE id=? AND state='waiting'",
+                           (priority, linked["id"]))
             if (
                 allowed
                 and db.execute(
@@ -289,7 +323,8 @@ class SignificantEvents(EventSubscription):
                     obs.subject_id,
                     obs.observed_at.timestamp(),
                     expires,
-                    obs.canonical() if allowed else "{}",
+                    obs.model_copy(update={"parent_event_id": linked["id"]}).canonical() if linked
+                    else obs.canonical() if allowed else json.dumps({"skip": reason}) if reason else "{}",
                     now,
                     transition,
                     priority,
@@ -322,7 +357,7 @@ class SignificantEvents(EventSubscription):
             # An accepted request's answer is not a new unsolicited initiative.
             # Explicit category/initiative withdrawal still revokes its receipt.
             return cfg.level != "off" and row["category"] in cfg.categories
-        return permitted(cfg, row["category"], row["priority"], now)
+        return (row["kind"] not in SOURCE or SOURCE[row["kind"]] in cfg.sources) and permitted(cfg, row["category"], row["priority"], now)
 
     def authorize_row(self, row, sub, now, *, fresh=True):
         self.authorize(sub)
@@ -451,8 +486,17 @@ class SignificantEvents(EventSubscription):
             row = self.correlated(db, correlation)
             db.execute("UPDATE significant_events SET investigated_at=? WHERE id=? AND investigated_at IS NULL",
                        (time.time(),row["id"]))
-            return row
-        row = self.service.store.run(begin)
+            related = []
+            for child in db.execute("""SELECT * FROM significant_events WHERE state='suppressed'
+                    AND provider=? AND created>=? AND json_extract(body,'$.parent_event_id')=? LIMIT 4""",
+                    (row["provider"], row["created"], row["id"])):
+                try:
+                    self.authorize_row(child, self.sub, time.time())
+                    related.append(Observation.model_validate_json(child["body"]))
+                except ValueError:
+                    continue
+            return row, related
+        row, related = self.service.store.run(begin)
         obs = Observation.model_validate_json(row["body"])
         # Facts are restricted by the registered provider schema and consent.
         return {
@@ -461,6 +505,11 @@ class SignificantEvents(EventSubscription):
             "observed_at": obs.observed_at,
             "expires_at": obs.expires_at,
             "facts": [
+                {"name": f"{item.kind}.{key}", "value": value}
+                for item in related
+                for key, value in (item.facts | {"observed_at": item.observed_at.isoformat()}).items()
+                if value is None or type(value) in (str, int, float, bool)
+            ] + [
                 {"name": k, "value": v}
                 for k, v in obs.facts.items()
                 if v is None or type(v) in (str, int, float, bool)
@@ -537,12 +586,15 @@ class SignificantEvents(EventSubscription):
             ).fetchone()
             return dict(
                 policy=policy(db).model_dump(),
+                used=db.execute("SELECT count(*) FROM significant_events WHERE first_sent>? AND work_request_id IS NULL", (since,)).fetchone()[0],
                 setup_request=dict(setup) if setup else None,
                 history=[
                     self.delivery_status(row, now)
                     for row in db.execute(
-                        """SELECT id,provider,kind,category,observed,expires,priority,state,first_sent,first_attempt_at,delivered_at,reply_by,message_id,operation_id,plan_digest,investigated_at,executor_source,briefing_id,briefing_received,due,deliver_by,attempts
-                FROM significant_events WHERE state!='suppressed' ORDER BY created DESC LIMIT 100"""
+                        """SELECT id,provider,kind,category,observed,expires,priority,state,first_sent,first_attempt_at,delivered_at,reply_by,message_id,operation_id,plan_digest,investigated_at,executor_source,briefing_id,briefing_received,due,deliver_by,attempts,
+                json_extract(body,'$.skip') AS skip,
+                CASE WHEN kind='core.update_check_failed' THEN json_extract(body,'$.facts.reason') END AS check_reason
+                FROM significant_events WHERE state!='suppressed' OR json_extract(body,'$.skip') IS NOT NULL ORDER BY created DESC LIMIT 100"""
                     )
                 ],
                 research=[
@@ -577,6 +629,15 @@ class SignificantEvents(EventSubscription):
         now = time.time()
         since = now - 86400
         result = self.service.store.run(read)
+        result["blocked"] = {}
+        for group, grants in PERMISSIONS.items():
+            missing = []
+            for name in grants:
+                try:
+                    self.check(name)
+                except (KeyError, ValueError):
+                    missing.append(name)
+            result["blocked"][group] = missing
         result["stats"]["messages"], result["messages"] = initiative_messages(self.service.core)
         result["reports"] = dot_reports(self.service.core)
         return result
@@ -622,6 +683,8 @@ class SignificantEvents(EventSubscription):
                 )
 
             if not self.permitted_row(cfg, row, now):
+                db.execute("UPDATE significant_events SET body=? WHERE id=?",
+                           (json.dumps({"skip": "paused" if now < cfg.paused_until else "quiet"}), row["id"]))
                 terminal("suppressed")
                 continue
             if row["first_sent"] is None and not requested_completion(row):
@@ -630,6 +693,8 @@ class SignificantEvents(EventSubscription):
                     (now - 86400,),
                 ).fetchone()
                 if count >= cfg.per_day or latest and latest + cfg.interval > now:
+                    db.execute("UPDATE significant_events SET body=? WHERE id=?",
+                               (json.dumps({"skip": "budget" if count >= cfg.per_day else "interval"}), row["id"]))
                     terminal("rate_limited")
                     continue
             if row["receiver"] and (row["receiver"], row["grant_id"]) != (

@@ -119,6 +119,12 @@ def build(context):
         catalog = access.catalog
         engine = module.requests.proactive
         engine.registry = catalog.events
+        def flight_scope(subject):
+            game = context.registry.modules.get("edgpt")
+            if not game or game.state != "running":
+                raise ValueError("source_unavailable")
+            return game.flight_scope(subject)
+        engine.flight_scope = flight_scope
         engine.source_access = context.registry.authorize_observation
         engine.operations = context.jobs.operations if context.jobs else None
         if context.jobs:
@@ -136,13 +142,19 @@ def build(context):
 
                 engine.file_analysis = FileAnalysisEvents(engine, analysis)
                 system.files.analysis.completed_callback = engine.file_analysis.completed
-        if context.jobs and "codex.task_completed" in catalog.events.kinds:
+        if context.jobs:
             from marvin.core.observations import drain_outbox
-            def drain():
+
+            def publish(item):
+                if item.kind.startswith("core."):
+                    return catalog.events.bind("core", context.registry.receive_observation)(item)
                 producer = context.registry.modules.get("codex")
-                if producer is None or not producer.publish_observation:
-                    return
-                while drain_outbox(context.stores["core"], producer.publish_observation) == 32:
+                if not producer or not producer.publish_observation:
+                    raise ValueError("expired")
+                return producer.publish_observation(item)
+
+            def drain():
+                while drain_outbox(context.stores["core"], publish) == 32:
                     pass
             module.drain = drain
         module.local_monitor = LocalMonitor(module.service, context.registry)

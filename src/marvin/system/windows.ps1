@@ -358,15 +358,17 @@ try {
             $ping = New-Object Net.NetworkInformation.Ping
             try {
                 $targets = @('127.0.0.1')
-                $gateway = [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() |
-                    Where-Object OperationalStatus -eq Up | ForEach-Object { $_.GetIPProperties().GatewayAddresses } |
-                    Where-Object { $_.Address.AddressFamily -eq 'InterNetwork' -and $_.Address.ToString() -ne '0.0.0.0' } | Select-Object -First 1
-                if ($gateway) { $targets += $gateway.Address.ToString() } else { Issue 'not_reported' }
+                $route = Get-NetRoute -AddressFamily IPv4 -PolicyStore ActiveStore -ErrorAction Stop |
+                    Where-Object { $_.DestinationPrefix -eq '0.0.0.0/0' -and $_.State -ne 'Dead' } |
+                    Sort-Object @{Expression={ $_.RouteMetric + $_.InterfaceMetric }}, InterfaceIndex | Select-Object -First 1
+                if (!$route) { Issue 'not_reported' }
+                elseif ($route.NextHop -eq '0.0.0.0') { Issue 'unsupported' }
+                else { $targets += $route.NextHop }
                 foreach ($address in $targets) {
                     try {
                         $reply = $ping.Send([ipaddress]$address, 1000)
                         $ms = if ($reply.Status -eq 'Success') { $reply.RoundtripTime }
-                        Emit @{kind='ping';name=$address;state=[string]$reply.Status;metrics=@((Metric latency $ms ms))}
+                        Emit @{kind='ping';name=$address;interface_index=$route.InterfaceIndex;state=[string]$reply.Status;metrics=@((Metric latency $ms ms))}
                     } catch { ReportFailure $_ }
                 }
             } finally { $ping.Dispose() }

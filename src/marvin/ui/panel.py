@@ -82,6 +82,7 @@ class RuntimePanel(QObject):
     dotHistoryLoaded = Signal(str, "QVariantMap")
     githubProjectsLoaded = Signal(str, "QVariantMap")
     dotLoaded = Signal(str)
+    initiativeSaveFailed = Signal()
     briefingFrameFailed = Signal(str)
     changed = Signal()
     metricsChanged = Signal()
@@ -586,6 +587,9 @@ class RuntimePanel(QObject):
                 self.gameplay.revision = -1
                 self.gameplay.dashboard = {}
                 self.gameplayChanged.emit()
+            elif key == "dot-initiative_settings":
+                self.initiativeSaveFailed.emit()
+                self.error("Настройки инициативы не сохранены. Повторите попытку.")
             elif key == "dot-read":
                 self.dot_read_failed = True
                 self.dotChanged.emit()

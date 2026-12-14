@@ -21,6 +21,22 @@ function operationTitle(op) {
     return (op.plan.rollback_of ? "Восстановление значения" : "Изменение значения") +
            (op.plan.scope === "user" ? " в реестре пользователя" : " в системном реестре")
 }
+var eventTitles = {
+    "system.resource_alert":"Нагрузка на компьютер", "system.process_growth":"Рост памяти процесса",
+    "system.log_error_cluster":"Повторяющиеся ошибки Windows", "system.network_degraded":"Проблема локальной сети",
+    "system.volume_space":"Свободное место на диске", "system.free_space_drop":"Резкое уменьшение свободного места",
+    "system.folder_growth":"Рост папки", "system.disk_health_degraded":"Состояние диска ухудшилось",
+    "system.file_analysis_completed":"Результат анализа файлов", "edgpt.session":"Начало игровой сессии",
+    "edgpt.navigation_risk":"Топливо или корпус корабля", "edgpt.mission_attention":"Внимание к миссии",
+    "edgpt.source_degraded":"Устаревшие данные игры", "core.component_failed":"Сбой компонента",
+    "core.operation_needs_review":"Нужна сверка операции", "core.update_available":"Доступно обновление",
+    "core.update_check_failed":"Не удалось проверить выпуски GitHub",
+    "core.update_rollback":"Восстановлена предыдущая версия", "core.readiness_degraded":"Неполная готовность Marvin",
+    "codex.task_completed":"Результат Codex"
+}
+var skipped = {category:"Режим или тема выключены", source:"Источник выключен", paused:"Инициатива на паузе",
+    priority:"Только важные события", quiet:"Тихие часы", permission:"Нет доступа", receiver:"Нет получателя",
+    cooldown:"Интервал повторов", expired:"Данные устарели", budget:"Бюджет исчерпан", interval:"Интервал между событиями"}
 function rows(s, theme) {
     let out = []
     for (const m of s.messages || []) {
@@ -40,11 +56,14 @@ function rows(s, theme) {
                   status:theme.status(d.state), detail:[d.model, d.result, d.error && theme.error(d.error)].filter(Boolean).join("\n"), task:d.finished ? "" : d.id})
     for (const e of s.history || []) {
         if (e.message_id && out.some(r => r.message === e.message_id)) continue
-        out.push({key:e.id, kind:"event", state:e.state, at:e.observed, title:labels[e.category] || titles.event,
+        out.push({key:e.id, kind:"event", state:e.state, at:e.observed, title:eventTitles[e.kind] || labels[e.category] || titles.event,
+                  detail:skipped[e.skip] || ({api_quota:"Квота GitHub API исчерпана", forbidden:"GitHub отказал в доступе (HTTP 403)",
+                      rate_limited:"GitHub ограничил частоту запросов", http:"Ошибка HTTP при проверке",
+                      connection:"Нет соединения с GitHub", metadata:"Не удалось проверить метаданные выпуска"})[e.check_reason] || "",
                   status:({source_expired_during_dwell:"Данные устарели за время выдержки",
                            source_expired_before_delivery:"Данные устарели до отправки",
                            delivery_window_closed:"Время на отправку истекло"})[e.expiry_reason] ||
-                         ({waiting:"В ожидании",sending:"Отправка",delivered:"Принято получателем"})[e.state] || theme.status(e.state),
+                         ({waiting:"В ожидании",sending:"Отправка",delivered:e.investigated_at ? "Исследуется" : "Доставлено", suppressed:"Пропущено",rate_limited:"Ограничение частоты",answered:"Отчёт получен",superseded:"Состояние восстановилось",revoked:"Доступ отозван"})[e.state] || theme.status(e.state),
                   message:e.message_id, event:e.message_id ? e.id : ""})
     }
     return out.sort((a,b) => b.at-a.at || a.key.localeCompare(b.key))
@@ -68,7 +87,7 @@ function latestReports(s, requests, theme) {
     for (const event of s.history || []) {
         if (event.briefing_id && !reports.some(r => r.message && r.message === event.message_id)) {
             reports.push({key:event.id, briefing:event.briefing_id, category:event.category, title:"Дополнение к брифингу",
-                detail:labels[event.category] || event.kind, source:event.provider,
+                detail:labels[event.category] || event.kind, source:event.provider || "Dot",
                 at:Date.parse(event.briefing_received)/1000 || event.observed, status:"Сохранено в брифинге",state:"stored"})
         }
     }

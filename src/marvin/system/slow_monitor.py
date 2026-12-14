@@ -93,6 +93,8 @@ async def run(monitor):
 
     deadlines = monitor.inventory_deadlines
     sensor_sampled = None
+    from .transitions import Changes
+    changes = Changes()
     previous_space = {}
     last_apps = None
     checked = {}
@@ -210,7 +212,13 @@ async def run(monitor):
                     interval = sensor_interval
             if category == "adapters":
                 rows.sort(key=lambda r: (r.state != "Up", bool(r.virtual), r.name.casefold()))
+            if old_epoch != epoch:
+                changes.last.pop(category, None)
+                if category == "storage":
+                    previous_space.clear()
+            baselines = set()
             if category == "storage":
+                current_space = {}
                 for row in rows:
                     if row.kind != "volume" or row.volume_role not in {"system", "user"}:
                         continue
@@ -218,6 +226,10 @@ async def run(monitor):
                     if not item:
                         continue
                     key, free = item.subject_id, item.facts.free_bytes
+                    previous = previous_space.get(key)
+                    if not previous or not 0 < now - previous[0] <= 180 or previous[2] != item.facts.capacity_bytes:
+                        baselines.add(key)
+
                     def save_capacity(db):
                         from . import volume_history
                         authorize()
@@ -231,21 +243,25 @@ async def run(monitor):
                         threshold = max((1 if active else 2) * 1024**3, int((.025 if active else .05) * item.facts.capacity_bytes))
                         current = loss is not None and loss >= threshold
                         db.execute("INSERT OR REPLACE INTO monitor_episodes VALUES('space_drop_24h',?,?)", (key, int(current)))
-                        if current and not active:
+                        if current and not active and key not in baselines:
                             publish_loss(db, item, loss, delta["interval_seconds"], authorize, "space_drop_24h")
                     await asyncio.to_thread(module.store.run, save_capacity)
-                    previous = previous_space.get(key)
-                    if previous and previous[0] == epoch and 0 < now - previous[1] <= 180:
-                        loss = previous[2] - free
+                    if key not in baselines:
+                        loss = previous[1] - free
                         if loss >= max(2 * 1024**3, int(.05 * item.facts.capacity_bytes)):
-                            await asyncio.to_thread(module.store.run, publish_loss, item, loss, now - previous[1], authorize)
-                    previous_space[key] = epoch, now, free
-            seq = await asyncio.to_thread(module.store.run, history.save, uuid4().hex, category, reports, rows, authorize)
+                            await asyncio.to_thread(module.store.run, publish_loss, item, loss, now - previous[0], authorize)
+                    current_space[key] = now, free, item.facts.capacity_bytes
+                previous_space = current_space
+            transitions = changes.observe(category, reports, rows, epoch)
+            seq = await asyncio.to_thread(module.store.run, history.save, uuid4().hex, category, reports, rows, authorize, transitions, baselines)
             module.bus.publish("system", seq)
             module.changed.set()
             if deadlines.get(category) is reservation:
                 deadlines[category] = epoch, time.monotonic() + interval
         except Exception as exc:
+            changes.last.pop(selected, None)
+            if selected == "storage":
+                previous_space.clear()
             logging.getLogger(__name__).warning("System inventory %s: %s", selected, type(exc).__name__)
             if selected is None:
                 await asyncio.sleep(2)

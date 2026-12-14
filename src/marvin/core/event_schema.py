@@ -68,7 +68,11 @@ class EnvelopeData(Correlation):
 SIGNIFICANT = {
     "name": SIGNIFICANT_NAME,
     "description": "A permitted observation deserves consideration. Inspect it with "
-    "dot_investigate_event. If useful, return a Rich Response with marvin_show_message and initiative "
+    "dot_investigate_event first. Use permitted specialist MCP reads on the same device. If missing from "
+    "your catalogue use its optional checks. Report source times, facts, limitations, likely cause and a "
+    "safe next step. No automatic changes, admin tools or required delegation. For storage use at most one "
+    "correlated dot_request_file_analysis when needed, continue on its completion. Return a useful Rich "
+    "Response with marvin_show_message and initiative "
     "correlation before reply_by. For relevant briefing changes, read dot_get_latest_briefing and call "
     "dot_update_briefing_for_event with only affected cards and the original observation time. Repeated eventId identifies the same event.",
     "delivery": ["webhook"],

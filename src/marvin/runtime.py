@@ -978,6 +978,8 @@ async def run(profile, headless, port):
             lambda epoch: probe.check("operations", epoch),
             imported_from=default_profile(False) if profile == update_tx.PROFILE else None,
         )
+        from .core.initiative import review
+        operations.review_observation = review
         jobs.operations = operations
         for module in registry.modules.values():
             if bind := getattr(module, "bind_operations", None):
@@ -1083,6 +1085,10 @@ async def run(profile, headless, port):
             management.updates = Updates(management, port)
             stack.push_async_callback(management.updates.close)
             management.updates.start()
+            if requests and getattr(dot_module, "local_monitor", None):
+                from .core.initiative import Lifecycle
+                dot_module.local_monitor.lifecycle = Lifecycle(management)
+                dot_module.local_monitor.signal = requests.proactive.signal
             management.connect()
             stack.push_async_callback(management.catalogue.stop)
             management.catalogue.start()

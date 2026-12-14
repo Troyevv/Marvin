@@ -50,10 +50,17 @@ def observe_module(access, module, changed_at):
 
 @contextmanager
 def track_grants(access, primary, admitted):
+    parent = _current_call.get()
     call = CallPermissions(access, admitted, {primary})
     token = _current_call.set(call)
     try:
         yield call
+        # A combined response must retain the authorization dependencies of
+        # successful nested reads until the outer Gateway hands off its result.
+        with access.lock:
+            if parent and parent.active and parent.access is access:
+                parent.grants.update(call.grants)
+                parent.modules.update(call.modules)
     finally:
         # A background task can inherit a copy of the ContextVar. After handoff
         # it is responsible for its own captured tickets and must not extend this call.

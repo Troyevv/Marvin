@@ -4,9 +4,10 @@ from importlib import import_module
 
 from .contract import Catalog, Manifest, Permission
 from .schema import CORE_SCHEMA
+from .initiative import KINDS
 from marvin.system.descriptor import DESCRIPTOR as SYSTEM
 
-CORE = Manifest("core", 1, schema=CORE_SCHEMA, builtin=True, permissions=(
+CORE = Manifest("core", 1, schema=CORE_SCHEMA, event_kinds=KINDS, builtin=True, permissions=(
     Permission("read", "Чтение тестового маркера и состояния ядра", "read"),
     Permission("message", "Ответы ChatGPT и квитанции доставки", "write"),
     Permission("jobs", "Проверка хранилищ и чтение результата", "write"),

@@ -126,8 +126,8 @@ class SystemDiagnostics(System):
         if kind == "system.file_analysis_completed":
             self.files.analysis.completion_receipt(scope)
             return
-        # Legacy folder-growth witnesses belonged to the removed persistent index.
-        # They must not acquire authority from a new session's RAM snapshot.
+        if kind == "system.folder_growth" and scope.startswith("snapshot."):
+            return self.files.analysis.authorize_growth(scope.removeprefix("snapshot."))
         raise ValueError("permission_denied")
 
     def register_tools(self, gateway):

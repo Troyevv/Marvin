@@ -77,7 +77,18 @@ class FileAnalysisEvents:
             guard()
             parent = await asyncio.to_thread(self.store.run, engine.correlated, correlation) if correlation else None
             analysis = self.provider()
-            _, selection = await asyncio.to_thread(analysis.scope.current, scope_id)
+            root, selection = await asyncio.to_thread(analysis.scope.current, scope_id)
+            if parent:
+                if parent["kind"] == KIND:
+                    raise ValueError("permission_denied")
+                if parent["kind"] in {"system.volume_space", "system.free_space_drop", "system.folder_growth"}:
+                    facts = Observation.model_validate_json(parent["body"]).facts
+                    if parent["kind"] == "system.folder_growth":
+                        if selection != facts["scope_id"]:
+                            raise ValueError("permission_denied")
+                    elif not facts.get("drive_letter") or root.drive.upper() != facts["drive_letter"]:
+                        raise ValueError("permission_denied")
+                key = "episode." + parent["id"]
             key_hash = hashlib.sha256(key.encode()).hexdigest()
             source = "file-analysis." + key_hash
             fingerprint = hashlib.sha256(json.dumps(
@@ -94,7 +105,7 @@ class FileAnalysisEvents:
 
             cfg = await asyncio.to_thread(self.store.run, policy)
             priority = parent["priority"] if parent else int("system" in cfg.priority_categories)
-            if not permitted(cfg, "system", priority, time.time()):
+            if "storage" not in cfg.sources or not permitted(cfg, "system", priority, time.time()):
                 raise ValueError("permission_denied")
             grant, source_grant = engine.authority("dot_proactive"), engine.authority("system_file_metadata")
             identifier = await analysis.submit(directory, "dot-" + key_hash, selection,

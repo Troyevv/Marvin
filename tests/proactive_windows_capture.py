@@ -273,6 +273,7 @@ def capture(dest):
                 )
                 sample = dict(
                     id=did,
+                    category="development",
                     repo=finding["repository"],
                     sha=sha,
                     hypothesis=finding["hypothesis"],
@@ -437,6 +438,24 @@ def capture(dest):
                             assert max(starts)-min(starts) <= 1, (width, starts)
                     scroll_to(win,"initiativeTabs")
                     assert win.grabWindow().save(str(target / (name + ".png")))
+                policy = initiative["policy"]
+                before = list(policy["sources"])
+                initiative.update(blocked={"network":["system_network"]}, used=policy["per_day"])
+                panel.dotChanged.emit()
+                QTest.qWait(120)
+                click(win,"initiative-source-network")
+                QTest.qWait(100)
+                assert policy["sources"] == before
+                assert visual_item(win,"initiative-blocked-network").property("text") == "Доступ к сети закрыт"
+                for width in (1920,470):
+                    win.resize(width,1080)
+                    QTest.qWait(150)
+                    scroll_to(win, "initiativeTabs")
+                    assert win.grabWindow().save(str(target / f"sources-{width}.png"))
+                click(win,"initiativeSave")
+                assert policy["sources"] == before + ["network"]
+                win.resize(1920,1080)
+                QTest.qWait(150)
                 def hidden(name):
                     try:
                         visual_item(win,name)
@@ -540,6 +559,8 @@ def capture(dest):
                 ),1):
                     copyfile(dest/profile/(name+".png"),review/f"{index:02}-{profile}-{name}.png")
                 for profile in ("marvin","covas"):
+                    for width in (1920, 470):
+                        copyfile(dest/profile/f"sources-{width}.png", review/f"{profile}-sources-{width}.png")
                     copyfile(dest/profile/"hardware-two-volumes-1920x1080.png",review/f"{profile}-disks.png")
                     copyfile(dest/profile/"initiative-empty-companion.png",review/f"{profile}-initiative-empty.png")
                     copyfile(dest/profile/"projects-with-test-provider.png",review/f"{profile}-project-picker.png")
