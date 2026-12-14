@@ -1,6 +1,7 @@
 """Screenshot run. Only this process loads reference artwork and demo numbers."""
 
 import base64
+import faulthandler
 import os
 import time
 import sys
@@ -256,6 +257,7 @@ def capture(folder, extra=False):
         view.show()
         page=view.rootObject()
         def render(name,tab,info,mode="summary",chapter=0):
+            print("Media page",name,flush=True)
             page.setProperty("anchor","2025-01-01" if mode=="year" else "")
             page.setProperty("library",info)
             page.setProperty("mode",mode)
@@ -273,6 +275,7 @@ def capture(folder, extra=False):
                 window=panel.media.player if large else panel.media.toast
                 width,height=(820,346) if large else (368,90)
                 window.resize(width,height)
+                print("Media window",number,flush=True)
                 window.present(False)
                 wait(220)
                 shot=window.grabWindow()
@@ -330,10 +333,15 @@ def capture(folder, extra=False):
             audit(panel,view,variants)
             view.hide()
         from shiboken6 import delete
+        print("Disposing Media view",flush=True)
         delete(view)
         panel.close()
         app.processEvents()
 
 
 if __name__=="__main__":
+    if "--surfaces" in sys.argv:
+        faulthandler.dump_traceback_later(120,exit=True)
     capture(Path(sys.argv[1]), extra="--surfaces" not in sys.argv[2:])
+    faulthandler.cancel_dump_traceback_later()
+    print("Media capture complete",flush=True)

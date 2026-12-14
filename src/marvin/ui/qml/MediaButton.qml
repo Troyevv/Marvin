@@ -22,9 +22,7 @@ Button {
     scale: down ? .95 : 1
     Accessible.name: (hint || text) + (reason ? ". " + reason : "")
     Accessible.description: reason
-    ToolTip.visible: (hovered || visualFocus || down) && !!(reason || hint)
-    ToolTip.text: reason || hint
-    ToolTip.delay: 180
+    MediaHint { requested:b.hovered || b.visualFocus || b.down;message:b.reason || b.hint }
     Behavior on scale { NumberAnimation { duration:b.motion ? 95 : 0 } }
     background: Rectangle {
         radius: b.circle ? height/2 : Math.min(height*.45,22)

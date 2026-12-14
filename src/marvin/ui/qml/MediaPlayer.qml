@@ -9,7 +9,28 @@ Item {
     required property var session
     property bool demo:false
     property bool narrow:false
-    implicitHeight:narrow?1536:1024
+    implicitHeight:Math.max(narrow?1536:1024, page?historyGrid.y+historyGrid.implicitHeight+64:0)
+    property string description:""
+    function describe(track,artist,album){
+        if(compact || demo)return
+        description=[track,artist,album].filter(Boolean).join("\n")
+        full.open()
+    }
+    MediaPopup {
+        id:full;objectName:"trackInfo";trigger:player;accent:player.ink;centered:true
+        preferredWidth:560;preferredHeight:details.implicitHeight+padding*2
+        onOpened:reader.contentY=0
+        contentItem:Flickable {
+            id:reader;objectName:"trackInfoScroll";clip:true
+            contentWidth:width;contentHeight:details.implicitHeight
+            boundsBehavior:Flickable.StopAtBounds
+            ScrollBar.vertical:ScrollBar {}
+            MediaText {
+                id:details;width:reader.width-12;px:16
+                text:player.description;wrapMode:Text.Wrap;elide:Text.ElideNone
+            }
+        }
+    }
     property bool compact:false
     property bool expanded:false
     property var recent:[]
@@ -53,24 +74,33 @@ Item {
         scale:player.narrow?.90:1;transformOrigin:Item.TopLeft
         width:player.page?835:player.expanded?433:203;height:player.page?450:player.expanded?250:62
         MediaText {
-            id:title;width:parent.width;height:player.compact?24:87*player.u;px:player.compact?21:74*player.u
+            id:title;objectName:"mediaTrackTitle"
+            width:parent.width;height:player.compact?24:87*player.u;px:player.compact?21:74*player.u
             strong:true;font.letterSpacing:player.compact?.4:3*player.u;font.capitalization:player.compact?Font.MixedCase:Font.AllUppercase
-            text:player.track;fontSizeMode:Text.HorizontalFit;minimumPixelSize:player.compact?16:player.page?38:22
-            HoverHandler {id:over}
-            TapHandler {onTapped:if(!player.compact)full.open()}
-            ToolTip.visible:over.hovered && truncated
-            ToolTip.text:player.track
-            Popup {
-                id:full;width:title.width;height:Math.min(360*player.u,details.implicitHeight+24)
-                background:Rectangle {color:Theme.surface;radius:10;border.color:player.ink}
-                contentItem:Flickable {
-                    clip:true;contentHeight:details.implicitHeight
-                    MediaText { id:details;width:parent.width;wrapMode:Text.Wrap;px:32*player.u;text:[player.track,player.session.artist,player.session.album].filter(Boolean).join("\n") }
-                }
-            }
+            text:player.track;fontSizeMode:Text.Fit;minimumPixelSize:player.compact?16:player.page?30:16
+            maximumLineCount:player.compact?1:2;wrapMode:player.compact?Text.NoWrap:Text.Wrap
         }
-        MediaText { y:player.compact?24:90*player.u;px:player.compact?14:40*player.u;width:parent.width;text:player.session.artist||"" }
-        MediaText { visible:!player.compact;y:140*player.u;px:31*player.u;color:player.ink;width:parent.width;text:player.session.album||"" }
+        MediaText {
+            y:player.compact?24:90*player.u;px:player.compact?14:40*player.u;width:parent.width
+            height:player.compact?20:49*player.u;fontSizeMode:Text.Fit;minimumPixelSize:player.page?23:12
+            text:player.session.artist||""
+        }
+        MediaText {
+            visible:!player.compact;y:140*player.u;px:31*player.u;color:player.ink;width:parent.width
+            height:48*player.u;fontSizeMode:Text.Fit;minimumPixelSize:player.page?22:12
+            text:player.session.album||""
+        }
+        MouseArea {
+            id:metadata;objectName:"openTrackInfo"
+            visible:!player.compact && !player.demo;width:parent.width;height:191*player.u
+            cursorShape:Qt.PointingHandCursor
+            activeFocusOnTab:true
+            Accessible.role:Accessible.Button;Accessible.name:"Сведения о композиции"
+            function showInfo(){player.describe(player.track,player.session.artist,player.session.album)}
+            onClicked:showInfo()
+            Keys.onReturnPressed:showInfo()
+            Accessible.onPressAction:showInfo()
+        }
         MediaScale {
             id:seek;bindingKey:player.bindingKey;objectName:"mediaSeek";width:parent.width;y:player.compact?47:205*player.u;height:player.compact?14:42*player.u
             line:player.compact?4:9*player.u;accent:player.ink;passive:player.compact
@@ -142,16 +172,42 @@ Item {
     MediaText { visible:player.compact&&!player.playing;x:313;y:20;px:11;text:"Пауза" }
     MediaText { visible:player.page;x:player.narrow?40:82;y:player.narrow?1080:671;px:40;strong:true;text:"Недавно" }
     MediaText { visible:player.page&&!player.recent.length;x:player.narrow?40:82;y:player.narrow?1180:782;px:29;width:parent.width-95;wrapMode:Text.Wrap;color:Theme.muted;text:player.session.collecting===false?"Сбор истории выключен":"Здесь появятся прослушанные композиции" }
+    FontMetrics { id:recentMetrics;font.family:Theme.family;font.bold:true;font.pixelSize:23 }
     Grid {
-        columns:player.narrow?2:4;visible:player.page;x:player.narrow?46:82;y:player.narrow?1150:746;spacing:20
+        id:historyGrid;objectName:"mediaRecent"
+        readonly property var items:player.page?player.recent.slice(0,4):[]
+        readonly property bool longer:items.some(t=>recentMetrics.advanceWidth(t.name||"")>290 ||
+            recentMetrics.advanceWidth(t.artist||"")>220)
+        columns:player.narrow?(longer?1:2):(longer?2:4)
+        visible:player.page;x:player.narrow?46:82;y:player.narrow?1150:746;spacing:20
         Repeater {
-            model:player.page?player.recent.slice(0,4):[]
+            model:historyGrid.items
             Item {
                 required property var modelData
-                width:336;height:160
+                required property int index
+                objectName:"mediaRecent"+index
+                width:((player.narrow?732:1372)-(historyGrid.columns-1)*historyGrid.spacing)/historyGrid.columns
+                height:160
                 MediaCover { width:158;cover:modelData.cover||"" }
-                MediaText { x:177;y:41;width:158;px:23;strong:true;text:modelData.name }
-                MediaText { x:177;y:81;width:158;px:21;text:modelData.artist;color:Theme.muted }
+                Column {
+                    x:177;width:parent.width-x;anchors.verticalCenter:parent.verticalCenter;spacing:6
+                    MediaText {
+                        width:parent.width;px:23;strong:true;text:modelData.name||""
+                        maximumLineCount:3;wrapMode:Text.Wrap
+                    }
+                    MediaText {
+                        width:parent.width;px:21;text:modelData.artist||"";color:Theme.muted
+                        maximumLineCount:2;wrapMode:Text.Wrap
+                    }
+                }
+                MouseArea {
+                    anchors.fill:parent;cursorShape:Qt.PointingHandCursor;activeFocusOnTab:true
+                    Accessible.role:Accessible.Button;Accessible.name:modelData.name||""
+                    function showInfo(){player.describe(modelData.name,modelData.artist,modelData.album)}
+                    onClicked:showInfo()
+                    Keys.onReturnPressed:showInfo()
+                    Accessible.onPressAction:showInfo()
+                }
             }
         }
     }

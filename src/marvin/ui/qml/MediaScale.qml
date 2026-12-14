@@ -70,6 +70,5 @@ Item {
         }
         onWheel:event=>bar.adjust(event.angleDelta.y>0?1:-1)
     }
-    ToolTip.visible:!!reason && (mouse.containsMouse || activeFocus)
-    ToolTip.text:reason
+    MediaHint { requested:mouse.containsMouse || bar.activeFocus;message:bar.reason }
 }

@@ -68,20 +68,20 @@ Item {
             visible:year.intro;y:693;width:parent.width;spacing:5
             MediaText { anchors.horizontalCenter:parent.horizontalCenter;px:29;font.letterSpacing:3;text:"Музыка вашего "+year.date }
             MediaText { anchors.horizontalCenter:parent.horizontalCenter;px:92;strong:true;text:M.duration(year.d.ms) }
-            MediaText { anchors.horizontalCenter:parent.horizontalCenter;px:28;font.letterSpacing:5;text:(year.d.artists?.[0]?.name||"").toUpperCase() }
+            MediaText { anchors.horizontalCenter:parent.horizontalCenter;width:1250;horizontalAlignment:Text.AlignHCenter;fontSizeMode:Text.HorizontalFit;minimumPixelSize:20;px:28;font.letterSpacing:5;text:(year.d.artists?.[0]?.name||"").toUpperCase() }
             MediaText { anchors.horizontalCenter:parent.horizontalCenter;px:23;color:year.p.ink;text:year.d.artists?.length?"Артист года":"" }
         }
         Column {
             visible:year.favorite || year.current==="games";y:629;spacing:12;width:parent.width
-            MediaText { anchors.horizontalCenter:parent.horizontalCenter;width:1200;horizontalAlignment:Text.AlignHCenter;px:62;strong:true;text:year.main?.name||"" }
-            MediaText { anchors.horizontalCenter:parent.horizontalCenter;px:35;text:year.favorite?year.main?.artist||"":M.duration(year.main?.ms)+"   ·   Время прослушивания";color:year.p.ink }
+            MediaText { anchors.horizontalCenter:parent.horizontalCenter;width:1200;horizontalAlignment:Text.AlignHCenter;px:62;fontSizeMode:Text.HorizontalFit;minimumPixelSize:34;strong:true;text:year.main?.name||"" }
+            MediaText { anchors.horizontalCenter:parent.horizontalCenter;width:1250;horizontalAlignment:Text.AlignHCenter;px:35;fontSizeMode:Text.HorizontalFit;minimumPixelSize:23;text:year.favorite?year.main?.artist||"":M.duration(year.main?.ms)+"   ·   Время прослушивания";color:year.p.ink }
             Row {
                 anchors.horizontalCenter:parent.horizontalCenter;spacing:26;visible:year.favorite&&!!year.d.albums?.length
                 MediaCover { width:115;cover:year.d.albums?.[0]?.cover||"" }
                 Column {
                     MediaText { px:20;text:"АЛЬБОМ ГОДА";font.letterSpacing:3 }
-                    MediaText { px:37;strong:true;text:year.d.albums?.[0]?.name||"" }
-                    MediaText { px:23;text:year.d.albums?.[0]?.artist||"" }
+                    MediaText { width:Math.min(990,implicitWidth);px:37;strong:true;text:year.d.albums?.[0]?.name||"" }
+                    MediaText { width:Math.min(990,implicitWidth);px:23;text:year.d.albums?.[0]?.artist||"" }
                 }
             }
         }

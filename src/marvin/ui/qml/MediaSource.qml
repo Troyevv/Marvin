@@ -21,20 +21,11 @@ MediaButton {
     }
     MediaText { x:box.px*2.7;height:parent.height;width:parent.width-x-box.px*2;px:box.px;text:box.name }
     Glyph { x:parent.width-box.px*1.6;anchors.verticalCenter:parent.verticalCenter;width:box.px;height:width;symbol:"caret-down";color:"white" }
-    Popup {
-        id:menu;y:box.height+4;width:Math.max(box.width,box.px*16);x:box.width-width
-        padding:6;height:Math.min(5,box.choices.length)*box.px*2.4+12
-        background:Rectangle { color:Theme.surface;border.color:box.accent;radius:12 }
-        contentItem:ListView {
-            clip:true;model:box.choices
-            delegate:MediaButton {
-                required property var modelData
-                objectName:"mediaChoice"+modelData.id
-                chosen:modelData.id===(box.session.source||box.session.selected)
-                width:ListView.view.width;height:box.px*2.4;flatInk:true
-                MediaText { x:8;width:parent.width-16;height:parent.height;px:box.px;color:parent.ink;text:modelData.label+(modelData.title?" · "+modelData.title:"") }
-                onClicked:{menu.close();panel.media.send("select",{source:modelData.id})}
-            }
-        }
+    MediaMenu {
+        id:menu;objectName:"mediaSources";prefix:"mediaChoice"
+        trigger:box;accent:box.accent;textSize:box.px
+        labels:box.choices.map(s=>s.label+(s.title?" · "+s.title:""))
+        current:box.choices.findIndex(s=>s.id===(box.session.source||box.session.selected))
+        onChosenAt:i=>{if(box.choices[i])panel.media.send("select",{source:box.choices[i].id})}
     }
 }

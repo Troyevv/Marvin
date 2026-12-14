@@ -362,13 +362,34 @@ jobs:
           QT_QPA_PLATFORM: windows
           QT_QUICK_BACKEND: software
           QT_SCALE_FACTOR: '1'
-        run: uv run --no-sync python tests/media_capture.py "${{ runner.temp }}/media-pages" --surfaces
+        run: ./.venv/Scripts/python.exe -u tests/media_capture.py "${{ runner.temp }}/media-pages" --surfaces
       - name: Publish Marvin Media screenshots
         if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'media') && runner.os == 'Windows' && matrix.client == '0.0.13' && !inputs.legacy_revision
         uses: actions/upload-artifact@v4
         with:
           name: Media-Windows
           path: ${{ runner.temp }}/media-pages/*.png
+          if-no-files-found: error
+      - name: Check Media popup containment, text and scrolling at four Windows scales
+        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'media') && runner.os == 'Windows' && matrix.client == '0.0.13' && !inputs.legacy_revision
+        working-directory: 'Marvin исходники'
+        env:
+          QT_QPA_PLATFORM: windows
+          QT_QUICK_BACKEND: software
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'media-layout'
+          foreach ($scale in '1','1.25','1.5','2') {
+            $env:QT_SCALE_FACTOR = $scale
+            & ./.venv/Scripts/python.exe -u tests/media_responsive.py $out
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: Publish Media responsive screenshots
+        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'media') && runner.os == 'Windows' && matrix.client == '0.0.13' && !inputs.legacy_revision
+        uses: actions/upload-artifact@v4
+        with:
+          name: Media-layout-Windows
+          path: ${{ runner.temp }}/media-layout/*.png
           if-no-files-found: error
       - name: Render EDGPT telemetry in both profiles on Windows
         if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'edgpt') && runner.os == 'Windows' && matrix.client == '0.0.13'

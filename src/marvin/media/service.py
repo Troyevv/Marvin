@@ -315,7 +315,7 @@ class Media:
         view = {}
         game = games.foreground(self.games) if self.sessions else None
         def publish_selection():
-            sources = [dict(id=s.id, label=s.label, title=s.track.get("title","")[:60])
+            sources = [dict(id=s.id, label=s.label, title=s.track.get("title",""))
                        for s in self.sessions]
             self.publish(dict(view, sources=sources, game=game[0] if game else ""))
 

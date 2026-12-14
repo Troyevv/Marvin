@@ -158,7 +158,7 @@ class MediaUI(unittest.TestCase):
                     button.clicked.emit()
                     QTest.qWait(120)
                     switch = sources[(n+1)%3]["id"]
-                    choice=find(player.contentItem(),"mediaChoice"+switch)
+                    choice=find(player.contentItem(),"mediaChoice"+str((n+1)%3))
                     self.assertIsNotNone(choice)
                     choice.clicked.emit()
                     self.assertEqual(request.call_args.args[1],dict(action="select",source=switch))
