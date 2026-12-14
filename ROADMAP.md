@@ -34,7 +34,7 @@
 
 ## EDGPT после #115
 
-X2 слит в [#189](https://github.com/Troyevv/Marvin/pull/189) с фотографиями 28 видов. В [#198](https://github.com/Troyevv/Marvin/issues/198) для PR Testing добавлены снимки ещё 55 видов. Всего 83 из 117, для 34 остаются пробелы. Официальный выпуск ждёт согласования титров с Bahuckel. [X3](docs/design/edgpt-flight/implementation/X3.md) в [#199](https://github.com/Troyevv/Marvin/pull/199) ожидает совместной игровой проверки с X2.
+X2 слит в [#189](https://github.com/Troyevv/Marvin/pull/189) с фотографиями 28 видов. В [#198](https://github.com/Troyevv/Marvin/issues/198) для PR Testing добавлены снимки ещё 55 видов. Всего 83 из 117, для 34 остаются пробелы. 14.12.2026 Bahuckel одобрил подпись и благодарность в MARVIN и COVAS. [Условия использования фотографий](docs/design/edgpt-flight/implementation/SOURCE-PERMISSIONS.md#edexo-198). [X3](docs/design/edgpt-flight/implementation/X3.md) в [#199](https://github.com/Troyevv/Marvin/pull/199) ожидает совместной игровой проверки с X2.
 
 Владелец утвердил Command, поиск, атлас, научный терминал, пробы и журнал экспедиции. Каталог HUD принят с требованием сбалансировать главное показание с названием объекта, контекстом, прогрессом и результатом. Глобальная переработка оформления не требуется. [Утверждённый дизайн и ТЗ](docs/design/edgpt-flight/implementation/README.md)
 
