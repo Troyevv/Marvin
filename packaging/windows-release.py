@@ -1,4 +1,4 @@
-"""Plan and publish verified Windows prereleases from merged main PRs."""
+"""Plan and publish verified Windows releases from merged main PRs."""
 
 import argparse
 import base64
@@ -207,8 +207,15 @@ def prepare(repo, number, event_sha):
     base = project["project"]["version"]
     if not BASE_VERSION.fullmatch(base):
         raise ValueError("Expected a numeric major.minor.patch in pyproject.toml")
-    sequence = command("git", "rev-list", "--first-parent", "--count", revision).strip()
-    version = f"v{base}" if os.environ.get("RELEASE_CHANNEL") == "Stable" else f"v{base}-preview.{sequence}"
+    channel = os.environ.get("RELEASE_CHANNEL", "Stable")
+    if channel not in {"Stable", "Preview"}:
+        raise ValueError("Expected Stable or Preview")
+    # Both channels share a unique SemVer core per merge, even with an unchanged project version.
+    sequence = len(history) - history.index(revision)
+    major, minor, patch = map(int, base.split("."))
+    version = f"v{major}.{minor}.{patch + sequence}"
+    if channel == "Preview":
+        version += f"-preview.{sequence}"
     print(f"PR #{number}: {version} at {revision}")
     return {"eligible": "true", "revision": revision, "version": version, "number": number}
 
@@ -260,7 +267,7 @@ def ensure_tag(repo, version, revision, may_create):
 
 def publish(repo, version, revision, notes_file, directory):
     if not RELEASE_VERSION.fullmatch(version) or not SHA.fullmatch(revision):
-        raise ValueError("Unexpected prerelease version or merge SHA")
+        raise ValueError("Unexpected release version or merge SHA")
     marker = f"<!-- marvin-windows-release {revision} -->"
     if not notes_file.read_text(encoding="utf-8").startswith(marker + "\n"):
         raise ValueError("Release notes do not match the merge SHA")
