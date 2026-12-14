@@ -109,7 +109,7 @@ class Session:
             self.dirty = True
         self.service.wake.set()
 
-    async def read(self, service, selected, game):
+    async def read(self, service, selected, game, info):
         if self.dirty:
             version = self.generation
             props = await self.source.try_get_media_properties_async()
@@ -130,7 +130,6 @@ class Session:
             if any(track.get(k) != self.track.get(k) for k in identity):
                 self.token = uuid4().hex
             self.track, self.dirty = track, False
-        info = self.source.get_playback_info()
         stamp, duration, position = timeline_state(self.source)
         now = round(time.time()*1000)
         if stamp <= 0 or position is None or position < 0 or stamp > now+1000 or (duration and position > duration):
@@ -220,6 +219,9 @@ class Media:
         self.dirty = dirty
         self.store = store
         self.sessions = []
+        self.playing = set()
+        self.automatic = ""
+        self.pinned = ""
         self.games = {}
         self.view = {}
 
@@ -289,6 +291,61 @@ class Media:
                 self.sessions.clear()
                 self.manager = None
 
+    def select(self, target):
+        if self.selected == target:
+            return
+        self.selected = target
+        for session in self.sessions:
+            if session.id == target:
+                # A delayed slider event must also fail after A -> B -> A.
+                session.token = uuid4().hex
+                session.checked = 0
+                if not self.collecting:
+                    # In this mode background reads omit the thumbnail.
+                    session.dirty = True
+                break
+
+    def playback(self):
+        # Decide before awaiting artwork. Keep following real starts in the
+        # background even while the user has pinned a different session.
+        info = {}
+        playing = set()
+        uncertain = set()
+        for session in self.sessions:
+            try:
+                state = session.source.get_playback_info()
+                status = state.playback_status.name if state else None
+                info[session.id] = state
+            except OSError:
+                status = None
+                info[session.id] = None
+            if status == "PLAYING":
+                playing.add(session.id)
+            elif status in (None, "CHANGING") and session.id in self.playing:
+                # A transient read failure must not look like a new start
+                # on recovery or override another confirmed playing source.
+                uncertain.add(session.id)
+
+        started = playing - self.playing
+        self.playing = playing | uncertain
+        previous = self.automatic or self.selected
+        candidates = started or playing or info.keys()
+        if not started and previous in candidates:
+            self.automatic = previous
+        elif candidates:
+            options = [s for s in self.sessions if s.id in candidates]
+            try:
+                default = self.manager.get_current_session() if len(options) > 1 else None
+            except OSError:
+                default = None
+            self.automatic = next((s.id for s in options if s.source == default), options[0].id)
+        else:
+            self.automatic = ""
+        if self.pinned not in info:
+            self.pinned = ""
+        self.select(self.pinned or self.automatic)
+        return info
+
     async def sample(self):
         if not self.manager:
             self.publish({"error": "Windows не предоставила доступ к медиасессиям."})
@@ -305,26 +362,26 @@ class Media:
                 except OSError:
                     # An app may exit between enumeration and subscription.
                     continue
-        if not any(s.id == self.selected for s in self.sessions):
-            try:
-                default = self.manager.get_current_session()
-            except OSError:
-                default = None
-            self.selected = next((s.id for s in self.sessions if s.source == default),
-                                 self.sessions[0].id if self.sessions else "")
+        info = self.playback()
         view = {}
         game = games.foreground(self.games) if self.sessions else None
         def publish_selection():
             sources = [dict(id=s.id, label=s.label, title=s.track.get("title",""))
                        for s in self.sessions]
-            self.publish(dict(view, sources=sources, game=game[0] if game else ""))
+            self.publish(dict(view, sources=sources, automatic=not self.pinned, game=game[0] if game else ""))
 
         for s in sorted(self.sessions, key=lambda x: x.id != self.selected):
             try:
+                if info[s.id] is None:
+                    raise OSError("Session unavailable")
                 async with asyncio.timeout(3):
-                    data = await s.read(self, self.selected == s.id, game)
+                    data = await s.read(self, self.selected == s.id, game, info[s.id])
                 if data is None:
-                    return
+                    # A second metadata change queued another pass. Don't
+                    # skip the other players' listening intervals.
+                    if s.id == self.selected and self.view.get("source") == s.id:
+                        view = self.view.copy()
+                    continue
                 view.update(data)
             except Exception:
                 s.observer.last = None
@@ -388,12 +445,15 @@ class Media:
                     self.store.run(lambda db: db.execute("DELETE FROM games WHERE executable=?", (path,)))
                 self.games = self.store.run(lambda db: dict(db.execute("SELECT executable,title FROM games")))
                 return {"games": self.games}
+            if cmd.action == "select" and not cmd.source:
+                self.pinned = ""
+                self.select(self.automatic)
+                return {}
             session = next((s for s in self.sessions if s.id == cmd.source), None)
             if session and session.source in self.manager.get_sessions():
                 if cmd.action == "select":
-                    self.selected = session.id
-                    session.dirty = True
-                    session.checked = 0
+                    self.pinned = session.id
+                    self.select(session.id)
                     return {}
                 if (cmd.source == self.selected and cmd.track == session.token
                         and not session.dirty):

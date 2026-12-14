@@ -135,7 +135,8 @@ Item {
         function onFeedback(text){rootMedia.notice=text;if(text)rootMedia.loading=false}
         function onChanged(){
             if(!rootMedia.visible || rootMedia.loading || !rootMedia.Window.window?.visible)return
-            if(rootMedia.tab===0 && previous!==rootMedia.session.title){previous=rootMedia.session.title;rootMedia.request()}
+            const track=(rootMedia.session.source||"")+"/"+(rootMedia.session.title||"")
+            if(rootMedia.tab===0 && previous!==track){previous=track;rootMedia.request()}
         }
         property string previous:""
     }

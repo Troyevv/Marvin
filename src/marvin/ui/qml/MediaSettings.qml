@@ -187,7 +187,8 @@ Item {
         MediaText { px:23;strong:true;width:parent.width;wrapMode:Text.Wrap;text:"Удалить историю музыки?" }
         MediaText {
             width:parent.width;px:16;wrapMode:Text.Wrap
-            text:"Исчезнут прослушивания, сохранённые обложки, рейтинги и итоги всех лет. Настройки и список игр сохранятся. Отменить удаление нельзя."
+            objectName:"mediaDeletionNotice"
+            text:"Вся история прослушиваний текущего профиля, включая статистику, рейтинги и итоги года, будет удалена. Ранее созданные резервные копии не будут изменены."
         }
         Flow {
             width:parent.width;spacing:12

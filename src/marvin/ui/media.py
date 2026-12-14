@@ -174,7 +174,7 @@ class MediaHost(QObject):
         self.data = data
         self.changed.emit()
         track = tuple(data.get(k) for k in ("source","title","artist","album"))
-        if not data.get("source"):
+        if not data.get("source") or (self.previous and track[0] != self.previous[0] and not data.get("playing")):
             self.previous = None
             self.alert.stop()
             self.toast.hide()

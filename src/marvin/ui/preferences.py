@@ -8,7 +8,7 @@ from .flight_hotkey import normalize_hotkey
 
 class Preferences(Model):
     version: Literal[1] = 1
-    mediaHotkey: str = Field("Ctrl+Alt+M", max_length=64)
+    mediaHotkey: str = Field("Ctrl+Alt+P", max_length=64)
     mediaToastAnchor: int = Field(2, ge=0, le=8)
     mediaPlayerAnchor: int = Field(2, ge=0, le=8)
     mediaToastSize: int = Field(100, ge=75, le=150)

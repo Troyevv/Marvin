@@ -11,7 +11,8 @@ MediaButton {
     property var choices:session.sources || []
     readonly property string name:choices.find(s=>s.id===(session.source||session.selected))?.label || "Источник"
     readonly property var badge:M.badges[name.toLowerCase()]
-    hint:"Выбрать плеер"
+    readonly property bool automatic:session.automatic!==false
+    hint:(automatic?"Автоматически · ":"Закреплено · ")+name
     onClicked:if(!demo && choices.length) menu.open()
     visible:choices.length>0
     Rectangle {
@@ -24,8 +25,11 @@ MediaButton {
     MediaMenu {
         id:menu;objectName:"mediaSources";prefix:"mediaChoice"
         trigger:box;accent:box.accent;textSize:box.px
-        labels:box.choices.map(s=>s.label+(s.title?" · "+s.title:""))
-        current:box.choices.findIndex(s=>s.id===(box.session.source||box.session.selected))
-        onChosenAt:i=>{if(box.choices[i])panel.media.send("select",{source:box.choices[i].id})}
+        labels:["Автоматически"].concat(box.choices.map(s=>"Закрепить · "+s.label+(s.title?" · "+s.title:"")))
+        current:box.automatic?0:1+box.choices.findIndex(s=>s.id===(box.session.source||box.session.selected))
+        onChosenAt:i=>{
+            if(i===0)panel.media.send("select",{source:""})
+            else if(box.choices[i-1])panel.media.send("select",{source:box.choices[i-1].id})
+        }
     }
 }

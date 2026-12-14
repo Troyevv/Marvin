@@ -330,7 +330,7 @@ class Library(unittest.TestCase):
             self.assertFalse(audio.matches("Vendor.Player_123!Other",22))
             self.assertFalse(audio.matches("",22))
 
-    def test_three_simultaneous_sources_switch_controls_covers_history_and_loss(self):
+    def three_players(self):
         from datetime import UTC, timedelta
         from types import SimpleNamespace
         from unittest.mock import AsyncMock, Mock
@@ -378,8 +378,97 @@ class Library(unittest.TestCase):
         def send(action,target,token="",value=0):
             return loop.run(service.command(MediaRequest(op="media",action=action,source=target,
                             track=token,panel_token="b"*64,value=value)))
-        with (patch.object(audio,"mixer",side_effect=mix),patch.object(games,"foreground",return_value=None),
-              patch("marvin.media.service.artwork",side_effect=artwork)):
+        self.enterContext(patch.object(audio,"mixer",side_effect=mix))
+        self.enterContext(patch.object(games,"foreground",return_value=None))
+        self.enterContext(patch("marvin.media.service.artwork",side_effect=artwork))
+        return service, live, sample, send, apps, levels
+
+    def test_automatic_playback_edges_pin_and_background_history(self):
+        service, live, sample, send, apps, levels = self.three_players()
+        desktop, browser, local = live
+        def status(source, state):
+            source.get_playback_info.return_value.playback_status.name = state
+        status(browser,"PAUSED")
+        status(local,"PAUSED")
+        service.manager.get_current_session.return_value = browser
+        sample(0)
+        a,b,c = [s.id for s in service.sessions]
+        self.assertEqual(service.view["source"],a)
+        self.assertTrue(service.view["automatic"])
+        old = service.view["token"]
+        service.manager.get_current_session.return_value = desktop
+        status(browser,"PLAYING")
+        sample(1)
+        self.assertEqual(service.view["source"],b)
+        self.assertEqual(service.view["tones"],{"accent":"2"})
+        self.assertEqual(service.view["volume"],45)
+        self.assertNotIn("next",service.view["caps"])
+        self.assertIn("error",send("volume",a,old,4))
+        self.assertEqual(levels[apps[0]],18)
+        live.reverse()
+        service.sessions[0].change("media_properties")
+        sample(2)
+        self.assertEqual(service.view["source"],b)
+        desktop.get_playback_info.side_effect = OSError()
+        sample(3)
+        desktop.get_playback_info.side_effect = None
+        sample(4)
+        self.assertEqual(service.view["source"],b)
+        status(browser,"PAUSED")
+        sample(5)
+        self.assertEqual(service.view["source"],a)
+        self.assertIn("error",send("volume",a,old,4))
+        self.assertEqual(send("select",b),{})
+        status(local,"PLAYING")
+        sample(6)
+        self.assertFalse(service.view["automatic"])
+        self.assertEqual(service.view["source"],b)
+        self.assertFalse(service.view["playing"])
+        sample(7)
+        self.assertEqual(send("select",""),{})
+        sample(8)
+        self.assertTrue(service.view["automatic"])
+        self.assertEqual(service.view["source"],c)
+        self.assertEqual(service.view["volume"],82)
+        self.assertEqual(send("select",b),{})
+        sample(9)
+        live.remove(browser)
+        sample(10)
+        self.assertTrue(service.view["automatic"])
+        self.assertEqual(service.view["source"],c)
+        self.assertIn("error",send("select",b))
+        report = history.report(self.store,"all")
+        self.assertEqual((report["count"],report["ms"]),(3,10000))
+        self.assertEqual(sorted(row["ms"] for row in report["tracks"]),[3000,4000,8000])
+
+    def test_automatic_while_history_disabled_and_simultaneous_start(self):
+        service, live, sample, send, apps, levels = self.three_players()
+        service.collecting = False
+        for src in live[1:]:
+            src.get_playback_info.return_value.playback_status.name = "PAUSED"
+        sample(0)
+        for src in live[1:]:
+            src.get_playback_info.return_value.playback_status.name = "PLAYING"
+        service.manager.get_current_session.return_value = live[2]
+        sample(1)
+        self.assertEqual(service.view["source"],service.sessions[2].id)
+        self.assertEqual(service.view["cover"],"3"*64)
+        service.manager.get_current_session.return_value = live[1]
+        sample(2)
+        self.assertEqual(service.view["source"],service.sessions[2].id)
+        self.assertEqual(history.report(self.store,"all")["count"],0)
+        for src in live:
+            src.get_playback_info.return_value.playback_status.name = "PAUSED"
+        sample(3)
+        self.assertEqual(service.view["source"],service.sessions[2].id)
+        for src in live:
+            src.get_playback_info.return_value.playback_status.name = "PLAYING"
+        sample(4)
+        self.assertEqual(service.view["source"],service.sessions[1].id)
+
+    def test_three_simultaneous_sources_switch_controls_covers_history_and_loss(self):
+        service, live, sample, send, apps, levels = self.three_players()
+        with self.subTest("manual controls"):
             sample(0)
             choices = service.view["sources"]
             self.assertEqual([x["label"] for x in choices],["Spotify","MSEdge","LocalPlayer"])

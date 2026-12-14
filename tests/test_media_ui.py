@@ -22,7 +22,13 @@ from marvin.ui.preferences import Preferences
 class MediaUI(unittest.TestCase):
     def test_settings_upgrade(self):
         prefs = Preferences.model_validate({"version":1,"assistant":"covas","screen":"Second"})
-        self.assertEqual(prefs.mediaHotkey, "Ctrl+Alt+M")
+        from marvin.ui.flight_hotkey import parse_hotkey
+        self.assertEqual(prefs.mediaHotkey, "Ctrl+Alt+P")
+        self.assertEqual(parse_hotkey(prefs.mediaHotkey)[:2], (3,ord("P")))
+        self.assertNotIn(prefs.mediaHotkey, (prefs.gameplayHotkey,prefs.hotkey,"Ctrl+Alt+F12"))
+        for chord in ("Ctrl+Alt+M","Alt+Shift+M"):
+            saved = Preferences.model_validate({"version":1,"mediaHotkey":chord})
+            self.assertEqual(Preferences.model_validate_json(saved.model_dump_json()).mediaHotkey,chord)
         self.assertEqual(Preferences.model_validate_json(prefs.model_dump_json()),prefs)
 
     def test_routing(self):
@@ -115,6 +121,13 @@ class MediaUI(unittest.TestCase):
                 self.assertEqual(page.property("period"),1)
                 self.assertEqual(page.property("offset"),25)
                 page.choose(2)
+                find(w.contentItem(),"clearMusic").clicked.emit()
+                QTest.qWait(80)
+                notice = find(w.contentItem(),"mediaDeletionNotice")
+                self.assertIsNotNone(notice)
+                self.assertEqual(notice.property("text"),"Вся история прослушиваний текущего профиля, включая статистику, рейтинги и итоги года, будет удалена. Ранее созданные резервные копии не будут изменены.")
+                QTest.keyClick(w,Qt.Key_Escape)
+                QTest.qWait(80)
                 original = panel.prefs.mediaHotkey
                 with patch.object(panel.media.key,"set",side_effect=ValueError("Сочетание занято")):
                     panel.media.hotkey("Ctrl+Alt+Z")
@@ -147,24 +160,36 @@ class MediaUI(unittest.TestCase):
                     self.assertEqual(len(updates),1)
                     self.assertEqual(volume.property("pending"),-1)
                     panel.media.restore()
+                page.choose(0)
+                QTest.qWait(80)
                 sources = [dict(id=str(n)*32,label=name) for n,name in enumerate(("Spotify","MSEdge","LocalPlayer"))]
                 player = panel.media.player
                 for n, source in enumerate(sources):
-                    panel.media.accept(dict(source=source["id"],sources=sources,token="d"*32,
+                    panel.media.accept(dict(source=source["id"],sources=sources,automatic=n==0,token="d"*32,
                                             title="Song",volume=20+n,caps=["play"],revision=n))
                     if not n:
                         panel.media.show(True,False)
                     QTest.qWait(120)
                     button=find(player.contentItem(),"mediaSource")
                     self.assertEqual(button.property("name"),source["label"])
+                    main_button = find(w.contentItem(),"mediaSource")
+                    self.assertEqual(main_button.property("name"),source["label"])
+                    self.assertEqual(main_button.property("automatic"),n==0)
                     button.clicked.emit()
                     QTest.qWait(120)
                     switch = sources[(n+1)%3]["id"]
-                    choice=find(player.contentItem(),"mediaChoice"+str((n+1)%3))
+                    self.assertEqual(button.property("automatic"),n==0)
+                    selected = find(player.contentItem(),"mediaChoice"+str(0 if n==0 else n+1))
+                    self.assertTrue(selected.property("chosen"))
+                    choice=find(player.contentItem(),"mediaChoice"+str(1+(n+1)%3))
                     self.assertIsNotNone(choice)
                     choice.clicked.emit()
                     self.assertEqual(request.call_args.args[1],dict(action="select",source=switch))
                     QTest.qWait(80)
+                button.clicked.emit()
+                QTest.qWait(120)
+                find(player.contentItem(),"mediaChoice0").clicked.emit()
+                self.assertEqual(request.call_args.args[1],dict(action="select",source=""))
                 # Hold one IPC read while changing tracks. Loading the old
                 # cover must never block the UI or repaint it over the new one.
                 from marvin.ui.panel import QML
@@ -199,6 +224,11 @@ class MediaUI(unittest.TestCase):
                     self.assertEqual([digest for digest,_ in calls],[old,new])
                     self.assertEqual(art.property("current"),new)
                 panel.media.restore()
+                panel.media.accept(dict(panel.media.data,playing=True))
+                self.assertTrue(panel.media.alert.isActive())
+                panel.media.accept(dict(panel.media.data,source=sources[0]["id"],playing=False))
+                self.assertFalse(panel.media.alert.isActive())
+                self.assertFalse(panel.media.toast.isVisible())
                 self.assertFalse(any(c.args and c.args[0]=="media" and c.args[1]["action"] in
                                      {"collect","play","volume","delete"} for c in request.call_args_list))
             finally:
