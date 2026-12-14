@@ -92,8 +92,13 @@ class Changes:
         if not rows or rows[0].name != "127.0.0.1" or rows[0].state != "Success":
             return []
         missing = len(rows) == 1 and issues == {"not_reported"}
-        if not missing and (issues or len(rows) != 2 or not rows[1].state):
-            return []
+        # A failed ICMP echo has a known result but no latency. The Windows
+        # reader correctly reports that metric as not_reported.
+        if not missing:
+            if len(rows) != 2 or not rows[1].state or rows[1].interface_index is None:
+                return []
+            if issues and not (issues == {"not_reported"} and rows[1].state != "Success"):
+                return []
         target = None if missing else (rows[1].interface_index, rows[1].name)
         healthy = not missing and rows[1].state == "Success"
         if not old or (target and target != old[0]):

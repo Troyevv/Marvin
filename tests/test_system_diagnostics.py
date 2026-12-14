@@ -1179,6 +1179,8 @@ class InitiativeTransitions(unittest.TestCase):
 
         def ping(ok=True, adapter=7, **args):
             row = SimpleNamespace(name="192.0.2.1", interface_index=adapter, state="Success" if ok else "TimedOut")
+            if not ok:
+                args.setdefault("issues", ["not_reported"])
             return self.sample("reachability", [loop, row], **args)
         for _ in range(4):
             self.assertFalse(ping(False))
