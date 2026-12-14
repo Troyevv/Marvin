@@ -13,6 +13,12 @@ from identity_evidence import bitmap
 def clip(path, seconds, snapshot, spin, rate=30, until=None):
     import imageio_ffmpeg
 
+    def phase(stage):
+        data = {"clip": path.name, "stage": stage, "monotonic_ns": time.monotonic_ns()}
+        (path.parent / "last-clip.json").write_text(json.dumps(data))
+        print("Capture", data, flush=True)
+
+    phase("snapshot")
     first = snapshot()
     width, height = (v // 2 * 2 for v in first.size)
     writer = imageio_ffmpeg.write_frames(
@@ -24,7 +30,9 @@ def clip(path, seconds, snapshot, spin, rate=30, until=None):
         macro_block_size=1,
         ffmpeg_log_level="error",
     )
+    phase("encoder.start")
     writer.send(None)
+    phase("record")
     start = time.perf_counter()
     deadline = start + seconds
     observed = until is None
@@ -47,6 +55,7 @@ def clip(path, seconds, snapshot, spin, rate=30, until=None):
                 index += 1
     finally:
         writer.close()
+    phase("saved")
 
 
 def verify_scroll_chrome(window, spin, out, profile):
@@ -222,6 +231,13 @@ def run(panel, out, spin, wait, call, remote):
             "utf8"
         )
     )
+    def resize(width, height):
+        from PySide6.QtTest import QSignalSpy
+        frames = QSignalSpy(win.frameSwapped)
+        win.resize(width, height)
+        win.update()
+        wait(lambda: win.isExposed() and (win.width(), win.height()) == (width, height) and frames.count())
+
     for profile in ("marvin", "covas"):
         win.go("settings", "", 5)
         spin(0.25)
@@ -235,11 +251,9 @@ def run(panel, out, spin, wait, call, remote):
         win.grabWindow().save(str(out / (profile + "-diagnostics.png")))
         click(win, "assistantDiagnostics")
         spin(0.35)
-        win.resize(768, 650)
-        spin(0.3)
-        win.grabWindow().save(str(out / (profile + "-overview-compact.png")))
-        win.resize(1272, 890)
-        spin(0.45)
+        resize(768, 650)
+        assert win.grabWindow().save(str(out / (profile + "-overview-compact.png")))
+        resize(1272, 890)
         clip(
             out / (profile + "-wave.mp4"), 3, lambda: bitmap(win.grabWindow()), spin, 60
         )
