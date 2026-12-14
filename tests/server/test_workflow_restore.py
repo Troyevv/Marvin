@@ -64,6 +64,24 @@ class WorkflowRestore(Fixture):
             self.assertFalse(core.registry.access.live["server_read"].value)
             self.assertTrue(attach(core, self.peer.server_port).book.snapshot.get("echo").enabled)
 
+    def test_second_copy_of_current_database_is_not_an_older_backup(self):
+        self.stop()
+        script = Path("packaging/server/deploy/backup.py").resolve()
+        output = subprocess.check_output([sys.executable, "-I", str(script), str(self.profile)], text=True)
+        files = dict(line.split("=", 1) for line in output.splitlines())
+        self.backup = Path(files["backup"])
+        self.args["sha256"] = files["sha256"]
+        self.restore()
+        self.blocked()
+
+    def test_an_old_approval_cannot_repair_a_broken_confirmation_chain(self):
+        self.stop()
+        with closing(sql.connect(self.profile / "core.sqlite")) as db:
+            db.execute("UPDATE operations SET decision_hash=NULL WHERE id=?", (self.op.plan.operation_id,))
+            db.commit()
+        self.restore()
+        self.blocked()
+
     def test_no_witness_never_opens_a_matching_pair(self):
         self.stop()
         recovery.recover(self.profile, self.backup, **self.args)
