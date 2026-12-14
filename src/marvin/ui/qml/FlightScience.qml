@@ -235,6 +235,8 @@ ColumnLayout {
                     Flickable {
                         id:viewport
                         visible:photo.ready;anchors.fill:parent;clip:true
+                        readonly property bool reserveCredits:credits.edexo && root.compact && !root.enlarged
+                        anchors.bottomMargin:reserveCredits ? credits.height : 0
                         interactive:root.enlarged;boundsBehavior:Flickable.StopAtBounds
                         contentWidth:root.enlarged?width*2:width
                         contentHeight:root.enlarged?height*2:height
@@ -252,10 +254,13 @@ ColumnLayout {
                     }
                     Rectangle {
                         visible:photo.ready && !root.enlarged;anchors.fill:parent
+                        anchors.bottomMargin:viewport.reserveCredits ? credits.height : 0
                         gradient:Gradient {
                             GradientStop {position:0;color:"#f0050a11"}
-                            GradientStop {position:.28;color:"#00050a11"}
+                            GradientStop {position:viewport.reserveCredits ? .30 : 0;color:viewport.reserveCredits?"#b0050a11":"#f0050a11"}
+                            GradientStop {position:viewport.reserveCredits ? .40 : .28;color:"#00050a11"}
                             GradientStop {position:.70;color:"#00050a11"}
+                            GradientStop {position:viewport.reserveCredits ? .84 : 1;color:viewport.reserveCredits?"#b0050a11":"#fc050a11"}
                             GradientStop {position:1;color:"#fc050a11"}
                         }
                     }
@@ -299,19 +304,38 @@ ColumnLayout {
                     Rectangle {
                         id:credits
                         readonly property bool gec:root.frame.collection==="EDAstro"
+                        readonly property bool edexo:root.frame.collection==="EDEXO · Bahuckel"
+                        readonly property string website:"https://bahuckel.com/"
+                        readonly property string bahuckel:'<a href="'+website+'">Bahuckel</a>'
                         visible:photo.ready
-                        color:"#dc050a11";height:width<580?36:25;anchors.bottom:parent.bottom;width:parent.width
-                        Line {
-                            anchors.fill:parent;anchors.leftMargin:9;anchors.rightMargin:9
-                            objectName:"photoCredit";size:root.compact?12:13;color:FlightTheme.paper
+                        color:"#ed050a11";height:byline.height+(edexo?thanks.implicitHeight+6:0)
+                        anchors.bottom:parent.bottom;width:parent.width
+                        component CreditText: Txt {
+                            x:10;width:parent.width-20
+                            size:root.compact?12:14
+                            color:FlightTheme.paper;linkColor:FlightTheme.bright
+                            textFormat:credits.edexo?Text.StyledText:Text.PlainText
+                            onLinkActivated:link=>{if(credits.edexo && link===credits.website)Qt.openUrlExternally(credits.website)}
+                            HoverHandler {cursorShape:parent.hoveredLink?Qt.PointingHandCursor:Qt.ArrowCursor}
+                        }
+                        CreditText {
+                            id:byline;objectName:"photoCredit"
+                            height:credits.width<580?36:26
+                            wrapMode:Text.NoWrap;elide:Text.ElideRight
                             maximumLineCount:2;minimumPixelSize:11;fontSizeMode:Text.HorizontalFit
                             text:(root.frame.colour?(root.frame.exact?"":"Пример · ")+root.frame.colour+"  /  ":"")+
-                                 (root.frame.author||"")+(credits.width<580?"\n":" · ")+
-                                 (root.frame.collection||"")+(credits.gec?" · "+root.frame.permission:"")+
+                                 (root.frame.author||"")+(credits.width<580?(credits.edexo?"<br>":"\n"):" · ")+
+                                 (credits.edexo?"EDEXO · "+credits.bahuckel:"EDAstro · "+(root.frame.permission||""))+
                                  " · © Frontier Developments plc"
                         }
+                        CreditText {
+                            id:thanks;objectName:"photoThanks"
+                            visible:credits.edexo;y:byline.height
+                            text:visible?"Особая благодарность "+credits.bahuckel+
+                                " (CMDR Falrenica) за предоставленные фотографии и вклад в развитие Marvin EDGPT":""
+                        }
                         HoverHandler {id:creditHover}
-                        ToolTip.visible:creditHover.hovered;ToolTip.delay:200
+                        ToolTip.visible:creditHover.hovered && !byline.hoveredLink && !thanks.hoveredLink;ToolTip.delay:200
                         ToolTip.text:(root.frame.title||"")+" · "+(root.frame.author||"")+"\n"+(root.frame.source||"")+
                             "\n"+(root.frame.permission||"")+(credits.gec?" · https://creativecommons.org/licenses/by-nc-sa/3.0/":"")+
                             "\nAssets borrowed from Elite Dangerous, with permission of Frontier Developments plc"
