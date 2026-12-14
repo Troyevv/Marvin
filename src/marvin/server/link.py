@@ -65,6 +65,8 @@ class Session:
     checking: str = ""
     verified: bool = False
     active: bool = False
+    poll_open: asyncio.Event = field(default_factory=asyncio.Event)
+    waiting: bool = False
     receiver: asyncio.Future | None = None
     answer: asyncio.Future | None = None
     request_id: str = ""
@@ -146,7 +148,12 @@ class Devices:
 
     def roster(self):
         result = []
-        for row in self.clients():
+        try:
+            rows = self.clients()
+        except FileNotFoundError:
+            # The installer creates the Desktop registry on the first pairing.
+            return result
+        for row in rows:
             if not row.link_digest:
                 continue
             try:
@@ -176,10 +183,24 @@ class Devices:
         """Hand off once to the authenticated open poll. There is no offline queue."""
         device = call["device_id"]
         live = self.sessions[device]
-        if live.answer is not None:
+        if live.answer is not None or live.waiting:
             raise ValueError("busy")
         if not live.receiver or live.receiver.done():
-            raise ValueError("source_unavailable")
+            # Bridge only the HTTP turnaround in this active session. Never replay a delivery.
+            live.waiting = True
+            try:
+                await asyncio.wait_for(live.poll_open.wait(), 1)
+            except TimeoutError:
+                raise ValueError("source_unavailable") from None
+            finally:
+                live.waiting = False
+            if (self.sessions.get(device) is not live or not live.active or not live.fresh()
+                    or not self.valid(live.row) or not live.receiver or live.receiver.done()):
+                raise ValueError("source_unavailable")
+            if call["revision"] != live.revision:
+                raise ValueError("stale_revision")
+            if "event_method" in call and call["params"]["name"] not in live.events:
+                raise ValueError("permission_denied")
         self.app.core.registry.check("server_read", epoch)
         live.request_id = call["request_id"]
         live.answer = asyncio.get_running_loop().create_future()
@@ -245,12 +266,14 @@ class Devices:
             live.catalogue(frame)
             live.active = live.version == 2
             live.receiver = asyncio.get_running_loop().create_future()
+            live.poll_open.set()
             try:
                 response["call"] = await asyncio.wait_for(live.receiver, 3)
                 self.app.core.registry.check("server_read")
             except TimeoutError:
                 pass
             finally:
+                live.poll_open.clear()
                 live.receiver = None
         elif frame.action == "rename":
             if not frame.label:

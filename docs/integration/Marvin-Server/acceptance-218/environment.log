@@ -1,0 +1,90 @@
+[wheel]
+Ran 305 tests in 301.982s
+OK
+
+[fixed-wheel]
+Ran 307 tests in 444.306s
+OK
+
+[connected]
+test_refresh_and_search_keep_two_live_sessions_including_in_flight_call (test_connected.Connected.test_refresh_and_search_keep_two_live_sessions_including_in_flight_call) ...
+Ran 6 tests in 3.757s
+OK
+
+[desktop]
+Ran 90 tests in 150.489s
+OK (skipped=1)
+Ran 2 tests in 1.500s
+OK
+Ran 0 tests in 0.000s
+Ran 4 tests in 0.634s
+OK
+Ran 1 test in 0.055s
+OK
+
+[dot-official]
+Ran 1 test in 5.134s
+OK
+
+[current-desktop]
+test_refresh_and_search_keep_two_live_sessions_including_in_flight_call (test_connected.Connected.test_refresh_and_search_keep_two_live_sessions_including_in_flight_call) ...
+Ran 6 tests in 0.998s
+OK
+
+[dependencies]
+Fetched 9820 kB in 10s (938 kB/s)
+Fetched 79.6 MB in 17s (4593 kB/s)
+Setting up docker-compose (2.26.1-4) ...
+Setting up docker-cli (26.1.5+dfsg1-9+deb13u1+b1) ...
+Setting up runc (1.1.15+ds1-2+b4) ...
+Setting up tini (0.19.0-3+b8) ...
+Setting up containerd (1.7.24~ds1-6+deb13u1) ...
+Setting up docker.io (26.1.5+dfsg1-9+deb13u1+b1) ...
+Docker Compose version 2.26.1-4
+26.1.5+dfsg1
+docker.n8n.io/n8nio/n8n:3.5.6@sha256:e0ecd0ca1c41f61a26187391d562ca73b9e6e92dc3a383b546457c6ba5f7972b
+
+[dock-check]
+{"status":"ok"}
+{"status":"ok"}marvin-p2d-n8n-1 unhealthy running
+inactive
+active
+Server MCP during Docker stop ok
+active
+{"status":"ok"}marvin-p2d-n8n-1 healthy running
+{"status":"ok"}
+
+[guestn8n]
+ n8n Pulled
+sha256:2a3d82aa9f8d94695ce6cfa51bc331b56e2ebe7d916fb12463bfefe205eaf440
+ Container marvin-p2d-n8n-1  Creating
+ Container marvin-p2d-n8n-1  Created
+ Container marvin-p2d-n8n-1  Starting
+ Container marvin-p2d-n8n-1  Started
+127.0.0.1:5678
+
+[guest-setup]
+POST /rest/owner/setup 200
+POST /rest/api-keys 200
+POST /rest/api-keys 200
+POST /rest/credentials 200
+POST /rest/credentials 200
+POST /rest/credentials 200
+POST /rest/credentials 200
+POST /rest/workflows 200
+echo_report published oUSKvEseny3ivVrJ
+POST /rest/workflows 200
+tools published X5XlrDYXNwn2QpOV
+
+[guest-provision]
+{"core":true,"policy":true,"gateway":true,"transport":"loopback","tunnel":"not_configured","linux":"running","n8n":"running"}
+{"core":true,"policy":true,"gateway":true,"transport":"loopback","tunnel":"not_configured","linux":"running","n8n":"running"}
+
+[guest-form]
+form 200
+error TimeoutError 30
+page forms.home.arpa:19443 Инструменты Marvin
+
+[guest-first]
+wf_echo_report error False None ok ['workflow_id', 'revision', 'result']
+{'workflow_id': 'echo_report', 'revision': 1, 'result': {'count': 1, 'label': 'first'}}

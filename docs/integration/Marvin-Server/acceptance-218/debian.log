@@ -1,0 +1,116 @@
+[clean-prereq]
+13.8
+6.12.121+deb13-cloud-amd64
+systemd 257 (257.13-1~deb13u1)
+active
+ca-certificates	20250419+deb13u1
+curl	8.14.1-2+deb13u7
+diffutils	1:3.10-4
+iproute2	6.15.0-1
+openssh-server	1:10.0p1-7+deb13u4
+passwd	1:4.17.4-2+deb13u1
+python3	3.13.5-1
+util-linux	2.41.5-0+deb13u1
+
+[clean-install]
+install.py: OK
+marvin-server-cd95268d1c7d21629ee8c5ab30f4d3c617a4520a.tar.gz: OK
+Постоянное право выдано server_read
+Постоянное право выдано server_workflow_catalog
+Постоянное право выдано server_workflow_read
+Постоянное право выдано server_operations
+Marvin Server готов. Git SHA cd95268d1c7d21629ee8c5ab30f4d3c617a4520a
+cd95268d1c7d21629ee8c5ab30f4d3c617a4520a
+enabled
+active
+{"core":true,"policy":true,"gateway":true,"transport":"loopback","tunnel":"not_configured","linux":"running","n8n":"not_configured"}
+
+[build4]
+python.tar.gz: OK
+client.zip: OK
+tunnel-client: OK
+0.0.23+72a71696e39463b60e1b9a9eb87fe98d75c3aec1 (git sha: 72a71696e39463b60e1b9a9eb87fe98d75c3aec1)
+0b8bd523730a88e9cf12bc4c6854349e84861fa66ab2b1a8653e6ad200dda530  install.py
+fb1cd3b056270027a082c7fb750cf535b3e50735795d1c84c98eb8d7167615b6  marvin-server-dc65c421c3bf3f8a308fc7c29f93ca51c5aae9f9.tar.gz
+
+[verify4]
+install.py: OK
+marvin-server-dc65c421c3bf3f8a308fc7c29f93ca51c5aae9f9.tar.gz: OK
+Постоянное право выдано server_read
+Право отозвано server_read
+tools/list OK
+tools/call OK
+
+[fault-before]
+Result=exit-code
+NRestarts=8
+ActiveState=activating
+
+[fault-after]
+Result=success
+NRestarts=0
+ActiveState=inactive
+StartLimitIntervalUSec=15min
+StartLimitBurst=5
+Dec 13 23:40:15 localhost systemd[1]: marvin-acceptance-fault.service: Starting requested but asserts failed.
+
+[security]
+absent 403
+fake cert 403
+fake key 403
+route and metadata 200
+route and forwarded for 403
+route and transport 403
+route and wrong origin 403
+
+[update]
+device_id=3f8c242c-171c-4b79-b779-d69c30e8b1c9
+Job for marvin-server.service failed because a timeout was exceeded.
+Установка не завершена (Command '['systemctl', 'enable', '--now', 'marvin-server.service']' returned non-zero exit status 1.). Проверьте состояние служб и снимок.
+
+[installed]
+     Active: active (running) since Sun 2026-12-13 23:39:34 UTC; 31s ago
+
+[crash]
+{'device_label': 'Marvin Server', 'device_id': 'cd3177f2-6cc0-4145-9b00-e816d0a20782', 'request_id': 'e7a7d3f956f14c258f5def9506f16100', 'code': 'invalid_argument', 'status': 'error'}
+MainPID=2022
+NRestarts=0
+NRestarts=0
+Id=marvin-tunnel.service
+ActiveState=inactive
+SubState=dead
+NRestarts=1
+Id=marvin-server.service
+ActiveState=activating
+SubState=start-post
+MainPID=2266
+NRestarts=0
+Id=marvin-tunnel.service
+ActiveState=active
+MainPID=2209
+NRestarts=1
+Id=marvin-server.service
+ActiveState=active
+{"core":true,"policy":true,"gateway":true,"transport":"loopback","tunnel":"not_configured","linux":"running","n8n":"not_configured"}
+
+[preflight]
+Установка не завершена (SHA-256 поставки не совпадает). Проверьте состояние служб и снимок.
+/etc/ssh/marvin-desktops.json: OK
+/etc/ssh/marvin-desktops.keys: OK
+/etc/marvin-server/marvin-route: OK
+/var/lib/marvin-server/state/access-policy.json: OK
+active
+
+[red-gap]
+AssertionError: True is not false
+
+[red-absent]
+AssertionError: True is not false : {'device_label': 'Marvin Server', 'device_id': '38158e0a-3cc3-4da4-9c99-e97c5beea4d0', 'request_id': 'd2f210352f314b799488677ad748e4c4', 'code': 'invalid_argument', 'status': 'error'}
+
+[green-gap]
+Ran 6 tests in 12.812s
+OK
+
+[green-absent]
+Ran 1 test in 0.348s
+OK

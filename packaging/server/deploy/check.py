@@ -108,7 +108,8 @@ def check(root):
                         commands.put({
                             "request_id": method, "shard_token": "test", "command_type": "jsonrpc",
                             "created_at": datetime.now(UTC).isoformat(),
-                            "headers": {"Accept": ["application/json, text/event-stream"],
+                            "headers": {"X-Forwarded-Client-Cert": ["untrusted"],
+                                        "Accept": ["application/json, text/event-stream"],
                                         "Content-Type": ["application/json"], "Mcp-Protocol-Version": ["2025-11-25"]},
                             "jsonrpc": {"jsonrpc": "2.0", "id": 42, "method": method, "params": params},
                         })

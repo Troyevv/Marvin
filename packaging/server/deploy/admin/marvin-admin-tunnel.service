@@ -3,6 +3,11 @@ Description=Marvin Server administrative MCP tunnel
 After=network-online.target marvin-server.service
 Requires=marvin-server.service
 Wants=network-online.target
+AssertFileNotEmpty=/etc/marvin-server/admin-route
+AssertFileNotEmpty=/etc/marvin-server/admin-control-plane
+AssertFileNotEmpty=/etc/marvin-server/admin-tunnel.env
+StartLimitIntervalSec=420s
+StartLimitBurst=5
 
 [Service]
 Type=exec
@@ -22,6 +27,8 @@ ExecStart=/opt/marvin-server/current/tunnel-client run \
     --health.unix-socket=/run/marvin-admin-tunnel/health.sock \
     --admin-ui.enabled=false --log.http-raw-unsafe=false --log.format=json --log.level=warn
 Restart=on-failure
+# systemd EXIT_CREDENTIALS
+RestartPreventExitStatus=243
 RestartSec=5s
 TimeoutStartSec=60s
 TimeoutStopSec=30s
