@@ -65,6 +65,7 @@ class ScopeInfo(Model):
 def register(gateway, files):
     gateway.errors.update(
         ordinary_token_required="Удалённый анализ требует обычного запуска Marvin. С правами администратора анализ NTFS доступен локально.",
+        summary_expired="Проверка итогов устарела. Запросите view=summary с offset=0.",
         snapshot_expired="Снимок освобождён или принадлежит прошлому сеансу. Запустите новый анализ.",
         snapshot_visibility_unavailable="Не удалось подтвердить доступ к данным снимка. Проверьте область и разрешения в Marvin.",
         snapshot_revision_changed="Снимок изменился. Начните страницу с offset=0.",
@@ -113,7 +114,7 @@ def register(gateway, files):
         request_id: Identifier,
         scope_id: Identifier | None = None,
         directory: ShortPath | None = None,
-        view: Literal["children", "directories", "files"] = "directories",
+        view: Literal["children", "directories", "files", "summary"] = "directories",
         revision: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
         offset: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
         limit: Annotated[int, Field(ge=1, le=100)] = 50,
@@ -129,8 +130,13 @@ def register(gateway, files):
         same filters and revision. Restart at zero on snapshot_revision_changed.
         NTFS returns state only until completed. Values reflect the scan interval. Logical and
         allocated sizes count names, root allocated_unique_bytes deduplicates hard links.
-        Null means unavailable. Partial NTFS totals count only checked contributors and may be
-        lower bounds (verification_budget or row_access_changed). Narrow directory for details.
+        For large NTFS trees page_only counts just this page. Partial folder sizes are lower
+        bounds, never evidence of an empty directory. Use view=summary with directory and no
+        filters for checked totals across the whole subtree or drive and up to limit largest
+        immediate folders. For summary_in_progress repeat with the same request, directory,
+        view and limit, passing the returned revision and opaque next_offset as offset
+        within 60 seconds. Each result is collected once. row_access_changed excludes denied
+        contributions. Null means unavailable. Use min_bytes with files for large trees.
         fresh means no change detected. Never infer current free space or permission to delete.
         Revocation, lost visibility evidence or elevation blocks publication."""
         try:
@@ -232,8 +238,8 @@ def register(gateway, files):
     ) -> Result[AnalysisView]:
         """Compatibility name for the v3 session RAM file page. No retained disk index.
         Use the returned revision for subsequent offsets; a changed revision requires restarting at zero.
-        Pass request_id as scan_id. Returns checked matches and a scoped summary. Partial NTFS
-        totals are lower bounds. Requires system_file_metadata and never starts a scan."""
+        Pass request_id as scan_id. Returns checked matches. For page_only use system_get_file_analysis
+        with view=summary for the subtree total. Requires system_file_metadata and never starts a scan."""
         try:
             page = await asyncio.to_thread(files.analysis.external_report, scan_id, scope_id,
                 kind="files", name_contains=name_contains, min_bytes=min_bytes, candidates_only=candidates_only,

@@ -18,6 +18,7 @@ from marvin.core.jobs import ProviderDeferred
 from .native_file_snapshot import NativeFileSnapshot, SnapshotChanged
 from .native_directory_scan import NativeUnavailable, require_ordinary_token
 from .scan_admission import Admission
+from .snapshot_publication import expire_summary, page_totals, summary_page
 
 KIND = "system_file_analysis"
 TERMINAL = {"completed", "cancelled", "resource_limit", "failed"}
@@ -69,6 +70,9 @@ class Snapshot:
     first_ranking: float | None = None
     publication_seconds: float | None = None
     stop_reason: str | None = None
+    publication_lock: object = field(default_factory=threading.Lock)
+    cursors: dict = field(default_factory=dict)
+    summary_job: object = None
 
 
 class FileAnalytics:
@@ -303,6 +307,7 @@ class FileAnalytics:
         self.expire()
 
     def _drop(self, snapshot):
+        expire_summary(snapshot, closing=True)
         snapshot.native.close()
         snapshot.guard.close()
         self.snapshots.pop(snapshot.identifier, None)
@@ -326,6 +331,7 @@ class FileAnalytics:
                         and snapshot.native.status()["state"] == "completed"):
                     evidence = snapshot.guard.check()
                     revoked = evidence["visibility"] == "unverified" and evidence["reason"] != "namespace_pending"
+                expire_summary(snapshot)
                 if not snapshot.pins and (revoked or (
                     snapshot.native.status()["state"] in TERMINAL
                     and self.pending.keys().isdisjoint(snapshot.requests)
@@ -641,7 +647,7 @@ class FileAnalytics:
                     self._drop(snapshot)
 
     @staticmethod
-    def _visible_page(snapshot, kind, node, revision, offset, limit, filters, *, external=False):
+    def _visible_page(snapshot, kind, node, revision, offset, limit, filters, *, external=False, continuation=None):
         # Expose only visible ordinals. Keep the native cursor local, including
         # when all matches in an intermediate page fail current authorization.
         # The caller holds a pin and checks its publication ticket after this.
@@ -654,20 +660,27 @@ class FileAnalytics:
         # Preserve indexed seeks for unfiltered pages before any access loss.
         # Filtered counts require a checked prefix, even on a direct seek.
         start = 0 if external or filtered or guard.visibility == "partial" else offset
+        # A continuation is only a seek hint. Never reuse rows or permission
+        # decisions, and never expose the native ordinal to the caller.
+        resume = None
+        if continuation and offset:
+            with snapshot.publication_lock:
+                resume = snapshot.cursors.get((continuation, revision, offset))
         deadline = time.monotonic() + 15
         while True:
-            cursor, skip = start, offset - start
+            cursor, skip = (resume, 0) if resume is not None else (start, offset - start)
             rows = []
             summary = None
             while True:
                 if external and time.monotonic() >= deadline:
                     raise ValueError("timeout")
-                count = min(256, max(32, limit + 1 - len(rows) + skip))
+                count = min(256, max(1 if external else 32, limit + 1 - len(rows) + skip))
                 raw = snapshot.native.view(kind, node, revision, cursor, count, **filters)
                 revision = raw["revision"]
                 if summary is None:
                     summary = raw["summary"]
                 following = raw["next_offset"]
+                ordinals = {row["node_id"]: cursor + i for i, row in enumerate(raw["items"])} if continuation else {}
                 checked = guard.revalidate_rows(raw)
                 if guard.visibility == "unverified" or checked["revision"] is None:
                     return None
@@ -681,7 +694,12 @@ class FileAnalytics:
                 skip = max(0, skip - len(batch))
                 more = len(rows) > limit
                 if more or following is None:
-                    total = raw["total"] if following is None and guard.visibility == "verified" else None
+                    if more and continuation:
+                        with snapshot.publication_lock:
+                            if len(snapshot.cursors) >= 32:
+                                snapshot.cursors.pop(next(iter(snapshot.cursors)))
+                            snapshot.cursors[continuation, revision, offset + limit] = ordinals[rows[limit]["node_id"]]
+                    total = raw["total"] if following is None and guard.visibility == "verified" and resume is None else None
                     return dict(items=rows[:limit], total=total, next_offset=offset + limit if more else None,
                                 revision=revision, summary=summary)
                 if following <= cursor:
@@ -745,7 +763,7 @@ class FileAnalytics:
                                        cancelled, external=self._bind_delivery, **query)
             if value["state"] == "unverified" or (value["state"] == "completed" and value["visibility"] == "unverified"):
                 raise ValueError("snapshot_visibility_unavailable")
-            if value["summary"] is None:
+            if value["summary"] is None and value["reason"] != "summary_in_progress":
                 value["revision"] = 0
             if value["summary"] is None or value["directory"] != snapshot.directory:
                 value.update(progress=None, coverage=None, memory=None, timings=None)
@@ -823,7 +841,14 @@ class FileAnalytics:
                 except OSError:
                     continue
             try:
-                node, _ = snapshot.native.resolve(within(requested_directory, snapshot.directory))
+                node, resolved = snapshot.native.resolve(within(requested_directory, snapshot.directory))
+                if kind == "summary":
+                    if not external or name_contains or min_bytes or candidates_only:
+                        raise ValueError("invalid_argument")
+                    if offset and not revision:
+                        raise ValueError("snapshot_revision_required")
+                    if revision and revision != resolved:
+                        raise SnapshotChanged()
                 filters = dict(name_contains=name_contains, min_bytes=min_bytes, candidates_only=candidates_only)
                 partial_reason = None
                 if historical:
@@ -831,18 +856,29 @@ class FileAnalytics:
                         directory_page = snapshot.native.query("node", node, revision, limit=1)
                         if not snapshot.guard.revalidate_rows(directory_page)["items"]:
                             continue
-                    page = FileAnalytics._visible_page(snapshot, kind, node, revision, offset, limit, filters, external=external)
-                    if page is None:
-                        continue
-                    if external:
-                        from .snapshot_publication import checked_totals
-                        partial_reason = checked_totals(snapshot, node, page, authorize)
-                        if partial_reason and min_bytes and kind != "files":
-                            # Never use an unchecked directory size as a threshold oracle.
-                            raise ValueError("snapshot_visibility_unavailable")
+                    if kind == "summary":
+                        page, partial_reason = summary_page(snapshot, identifier, ticket, node,
+                                                            resolved, offset, authorize, limit)
+                    else:
+                        hint = (identifier, ticket, node, kind, name_contains, min_bytes, candidates_only)
+                        page = FileAnalytics._visible_page(snapshot, kind, node, revision, offset, limit,
+                                                          filters, external=external,
+                                                          continuation=hint if external else None)
+                        if page is None:
+                            continue
+                        if external:
+                            partial_reason = page_totals(snapshot, node, page, authorize)
+                            if partial_reason and min_bytes and kind != "files":
+                                raise ValueError("snapshot_visibility_unavailable")
                     summary = page.pop("summary")
                 else:
-                    page = snapshot.native.view(kind, node, revision, offset, limit, **filters)
+                    if kind == "summary":
+                        if offset:
+                            raise ValueError("summary_expired")
+                        value = snapshot.native.summary(node, revision)
+                        page = dict(items=[], total=None, next_offset=None, revision=value["revision"], summary=value)
+                    else:
+                        page = snapshot.native.view(kind, node, revision, offset, limit, **filters)
                     if node:
                         directory_page = snapshot.native.query("node", node, page["revision"], limit=1)
                         if not snapshot.guard.revalidate_rows(directory_page)["items"]:
@@ -855,6 +891,8 @@ class FileAnalytics:
                     continue
                 publication = snapshot.guard.publication_state(ticket)
                 if publication is None:
+                    if kind == "summary":
+                        raise ValueError("snapshot_visibility_unavailable")
                     continue
                 if external:
                     external(snapshot, identifier, plan, ticket, node, page)
@@ -864,6 +902,11 @@ class FileAnalytics:
                               total_matches=page["total"], summary=summary)
                 result.update(fresh=publication["fresh"], visibility=publication["visibility"],
                               reason=snapshot.stop_reason or publication["reason"])
+                if partial_reason == "summary_in_progress":
+                    result.update(reason=partial_reason, visibility="partial", progress=None,
+                                  coverage=None, memory=None, timings=None)
+                    authorize()
+                    return result
                 if snapshot.first_ranking is None and (status["state"] == "completed" or (
                     current["files"] >= 1024 and sum(row["directory"] and row["logical_bytes"] > 0 for row in page["items"]) >= 2
                 )):
@@ -882,6 +925,8 @@ class FileAnalytics:
                                allocated_unique_bytes=current["allocated_unique_bytes"] if same_root_revision else None,
                                allocated_unknown_files=current["allocated_unknown_files"] if same_root_revision else None)
                 if partial_reason:
+                    if partial_reason == "row_access_changed":
+                        result["fresh"] = False
                     result.update(progress=None, coverage=None, memory=None, timings=None,
                                   visibility="partial", reason=partial_reason, total_matches=None)
                     summary.update(allocated_unique_bytes=None, allocated_unknown_files=None)

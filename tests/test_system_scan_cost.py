@@ -450,8 +450,19 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNone(public.get("progress"))
                     self.assertNotIn("first.txt", str(reply))
                     self.assertNotIn("second.txt", str(reply))
+                    totals = await gateway.call_tool("system_get_file_analysis",
+                        dict(request_id=identifier, scope_id=fixture.token, view="summary"))
+                    self.assertIsInstance(totals, tuple, str(totals))
+                    checked = totals[1]["data"]
+                    self.assertEqual(checked["summary"]["logical_bytes"], 3)
+                    self.assertEqual(checked["summary"]["file_count"], 1)
+                    self.assertTrue(checked["summary"]["partial"])
+                    self.assertIsNone(checked["summary"].get("allocated_unique_bytes"))
+                    self.assertIsNone(checked.get("progress"))
+                    self.assertNotIn("first.txt", str(totals))
         for method, arguments in [
             ("system_get_file_analysis", dict(request_id=identifier)),
+            ("system_get_file_analysis", dict(request_id=identifier, view="summary")),
             ("system_find_files", dict(scan_id=identifier)),
             ("system_get_file_index", {}),
             ("system_prepare_cleanup", dict(idempotency_key="a"*32, scan_id=identifier,
@@ -551,6 +562,75 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
         print("FILE_ANALYSIS_LIMITS " + json.dumps(dict(peak_at_8mib=peak, cancellations=12,
                                                        handles_before=before, handles_after=after)), flush=True)
 
+    async def measure_mcp(self, fixture, identifier, report, files, logical):
+        from marvin.mcp.gateway import Gateway
+        from marvin.system import file_tools
+        from marvin.system.snapshot_publication import _add, _reset
+
+        gateway = Gateway("analysis", probe=fixture.files.module.probe)
+        file_tools.register(gateway, fixture.files)
+        args = dict(request_id=identifier, scope_id=fixture.token, view="files", limit=50)
+        timings = {}
+
+        async def read(key, **query):
+            start = time.perf_counter()
+            reply = await gateway.call_tool("system_get_file_analysis", args | query)
+            self.assertIsInstance(reply, tuple, str(reply))
+            data = json.loads(json.dumps(reply[1]))["data"]
+            timings[key] = timings.get(key, 0) + round(1000 * (time.perf_counter() - start), 2)
+            self.assertEqual(data["snapshot_id"], report["snapshot_id"])
+            return data
+
+        def previous_files_total(snapshot, node, page, check):
+            # Reproduce the 769 first-file-page cost on this very same sealed
+            # tree. No folders on this page and no denied rows in this fixture.
+            summary = page["summary"]
+            _reset(summary)
+            offset, deadline = 0, time.monotonic() + 8
+            while offset < 4096 and time.monotonic() < deadline:
+                check()
+                raw = snapshot.native.query("files", node, page["revision"], offset, 256)
+                checked = snapshot.guard.revalidate_rows(raw)
+                self.assertEqual(len(checked["items"]), 256)
+                for row in checked["items"]:
+                    _add(summary, row)
+                offset += 256
+            summary.update(complete=False, partial=True)
+            return "verification_budget"
+
+        with patch("marvin.system.file_analytics.page_totals", previous_files_total):
+            old = await read("before")
+        first = await read("first")
+        self.assertEqual(old["items"], first["items"])
+        self.assertLessEqual(old["summary"]["file_count"], 4096)
+        self.assertEqual(first["reason"], "page_only")
+        self.assertEqual(first["summary"]["file_count"], 50)
+        second = await read("second", revision=first["revision"], offset=first["next_offset"])
+        self.assertFalse({r["path"] for r in first["items"]} & {r["path"] for r in second["items"]})
+        found = await read("search", name_contains="f013.txt")
+        self.assertTrue(found["items"])
+        self.assertTrue(all(r["logical_bytes"] == 14 for r in found["items"]))
+        child = await read("nested", directory="g1", view="children")
+        self.assertEqual(len(child["items"]), 16)
+        for directory, divisor in [(".", 1), ("g1", 4)]:
+            cursor = 0
+            key = "whole" if divisor == 1 else "subtree"
+            while True:
+                totals = await read(key, view="summary", directory=directory, offset=cursor,
+                                    revision=report["revision"])
+                cursor = totals.get("next_offset")
+                if cursor is None:
+                    break
+                self.assertEqual(totals["reason"], "summary_in_progress")
+                self.assertIsNone(totals.get("summary"))
+            summary = totals["summary"]
+            self.assertEqual(summary["file_count"], files // divisor)
+            self.assertEqual(summary["logical_bytes"], logical // divisor)
+            self.assertEqual(summary["category_files"]["documents"], files // divisor)
+            self.assertTrue(summary["complete"])
+            self.assertFalse(summary["partial"])
+        print("MCP_RAM_MS " + json.dumps(timings, separators=(",", ":")), flush=True)
+
     async def test_full_shared_snapshot_without_record_persistence(self):
         with tempfile.TemporaryDirectory(dir=os.environ["MARVIN_TEST_NTFS_ROOT"]) as tree, tempfile.TemporaryDirectory() as profile:
             root = Path(tree)
@@ -626,6 +706,8 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
                             break
                         offset = page["next_offset"]
                 self.assertEqual(len(observed), files + 68)
+                if os.getenv("MARVIN_QA_ELEVATED") != "1":
+                    await self.measure_mcp(fixture, identifier, report, files, logical)
                 after = fixture.files.analysis.snapshots[report["snapshot_id"]].native.status()
                 self.assertEqual(after["reader_page_ns"], original["reader_page_ns"])
                 self.assertEqual(after["entries"], original["entries"])

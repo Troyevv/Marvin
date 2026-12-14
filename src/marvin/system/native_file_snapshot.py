@@ -85,6 +85,7 @@ def _snapshot_library():
             ("resolve", uint, (ptr, wide, number, c.POINTER(number), c.POINTER(number))),
             ("summary", uint, (ptr, number, number, c.POINTER(_Summary), uint)),
             ("verify", uint, (ptr, number)),
+            ("verify_siblings", uint, (ptr, number, c.POINTER(number), uint, c.POINTER(uint))),
             ("verify_private", uint, (ptr, uint)),
             ("hide", uint, (ptr, number, number)),
             ("control", uint, (ptr, uint)),
@@ -314,6 +315,15 @@ class NativeFileSnapshot:
         for name in ("category_bytes", "category_files"):
             result[name] = dict(zip(_CATEGORIES, getattr(value, name)))
         return result
+
+    def verify_siblings(self, parent, nodes):
+        if not 1 <= len(nodes) <= _MAX_ROWS:
+            raise ValueError("invalid_snapshot_page")
+        ids = (c.c_uint64 * len(nodes))(*nodes)
+        errors = (c.c_uint32 * len(nodes))()
+        with self._using() as handle:
+            _error(self._lib.marvin_snapshot_verify_siblings(handle, parent, ids, len(nodes), errors))
+        return list(errors)
 
     def verify_private(self, path):
         index = self._private_paths.index(str(path))

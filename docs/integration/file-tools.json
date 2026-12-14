@@ -170,7 +170,7 @@
     },
     "system_find_files": {
       "name": "system_find_files",
-      "description": "Compatibility name for the v3 session RAM file page. No retained disk index.\n        Use the returned revision for subsequent offsets; a changed revision requires restarting at zero.\n        Pass request_id as scan_id. Returns checked matches and a scoped summary. Partial NTFS\n        totals are lower bounds. Requires system_file_metadata and never starts a scan.",
+      "description": "Compatibility name for the v3 session RAM file page. No retained disk index.\n        Use the returned revision for subsequent offsets; a changed revision requires restarting at zero.\n        Pass request_id as scan_id. Returns checked matches. For page_only use system_get_file_analysis\n        with view=summary for the subtree total. Requires system_file_metadata and never starts a scan.",
       "inputSchema": {
         "properties": {
           "scan_id": {
@@ -8971,7 +8971,7 @@
     },
     "system_get_file_analysis": {
       "name": "system_get_file_analysis",
-      "description": "Read a bounded v3 page and native subtree summary from the shared session snapshot.\n        Requires system_file_metadata. Pass the request_id from a request, a Dot completion or\n        system_get_file_index. This never scans. directory is scope-relative and must stay within\n        the request. Use children for a tree, files for recursive search by name_contains,\n        min_bytes or candidates_only, directories for folder sizes. Follow next_offset with the\n        same filters and revision. Restart at zero on snapshot_revision_changed.\n        NTFS returns state only until completed. Values reflect the scan interval. Logical and\n        allocated sizes count names, root allocated_unique_bytes deduplicates hard links.\n        Null means unavailable. Partial NTFS totals count only checked contributors and may be\n        lower bounds (verification_budget or row_access_changed). Narrow directory for details.\n        fresh means no change detected. Never infer current free space or permission to delete.\n        Revocation, lost visibility evidence or elevation blocks publication.",
+      "description": "Read a bounded v3 page and native subtree summary from the shared session snapshot.\n        Requires system_file_metadata. Pass the request_id from a request, a Dot completion or\n        system_get_file_index. This never scans. directory is scope-relative and must stay within\n        the request. Use children for a tree, files for recursive search by name_contains,\n        min_bytes or candidates_only, directories for folder sizes. Follow next_offset with the\n        same filters and revision. Restart at zero on snapshot_revision_changed.\n        NTFS returns state only until completed. Values reflect the scan interval. Logical and\n        allocated sizes count names, root allocated_unique_bytes deduplicates hard links.\n        For large NTFS trees page_only counts just this page. Partial folder sizes are lower\n        bounds, never evidence of an empty directory. Use view=summary with directory and no\n        filters for checked totals across the whole subtree or drive and up to limit largest\n        immediate folders. For summary_in_progress repeat with the same request, directory,\n        view and limit, passing the returned revision and opaque next_offset as offset\n        within 60 seconds. Each result is collected once. row_access_changed excludes denied\n        contributions. Null means unavailable. Use min_bytes with files for large trees.\n        fresh means no change detected. Never infer current free space or permission to delete.\n        Revocation, lost visibility evidence or elevation blocks publication.",
       "inputSchema": {
         "properties": {
           "request_id": {
@@ -9011,7 +9011,8 @@
             "enum": [
               "children",
               "directories",
-              "files"
+              "files",
+              "summary"
             ],
             "title": "View",
             "type": "string"
