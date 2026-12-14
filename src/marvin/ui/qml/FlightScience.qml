@@ -298,6 +298,7 @@ ColumnLayout {
                     }
                     Rectangle {
                         id:credits
+                        readonly property bool gec:root.frame.collection==="EDAstro"
                         visible:photo.ready
                         color:"#dc050a11";height:width<580?36:25;anchors.bottom:parent.bottom;width:parent.width
                         Line {
@@ -305,13 +306,14 @@ ColumnLayout {
                             objectName:"photoCredit";size:root.compact?12:13;color:FlightTheme.paper
                             maximumLineCount:2;minimumPixelSize:11;fontSizeMode:Text.HorizontalFit
                             text:(root.frame.colour?(root.frame.exact?"":"Пример · ")+root.frame.colour+"  /  ":"")+
-                                 (root.frame.author||"")+" · EDAstro"+(credits.width<580?"\n":" · ")+
-                                 (root.frame.permission||"")+" · © Frontier Developments plc"
+                                 (root.frame.author||"")+(credits.width<580?"\n":" · ")+
+                                 (root.frame.collection||"")+(credits.gec?" · "+root.frame.permission:"")+
+                                 " · © Frontier Developments plc"
                         }
                         HoverHandler {id:creditHover}
                         ToolTip.visible:creditHover.hovered;ToolTip.delay:200
                         ToolTip.text:(root.frame.title||"")+" · "+(root.frame.author||"")+"\n"+(root.frame.source||"")+
-                            "\n"+(root.frame.permission||"")+" · https://creativecommons.org/licenses/by-nc-sa/3.0/"+
+                            "\n"+(root.frame.permission||"")+(credits.gec?" · https://creativecommons.org/licenses/by-nc-sa/3.0/":"")+
                             "\nAssets borrowed from Elite Dangerous, with permission of Frontier Developments plc"
                     }
                 }

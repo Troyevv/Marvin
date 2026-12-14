@@ -8,7 +8,7 @@ import json
 from collections import defaultdict
 from functools import cache
 from pathlib import Path
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 
 class Photograph(TypedDict):
@@ -18,6 +18,8 @@ class Photograph(TypedDict):
     colour: str | None
     sha256: str
     original: str
+    original_sha256: NotRequired[str]
+    collection: NotRequired[str]
     variant_token: str | None
     file: str
     author: str
@@ -310,6 +312,7 @@ def photographs(genus: str, species_id: str, variant: str):
             dict(
                 file=(base / name).as_uri(),
                 author=photo["author"],
+                collection=photo.get("collection", "EDAstro"),
                 source=photo["source_url"],
                 title=photo["title"],
                 permission=photo["permission"],
