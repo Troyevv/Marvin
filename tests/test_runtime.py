@@ -229,8 +229,43 @@ class ServicesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.jobs.get(cancelled)["state"], "cancelled")
         self.assertEqual(self.jobs.get(backup)["result"]["backup_id"], backup)
         self.assertEqual(
-            len(list((self.profile / "backups" / backup).glob("*.sqlite"))), 5
+            {p.stem for p in (self.profile / "backups" / backup).glob("*.sqlite")},
+            {"core", "system", "codex", "edgpt", "dot", "media"}
         )
+
+    async def test_media_delete_keeps_earlier_backup_intact(self):
+        from marvin.media import history
+        from marvin.media.service import Media
+        store = self.stores["media"]
+        track = dict(title="Песня",artist="Группа",album="Альбом",cover="a"*64,jpeg=b"cover")
+        observer = history.Observer()
+        observer.observe(store,track,True,0,1000)
+        self.assertTrue(observer.observe(store,track,True,2000,3000))
+        backup = self.jobs.submit("backup","copy")
+        await self.jobs.start()
+        try:
+            async with asyncio.timeout(10):
+                while self.jobs.get(backup)["state"] in {"queued","running"}:
+                    await asyncio.sleep(.03)
+        finally:
+            await self.jobs.stop()
+        self.assertEqual(self.jobs.get(backup)["state"],"succeeded")
+        folder = self.profile / "backups" / backup
+        def snapshot():
+            return {f.name:f.read_bytes() for f in folder.iterdir() if f.is_file()}
+        before = snapshot()
+        service = Media(store)
+        service.wake, service.lock = asyncio.Event(), asyncio.Lock()
+        await service.command(ipc.MediaRequest(op="media",action="delete",panel_token="a"*64))
+        def counts(db):
+            return [db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                    for table in ("plays","spans","artwork")]
+        self.assertEqual(store.run(counts),[0,0,0])
+        self.assertEqual(history.report(store,"all")["ms"],0)
+        self.assertEqual(snapshot(),before)
+        uri = (folder/"media.sqlite").as_uri()+"?mode=ro&immutable=1"
+        with closing(sql.connect(uri,uri=True)) as db:
+            self.assertEqual(counts(db),[1,1,1])
 
     async def test_cancel_running_at_checkpoint(self):
         entered = threading.Event()

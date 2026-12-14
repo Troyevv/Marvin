@@ -21,6 +21,8 @@ dependencies = [
     "nvidia-ml-py>=12,<14",
     "markdown-it-py>=3,<5",
     "pyside6-addons==6.11.3",
+    "winrt-windows-media-control>=4!10,<5!0 ; sys_platform == 'win32'",
+    "winrt-windows-media>=4!10,<5!0 ; sys_platform == 'win32'",
 ]
 
 [build-system]

@@ -24,9 +24,9 @@ sys.path.append(str(Path(__file__).resolve().parent))
 from control_center_capture import click, visual_item
 
 
-def operate(channel, access, profile, focus, shutdown, token, opened=None):
+def operate(channel, access, profile, focus, shutdown, token, opened=None, media_dirty=None):
     app = QApplication([])
-    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened)
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened, media_dirty)
     w = panel.window
     out = Path(os.environ["MARVIN_AUDIT_OUTPUT"])
     journal = os.environ.get("MARVIN_AUDIT_JOURNAL")

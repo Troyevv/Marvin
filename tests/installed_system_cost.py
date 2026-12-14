@@ -95,9 +95,9 @@ def snapshot(processes, profile):
     return dict(cpu=cpu, rss=rss, private=private, reads=reads, writes=writes, database=sizes)
 
 
-def operate(channel, access, profile, focus, shutdown, token, opened=None):
+def operate(channel, access, profile, focus, shutdown, token, opened=None, media_dirty=None):
     app = QApplication([])
-    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened)
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened, media_dirty)
     w = panel.window
     out = Path(os.environ["MARVIN_AUDIT_OUTPUT"])
     proof = {"measurement_scope": "installed runtime + Qt on a disposable profile",

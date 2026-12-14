@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from .feed import VERSION
 
-NAMES = {"system": "Система", "desktop": "Рабочий стол", "edgpt": "EDGPT", "dot": "Dot", "codex": "Codex", "core": "Ядро"}
+NAMES = {"media": "Медиа", "system": "Система", "desktop": "Рабочий стол", "edgpt": "EDGPT", "dot": "Dot", "codex": "Codex", "core": "Ядро"}
 DOT = ("Запросы", "Сводки", "Инициатива")
 PHASES = {"checking": "Проверка выпуска", "preflight": "Проверка места", "download": "Загрузка",
           "verify": "Проверка подписи и файла", "prepare": "Подготовка", "ready": "Перезапуск",

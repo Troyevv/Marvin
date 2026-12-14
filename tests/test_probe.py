@@ -328,7 +328,7 @@ class RuntimeJobWireTest(WireHarness):
                     if answer.structuredContent["data"]["state"] == "succeeded":
                         break
                     await asyncio.sleep(0.03)
-            self.assertEqual(answer.structuredContent["data"]["checkpoint"], 5)
+            self.assertEqual(answer.structuredContent["data"]["checkpoint"], 6)
             self.access.configure(set())
             self.assertTrue(
                 (

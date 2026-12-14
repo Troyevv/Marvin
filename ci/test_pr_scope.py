@@ -7,6 +7,11 @@ from suite import ordinary_analysis_case
 
 
 class RoutingTests(unittest.TestCase):
+    def test_media_is_local_and_has_visual_coverage(self):
+        self.assertEqual(plan(["src/marvin/media/history.py"])["domains"], ["media"])
+        self.assertEqual(plan(["src/marvin/ui/qml/MediaPage.qml"])["visuals"], ["media"])
+        self.assertIn("test_media_ui", DOMAIN_TESTS["media"])
+
     def test_shipped_changes_share_release_coverage(self):
         for path in ["src/marvin/server/runtime.py", "src/marvin/ui/qml/DotRequests.qml",
                      "packaging/windows-release.py", "src/marvin/edgpt/live.py"]:

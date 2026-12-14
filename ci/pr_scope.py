@@ -8,18 +8,20 @@ import subprocess
 import tomllib
 from urllib.parse import unquote, urlsplit
 
-UI_DOMAINS = {"edgpt", "system", "desktop", "dot", "codex"}
+UI_DOMAINS = {"media", "edgpt", "system", "desktop", "dot", "codex"}
 DOMAINS = UI_DOMAINS | {"server"}
 # Consumers of data, events and provider contracts in the current monolith.
 CONSUMERS = {
+    "media": set(),
     "server": set(),
     "edgpt": {"dot"}, "system": {"dot"}, "desktop": {"codex", "dot"},
     "codex": {"dot", "desktop"}, "dot": {"codex"},
 }
-UI_TESTS = {"test_dot_ui", "test_dot_companion", "test_overlay_geometry",
+UI_TESTS = {"test_media_ui", "test_dot_ui", "test_dot_companion", "test_overlay_geometry",
             "test_desktop_visual_geometry", "test_control_center", "test_startup_landing",
             "test_flight_host", "test_flight_input", "test_flight_hotkey_settings"}
 DOMAIN_TESTS = {
+    "media": {"test_media", "test_media_ui"},
     "server": set(),  # Discovered in tests/server against the separate Linux wheel.
     "edgpt": {"test_edgpt", "test_edgpt_queries", "test_game_projections", "test_edgpt_cockpit",
               "test_edgpt_session_events", "test_edgpt_stations", "test_edgpt_atlas", "test_edgpt_library", "test_edgpt_science", "test_edgpt_surface", "test_edgpt_expedition", "test_flight_state", "test_flight_host", "test_flight_input",
@@ -38,7 +40,7 @@ DOMAIN_TESTS = {
 
 # Reviewed documentation inputs used outside the documentation tree.
 # Wheel force-includes are added from both Git trees in changed().
-RUNTIME_DOCS = {"docs/design/r1.4/identity/approved", "docs/design/r1.4/Marvin_Control_Center.html"}
+RUNTIME_DOCS = {"docs/design/media/approved", "docs/design/r1.4/identity/approved", "docs/design/r1.4/Marvin_Control_Center.html"}
 DOCUMENT_MEDIA = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".ico", ".svg", ".pdf", ".mp4", ".webm"}
 DESIGN_EXPORTS = {".zip", ".html", ".css", ".json", ".csv", ".txt"}
 UPDATE_UI = {"Main.qml", "SettingsPage.qml", "UpdateCard.qml", "ReleaseHistory.qml"}
@@ -108,7 +110,7 @@ def plan(paths, protected=()):
                     full = True
                 continue
             if domain == "ui":
-                pages = {"GameplayPage.qml": "edgpt", "EdSources.qml": "edgpt",
+                pages = {"MediaPage.qml": "media", "GameplayPage.qml": "edgpt", "EdSources.qml": "edgpt",
                          "DesktopPage.qml": "desktop", "CodexPage.qml": "codex",
                          "DotDiscoveries.qml": "dot", "DotRequests.qml": "dot"}
                 if path.parent == PurePosixPath("src/marvin/ui/qml") and path.name in pages:

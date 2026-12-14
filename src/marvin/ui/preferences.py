@@ -8,6 +8,17 @@ from .flight_hotkey import normalize_hotkey
 
 class Preferences(Model):
     version: Literal[1] = 1
+    mediaHotkey: str = Field("Ctrl+Alt+P", max_length=64)
+    mediaToastAnchor: int = Field(2, ge=0, le=8)
+    mediaPlayerAnchor: int = Field(2, ge=0, le=8)
+    mediaToastSize: int = Field(100, ge=75, le=150)
+    mediaPlayerSize: int = Field(100, ge=75, le=150)
+    mediaOpacity: int = Field(92, ge=85, le=100)
+    mediaSeconds: Literal[0, 3, 5, 8, 10] = 5
+    mediaMotion: bool = True
+    mediaGames: bool = True
+    mediaPalette: Literal[0, 1, 2] = 0
+    mediaScreen: str = Field("", max_length=256)
     gameplayEnabled: bool = True
     gameplayQuiet: bool = False
     gameplaySeconds: Literal[3, 5, 10] = 5

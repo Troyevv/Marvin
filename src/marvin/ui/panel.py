@@ -57,6 +57,7 @@ from .hotkey import EmergencyKey
 from .placement import defer_update_panel, anchor_point, display_keys, foreground_screen, game_client_area, notification_point
 from .preferences import Preferences
 from .gameplay import Gameplay
+from .media import MediaHost
 from .flight_state import FlightState
 from .flight import FlightHost
 from .flight_hotkey import normalize_hotkey
@@ -87,6 +88,7 @@ class RuntimePanel(QObject):
     changed = Signal()
     metricsChanged = Signal()
     desktopChanged = Signal()
+    media = Property(QObject, lambda s: s.media_host, constant=True)
     gameplayChanged = Signal()
     flightChanged = Signal()
     flightUiChanged = Signal()
@@ -119,7 +121,7 @@ class RuntimePanel(QObject):
     setupMoved = Signal("QVariantMap")
     info = Signal(str)
 
-    def __init__(self, channel, access, profile, focus, shutdown, panel_token, opened=None):
+    def __init__(self, channel, access, profile, focus, shutdown, panel_token, opened=None, media_dirty=None):
         super().__init__()
         self.channel, self.access, self.profile = channel, access, profile
         self.focus_event, self.shutdown_event, self.token = focus, shutdown, panel_token
@@ -190,7 +192,10 @@ class RuntimePanel(QObject):
         self.placement = {}
         self.display_keys = {}
         startup_trace.mark("qml.engine.begin")
+        self.media_dirty = media_dirty
+        self.media_host = MediaHost(self)
         self.engine = QQmlApplicationEngine()
+        self.engine.addImageProvider("media", self.media_host.covers)
         self.engine.rootContext().setContextProperty("panel", self)
         self.engine.rootContext().setContextProperty("marvinVersion", application_version())
         startup_trace.mark("qml.load.begin")
@@ -232,6 +237,7 @@ class RuntimePanel(QObject):
         self.overlay.visibleChanged.connect(self.position_popups)
         self.info.connect(self.present_notification)
         self.flight_host = FlightHost(self)
+        self.media_host.bind()
         self.flightHotkeyActiveChanged.emit()
         self.flightHotkeyErrorChanged.emit()
         self.app.primaryScreenChanged.connect(self.screen_changed)
@@ -485,12 +491,12 @@ class RuntimePanel(QObject):
     def clearError(self):
         self.error("")
 
-    def schedule(self, key, fn, callback=None):
+    def schedule(self, key, fn, callback=None, *, priority=0):
         if key in self.pending or self.closed:
             return
         self.pending[key] = callback
         if key != "export":
-            self.ipc_pool.start(lambda: self.run_ipc(key, fn))
+            self.ipc_pool.start(lambda: self.run_ipc(key, fn), priority)
             return
         job = self.export_worker.submit(fn)
         job.add_done_callback(lambda done: self.completed.emit(key, done, None))
@@ -539,6 +545,9 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key.startswith("media-"):
+                callback({"error": "Нет ответа от музыкального плеера."})
+                return
             if key.startswith("server-"):
                 callback({"error": str(exc) if isinstance(exc, ValueError) and str(exc).startswith(
                     ("Начните", "Проверьте", "Не удалось")) else "Нет ответа от Marvin. Повторите действие."})
@@ -658,6 +667,9 @@ class RuntimePanel(QObject):
             and self.dialog.get("kind") == "plan"
         ):
             self.set_dialog({})
+        if self.media_dirty is not None and "media-view" not in self.pending and self.media_dirty.is_set():
+            self.media_dirty.clear()
+            self.media_host.sync(None)
         self.flight_host.update()
         self.gameplay.poll(t)
         stream = self.message.get("stream", {})
@@ -665,7 +677,8 @@ class RuntimePanel(QObject):
             self.last_events = t
             watch = self.message.get("id", "")
             self.request(
-                "panel_events", dict(watch_id=watch, review_id=self.review_id, revision=stream.get("revision", 0), state=stream.get("state", ""), resume=self.resume_stream and not self.prefs.dnd), callback=self.events, key="events", trusted=True
+                "panel_events", dict(media_mixer=self.media_host.player.isVisible() or
+                    (self.window.isExposed() and self.window.property("page") == "media"), watch_id=watch, review_id=self.review_id, revision=stream.get("revision", 0), state=stream.get("state", ""), resume=self.resume_stream and not self.prefs.dnd), callback=self.events, key="events", trusted=True
             )
         if self.window.isVisible() and t - self.last_recent >= 6:
             self.last_recent = t
@@ -1219,6 +1232,8 @@ class RuntimePanel(QObject):
             self.last_events = 0
 
     def events(self, data):
+        if "media_revision" in data:
+            self.media_host.sync(data["media_revision"])
         session = data.get("command_session", {})
         if self.command_session != session:
             self.command_session = session
@@ -2060,6 +2075,8 @@ class RuntimePanel(QObject):
                 screen.availableGeometryChanged.connect(self.place_overlay)
                 screen.availableGeometryChanged.connect(self.request_dialog_fit)
                 screen.logicalDotsPerInchChanged.connect(self.place_overlay)
+                screen.availableGeometryChanged.connect(self.media_host.layout)
+                screen.logicalDotsPerInchChanged.connect(self.media_host.layout)
         self.preferencesChanged.emit()
         self.place_overlay()
         if self.flight_host:
@@ -2397,6 +2414,7 @@ class RuntimePanel(QObject):
         self.request("shutdown")
 
     def close(self):
+        self.media_host.close()
         self.cancelFlightHotkeyCapture()
         if self.flight_host:
             self.flight_host.close()
@@ -2415,7 +2433,7 @@ class RuntimePanel(QObject):
         delete(self.engine)
 
 
-def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=None):
+def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=None, media_dirty=None):
     startup_trace.mark("panel.target")
     if os.name == "nt":
         import ctypes
@@ -2428,7 +2446,7 @@ def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=Non
     startup_trace.mark("qapplication.end")
     app.setApplicationName("Marvin")
     app.setApplicationVersion(application_version())
-    panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened)
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened, media_dirty)
     if os.environ.get("MARVIN_UPDATE_PROBE"):
         from marvin.updates import transaction as tx
         state = tx.read(tx.JOURNAL)

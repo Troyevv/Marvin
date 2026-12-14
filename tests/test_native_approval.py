@@ -120,14 +120,14 @@ class FileDecisionViewTest(unittest.TestCase):
         self.assertEqual(operation["plan"]["directories"][0]["inode"], inode)
 
 
-def operate_panel(channel, access, profile, focus, shutdown, token, opened=None):
+def operate_panel(channel, access, profile, focus, shutdown, token, opened=None, media_dirty=None):
     # On a cold packaged account the first status callback and the first
     # exposure can arrive in either order. Establish the fixture page before
     # entering the event loop. No grant is made until both are observed.
     stack = (profile / "approval-ui.stack").open("w")
     faulthandler.dump_traceback_later(20, file=stack)
     app = QApplication([])
-    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened)
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened, media_dirty)
     panel.window.showNormal()
     panel.window.resize(1200, 820)
     panel.window.go("settings", "", 1)

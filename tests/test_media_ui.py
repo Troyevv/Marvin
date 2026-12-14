@@ -1,0 +1,240 @@
+"""Offscreen interaction with the shipped scene, no Windows transport required."""
+
+import os
+import base64
+import threading
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from PySide6.QtCore import QObject, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from marvin.mcp.access import LocalAccess
+from marvin.ui.panel import RuntimePanel
+from marvin.ui.preferences import Preferences
+
+
+class MediaUI(unittest.TestCase):
+    def test_settings_upgrade(self):
+        prefs = Preferences.model_validate({"version":1,"assistant":"covas","screen":"Second"})
+        from marvin.ui.flight_hotkey import parse_hotkey
+        self.assertEqual(prefs.mediaHotkey, "Ctrl+Alt+P")
+        self.assertEqual(parse_hotkey(prefs.mediaHotkey)[:2], (3,ord("P")))
+        self.assertNotIn(prefs.mediaHotkey, (prefs.gameplayHotkey,prefs.hotkey,"Ctrl+Alt+F12"))
+        for chord in ("Ctrl+Alt+M","Alt+Shift+M"):
+            saved = Preferences.model_validate({"version":1,"mediaHotkey":chord})
+            self.assertEqual(Preferences.model_validate_json(saved.model_dump_json()).mediaHotkey,chord)
+        self.assertEqual(Preferences.model_validate_json(prefs.model_dump_json()),prefs)
+
+    def test_routing(self):
+        # Other suites may own a QCoreApplication in the shared test runner.
+        if __name__ != "__main__":
+            subprocess.run([sys.executable, __file__, "MediaUI.test_routing"], check=True,
+                           env=dict(os.environ,QT_QPA_PLATFORM="offscreen",QT_QUICK_BACKEND="software"))
+            return
+        def find(item,name):
+            if item.objectName()==name:
+                return item
+            for child in item.childItems():
+                result=find(child,name)
+                if result:
+                    return result
+        app = QApplication.instance() or QApplication([])
+        profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with patch.object(RuntimePanel,"request") as request:
+            panel = RuntimePanel(Mock(),LocalAccess(),profile,Mock(),Mock(),"a"*64)
+            try:
+                panel.timer.stop()
+                w = panel.window
+                w.setProperty("firstExposure",False)
+                w.setProperty("booting",False)
+                w.setWidth(1280)
+                for route in ["overview","modules","tasks","history","settings","media"]:
+                    button=find(w.contentItem(),"nav-"+route)
+                    self.assertIsNotNone(button,route)
+                    button.clicked.emit()
+                    QTest.qWait(20)
+                    self.assertEqual(w.property("page"),route)
+                page=w.findChild(QObject,"mediaPage")
+                self.assertIsNotNone(page)
+                page.choose(1)
+                page.setProperty("period",1)
+                page.setProperty("offset",25)
+                page.go("list","artists","Исполнители",{})
+                page.setProperty("offset",25)
+                rows = [{"id":f"{n:032x}","name":f"Артист {n}","ms":65000,"count":1} for n in range(25)]
+                ranking = dict(rows=rows,section="artists",size=50,offset=25,count=50,unique=50,ms=3250000)
+                panel.media.results.emit(ranking)
+                QTest.qWait(320)
+                scroll = w.findChild(QObject,"pageScroll")
+                scroll.setProperty("contentY",320)
+                row=find(w.contentItem(),"mediaRow7")
+                self.assertIsNotNone(row)
+                row_y = row.mapToScene(row.boundingRect().center()).y()
+                for repeat in range(3):
+                    updated = [dict(item,ms=65000+1000*repeat) for item in rows]
+                    panel.media.results.emit(dict(ranking,rows=updated))
+                    QTest.qWait(40)
+                    self.assertIs(find(w.contentItem(),"mediaRow7"),row)
+                    self.assertAlmostEqual(row.mapToScene(row.boundingRect().center()).y(),row_y,places=1)
+                    self.assertEqual(scroll.property("contentY"),320)
+                page.go("detail","albums","Артист 1",{"artists":rows[1]["id"]})
+                panel.media.results.emit(dict(count=1,ms=65000,rows=[]))
+                self.assertEqual(scroll.property("contentY"),0)
+                page.choose(2)
+                page.choose(1)
+                QTest.qWait(40)
+                self.assertEqual(page.property("mode"),"detail")
+                self.assertEqual(page.property("caption"),"Артист 1")
+                self.assertEqual(page.property("period"),1)
+                page.back()
+                panel.media.results.emit(ranking)
+                QTest.qWait(90)
+                self.assertEqual(scroll.property("contentY"),320)
+                self.assertEqual(page.property("section"),"artists")
+                page.choose(0)
+                page.choose(1)
+                panel.media.results.emit(ranking)
+                QTest.qWait(60)
+                self.assertEqual(scroll.property("contentY"),320)
+                w.go("tasks","",0)
+                QTest.qWait(50)
+                w.go("media","",0)
+                QTest.qWait(120)
+                page=w.findChild(QObject,"mediaPage")
+                self.assertEqual(page.property("tab"),1)
+                self.assertEqual(page.property("period"),1)
+                self.assertEqual(page.property("mode"),"list")
+                self.assertEqual(page.property("offset"),25)
+                self.assertEqual(scroll.property("contentY"),320)
+                page.periodAt(3,"")
+                panel.media.results.emit(dict(ranking,rows=rows[:2],offset=0,size=2))
+                QTest.qWait(90)
+                self.assertEqual(scroll.property("contentY"),320)
+                self.assertEqual(page.property("period"),3)
+                page.back()
+                self.assertEqual(page.property("period"),1)
+                self.assertEqual(page.property("offset"),25)
+                page.choose(2)
+                find(w.contentItem(),"clearMusic").clicked.emit()
+                QTest.qWait(80)
+                notice = find(w.contentItem(),"mediaDeletionNotice")
+                self.assertIsNotNone(notice)
+                self.assertEqual(notice.property("text"),"Вся история прослушиваний текущего профиля, включая статистику, рейтинги и итоги года, будет удалена. Ранее созданные резервные копии не будут изменены.")
+                QTest.keyClick(w,Qt.Key_Escape)
+                QTest.qWait(80)
+                original = panel.prefs.mediaHotkey
+                with patch.object(panel.media.key,"set",side_effect=ValueError("Сочетание занято")):
+                    panel.media.hotkey("Ctrl+Alt+Z")
+                self.assertEqual(panel.prefs.mediaHotkey,original)
+                self.assertEqual(page.property("notice"),"Сочетание занято")
+                for profile in ("marvin","covas"):
+                    panel.preference("assistant",profile)
+                    panel.media.show(False,True)
+                    QTest.qWait(40)
+                    self.assertTrue(panel.media.toast.flags() & Qt.WindowTransparentForInput)
+                    self.assertTrue(panel.media.toast.flags() & Qt.WindowDoesNotAcceptFocus)
+                    panel.media.show(True,True)
+                    QTest.qWait(50)
+                    self.assertTrue(panel.media.player.isVisible())
+                    self.assertFalse(panel.media.toast.isVisible())
+                    volume = find(panel.media.player.contentItem(),"mediaVolume")
+                    updates = []
+                    volume.setValue.connect(updates.append)
+                    initial = volume.property("value")
+                    step = 1 if initial < .8 else -1
+                    for _ in range(4):
+                        volume.adjust(step)
+                    self.assertAlmostEqual(volume.property("shown"),initial+.1*step)
+                    QTest.qWait(120)
+                    self.assertEqual(len(updates),1)
+                    self.assertAlmostEqual(updates[0],initial+.1*step)
+                    volume.adjust(step)
+                    volume.setProperty("bindingKey","different/device")
+                    QTest.qWait(100)
+                    self.assertEqual(len(updates),1)
+                    self.assertEqual(volume.property("pending"),-1)
+                    panel.media.restore()
+                page.choose(0)
+                QTest.qWait(80)
+                sources = [dict(id=str(n)*32,label=name) for n,name in enumerate(("Spotify","MSEdge","LocalPlayer"))]
+                player = panel.media.player
+                for n, source in enumerate(sources):
+                    panel.media.accept(dict(source=source["id"],sources=sources,automatic=n==0,token="d"*32,
+                                            title="Song",volume=20+n,caps=["play"],revision=n))
+                    if not n:
+                        panel.media.show(True,False)
+                    QTest.qWait(120)
+                    button=find(player.contentItem(),"mediaSource")
+                    self.assertEqual(button.property("name"),source["label"])
+                    main_button = find(w.contentItem(),"mediaSource")
+                    self.assertEqual(main_button.property("name"),source["label"])
+                    self.assertEqual(main_button.property("automatic"),n==0)
+                    button.clicked.emit()
+                    QTest.qWait(120)
+                    switch = sources[(n+1)%3]["id"]
+                    self.assertEqual(button.property("automatic"),n==0)
+                    selected = find(player.contentItem(),"mediaChoice"+str(0 if n==0 else n+1))
+                    self.assertTrue(selected.property("chosen"))
+                    choice=find(player.contentItem(),"mediaChoice"+str(1+(n+1)%3))
+                    self.assertIsNotNone(choice)
+                    choice.clicked.emit()
+                    self.assertEqual(request.call_args.args[1],dict(action="select",source=switch))
+                    QTest.qWait(80)
+                button.clicked.emit()
+                QTest.qWait(120)
+                find(player.contentItem(),"mediaChoice0").clicked.emit()
+                self.assertEqual(request.call_args.args[1],dict(action="select",source=""))
+                # Hold one IPC read while changing tracks. Loading the old
+                # cover must never block the UI or repaint it over the new one.
+                from marvin.ui.panel import QML
+                release=threading.Event()
+                started=threading.Event()
+                old,new="a"*64,"b"*64
+                jpeg=base64.b64encode((QML/"media/demo.jpg").read_bytes()).decode()
+                calls=[]
+                def fetch(*args,digest,**kwargs):
+                    calls.append((digest,threading.get_ident()))
+                    if digest==old:
+                        started.set()
+                        release.wait(5)
+                    return {"jpeg":jpeg}
+                with patch("marvin.core.ipc.request",side_effect=fetch):
+                    try:
+                        panel.media.accept(dict(panel.media.data,cover=old))
+                        self.assertTrue(started.wait(2))
+                        panel.media.accept(dict(panel.media.data,cover=new))
+                        self.assertFalse(panel.media.prepareCover(new))
+                        self.assertEqual(len(calls),1)
+                        self.assertNotEqual(calls[0][1],threading.get_ident())
+                        art=find(player.contentItem(),"mediaArtwork")
+                        self.assertEqual(art.property("current"),new)
+                    finally:
+                        release.set()
+                    for _ in range(100):
+                        QTest.qWait(20)
+                        if new in panel.media.covers.images:
+                            break
+                    self.assertTrue(panel.media.prepareCover(new))
+                    self.assertEqual([digest for digest,_ in calls],[old,new])
+                    self.assertEqual(art.property("current"),new)
+                panel.media.restore()
+                panel.media.accept(dict(panel.media.data,playing=True))
+                self.assertTrue(panel.media.alert.isActive())
+                panel.media.accept(dict(panel.media.data,source=sources[0]["id"],playing=False))
+                self.assertFalse(panel.media.alert.isActive())
+                self.assertFalse(panel.media.toast.isVisible())
+                self.assertFalse(any(c.args and c.args[0]=="media" and c.args[1]["action"] in
+                                     {"collect","play","volume","delete"} for c in request.call_args_list))
+            finally:
+                panel.close()
+                app.processEvents()
+
+
+if __name__ == "__main__":
+    unittest.main()

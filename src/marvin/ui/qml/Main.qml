@@ -244,6 +244,7 @@ ApplicationWindow {
     Connections { target: panel; function onChanged() { shell.firstSetup() } }
     property bool commandHistory: false
     property string page: "overview"
+    property var mediaNavigation: null
     property string moduleId: ""
     property int settingsTab: 0
     readonly property var updateState: panel.state.updates || ({})
@@ -285,6 +286,10 @@ ApplicationWindow {
         if (dest === "settings")
             settingsTab = tab || 0;
         commandHistory = dest === "history" && tab === 1;
+        if (page === "media" && mainLoader.item) {
+            if (dest === page) return;
+            mediaNavigation = mainLoader.item.navigation();
+        }
         page = dest;
         categoryScroll.stop();
         briefingTail = 0;
@@ -471,16 +476,16 @@ ApplicationWindow {
                     Grid {
                         id: navItems
                         x: workspace.rail ? 10 : 6; y: workspace.rail ? 18 : 4
-                        columns: workspace.rail ? 1 : 5; spacing:workspace.rail ? 6 : 2
+                        columns: workspace.rail ? 1 : 6; spacing:workspace.rail ? 6 : 2
                         Repeater {
-                            model: [["overview","Обзор","squares-four"],["modules","Модули","cube"],["tasks","Задачи","stack"],["history","История","clock-counter-clockwise"],["settings","Настройки","gear-six"]]
+                            model: [["overview","Обзор","squares-four"],["modules","Модули","cube"],["tasks","Задачи","stack"],["history","История","clock-counter-clockwise"],["settings","Настройки","gear-six"],["media","Медиа","media"]]
                             MarvinButton {
                                 id: link
                                 required property var modelData
                                 objectName:"nav-"+modelData[0]
                                 width: workspace.rail ? nav.width-20 : implicitWidth
                                 height:43
-                                text: frame.width<585 ? "" : modelData[1]
+                                text: frame.width<755 ? "" : modelData[1]
                                 glyph: modelData[2]; hint:modelData[1]
                                 selected:(shell.page === "releaseHistory" ? "settings" : shell.page) === modelData[0]; variant:"ghost"
                                 ink:selected ? Theme.blue : Theme.muted
@@ -513,7 +518,7 @@ ApplicationWindow {
                         anchors.bottom:parent.bottom;anchors.bottomMargin:workspace.rail ? 16 : 5
                         columns:workspace.rail ? 1 : 2;spacing:5
                         MarvinButton {
-                            visible:workspace.rail || frame.width>850
+                            visible:workspace.rail || frame.width>975
                             width:workspace.rail ? nav.width-20 : implicitWidth
                             text:shell.tunnel.phase === "unconfigured" ? "Настроить связь" : shell.connectionLabel
                             hint:shell.connectionLabel;typeSize:13;glyph:"plug";variant:"ghost";ink:shell.connectionInk
@@ -535,6 +540,7 @@ ApplicationWindow {
                 id: scroller
                 onMovementStarted: categoryScroll.stop()
                 objectName: "pageScroll"
+                readonly property real pageBottomInset: content.y
                 x: workspace.rail ? nav.width : 0
                 y: workspace.rail ? 0 : nav.height
                 width: workspace.width-x
@@ -620,6 +626,7 @@ ApplicationWindow {
                                     onLoaded: pageView.enter()
                                     source: ({
                                         overview: "",
+                                        media: "MediaPage.qml",
                                         briefing: "DailyBriefing.qml",
                                         modules: shell.moduleId === "dot" ? "DotMonitor.qml" : shell.moduleId ? "ModuleDetail.qml" : "Catalog.qml",
                                         tasks: "Tasks.qml",
@@ -793,6 +800,8 @@ ApplicationWindow {
         }
     }
     NoticeWindow {}
+    MediaWindow { objectName:"mediaToast" }
+    MediaWindow { objectName:"mediaPlayer"; expanded:true }
     FlightHud {}
     FlightCommand {}
     readonly property size liveAnswerSize: answerPopup.visible ? Qt.size(answerPopup.presentedWidth, answerPopup.presentedHeight) : Qt.size(0, 0)
