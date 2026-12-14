@@ -104,6 +104,11 @@ class IntegratedProfile(unittest.TestCase):
             for name, schema in commands["tools"].items():
                 self.assertEqual(catalogue[name], schema)
                 validate(commands["examples"][name], schema["inputSchema"])
+            command = catalogue["system_prepare_command"]["inputSchema"]
+            validate(commands["session_followup"], command)
+            self.assertNotIn("default", command["properties"]["use_session"])
+            self.assertIn("session_expires", command["properties"]["use_session"]["description"])
+            self.assertIn("use_session=true", catalogue["system_get_command_result"]["description"])
             for name, schema in lifecycle["tools"].items():
                 self.assertEqual(catalogue[name], schema)
                 validate(lifecycle["examples"][name], schema["inputSchema"])

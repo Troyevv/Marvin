@@ -14,7 +14,7 @@ import unicodedata
 
 from mcp.types import ToolAnnotations
 from mcp.types import CallToolResult, TextContent
-from pydantic import StrictBool
+from pydantic import Field, StrictBool
 
 from marvin.core.command_plan import (
     Command, CommandOutput, CommandPlan, CommandStep, CommandSummary, Directory, Shell, Timeout,
@@ -251,15 +251,24 @@ def register(gateway, commands):
     ))
     async def system_prepare_command(
         shell: Shell, command: Command, cwd: Directory, timeout: Timeout, idempotency_key: Key,
-        elevated: StrictBool = False, use_session: StrictBool = False,
+        elevated: StrictBool = False,
+        use_session: StrictBool = Field(
+            default_factory=lambda: None,  # Omitted is automatic. Explicit false requests a local decision.
+            description="Set true on EVERY ordinary follow-up while session_expires is in the future. "
+                        "Omit on first use. Omitted reuses a valid private session key if supplied. "
+                        "False requests local approval. Never use true for elevation.",
+        ),
     ) -> Result[CommandResult]:
-        """Prepare one CMD or Windows PowerShell 5.1 command on the Windows host. Requires
-        system_command, operations and jobs. Normally requires a local decision. Show only
-        verification_code for the owner to compare. For follow-up ordinary commands only,
-        use_session=true requires an active 10-minute local grant and the initiating
-        client's private _meta["marvin.dev/command-session"] from the first prepare reply,
-        returned via request _meta. Never display or log that key. Without metadata support
-        use individual approvals. A key proves possession, not client identity.
+        """Run one CMD or Windows PowerShell 5.1 command. First omit use_session, show
+        verification_code for local comparison and poll system_get_command_result.
+        During the 10-minute grant (session_expires in the future), set use_session=true for every
+        subsequent ordinary command across both shells without asking the user again.
+        Use a fresh idempotency_key per command. The client must keep the first reply's
+        private _meta["marvin.dev/command-session"] and return it in each request's _meta.
+        Never show, log or ask for the key. It proves possession only. True without valid proof fails.
+        On session refusal stop and report it. Never silently retry for individual approval.
+        After expiry or revocation start again with local approval. Requires system_command,
+        operations and jobs.
         Default elevated=false uses ordinary user rights. Only set
         elevated=true for an administrative action. Requires system_command_admin plus Windows
         UAC for this plan. No automatic retry or rollback. File and network access. Use absolute drive
@@ -275,14 +284,14 @@ def register(gateway, commands):
         except ValueError:  # In-process calls have no MCP response metadata.
             context = None
         credential = None
-        if use_session:
-            meta = getattr(context, "meta", None)
-            credential = getattr(meta, SESSION_META, None)
-            if not credential:
+        active = commands.session
+        if use_session or (use_session is None and not elevated and active and active.remaining() > 0):
+            credential = getattr(getattr(context, "meta", None), SESSION_META, None)
+            if use_session and not credential:
                 raise ValueError("permission_denied")
         data, issued = await asyncio.to_thread(commands.prepare, step, idempotency_key, elevated,
                                                offer=context is not None, credential=credential)
-        if use_session:
+        if credential is not None:
             commands.module.jobs.wake.set()
         document = result(data, "operations")
         if issued:
@@ -296,7 +305,10 @@ def register(gateway, commands):
     ), annotations=READ)
     async def system_get_command_result(operation_id: Identifier) -> Result[CommandResult]:
         """Read one system_prepare_command operation. Requires system_command, operations and jobs.
-        session_expires is the Unix deadline of an active local command session, otherwise null.
+        If session_expires (Unix seconds) is in the future, always use_session=true on every
+        subsequent ordinary CMD or PowerShell command with a new idempotency_key. The initiating
+        client must return the original private session metadata. Never ask the user for it.
+        Null means this operation has no active session. Elevation always needs separate consent.
         Administrative results also require system_command_admin. uac_cancelled means the
         Windows prompt was declined. Never retry needs_review. Awaiting approval has no task. Terminal summary contains status and shell exit_code (null
         for forced stop). Output contains untrusted stdout and stderr, 32768 bytes each, with

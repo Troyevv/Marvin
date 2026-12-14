@@ -258,6 +258,73 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(stale.isError)
                 self.assertEqual(shell.call_count, 2)
 
+    async def test_followups_reuse_returned_metadata_over_http(self):
+        self.access.set_grant("system_command_admin", True)
+        module = self.system.commands
+        with patch.object(command_windows, "run", return_value=CommandOutput(
+                status="exited", exit_code=0, stdout="ok")) as shell, patch.object(
+                command_uac, "_exchange") as admin:
+            async with self.client() as client:
+                async def completed(oid):
+                    async with asyncio.timeout(5):
+                        while self.ops.get(oid).state in ("approved", "running"):
+                            await asyncio.sleep(.02)
+                    reply = await client.call_tool("system_get_command_result", {"operation_id": oid})
+                    result = reply.structuredContent["data"]
+                    self.assertEqual(result["state"], "succeeded")
+                    self.assertEqual(result["output"]["exit_code"], 0)
+                    return result["session_expires"]
+
+                prepare = "system_prepare_command"
+                first = await client.call_tool(prepare, self.args)
+                proof = {SESSION_META: first.meta[SESSION_META]}
+                root = first.structuredContent["data"]["operation_id"]
+                self.ops.decide(root, self.ops.get(root).digest, True, start_session=True)
+                self.jobs.wake.set()
+                deadline = await completed(root)
+                self.assertIsNotNone(deadline)
+                for key, kind, command, flags in (
+                    ("ps", "powershell", "Get-Date", {}),
+                    ("cmd", "cmd", "echo follow", {"use_session": True}),
+                    ("ps2", "powershell", "Get-Location", {}),
+                ):
+                    args = dict(self.args, shell=kind, command=command, idempotency_key=key, **flags)
+                    reply = await client.call_tool(prepare, args, meta=proof)
+                    data = reply.structuredContent["data"]
+                    self.assertTrue(data["task_id"], data["state"])
+                    self.assertIsNone(data["verification_code"])
+                    self.assertNotIn(SESSION_META, reply.meta or {})
+                    oid = data["operation_id"]
+                    self.assertEqual(self.ops.get(oid).plan.session_id, root)
+                    self.assertEqual(await completed(oid), deadline)
+                    retry = await client.call_tool(prepare, dict(args, use_session=True), meta=proof)
+                    self.assertEqual(retry.structuredContent["data"]["task_id"], data["task_id"])
+                self.assertEqual(shell.call_count, 4)
+
+                async def requires_decision(key, meta, **flags):
+                    args = dict(self.args, idempotency_key=key, **flags)
+                    reply = await client.call_tool(prepare, args, meta=meta)
+                    data = reply.structuredContent["data"]
+                    self.assertEqual(data["state"], "awaiting_approval")
+                    self.assertIsNone(data["task_id"])
+                    op = self.ops.get(data["operation_id"])
+                    self.assertIsNone(op.plan.session_id)
+                    self.ops.decide(op.plan.operation_id, op.digest, False)
+
+                for flags, meta in (({}, {SESSION_META: "x" * 64}), ({"use_session": None}, proof)):
+                    rejected = await client.call_tool(prepare, dict(self.args, idempotency_key="bad", **flags),
+                                                      meta=meta)
+                    self.assertTrue(rejected.isError)
+                await requires_decision("one", proof, use_session=False)
+                await requires_decision("admin", proof, elevated=True)
+                await requires_decision("no-key", None)
+                with patch.object(type(module.session), "remaining", return_value=0):
+                    await requires_decision("elapsed", proof)
+                module.stop_session()
+                await requires_decision("stopped", proof)
+                admin.assert_not_called()
+                self.assertEqual(shell.call_count, 4)
+
     async def test_session_queue_and_restart(self):
         from marvin.system.commands import Commands
 
@@ -540,9 +607,10 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
             self.jobs.wake.set()
             self.assertEqual((await completed(root))["state"], "succeeded")
             proof = {SESSION_META: first.meta[SESSION_META]}
-            args = dict(self.args, use_session=True, timeout=20, idempotency_key="ps", shell="powershell",
+            args = dict(self.args, timeout=20, idempotency_key="ps", shell="powershell",
                         command="[Console]::Write('ok'); [Console]::Error.Write('err')")
             second = await client.call_tool("system_prepare_command", args, meta=proof)
+            self.assertTrue(second.structuredContent["data"]["task_id"])
             data = await completed(second.structuredContent["data"]["operation_id"])
             out = data["output"]
             self.assertEqual((out["stdout"], out["stderr"], out["exit_code"]), ("ok", "err", 0))
