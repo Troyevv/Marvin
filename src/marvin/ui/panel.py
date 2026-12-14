@@ -20,6 +20,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 # Load the settings schema before Qt installs its import introspection in a spawned UI.
+from marvin.core.connection_timing import clock_ms
 from marvin.core.config import Route, Settings, atomic_write, protect_key, remember_key
 
 from PySide6.QtCore import (
@@ -158,6 +159,8 @@ class RuntimePanel(QObject):
         self.gameplay = Gameplay(self)
         self.gameplay_detail_section = 0
         self.snapshot, self.metrics, self.recent = {}, {}, []
+        self.connection_click = None
+        self.connection_trace = {}
         self.dialog, self.message, self.capture_request = {}, {}, None
         self.resume_stream = True
         self.review_id = None
@@ -652,8 +655,9 @@ class RuntimePanel(QObject):
         t = time.monotonic()
         phase = self.snapshot.get("updates", {}).get("phase")
         checking = self.snapshot.get("connection_check", {}).get("state") == "checking"
-        if t - self.last_status >= (
-            .3 if checking and self.window.isVisible() else
+        if checking and self.window.isVisible() and "status" not in self.pending:
+            self.request("connection_status", key="status", callback=self.display_connection, trusted=True)
+        elif (not checking or not self.window.isVisible()) and t - self.last_status >= (
             .65 if self.window.isVisible() and phase in {"preflight", "download", "verify", "prepare", "install"} else
             3 if self.window.isVisible() or self.follow_id else 12
         ):
@@ -717,6 +721,35 @@ class RuntimePanel(QObject):
             self.export_worker.submit(tx.write, tx.WORK / "panel-return.json", dict(
                 pid=os.getpid(), version=application_version(), observed=time.time(), state=state))
 
+    @Property("QVariantMap", notify=changed)
+    def connectionTiming(self):
+        return self.connection_trace
+
+    def display_connection(self, view):
+        if not self.snapshot:
+            self.last_status = 0
+            return
+        if view["connection_check"]["state"] != "checking":
+            self.last_status = 0
+        if any(self.snapshot.get(k) != v for k, v in view.items()):
+            self.snapshot = {**self.snapshot, **view}
+            self.changed.emit()
+            self.record_connection()
+
+    def record_connection(self):
+        trace = self.snapshot.get("connection_timing", {})
+        click = self.connection_click
+        if click is None or "finished" not in trace or trace["runtime"] < click:
+            return
+        self.connection_click = None
+        # changed.emit() has synchronously updated QML bindings. Frame presentation
+        # and time spent with a hidden window are not network measurements.
+        self.connection_trace = {**trace, "click": click, "ui": clock_ms()}
+        if self.prTestLabel:
+            self.export_worker.submit(atomic_write, self.profile / "connection-timing.json",
+                                      json.dumps(self.connection_trace).encode())
+        self.changed.emit()
+
     def display(self, data):
         # Until the candidate runtime completes startup, IPC status is only the
         # coordinator's nonce. Keep the panel waiting for a full snapshot.
@@ -752,6 +785,8 @@ class RuntimePanel(QObject):
         if data != self.snapshot:
             self.snapshot = data
             self.changed.emit()
+            if data.get("connection_timing"):
+                self.record_connection()
             if self.tray:
                 self.tray.setToolTip(
                     self.prefs.assistant.upper()
@@ -898,6 +933,7 @@ class RuntimePanel(QObject):
     @Slot("QVariantMap", str)
     @Slot("QVariantMap", str, str)
     def connectTunnel(self, fields, secret, previous_id=None):
+        click = clock_ms()
         # A JS object in QVariantMap carries Number as double even for 9090.
         # Convert only the UI representation. Keep the runtime IPC schema strict.
         fields = dict(fields)
@@ -945,6 +981,8 @@ class RuntimePanel(QObject):
             )
             return
         if self.start_action("connect"):
+            if previous_id is None and settings.model_dump() == self.snapshot.get("settings"):
+                previous_id = settings.tunnel_id
             if previous_id is None:
                 self.access.configure(set())
                 self.sync_grants()
@@ -964,6 +1002,8 @@ class RuntimePanel(QObject):
                 if self.pending.get("status") == self.display:
                     self.pending["status"] = None
                 if previous_id is not None:
+                    self.connection_click = click
+                    self.connection_trace = {}
                     tunnel = {**self.snapshot.get("tunnel", {}), "channel": "connecting",
                               "phase": "connecting", "stage": "Проверяем подключение…",
                               "error": None, "retry_seconds": None}
@@ -1661,6 +1701,7 @@ class RuntimePanel(QObject):
             "sqlite": data.get("sqlite"),
             "mcp": data.get("mcp"),
             "route": data.get("settings", {}).get("route", {}).get("mode"),
+            "connection_timing": self.connection_trace,
             "tunnel": {
                 k: tunnel.get(k)
                 for k in (

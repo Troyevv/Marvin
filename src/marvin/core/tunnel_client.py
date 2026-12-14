@@ -11,10 +11,12 @@ import subprocess
 import tempfile
 import time
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import httpx
+
+from .connection_timing import measure
 
 # A trust anchor for automatic installation only. External clients are probed by CLI.
 RELEASE = "v0.0.21"
@@ -43,6 +45,9 @@ class Client:
     path: Path
     version: str
     source: str
+    sha256: str = ""
+    initial_poll: bool = False
+    http_proxy: bool = False
 
 
 def check_cancelled(cancel):
@@ -78,7 +83,8 @@ def inspect_client(path, mode, env, source):
     command = "--version"
     try:
         try:
-            code, output = cli(path, ["--version"], env)
+            with measure("version"):
+                code, output = cli(path, ["--version"], env)
         except subprocess.TimeoutExpired:
             code, output = 1, ""  # The version string is diagnostic only.
         if code == 0 and re.fullmatch(r"[A-Za-z0-9._+-]{1,80}", output.strip()):
@@ -102,7 +108,8 @@ def inspect_client(path, mode, env, source):
             ),
             ("run", run_flags),
         ]:
-            code, help_text = cli(path, [command, "--help"], env)
+            with measure(command + "_help"):
+                code, help_text = cli(path, [command, "--help"], env)
             if code:
                 raise ValueError(f"команда {command} --help завершилась с кодом {code}")
             flags = set(
@@ -130,7 +137,9 @@ def inspect_client(path, mode, env, source):
         raise ValueError(f"{path.name} ({version}, {source}), {command}. {reason} ({detail}).") from exc
     except (ValueError, subprocess.SubprocessError) as exc:
         raise ValueError(f"{path.name} ({version}, {source}): {exc}") from exc
-    return Client(path, version, source)
+    # The last help command is run. Keep only the capabilities we use.
+    return Client(path, version, source, initial_poll="--control-plane.initial-poll-timeout" in flags,
+                  http_proxy="--control-plane.http-proxy" in flags)
 
 
 def edgpt_dirs():
@@ -168,7 +177,7 @@ def candidates(configured, name):
 
 
 def digest(path):
-    with path.open("rb") as stream:
+    with measure("sha256"), path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
@@ -244,7 +253,17 @@ def install(dest, system, route, cancel):
         os.replace(staged, dest)
 
 
-def resolve(settings, profile, env, progress, cancel):
+def resolve(settings, profile, env, progress, cancel, previous=None):
+    def checked(path, source, sha):
+        # Always rehash. A replacement can preserve path, file size and timestamp.
+        if (previous and previous.path == path and previous.sha256 == sha
+                and (settings.route.mode != "http" or previous.http_proxy)):
+            return replace(previous, source=source)
+        client = inspect_client(path, settings.route.mode, env, source)
+        if digest(path) != sha:
+            raise RuntimeError("Файл tunnel-client изменился при проверке. Повторите подключение.")
+        return replace(client, sha256=sha)
+
     system = platform.system().lower()
     name = "tunnel-client.exe" if system == "windows" else "tunnel-client"
     managed = profile / "clients" / RELEASE / name
@@ -264,7 +283,9 @@ def resolve(settings, profile, env, progress, cancel):
         try:
             if system == "windows" and path.suffix.lower() != ".exe":
                 raise ValueError("Выберите исполняемый файл .exe.")
-            return inspect_client(path, settings.route.mode, env, source), reasons
+            return checked(path, source, digest(path)), reasons
+        except OSError:
+            reasons.append("Не удалось прочитать файл tunnel-client.")
         except ValueError as exc:
             reasons.append(str(exc))
     progress("Проверка клиента Marvin…", reasons)
@@ -277,10 +298,11 @@ def resolve(settings, profile, env, progress, cancel):
         ):
             progress("Загрузка проверенного tunnel-client с GitHub…", reasons)
             check_cancelled(cancel)
-            install(managed, system, settings.route, cancel)
+            with measure("download_install"):
+                install(managed, system, settings.route, cancel)
             source = "загрузка Marvin"
         check_cancelled(cancel)
-        return inspect_client(managed, settings.route.mode, env, source), reasons
+        return checked(managed, source, DIGESTS[system][1]), reasons
     except InterruptedError:
         raise
     except (ValueError, OSError, zipfile.BadZipFile, KeyError) as exc:

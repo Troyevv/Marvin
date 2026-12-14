@@ -14,7 +14,7 @@ GridLayout {
         edited = true;
         submitted = false;
     }
-    readonly property bool installed: !!panel.state.onboarding?.installed
+    readonly property bool installed: !!panel.state.onboarding?.installed || !!panel.prTestLabel
     readonly property bool changingRecipient: installed && !!panel.state.settings?.tunnel_id &&
         tunnelId.text.trim() !== panel.state.settings.tunnel_id
     property string savedSignature: ""
@@ -27,6 +27,7 @@ GridLayout {
         host.text = s.route.host;
         port.text = String(s.route.port);
         tunnelId.text = s.tunnel_id;
+        managed.checked = s.client_path === "@marvin";
         client.text = ["tunnel-client", "@marvin"].includes(s.client_path) ? "" : s.client_path;
         savedSignature = JSON.stringify(s);
         loaded = true;
@@ -47,6 +48,7 @@ GridLayout {
             }
         }
         function onSelectedFile(path) {
+            managed.checked = false;
             client.text = path;
             connection.edit();
         }
@@ -168,10 +170,18 @@ GridLayout {
         Disclosure {
             Layout.fillWidth: true
             title: "Расположение tunnel-client"
+            CheckBox {
+                id: managed
+                palette.windowText: Theme.text
+                objectName: "connection-managed"
+                text: "Проверенный клиент Marvin 0.0.21"
+                onToggled: connection.edit()
+            }
             RowLayout {
                 Layout.fillWidth: true
                 Entry {
                     id: client
+                    enabled: !managed.checked
                     onTextEdited: connection.edit()
                     objectName: "connection-client"
                     placeholderText: "Автоматический подбор клиента"
@@ -214,7 +224,7 @@ GridLayout {
                     connection.submitted = true;
                     const fields = {
                         tunnel_id: tunnelId.text.trim(),
-                        client_path: client.text.trim() || (panel.state.settings?.client_path === "@marvin" ? "@marvin" : "tunnel-client"),
+                        client_path: managed.checked ? "@marvin" : (client.text.trim() || "tunnel-client"),
                         route: {
                             mode: connection.mode,
                             host: host.text.trim(),

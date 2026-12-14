@@ -59,6 +59,19 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
             f"setup={p.snapshot.get('tunnel', {}).get('setup_check')}"
         )
 
+    def timing(label):
+        trace = p.connection_trace
+        assert trace["click"] <= trace["runtime"] <= trace["finished"] <= trace["ui"], trace
+        if label == "reuse":
+            assert "reused" in trace and "spawned" not in trace and "disconnect_ms" not in trace, trace
+        else:
+            assert trace["spawned"] <= trace["remote"] <= trace["published"], trace
+            assert trace["gateway_end"] <= trace["published"], trace
+        if target := os.environ.get("MARVIN_TEST_CAPTURE_CONNECTION"):
+            directory = Path(target)
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / f"timing-{label}.json").write_text(json.dumps(trace), encoding="utf8")
+
     def capture(state):
         target = os.environ.get("MARVIN_TEST_CAPTURE_CONNECTION")
         if target and stage == "restore":
@@ -189,7 +202,7 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
                 and saved
                 and not p.busy
                 and p.snapshot["tunnel"].get("process") == "running"
-                and p.snapshot["tunnel"].get("pid") != previous
+                and p.connection_trace
             )
         )
         wait(
@@ -199,6 +212,12 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
                 and w.property("channel") == "connected"
             )
         )
+        if stage == "restore":
+            assert p.snapshot["tunnel"]["pid"] == previous
+            timing("reuse")
+        else:
+            assert p.snapshot["tunnel"]["pid"] != previous
+            timing("cold")
         assert p.snapshot["tunnel"]["last_remote_request"] is None
         p.setupStep("test", "visit")
         wait(lambda: p.snapshot.get("tunnel", {}).get("setup_armed"))
@@ -349,9 +368,10 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
             wait(
                 lambda: (
                     p.snapshot["tunnel"].get("pid") not in (None, previous_pid)
-                    and not p.action
+                    and not p.action and p.connection_trace and "spawned" in p.connection_trace
                 )
             )
+            timing("restart")
             assert p.snapshot["tunnel"]["channel_source"] != "delivered_request"
             assert p.snapshot["tunnel"]["last_remote_request"] == observed
             w.go("settings", "", 4)
@@ -379,6 +399,7 @@ if __name__ == "__main__":
         return cmd, env
 
     with (
+        patch("marvin.core.onboarding.user_profile", return_value=True),
         patch.object(runtime, "run_panel", drive_panel),
         patch.object(tunnel, "launch_spec", local_backend),
     ):
