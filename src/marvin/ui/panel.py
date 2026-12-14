@@ -57,6 +57,7 @@ from .hotkey import EmergencyKey
 from .placement import defer_update_panel, anchor_point, display_keys, foreground_screen, game_client_area, notification_point
 from .preferences import Preferences
 from .gameplay import Gameplay
+from .media import Covers, MediaHost
 from .flight_state import FlightState
 from .flight import FlightHost
 from .flight_hotkey import normalize_hotkey
@@ -87,6 +88,7 @@ class RuntimePanel(QObject):
     changed = Signal()
     metricsChanged = Signal()
     desktopChanged = Signal()
+    media = Property(QObject, lambda s: s.media_host, constant=True)
     gameplayChanged = Signal()
     flightChanged = Signal()
     flightUiChanged = Signal()
@@ -190,7 +192,9 @@ class RuntimePanel(QObject):
         self.placement = {}
         self.display_keys = {}
         startup_trace.mark("qml.engine.begin")
+        self.media_host = MediaHost(self)
         self.engine = QQmlApplicationEngine()
+        self.engine.addImageProvider("media", Covers(self))
         self.engine.rootContext().setContextProperty("panel", self)
         self.engine.rootContext().setContextProperty("marvinVersion", application_version())
         startup_trace.mark("qml.load.begin")
@@ -232,6 +236,7 @@ class RuntimePanel(QObject):
         self.overlay.visibleChanged.connect(self.position_popups)
         self.info.connect(self.present_notification)
         self.flight_host = FlightHost(self)
+        self.media_host.bind()
         self.flightHotkeyActiveChanged.emit()
         self.flightHotkeyErrorChanged.emit()
         self.app.primaryScreenChanged.connect(self.screen_changed)
@@ -539,6 +544,9 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key.startswith("media-"):
+                callback({"error": "Нет ответа от музыкального плеера."})
+                return
             if key.startswith("server-"):
                 callback({"error": str(exc) if isinstance(exc, ValueError) and str(exc).startswith(
                     ("Начните", "Проверьте", "Не удалось")) else "Нет ответа от Marvin. Повторите действие."})
@@ -1219,6 +1227,8 @@ class RuntimePanel(QObject):
             self.last_events = 0
 
     def events(self, data):
+        if "media_revision" in data:
+            self.media_host.sync(data["media_revision"])
         session = data.get("command_session", {})
         if self.command_session != session:
             self.command_session = session
@@ -2397,6 +2407,7 @@ class RuntimePanel(QObject):
         self.request("shutdown")
 
     def close(self):
+        self.media_host.close()
         self.cancelFlightHotkeyCapture()
         if self.flight_host:
             self.flight_host.close()

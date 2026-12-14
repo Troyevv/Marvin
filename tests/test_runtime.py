@@ -229,7 +229,8 @@ class ServicesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.jobs.get(cancelled)["state"], "cancelled")
         self.assertEqual(self.jobs.get(backup)["result"]["backup_id"], backup)
         self.assertEqual(
-            len(list((self.profile / "backups" / backup).glob("*.sqlite"))), 5
+            {p.stem for p in (self.profile / "backups" / backup).glob("*.sqlite")},
+            {"core", "system", "codex", "edgpt", "dot", "media"}
         )
 
     async def test_cancel_running_at_checkpoint(self):

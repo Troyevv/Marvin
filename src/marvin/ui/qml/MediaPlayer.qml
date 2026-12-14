@@ -1,0 +1,148 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import "media.js" as M
+import "."
+
+Item {
+    id:player
+    required property var session
+    property bool demo:false
+    property bool compact:false
+    property bool expanded:false
+    property var recent:[]
+    readonly property bool page:!compact && !expanded
+    readonly property bool motion:panel.preferences.animations && panel.preferences.mediaMotion
+    readonly property bool active: visible && !!Window.window?.visible && Window.window.visibility!==Window.Minimized
+    readonly property bool live:!!session.source
+    readonly property string track:session.title || (live?"Без названия":"Нет активной медиасессии")
+    readonly property bool playing:!!session.playing
+    readonly property real u:page?1:expanded?.51:.393
+    readonly property color ink:scene.accent
+    readonly property string reason:"Плеер не поддерживает это действие"
+    readonly property string mixer:"Не удалось однозначно определить аудиосессию приложения"
+    property double now:Date.now()
+    readonly property var point:session.position==null?null:Math.min(session.duration||Infinity,session.position+
+        (playing && session.stamp?Math.max(0,now-session.stamp)*(session.rate||1):0))
+    function can(k){return (session.caps||[]).includes(k)}
+    function command(k,value){ if(!demo)panel.media.send(k,{value:value||0}) }
+    onSessionChanged:now=Date.now()
+    Timer { interval:250;repeat:true;running:player.active && player.playing && !!player.session.stamp && player.session.position!=null;onTriggered:player.now=Date.now() }
+    MediaScene { id:scene;anchors.fill:parent;opacity:player.page?1:panel.preferences.mediaOpacity/100;tones:player.session.tones || {};compact:player.compact;player:player.expanded }
+    MediaCover {
+        id:art;visible:player.live;cover:player.session.cover||""
+        width:player.page?464:player.expanded?302:70
+        x:player.page?82:player.expanded?28:17;y:player.page?151:player.expanded?22:10
+    }
+    MediaBrand { visible:player.expanded;x:350;y:32;px:13 }
+    MediaSource {
+        visible:!player.compact && choices.length>0;session:player.session;demo:player.demo;accent:player.ink
+        x:player.page?1280:618;y:player.page?36:29;width:player.page?204:116;height:player.page?50:29;px:player.page?22:12
+    }
+    MediaButton { visible:player.expanded;x:748;y:29;width:40;height:29;text:"Esc";px:12;accent:player.ink;onClicked:panel.media.toggle() }
+    MediaText {
+        visible:!player.live;anchors.centerIn:parent;width:parent.width*.90;horizontalAlignment:Text.AlignHCenter
+        text:player.session.error||player.track;px:player.compact?16:player.expanded?27:42;strong:true;wrapMode:Text.Wrap
+    }
+    Item {
+        visible:player.live
+        x:player.page?620:player.expanded?351:110;y:player.page?170:player.expanded?65:14
+        width:player.page?835:player.expanded?433:203;height:player.page?450:player.expanded?250:62
+        MediaText {
+            id:title;width:parent.width;height:player.compact?24:87*player.u;px:player.compact?21:74*player.u
+            strong:true;font.capitalization:player.compact?Font.MixedCase:Font.AllUppercase
+            text:player.track;fontSizeMode:Text.HorizontalFit;minimumPixelSize:player.compact?16:player.page?38:22
+            HoverHandler {id:over}
+            TapHandler {onTapped:if(!player.compact)full.open()}
+            ToolTip.visible:over.hovered && truncated
+            ToolTip.text:player.track
+            Popup {
+                id:full;width:title.width;height:Math.min(360*player.u,details.implicitHeight+24)
+                background:Rectangle {color:Theme.surface;radius:10;border.color:player.ink}
+                contentItem:Flickable {
+                    clip:true;contentHeight:details.implicitHeight
+                    MediaText { id:details;width:parent.width;wrapMode:Text.Wrap;px:32*player.u;text:[player.track,player.session.artist,player.session.album].filter(Boolean).join("\n") }
+                }
+            }
+        }
+        MediaText { y:player.compact?24:90*player.u;px:player.compact?14:40*player.u;width:parent.width;text:player.session.artist||"" }
+        MediaText { visible:!player.compact;y:140*player.u;px:31*player.u;color:player.ink;width:parent.width;text:player.session.album||"" }
+        MediaScale {
+            id:seek;width:parent.width;y:player.compact?47:205*player.u;height:player.compact?14:42*player.u
+            line:player.compact?4:9*player.u;accent:player.ink;passive:player.compact
+            visible:!!player.session.duration && player.point!=null
+            value:visible?Math.min(1,player.point/player.session.duration):0
+            reason:player.can("seek")?"":player.reason
+            onSetValue:f=>player.command("seek",100*f)
+        }
+        MediaText { visible:!player.compact;y:243*player.u;px:22*player.u;text:M.clock(player.point);font.features:{"tnum":1} }
+        MediaText { visible:!player.compact;y:243*player.u;px:22*player.u;anchors.right:parent.right;text:M.clock(player.session.duration);font.features:{"tnum":1} }
+        MediaText { visible:!seek.visible && !player.compact;y:211*player.u;px:23*player.u;text:"Позиция недоступна";color:Theme.muted }
+        Row {
+            visible:!player.compact
+            anchors.horizontalCenter:parent.horizontalCenter;y:285*player.u;spacing:52*player.u
+            Repeater {
+                model:["shuffle","previous",player.playing?"pause":"play","next","repeat"]
+                MediaButton {
+                    required property int index
+                    required property string modelData
+                    readonly property bool on:index===0?!!player.session.shuffle:index===4?!!player.session.repeat:false
+                    width:98*player.u;height:width
+                    accent:player.ink;circle:index===2;flatInk:!circle
+                    symbol:"media-"+modelData;iconSize:(circle?44:39)*player.u
+                    ink:on?accent:Theme.warm?"#fff1df":"#f3fcff"
+                    hint:["Случайный порядок","Предыдущий трек",player.playing?"Пауза":"Воспроизвести","Следующий трек","Повтор"][index]
+                    reason:player.can(modelData) || (circle && player.can("toggle"))?"":player.reason
+                    onClicked:if(!reason)player.command(player.can(modelData)?modelData:"toggle")
+                    Rectangle { visible:parent.on;anchors.horizontalCenter:parent.horizontalCenter;y:parent.height*.76;width:10*player.u;height:width;radius:width/2;color:player.ink }
+                    MediaText { visible:index===4 && player.session.repeat===1;anchors.centerIn:parent;text:"1";px:16*player.u;color:player.ink }
+                }
+            }
+        }
+        Item {
+            visible:!player.compact;width:parent.width;y:394*player.u;height:52*player.u
+            MediaButton {
+                flatInk:true;x:38*player.u;width:62*player.u;height:parent.height;symbol:player.session.muted?"media-muted":"media-volume"
+                iconSize:36*player.u;hint:player.session.muted?"Включить звук":"Выключить звук"
+                reason:player.session.volume==null?player.mixer:""
+                onClicked:if(!reason)player.command("mute",player.session.muted?0:1)
+            }
+            MediaScale {
+                x:124*player.u;width:570*player.u;height:parent.height;segments:true;accent:player.ink
+                line:10*player.u;value:(player.session.volume||0)/100;opacity:player.session.muted?.52:1
+                reason:player.session.volume==null?player.mixer:"";onSetValue:f=>player.command("volume",Math.round(f*100))
+            }
+            MediaText { x:740*player.u;px:23*player.u;height:parent.height;text:player.session.volume==null?"—":player.session.volume+"%";font.features:{"tnum":1} }
+        }
+    }
+    Row {
+        visible:player.compact;x:327;y:44;spacing:3;height:30
+        Repeater {
+            model:player.compact?3:0
+            Rectangle {
+                required property int index
+                anchors.verticalCenter:parent.verticalCenter;width:4;height:12+index*3;radius:2;color:player.ink
+                SequentialAnimation on height {
+                    running:player.compact&&player.active&&player.motion&&player.playing;loops:Animation.Infinite;alwaysRunToEnd:false
+                    NumberAnimation { to:22-3*index;duration:320+index*114;easing.type:Easing.InOutSine }
+                    NumberAnimation { to:8+index;duration:280+index*95;easing.type:Easing.InOutSine }
+                }
+            }
+        }
+    }
+    MediaText { visible:player.compact&&!player.playing;x:313;y:20;px:11;text:"Пауза" }
+    MediaText { visible:player.page;x:82;y:671;px:40;strong:true;text:"Недавно" }
+    MediaText { visible:player.page&&!player.recent.length;x:82;y:782;px:29;color:Theme.muted;text:player.session.collecting===false?"Сбор истории выключен":"Здесь появятся прослушанные композиции" }
+    Row {
+        visible:player.page;x:82;y:746;spacing:20
+        Repeater {
+            model:player.page?player.recent.slice(0,4):[]
+            Item {
+                required property var modelData
+                width:336;height:160
+                MediaCover { width:158;cover:modelData.cover||"" }
+                MediaText { x:177;y:41;width:158;px:23;strong:true;text:modelData.name }
+                MediaText { x:177;y:81;width:158;px:21;text:modelData.artist;color:Theme.muted }
+            }
+        }
+    }
+}

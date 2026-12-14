@@ -1,0 +1,104 @@
+import QtQuick
+import "."
+
+Item {
+    id: scene
+    property var tones: ({})
+    property bool compact:false
+    property bool player:false
+    property bool story:false
+    property bool motion: panel.preferences.animations && panel.preferences.mediaMotion
+    property int mode:panel.preferences.mediaPalette
+    readonly property bool warm:Theme.warm
+    readonly property bool adaptive:mode !== 1 && !!tones?.base
+    property color accent:mode === 0 && adaptive ? tones.accent : warm ? "#ffb65c" : "#8ddcff"
+    readonly property color base:adaptive ? tones.base : warm ? "#25170f" : "#082437"
+    readonly property color glow:adaptive ? tones.glow : warm ? "#cc6d29" : "#2089bd"
+    readonly property color light:adaptive ? tones.light : warm ? "#ffc679" : "#89e8ff"
+    readonly property string signature:[base,glow,light,warm,story,compact,player].join("/")
+    property bool ready:false
+    Behavior on accent { ColorAnimation { duration:scene.motion?320:0 } }
+    onSignatureChanged: if(ready) change.restart()
+    Component.onCompleted: { ready=true; lower.colors=colors();lower.requestPaint() }
+    function colors(){return {base:base,glow:glow,light:light,warm:warm}}
+    Timer {
+        id:change; interval:0
+        onTriggered: {
+            if(fade.running) {
+                fade.stop()
+                if(upper.opacity>.5) lower.colors=upper.colors
+            }
+            upper.opacity=0
+            if(!scene.motion || !scene.visible) lower.colors=scene.colors()
+            else { upper.colors=scene.colors();fade.restart() }
+        }
+    }
+    NumberAnimation {
+        id:fade; target:upper;property:"opacity";from:0;to:1;duration:320;easing.type:Easing.InOutSine
+        onFinished:{lower.colors=upper.colors;upper.opacity=0}
+    }
+    component Field: Canvas {
+        anchors.fill:parent
+        property var colors:null
+        onColorsChanged:requestPaint()
+        onPaint:{
+            if(!colors)return
+            var c=getContext("2d"), w=width,h=height,a=colors, tiny=scene.compact, overlay=tiny||scene.player
+            c.reset()
+            c.save()
+            function contour(){
+                c.beginPath()
+                if(overlay){
+                    c.moveTo(.10*w,.02*h)
+                    c.bezierCurveTo(.36*w,.04*h,.53*w,.102*h,.86*w,.037*h)
+                    c.bezierCurveTo(1.045*w,-.016*h,.965*w,.28*h,.983*w,.62*h)
+                    c.bezierCurveTo(.987*w,1.046*h,.93*w,.943*h,.74*w,.954*h)
+                    c.bezierCurveTo(.47*w,.927*h,.42*w,.94*h,.116*w,.984*h)
+                    c.bezierCurveTo(-.022*w,1.02*h,.014*w,.69*h,.012*w,.36*h)
+                    c.bezierCurveTo(.012*w,.075*h,.04*w,.005*h,.10*w,.02*h)
+                } else c.roundedRect(2,2,w-4,h-4,w*.046,w*.046)
+                c.closePath()
+            }
+            contour()
+            c.clip()
+            c.fillStyle=a.warm?"#130e0c":"#04111c";c.fillRect(0,0,w,h)
+            c.fillStyle=Qt.alpha(a.base,a.warm?.4:.72);c.fillRect(0,0,w,h)
+            function mist(x,y,r,color,strength){
+                var g=c.createRadialGradient(x*w,y*h,0,x*w,y*h,r*w)
+                g.addColorStop(0,Qt.alpha(color,strength));g.addColorStop(1,Qt.alpha(color,0))
+                c.fillStyle=g;c.fillRect(0,0,w,h)
+            }
+            mist(0,0,.24,a.warm?"#ff9453":a.glow,.53)
+            mist(.37,.23,.265,a.light,.38)
+            mist(.95,.83,.4,a.glow,.22)
+            mist(.49,1.14,.28,a.light,.18)
+            if(overlay || scene.story){
+                for(var i=0;i<76;i++){
+                    var t=i/76, mid=scene.story?.72:.38
+                    c.beginPath()
+                    c.moveTo(w*.18,h*(mid+t*.37))
+                    c.bezierCurveTo(w*.6,h*(mid-1.04*t),w*.78,h*(mid+.55*t),w*1.06,h*(mid-.55*t))
+                    c.strokeStyle=Qt.alpha(overlay?a.glow:a.light,.018+.035*Math.pow(Math.sin(i*1.8),6))
+                    c.lineWidth=.5+(i%7)*.23;c.stroke()
+                }
+                mist(.9,.15,.21,a.glow,.16)
+            }
+            mist(.73,.38,.38,"#04080c",.48)
+            var seed=113
+            function random(){seed=(seed*16807)%2147483647;return seed/2147483647}
+            for(var n=0;n<Math.min(19000,w*h/14);n++){
+                c.fillStyle=n%2?"#06ffffff":"#0b000000";c.fillRect(random()*w,random()*h,1.4,1.4)
+            }
+            c.restore()
+            contour()
+            var edge=c.createLinearGradient(0,0,w,h)
+            edge.addColorStop(0,a.warm?"#ffe6b7":"#bcf6ff")
+            edge.addColorStop(.28,Qt.alpha(a.glow,.42))
+            edge.addColorStop(.70,Qt.alpha(a.glow,.24))
+            edge.addColorStop(1,a.warm?"#ff8033":a.light)
+            c.strokeStyle=edge;c.lineWidth=tiny?1.2:1.75;c.stroke()
+        }
+    }
+    Field { id:lower }
+    Field { id:upper;opacity:0 }
+}
