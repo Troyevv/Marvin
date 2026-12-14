@@ -66,6 +66,8 @@ class SystemDiagnostics(System):
             self.delivery = asyncio.create_task(self.deliver_observations())
 
     async def stop(self):
+        if hasattr(self, "commands"):
+            await asyncio.to_thread(self.commands.stop_session)
         if hasattr(self, "monitor"):
             await self.files.analysis.stop()
             await self.monitor.stop()

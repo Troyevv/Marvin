@@ -192,6 +192,23 @@ def capture(profile, dest):
                                   command_result={"exit_code": 7}))
             shot(panel.consent, "command-result")
             panel.set_dialog({})
+            panel.set_dialog(dict(op, plan=dict(plan, verification_code="073125")))
+            shot(panel.consent, "command-session-offer")
+            assert visual_item(panel.consent, "approveDecision").property("text") == "Только эту команду"
+            assert visual_item(panel.consent, "approveCommandSession").isVisible()
+            panel.set_dialog({})
+            panel.command_session = dict(id="1"*32, code="073125", seconds=525)
+            panel.commandSessionChanged.emit()
+            window.go("history", "", 1)
+            panel.historyReady.emit(dict(items=[dict(kind="action", module="system", title="Windows PowerShell",
+                                    summary="Get-Date", event="operation.prepared", delivery="succeeded",
+                                    object_id="1"*32, at="2026-12-13T10:00:00Z")], counts={}, next=0))
+            shot(window, "command-session-minimum")
+            window.resize(1920, 1080)
+            shot(window, "command-session-active")
+            assert visual_item(window, "stopCommandSession").isVisible()
+            panel.command_session = {}
+            panel.commandSessionChanged.emit()
             panel.set_dialog(dict(op, plan=dict(plan, elevation=True, risk="admin_command")))
             shot(panel.consent, "command-uac")
             assert visual_item(panel.consent, "commandPreview").property("text") == command

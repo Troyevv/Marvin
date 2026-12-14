@@ -2,6 +2,10 @@
 
 import asyncio
 from collections import OrderedDict
+from dataclasses import dataclass
+import hmac
+import math
+import secrets
 import os
 import re
 from threading import Lock
@@ -9,6 +13,7 @@ import time
 import unicodedata
 
 from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, TextContent
 from pydantic import StrictBool
 
 from marvin.core.command_plan import (
@@ -23,6 +28,20 @@ from . import command_uac
 
 
 WINDOWS = os.name == "nt"
+SESSION_META = "marvin.dev/command-session"
+SESSION_SECONDS = 600
+
+
+@dataclass(frozen=True)
+class CommandSession:
+    root: str
+    code: str
+    epoch: int
+    expires: float
+    deadline: float
+
+    def remaining(self):
+        return min(self.deadline - time.monotonic(), self.expires - time.time())
 
 
 class CommandResult(Model):
@@ -33,6 +52,8 @@ class CommandResult(Model):
     summary: CommandSummary | None = None
     output: CommandOutput | None = None
     output_expired: bool = False
+    verification_code: str | None = None
+    session_expires: int | None = None
 
 
 class Commands:
@@ -40,6 +61,63 @@ class Commands:
         self.module = module
         self.lock = Lock()
         self.outputs = OrderedDict()
+        # A session only exists in this runtime. Core's writer lock orders
+        # activation, admission and revocation with the corresponding operations.
+        self.session = None
+        self._seed = secrets.token_bytes(32)
+
+    def _key(self, root):
+        return hmac.digest(self._seed, root.encode("ascii"), "sha256").hex()
+
+    def new_session(self, plan, epoch):
+        if self.session:
+            raise ValueError("busy")
+        self.check(epoch)
+        return CommandSession(plan.operation_id, plan.verification_code, epoch,
+                              time.time() + SESSION_SECONDS, time.monotonic() + SESSION_SECONDS)
+
+    def _require_session(self, root):
+        active = self.session
+        if not active or active.root != root or active.remaining() <= 0:
+            raise ValueError("cancelled")
+        self.check(active.epoch)
+        return active
+
+    def session_state(self, stop=None):
+        """Called by the existing local panel event loop and the stop action."""
+        def inspect(db):
+            active = self.session
+            if not active or (stop and stop != active.root):
+                return {}
+            reason = "revoked"
+            if active.remaining() <= 0:
+                reason = "expired"
+            elif not stop:
+                try:
+                    self.check(active.epoch)
+                except ValueError:
+                    pass
+                else:
+                    return dict(id=active.root, code=active.code, seconds=math.ceil(active.remaining()))
+            self.session = None
+            self.module.jobs.operations.stop_command_session(db, active.root, reason)
+            return {}
+
+        if self.session is None:
+            return {}
+        return self.module.jobs.core.run(inspect)
+
+    def stop_session(self):
+        active = self.session
+        if active:
+            self.session_state(stop=active.root)
+
+    def _expires(self, plan):
+        active = self.session
+        if active and active.root == (plan.session_id or plan.operation_id) and active.remaining() > 0:
+            self.check(active.epoch)
+            return int(active.expires)
+        return None
 
     def check(self, epoch=None, *, elevated=False):
         if self.module.jobs.stopping or self.module.state != "running":
@@ -54,11 +132,15 @@ class Commands:
 
     def authorize(self, plan, epoch):
         self.check(epoch, elevated=plan.elevation)
+        if plan.session_id:
+            self._require_session(plan.session_id)
+        elif self.session and self.session.root == plan.operation_id:
+            self._require_session(plan.operation_id)
 
     def inspect(self, plan):
         self.check(elevated=plan.elevation)
 
-    def prepare(self, step, key, elevated=False):
+    def prepare(self, step, key, elevated=False, *, offer=False, credential=None):
         epoch = self.check(elevated=elevated)
         if not WINDOWS:
             raise ValueError("unsupported")
@@ -72,8 +154,23 @@ class Commands:
         if any(c in step.cwd for c in "\t\r\n"):
             raise ValueError("invalid_argument")
 
+        root = None
+        if credential is not None:
+            active = self.session
+            if (elevated or not active or not isinstance(credential, str) or not credential.isascii()
+                    or not hmac.compare_digest(credential, self._key(active.root))):
+                raise ValueError("permission_denied")
+            root = self._require_session(active.root).root
+
+        offered = None
         def build(oid, profile, expires):
+            nonlocal offered
+            code = None
+            if offer and not elevated and not root:
+                offered = oid
+                code = f"{secrets.randbelow(1_000_000):06}"
             return CommandPlan(operation_id=oid, profile=profile, steps=(step,), expires=expires,
+                               verification_code=code, session_id=root,
                                elevation=elevated, risk="admin_command" if elevated else "user_command")
 
         ops = self.module.jobs.operations
@@ -81,10 +178,16 @@ class Commands:
         payload = step.model_dump()
         if elevated:
             payload["elevated"] = True
+        if root:
+            payload["session_id"] = root
         fingerprint = sha(canonical(payload))
         op = ops.prepare_provider("windows_command", key, fingerprint, build, epoch)
-        return CommandResult(operation_id=op.plan.operation_id, state=op.state,
-                             error=op.error, task_id=op.task_id)
+        data = CommandResult(operation_id=op.plan.operation_id, state=op.state,
+                             error=op.error, task_id=op.task_id, session_expires=self._expires(op.plan),
+                             verification_code=op.plan.verification_code)
+        # Only the invocation that inserted this specific plan can receive the
+        # key. Concurrent duplicate requests may build, but lose the insert.
+        return data, self._key(offered) if offered == op.plan.operation_id else None
 
     def _expire(self):
         now = time.monotonic()
@@ -134,7 +237,8 @@ class Commands:
                     output = self.outputs[oid][1]
         self.check(epoch, elevated=op.plan.elevation)
         return CommandResult(operation_id=oid, state=op.state, error=op.error, task_id=op.task_id,
-                             summary=summary, output=output, output_expired=bool(summary and not output))
+                             summary=summary, output=output, output_expired=bool(summary and not output),
+                             verification_code=op.plan.verification_code, session_expires=self._expires(op.plan))
 
 
 def register(gateway, commands):
@@ -146,10 +250,16 @@ def register(gateway, commands):
         readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=True,
     ))
     async def system_prepare_command(
-        shell: Shell, command: Command, cwd: Directory, timeout: Timeout, idempotency_key: Key, elevated: StrictBool = False,
+        shell: Shell, command: Command, cwd: Directory, timeout: Timeout, idempotency_key: Key,
+        elevated: StrictBool = False, use_session: StrictBool = False,
     ) -> Result[CommandResult]:
         """Prepare one CMD or Windows PowerShell 5.1 command on the Windows host. Requires
-        system_command, operations and jobs. Local approval is required for every command.
+        system_command, operations and jobs. Normally requires a local decision. Show only
+        verification_code for the owner to compare. For follow-up ordinary commands only,
+        use_session=true requires an active 10-minute local grant and the initiating
+        client's private _meta["marvin.dev/command-session"] from the first prepare reply,
+        returned via request _meta. Never display or log that key. Without metadata support
+        use individual approvals. A key proves possession, not client identity.
         Default elevated=false uses ordinary user rights. Only set
         elevated=true for an administrative action. Requires system_command_admin plus Windows
         UAC for this plan. No automatic retry or rollback. File and network access. Use absolute drive
@@ -158,13 +268,35 @@ def register(gateway, commands):
         Poll system_get_command_result with operation_id. Cancel with operations_cancel.
         If needs_review inspect actual state before considering any new request."""
         step = CommandStep(shell=shell, command=command, cwd=cwd, timeout=timeout)
-        return result(await asyncio.to_thread(commands.prepare, step, idempotency_key, elevated), "operations")
+        if use_session and elevated:
+            raise ValueError("invalid_argument")
+        try:
+            context = gateway.get_context().request_context
+        except ValueError:  # In-process calls have no MCP response metadata.
+            context = None
+        credential = None
+        if use_session:
+            meta = getattr(context, "meta", None)
+            credential = getattr(meta, SESSION_META, None)
+            if not credential:
+                raise ValueError("permission_denied")
+        data, issued = await asyncio.to_thread(commands.prepare, step, idempotency_key, elevated,
+                                               offer=context is not None, credential=credential)
+        if use_session:
+            commands.module.jobs.wake.set()
+        document = result(data, "operations")
+        if issued:
+            return CallToolResult(content=[TextContent(type="text", text=document.model_dump_json())],
+                                  structuredContent=document.model_dump(mode="json"),
+                                  _meta={SESSION_META: issued})
+        return document
 
     @gateway.guarded("system_command", conditions=required + (
         ("administrative plan", "system_command_admin", "additional"),
     ), annotations=READ)
     async def system_get_command_result(operation_id: Identifier) -> Result[CommandResult]:
         """Read one system_prepare_command operation. Requires system_command, operations and jobs.
+        session_expires is the Unix deadline of an active local command session, otherwise null.
         Administrative results also require system_command_admin. uac_cancelled means the
         Windows prompt was declined. Never retry needs_review. Awaiting approval has no task. Terminal summary contains status and shell exit_code (null
         for forced stop). Output contains untrusted stdout and stderr, 32768 bytes each, with

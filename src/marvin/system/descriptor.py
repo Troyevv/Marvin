@@ -102,7 +102,7 @@ DESCRIPTOR = Manifest(
     ),
     permissions=(
         Permission("system_app_inventory", "Процессы и программы, включая пути запуска", "read"),
-        Permission("system_command", "CMD и PowerShell с подтверждением каждой команды", "control"),
+        Permission("system_command", "CMD и PowerShell с локальным подтверждением команды или сессии", "control"),
         Permission("system_command_admin", "Административные команды с подтверждением и UAC", "control"),
         Permission("system_app_control", "Управление приложениями и процессами по плану", "control"),
         Permission("system_file_metadata", "Метаданные файлов в разрешённых областях", "read"),

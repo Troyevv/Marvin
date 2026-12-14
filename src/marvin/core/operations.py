@@ -246,6 +246,10 @@ class Operations:
                 plan = prepared
                 steps = plan.steps
                 self.providers[plan.action].authorize(plan, epoch)
+                if isinstance(plan, CommandPlan) and plan.session_id:
+                    # Follow-ups do not occupy the bounded local approval queue.
+                    if len(self._session_work(db, plan.session_id)) >= 16:
+                        raise ValueError("queue_full")
             else:
                 scope, steps, parent = build(db)
                 if not steps:
@@ -288,6 +292,10 @@ class Operations:
                 db.execute("INSERT INTO operation_proposals VALUES (?,?,?,?,?,?)",
                     (plan.operation_id,sha(raw),proposal["id"],proposal["provider"],proposal["observed"],proposal["reason"]))
             audit(db, "operation.prepared", plan.operation_id)
+            if isinstance(plan, CommandPlan) and plan.session_id:
+                # The provider has verified this session in the same writer transaction.
+                # Never expose a follow-up as a pending local approval.
+                self._enqueue(db, plan.operation_id, sha(raw), session=True)
             return self._view(db, plan.operation_id)
 
         try:
@@ -488,11 +496,26 @@ class Operations:
                 raise ValueError("source_unavailable")
             self.proposal_check(proposal["event_id"])
 
-    def decide(self, oid, digest, allow):
+    def _enqueue(self, db, oid, digest, *, session=False):
+        task = uuid4().hex
+        db.execute(
+            "INSERT INTO jobs(id,owner,kind,params,state,created,updated) VALUES (?,?,'operation',?,'queued',?,?)",
+            (task, self.job_owner, oid, now(), now()),
+        )
+        db.execute(
+            "UPDATE operations SET state='approved',task_id=?,decision_hash=?,decision_at=? WHERE id=?",
+            (task, digest, now(), oid),
+        )
+        audit(db, "operation.session_authorized" if session else "operation.approved", oid)
+
+    def decide(self, oid, digest, allow, *, start_session=False):
         def decide(db):
             op = self._view(db, oid)
             if op.state != "awaiting_approval" or op.digest != digest:
                 raise ValueError("conflict")
+            if start_session and (not allow or not isinstance(op.plan, CommandPlan)
+                                  or op.plan.elevation or not op.plan.verification_code):
+                raise ValueError("invalid_argument")
             if not allow:
                 audit(db, "operation.denied", oid)
                 self._finish(db, oid, "cancelled", "permission_denied")
@@ -501,18 +524,35 @@ class Operations:
                 "SELECT epoch FROM operations WHERE id=?", (oid,)
             ).fetchone()[0]
             self._authorize(db, op, epoch)
-            task = uuid4().hex
-            db.execute(
-                "INSERT INTO jobs(id,owner,kind,params,state,created,updated) VALUES (?,?,'operation',?,'queued',?,?)",
-                (task, self.job_owner, oid, now(), now()),
-            )
-            db.execute(
-                "UPDATE operations SET state='approved',task_id=?,decision_hash=?,decision_at=? WHERE id=?",
-                (task, digest, now(), oid),
-            )
-            audit(db, "operation.approved", oid)
+            self._enqueue(db, oid, digest)
+            if start_session:
+                provider = self.providers["windows_command"]
+                session = provider.new_session(op.plan, epoch)
+                audit(db, "operation.session_started", oid)
+                return provider, session
 
-        self.core.run(decide)
+        # Do not publish a session before the approval and job have committed.
+        with self.core.lock:
+            opened = self.core.run(decide)
+            if opened:
+                provider, session = opened
+                provider.session = session
+
+    def _session_work(self, db, root):
+        return db.execute(
+            """SELECT id, state, task_id FROM operations WHERE owner=? AND kind='windows_command'
+               AND state IN ('approved','running') AND (id=? OR json_extract(manifest,'$.session_id')=?)""",
+            (self.profile, root, root),
+        ).fetchall()
+
+    def stop_command_session(self, db, root, reason):
+        audit(db, "operation.session_" + reason, root)
+        for oid, state, task in self._session_work(db, root):
+            if state == "running":
+                db.execute("UPDATE jobs SET cancel_requested=1 WHERE id=?", (task,))
+                audit(db, "operation.stop_requested", oid)
+            else:
+                self._finish(db, oid, "cancelled", "cancelled")
 
     def cancel(self, oid, authorize=None, remote=False):
         def stop(db):

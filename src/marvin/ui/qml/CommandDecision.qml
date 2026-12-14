@@ -35,6 +35,35 @@ ColumnLayout {
             wrapMode: Text.WrapAnywhere
         }
     }
+    Card {
+        Layout.fillWidth: true
+        visible: decision.review && !decision.admin && !!decision.operation.plan?.verification_code
+        spacing: 9
+        Txt {
+            Layout.fillWidth: true
+            strong: true
+            text: "Сверьте код с чатом · " + (decision.operation.plan?.verification_code || "")
+            color: Theme.amber
+        }
+        Txt {
+            Layout.fillWidth: true
+            text: "В течение 10 минут клиент с временным ключом сможет выполнять обычные команды без новых подтверждений. Он сможет менять файлы и обращаться к сети. Код не подтверждает личность клиента."
+        }
+        MarvinButton {
+            objectName: "approveCommandSession"
+            Layout.fillWidth: true
+            text: "Разрешить на 10 минут"
+            enabled: !!decision.operation.digest && panel.presentedDecision === decision.operation.digest
+                     && !panel.commandSession.id
+            property string pressedId: ""
+            property string pressedDigest: ""
+            onPressed: {
+                pressedId = decision.operation.plan.operation_id
+                pressedDigest = decision.operation.digest
+            }
+            onClicked: panel.startCommandSession(pressedId, pressedDigest)
+        }
+    }
     Pair {
         Layout.fillWidth: true
         visible: decision.review

@@ -32,6 +32,10 @@ EVENTS = {
     "operation.denied": "Операция отклонена",
     "operation.prepared": "План подготовлен",
     "operation.approved": "План подтверждён",
+    "operation.session_started": "Автономная сессия открыта",
+    "operation.session_authorized": "Команда разрешена в сессии",
+    "operation.session_revoked": "Автономная сессия остановлена",
+    "operation.session_expired": "Время автономной сессии истекло",
     "operation.succeeded": "Результат проверен",
     "operation.cancelled": "Операция отменена",
     "operation.failed": "Ошибка выполнения",
@@ -86,6 +90,9 @@ def history_rows(page):
                 if row["event"].startswith(("operation.", "step."))
                 else " · фоновая задача"
             )
+        if "command" in row:
+            row["title"] = "CMD" if row["title"] == "cmd" else "Windows PowerShell"
+            summary = row.pop("command")
         row["summary"] = summary
     return page
 

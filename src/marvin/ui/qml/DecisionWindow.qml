@@ -450,7 +450,7 @@ Window {
                 variant: "primary"
                 text: dialog.kind === "capture" ? "Разрешить один раз"
                       : dialog.plan.action === "windows_command" && dialog.plan.elevation
-                        ? "Запросить UAC" : "Подтвердить этот план"
+                        ? "Запросить UAC" : dialog.plan.verification_code ? "Только эту команду" : "Подтвердить этот план"
                 property string pressedId: ""
                 property string pressedDigest: ""
                 onPressed: {

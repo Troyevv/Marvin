@@ -165,6 +165,10 @@ class Management:
                     break
 
     async def disconnect(self):
+        operations = self.jobs.operations if self.jobs is not None else None
+        commands = operations.providers.get("windows_command") if operations else None
+        if commands:
+            await asyncio.to_thread(commands.stop_session)
         self.cancel.set()
         self.wake_monitor.set()
         if self.connecting:
@@ -700,6 +704,7 @@ class Management:
             case "journal_folder":
                 await self.registry.set_journal_folder(Path(cmd.path))
             case "panel_events":
+                commands = self.jobs.operations.providers.get("windows_command")
                 categories = []
                 if getattr(self, "dot", None) and not cmd.watch_id:
                     try:
@@ -720,6 +725,8 @@ class Management:
                     reference = await asyncio.to_thread(history.initiative_reference, cmd.watch_id)
                 initiative_view = await asyncio.to_thread(self.initiative_presentation, reference) if reference else {}
                 return {
+                    "command_session": await asyncio.to_thread(commands.session_state)
+                        if commands and commands.session else {},
                     "pending": await asyncio.to_thread(
                         self.jobs.operations.pending, cmd.review_id, local_details=True
                     ),
@@ -817,9 +824,14 @@ class Management:
                 transition = self.registry.temporary if temporary else self.registry.configure
                 await transition(cmd.name, cmd.running)
                 return self.module_status(module)
+            case "command_session_stop":
+                commands = self.jobs.operations.providers.get("windows_command")
+                if not commands:
+                    raise ValueError("unsupported")
+                await asyncio.to_thread(commands.session_state, stop=cmd.id)
             case "operation_decide":
                 await asyncio.to_thread(
-                    self.jobs.operations.decide, cmd.id, cmd.digest, cmd.allow
+                    self.jobs.operations.decide, cmd.id, cmd.digest, cmd.allow, start_session=cmd.start_session
                 )
                 self.jobs.wake.set()
             case "job_start":
