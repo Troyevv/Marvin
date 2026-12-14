@@ -1,0 +1,108 @@
+# #220 · selected lines from disposable guests and test runners
+004c460326fd50ed3973e86b3ef50208d384aa4a929a7e269a69eee56152ddd0  install.py
+d47e3daade58011a649f6b975f0b0734435230071ce777992f40e34228cbf01a  marvin-server-8620903830140fd014a779736c679147d6886f76.tar.gz
+
+[early/crash.log]
+Привязка маршрута обновлена. device_id=84ced758-5446-4c33-8f24-9120a07d933d
+SIGKILL before os.replace /opt/marvin-server/.next
+rc=137
+d47e3daade58011a649f6b975f0b0734435230071ce777992f40e34228cbf01a
+[early/retry.log]
+install.py: OK
+marvin-server-8620903830140fd014a779736c679147d6886f76.tar.gz: OK
+Marvin Server готов. Git SHA 8620903830140fd014a779736c679147d6886f76
+enabled
+active
+{"core":true,"policy":true,"gateway":true,"transport":"loopback","tunnel":"not_configured","linux":"running","n8n":"not_configured"}
+server_read · Чтение сведений о сервере — закрыто
+server_operations · Подготовка и сопровождение операций сервера — закрыто
+server_workflow_catalog · Чтение каталога и схем доступных workflow — закрыто
+server_workflow_read · Запуск зарегистрированных workflow чтения — закрыто
+/etc/marvin-server/marvin-route: OK
+/var/lib/marvin-server/state/access-policy.json: OK
+
+[fault/crash.log]
+device_id=5b42eadf-dd9a-4c56-bf6c-a77c0a3a231e
+SIGKILL before os.replace /opt/marvin-server/current
+rc=137
+f4d0f2b07f44fc2ccb514d2aec7ccc99286655e6
+d47e3daade58011a649f6b975f0b0734435230071ce777992f40e34228cbf01a
+[fault/retry.log]
+install.py: OK
+marvin-server-8620903830140fd014a779736c679147d6886f76.tar.gz: OK
+device_id=5b42eadf-dd9a-4c56-bf6c-a77c0a3a231e
+Marvin Server готов. Git SHA 8620903830140fd014a779736c679147d6886f76
+enabled
+active
+{"core":true,"policy":true,"gateway":true,"transport":"loopback","tunnel":"not_configured","linux":"running","n8n":"not_configured"}
+server_read · Чтение сведений о сервере — постоянно
+server_operations · Подготовка и сопровождение операций сервера — постоянно
+server_workflow_catalog · Чтение каталога и схем доступных workflow — постоянно
+server_workflow_read · Запуск зарегистрированных workflow чтения — постоянно
+owner.bin: OK
+state/access-policy.json: OK
+state/access-policy.modules.json: OK
+/etc/marvin-server/marvin-route: OK
+/etc/ssh/marvin-desktops.json: OK
+/etc/ssh/marvin-desktops.keys: OK
+
+[fault/started.log]
+Result=success
+NRestarts=2
+ActiveState=active
+active
+
+[stabilize/os.log]
+13.8
+6.12.121+deb13-cloud-amd64
+systemd 257 (257.13-1~deb13u1)
+active
+Docker Compose version 2.26.1-4
+26.1.5+dfsg1
+[stabilize/key.log]
+root root 700 .
+root root 444 encryption_key
+root root 600 encryption_key.gpg
+No tunnel credentials deployed
+gpg: AES256.CFB encrypted data
+gpg: encrypted with 1 passphrase
+Encryption key restore: byte match
+gpg: AES256.CFB encrypted data
+gpg: encrypted with 1 passphrase
+gpg: decryption failed: Bad session key
+Wrong passphrase rejected
+active
+0
+[stabilize/compose.log]
+docker.n8n.io/n8nio/n8n:3.5.6@sha256:e0ecd0ca1c41f61a26187391d562ca73b9e6e92dc3a383b546457c6ba5f7972b
+ 13e3f7a1ac03 Extracting [==========================>                        ]  122.6MB/231.4MB
+
+[stabilize/unit.log]
+test_an_old_approval_cannot_repair_a_broken_confirmation_chain (test_workflow_restore.WorkflowRestore.test_an_old_approval_cannot_repair_a_broken_confirmation_chain) ... ok
+test_bad_source_file_even_with_same_sqlite_head (test_workflow_restore.WorkflowRestore.test_bad_source_file_even_with_same_sqlite_head) ... ok
+test_clean_sqlite_is_not_evidence_of_unbroken_history (test_workflow_restore.WorkflowRestore.test_clean_sqlite_is_not_evidence_of_unbroken_history) ... ok
+test_denied_reconcile_keeps_hold (test_workflow_restore.WorkflowRestore.test_denied_reconcile_keeps_hold) ... ok
+test_different_instance_cannot_publish (test_workflow_restore.WorkflowRestore.test_different_instance_cannot_publish) ... ok
+test_live_handoff_reconciles_before_publish_without_reviving_grants (test_workflow_restore.WorkflowRestore.test_live_handoff_reconciles_before_publish_without_reviving_grants) ... ok
+test_missing_companion_does_not_prevent_core_recovery (test_workflow_restore.WorkflowRestore.test_missing_companion_does_not_prevent_core_recovery) ... ok
+test_mode_full_cannot_use_live_handoff (test_workflow_restore.WorkflowRestore.test_mode_full_cannot_use_live_handoff) ... ok
+test_newer_removal_not_resurrected (test_workflow_restore.WorkflowRestore.test_newer_removal_not_resurrected) ... ok
+test_no_witness_never_opens_a_matching_pair (test_workflow_restore.WorkflowRestore.test_no_witness_never_opens_a_matching_pair) ... ok
+test_pending_owner_decision_stays_closed (test_workflow_restore.WorkflowRestore.test_pending_owner_decision_stays_closed) ... ok
+test_prior_restore_hold_cannot_be_laundered (test_workflow_restore.WorkflowRestore.test_prior_restore_hold_cannot_be_laundered) ... ok
+test_replaced_operation_result_is_not_accepted (test_workflow_restore.WorkflowRestore.test_replaced_operation_result_is_not_accepted) ... ok
+test_second_copy_of_current_database_is_not_an_older_backup (test_workflow_restore.WorkflowRestore.test_second_copy_of_current_database_is_not_an_older_backup) ... ok
+test_unresolved_dispatch_stays_closed (test_workflow_restore.WorkflowRestore.test_unresolved_dispatch_stays_closed) ... ok
+Ran 47 tests in 243.154s
+OK
+
+[stabilize/dotred.log]
+ValueError: permission_denied
+Ran 1 test in 2.624s
+FAILED (errors=1)
+
+[stabilize/dotgreen.log]
+Ran 1 test in 2.312s
+OK
+Ran 23 tests in 36.585s
+OK
