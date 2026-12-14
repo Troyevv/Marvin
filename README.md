@@ -1,8 +1,6 @@
 <div align="center">
-  <img src="docs/design/r1.4/identity/approved/marvin-icon.svg" width="72" alt="">
-  <h1>Marvin</h1>
-  <p><strong>Управляйте ПК, следите за полётом в Elite Dangerous и подключайте ChatGPT к Windows.</strong></p>
-  <p>Найдите, что заняло диск, следите за маршрутом прямо в игре или попросите ChatGPT разобраться с задачей на вашем ПК. Вы сами выбираете, какие данные и действия ему доступны.</p>
+  <h1><img src="docs/design/r1.4/identity/approved/marvin-icon.svg" width="48" align="middle" alt=""> Marvin</h1>
+  <p><strong>Управляйте Windows и следите за полётом в Elite Dangerous.</strong><br>Подключите ChatGPT, когда нужна помощь с вашим ПК. Доступ к данным и действиям задаёте вы.</p>
   <p><a href="https://github.com/Troyevv/Marvin/releases"><strong>Скачать для Windows x64</strong></a> · <a href="#установка">Установка</a> · <a href="#что-работает-без-chatgpt">Без ChatGPT</a> · <a href="#что-даёт-подключение">Подключение</a> · <a href="#статус-поставки">Статус поставки</a></p>
 </div>
 
