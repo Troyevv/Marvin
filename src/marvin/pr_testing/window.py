@@ -1,5 +1,6 @@
 """Local acceptance window, launched from the installed panel."""
 
+from marvin.core.language import entrypoint
 from marvin.ui.language import qt_tr
 from pathlib import Path
 from datetime import datetime, timezone
@@ -365,10 +366,11 @@ class Acceptance(QObject):
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(session.REPORT)))
 
 
+@entrypoint
 def main():
     app = QApplication([])
     from marvin.ui.language import install
-    from marvin.core.language import resolve
+    from marvin.core.language import LOCALES, current, resolve
     install(resolve(tx.PROFILE))
     if not tx.installed():
         raise SystemExit(qt_tr("pr_testing.window", "Installed Marvin required"))
@@ -378,6 +380,7 @@ def main():
         with session.workspace() as temp:
             panel = Acceptance(token, sys.argv[1], Path(temp))
             engine = QQmlApplicationEngine()
+            engine.setUiLanguage(LOCALES[current()])
             engine.rootContext().setContextProperty("panel", panel)
             engine.load(QUrl.fromLocalFile(str(Path(__file__).resolve().parents[1] / "ui/qml/PrTesting.qml")))
             if not engine.rootObjects():

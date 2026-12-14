@@ -1,6 +1,6 @@
 """Owner-only provisioning via the existing Debian installer, never via MCP."""
 
-from marvin.core.language import tr
+from marvin.core.language import entrypoint, tr
 
 import os
 import secrets
@@ -149,9 +149,11 @@ def configure_ssh():
     return ports[0]
 
 
+@entrypoint
 def console(account, server):
     from marvin.core import language
-    language.activate(language.resolve(Path("/var/lib/marvin-server/state")))
+    profile = language.server_profile()
+    language.activate(language.resolve(profile) if (profile / language.FILE).is_file() else "ru")
     import pwd
 
     try:

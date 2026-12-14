@@ -27,9 +27,11 @@ from .service import get, put
 from .sources import LEGACY, PERMISSIONS, SOURCE, Source, companion
 
 
-CONNECTION_PROMPT = (
-    tr("dot.proactive", "Check the Dot task for marvin.context.significant_event. Request events/subscribe in that task without a duplicate or schedule. Editing text does not confirm subscription. Report if registration is unavailable. Do not start Codex or operations on connection. For an event, start with dot_investigate_event, use relevant reads on this device or checks if unavailable. Return timestamped facts, gaps and a recommendation via marvin_show_message with initiative and Rich Response.")
-)
+def connection_prompt():
+    return tr("dot.proactive", "Check the Dot task for marvin.context.significant_event. Request events/subscribe in that task without a duplicate or schedule. Editing text does not confirm subscription. Report if registration is unavailable. Do not start Codex or operations on connection. For an event, start with dot_investigate_event, use relevant reads on this device or checks if unavailable. Return timestamped facts, gaps and a recommendation via marvin_show_message with initiative and Rich Response.")
+
+CONNECTION_PROMPT = connection_prompt()
+
 
 Effort = Literal["low", "medium", "high", "xhigh"]
 PRIORITIES = ("normal", "important", "critical")

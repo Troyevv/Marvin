@@ -19,7 +19,9 @@ count = 611 if args.parse_args().long else 61
 
 app = QApplication([])
 fixture = FlightFixture("marvin")
+from marvin.ui.language import install
 engine = QQmlApplicationEngine()
+install("ru", engine)
 engine.rootContext().setContextProperty("panel", fixture)
 component = QQmlComponent(
     engine, QUrl.fromLocalFile(str(Path("src/marvin/ui/qml/FlightCommand.qml").resolve()))

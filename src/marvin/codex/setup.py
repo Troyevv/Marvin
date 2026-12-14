@@ -14,7 +14,13 @@ from .app_server import ERRORS
 from .installation import install
 
 from marvin.core.onboarding import project_preview
-TEST_PROMPT = tr("codex.setup", "How many letters are in the word Marvin? Reply with one number.")
+
+
+def test_prompt():
+    return tr("codex.setup", "How many letters are in the word Marvin? Reply with one number.")
+
+TEST_PROMPT = test_prompt()
+
 TEXT_TYPES = {".txt", ".md", ".rst", ".csv", ".py", ".js", ".ts", ".cpp", ".h", ".qml"}
 
 
@@ -202,7 +208,7 @@ class Setup:
             await self.store(test=key, task="")
             self.test_key, self.test_task = key, ""
 
-        prompt, authorize = TEST_PROMPT, None
+        prompt, authorize = test_prompt(), None
         if preview_id:
             if not self.preview or self.preview["id"] != preview_id:
                 raise ValueError(tr("codex.setup", "Select and verify the snippet again."))

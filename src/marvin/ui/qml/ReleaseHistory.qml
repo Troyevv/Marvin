@@ -131,6 +131,12 @@ ColumnLayout {
                 Txt { text: journal.dateLabel(journal.selection.date); size: 18; color: Theme.muted }
                 MarvinButton { variant: "link"; glyph: journal.expanded ? "caret-down" : "caret-right"; text: journal.expanded ? qsTranslate("ReleaseHistory", "Collapse") : qsTranslate("ReleaseHistory", "Expand"); onClicked: journal.select(journal.selection.version) }
             }
+            MarvinButton {
+                visible: journal.expanded && journal.entries.some(row => !!row.original)
+                text: qsTranslate("ReleaseHistory", "Original release notes")
+                variant: "link"
+                onClicked: panel.link("https://github.com/Troyevv/Marvin/releases/tag/" + encodeURIComponent(journal.selection.version))
+            }
             Repeater {
                 model: journal.expanded ? journal.entries.filter(r => !!r.message) : []
                 delegate: Txt { required property var modelData; Layout.fillWidth: true; text: modelData.message; color: Theme.muted; size: 17 }

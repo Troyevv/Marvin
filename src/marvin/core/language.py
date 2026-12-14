@@ -5,9 +5,9 @@ import json
 import locale
 import logging
 import os
-from functools import cache
+import stat
+from functools import cache, wraps
 from pathlib import Path
-
 
 
 LOCALES = {"ru": "ru_RU", "en": "en_US"}
@@ -35,9 +35,23 @@ def save(profile, code):
     atomic_write(profile / FILE, json.dumps({"language": code}).encode())
 
 
+def server_profile(profile=Path("/var/lib/marvin-server/state")):
+    # The two systemd identities can read this non-secret, root-owned preference.
+    # Neither needs access to the other's private data or credentials.
+    installation = Path("/opt/marvin-server")
+    if profile == Path("/var/lib/marvin-server/state") and (installation / FILE).is_file():
+        return installation
+    return profile
+
+
 def resolve(profile, *, initialize=False):
     try:
-        code = json.loads((profile / FILE).read_bytes())["language"]
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        with os.fdopen(os.open(profile / FILE, flags), "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 1024:
+                raise ValueError("invalid language file")
+            code = json.loads(stream.read(1025))["language"]
         if code not in LOCALES:
             raise ValueError
         return code
@@ -65,6 +79,19 @@ def activate(code):
         raise ValueError("unsupported language")
     _active = code
     refresh()
+
+
+def entrypoint(main):
+    """An embedded CLI invocation must not change its caller's language."""
+    @wraps(main)
+    def wrapped(*args, **kwargs):
+        previous = current()
+        try:
+            return main(*args, **kwargs)
+        finally:
+            if current() != previous:
+                activate(previous)
+    return wrapped
 
 
 def current():

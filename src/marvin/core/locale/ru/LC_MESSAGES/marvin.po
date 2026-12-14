@@ -1978,6 +1978,10 @@ msgctxt "mcp.gateway"
 msgid "Event expired."
 msgstr "Срок актуальности события истёк."
 
+msgctxt "edgpt.report"
+msgid "Exact scope from the sessions list"
+msgstr "Точное значение scope из списка sessions"
+
 msgctxt "edgpt.live"
 msgid "Exobiologist"
 msgstr "Экзобиолог"
@@ -1990,9 +1994,17 @@ msgctxt "edgpt.journal"
 msgid "Expected JSON object"
 msgstr "Ожидался объект JSON"
 
+msgctxt "server.check"
+msgid "Expected Server not found"
+msgstr "Нет ожидаемого Server"
+
 msgctxt "pr_testing.session"
 msgid "Expected an isolated profile copy"
 msgstr "Ожидалась изолированная копия профиля"
+
+msgctxt "server.check"
+msgid "Expected result missing for "
+msgstr "Нет ожидаемого результата "
 
 msgctxt "edgpt.ranks"
 msgid "Expert"
@@ -2005,6 +2017,18 @@ msgstr "Срок истёк · исход неизвестен"
 msgctxt "mcp.gateway"
 msgid "Expired. Prepare a new plan."
 msgstr "Срок истёк. Подготовьте новый план."
+
+msgctxt "edgpt.live"
+msgid "Exploration"
+msgstr "Исследования"
+
+msgctxt "edgpt.live_cards"
+msgid "Exploration"
+msgstr "Исследования"
+
+msgctxt "edgpt.panel"
+msgid "Exploration"
+msgstr "Исследования"
 
 msgctxt "edgpt.science"
 msgid "Exploration target"
@@ -2758,6 +2782,10 @@ msgctxt "updates.transaction"
 msgid "Marvin Recovery.lnk"
 msgstr "Восстановление Marvin.lnk"
 
+msgctxt "server.ready"
+msgid "Marvin Server is not ready at 127.0.0.1:8766"
+msgstr "Marvin Server не готов на 127.0.0.1:8766"
+
 msgctxt "server.operator"
 msgid "Marvin Server permissions and registrations"
 msgstr "Права и регистрации Marvin Server"
@@ -3285,6 +3313,10 @@ msgctxt "codex.setup"
 msgid "Only UTF-8 text can be shared."
 msgstr "Для передачи доступен текст UTF-8."
 
+msgctxt "edgpt.report"
+msgid "Only newly published live changes"
+msgstr "Только впервые опубликованные live-изменения"
+
 msgctxt "updates.transaction"
 msgid "Open Marvin Recovery from Start."
 msgstr "Откройте «Восстановление Marvin» из меню «Пуск»."
@@ -3444,6 +3476,10 @@ msgstr "Пакет проверен и готов к установке."
 msgctxt "edgpt.outfitting"
 msgid "Paint Job"
 msgstr "Окраска"
+
+msgctxt "pr_testing.reviews"
+msgid "Passed"
+msgstr "Пройдено"
 
 msgctxt "edgpt.player_labels"
 msgid "Passenger transport"
@@ -3991,18 +4027,6 @@ msgctxt "pr_testing.session"
 msgid "Requires installed Marvin"
 msgstr "Режим доступен в установленной версии Marvin"
 
-msgctxt "edgpt.live"
-msgid "Exploration"
-msgstr "Исследования"
-
-msgctxt "edgpt.live_cards"
-msgid "Exploration"
-msgstr "Исследования"
-
-msgctxt "edgpt.panel"
-msgid "Exploration"
-msgstr "Исследования"
-
 msgctxt "codex.app_server"
 msgid "Response code differs from the test window code."
 msgstr "Код из ответа отличается от кода тестового окна."
@@ -4272,6 +4296,10 @@ msgctxt "codex.module"
 msgid "Screenshot exceeds Desktop limit."
 msgstr "Размер снимка превышает предел Desktop."
 
+msgctxt "server.check"
+msgid "Secret found in diagnostics"
+msgstr "Секрет в диагностике"
+
 msgctxt "server.pairing"
 msgid "Secret response. Share only with the specified Desktop and clear the clipboard."
 msgstr "Секретный ответ. Передайте только на указанный Desktop и очистите буфер обмена."
@@ -4476,6 +4504,18 @@ msgstr "Источник недоступен"
 msgctxt "codex.module"
 msgid "Source unavailable."
 msgstr "Источник недоступен."
+
+msgctxt "edgpt.report"
+msgid "Specify --scope from the sessions report."
+msgstr "Укажите --scope из отчёта sessions."
+
+msgctxt "edgpt.report"
+msgid "Specify --session from the sessions report."
+msgstr "Укажите --session из отчёта sessions."
+
+msgctxt "edgpt.report"
+msgid "Specify --start and --end with time zones."
+msgstr "Укажите --start и --end с часовым поясом."
 
 msgctxt "server.__main__"
 msgid "Specify --workflows"
@@ -4708,6 +4748,10 @@ msgctxt "core.tunnel"
 msgid "The init command failed to create a Marvin profile (code {0}). Check Tunnel ID and profile write permissions."
 msgstr "Команда init не создала профиль Marvin (код {0}). Проверьте Tunnel ID и права записи в профиль."
 
+msgctxt "server.backup"
+msgid "The snapshot belongs to a different device"
+msgstr "Другое устройство в снимке"
+
 #, python-brace-format
 msgctxt "codex.app_server"
 msgid "The verified protocol requires Codex CLI {0}."
@@ -4785,10 +4829,6 @@ msgctxt "edgpt.live_cards"
 msgid "Travelled"
 msgstr "Пройдено"
 
-msgctxt "pr_testing.reviews"
-msgid "Passed"
-msgstr "Пройдено"
-
 msgctxt "server.__main__"
 msgid "Trusted n8n registration settings directory"
 msgstr "Доверенный каталог настроек регистрации n8n"
@@ -4820,6 +4860,14 @@ msgstr "Магнат"
 msgctxt "edgpt.live_cards"
 msgid "USED"
 msgstr "ИЗРАСХОДОВАНО"
+
+msgctxt "edgpt.report"
+msgid "UTC end time (exclusive)"
+msgstr "Конец интервала UTC исключительно"
+
+msgctxt "edgpt.report"
+msgid "UTC start time (inclusive)"
+msgstr "Начало интервала UTC включительно"
 
 msgctxt "updates.result"
 msgid "Unavailable"
@@ -5567,6 +5615,11 @@ msgstr "{0} мин"
 msgctxt "server.n8n.owner"
 msgid "{0} · revision {1}"
 msgstr "{0} · редакция {1}"
+
+#, python-brace-format
+msgctxt "server.check"
+msgid "{command} exited with code {returncode}"
+msgstr "{command} завершился с кодом {returncode}"
 
 #, python-brace-format
 msgctxt "edgpt.edexo.__init__"

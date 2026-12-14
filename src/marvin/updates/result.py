@@ -12,7 +12,8 @@ def NAMES():
     return {"media": tr("updates.result", "Media"), "system": tr("updates.result", "System"), "desktop": tr("updates.result", "Desktop"), "edgpt": "EDGPT", "dot": "Dot", "codex": "Codex", "core": tr("updates.result", "Core")}
 
 
-DOT = (tr("updates.result", "Requests"), tr("updates.result", "Summaries"), tr("updates.result", "Initiative"))
+def dot_labels():
+    return (tr("updates.result", "Requests"), tr("updates.result", "Summaries"), tr("updates.result", "Initiative"))
 
 
 @messages
@@ -140,7 +141,7 @@ def present(op, current, core, ui, profile, stores, modules, tunnel, subscriptio
         elif all(state == "off" for state, _ in channels):
             add(tr("updates.result", "Dot subscriptions"), "off", tr("updates.result.variant", "Not configured"))
         else:
-            for name, (state, label) in zip(DOT, channels):
+            for name, (state, label) in zip(dot_labels(), channels):
                 add("Dot · " + name, state, label, "dot" if state == "error" else "")
 
     outcome = op["outcome"]

@@ -31,7 +31,9 @@ def capture(output):
                        build=build.model_dump(), checklist=checks, freshness="current", reason="ZIP готов",
                        ready=True, canLaunch=True)
             panel = window.Acceptance("local", theme, session.ROOT)
+            from marvin.ui.language import install
             engine = QQmlApplicationEngine()
+            install("ru", engine)
             engine.rootContext().setContextProperty("panel", panel)
             engine.load(QUrl.fromLocalFile(str(Path(window.__file__).resolve().parents[1]/"ui/qml/PrTesting.qml")))
             view = engine.rootObjects()[0]

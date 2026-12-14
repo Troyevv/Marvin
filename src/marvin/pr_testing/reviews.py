@@ -14,9 +14,16 @@ from pydantic import Field, PositiveInt, model_validator
 from marvin.core.config import Model, atomic_write
 from .artifacts import Build, REPO
 
-MARKS = (tr("pr_testing.reviews", "Not tested"), tr("pr_testing.reviews", "Passed"), tr("pr_testing.reviews", "Failed"))
+
+def marks():
+    return (tr("pr_testing.reviews", "Not tested"), tr("pr_testing.reviews", "Passed"), tr("pr_testing.reviews", "Failed"))
+
+
 OUTCOMES = ("Принято", "Нужны исправления", "Без решения")
-MANUAL = tr("pr_testing.reviews", "Manually tested scenarios")
+
+
+def manual():
+    return tr("pr_testing.reviews", "Manually tested scenarios")
 
 
 @messages
@@ -100,7 +107,7 @@ class Attempt(Model):
             f"SHA-256 Portable: {self.payload}",
             tr("pr_testing.reviews", "Revision status at recording: {0} · {1}").format(FRESH[self.freshness], self.updated),
             "", tr("pr_testing.reviews", "Test results"),
-            *(f"- {clean(i.text or MANUAL)} — {MARKS[i.mark]}" + (" · " + clean(i.note) if i.note else "")
+            *(f"- {clean(i.text or manual())} — {marks()[i.mark]}" + (" · " + clean(i.note) if i.note else "")
               for i in self.items),
             "", tr("pr_testing.reviews", "General comments: ") + (clean(self.notes) or tr("pr_testing.reviews", "none")),
             tr("pr_testing.reviews", "Verdict: ") + (outcome_label(self.outcome) or tr("pr_testing.reviews", "Draft")),

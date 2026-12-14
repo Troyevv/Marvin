@@ -1,6 +1,6 @@
 """Run the headless Core in the foreground with local MCP."""
 
-from marvin.core.language import tr
+from marvin.core.language import entrypoint, tr
 
 import argparse
 import asyncio
@@ -53,12 +53,13 @@ async def serve(core, port, systemd, directory=None, provision=False, admin=None
         await server.serve(sockets=[listener])
 
 
+@entrypoint
 def main():
     from marvin.core import language
     initial = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     initial.add_argument("--profile", type=Path, default=Path("/var/lib/marvin-server/state"))
     profile = initial.parse_known_args()[0].profile
-    language.activate(language.resolve(profile))
+    language.activate(language.resolve(language.server_profile(profile)))
     parser = argparse.ArgumentParser(description=tr("server.__main__", "Start Marvin Server Core"))
     parser.add_argument("--profile", required=True, type=Path, help=tr("server.__main__", "Separate Marvin Server directory"))
     parser.add_argument("--systemd", action="store_true", help="LoadCredential=marvin-route, 127.0.0.1:8766")
@@ -88,7 +89,7 @@ def main():
 
     try:
         with open_core(args.profile, create=not args.systemd) as core:
-            if not (args.profile / language.FILE).exists():
+            if language.server_profile(args.profile) == args.profile and not (args.profile / language.FILE).exists():
                 language.save(args.profile, language.current())
             policy_socket = args.profile.absolute().parent / "operator.sock" if args.systemd else None
             asyncio.run(serve(core, port, args.systemd, args.workflows, args.provision_workflows,

@@ -1,5 +1,6 @@
 """Keep translators alive for the lifetime of each Qt application."""
 
+from functools import cache
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QLibraryInfo, QTranslator
@@ -9,6 +10,9 @@ from marvin.core import language
 
 def install(code, engine=None):
     app = QCoreApplication.instance()
+    if app is None:
+        language.activate(code)
+        return
     for translator in getattr(app, "_marvin_translators", ()):
         app.removeTranslator(translator)
     language.activate(code)
@@ -34,9 +38,6 @@ def qt_tr(context, source):
         return QCoreApplication.translate(context, source)
     # UI helpers can be used before the application is created.
     return _catalog(language.current()).translate(context, source) or source
-
-
-from functools import cache
 
 
 @cache

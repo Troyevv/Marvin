@@ -1,5 +1,7 @@
 """Local acceptance reader. Opens an existing EDGPT archive in SQLite read-only mode."""
 
+from marvin.core import language
+from marvin.core.language import tr
 import argparse
 import json
 from contextlib import closing
@@ -18,7 +20,9 @@ class Archive:
         return closing(sql.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True))
 
 
+@language.entrypoint
 def main():
+    language.activate(language.system_language())
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument(
@@ -34,18 +38,19 @@ def main():
             *SECTIONS,
         ],
     )
-    parser.add_argument("--scope", help="Точное значение scope из списка sessions")
+    parser.add_argument("--scope", help=tr("edgpt.report", "Exact scope from the sessions list"))
     parser.add_argument("--session")
-    parser.add_argument("--start", help="Начало интервала UTC включительно")
-    parser.add_argument("--end", help="Конец интервала UTC исключительно")
+    parser.add_argument("--start", help=tr("edgpt.report", "UTC start time (inclusive)"))
+    parser.add_argument("--end", help=tr("edgpt.report", "UTC end time (exclusive)"))
     parser.add_argument("--limit", type=int, default=100)
     parser.add_argument("--offset", type=int, default=0)
     parser.add_argument(
         "--live-only",
         action="store_true",
-        help="Только впервые опубликованные live-изменения",
+        help=tr("edgpt.report", "Only newly published live changes"),
     )
     args = parser.parse_args()
+    language.activate(language.resolve(args.archive.parent))
     game = GameData(Archive(args.archive))
     if args.report == "sessions":
         result = game.scopes()
@@ -64,15 +69,15 @@ def main():
         if not scope:
             scopes = {row["scope"] for row in game.scopes()["sessions"]}
             if len(scopes) != 1:
-                parser.error("Укажите --scope из отчёта sessions.")
+                parser.error(tr("edgpt.report", "Specify --scope from the sessions report."))
             scope = scopes.pop()
         if args.report == "summary":
             if not args.session:
-                parser.error("Укажите --session из отчёта sessions.")
+                parser.error(tr("edgpt.report", "Specify --session from the sessions report."))
             result = game.session_summary(scope, args.session)
         elif args.report == "period":
             if not args.start or not args.end:
-                parser.error("Укажите --start и --end с часовым поясом.")
+                parser.error(tr("edgpt.report", "Specify --start and --end with time zones."))
             result = game.period_summary(scope, args.start, args.end)
         elif args.report == "history":
             result = game.history(

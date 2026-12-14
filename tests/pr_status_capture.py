@@ -38,7 +38,9 @@ def capture(root):
         rows.extend(artifacts.catalog(fixture.root))
         for theme in ("marvin", "covas"):
             panel = window.Acceptance("local",theme,fixture.root)
+            from marvin.ui.language import install
             engine = QQmlApplicationEngine()
+            install("ru", engine)
             engine.rootContext().setContextProperty("panel",panel)
             engine.load(QUrl.fromLocalFile(str(Path(window.__file__).resolve().parents[1]/"ui/qml/PrTesting.qml")))
             view=engine.rootObjects()[0]

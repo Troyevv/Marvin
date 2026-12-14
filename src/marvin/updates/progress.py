@@ -106,13 +106,14 @@ def main():
     startup_trace.mark("viewer.start")
     app = QGuiApplication([])
     from marvin.ui.language import install
-    from marvin.core.language import resolve
+    from marvin.core.language import LOCALES, current, resolve
     from .transaction import PROFILE
     install(resolve(PROFILE))
     theme, phase, *extra = sys.argv[1:]
     progress = Progress(theme, phase, json.loads(extra[0]) if extra else {},
                         float(extra[1]) if extra else None)
     engine = QQmlApplicationEngine()
+    engine.setUiLanguage(LOCALES[current()])
     engine.rootContext().setContextProperty("panel", progress)
     trace_phase("viewer.loading", phase)
     engine.load(QUrl.fromLocalFile(str(Path(__file__).resolve().parents[1] / "ui/qml/InstallProgress.qml")))

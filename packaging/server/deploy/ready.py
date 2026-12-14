@@ -1,5 +1,8 @@
 """Bounded startup check for systemd. Never forward proxy environment or credentials."""
 
+from marvin.core import language
+from marvin.core.language import tr
+
 import json
 import sys
 import time
@@ -23,8 +26,9 @@ def ready():
 
 
 if __name__ == "__main__":
+    language.activate(language.resolve(language.server_profile()))
     deadline = time.monotonic() + (120 if sys.argv[1:] == ["--cold-start"] else 45)
     while not ready():
         if time.monotonic() >= deadline:
-            raise SystemExit("Marvin Server не готов на 127.0.0.1:8766")
+            raise SystemExit(tr("server.ready", "Marvin Server is not ready at 127.0.0.1:8766"))
         time.sleep(0.5)

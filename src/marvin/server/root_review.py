@@ -115,7 +115,8 @@ class Reviewer:
 if __name__ == "__main__":
     creds = Path(os.environ["CREDENTIALS_DIRECTORY"])
     from marvin.core import language
-    language.activate(language.resolve(creds))
+    profile = language.server_profile()
+    language.activate(language.resolve(profile) if (profile / language.FILE).is_file() else "ru")
     settings = json.loads((creds / "review.json").read_bytes())
     app = Reviewer(settings["origin"], settings["owner"])
     uvicorn.run(app, host=private(settings["bind"]), port=origin(settings["origin"]).port or 443,

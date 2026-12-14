@@ -44,7 +44,7 @@ FlightFrame {
             id:field;width:parent.width-5;spacing:root.compact?7:12
             RowLayout {
                 Note {text:qsTranslate("FlightSurface", "GENETIC SAMPLER");size:root.compact?12:14;font.letterSpacing:.7;color:FlightTheme.bright}
-                Txt {visible:field.width>280;text:"SCAN ORGANIC";size:11;color:FlightTheme.muted}
+                Txt {visible:field.width>280;text:qsTranslate("FlightSurface", "SCAN ORGANIC");size:11;color:FlightTheme.muted}
             }
             RowLayout {
                 Layout.fillWidth:true;spacing:root.compact?4:12

@@ -1,7 +1,7 @@
 """Local policy and registration commands for the running Server."""
 
 from marvin.core.language import descriptor
-from marvin.core.language import tr
+from marvin.core.language import entrypoint, tr
 
 import argparse
 import asyncio
@@ -216,9 +216,11 @@ def policy_command(opts):
                "denied": tr("server.operator", "Permission revoked")}[result["scope"]], result["grant"])
 
 
+@entrypoint
 def main():
     from marvin.core import language
-    language.activate(language.resolve(POLICY_SOCKET.parent / "state"))
+    profile = language.server_profile()
+    language.activate(language.resolve(profile) if (profile / language.FILE).is_file() else "ru")
     parser = argparse.ArgumentParser(description=tr("server.operator", "Marvin Server permissions and registrations"))
     parser.add_argument("--socket", type=Path)
     groups = parser.add_subparsers(dest="group", required=True)

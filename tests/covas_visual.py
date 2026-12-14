@@ -258,7 +258,9 @@ def capture(profile, output):
     panel = FlightFixture(profile)
     messages = []
     old_handler = qInstallMessageHandler(lambda kind, context, message: messages.append(message))
+    from marvin.ui.language import install
     engine = QQmlApplicationEngine()
+    install("ru", engine)
     engine.rootContext().setContextProperty("panel", panel)
     directory = Path(__file__).resolve().parents[1] / "src/marvin/ui/qml"
     components = []

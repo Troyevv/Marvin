@@ -2870,6 +2870,14 @@
         <source>Hide details</source>
         <translation>Свернуть подробности</translation>
     </message>
+<message>
+    <source>Issues</source>
+    <translation>Задачи</translation>
+  </message>
+<message>
+    <source>Pull requests</source>
+    <translation>Запросы на слияние</translation>
+  </message>
 </context>
 <context>
     <name>DotInitiative</name>
@@ -7575,6 +7583,10 @@ Base price excluding bonuses</source>
         <translation>Journal · Status · EDEXO
 Базовая цена без бонусов</translation>
     </message>
+<message>
+    <source>SCAN ORGANIC</source>
+    <translation>ОРГАНИКА</translation>
+  </message>
 </context>
 <context>
     <name>FlightTheme</name>
@@ -8277,15 +8289,7 @@ Base price excluding bonuses</source>
         <source> s</source>
         <translation> с</translation>
     </message>
-    <message>
-        <source>h</source>
-        <translation>ч</translation>
-    </message>
-    <message>
-        <source>min</source>
-        <translation>мин</translation>
-    </message>
-</context>
+    </context>
 <context>
     <name>InitiativeSettings</name>
     <message>
@@ -13215,6 +13219,10 @@ Last step  </source>
         <source>Next changes</source>
         <translation>Следующие изменения</translation>
     </message>
+<message>
+    <source>Original release notes</source>
+    <translation>Исходные примечания к выпуску</translation>
+  </message>
 </context>
 <context>
     <name>ResponseChart</name>

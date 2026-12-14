@@ -1,6 +1,6 @@
 """Offline recovery of one Linux server profile from a trusted Store.backup snapshot."""
 
-from marvin.core.language import tr
+from marvin.core.language import entrypoint, tr
 
 import argparse
 import ctypes
@@ -399,11 +399,12 @@ def recover(profile: Path, backup: Path, *, mode: str, device_id: str, sha256: s
         return candidate if existing else None
 
 
+@entrypoint
 def main():
     from marvin.core import language
     initial = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     initial.add_argument("--profile", type=Path, default=Path("/var/lib/marvin-server/state"))
-    language.activate(language.resolve(initial.parse_known_args()[0].profile))
+    language.activate(language.resolve(language.server_profile(initial.parse_known_args()[0].profile)))
     parser = argparse.ArgumentParser(description=tr("server.recovery", "Recover stopped Marvin Server"))
     parser.add_argument("--profile", required=True, type=Path)
     parser.add_argument("--backup", type=Path)

@@ -84,8 +84,8 @@ ColumnLayout {
             }
         }
         SectionTitle { Layout.fillWidth: true; title: qsTranslate("DotDiscoveries", "Match check") }
-        Pair { Layout.fillWidth: true; label: "Issues"; value: list.checks[detail.f.open_issues] || "—" }
-        Pair { Layout.fillWidth: true; label: "Pull requests"; value: list.checks[detail.f.open_prs] || "—" }
+        Pair { Layout.fillWidth: true; label: qsTranslate("DotDiscoveries", "Issues"); value: list.checks[detail.f.open_issues] || "—" }
+        Pair { Layout.fillWidth: true; label: qsTranslate("DotDiscoveries", "Pull requests"); value: list.checks[detail.f.open_prs] || "—" }
         Pair { Layout.fillWidth: true; label: qsTranslate("DotDiscoveries", "Codex tasks"); value: list.checks[detail.f.active_tasks] || "—" }
         Txt { visible: !!list.selected?.handoff; Layout.fillWidth: true; text: qsTranslate("DotDiscoveries", "Marvin’s text-only Codex cannot access the repository or create PRs. The task was saved for manual use.") }
         MarvinButton { visible: !!list.selected?.handoff; text: qsTranslate("DotDiscoveries", "Copy task"); onClicked: panel.copy(list.selected.handoff) }

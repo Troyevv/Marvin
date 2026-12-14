@@ -1,6 +1,6 @@
 """Per-profile bootstrap shared by development and packaged entry points."""
 
-from marvin.core.language import tr
+from marvin.core.language import entrypoint, tr
 
 import argparse
 import asyncio
@@ -325,10 +325,10 @@ class Management:
                 raise ValueError(tr("runtime", "GitHub connection changed. Reopen list."))
             await asyncio.to_thread(engine.configure, {}, add_repositories=selection.repositories)
         if cmd.action == "connect_initiative":
-            from .dot.proactive import CONNECTION_PROMPT
+            from .dot.proactive import connection_prompt
             status = engine.describe()
             if status["state"] not in {"registered", "approved", "verifying"} and not status["pending_url"]:
-                await self.requests.submit(CONNECTION_PROMPT, initiative_setup=True)
+                await self.requests.submit(connection_prompt(), initiative_setup=True)
         if cmd.action in {"discovery_defer","discovery_delete","discovery_send"}:
             await asyncio.to_thread(engine.discoveries.decide,cmd.key,cmd.action.removeprefix("discovery_"))
         if cmd.action == "initiative_settings":
@@ -1204,6 +1204,7 @@ def default_profile(dev):
     return profile_home() / "user"
 
 
+@entrypoint
 def main():
     from .core import language
     language.activate(language.system_language())
@@ -1253,7 +1254,9 @@ def main():
             except FileNotFoundError:
                 os.environ.pop("MARVIN_UPDATE_PROBE")
     from .updates.admin import handoff
-    language.activate(language.resolve(profile))
+    # A probe always represents an existing, possibly pre-language installation.
+    probe = os.environ.get("MARVIN_UPDATE_PROBE") and profile == update_tx.PROFILE
+    language.activate("ru" if probe and not (profile / language.FILE).exists() else language.resolve(profile))
     if handoff(args, profile, managed):
         return
     if args.dev:
@@ -1344,7 +1347,8 @@ def main():
         raise RuntimeError(tr("runtime", "Profile busy and runtime unresponsive"))
     try:
         from .core import language
-        language.activate(language.resolve(profile, initialize=not os.environ.get("MARVIN_UPDATE_PROBE")))
+        if not os.environ.get("MARVIN_UPDATE_PROBE"):
+            language.activate(language.resolve(profile, initialize=True))
         handler = RotatingFileHandler(
             profile / "runtime.log", maxBytes=512000, backupCount=3, encoding="utf8"
         )

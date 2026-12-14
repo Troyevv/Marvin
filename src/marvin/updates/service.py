@@ -213,7 +213,11 @@ class Updates:
             result = tx.read(path)
             installed = tx.read(tx.WORK / "installed.json")
             op = result.get("operation")
-            if op is None and result.get("message") == tr("updates.service", "Update installed"):
+            from marvin.core.language import catalog
+            if op is None and result.get("message") in {
+                "Update installed", catalog("ru").pgettext("updates.service", "Update installed"),
+                tr("updates.service", "Update installed"),
+            }:
                 last = UUID(tx.read(tx.WORK / "last.json")["id"]).hex
                 receipt = tx.read(tx.WORK / last / "news.json")
                 if receipt["sha256"] != installed["sha256"]:

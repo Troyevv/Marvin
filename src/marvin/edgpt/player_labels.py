@@ -30,7 +30,7 @@ def utc_time(value):
     try:
         dt = datetime.fromisoformat(value)
         if dt.tzinfo:
-            return dt.astimezone(UTC).strftime("%d.%m.%Y · %H:%M UTC")
+            return dt.astimezone(UTC).strftime("%d.%m.%Y · %H:%M UTC" if current() == "ru" else "%Y-%m-%d · %H:%M UTC")
     except (TypeError, ValueError, OverflowError):
         pass
     return ""

@@ -22,7 +22,7 @@ DotNumber {
     valueFromText: function(text, locale) {
         if (format !== "duration") return parseInt(text, 10)
         const values = text.match(/(\d+)\s*(ч|мин|с|h|min|s)/g) || []
-        return values.reduce((n, part) => n + parseInt(part, 10) * (part.endsWith(qsTranslate("InitiativeNumber", "h")) ? 3600 : part.endsWith(qsTranslate("InitiativeNumber", "min")) ? 60 : 1), 0)
+        return values.reduce((n, part) => n + parseInt(part, 10) * (/(ч|h)$/.test(part) ? 3600 : /(мин|min)$/.test(part) ? 60 : 1), 0)
     }
     Component.onCompleted: contentItem.inputMethodHints = Qt.ImhNone
 }

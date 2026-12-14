@@ -1,6 +1,6 @@
 """Packaged Windows entry point for the shared application bootstrap."""
 
-from marvin.core.language import tr
+from marvin.core.language import entrypoint, tr
 
 import ctypes
 import multiprocessing
@@ -16,7 +16,10 @@ if __name__ == "__mp_main__" and os.environ.get("MARVIN_QA_PANEL_TRACE"):
     begin(os.environ["MARVIN_QA_PANEL_TRACE"])
 
 
+@entrypoint
 def launch():
+    from .core import language
+    language.activate(language.system_language())
     log_dir = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Marvin"
     log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_dir / "launcher.log"

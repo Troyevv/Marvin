@@ -1,5 +1,8 @@
 """Snapshot a stopped service as its own UID, including committed WAL pages."""
 
+from marvin.core import language
+from marvin.core.language import tr
+
 import hashlib
 import os
 import sys
@@ -28,7 +31,7 @@ def backup(profile):
         # Recovery accepts only a standalone snapshot.
         with closing(sql.connect(target.as_uri() + "?immutable=1", uri=True)) as copy:
             if check_device(copy) != device:
-                raise ValueError("Другое устройство в снимке")
+                raise ValueError(tr("server.backup", "The snapshot belongs to a different device"))
         with target.open("rb") as stream:
             os.fsync(stream.fileno())
             checksum = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -44,4 +47,5 @@ def backup(profile):
 
 
 if __name__ == "__main__":
+    language.activate(language.resolve(language.server_profile()))
     backup(Path(sys.argv[1]))

@@ -2098,8 +2098,8 @@ class RuntimePanel(QObject):
 
     @Slot()
     def copyInitiativeSetup(self):
-        from marvin.dot.proactive import CONNECTION_PROMPT
-        self.copy(CONNECTION_PROMPT)
+        from marvin.dot.proactive import connection_prompt
+        self.copy(connection_prompt())
 
     @Slot(str)
     def copy(self, value):
