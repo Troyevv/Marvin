@@ -289,7 +289,19 @@ def settings(profile_name, output, profile, restart=False):
         return json.loads((profile / "appearance.json").read_text(encoding="utf-8"))["gameplayHotkey"]
 
     def saved(value):
-        wait(lambda: stored() == value)
+        # A reader of appearance.json can block the worker's os.replace on Windows.
+        # Observe the normal debounced write without flushing or opening its target.
+        def persisted():
+            if panel.preference_timer.isActive():
+                return False
+            write = panel.preference_write
+            if write is not None:
+                if not write.done():
+                    return False
+                write.result()
+            return stored() == value
+
+        wait(persisted)
         assert panel.flightHotkeyActive == panel.prefs.gameplayHotkey == value and not panel.flightHotkeyError, state()
         assert text("flightHotkeyCurrent") == text("flightHotkeyHint") == value, state()
 

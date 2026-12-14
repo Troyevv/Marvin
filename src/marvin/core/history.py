@@ -14,6 +14,21 @@ class History:
 
     def page(self, before=0, kind="", module="", query="", limit=20):
         def read(db):
+            if kind == "command":
+                db.create_function("casefold", 1, str.casefold, deterministic=True)
+                rows = db.execute(
+                    """SELECT a.id,a.at,a.event,a.object_id,'action' AS kind,'system' AS module,
+                              json_extract(o.manifest,'$.steps[0].shell') AS title,
+                              json_extract(o.manifest,'$.steps[0].command') AS command,
+                              o.state AS delivery
+                       FROM audit a JOIN operations o ON a.object_id=o.id
+                       WHERE a.event='operation.prepared' AND o.kind='windows_command'
+                       AND (?=0 OR a.id<?) AND (?='' OR instr(casefold(command),?)>0)
+                       ORDER BY a.id DESC LIMIT ?""",
+                    (before, before, query, query.casefold(), limit + 1),
+                ).fetchall()
+                return {"counts": {}, "items": [dict(row) for row in rows[:limit]],
+                        "next": rows[limit - 1]["id"] if len(rows) > limit else 0}
             sql = """
                 WITH entries AS (
                     SELECT a.id,a.at,a.event,a.object_id,

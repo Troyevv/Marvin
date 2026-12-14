@@ -15,7 +15,7 @@ ColumnLayout {
     function refresh() {
         panel.history({
                           before: before,
-                          kind: ["", "message", "action", "audit"][category],
+                          kind: shell.commandHistory ? "command" : ["", "message", "action", "audit"][category],
                           module: ["", "system", "edgpt", "desktop", "core", "codex", "dot"][group],
                           query: search.text
                       });
@@ -26,6 +26,15 @@ ColumnLayout {
         refresh();
     }
     Component.onCompleted: refresh()
+    Connections {
+        target: shell
+        function onCommandHistoryChanged() {
+            if (shell.page === "history") {
+                search.text = ""
+                history.reset()
+            }
+        }
+    }
     Connections {
         target: panel
         function onHistoryReady(data) {
@@ -39,7 +48,7 @@ ColumnLayout {
     }
     Heading {
         Layout.fillWidth: true
-        title: "История"
+        title: shell.commandHistory ? "История команд" : "История"
         subtitle: "Ответы, операции и журнал локальных подтверждений."
         MarvinButton {
             text: history.width > 700 ? "Экспортировать" : ""
@@ -60,11 +69,17 @@ ColumnLayout {
         Layout.fillWidth: true
         pad: 18
         spacing: 14
+        MarvinButton {
+            text: shell.commandHistory ? "Вернуться ко всем событиям" : "История команд"
+            glyph: "clock-counter-clockwise"
+            onClicked: shell.commandHistory = !shell.commandHistory
+        }
         GridLayout {
             Layout.fillWidth: true
             columns: history.width < 940 ? 1 : 2
             rowSpacing: 10
             Tabs {
+                visible: !shell.commandHistory
                 Layout.fillWidth: true
                 Layout.preferredWidth: 400
                 labels: ["Всё", "Ответы", "Действия", "Аудит"]
@@ -86,6 +101,7 @@ ColumnLayout {
                     onTextEdited: debounce.restart()
                 }
                 Choice {
+                    visible: !shell.commandHistory
                     model: ["Все модули", "Система", "EDGPT", "Desktop", "Marvin", "Codex", "Dot"]
                     currentIndex: history.group
                     onActivated: index => {
@@ -173,6 +189,7 @@ ColumnLayout {
             filters: true
             onResetRequested: {
                 search.text = "";
+                shell.commandHistory = false;
                 history.category = 0;
                 history.group = 0;
                 history.reset();
