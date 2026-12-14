@@ -1,6 +1,6 @@
 """Local cockpit presentation contract. Inputs are committed R2.2 projection facts."""
 
-from marvin.core.language import messages, tr
+from marvin.core.language import formatted_number, messages, tr
 
 import hashlib
 import json
@@ -60,7 +60,7 @@ def label(value, limit=96):
 def number(value, suffix=""):
     if type(value) not in (int, float):
         return "—"
-    return f"{value:,.2f}".rstrip("0").rstrip(".").replace(",", " ") + suffix
+    return formatted_number(f"{value:,.2f}".rstrip("0").rstrip(".")) + suffix
 
 
 def fact(name, value):

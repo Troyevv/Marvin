@@ -389,7 +389,7 @@ class Cockpit:
                 or cmd.after < c["replay_revision"]
                 or cmd.after > c["revision"],
             )
-            summary, bodies, _ = game.science(db, c, scope, session["id"], now)
+            summary, bodies, _ = game.science(db, c, scope, session["id"], now, display=True)
             research = science.cockpit(summary, bodies)
             result["flight"]["science"] = research
             # Status snapshots alone never require a new expedition read.

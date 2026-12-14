@@ -58,7 +58,7 @@ ColumnLayout {
     readonly property var gpuSensor: inspection.result.gpuReading || ({})
     readonly property var gpuTemp: h.gpuTemp ?? gpuSensor.gpuTemp
     function temperature(value) {
-        return value == null ? "—" : Number(value.toFixed(2)) + " °C"
+        return value == null ? "—" : Number(value.toFixed(2)).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", 2) + " °C"
     }
     function sensorLabel(label, time) {
         return label + (time ? " · " + Theme.observationTime(time) : "")

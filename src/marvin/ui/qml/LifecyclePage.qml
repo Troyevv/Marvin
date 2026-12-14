@@ -176,7 +176,7 @@ ColumnLayout {
                         }
                         ColumnLayout {
                             Layout.maximumWidth: item.width * .37
-                            Txt { Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; text: view.processes ? (item.modelData.cpu == null ? "—" : item.modelData.cpu.toFixed(1)+" %") + "   ·   " + (item.modelData.memory_bytes == null ? "—" : (item.modelData.memory_bytes / 1048576).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", 1) + qsTranslate("LifecyclePage", " MiB")) : view.origin(item.modelData.source); size: 13; color: Theme.muted; maximumLineCount: 1; elide: Text.ElideRight }
+                            Txt { Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; text: view.processes ? (item.modelData.cpu == null ? "—" : item.modelData.cpu.toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", 1)+" %") + "   ·   " + (item.modelData.memory_bytes == null ? "—" : (item.modelData.memory_bytes / 1048576).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", 1) + qsTranslate("LifecyclePage", " MiB")) : view.origin(item.modelData.source); size: 13; color: Theme.muted; maximumLineCount: 1; elide: Text.ElideRight }
                             Bar { visible: view.processes && item.modelData.memory_bytes != null; Layout.alignment: Qt.AlignRight; Layout.preferredWidth: 62; implicitHeight: 3; value: 100 * (item.modelData.memory_bytes || 0) / view.peak; ink: view.ink }
                         }
                     }
@@ -204,7 +204,7 @@ ColumnLayout {
             Txt { Layout.fillWidth: true; text: [view.origin(view.row.source), view.row.version, view.row.pid ? "PID " + view.row.pid : ""].filter(Boolean).join("  ·  "); color: Theme.muted; size: 13 }
             Txt { Layout.fillWidth: true; visible: !!text; text: view.row.executable || view.row.publisher || ""; wrapMode: Text.WrapAnywhere; size: 14 }
             Txt { Layout.fillWidth:true; visible:view.processes; color:Theme.muted
-                text:qsTranslate("LifecyclePage", "I/O: ") + (view.row.io == null ? qsTranslate("LifecyclePage", "No reading") : (view.row.io/1048576).toFixed(2)+qsTranslate("LifecyclePage", " MiB/s")) }
+                text:qsTranslate("LifecyclePage", "I/O: ") + (view.row.io == null ? qsTranslate("LifecyclePage", "No reading") : (view.row.io/1048576).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", 2)+qsTranslate("LifecyclePage", " MiB/s")) }
             Txt { Layout.fillWidth:true; visible:view.processes; color:Theme.muted
                 text:view.row.gpu == null ? qsTranslate("LifecyclePage", "Process GPU: no driver reading") : qsTranslate("LifecyclePage", "Process GPU: ")+view.row.gpu+" %" }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }

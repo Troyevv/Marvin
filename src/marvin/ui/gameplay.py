@@ -1,5 +1,6 @@
 """Panel-side bounded queue for the local EDGPT channel."""
 
+from marvin.core.language import formatted_number
 from marvin.ui.language import qt_tr
 
 import time
@@ -152,7 +153,7 @@ class Gameplay:
                                 if card["category"] == "inventory"
                                 else f"{total:,}",
                             )
-                            hud["value"] = hud["value"].replace(",", " ")
+                            hud["value"] = formatted_number(hud["value"])
                         card = dict(
                             card, instrument=hud, grouped=old.get("grouped", 1) + 1
                         )

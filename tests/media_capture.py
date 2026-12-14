@@ -320,6 +320,13 @@ def capture(folder, extra=False):
                 assert board.save(str(folder/f"{number:02}.png"))
             render(f"{8+index:02}",0,library)
             if extra:
+                from marvin.ui.language import install
+                install("en", panel.engine)
+                panel.languageChanged.emit()
+                render(theme + "-player-en", 0, library)
+                install("ru", panel.engine)
+                panel.languageChanged.emit()
+            if extra:
                 panel.window.setWidth(1440)
                 panel.window.setHeight(1080)
                 panel.window.setProperty("booting",False)

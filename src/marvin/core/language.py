@@ -6,6 +6,8 @@ import locale
 import logging
 import os
 import stat
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import cache, wraps
 from pathlib import Path
 
@@ -13,6 +15,7 @@ from pathlib import Path
 LOCALES = {"ru": "ru_RU", "en": "en_US"}
 FILE = "ui-language.json"
 _active = "ru"
+_projection = ContextVar("marvin_projection_language", default=None)
 log = logging.getLogger(__name__)
 
 
@@ -94,14 +97,29 @@ def entrypoint(main):
     return wrapped
 
 
+def formatted_number(formatted):
+    """Render a grouped Python format result without changing the source value."""
+    return formatted.translate(str.maketrans({",": " ", ".": ","})) if current() == "ru" else formatted
+
+
 def timestamp(value, pattern="%d.%m.%Y %H:%M"):
     if current() == "en":
         pattern = pattern.replace("%d.%m.%Y", "%Y-%m-%d")
     return value.strftime(pattern)
 
 
+@contextmanager
+def projection(code):
+    """Pin one read snapshot without changing other readers or the UI."""
+    token = _projection.set(code)
+    try:
+        yield
+    finally:
+        _projection.reset(token)
+
+
 def current():
-    return _active
+    return _projection.get() or _active
 
 
 @cache

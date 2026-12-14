@@ -288,7 +288,7 @@ class GalaxySearch:
             return {"status": "saved", "entry": entry}
         with self.module.game.read() as (db, c):
             scope = self.pilot(db, cmd.pilot)
-            page = expedition.panel(self.module.game.expedition(db, c, scope), cmd)
+            page = expedition.panel(self.module.game.expedition(db, c, scope, display=True), cmd)
             return wire(dict(page, revision=c["revision"], current=self.module.game.envelope(db, c)["up_to_date"]))
 
     def mark(self, cmd):

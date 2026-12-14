@@ -29,8 +29,8 @@ Card {
             required property var modelData
             Layout.fillWidth:true
             Txt { Layout.fillWidth:true; text:modelData.name; strong:true }
-            Txt { text:modelData.cpu == null ? "—" : modelData.cpu.toFixed(1)+" % CPU"; color:Theme.blue }
-            Txt { text:(modelData.ram/1048576).toFixed(0)+qsTranslate("MonitorHistory", " MiB"); color:Theme.muted }
+            Txt { text:modelData.cpu == null ? "—" : modelData.cpu.toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", 1)+" % CPU"; color:Theme.blue }
+            Txt { text:(modelData.ram/1048576).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", 0)+qsTranslate("MonitorHistory", " MiB"); color:Theme.muted }
             Txt { text:new Date(modelData.observed*1000).toLocaleTimeString(Qt.locale(Qt.uiLanguage || "ru_RU"), "HH:mm"); color:Theme.muted }
         }
     }

@@ -5666,3 +5666,75 @@ msgctxt "edgpt.edexo.__init__"
 msgid "≤ {0} m/s²"
 msgstr "≤ {0} м/с²"
 
+
+msgctxt "desktop.catalogue"
+msgid "Server version, capabilities and connection status"
+msgstr "Версия сервера, возможности и состояние подключения"
+
+msgctxt "desktop.catalogue"
+msgid "CPU usage, memory, disk space, uptime and temperature"
+msgstr "Загрузка процессора, память, место на диске, время работы и температура"
+
+msgctxt "desktop.catalogue"
+msgid "Visible processes and their resource usage"
+msgstr "Доступные процессы и потребление ресурсов"
+
+msgctxt "desktop.catalogue"
+msgid "Status of Marvin and tunnel services"
+msgstr "Состояние служб Marvin и туннеля"
+
+msgctxt "desktop.catalogue"
+msgid "Check uptime or system journal size"
+msgstr "Проверка времени работы или размера системного журнала"
+
+msgctxt "desktop.catalogue"
+msgid "Recent service events from the past 24 hours"
+msgstr "Последние события служб за 24 часа"
+
+msgctxt "desktop.catalogue"
+msgid "Network interfaces, IP addresses and default routes"
+msgstr "Сетевые интерфейсы, IP-адреса и маршруты по умолчанию"
+
+msgctxt "desktop.catalogue"
+msgid "Listening TCP ports and unconnected UDP sockets"
+msgstr "Прослушиваемые TCP-порты и неподключённые UDP-сокеты"
+
+msgctxt "desktop.catalogue"
+msgid "Status and uptime of permitted containers"
+msgstr "Состояние и время работы разрешённых контейнеров"
+
+msgctxt "desktop.catalogue"
+msgid "Check whether the local n8n service is ready"
+msgstr "Проверка готовности локальной службы n8n"
+
+msgctxt "desktop.catalogue"
+msgid "Selected configuration values and file checksum"
+msgstr "Отдельные параметры конфигурации и контрольная сумма файла"
+
+msgctxt "desktop.catalogue"
+msgid "Search available n8n workflows"
+msgstr "Поиск доступных сценариев n8n"
+
+msgctxt "desktop.catalogue"
+msgid "View workflow inputs and requirements"
+msgstr "Входные параметры и требования сценария"
+
+msgctxt "desktop.catalogue"
+msgid "Run a read-only n8n workflow"
+msgstr "Запуск сценария n8n только для чтения"
+
+msgctxt "desktop.catalogue"
+msgid "Prepare a workflow change for approval"
+msgstr "Подготовка изменения для подтверждения"
+
+msgctxt "desktop.catalogue"
+msgid "Check the status of a specific operation"
+msgstr "Проверка состояния выбранной операции"
+
+msgctxt "desktop.catalogue"
+msgid "Review server operations and their status"
+msgstr "Список операций на сервере и их состояние"
+
+msgctxt "desktop.catalogue"
+msgid "Request cancellation of an operation"
+msgstr "Запрос отмены операции"

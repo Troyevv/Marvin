@@ -89,6 +89,39 @@ def TITLES():
     }
 
 
+@messages
+def DESCRIPTIONS():
+    return {
+        "get_info": tr("desktop.catalogue", "Server version, capabilities and connection status"),
+        "system_summary": tr("desktop.catalogue", "CPU usage, memory, disk space, uptime and temperature"),
+        "list_processes": tr("desktop.catalogue", "Visible processes and their resource usage"),
+        "list_services": tr("desktop.catalogue", "Status of Marvin and tunnel services"),
+        "run_diagnostic": tr("desktop.catalogue", "Check uptime or system journal size"),
+        "read_logs": tr("desktop.catalogue", "Recent service events from the past 24 hours"),
+        "network_summary": tr("desktop.catalogue", "Network interfaces, IP addresses and default routes"),
+        "list_ports": tr("desktop.catalogue", "Listening TCP ports and unconnected UDP sockets"),
+        "list_containers": tr("desktop.catalogue", "Status and uptime of permitted containers"),
+        "n8n_status": tr("desktop.catalogue", "Check whether the local n8n service is ready"),
+        "read_config": tr("desktop.catalogue", "Selected configuration values and file checksum"),
+        "find_workflows": tr("desktop.catalogue", "Search available n8n workflows"),
+        "get_workflow_schema": tr("desktop.catalogue", "View workflow inputs and requirements"),
+        "run_workflow": tr("desktop.catalogue", "Run a read-only n8n workflow"),
+        "prepare_workflow": tr("desktop.catalogue", "Prepare a workflow change for approval"),
+        "get_operation": tr("desktop.catalogue", "Check the status of a specific operation"),
+        "list_operations": tr("desktop.catalogue", "Review server operations and their status"),
+        "cancel_operation": tr("desktop.catalogue", "Request cancellation of an operation"),
+    }
+
+
+def display_item(row):
+    # Cached snapshots and remote workflow metadata belong to the source.
+    key = row["name"].removeprefix("marvin_server_")
+    if not row["name"].startswith("marvin_server_") or key not in TITLES:
+        return row
+    return dict(row, title=TITLES[key], description=DESCRIPTIONS[key],
+                source_description=row["description"])
+
+
 def summary(tool):
     name = tool.name.removeprefix("marvin_server_")
     title = TITLES.get(name, tool.title)
@@ -193,7 +226,7 @@ class Catalogue:
         if invite and self.snapshot:
             label = next((row["label"] for row in self.snapshot.devices if row["device_id"] == invite.client.device_id), label)
         term = query.strip().casefold()
-        matches = [row for row in items if not term or any(
+        matches = [row for row in map(display_item, items) if not term or any(
             term in row[k].casefold() for k in ("name", "title", "description"))]
         size = 8
         page = min(page, max(0, (len(matches) - 1) // size))

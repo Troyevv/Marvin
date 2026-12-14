@@ -320,7 +320,8 @@ GridLayout {
                     Layout.fillWidth: true
                     visible: row.opened
                     size: 14
-                    text: row.modelData.name + qsTranslate("ServerTools", "\nPermissions · ") + row.modelData.permissions.join(", ") +
+                    text: (row.modelData.source_description ? row.modelData.source_description + "\n" : "") +
+                          row.modelData.name + qsTranslate("ServerTools", "\nPermissions · ") + row.modelData.permissions.join(", ") +
                           qsTranslate("ServerTools", "\nParameters · ") + (row.modelData.inputs.join(", ") || qsTranslate("ServerTools", "none"))
                 }
             }

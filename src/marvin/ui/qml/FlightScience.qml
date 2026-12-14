@@ -76,7 +76,7 @@ ColumnLayout {
         const gas={"methane":qsTranslate("FlightScience", "methane"),"carbon dioxide":qsTranslate("FlightScience", "carbon dioxide"),"argon":qsTranslate("FlightScience", "argon"),"ammonia":qsTranslate("FlightScience", "ammonia"),"nitrogen":qsTranslate("FlightScience", "nitrogen"),"neon":qsTranslate("FlightScience", "neon"),"oxygen":qsTranslate("FlightScience", "oxygen")}
         return a.startsWith("thin ")?qsTranslate("FlightScience", "Thin · ")+(gas[a.slice(5).replace(" atmosphere","")]||a.slice(5)):a
     }
-    function genusText(){return genera.map(g=>g.localized||g.name||g.token).join(" · ")}
+    function genusText(){return genera.map(g=>g.localized||g.name||qsTranslate("FlightScience", "Unknown genus")).join(" · ")}
     spacing:compact?6:10
     component Line: Txt {
         size:14;color:FlightTheme.paper;maximumLineCount:1;elide:Text.ElideRight;wrapMode:Text.NoWrap
@@ -382,7 +382,7 @@ ColumnLayout {
                         Note {visible:root.has && root.genera.length>0;text:qsTranslate("FlightScience", "DSS genera · ")+root.genusText()}
                         Repeater {
                             model:root.body.observations||[]
-                            Note {required property var modelData;text:qsTranslate("FlightScience", "Journal · ")+(modelData.species_name||modelData.species||qsTranslate("FlightScience", "Species unknown"))+" · "+(modelData.variant_name||modelData.variant||qsTranslate("FlightScience", "Variant unknown"));color:FlightTheme.good}
+                            Note {required property var modelData;text:qsTranslate("FlightScience", "Journal · ")+(modelData.species_name||qsTranslate("FlightScience", "Species unknown"))+" · "+(modelData.variant_name||qsTranslate("FlightScience", "Variant unknown"));color:FlightTheme.good}
                         }
                         Note {visible:root.details;text:"Journal · "+Theme.observationTime(root.body.source_time||root.dataSet.source_time)+qsTranslate("FlightScience", "\nEDEXO 571ee1a · bahuckel · CC BY-NC-SA 3.0\nPartial habitat check. Range covers matching species, one per genus. Payout and first sale bonus unconfirmed.")}
                         Repeater {

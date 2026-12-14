@@ -1,5 +1,6 @@
 """Current-system read model over the same Journal facts as the Encyclopedia atlas."""
 
+from marvin.core import language
 from marvin.core.language import tr
 from .player_labels import localised
 
@@ -163,11 +164,14 @@ def describe(bid, facts, address):
     for g in raw if isinstance(raw, list) else ():
         if isinstance(g, dict) and (token := text(g.get("Genus"))):
             known = catalogue()["genera"].get(token, {})
+            label = text(g.get("Genus_Localised"))
+            if language.current() == "en":
+                label = known.get("name") or localised(label)
             genera[token] = dict(
                 token=token,
                 has_article=bool(article(token)),
                 name=known.get("name"),
-                localized=text(g.get("Genus_Localised")) or genera.get(token, {}).get("localized"),
+                localized=label or genera.get(token, {}).get("localized"),
             )
     observations = list(facts.get("taxa", {}).values())
     for data in (dss, fss):

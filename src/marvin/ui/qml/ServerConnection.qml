@@ -44,6 +44,11 @@ ColumnLayout {
     Component.onCompleted: read(true)
     Connections {
         target: panel
+        function onLanguageChanged() {
+            if (root.pairing) return
+            if (root.busy) root.deferred = true
+            else root.read(false)
+        }
         function onChanged() {
             if (root.pairing || panel.state.server_generation === undefined ||
                 panel.state.server_generation === root.catalogue.generation) return
@@ -66,7 +71,7 @@ ColumnLayout {
             if (operation !== "server_catalogue" && operation !== "server_refresh") root.device = ""
             root.catalogue = result
             root.page = result.page
-            if (again && result.generation !== panel.state.server_generation && !root.pairing)
+            if (again && !root.pairing)
                 Qt.callLater(root.read, false)
             if (operation === "server_pair_confirm" || operation === "server_forget") {
                 root.pairing = false

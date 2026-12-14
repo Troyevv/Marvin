@@ -5,6 +5,7 @@ module owns only the reading position and short-lived display admission;
 it never writes a game projection or calculates a game result.
 """
 
+from marvin.core.language import formatted_number
 from marvin.ui.language import qt_tr
 from marvin.core.language import messages
 
@@ -61,7 +62,7 @@ def combine(old, card):
     total = a["quantity"] + b["quantity"]
     count = old.get("grouped", 1) + 1
     value = f"{total:+,}" if b["kind"] == "stock" else f"{total:,}"
-    return dict(card, grouped=count, instrument=dict(b, quantity=total, value=value.replace(",", " "),
+    return dict(card, grouped=count, instrument=dict(b, quantity=total, value=formatted_number(value),
                                                      caption=qt_tr("ui.flight_state", "TOTAL · {0}").format(count)))
 
 
@@ -210,7 +211,7 @@ class FlightState:
                                  science=research["system_address"], selected_body=b["body_id"], level=3,
                                  title=b["name"] or qt_tr("ui.flight_state", "Body ") + b["body_id"],
                                  instrument=dict(kind="discovery", glyph="planet", caption=qt_tr("ui.flight_state", "FROM ARRIVAL"),
-                                                 value="—" if distance is None else f"{distance:,.0f}".replace(",", " "),
+                                                 value="—" if distance is None else formatted_number(f"{distance:,.0f}"),
                                                  unit=qt_tr("ui.flight_state", "ls"), state=qt_tr("ui.flight_state", "Select body in game · ") + b["reason"]))],
                            duration=duration, now=now)
         self.science_pending = False

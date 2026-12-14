@@ -342,8 +342,7 @@ ColumnLayout {
                     }
                     Txt {
                         readonly property var stores: panel.state.storage || []
-                        text: stores.length ? (stores.reduce((total, item) => total + item.bytes, 0) / 1048576).toFixed(
-                                                  2) + qsTranslate("SettingsPage", " MB") : "—"
+                        text: stores.length ? (stores.reduce((total, item) => total + item.bytes, 0) / 1048576).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", 2) + qsTranslate("SettingsPage", " MB") : "—"
                         size: 29
                         strong: true
                     }
@@ -357,7 +356,7 @@ ColumnLayout {
                                 Pair {
                                     Layout.fillWidth: true
                                     label: modelData.label || modelData.name + ".sqlite"
-                                    value: (modelData.bytes / 1048576).toFixed(2) + qsTranslate("SettingsPage", " MB")
+                                    value: (modelData.bytes / 1048576).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", 2) + qsTranslate("SettingsPage", " MB")
                                 }
                                 Bar {
                                     Layout.fillWidth: true

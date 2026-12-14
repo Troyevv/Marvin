@@ -85,6 +85,21 @@ class Languages(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(mission_name({"LocalisedName": "Курьер", "Name": "Mission_Courier"}), "Data delivery")
                 self.assertEqual(language.descriptor("Система"), "System")
 
+    def test_server_card_follows_local_language_without_refetch(self):
+        from marvin.desktop.catalogue import Catalogue
+        card = dict(name="marvin_server_system_summary", title="Сводка системы", description="Source")
+        custom = dict(name="marvin_server_wf_shop", title="Покупки", description="Custom")
+        client = Catalogue(self.profile)
+        client.snapshot = SimpleNamespace(items=[card, custom], device=None, devices=[])
+        for code in ("ru", "en", "ru"):
+            language.activate(code)
+            first, second = client.view()["items"]
+            self.assertEqual(first["title"], "System summary" if code == "en" else "Сводка системы")
+            self.assertEqual(client.view(query="CPU" if code == "en" else "память")["count"], 1)
+            self.assertEqual(first["source_description"], "Source")
+            self.assertEqual(second, custom)
+            self.assertEqual(card["title"], "Сводка системы")
+
     def test_verified_release_only_and_legacy_link(self):
         language.activate("en")
         entry = json.loads((Path(__file__).parents[1] / "changes/core/ui-language.json").read_bytes())

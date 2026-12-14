@@ -146,6 +146,13 @@ def capture(output):
             for theme in ("marvin", "covas"):
                 panel.preference("assistant", theme)
                 shot(theme + "-connected")
+                from marvin.ui.language import install
+                install("en", panel.engine)
+                panel.languageChanged.emit()
+                shot(theme + "-connected-en")
+                install("ru", panel.engine)
+                panel.languageChanged.emit()
+                QTest.qWait(100)
                 assert item("this-device").property("text") == "Это устройство"
                 check_modes()
                 window.resize(470, 350)

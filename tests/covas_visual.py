@@ -421,10 +421,24 @@ def capture(profile, output):
         fixture.page()
         fix(fixture, 0, "Log")
         fixture.page()
+        sample_start = fixture.cmd.after
         fix(fixture, 600, "Sample")
         card = fixture.page()["cards"][0]
         fix(fixture, 1026.5)
         panel.view = dict(fixture.page()["flight"], primary=card)
+        # Re-read the same committed observation without creating a new engine.
+        original = panel.view
+        install("en", engine)
+        translated = fixture.page(after=sample_start)
+        panel.view = dict(translated["flight"], primary=translated["cards"][0])
+        panel.flightChanged.emit()
+        snap(command, "surface-minimum-en")
+        assert item(command, "sampleRange").property("text") == "426 m"
+        hud.show()
+        snap(hud, "surface-hud-en")
+        hud.hide()
+        install("ru", engine)
+        panel.view = original
     finally:
         fixture.doCleanups()
     panel.flightChanged.emit()

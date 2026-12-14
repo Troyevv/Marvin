@@ -62,6 +62,11 @@ def capture(*args):
                 panel.chooseLanguage(code)
                 wait(lambda: not panel.savingLanguage and panel.language == code)
                 assert page() == welcome and page().property("step") == "welcome"
+                if panel.tray:
+                    labels = [a.text() for a in panel.menu.actions()]
+                    assert labels[0] == ("Open Control Center" if code == "en" else "Открыть центр управления"), labels
+                    if code == "en":
+                        assert not any("А" <= char <= "я" for label in labels for char in label), labels
                 for width, height in ((470, 350), (1920, 1080)):
                     win.resize(width, height)
                     shot(f"{theme}-{code}-{width}")

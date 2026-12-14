@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import pysqlite3 as sql
 
+from marvin.core import language
 from .projections import VERSION
 from .tracking import observation_id
 
@@ -73,24 +74,26 @@ class GameData:
         self._expedition = None
         self._expedition_lock = Lock()
 
-    def expedition(self, db, control, scope):
+    def expedition(self, db, control, scope, *, display=False):
         from . import expedition
 
-        # A single snapshot for Command and MCP, local to this store. Notebook
+        # MCP retains the original wire projection, regardless of the UI.
+        code = language.current() if display else "ru"
+        # One immutable snapshot per language, local to this store. Notebook
         # writes bypass Journal revisions, so bind the actual interval parameters.
         intervals = expedition.intervals(db, scope)
         journal = tuple(db.execute(
             "SELECT max(seq) FROM observations WHERE kind=? AND seq<=?",
             (kind, control["revision"]),
         ).fetchone()[0] for kind in ("event", "damaged"))
-        key = (scope, control["active"], control["version"], control["replay_revision"], journal, intervals)
-        with self._expedition_lock:
+        key = (scope, control["active"], control["version"], control["replay_revision"], journal, intervals, code)
+        with self._expedition_lock, language.projection(code):
             if not self._expedition or self._expedition[0] != key:
                 self._expedition = key, expedition.read(db, control, scope, intervals)
             book = self._expedition[1]
         return expedition.with_clock(book)
 
-    def science(self, db, control, scope, session, now=None):
+    def science(self, db, control, scope, session, now=None, *, display=False):
         from .science import read_system
         from .surface import separation
 
@@ -101,12 +104,14 @@ class GameData:
         revision = control["revision"]
         last = db.execute("SELECT max(seq) FROM observations WHERE kind='event' AND seq<=?",
                           (revision,)).fetchone()[0]
-        key = (control["active"], scope, session, last, control["replay_revision"])
+        code = language.current() if display else "ru"
+        key = (control["active"], scope, session, last, control["replay_revision"], code)
         previous = self._science
         if previous and previous[0] == key:
             result = previous[1]
         else:
-            result = read_system(db, key[:2], session)
+            with language.projection(code):
+                result = read_system(db, key[:2], session)
             self._science = key, result
         summary, bodies, sources, active = result
         if not bodies:

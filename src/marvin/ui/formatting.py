@@ -89,11 +89,11 @@ def history_rows(page):
             )
             row["title"] = qt_tr("ui.formatting", "Step {0} · {1}").format(int(ordinal) + 1, label)
             row["module"] = "system"
-        module = MODULES.get(row["module"], ("Marvin",))[0]
+        module = descriptor(MODULES.get(row["module"], ("Marvin",))[0])
         if row["event"].startswith("grant."):
             summary = GRANT_LABELS.get(row["object_id"], row["object_id"])
         elif row["event"].startswith("module."):
-            summary = MODULES.get(row["object_id"], (row["object_id"],))[0]
+            summary = descriptor(MODULES.get(row["object_id"], (row["object_id"],))[0])
         elif row["kind"] == "message":
             summary = qt_tr("ui.formatting", "Response via MCP")
         else:

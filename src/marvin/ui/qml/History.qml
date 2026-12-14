@@ -37,6 +37,7 @@ ColumnLayout {
     }
     Connections {
         target: panel
+        function onLanguageChanged() { history.refresh() }
         function onHistoryReady(data) {
             history.entries = data.items;
             history.next = data.next;

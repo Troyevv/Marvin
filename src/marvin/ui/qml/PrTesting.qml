@@ -278,7 +278,7 @@ ApplicationWindow {
                 height: 6; radius: 3; color: Theme.raised
                 Rectangle { height: parent.height; radius: 3; color: Theme.blue; width: panel.length ? parent.width * panel.downloaded / panel.length : 0 }
             }
-            Txt { text: (panel.downloaded/1048576).toFixed(1) + qsTranslate("PrTesting", " of ") + (panel.length/1048576).toFixed(1) + qsTranslate("PrTesting", " MiB") }
+            Txt { text: (panel.downloaded/1048576).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", 1) + qsTranslate("PrTesting", " of ") + (panel.length/1048576).toLocaleString(Qt.locale(Qt.uiLanguage || "ru_RU"), "f", 1) + qsTranslate("PrTesting", " MiB") }
         }
         Flow {
             visible: !win.reportText

@@ -1,7 +1,8 @@
-from .player_labels import localised
 """Project the current sampler from ordered Journal evidence, never saved UI state."""
 
+from marvin.core import language
 from marvin.core.language import tr
+from .player_labels import localised
 
 import json
 import math
@@ -152,6 +153,11 @@ def cycles(db, base, session, address, start, facts, sources):
         }
         if not obs["species"] or not obs["genus"]:
             continue
+        if language.current() == "en":
+            ref = identify(obs) or {}
+            for field in ("genus_name", "variant_name", "species_name"):
+                obs[field] = localised(obs[field]) or None
+            obs["species_name"] = ref.get("name") or obs["species_name"]
         key = bid, obs["genus"].casefold(), obs["species"].casefold()
         stamp = row["source_time"]
         event = key, stage, moment(stamp)
@@ -180,11 +186,11 @@ def cycles(db, base, session, address, start, facts, sources):
                 progress=None,
                 current=current,
                 has_article=bool(article(obs["genus"])),
-                name=ref.get("name") or localised(obs["species_name"]),
+                name=ref.get("name") or obs["species_name"],
                 base_cr=ref.get("base_cr"),
                 distance_m=ref.get("distance_m"),
                 id=ref.get("id"),
-                appearance=ref.get("appearance_ru"),
+                appearance=ref.get(f"appearance_{language.current()}"),
                 habitat=habitat(ref.get("conditions", {})),
             )
             item.setdefault("cycles", {})[key] = cycle
