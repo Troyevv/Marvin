@@ -244,11 +244,14 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
 
     async def test_expiry_while_off_requires_new_consent_and_proof_of_receiver(self):
         channel = self.channels[1]
-        await self.subscribe(channel, ttl=100)
+        # A slow encrypted save can outlive a 100 ms lease before shutdown.
+        # Commit a valid lease, then cross its deadline only while offline.
+        await self.subscribe(channel, ttl=60000)
         expiry = channel.sub.expires
+        self.assertTrue(channel.describe()["subscribed"])
         await self.toggle(False)
-        await asyncio.sleep(max(0, expiry - time.time()) + .02)
-        await self.toggle(True)
+        with patch.object(time, "time", return_value=expiry + 1):
+            await self.toggle(True)
         self.assertEqual([c.describe()["subscribed"] for c in self.channels], [True, False, True])
         self.assertEqual(channel.describe()["state"], "expired")
         original = channel.approve
