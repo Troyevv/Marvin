@@ -1,6 +1,8 @@
 # Marvin Server на Beelink с Debian 13
 
-Рабочий лист владельца для [приёмки #126](https://github.com/Troyevv/Marvin/issues/126). Перед установкой проверьте [статус испытаний](README.md). Эта ветка не опубликована как релиз. Действующий Marvin и его подключение оставьте без изменений.
+Инструкция для [приёмки #126](https://github.com/Troyevv/Marvin/issues/126) с исправлениями #218, плановым восстановлением #219 и изменениями [#220](https://github.com/Troyevv/Marvin/pull/220). Ветка испытаний не опубликована как релиз. Оставьте прежний Marvin, его профиль и подключение без изменений.
+
+**Порядок для нового хоста** — подготовьте Debian, n8n и закрытые адреса, установите Server, подключите workflow, затем откройте туннель. До начала нужны доступ к консоли root, безопасное хранилище ключей и копий, два отдельных имени HTTPS и доступ владельца к Tunnels и плагинам. Если n8n пока не нужен, пропустите шаги 2 и 4. Каждый блок Bash запускайте в отдельной консоли или скрипте, если явно не указано продолжить тот же сеанс. При ошибке остановитесь. При выходе из Bash с set -e не теряйте путь к копии и используемый файл ключа.
 
 ## 1. Подготовьте компьютер
 
@@ -8,7 +10,7 @@
 
 **Зависит от Beelink и сети.** Выбор диска, прошивка, запуск при возврате питания, охлаждение, датчики, резервирование IP, DNS, доверенные сертификаты и правила домашней сети проверяются на месте. До настройки [VPN #180](https://github.com/Troyevv/Marvin/issues/180) работайте из домашней сети. Не открывайте в интернет SSH, локальный MCP, редактор n8n и формы управления. Прокси и перенаправления лаборатории переносить на Beelink не нужно.
 
-На Debian Cloud установленные пакеты уже были в образе. Для подготовки минимальной системы с n8n выполните следующий блок с доступом к репозиторию Debian. Проверьте перечень пакетов заранее. Параметр -y подтверждает установку. На VM 3 APT установил Docker, Compose и их зависимости, остальное уже было в образе. Установщик Marvin не устанавливает Docker, Compose и n8n. Он привозит собственные Python и tunnel-client.
+В образе Debian Cloud уже есть Python 3, SSH и базовые утилиты. Установка пакетов с -y требует предварительной проверки списка. Установщик Marvin поставляет собственные Python и tunnel-client. Docker, Compose, GnuPG и n8n подготовьте отдельно.
 
 ```bash
 set -eu
@@ -19,18 +21,75 @@ uname -r
 systemctl --version | head -1
 systemctl is-active ssh
 apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 ca-certificates curl passwd util-linux diffutils iproute2 openssh-server docker.io docker-cli docker-compose
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 ca-certificates curl passwd util-linux diffutils iproute2 openssh-server docker.io docker-cli docker-compose openssl tar gzip gpg gpg-agent pinentry-curses
 systemctl enable --now docker
-dpkg-query -W python3 ca-certificates curl passwd util-linux diffutils iproute2 openssh-server
-ss -ltn 'sport = :8766 or sport = :8767 or sport = :8768'
+docker compose version
+docker version --format '{{.Server.Version}}'
+ss -ltn 'sport = :8766 or sport = :8767 or sport = :8768 or sport = :5678'
 df -h /opt /var/lib
 ```
 
 Должны быть видны версия 13.x, работающий SSH и свободные порты. На новом хосте имена marvin и marvin-tunnel и каталоги Marvin должны быть свободны. Если видите признаки прежней установки, сначала сохраните данные. В лаборатории APT обращался к официальному репозиторию trixie через временный прокси. Для дома нужен обычный работающий источник пакетов Debian.
 
-## 2. Проверьте поставку и установите сервер
+## 2. Подготовьте n8n
 
-Получите ровно одну проверенную пару из одной сборки — install.py и архив marvin-server с SHA коммита в имени. Порядок [сборки из репозитория](../Deployment.md#1-получить-проверенную-поставку) предназначен для сборщика. Установочные команды выполняются в каталоге полученной пары. В переменные approved_commit, installer_sha и archive_sha внесите полный SHA коммита и две суммы SHA-256, полученные независимо от файлов. Не используйте сумму чужой пересборки. Суммы испытанного экземпляра приведены в [протоколе](debian.log).
+Это отдельная часть развёртывания. Для неё требуются Docker Engine с Compose v2, зафиксированный [compose.yaml](../../../../packaging/server/n8n/compose.yaml), отдельный постоянный том, ключ шифрования и доверенные адреса HTTPS. На стенде версия n8n была 3.5.6, образ закреплён по digest. Проверьте версии движка и Compose. На VM с программной эмуляцией официальный образ потребовал стендовой поправки времени запуска runner. Переносить эту поправку на Beelink без диагностики не следует.
+
+```bash
+docker compose version
+docker version --format '{{.Server.Version}}'
+```
+
+Для нового проекта создайте закрытый каталог /root/n8n с правами 0700. Положите туда compose.yaml из проверенной поставки и приведённый ниже lab.yaml со своими адресами. Сохраните оба файла. Нужна свободная подсеть без пересечений с LAN и VPN. Укажите постоянные адреса шлюза и контейнера. Оставьте 5678 на loopback. Разрешите управляющий порт 18767 только этому контейнеру. Предоставьте браузеру доступ по HTTPS к форме n8n через частный прокси с передачей исходного Host и к отдельному адресу владельца. Не открывайте редактор n8n. В примере оба адреса привязаны к loopback через защищённое соединение. Нужны раздельные сертификаты, точные имена, порты и доверие браузера. Для подписания изменений действуют дополнительные требования [P2-G](../P2-home.md), здесь включаем только чтение.
+
+```yaml
+services:
+  n8n:
+    environment:
+      WEBHOOK_URL: "https://forms.home.arpa:19443/"
+    networks:
+      default:
+        ipv4_address: 172.27.31.2
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.27.31.0/28
+          gateway: 172.27.31.1
+```
+
+Создайте ключ **один раз**. Для команд GPG подготовьте два разных длинных пароля в менеджере паролей. Введите пароль для ключа и затем для проверки при запросе GPG. Сохраните зашифрованный ключ отдельно от тома. Файл ключа внутри каталога 0700 должен читаться процессом n8n в контейнере. Проверяйте совпадение digest с compose.yaml.
+
+```bash
+set -euC
+cd /root/n8n
+umask 077
+export N8N_KEY_FILE="$PWD/encryption_key"
+openssl rand -hex 32 | tr -d '\n' > "$N8N_KEY_FILE"
+chmod 0444 "$N8N_KEY_FILE"
+set +C
+set -o pipefail
+gpg --no-symkey-cache --symmetric --cipher-algo AES256 -o encryption_key.gpg "$N8N_KEY_FILE"
+gpg --no-symkey-cache -d encryption_key.gpg | cmp - "$N8N_KEY_FILE"
+dc() { docker compose -f compose.yaml -f lab.yaml -p marvin-p2d "$@"; }
+dc config --quiet
+dc config --images
+dc pull
+docker image inspect --format '{{.Id}}' "$(dc config --images)"
+dc up -d --pull never
+dc port n8n 5678
+```
+
+Дождитесь HTTP 200 и состояния healthy. Команды чтения можно повторить после запуска runner.
+
+```bash
+curl --noproxy '*' -fsS --max-time 10 http://127.0.0.1:5678/healthz/readiness
+docker inspect -f '{{.State.Status}} {{.State.Health.Status}}' marvin-p2d-n8n-1
+```
+
+## 3. Проверьте поставку и установите сервер
+
+Получите ровно одну проверенную пару из одной сборки — install.py и архив marvin-server с SHA коммита в имени. Порядок [сборки из репозитория](../Deployment.md#1-получить-проверенную-поставку) предназначен для сборщика. Установочные команды выполняются в каталоге полученной пары. В переменные approved_commit, installer_sha и archive_sha внесите полный SHA коммита и две суммы SHA-256, полученные независимо от файлов. Не используйте сумму чужой пересборки. Проверяйте свежую сборку по её собственному доверенному манифесту.
 
 ```bash
 set -eu
@@ -45,7 +104,75 @@ curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/readyz
 
 При первом запуске выберите **3** для сведений о сервере и инструментов n8n, затем подтвердите постоянные права словом **yes**. Чтение Linux и изменения через workflow остаются закрыты. Ожидайте обе отметки OK, сообщение о готовности с нужным SHA, enabled и active. В ответе /readyz поля core, policy и gateway должны быть true. До подключения n8n значение not_configured ожидаемо. Сохраните device_id. Проверьте, что он не меняется при следующих запусках.
 
-## 3. Подключите отдельный Secure MCP Tunnel
+**Если установка прервалась**, не трогайте ссылки и профиль. Повторите блок с той же парой файлов и суммами. При возобновлении до первичного выбора прав установщик не повторяет диалог. Сначала проверьте список прав. Следующий блок соответствует явному выбору 3 на новом хосте. Не выполняйте цикл при обновлении или когда права были отозваны.
+```bash
+set -eu
+serverctl() { runuser -u marvin -- /opt/marvin-server/current/marvin-serverctl "$@"; }
+serverctl policy list
+for grant in server_read server_workflow_catalog server_workflow_read server_operations; do serverctl policy grant "$grant" --scope always; done
+```
+
+## 4. Подключите workflow и внешний вход
+
+### 4.1. Первичная настройка n8n и Marvin
+
+1. Создайте владельца n8n. Отдельно заведите ограниченные ключи для workflow:read и workflow:list, разные секреты для просмотра и предложения регистрации, отдельные Basic Auth формы и Header Auth для бизнес-вызова. Не вставляйте секреты в JSON workflow. В редакторе привяжите credentials к соответствующим узлам.
+2. Опубликуйте [контрольное чтение](../../../../packaging/server/n8n/workflows/echo_report.json). Убедитесь, что Header Auth проверяет X-Marvin-Workflow-Key. Запишите постоянный ID самого workflow и ID credential. Внесите разрешённые ID, адреса и alias в закрытую конфигурацию [P2-F](../P2-operations.md). Для чтения разрешите read_execution. Оставьте изменения выключенными до отдельной проверки.
+3. Подготовьте данные владельца, сертификат и закрытый ключ по [однократной настройке P2-G](../P2-home.md#однократная-настройка-стенда). Серверу нужны права на чтение этих файлов под marvin. Каталог настроек имеет режим 0700, файлы 0600. Первичная инициализация каталога workflow и обычный запуск различаются. Существующий каталог нельзя создавать заново.
+4. Импортируйте [Инструменты Marvin](../../../../packaging/server/n8n/marvin-tools.json). Для «Инструменты Marvin» и «Результат» назначьте один Basic Auth. Для «Список», «Состояние», «Готовность» и «Статус заявки» задайте Header Auth с токеном manage-read, для «Предложение» используйте отдельный manage-propose. Оба передаются как Bearer в Authorization. В управляющих HTTP Request замените 127.0.0.1:18767 на 172.27.31.1:18767 или выбранный шлюз Docker. Сохраните форму. После запуска управляющего слушателя опубликуйте её и сохраните адрес /form/marvin-tools в закладках.
+
+Подготовьте каталог /var/lib/marvin-server/settings. Проверьте наличие settings.json, manage-read, manage-propose, workflow-read, workflow-list, webhook-echo, owner-verifier, owner.crt и owner.key. Токены записывайте без перевода строки. Полное содержимое settings.json для контрольного чтения показано ниже. Замените оба ID и UID реальными значениями. Для operator_uid укажите UID пользователя marvin. В примере доступ со стороны браузера идёт через защищённый проброс к loopback.
+
+```json
+{
+  "operator_uid": 1000,
+  "operator_socket": "/var/lib/marvin-server/operator.sock",
+  "management_host": "172.27.31.1",
+  "management_peer": "172.27.31.2",
+  "management_port": 18767,
+  "n8n_port": 5678,
+  "allowed_ids": ["ID_WORKFLOW"],
+  "header_ids": {"echo": "ID_CREDENTIAL"},
+  "read_execution": true,
+  "browser": {
+    "bind": "127.0.0.1",
+    "origin": "https://marvin.home.arpa:18443",
+    "n8n_origin": "https://forms.home.arpa:19443"
+  }
+}
+```
+
+Выполняйте блок только для первой настройки с подготовленными файлами, до выдачи внешнего доступа. Дождитесь n8n=running на временном и постоянном запуске. При ошибке сохраните журналы. Повторная инициализация существующего каталога недопустима.
+
+```bash
+set -eu
+umask 077
+cd /var/lib/marvin-server
+chown -R marvin:marvin settings
+chmod 700 settings
+chmod 600 settings/*
+systemctl stop marvin-tunnel marvin-server
+code=/opt/marvin-server/current
+test ! -e state/workflows.json
+test ! -e /etc/marvin-server/administration.env
+systemd-run --unit=marvin-accept-provision -p User=marvin -p Group=marvin -p UMask=0077 -p LoadCredential=marvin-route:/etc/marvin-server/marvin-route "$code/python/bin/python3.12" -IB -m marvin.server --systemd --profile "$PWD/state" --workflows "$PWD/settings" --provision-workflows
+for i in {1..100}; do
+ if curl --noproxy '*' -fs --max-time 3 http://127.0.0.1:8766/readyz | grep -q '"n8n":"running"'; then break; fi
+ sleep 2
+done
+curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8766/readyz
+curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8766/readyz | grep -q '"n8n":"running"'
+systemctl stop marvin-accept-provision
+test -s state/workflows.json
+printf 'MARVIN_WORKFLOWS_DIRECTORY=%s/settings\n' "$PWD" > /etc/marvin-server/administration.env
+chmod 600 /etc/marvin-server/administration.env
+systemctl start marvin-server
+curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/readyz
+```
+**Регистрация.** Из формы выберите «Зарегистрировать», найдите опубликованный workflow, заполните описание и параметры. Для echo_report выберите «Чтение», вход label типа строка, выход label типа строка и count типа целое. Добавьте второй выход через «Добавить параметры». На отдельном адресе владельца проверьте эффект, ID, схему входа и результата. Подтвердите только своё чтение. Вернувшись в форму, сверьте итог в «Мои инструменты». Не открывайте повторную заявку при потере страницы результата.
+Для проверки после шага 4.2 в ChatGPT проверьте каталог и схему. Для опубликованного чтения передайте тестовую метку и сверьте результат с журналом n8n. Если клиент кэширует новые именованные инструменты, используйте маршрутизацию по текущей схеме, когда она доступна. При обновлении чтения сохраните ID и путь, поставьте регистрацию на паузу, дождитесь завершения активных вызовов и выполните [проверку совместимости](../P2-home.md#обновление-чтения-на-месте).
+
+### 4.2. Подключите отдельный Secure MCP Tunnel
 
 В [Tunnels](https://platform.openai.com/settings/organization/tunnels) свяжите организацию и нужный workspace. Создайте отдельное подключение сервера. Для создания нужны права Tunnels Read и Manage. В [API keys](https://platform.openai.com/settings/organization/api-keys) заведите отдельный Restricted key с Tunnels Read и Use. Подробности есть в [руководстве OpenAI](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels).
 
@@ -72,70 +199,7 @@ systemctl enable marvin-tunnel.service
 
 В [ChatGPT Plugins](https://chatgpt.com/plugins) откройте «+» → Add custom MCP server → Tunnel. Выберите созданный туннель, приватный доступ и No authentication для этого подключения. Ключ остаётся на сервере. Обязательный локальный секрет маршрута создаёт установщик. Никому не передавайте содержимое marvin-route.
 
-В новом чате выберите только серверный плагин. Попросите вызвать marvin_list_devices, показать идентификатор сервера и получить схему marvin_server_get_info. Сверьте device_id из шага 2. Состояние службы и опрос OpenAI по отдельности не подтверждают выполнение инструмента. Запущенный внешний tunnel-client может работать при tunnel=not_configured в /readyz.
-
-## 4. Подготовьте n8n
-
-Это отдельная часть развёртывания. Для неё требуются Docker Engine с Compose v2, зафиксированный [compose.yaml](../../../../packaging/server/n8n/compose.yaml), отдельный постоянный том, ключ шифрования и доверенные адреса HTTPS. На стенде версия n8n была 3.5.6, образ закреплён по digest. Проверьте версии движка и Compose. На VM с программной эмуляцией официальный образ потребовал стендовой поправки времени запуска runner. Переносить эту поправку на Beelink без диагностики не следует.
-
-```bash
-docker compose version
-docker version --format '{{.Server.Version}}'
-```
-
-Для первого запуска подготовьте новый закрытый каталог root с правами 0700. Поместите туда compose.yaml. В каталоге не должно быть прежнего ключа или прежнего проекта. Следующий блок проверен на VM 3. Запрет перезаписи защищает уже существующий ключ. Выполняйте генерацию только один раз.
-
-```bash
-set -euC
-umask 077
-export N8N_KEY_FILE="$PWD/encryption_key"
-openssl rand -hex 32 | tr -d '\n' > "$N8N_KEY_FILE"
-chmod 0444 "$N8N_KEY_FILE"
-set +C
-docker compose -p marvin-p2d config --quiet
-docker compose -p marvin-p2d config --images
-```
-
-Контейнер читает файл внутри закрытого родительского каталога. Убедитесь, что имя и digest совпадают с [журналом](environment.log).
-
-1. Сохраните путь к файлу ключа. Перед запуском сохраните зашифрованную резервную копию ключа отдельно от тома. В Compose ключ задаётся через N8N_KEY_FILE. При повторном запуске используйте тот же файл. [Описание запуска и тома](../P2-n8n.md).
-2. Оставьте 5678 на loopback. Для владельца и подписи используйте разные адреса в одном сайте, например marvin.lab.home.arpa и sign.lab.home.arpa. Адресам нужны отдельные ключи и сертификаты без взаимного покрытия. Укажите частный адрес HTTPS формы в WEBHOOK_URL. Для страницы владельца Marvin выделите другое частное имя с доверенной цепочкой сертификатов. Запретите внешний доступ к редактору. Определите адрес управляющего слушателя, точный адрес контейнера и сетевой фильтр для него. Эти значения зависят от домашней сети.
-   На стенде файл lab.yaml содержал адрес формы и частную Docker-сеть со статическими адресами. Вызовы из контейнера должны идти на адрес управляющего интерфейса хоста, а не на loopback самого контейнера. Создайте собственный файл с этими параметрами по [схеме P2-G](../P2-home.md). Пока значения вашей сети не определены, этот этап остаётся ручным. Ниже показан исходный lab.yaml с VM 1. Подсеть нужна свободная, без пересечения с LAN, VPN и другими сетями Docker. Замените лабораторное имя формы, порт и адреса на проверенные для вашей сети. Этот файл сам по себе не настраивает DNS, TLS и сетевой фильтр.
-
-   ```yaml
-   services:
-     n8n:
-       environment:
-         WEBHOOK_URL: "https://forms.home.arpa:19443/"
-       networks:
-         default:
-           ipv4_address: 172.27.31.2
-   networks:
-     default:
-       ipam:
-         config:
-           - subnet: 172.27.31.0/28
-             gateway: 172.27.31.1
-   ```
-
-   В том же сеансе с N8N_KEY_FILE выполните проверенные команды запуска.
-
-   ```bash
-   dc() { docker compose -f compose.yaml -f lab.yaml -p marvin-p2d "$@"; }
-   dc config --quiet
-   dc pull
-   docker image inspect --format '{{.Id}}' "$(dc config --images)"
-   dc up -d --pull never
-   dc port n8n 5678
-   ```
-
-   Дождитесь доступности только на 127.0.0.1:5678. Просмотрите состояние процесса и HTTP readiness раздельно.
-3. Создайте владельца n8n. Отдельно заведите ограниченные ключи для workflow:read и workflow:list, разные секреты для просмотра и предложения регистрации, отдельные Basic Auth формы и Header Auth для бизнес-вызова. Не вставляйте секреты в JSON workflow. В редакторе привяжите credentials к соответствующим узлам.
-4. Опубликуйте [контрольное чтение](../../../../packaging/server/n8n/workflows/echo_report.json). Убедитесь, что Header Auth проверяет X-Marvin-Workflow-Key. Запишите постоянный ID самого workflow и ID credential. Внесите разрешённые ID, адреса и alias в закрытую конфигурацию [P2-F](../P2-operations.md). Для чтения разрешите read_execution. Оставьте изменения выключенными до отдельной проверки.
-5. Подготовьте данные владельца, сертификат и закрытый ключ по [однократной настройке P2-G](../P2-home.md#однократная-настройка-стенда). Серверу нужны права на чтение этих файлов под marvin. Каталог настроек имеет режим 0700, файлы 0600. Первичная инициализация каталога workflow и обычный запуск различаются. Существующий каталог нельзя создавать заново.
-6. Импортируйте [Инструменты Marvin](../../../../packaging/server/n8n/marvin-tools.json). Для «Инструменты Marvin» и «Результат» назначьте один Basic Auth. Для «Список», «Состояние», «Готовность» и «Статус заявки» задайте Header Auth с токеном manage-read, для «Предложение» используйте отдельный manage-propose. Оба передаются как Bearer в Authorization. Опубликуйте форму и сохраните её стартовый адрес в закладках.
-7. Из формы выберите «Зарегистрировать», найдите опубликованный workflow, заполните описание и параметры. На отдельном адресе владельца проверьте эффект, ID, схему входа и результата. Подтвердите только своё чтение. Вернувшись в форму, сверьте итог в «Мои инструменты». Не открывайте повторную заявку при потере страницы результата.
-8. В ChatGPT проверьте каталог и схему. Для опубликованного чтения передайте тестовую метку и сверьте результат с журналом n8n. Если клиент кэширует новые именованные инструменты, используйте маршрутизацию по текущей схеме, когда она доступна. При обновлении чтения сохраните ID и путь, поставьте регистрацию на паузу, дождитесь завершения активных вызовов и выполните [проверку совместимости](../P2-home.md#обновление-чтения-на-месте).
+В новом чате выберите только серверный плагин. Попросите вызвать marvin_list_devices, показать идентификатор сервера и получить схему marvin_server_get_info. Сверьте device_id из шага 3. Состояние службы и опрос OpenAI по отдельности не подтверждают выполнение инструмента. Запущенный внешний tunnel-client может работать при tunnel=not_configured в /readyz.
 
 ## 5. Подключите ПК, затем ноутбук
 
@@ -185,30 +249,54 @@ serverctl policy grant server_system_read --scope session
 
 Административные команды требуют [отдельного подключения и закрытой страницы владельца](../Linux-shell.md). Не передавайте административный доступ обычному плагину. При подготовке root-операции проверяйте на отдельном адресе подписи весь скрипт, параметры и целевой сервер. Для отмены используйте номер операции. После обрыва сначала проверьте её состояние и эффект. Отмена не откатывает уже выполненное действие.
 
-## 8. Снимок перед обновлением
+## 8. Совместная копия Core и n8n
 
-Завершите или отмените задания и проверьте их исход. Закройте административную сессию. Сохраните данные n8n, ключ шифрования, версии образа и публикаций, каталог настройки Marvin, файлы подключения, политику, реестр Desktop и ключи OpenSSH по отдельности. Нужна защищённая копия вне Beelink. Процедура [резервирования n8n](../P2-n8n.md) требует отдельной проверки восстановления тома. Снимок Core не содержит том Docker.
+Этот вариант рассчитан на штатный локальный том Docker и SQLite, исходную конфигурацию из шага 2 и доверенный хост. Перед копированием закройте доступ к формам, Desktop и административным сеансам, приостановите внешние источники workflow, дождитесь завершения запусков и разберите неизвестные результаты. Если это невозможно, не планируйте автоматическое возобновление. Проверяйте также активные расписания в n8n. Убедитесь, что других потребителей тома нет. Зафиксируйте отдельно действующие публикации, ID, версии, права и отзывы.
 
-Следующий блок останавливает службы и отключает их автозапуск на время работы с данными.
+При повторных копиях после перехода на восстановленный том используйте его фактическую конфигурацию из шага 10 и сохраните также recovered.yaml. Не переключайтесь на прежний том. Команды ниже относятся к первой копии. Пароль для data.tar.gpg должен отличаться от пароля key.gpg.
 
 ```bash
-set -eu
+set -euo pipefail
+umask 077
+cd /root/n8n
+export N8N_KEY_FILE="$PWD/encryption_key"
+dc() { docker compose -f compose.yaml -f lab.yaml -p marvin-p2d "$@"; }
+code=/opt/marvin-server/current
+profile=/var/lib/marvin-server/state
+server_python() { runuser -u marvin -- "$code/python/bin/python3.12" -IB "$@"; }
+copy=$(mktemp -d /var/tmp/marvin-copy.XXXXXXXX)
 systemctl disable --now marvin-tunnel.service
 systemctl disable --now marvin-server.service
-code=/opt/marvin-server/current
-data=/var/lib/marvin-server
-profile="$data/state"
-server_python() { runuser -u marvin -- "$code/python/bin/python3.12" -IB "$@"; }
-server_python "$code/backup.py" "$profile"
+dc stop n8n
+cid=$(dc ps -aq n8n)
+test "$(docker inspect -f '{{.State.Status}}' "$cid")" = exited
+server_python "$code/backup.py" "$profile" | tee "$copy/core.txt"
+docker cp -a "$cid:/home/node/.n8n/." - |
+  gpg --no-symkey-cache --symmetric --cipher-algo AES256 -o "$copy/data.tar.gpg"
+gpg --no-symkey-cache --symmetric --cipher-algo AES256 -o "$copy/key.gpg" "$N8N_KEY_FILE"
+cp compose.yaml lab.yaml "$copy/"
+(cd "$copy" && sha256sum *.gpg *.yaml core.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
+gpg --no-symkey-cache -d "$copy/data.tar.gpg" | tar -tf - | grep -E '(^|/)database.sqlite$'
+gpg --no-symkey-cache -d "$copy/key.gpg" | cmp - "$N8N_KEY_FILE"
+printf 'copy=%s\n' "$copy"
 ```
 
-Запишите отдельно device_id, путь backup, sha256 и при наличии workflows_sha256. Сохраните весь каталог снимка, включая workflows.json. Убедитесь в сохранности копии до изменения хоста.
+Сохраните весь каталог copy и весь каталог снимка, указанный в backup, включая workflows.json. Отдельно запишите доверенные суммы SHA-256, device_id, пути и workflows_sha256. Перенесите копии на защищённый носитель, храните архив ключа отдельно и проверьте чтение. Временный каталог на том же диске не защищает от потери компьютера. В копию Docker входят настройки n8n, credentials и workflow. Снимок Core не заменяет резервирование каталога settings, сертификатов, учётных данных, параметров systemd и SSH. Защитите их отдельно. Старый реестр Desktop и политику поверх текущих не копируйте.
 
-**Критическое ограничение.** Восстановление Core закрывает доступ к workflow даже при совпадающих контрольных суммах. Для возобновления нужна независимая [сверка последней истории](../P2-operations.md). Штатного источника доказательств нет. Одна резервная копия не даёт полного аварийного восстановления. Если без этого нельзя продолжать эксплуатацию, остановитесь до обновления.
+Для продолжения на исходном томе после копии в этом же сеансе запустите n8n. Проверьте готовность по шагу 2, затем запустите Server. Открывайте туннель по шагу 9 только после проверки.
+
+```bash
+dc up -d --pull never
+```
+
+
+```bash
+systemctl enable --now marvin-server.service
+```
 
 ## 9. Обновление и повторная установка
 
-Сохраните прежнюю проверенную поставку. Для новой повторите шаг 2 с новыми суммами. Во время обычного обновления установщик самостоятельно останавливает службы и сохраняет снимок. Начальный выбор прав повторять не нужно. Если перед этим вы вручную отключили автозапуск или изменились unit-файлы, проверьте доступ отдельно. При сохранённых реквизитах и подтверждённом решении владельца верните внешний вход без повторной записи ключа.
+Сохраните прежнюю проверенную поставку. Для новой повторите шаг 3 с новыми суммами. Во время обычного обновления установщик самостоятельно останавливает службы и сохраняет снимок. Начальный выбор прав повторять не нужно. Если перед этим вы вручную отключили автозапуск или изменились unit-файлы, проверьте доступ отдельно. При сохранённых реквизитах и подтверждённом решении владельца верните внешний вход без повторной записи ключа.
 
 ```bash
 systemctl start marvin-tunnel.service
@@ -217,24 +305,92 @@ systemctl enable marvin-tunnel.service
 
 Сверьте SHA, ID, права, список workflow, ID обеих машин и результаты контрольного чтения. При ошибке SHA оставьте прежнюю поставку и получите правильную пару файлов. Если установка остановилась после публикации, сначала выясните активную версию. Не удаляйте .next и не подменяйте current. Выполняйте только подходящую процедуру [возобновления](../Deployment.md#если-публикация-прервалась). Автоматический откат при любом сбое не гарантирован.
 
-## 10. Восстановление Core
+## 10. Плановое восстановление на том же хосте
 
-Режим sqlite подходит, только когда текущая база и политика достоверны и можно сохранить действующие отзывы. Согласуйте потерю записей после момента снимка. Остановите обе службы как в шаге 8, сохраните текущие данные отдельно. В переменные backup, device_id и sha256 внесите независимо записанные значения для выбранного снимка того же устройства. Файлы должны принадлежать marvin, каталог иметь режим 0700, файл 0600.
+**Условия допуска.** Нужен заведомо актуальный работающий Core, непрерывная история, прежняя привязка ключа и доверенная политика. Если утрачено доверие к текущим данным, остановитесь. Не загружайте старую VM для получения отметки остановки. Совпадение хешей и integrity_check не доказывают свежесть. Уровень 2 отсутствует. [Аварийная процедура](../Deployment.md#обычная-остановка-и-аварийное-восстановление) не открывает каталог автоматически.
+
+Сохраните исходное состояние отдельно. Закройте все входы, как в шаге 8. Сверьте время копий, изменения публикаций и credentials, возможные побочные эффекты, отозванные доступы и незавершённые операции. При расхождении либо риске повторного запуска не запускайте старый n8n. Контроль истории #219 касается Core, он не проверяет свежесть всего тома n8n. Пример рассчитан на отсутствие изменений в n8n с момента копии и на сохранённый исходный ключ для сверки. Тест восстановления полного тома выполняйте с изолированными целями.
+
+### 10.1. Сверьте Core до остановки
+
+В первой консоли root задайте copy, backup, device_id, sha256 и workflows_sha256 из проверенных записей шага 8. Каталог снимка должен принадлежать marvin с правами 0700, файлы 0600. Проверьте манифест по независимой записи. Не выполняйте файл core.txt как скрипт.
 
 ```bash
-set -eu
+set -euo pipefail
+umask 077
+cd /root/n8n
+export N8N_KEY_FILE="$PWD/encryption_key"
+dc() { docker compose -f compose.yaml -f lab.yaml -p marvin-p2d "$@"; }
 code=/opt/marvin-server/current
-data=/var/lib/marvin-server
-profile="$data/state"
+profile=/var/lib/marvin-server/state
 server_python() { runuser -u marvin -- "$code/python/bin/python3.12" -IB "$@"; }
-server_python -m marvin.server.recovery --mode sqlite --profile "$profile" \
-  --backup "${backup:?}" --device-id "${device_id:?}" --sha256 "${sha256:?}"
-systemctl enable --now marvin-server.service
-systemctl is-active marvin-server.service
-curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/readyz
+(cd "${copy:?}" && sha256sum -c SHA256SUMS)
+systemctl disable --now marvin-tunnel.service
+systemctl disable marvin-server.service
+server_python -m marvin.server.recovery --mode sqlite --wait-stop --profile "$profile" --backup "${backup:?}" --device-id "${device_id:?}" --sha256 "${sha256:?}"
 ```
 
-Сохраните каталог прежних данных, путь к которому напечатает программа. До сверки оставьте внешний доступ закрытым. При утрате достоверной политики или ключей режим sqlite не подходит. Требуется отдельное аварийное восстановление с отзывом внешнего ключа. Режим full на живой VM не подтверждён.
+Только после сообщения «Экземпляр зафиксирован» во второй консоли root выполните
+
+```bash
+systemctl stop marvin-server.service
+```
+
+Вернитесь в первую консоль. Сохраните прежний профиль по указанному программой пути. При ошибке, отсутствии подтверждения или needs_review прекратите процедуру. Оставьте вход закрытым. Не выполняйте повторную инициализацию и не повторяйте операции с неизвестным результатом. Без --wait-stop обычный режим sqlite оставляет каталог закрытым.
+
+Продолжайте только после «Каталог workflow сверен». В первой консоли проверьте каталог.
+
+```bash
+printf '%s  %s\n' "$workflows_sha256" "$profile/workflows.json" | sha256sum -c -
+```
+
+### 10.2. Восстановите n8n в новый том
+
+Если n8n исправен и достаточно восстановить Core, оставьте действующий n8n и перейдите к проверке. Для восстановления из совместной копии продолжайте в той же первой консоли. Сохраните исходный том. Команда rm ниже удаляет только остановленный контейнер. Не используйте down -v. Перед запуском проверьте соответствие адресов и доверенных сумм. Не распаковывайте посторонние архивы.
+
+```bash
+(cd "${copy:?}" && sha256sum -c SHA256SUMS)
+cmp compose.yaml "$copy/compose.yaml"
+cmp lab.yaml "$copy/lab.yaml"
+test ! -e recovered.yaml
+test ! -e recovered_key
+dc stop n8n
+old=$(dc ps -aq n8n)
+test "$(docker inspect -f '{{.State.Status}}' "$old")" = exited
+gpg --no-symkey-cache -o recovered_key -d "$copy/key.gpg"
+cmp recovered_key "$N8N_KEY_FILE"
+chmod 0444 recovered_key
+new="marvin-p2d-restored-$(openssl rand -hex 8)"
+printf 'volumes:\n  data:\n    name: %s\n' "$new" > recovered.yaml
+test -z "$(docker volume ls -q --filter "name=^$new$")"
+dc rm -f n8n
+export N8N_KEY_FILE="$PWD/recovered_key"
+dc() { docker compose -f compose.yaml -f lab.yaml -f recovered.yaml -p marvin-p2d "$@"; }
+dc create --pull never n8n
+cid=$(dc ps -aq n8n)
+test "$(docker inspect -f '{{.State.Status}}' "$cid")" = created
+test "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/home/node/.n8n"}}{{.Name}}{{end}}{{end}}' "$cid")" = "$new"
+gpg --no-symkey-cache -d "$copy/data.tar.gpg" | docker cp -a - "$cid:/home/node/.n8n"
+```
+
+Убедитесь в наличии ожидаемых данных до старта. Не продолжайте при любой ошибке расшифровки, копирования или различии ключей. Сохраните имя нового тома, recovered.yaml и путь к recovered_key. Во всех последующих сеансах используйте именно этот ключ и все три файла Compose из последнего определения dc. Прежний том оставьте отключённым.
+
+```bash
+dc up -d --pull never
+```
+
+### 10.3. Проверьте доступы
+
+Дождитесь готовности n8n по шагу 2. Убедитесь, что опубликованы те же версии с теми же ID и действующими credentials. Проверьте состояние и права.
+
+```bash
+systemctl enable --now marvin-server.service
+systemctl is-active marvin-server.service
+curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8766/readyz
+runuser -u marvin -- /opt/marvin-server/current/marvin-serverctl policy list
+```
+
+Сверьте device_id, сохранённые отзывы, редакции workflow и карточку чтения в форме. Не создавайте новую регистрацию. Убедитесь, что прежняя регистрация выполняет контрольное чтение. Верните только ранее разрешённые подключения по шагу 9 и повторите проверку через плагин. При потере ответа на изменение проверяйте исходный ID операции, не создавайте новый запрос.
 
 ## 11. Если что-то пошло не так
 
