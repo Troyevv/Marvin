@@ -31,6 +31,8 @@ class WireOutput:
         self.stdout = stdout
         self.waiting = None
         self.seen = set()
+        self.last = None
+        self.error_code = None
 
     async def reply(self, seq, method, params):
         self.waiting = f"{method}#{seq}"
@@ -38,6 +40,10 @@ class WireOutput:
         while raw := await self.stdout.readline():
             msg = json.loads(raw)
             event = msg.get("method")
+            self.last = event or f"reply#{msg.get('id')}"
+            if event == "error" or "error" in msg:
+                error = msg.get("error") or msg.get("params", {}).get("error") or {}
+                self.error_code = error.get("code") if isinstance(error, dict) else "unstructured"
             if event in ("turn/started", "error", "turn/completed"):
                 self.seen.add(event)
             if msg.get("id") == seq:
@@ -371,8 +377,9 @@ class RouteWire(unittest.IsolatedAsyncioTestCase):
                         for _, port in self.connections
                     )
                 )
-        except TimeoutError as exc:
+        except Exception as exc:
             exc.add_note(
+                f"mode={mode} wss={websocket} denied={self.denied} last={output.last} code={output.error_code} "
                 f"waiting={output.waiting} seen={sorted(output.seen)} "
                 f"returncode={proc.returncode} attempts={self.attempted} "
                 f"tunnels={len(self.tunnels)} responses={len(self.connections)}"

@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 
+import psutil
 from PySide6.QtCore import QCoreApplication
 from marvin.core import ipc
 from marvin.core.component import MSI_SHA256
@@ -22,16 +23,18 @@ def wait_signal(name):
     while not (trace / name).exists():
         if (trace / "stop").exists() or time.monotonic() > until:
             raise TimeoutError(name)
+        if child.poll() is not None:
+            raise RuntimeError(f"App exited waiting for {name}: {child.returncode}")
         time.sleep(.1)
 
 
 def report_pid(name):
     pid = ipc.request(profile, "status")["ui_pid"]
-    if pid:
+    if pid and pid > 0:
         tmp = trace / "pid.tmp"
-        tmp.write_text(str(pid))
+        tmp.write_text(json.dumps([pid, psutil.Process(pid).create_time()]))
         tmp.replace(trace / name)
-    return pid
+        return pid
 
 
 app = QCoreApplication([])
@@ -56,9 +59,10 @@ with tempfile.TemporaryDirectory() as tmp:
                     pass
                 time.sleep(.1)
             else:
-                raise RuntimeError("Packaged app failed to start")
+                raise RuntimeError(f"Packaged app failed to start: exit={child.poll()}")
             wait_signal("reopen")
-            report_pid("hidden")
+            if not report_pid("hidden"):
+                raise RuntimeError("Hidden panel lost")
             ipc.request(profile, "open_ui")
             wait_signal("stop")
         finally:

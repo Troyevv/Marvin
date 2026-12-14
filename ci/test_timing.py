@@ -66,3 +66,21 @@ class TimingSeriesTests(unittest.TestCase):
             report([row, row])
         with self.assertRaises(ValueError):
             report([dict(row, gate=row["created"])])
+
+
+class FirstAttemptTests(unittest.TestCase):
+    def test_partial_rerun_does_not_change_rate(self):
+        from first_attempt import sample, summarize
+        start = "2026-12-14T01:00:00Z"
+        run = dict(created_at=start, id=1, run_attempt=2, conclusion="success")
+        gate = dict(name="PR gate", conclusion="failure", runner_id=1, created_at=start,
+                    started_at="2026-12-14T01:00:03Z", completed_at="2026-12-14T01:00:15Z")
+        failed = sample(run, [gate])
+        self.assertEqual(failed["queue_s"], 3)
+        self.assertEqual(failed["runner_minutes"], 0.2)
+        cancelled = sample(dict(run, id=2), [dict(gate, conclusion="cancelled")], "superseded")
+        report = summarize([failed, cancelled])
+        self.assertEqual((report["successes"], report["attempts"]), (0, 1))
+        self.assertEqual(report["exclusions"], {2: "superseded"})
+        with self.assertRaises(ValueError):
+            summarize([failed, failed])

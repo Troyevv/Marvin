@@ -519,12 +519,19 @@ def main():
                     assert panel["message"] == result["message"], (panel, result)
                 return True
             wait("native update / recovery " + candidate, completed)
+            last_panel = None
             def automatically_visible():
+                nonlocal last_panel
                 current = status(allow_error=should_fail)
                 receipt = tx.WORK / "panel-return.json"
                 if not receipt.is_file():
                     return False
                 panel = tx.read(receipt)
+                observed = (current["ui_pid"], expected, panel["pid"], panel["version"], panel["state"])
+                if last_panel != observed:
+                    print("Panel return expected/observed", observed, flush=True)
+                    (evidence / "panel-observation.json").write_text(json.dumps(observed))
+                    last_panel = observed
                 if panel["pid"] != current["ui_pid"] or panel["version"] != expected:
                     return False
                 if panel["state"] == "deferred" and not (lab / "desktop-available").exists():

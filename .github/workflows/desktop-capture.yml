@@ -21,13 +21,20 @@ jobs:
       MARVIN_R17_EVIDENCE: '1'
       PYTHONUTF8: '1'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.revision || github.sha }}
-      - uses: astral-sh/setup-uv@v7
+      - id: uv
+        uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
         with:
+          version: '0.13.9'
           enable-cache: ${{ !inputs.cold_uv }}
-      - run: uv sync --locked --python 3.12
+      - name: uv cache=${{ steps.uv.outputs.cache-hit || 'unknown' }}
+        shell: pwsh
+        run: |
+          Write-Host "Image=$env:ImageOS version=$env:ImageVersion arch=$env:RUNNER_ARCH"
+          uv --version
+      - run: uv sync --locked --python 3.12.14
       - name: Capture physical pixels through the Gateway and native consent window
         shell: pwsh
         run: |
@@ -39,7 +46,7 @@ jobs:
               }
           }
           try {
-            uv run --locked --with pillow python tests/control_center_capture.py $dest
+            uv run --locked --with pillow==13.0.0 python tests/control_center_capture.py $dest
             $result = $LASTEXITCODE
           } finally {
             Stop-Job $gpu
@@ -53,7 +60,7 @@ jobs:
           if (Test-Path "$dest/metrics.json") { Get-Content "$dest/metrics.json" }
           exit $result
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Windows-Desktop-Capture-measurements
           path: |
@@ -74,17 +81,24 @@ jobs:
       MARVIN_DESKTOP_VISUAL: ${{ matrix.profile }}
       PYTHONUTF8: '1'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.revision || github.sha }}
-      - uses: astral-sh/setup-uv@v7
+      - id: uv
+        uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
         with:
+          version: '0.13.9'
           enable-cache: ${{ !inputs.cold_uv }}
-      - run: uv sync --locked --python 3.12
+      - name: uv cache=${{ steps.uv.outputs.cache-hit || 'unknown' }}
+        shell: pwsh
+        run: |
+          Write-Host "Image=$env:ImageOS version=$env:ImageVersion arch=$env:RUNNER_ARCH"
+          uv --version
+      - run: uv sync --locked --python 3.12.14
       - name: Review full-size Desktop surfaces with a real Gateway request
-        run: uv run --locked --with pillow python tests/control_center_capture.py "${{ runner.temp }}/visual"
+        run: uv run --locked --with pillow==13.0.0 python tests/control_center_capture.py "${{ runner.temp }}/visual"
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Desktop-1080p-${{ matrix.profile }}
           path: |

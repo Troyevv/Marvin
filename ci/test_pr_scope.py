@@ -2,11 +2,18 @@ import json
 import unittest
 
 from gate import verify
-from pr_scope import DOMAIN_TESTS, plan
+from pr_scope import DOMAIN_TESTS, plan, required_plan
 from suite import ordinary_analysis_case
 
 
 class RoutingTests(unittest.TestCase):
+    def test_shipped_changes_share_release_coverage(self):
+        for path in ["src/marvin/server/runtime.py", "src/marvin/ui/qml/DotRequests.qml",
+                     "packaging/windows-release.py", "src/marvin/edgpt/live.py"]:
+            self.assertEqual(required_plan([path]), required_plan([]))
+        self.assertFalse(required_plan(["docs/guide.md"])["code"])
+        self.assertTrue(required_plan(["tests/test_system_files.py"])["package"])
+
     def test_analysis_uses_system_runtime_and_packaged_acceptance(self):
         for module in ("test_system_files", "test_file_analytics", "test_native_file_snapshot", "test_native_directory_scan",
                        "test_snapshot_visibility", "test_snapshot_visibility_windows", "test_file_analytics_migration", "test_volume_history", "test_file_analysis_security"):
@@ -98,7 +105,7 @@ class RoutingTests(unittest.TestCase):
 
     def test_missing_failed_cancelled_or_unexpected_results_block(self):
         route = plan(["src/marvin/system/files.py"])
-        needs = {j: {"result": "skipped"} for j in ("server", "policy-compatibility", "first-opening",
+        needs = {j: {"result": "skipped"} for j in ("server", "policy-compatibility", "first-opening", "dpi",
                  "response-windows", "external-overlay", "desktop", "cockpit", "package", "updater")}
         needs.update(runtime={"result": "success"}, portable={"result": "success"},
                      scope={"result": "success", "outputs": {"plan": json.dumps(route)}})

@@ -3,6 +3,18 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
+      artifact:
+        type: string
+        required: true
+      fingerprint:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+      installable:
+        type: boolean
+        required: true
       cold_uv:
         type: boolean
         default: false
@@ -20,30 +32,72 @@ on:
         default: false
 permissions:
   contents: read
+  actions: read
 jobs:
+  standalone:
+    if: github.event_name == 'workflow_dispatch' && !inputs.revision
+    uses: ./.github/workflows/windows-package.yml
+    with:
+      revision: ${{ github.sha }}
   package:
     runs-on: windows-latest
     timeout-minutes: ${{ inputs.scan_system_volume && 130 || inputs.system && 60 || 20 }}
-    outputs:
-      sha256: ${{ steps.digest.outputs.sha256 }}
-      archive: ${{ steps.upload.outputs.artifact-id }}
+    needs: standalone
+    if: ${{ !cancelled() && (inputs.revision || needs.standalone.result == 'success') }}
+    env:
+      ARTIFACT_ID: ${{ inputs.artifact || needs.standalone.outputs.artifact }}
+      FINGERPRINT: ${{ inputs.fingerprint || needs.standalone.outputs.fingerprint }}
+      INSTALLABLE: ${{ inputs.installable || needs.standalone.outputs.installable == 'true' }}
+      VERSION: ${{ inputs.version || needs.standalone.outputs.version }}
+      REVISION: ${{ inputs.revision || github.sha }}
+      MARVIN_UPDATE_PUBLIC_KEY: ${{ vars.MARVIN_UPDATE_PUBLIC_KEY }}
+      HARNESS: ${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci' || 'ci' }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ inputs.revision || github.sha }}
-      - uses: astral-sh/setup-uv@v7
+          ref: ${{ env.REVISION }}
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: inputs.revision && inputs.revision != github.sha
         with:
-          enable-cache: ${{ !inputs.cold_uv }}
-      - name: Build and start the portable Windows distribution
+          ref: ${{ github.sha }}
+          path: .ci-harness
+          sparse-checkout: ci
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ env.ARTIFACT_ID }}
+          merge-multiple: true
+          path: candidate
+      - name: Verify the exact candidate before extraction
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python "$env:HARNESS/candidate.py" receive candidate
+      - name: Check CLI, installed Setup and Velopack payload under ordinary Windows tokens
         shell: pwsh
-        run: ./packaging/windows-acceptance.ps1
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $stage = "$env:RUNNER_TEMP/Приёмка Marvin x64"
+          [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path "candidate/Marvin-$env:VERSION-Windows-x64.zip").Path, $stage)
+          $python = "$stage/python/python.exe"
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          & $python -I -c "import marvin.runtime, win32crypt, socksio, winrt.windows.graphics.capture; from marvin.core.catalog import CATALOG; assert set(CATALOG.modules) == {'core','system','desktop','edgpt','dot','codex'}; from marvin.core.component import PACKAGE; assert PACKAGE.is_file()"
+          & ./ci/analysis-test-account.ps1 -Python $python -Arguments @('-I','packaging/acceptance-start.py')
+          if ($env:INSTALLABLE -eq 'true') {
+            $env:QT_QPA_PLATFORM = 'windows'
+            & ./ci/analysis-test-account.ps1 -Python $python -Arguments @('-I',"$env:HARNESS/installed_candidate.py",(Resolve-Path candidate).Path)
+          }
       - name: Measure the native RAM snapshot before the integration matrix
         if: inputs.system
         shell: pwsh
         run: ./tests/system_standard_windows.ps1 -Python "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe" -SnapshotProbe
       - name: Publish early native snapshot measurements
         if: always() && inputs.system
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: System-native-snapshot-probe
           path: ${{ runner.temp }}/system-analysis-evidence/snapshot
@@ -60,7 +114,8 @@ jobs:
           PYTHONUTF8: '1'
         run: |
           $python = "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe"
-          ./ci/analysis-test-account.ps1 -Python $python -Arguments @('-I','-m','unittest','discover','-s','tests','-p','test_native_approval.py','-k','NativeApprovalTest','-v')
+          $trace = "$env:RUNNER_TEMP/system-analysis-evidence/approvals"
+          ./ci/analysis-test-account.ps1 -Python $python -Writable @($trace) -Environment @{MARVIN_TEST_APPROVAL_TRACE=$trace} -Arguments @('-I','-m','unittest','discover','-s','tests','-p','test_native_approval.py','-k','NativeApprovalTest','-v')
           & $python -I -m unittest discover -s tests -p test_native_approval.py -k ElevatedCommandTest -k LocalConsentRoutingTest -k FileDecisionViewTest -v
       - name: Measure a full read-only Windows system volume scan
         if: inputs.scan_system_volume
@@ -68,35 +123,59 @@ jobs:
         run: ./tests/system_standard_windows.ps1 -Python "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe" -VolumeScan
       - name: Publish System RAM analysis and ordinary-token evidence
         if: always() && (inputs.system || inputs.scan_system_volume)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: System-analysis-acceptance
           path: ${{ runner.temp }}/system-analysis-evidence
           if-no-files-found: warn
-      - id: digest
-        shell: pwsh
-        run: |
-          $hash = (Get-FileHash "$env:RUNNER_TEMP/Marvin-R1.8-Windows-x64.zip" -Algorithm SHA256).Hash
-          "sha256=$hash" >> $env:GITHUB_OUTPUT
-      - uses: actions/upload-artifact@v4
-        id: upload
-        with:
-          name: Marvin-acceptance-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/Marvin-R1.8-Windows-x64.zip
-          compression-level: 0
   windows11:
-    if: github.event_name == 'workflow_dispatch' && !inputs.revision || inputs.frame
-    needs: package
     runs-on: windows-11-arm
     timeout-minutes: 15
+    needs: standalone
+    if: ${{ !cancelled() && (inputs.frame || !inputs.revision) && (inputs.revision || needs.standalone.result == 'success') }}
+    env:
+      ARTIFACT_ID: ${{ inputs.artifact || needs.standalone.outputs.artifact }}
+      FINGERPRINT: ${{ inputs.fingerprint || needs.standalone.outputs.fingerprint }}
+      INSTALLABLE: ${{ inputs.installable || needs.standalone.outputs.installable == 'true' }}
+      VERSION: ${{ inputs.version || needs.standalone.outputs.version }}
+      REVISION: ${{ inputs.revision || github.sha }}
+      MARVIN_UPDATE_PUBLIC_KEY: ${{ vars.MARVIN_UPDATE_PUBLIC_KEY }}
+      HARNESS: ${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci' || 'ci' }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ inputs.revision || github.sha }}
-      - uses: actions/download-artifact@v4
+          ref: ${{ env.REVISION }}
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: inputs.revision && inputs.revision != github.sha
         with:
-          artifact-ids: ${{ needs.package.outputs.archive }}
+          ref: ${{ github.sha }}
+          path: .ci-harness
+          sparse-checkout: ci
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ env.ARTIFACT_ID }}
           merge-multiple: true
+          path: candidate
+      - name: Verify the exact candidate before extraction
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python "$env:HARNESS/candidate.py" receive candidate
+      - id: uv
+        uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+        with:
+          version: '0.13.9'
+          enable-cache: ${{ !inputs.cold_uv }}
+      - name: uv cache=${{ steps.uv.outputs.cache-hit || 'unknown' }}
+        shell: pwsh
+        run: |
+          Write-Host "Image=$env:ImageOS version=$env:ImageVersion arch=$env:RUNNER_ARCH"
+          uv --version
       - name: Prepare the hosted Windows 11 desktop for interactive shell tests
         timeout-minutes: 5
         shell: pwsh
@@ -118,18 +197,16 @@ jobs:
           }
           & "$env:SystemRoot/System32/wsl.exe" --version
       - name: Record the x64 app on the Windows 11 Explorer desktop
-        env:
-          EXPECTED_DIGEST: ${{ needs.package.outputs.sha256 }}
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $true
           $app = Join-Path $env:RUNNER_TEMP 'acceptance-x64'
-          New-Item -ItemType Directory -Path $app
-          if ((Get-FileHash Marvin-R1.8-Windows-x64.zip -Algorithm SHA256).Hash -cne $env:EXPECTED_DIGEST) {
-            throw 'Unexpected acceptance archive digest'
-          }
-          tar.exe -xf Marvin-R1.8-Windows-x64.zip -C $app
+          [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path "candidate/Marvin-$env:VERSION-Windows-x64.zip").Path, $app)
+          $recorder = New-Item -ItemType Directory -Path "$app/recording"
+          Copy-Item tests/windows_frame_evidence.py $recorder
+          if (Test-Path tests/frame_target.py) { Copy-Item tests/frame_target.py $recorder }
+          uv pip install --python "$app/python/python.exe" --target "$app/recording/recorder_lib" --no-deps pillow==13.0.0 imageio-ffmpeg==0.8.2 pywinauto==0.6.9 comtypes==1.5.0 six==1.17.0
           if ((Get-Content "$app/REVISION.txt" -Raw).Trim() -cne (git rev-parse HEAD)) {
             throw 'Unexpected acceptance bundle revision'
           }
@@ -145,7 +222,7 @@ jobs:
           }
           & $python -I "$app/recording/windows_frame_evidence.py" "$env:RUNNER_TEMP/window-evidence"
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Windows-11-window-behaviour
           path: ${{ runner.temp }}/window-evidence

@@ -63,8 +63,9 @@ def visual_item(window, name):
     return item
 
 
-def click(window, name):
-    item = visual_item(window, name)
+def click(window, name, *, item=None):
+    if item is None:
+        item = visual_item(window, name)
     assert item.isEnabled(), name
     center = QPointF(item.width() / 2, item.height() / 2)
     parent = item.parentItem()
@@ -91,6 +92,7 @@ def click(window, name):
 
 def capture_panel(channel, access, profile, focus, shutdown, token, opened=None):
     phase("ui.enter")
+    faulthandler.enable()
     # Keep this one-shot dump armed through interpreter/thread-pool shutdown,
     # including a stall after the callback returns. Never stop the scenario.
     faulthandler.dump_traceback_later(180, repeat=False, exit=False)
@@ -590,6 +592,37 @@ def capture_panel(channel, access, profile, focus, shutdown, token, opened=None)
         phase("ui.return")
 
 
+async def observe_capture(profile, port, dest):
+    """A UI crash must not leave the independent runtime serving until job timeout."""
+    import asyncio
+    from multiprocessing.connection import wait
+
+    loop = asyncio.get_running_loop()
+    started = loop.create_future()
+
+    class CaptureHost(runtime.PanelHost):
+        def open(self):
+            super().open()
+            loop.call_soon_threadsafe(started.set_result, self.current.process)
+
+    async def watch_panel():
+        process = await started
+        await asyncio.to_thread(wait, [process.sentinel])
+        code = process.exitcode
+        result = dict(pid=process.pid, exit=code)
+        (dest / "panel-exit.json").write_text(json.dumps(result))
+        print("Capture panel exit", result, flush=True)
+        if code != 0 or not (dest / "verified.txt").is_file():
+            failure = dest / "failure.txt"
+            reason = failure.read_text(encoding="utf-8") if failure.is_file() else "missing completion"
+            raise RuntimeError(f"Capture panel {result}: {reason}")
+
+    with patch.object(runtime, "PanelHost", CaptureHost):
+        async with asyncio.TaskGroup() as group:
+            group.create_task(watch_panel())
+            await runtime.run(profile, False, port)
+
+
 def launch(profile, port):
     with (
         patch.object(runtime, "run_panel", capture_panel),
@@ -615,6 +648,8 @@ def launch(profile, port):
                   patch("marvin.codex.app_server.elevated", return_value=False),
                   patch("asyncio.create_subprocess_exec", peer)):
                 asyncio.run(runtime.run(profile, False, port))
+        elif os.environ.get("MARVIN_RESPONSE_EVIDENCE"):
+            asyncio.run(observe_capture(profile, port, Path(os.environ["MARVIN_CAPTURE_DEST"])))
         elif os.environ.get("MARVIN_DESKTOP_VISUAL"):
             from desktop_visual import observe_stages
             with observe_stages(Path(os.environ["MARVIN_CAPTURE_DEST"])):

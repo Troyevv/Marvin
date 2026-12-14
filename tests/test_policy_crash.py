@@ -1,5 +1,6 @@
 """Inspect a real Gateway through a hard process stop, restart and durable revocation."""
 
+import faulthandler
 import json
 import os
 import socket
@@ -16,7 +17,10 @@ import psutil
 
 
 def drive(channel, access, profile, focus, shutdown, token, opened=None):
-    from PySide6.QtTest import QTest
+    faulthandler.enable()
+    faulthandler.dump_traceback_later(20)
+    from PySide6.QtTest import QSignalSpy, QTest
+    from marvin.core.config import atomic_write
     from PySide6.QtWidgets import QApplication
     from marvin.ui.panel import RuntimePanel
     from control_center_capture import click, visual_item
@@ -28,13 +32,38 @@ def drive(channel, access, profile, focus, shutdown, token, opened=None):
         window = panel.window
         window.resize(1200, 820)
         window.go("settings", "", 1)
-        QTest.qWait(220)
+        # The parent owns the single 28 s deadline across startup and all edits.
+        def wait_for(phase, check):
+            print(f"policy stage={stage} panel={os.getpid()} phase={phase}", flush=True)
+            while True:
+                QTest.qWait(25)
+                if value := check():
+                    return value
+
+        def control(name):
+            try:
+                item = visual_item(window, name)
+            except AssertionError:
+                return None
+            if item.isEnabled() and item.width() > 0 and item.height() > 0:
+                return item
+
+        wait_for("settings", lambda: window.isExposed() and control("grant-read"))
 
         def select(grant, choice):
-            click(window, "grant-" + grant)
-            QTest.qWait(90)
-            click(window, f"grant-{grant}-option-{choice}")
-            QTest.qWait(90)
+            name = "grant-" + grant
+            combo = wait_for(name, lambda: control(name))
+            activated = QSignalSpy(combo.activated)
+            click(window, name, item=combo)
+            option = f"{name}-option-{choice}"
+            item = wait_for(option, lambda: control(option))
+            click(window, option, item=item)
+            wait_for(name + "-applied", lambda: activated.count() and
+                     combo.property("currentIndex") == choice and
+                     bool(access.live[grant].value) == (choice != 0) and
+                     bool(access.permanent[grant].value) == (choice == 2) and
+                     not control(option))
+            assert activated.count() == 1 and activated.at(0) == [choice]
 
         if stage == "write":
             select("read", 2)
@@ -57,10 +86,11 @@ def drive(channel, access, profile, focus, shutdown, token, opened=None):
         elif stage == "final":
             assert visual_item(window, "grant-system_file_analysis").property("currentIndex") == 0
             access.require("system_file_metadata")
-        (profile / "ready").write_text(str(os.getpid()))
+        faulthandler.cancel_dump_traceback_later()
+        atomic_write(profile / "ready", str(os.getpid()).encode())
         app.exec()
     except BaseException:
-        (profile / "error").write_text(traceback.format_exc())
+        atomic_write(profile / "error", traceback.format_exc().encode())
     finally:
         panel.close()
 
@@ -99,24 +129,26 @@ class PersistentAccessTest(unittest.TestCase):
             ):
                 ready = profile / "ready"
                 ready.unlink(missing_ok=True)
-                process = subprocess.Popen(
-                    [
-                        sys.executable,
-                        __file__,
-                        "--profile",
-                        directory,
-                        "--port",
-                        str(port),
-                    ],
-                    env=os.environ
-                    | {
-                        "MARVIN_POLICY_TEST": stage,
-                        "QT_QPA_PLATFORM": "offscreen",
-                        "QT_QUICK_BACKEND": "software",
-                    },
-                    stderr=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                )
+                trace = profile / f"policy-{stage}.log"
+                with trace.open("wb") as log:
+                    process = subprocess.Popen(
+                        [
+                            sys.executable,
+                            __file__,
+                            "--profile",
+                            directory,
+                            "--port",
+                            str(port),
+                        ],
+                        env=os.environ
+                        | {
+                            "MARVIN_POLICY_TEST": stage,
+                            "QT_QPA_PLATFORM": "offscreen",
+                            "QT_QUICK_BACKEND": "software",
+                        },
+                        stderr=subprocess.STDOUT,
+                        stdout=log,
+                    )
                 try:
                     end = time.monotonic() + 28
                     while (
@@ -127,13 +159,23 @@ class PersistentAccessTest(unittest.TestCase):
                     ):
                         time.sleep(0.08)
                     if (profile / "error").exists():
-                        self.fail((profile / "error").read_text())
-                    self.assertTrue(ready.exists(), stage)
+                        self.fail((profile / "error").read_text(encoding="utf-8"))
+                    self.assertTrue(ready.exists(), f"{stage}: launcher={process.pid}, exit={process.poll()}")
+                    ui = psutil.Process(int(ready.read_text()))
+                    self.assertIn(ui, psutil.Process(process.pid).children(recursive=True), stage)
                     self.assertEqual(
                         (allowed("marvin_get_status"), allowed("marvin_list_tasks")),
                         (read, jobs),
                         stage,
                     )
+                    self.assertTrue(ui.is_running(), stage)
+                except BaseException:
+                    report = trace.read_text(encoding="utf-8", errors="replace")[-16384:]
+                    print(report, flush=True)
+                    if target := os.getenv("MARVIN_TEST_CAPTURE_CONNECTION"):
+                        Path(target).mkdir(exist_ok=True, parents=True)
+                        (Path(target) / trace.name).write_text(report, encoding="utf-8")
+                    raise
                 finally:
                     parent = (
                         psutil.Process(process.pid) if process.poll() is None else None
@@ -173,6 +215,8 @@ class PersistentAccessTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    faulthandler.enable()
+    faulthandler.dump_traceback_later(20)
     from unittest.mock import patch
     from marvin import runtime
 

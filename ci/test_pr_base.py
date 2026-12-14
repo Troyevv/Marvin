@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from gate import check_tree
 from pr_base import git, tested_base
 from pr_scope import changed, plan
 
@@ -39,6 +40,21 @@ class TestedTree(unittest.TestCase):
         git("clone", "-q", "--no-local", "--filter=blob:none", "--depth=2", "-b", "tested", "origin", "checkout")
         self.enterContext(chdir("checkout"))
         self.pr = {"base": {"ref": "main", "sha": self.old}, "head": {"sha": self.head}}
+
+    def test_gate_rejects_moved_base_or_merge_tree(self):
+        event = {"pull_request": dict(self.pr, number=226)}
+        tree = git("rev-parse", "HEAD^{tree}")
+        git("-C", "../origin", "update-ref", "refs/pull/226/merge", self.merge)
+        git("-C", "../origin", "update-ref", "refs/pull/226/head", self.head)
+        with self.assertRaisesRegex(ValueError, "Stale candidate"):
+            check_tree(self.merge, tree, self.base, event)
+        git("-C", "../origin", "update-ref", "refs/heads/main", self.base)
+        check_tree(self.merge, tree, self.base, event)
+        with self.assertRaisesRegex(ValueError, "Stale Git tree"):
+            check_tree(self.merge, git("rev-parse", "HEAD^1^{tree}"), self.base, event)
+        git("-C", "../origin", "update-ref", "refs/pull/226/merge", self.head)
+        with self.assertRaisesRegex(ValueError, "Stale candidate"):
+            check_tree(self.merge, tree, self.base, event)
 
     def test_neighbor_merged_while_pr_open(self):
         self.assertEqual(git("rev-parse", "--is-shallow-repository"), "true")
