@@ -16,7 +16,7 @@ from pydantic import Field, model_validator
 from marvin.core.discoveries import RepositoryName
 from marvin.core.event_schema import Category, EnvelopeData, SIGNIFICANT as DEFINITION, SIGNIFICANT_NAME as NAME
 from marvin.core.notification import InitiativeCorrelation as Correlation
-from marvin.core.observations import Observation, Receipt, advance
+from marvin.core.observations import Observation, Receipt, advance, fields
 from marvin.system.analysis_events import requested_completion
 from .activity import dot_reports, initiative_messages
 from .contracts import Contract
@@ -513,7 +513,7 @@ class SignificantEvents(EventSubscription):
             "kind": obs.kind,
             "observed_at": obs.observed_at,
             "expires_at": obs.expires_at,
-            "facts": [
+            "facts": list(fields(obs.facts, "")) if row["provider"] == "steam" else [
                 {"name": f"{item.kind}.{key}", "value": value}
                 for item in related
                 for key, value in (item.facts | {"observed_at": item.observed_at.isoformat()}).items()

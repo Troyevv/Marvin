@@ -12,7 +12,7 @@ from uuid import uuid4
 import psutil
 
 from .models import Bucket, Evidence, GameStats, Session, Stats, fact, utc
-from .sync import record
+from .sync import record, replace_members
 
 
 def active_account():
@@ -37,7 +37,10 @@ def installations(folders):
         root = Path(folder)
         if not root.is_absolute() or str(root).startswith("\\\\"):
             raise ValueError("invalid_library")
+        root = root.resolve(strict=True)
         apps = (root / "steamapps").resolve(strict=True)
+        if apps.parent != root:
+            raise ValueError("invalid_library")
         for manifest in apps.iterdir():
             match = re.fullmatch(r"appmanifest_(\d+)\.acf", manifest.name)
             if not match:
@@ -51,7 +54,10 @@ def installations(folders):
                 raise ValueError("partial_manifest")
             if int(fields["stateflags"]) & 4:
                 base = apps / "common"
-                game = (base / fields["installdir"]).resolve(strict=True)
+                folder = fields["installdir"]
+                if Path(folder).name != folder or folder in {".", ".."}:
+                    raise ValueError("invalid_directory")
+                game = (base / folder).resolve(strict=True)
                 if game.parent != base or game in games:
                     raise ValueError("ambiguous_directory")
                 games[game] = int(match[1])
@@ -130,7 +136,6 @@ def sample(db, c, device, now, installed, live, continuous):
             "INSERT INTO sessions VALUES (?,?,?,?,'running',?,?,?,?)",
             (scope, device, str(uuid4()), app, now, now, json.dumps(processes), json.dumps([[now, now]])),
         )
-    from .sync import replace_members
 
     replace_members(db, c, "installed", {app: {} for app in installed}, now)
     record(db, c, "activity", 0, now)

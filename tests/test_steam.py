@@ -234,7 +234,7 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
             sync.record, self.c, "library", 0, self.now + 2, sources.Unavailable("privacy_limited", "hidden")
         )
         self.assertIsNone((await self.call("list_library"))["data"])
-        self.apply("wishlist", {"response": {"items": []}}, delta=2)
+        self.apply("wishlist", {"response": {"items": [], "count": 0}}, delta=2)
         self.assertEqual((await self.call("list_wishlist"))["data"], [])
         self.assertEqual(sources.retry_at("120", 100), 220)
         self.db.run(sync.reserve, "news", self.now)

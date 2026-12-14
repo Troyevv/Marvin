@@ -81,7 +81,7 @@ def fetch(source, profile, app, secret, now):
         if r.status_code in (401, 403):
             if headers:
                 raise Unavailable("invalid_credentials", "key_rejected")
-            raise Unavailable("unverified", "access_denied")
+            raise Unavailable("privacy_limited" if source == "wishlist" else "unverified", "access_denied")
         if r.status_code != 200:
             raise Unavailable("offline", "http_error", retry_at(r.headers.get("Retry-After"), now))
         body = bytearray()
@@ -112,7 +112,7 @@ def membership(source, raw):
         raise ValueError("invalid_response")
     if owned and "game_count" not in response:
         raise Unavailable("privacy_limited", "library_not_visible")
-    if not owned and "items" not in response:
+    if not owned and ("items" not in response or (response["items"] == [] and response.get("count") != 0)):
         raise Unavailable("unverified", "ambiguous_empty_response")
     items = response.get("games" if owned else "items", [])
     count = number(response["game_count"] if owned else response.get("count", len(items)))

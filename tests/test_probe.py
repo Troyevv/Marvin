@@ -174,6 +174,41 @@ class WireHarness(unittest.IsolatedAsyncioTestCase):
 class RuntimeJobWireTest(WireHarness):
     runtime_jobs = True
 
+    async def test_steam_client_catalogue_and_revoke(self):
+        from marvin.steam.descriptor import GRANTS
+        from marvin.steam.profile import Connection, Profile
+        from marvin.steam.sync import apply
+
+        module = self.registry.modules["steam"]
+        await self.registry.change("steam", True)
+        self.addAsyncCleanup(self.registry.change, "steam", False)
+        self.access.configure(set(GRANTS))
+        connection = Connection(profile=Profile(steam_id="76561198000000001", library=True),
+                                configured=1, scope="synthetic")
+        module.connection = connection
+        module.store.run(apply, connection, "library", 0, 1700000000,
+                         {"response":{"game_count":2,"games":[{"appid":620},{"appid":730}]}}, module.grant)
+        window = {"from":"2026-01-01T00:00:00Z","to":"2026-01-02T00:00:00Z"}
+        examples = {"steam_status":{}, "steam_list_library":{"limit":1}, "steam_get_game":{"game_key":"steam:620"},
+                    "steam_list_wishlist":{"include_display_estimate":True},
+                    "steam_get_price_history":dict(window,app_id=620), "steam_list_sessions":window,
+                    "steam_get_activity_stats":window, "steam_list_news":{"scope":"tracked"}}
+        async with self.connect() as session:
+            tools = {t.name:t for t in (await session.list_tools()).tools if t.name.startswith("steam_")}
+            self.assertEqual(tools.keys(), examples.keys())
+            for name,args in examples.items():
+                self.assertTrue(tools[name].annotations.readOnlyHint)
+                response = await session.call_tool(name,args)
+                self.assertFalse(response.isError, response)
+                self.assertEqual(response.structuredContent["schema_version"],1)
+                if name == "steam_list_library":
+                    cursor = response.structuredContent["next_cursor"]
+            page = await session.call_tool("steam_list_library", {"limit":1,"cursor":cursor})
+            self.assertEqual(page.structuredContent["data"][0]["metadata"]["app_id"],730)
+            self.access.set_grant("steam_library_read", False)
+            denied = await session.call_tool("steam_list_library", {})
+            self.assertEqual(denied.structuredContent["code"],"permission_denied")
+
     async def test_public_source_and_observation_times(self):
         module = self.registry.modules["edgpt"]
         folder = self.profile / "journals"

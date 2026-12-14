@@ -14,7 +14,7 @@ from .models import AppId, Country, Model, NewsType
 
 
 class Profile(Model):
-    steam_id: str = Field(pattern=r"^76561[0-9]{12}$")
+    steam_id: str = Field(repr=False, pattern=r"^76561[0-9]{12}$")
     country: Country = "KZ"
     language: Literal["russian", "english", "german", "japanese"] = "russian"
     library: bool = False

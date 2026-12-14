@@ -151,6 +151,14 @@ def save_store(db, c, app, now, raw, grant):
             "SELECT 1 FROM membership WHERE scope=? AND app=? AND source='wishlist'", (c.scope, app)
         ).fetchone()
     )
+    if tracked:
+        membership = status(db, c, "wishlist")
+        if (
+            not membership
+            or membership["state"] in ("privacy_limited", "invalid_credentials")
+            or membership["reason"] == "ambiguous_empty_response"
+        ):
+            raise sources.Unavailable("unverified", "wishlist_not_visible")
     baseline = tracked and old and old["baseline"] == c.generation
     ev = Evidence(
         source="steam_store", observed_at=utc(now), url=f"https://store.steampowered.com/app/{app}/"

@@ -77,7 +77,10 @@ def main():
     else:
         if (
             args.action == "clear"
-            and input("Удалить историю Steam тестовой копии? Введите DELETE: ") != "DELETE"
+            and input(
+                "Отключить и удалить историю текущего аккаунта Steam в тестовой копии? Введите DELETE: "
+            )
+            != "DELETE"
         ):
             return
         result = request(args.action)

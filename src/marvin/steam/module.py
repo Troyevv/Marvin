@@ -61,6 +61,22 @@ class Steam(Module):
         if self.connection:
             self.workers = [asyncio.create_task(self.collect()), asyncio.create_task(self.observe())]
 
+    async def suspend(self):
+        # Pausing locally ends pending delivery authority. Process shutdown instead preserves replay.
+        c = self.connection
+        await self.stop()
+        if c:
+            await asyncio.to_thread(
+                profile.save, self.store.path.parent, c.model_copy(update={"generation": uuid4().hex})
+            )
+            await asyncio.to_thread(self.expire_local)
+
+    def expire_local(self):
+        self.core.run(
+            lambda db: db.execute("""UPDATE messages SET delivery='expired'
+                          WHERE delivery='queued' AND id LIKE 'local:steam:%'""")
+        )
+
     async def stop(self):
         self.connection = None
         await super().stop()
@@ -83,7 +99,20 @@ class Steam(Module):
         self.current(c)
         if not subject.startswith(c.generation + "."):
             raise ValueError("permission_denied")
-        self.access.require(next(k.read_permission for k in KINDS if k.name == kind))
+        grant = next(k.read_permission for k in KINDS if k.name == kind)
+        self.access.require(grant)
+        if grant == WISHLIST:
+            # Authorization may already hold Dot's inbox lock. Use a separate WAL reader.
+            with self.store.reader() as db:
+                row = db.execute(
+                    "SELECT state,reason FROM sync WHERE scope=? AND source='wishlist'", (c.scope,)
+                ).fetchone()
+            if (
+                not row
+                or row[0] in ("privacy_limited", "invalid_credentials")
+                or row[1] == "ambiguous_empty_response"
+            ):
+                raise ValueError("permission_denied")
 
     def grant(self, name):
         try:
@@ -117,6 +146,7 @@ class Steam(Module):
         old = self.connection
         self.connection = None
         await self.halt()
+        await asyncio.to_thread(self.expire_local)
         await asyncio.to_thread(self.access.invalidate_tickets, *GRANTS)
         if not new or old and old.scope != new.scope:
             await asyncio.to_thread(self.access.revoke_policy, "steam")
@@ -182,6 +212,8 @@ class Steam(Module):
             await self.configure(new)
             return {"connected": True}
         if cmd.action in {"disconnect", "clear"}:
+            if cmd.action == "clear" and not c:
+                raise ValueError("unavailable")
             await self.configure(None, cmd.action == "clear")
             return {"connected": False}
         if cmd.action == "settings":
@@ -198,6 +230,8 @@ class Steam(Module):
             await self.configure(updated)
             return {"has_key": bool(cmd.sealed)}
         if cmd.action == "view":
+            if cmd.target not in tools.TOOLS:
+                raise ValueError("invalid_argument")
             model = tools.TOOLS[cmd.target][0]
             result = await asyncio.to_thread(self.read, cmd.target, model.model_validate(options), True)
             return result.model_dump(mode="json", by_alias=True)
@@ -254,10 +288,15 @@ class Steam(Module):
         self.check_job(plan)
         c = self.connection
         for i, (_, source, app) in enumerate(plan):
-            if source in ("schema", "progress") and app not in await asyncio.to_thread(
-                self.store.run, sync.members, c, "library"
-            ):
-                raise ValueError("permission_denied")
+            if source in ("schema", "progress"):
+
+                def eligible(db):
+                    return read.visible(
+                        read.source_status(db, c, "library", time.time())
+                    ) and app in sync.members(db, c, "library")
+
+                if not await asyncio.to_thread(self.store.run, eligible):
+                    raise ValueError("permission_denied")
             await self.request(c, source, app, manual=True)
             await progress(i + 1)
         return {"processed": len(plan)}
@@ -410,7 +449,12 @@ class Steam(Module):
                 or not self.registry.observation_receiver
             ):
                 raise ValueError("expired")
-            return self.publish_observation(item)
+            try:
+                return self.publish_observation(item)
+            except ValueError as exc:
+                if str(exc) == "permission_denied":
+                    raise ValueError("expired") from None
+                raise
 
         drain_outbox(self.store, send)
 
