@@ -114,7 +114,8 @@ jobs:
           PYTHONUTF8: '1'
         run: |
           $python = "$env:RUNNER_TEMP/Приёмка Marvin x64/python/python.exe"
-          ./ci/analysis-test-account.ps1 -Python $python -Arguments @('-I','-m','unittest','discover','-s','tests','-p','test_native_approval.py','-k','NativeApprovalTest','-v')
+          $trace = "$env:RUNNER_TEMP/system-analysis-evidence/approvals"
+          ./ci/analysis-test-account.ps1 -Python $python -Writable @($trace) -Environment @{MARVIN_TEST_APPROVAL_TRACE=$trace} -Arguments @('-I','-m','unittest','discover','-s','tests','-p','test_native_approval.py','-k','NativeApprovalTest','-v')
           & $python -I -m unittest discover -s tests -p test_native_approval.py -k ElevatedCommandTest -k LocalConsentRoutingTest -k FileDecisionViewTest -v
       - name: Measure a full read-only Windows system volume scan
         if: inputs.scan_system_volume

@@ -1,6 +1,7 @@
 """Disposable Windows runner: drive the real native dialog, IPC and MCP endpoint."""
 
 import base64
+import faulthandler
 import json
 import multiprocessing
 import os
@@ -20,6 +21,7 @@ from control_center_capture import click, visual_item
 
 from marvin import runtime
 from marvin.core import ipc
+from marvin.core.config import atomic_write
 from marvin.core.markers import MarkerRegistry
 from marvin.ui.panel import RuntimePanel, file_decision_view
 
@@ -119,8 +121,16 @@ class FileDecisionViewTest(unittest.TestCase):
 
 
 def operate_panel(channel, access, profile, focus, shutdown, token, opened=None):
+    # On a cold packaged account the first status callback and the first
+    # exposure can arrive in either order. Establish the fixture page before
+    # entering the event loop. No grant is made until both are observed.
+    stack = (profile / "approval-ui.stack").open("w")
+    faulthandler.dump_traceback_later(20, file=stack)
     app = QApplication([])
     panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened)
+    panel.window.showNormal()
+    panel.window.resize(1200, 820)
+    panel.window.go("settings", "", 1)
 
     def text_tree(item):
         if not item.isVisible():
@@ -131,7 +141,7 @@ def operate_panel(channel, access, profile, focus, shutdown, token, opened=None)
             result.extend(text_tree(child))
         return result
 
-    grant_stage = "navigate"
+    grant_stage = "open"
     last_grant_state = None
     last_file_state = None
 
@@ -149,37 +159,41 @@ def operate_panel(channel, access, profile, focus, shutdown, token, opened=None)
         nonlocal grant_stage, last_grant_state, last_file_state
         if grant_stage != "done":
             scope = next((g["scope"] for g in panel.flags if g["name"] == "operations"), None)
-            state = (grant_stage, bool(panel.snapshot), bool(panel.busy), scope, bool(panel.problem))
+            state = (grant_stage, bool(panel.snapshot), bool(panel.busy), scope,
+                     bool(panel.problem), panel.window.isExposed(), sorted(panel.pending))
             if state != last_grant_state:
-                print("Fixture operations (stage,snapshot,busy,scope,problem):", state, flush=True)
+                print("Fixture operations (stage,snapshot,busy,scope,problem,exposed,pending):", state, flush=True)
                 last_grant_state = state
         if not panel.snapshot or panel.busy:
             return
-        if not any(g["name"] == "operations" and g["enabled"] for g in panel.flags):
-            # Navigation, popup layout and the access snapshot settle on separate Qt turns.
-            if grant_stage == "navigate":
-                panel.window.showNormal()
-                panel.window.resize(1200, 820)
-                panel.window.go("settings", "", 1)
-                grant_stage = "open"
-            elif grant_stage == "open":
-                click(panel.window, "grant-operations")
-                grant_stage = "select"
-            elif grant_stage == "select":
-                option = visual_item(panel.window, "grant-operations-option-1")
-                canceled = QSignalSpy(option.canceled)
-                click(panel.window, "grant-operations-option-1")
-                # Losing the mouse grab cancels the press without activating
-                # the choice. Never repeat a completed policy edit.
-                if canceled.count():
-                    print("Fixture operations selection canceled", flush=True)
+        if grant_stage != "done":
+            if not panel.window.isExposed():
+                return
+            if grant_stage in ("open", "select"):
+                name = "grant-operations" if grant_stage == "open" else "grant-operations-option-1"
+                try:
+                    item = visual_item(panel.window, name)
+                except AssertionError:
+                    return  # The popup creates its delegate on a later Qt turn.
+                if not item.isEnabled() or item.width() <= 0 or item.height() <= 0:
                     return
-                grant_stage = "await-grant"
-            return
-        if grant_stage == "await-grant":
+                if grant_stage == "open":
+                    grant_stage = "select"
+                    click(panel.window, name, item=item)
+                else:
+                    canceled = QSignalSpy(item.canceled)
+                    grant_stage = "await-grant"
+                    click(panel.window, name, item=item)
+                    if canceled.count():
+                        grant_stage = "canceled"
+                        (profile / "operations-canceled").touch()
+                return
+            if grant_stage != "await-grant" or scope != "session":
+                return
             panel.window.showMinimized()
             grant_stage = "done"
-            (profile / "operations-ready").write_text(str(os.getpid()))
+            atomic_write(profile / "operations-ready", str(os.getpid()).encode())
+            faulthandler.cancel_dump_traceback_later()
         selection = profile / "file-fixture"
         if selection.is_file():
             for grant in ["system_file_changes", "system_file_read"]:
@@ -260,6 +274,8 @@ def operate_panel(channel, access, profile, focus, shutdown, token, opened=None)
     try:
         app.exec()
     finally:
+        faulthandler.cancel_dump_traceback_later()
+        stack.close()
         panel.close()
 
 
@@ -307,6 +323,14 @@ class NativeApprovalTest(unittest.TestCase):
                         proc.terminate()
                         proc.join(3)
 
+        def evidence():
+            for path in profile.glob("approval-*.stack"):
+                if path.stat().st_size:
+                    print(path.name, path.read_text(errors="replace")[-16384:], flush=True)
+                    if directory := os.getenv("MARVIN_TEST_APPROVAL_TRACE"):
+                        (Path(directory) / path.name).write_bytes(path.read_bytes())
+
+        self.addCleanup(evidence)
         self.addCleanup(shutdown)
         client = self.enterContext(httpx.Client(trust_env=False, timeout=35))
 
@@ -327,36 +351,30 @@ class NativeApprovalTest(unittest.TestCase):
             end = time.monotonic() + 30
             while time.monotonic() < end:
                 self.assertTrue(proc.is_alive())
-                try:
-                    value = fn()
-                    if value:
-                        return value
-                except httpx.ConnectError:
-                    pass
+                value = fn()
+                if value:
+                    return value
                 time.sleep(0.1)
             self.fail(f"Native approval timeout: phase={fn.__name__}, runtime={proc.pid}, "
-                      f"exit={proc.exitcode}, last_code={last_code}")
-
-        last_code = None
+                      f"exit={proc.exitcode}, grant={(profile / 'operations-ready').exists()}")
 
         def ready():
-            nonlocal last_code
+            self.assertFalse((profile / "operations-canceled").exists(), "QML canceled the policy selection")
             marker = profile / "operations-ready"
             if not marker.is_file():
                 return False
-            ui_pid = ipc.request(profile, "status")["ui_pid"]
-            if marker.read_text() != str(ui_pid):
+            status = ipc.request(profile, "status")
+            self.assertEqual(status["pid"], proc.pid)
+            self.assertEqual(marker.read_text(), str(status["ui_pid"]), "Panel generation changed")
+            if status["mcp"] != "listening":
                 return False
-            reply = call("operations_list", {})
-            if not reply["isError"]:
-                return True
-            code = (reply.get("structuredContent") or {}).get("code", "unknown")
-            if code != last_code:
-                print("Fixture operations_list error:", code, flush=True)
-                last_code = code
-            return False
+            return True
 
         wait(ready)
+        reply = call("operations_list", {})
+        if reply["isError"]:
+            code = (reply.get("structuredContent") or {}).get("code", "unknown")
+            self.fail(f"operations_list after session grant: {code}")
 
         def execute(name, args, expected="succeeded"):
             reply = call(name, args)
