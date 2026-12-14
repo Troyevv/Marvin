@@ -4,7 +4,7 @@
 
 **Обязательный план v1 включает 18 задач с учётом R1.8. Владелец принял общую сборку R1.8 на Windows.** Номер R обозначает устойчивый идентификатор работы, а номер GitHub — конкретную issue. Не переиспользовать один R-номер для другой механики.
 
-[Marvin Media #224](https://github.com/Troyevv/Marvin/issues/224) · в разработке по решению владельца. [Макеты и сравнение](docs/design/media/README.md) · [приёмка](docs/integration/Media.md).
+[Marvin Media #224](https://github.com/Troyevv/Marvin/issues/224) · реализация слита в main с [#225](https://github.com/Troyevv/Marvin/pull/225). Статус Windows-поставки указан в [README](README.md#статус-поставки). [Макеты и сравнение](docs/design/media/README.md) · [приёмка](docs/integration/Media.md).
 
 ## Stabilization — надёжность поставленных функций
 
