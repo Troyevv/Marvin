@@ -34,18 +34,7 @@ Push-Location $stage
 try {
     $env:QT_QPA_PLATFORM = 'offscreen'
     & .\python\python.exe -I -c "import marvin.runtime, win32crypt, socksio, winrt.windows.graphics.capture; from marvin.core.catalog import CATALOG; assert set(CATALOG.modules) == {'core','system','desktop','edgpt','dot','codex'}; from marvin.core.component import PACKAGE; assert PACKAGE.is_file()"
-    $profile = Join-Path $env:RUNNER_TEMP 'acceptance-smoke'
-    $proc = Start-Process '.\python\python.exe' -ArgumentList "-I -m marvin --profile `"$profile`" --port 18765 --headless" -PassThru
-    try {
-        for ($i=0; $i -lt 75 -and !(Test-Path "$profile/instance.json"); $i++) {
-            if ($proc.HasExited) { throw "Runtime exited: $($proc.ExitCode)" }
-            Start-Sleep -Milliseconds 400
-        }
-        & .\python\python.exe -I -m marvin --profile $profile --status
-        & .\python\python.exe -I -m marvin --profile $profile --stop
-        if (!$proc.WaitForExit(15000) -or $proc.ExitCode -ne 0) { throw 'Shutdown failed' }
-    } finally {
-        if (!$proc.HasExited) { Stop-Process -Id $proc.Id }
-    }
+    & "$PSScriptRoot/../ci/analysis-test-account.ps1" -Python "$stage/python/python.exe" `
+        -Arguments @('-I',"$PSScriptRoot/acceptance-start.py")
     tar.exe -a -cf "$env:RUNNER_TEMP/Marvin-R1.8-Windows-x64.zip" .
 } finally { Pop-Location }

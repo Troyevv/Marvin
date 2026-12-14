@@ -427,8 +427,7 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row.identity, product)
         op = service.prepare("remove-fixture", "uninstall", row.target_id)
         self.ops.decide(op.plan.operation_id, op.digest, True)
-        from marvin.core.ordinary import OrdinaryChild
-        wait = OrdinaryChild.wait
+        wait = subprocess.Popen.wait
         exits = []
 
         def observe(child, timeout=None):
@@ -437,7 +436,7 @@ class LifecycleScenarios(unittest.IsolatedAsyncioTestCase):
                 exits.append(status)
             return status
 
-        with patch.object(OrdinaryChild, "wait", observe):
+        with patch.object(subprocess.Popen, "wait", observe):
             self.ops.execute(self.ops.get(op.plan.operation_id).task_id)
         result = self.ops.get(op.plan.operation_id)
         print("User MSI uninstall", exits, result.state, result.error, flush=True)

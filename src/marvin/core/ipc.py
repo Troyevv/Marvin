@@ -69,9 +69,46 @@ class RetryComponent(Model):
     panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
+class ServerPairBegin(RetryComponent):
+    op: Literal["server_pair_begin"]
+    label: str = Field(min_length=1, max_length=48)
+
+
+class ServerMode(RetryComponent):
+    op: Literal["server_mode"]
+    mode: Literal["standalone", "server"]
+
+
+class ServerRename(RetryComponent):
+    op: Literal["server_rename"]
+    label: str = Field(min_length=1, max_length=48, pattern=r"^[\p{L}\p{N}][\p{L}\p{N} _.-]*$")
+
+
+class ServerPairInspect(RetryComponent):
+    op: Literal["server_pair_inspect"]
+    address: str = Field(min_length=1, max_length=64)
+    answer: str = Field(min_length=1, max_length=4096, repr=False)
+
+
+class ServerPairConfirm(RetryComponent):
+    op: Literal["server_pair_confirm"]
+    fingerprint: str = Field(min_length=1, max_length=80)
+
+
+class ServerCatalogue(RetryComponent):
+    op: Literal["server_catalogue", "server_refresh"]
+    device: str = Field(default="", max_length=36)
+    query: str = Field(default="", max_length=100)
+    page: int = Field(default=0, ge=0, le=100)
+
+
+class ServerForget(RetryComponent):
+    op: Literal["server_forget", "server_revoke"]
+
+
 class UpdateAction(RetryComponent):
     op: Literal["update_action"]
-    action: Literal["check", "channel", "later", "notified", "install", "restart", "cancel", "autostart", "admin", "history", "news_page", "news_seen"]
+    action: Literal["check", "channel", "later", "notified", "install", "restart", "cancel", "autostart", "history", "news_page", "news_seen"]
     value: Annotated[str, Field(max_length=192)] = ""
 
 
@@ -172,12 +209,7 @@ class CockpitRead(RetryComponent):
     hull: Annotated[int, Field(ge=10, le=90)] = 40
 
 
-class FileAnalysisView(RetryComponent):
-    op: Literal["file_analysis"]
-    action: Literal["read", "analyze", "cancel", "release"] = "read"
-    scope_id: Id
-    key: Id
-    request_id: Id | None = None
+class AnalysisPage(Model):
     directory: str = Field(".", max_length=2048)
     view: Literal["children", "directories", "files"] = "directories"
     refresh: bool = False
@@ -185,6 +217,15 @@ class FileAnalysisView(RetryComponent):
     offset: int = Field(0, ge=0, le=2**53-1)
     query: str = Field("", max_length=128)
     candidates: bool = False
+
+
+class FileAnalysisView(RetryComponent, AnalysisPage):
+    op: Literal["file_analysis"]
+    elevated: bool = False
+    action: Literal["read", "analyze", "cancel", "release"] = "read"
+    scope_id: Id
+    key: Id
+    request_id: Id | None = None
 
 
 class MonitorRead(RetryComponent):
@@ -362,6 +403,13 @@ Command = Annotated[
     Basic
     | Configure
     | UpdateAction
+    | ServerMode
+    | ServerRename
+    | ServerPairBegin
+    | ServerPairInspect
+    | ServerPairConfirm
+    | ServerCatalogue
+    | ServerForget
     | PrHandoff
     | Submit
     | JobRequest

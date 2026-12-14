@@ -528,7 +528,7 @@ class AcceptanceTest(unittest.TestCase):
               patch.object(session, "restore_product") as launch):
             build = Mock(pr=137, head="a"*40, revision="b"*40, artifact=1, version="acceptance.1")
             session.run_session((build,bundle), queue.Queue(), "a"*64, lambda _: None)
-            launch.assert_called_once_with(12345)
+            launch.assert_called_once_with(12345, None)
         self.assertEqual(seen, [True])
         self.assertEqual(before, tx.inventory(source))
 
@@ -547,7 +547,7 @@ class AcceptanceTest(unittest.TestCase):
               patch.object(session, 'restore_product') as launch):
             with self.assertRaisesRegex(ValueError, 'snapshot failed'):
                 session.run_session((Mock(), self.legacy_package()), queue.Queue(), 'a'*64, lambda _: None)
-            launch.assert_called_once_with(12345)
+            launch.assert_called_once_with(12345, None)
             self.assertFalse(session.ACTIVE.exists())
             self.assertEqual(tx.read(session.REPORT)['result'], 'ValueError')
             self.assertNotIn('snapshot failed', session.REPORT.read_text(encoding='utf-8'))

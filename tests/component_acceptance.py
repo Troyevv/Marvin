@@ -2,6 +2,7 @@
 
 import os
 import socket
+import sys
 import subprocess
 import tempfile
 import time
@@ -45,22 +46,29 @@ if __name__ == "__main__":
         and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
     ):
         raise RuntimeError("Requires a disposable hosted Windows Actions runner")
-    app = QCoreApplication([])
+    if len(sys.argv) == 2:
+        app = QCoreApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp)
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                port = listener.getsockname()[1]
+            boot(profile, port)
+            if sys.argv[1] == "install":
+                before = component.target().stat()
+                boot(profile, port)
+                after = component.target().stat()
+                assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+        sys.exit(0)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
+    from ordinary import run
     exe = component.target()
     if exe.parent.exists():
         raise RuntimeError("Requires an unused helper destination")
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-    with tempfile.TemporaryDirectory() as tmp:
-        profile = Path(tmp)
-        boot(profile, port)
-        before = exe.stat()
-        boot(profile, port)
-        assert (exe.stat().st_ino, exe.stat().st_mtime_ns) == (
-            before.st_ino,
-            before.st_mtime_ns,
-        )
-        exe.write_bytes(b"damaged CI fixture")
-        assert not component.installed()
-        boot(profile, port)
+    # Only the runner damages the disposable machine component.
+    if run([__file__, "install"], split=True):
+        raise RuntimeError("Ordinary BAT first launch or reuse failed")
+    exe.write_bytes(b"damaged CI fixture")
+    assert not component.installed()
+    if run([__file__, "repair"], split=True):
+        raise RuntimeError("Ordinary BAT repair failed")

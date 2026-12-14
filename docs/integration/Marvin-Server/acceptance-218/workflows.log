@@ -1,0 +1,132 @@
+[formstart3]
+anonymous 401
+form 200
+
+[create]
+form 200
+owner HTTPS verified, approve create
+elapsed 27.99239334599997
+Применяется
+Marvin · Проверка отчёта v1 · редакция 1
+
+[card]
+form 200
+Включён · Редакция 1 · n8n f5b4b7e3 · Проверка · ещё не проверялось
+Marvin · Проверка отчёта v1
+Отключить
+Включён · Редакция 1 · n8n f5b4b7e3 · Проверка · ещё не проверялось
+Marvin · Проверка отчёта v1
+Отключить
+
+[native-create]
+form 200
+owner HTTPS verified, approve create
+elapsed 24.493584825000198
+Зарегистрирован
+Marvin · Проверка отчёта v1 · редакция 1
+
+[pause-wf]
+form 200
+Включён · Редакция 1 · n8n f5b4b7e3 · Проверка · ещё не проверялось · Чтобы сохранить ID и путь, включите паузу до публикации и дождитесь завершения вызовов.
+Marvin · Проверка отчёта v1
+Пауза для обновления
+Отключить
+owner HTTPS verified, approve Пауза для обновления
+elapsed 14.968188491999626
+Применяется
+
+[resume-wf]
+form 200
+Отключён · Редакция 1 · n8n f5b4b7e3 · Вызовы завершены · Проверка · 2026-12-14 00:02 UTC · После публикации выберите «Принять новую редакцию». Если изменились назначение, поля или разрешённые действия, выберите «Обновить» с новым ID и путём.
+Marvin · Проверка отчёта v1
+Принять новую редакцию
+owner HTTPS verified, approve Принять новую редакцию
+elapsed 12.85020015300006
+Marvin · Проверка отчёта v1 · редакция 2
+
+[disable-wf]
+form 200
+Включён · Редакция 2 · n8n 94f7198d · Проверка · ещё не проверялось · Чтобы сохранить ID и путь, включите паузу до публикации и дождитесь завершения вызовов.
+Marvin · Проверка отчёта v1
+Пауза для обновления
+Отключить
+owner HTTPS verified, approve Отключить
+elapsed 14.775794815999689
+Отключён
+
+[echo]
+wf_echo_report error False None ok ['workflow_id', 'revision', 'result']
+{'workflow_id': 'echo_report', 'revision': 1, 'result': {'count': 1, 'label': 'first'}}
+run_workflow error False None ok ['workflow_id', 'revision', 'result']
+{'workflow_id': 'echo_report', 'revision': 1, 'result': {'count': 1, 'label': 'generic'}}
+wf_echo_report error True stale_revision error ['schema_version', 'status', 'request_id', 'code', 'message', 'device_id', 'dispatched', 'unknown']
+detail Редакция изменилась. Получите актуальную схему.
+
+[n8n-fault2]
+marvin-p2d-n8n-1 healthy
+wf_echo_report error True workflow_publication_unverified error ['schema_version', 'status', 'request_id', 'code', 'message', 'device_id', 'dispatched', 'unknown']
+detail Не удалось проверить опубликованную редакцию.
+{"status":"ok"} Container marvin-p2d-n8n-1  Stopping
+ Container marvin-p2d-n8n-1  Stopped
+wf_echo_report error True workflow_publication_unverified error ['schema_version', 'status', 'request_id', 'code', 'message', 'device_id', 'dispatched', 'unknown']
+detail Не удалось проверить опубликованную редакцию.
+ Container marvin-p2d-n8n-1  Starting
+ Container marvin-p2d-n8n-1  Started
+{'workflow_id': 'echo_report', 'revision': 1, 'result': {'count': 1, 'label': 'restored'}}
+marvin-p2d-n8n-1 healthy
+
+[a24]
+wf_echo_report error False None ok ['workflow_id', 'revision', 'result']
+{'workflow_id': 'echo_report', 'revision': 1, 'result': {'count': 1, 'label': 'replica'}}
+
+[draft]
+same workflow id True distinct draft True
+
+[publish]
+same workflow and path marvin/echo_report/v1
+
+[replica3]
+docker publication_mode 77
+docker publication_mode 77
+docker publication_mode 77
+docker publication_mode 77
+docker publication_mode 77
+docker publication_mode 77
+docker publication_mode 77
+docker publication_mode 77
+docker publication_mode 77
+docker publication_mode 77
+docker publication_mode 77
+docker publication_mode 77
+docker publication_mode 77
+docker publication_mode 77
+
+[echo-recover]
+wf_echo_report error True unsupported error ['schema_version', 'status', 'request_id', 'code', 'message', 'device_id']
+detail Действие недоступно в этой среде.
+
+[after-rev]
+marvin_server_find_workflows ['query', 'cursor', 'limit'] None
+marvin_server_get_workflow_schema ['workflow_id'] ['workflow_id']
+marvin_server_run_workflow ['workflow_id', 'expected_revision', 'input'] ['workflow_id', 'expected_revision', 'input']
+marvin_server_wf_echo_report ['expected_revision', 'input'] ['expected_revision', 'input']
+wf_echo_report error False None ok ['workflow_id', 'revision', 'result']
+{'workflow_id': 'echo_report', 'revision': 2, 'result': {'count': 2, 'label': 'new-edition'}}
+wf_echo_report error True stale_revision error ['schema_version', 'status', 'request_id', 'code', 'message', 'device_id', 'dispatched', 'unknown']
+detail Редакция изменилась. Получите актуальную схему.
+
+[denied-wf]
+marvin_server_find_workflows ['query', 'cursor', 'limit'] None
+marvin_server_get_workflow_schema ['workflow_id'] ['workflow_id']
+marvin_server_run_workflow ['workflow_id', 'expected_revision', 'input'] ['workflow_id', 'expected_revision', 'input']
+wf_echo_report error True workflow_not_found error ['schema_version', 'status', 'request_id', 'code', 'message', 'device_id', 'dispatched', 'unknown']
+detail Workflow не найден.
+run_workflow error True workflow_disabled error ['schema_version', 'status', 'request_id', 'code', 'message', 'device_id', 'dispatched', 'unknown']
+detail Workflow отключён.
+
+[paused]
+wf_echo_report error True workflow_not_found error ['schema_version', 'status', 'request_id', 'code', 'message', 'device_id', 'dispatched', 'unknown']
+detail Workflow не найден.
+
+[restore]
+Профиль восстановлен.

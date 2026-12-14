@@ -5,7 +5,7 @@ from ctypes import wintypes
 from pathlib import Path
 import re
 import subprocess
-from marvin.core.ordinary import OrdinaryChild, elevated
+from marvin.core.ordinary import elevated
 from .lifecycle_inventory import target
 from .file_scope import file_info
 
@@ -161,7 +161,7 @@ def start_uninstall(product, authorize):
         argv = [exe, "/x", product, "/quiet", "/norestart", "REBOOT=ReallySuppress",
                 "MSIRESTARTMANAGERCONTROL=DisableShutdown"]
         if elevated():
-            return OrdinaryChild(argv, None, system)
+            raise PermissionError("ordinary_token_required")
         return subprocess.Popen(
             argv,
             executable=exe,
@@ -186,9 +186,6 @@ def uninstall(step, authorize):
     except subprocess.TimeoutExpired as exc:
         # Windows Installer can still be servicing the transaction.
         raise ValueError("verification_timeout") from exc
-    finally:
-        if isinstance(proc, OrdinaryChild):
-            proc.close()
     try:
         absent = property_value(step.identity, USER_UNMANAGED, "State") is None
         entry = arp_present(step.identity)

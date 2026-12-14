@@ -1,95 +1,123 @@
-"""Opt-in UAC for the existing Windows bundle. Never elevate a CLI job or a helper."""
+"""Refuse privileged runtimes before profile initialization."""
 
-import ctypes
 import os
-from pathlib import Path
-import subprocess
-import sys
+import time
 
+from marvin.core import ipc
+from marvin.system.native_directory_scan import require_ordinary_token
 from . import transaction as tx
 from .feed import UpdateError
 
 
-def elevated():
-    return os.name == "nt" and bool(ctypes.windll.shell32.IsUserAnAdmin())
-
-
-def owner():
-    import win32api
-    import win32security
-
-    token = win32security.OpenProcessToken(win32api.GetCurrentProcess(), 8)
-    try:
-        sid = win32security.GetTokenInformation(token, win32security.TokenUser)[0]
-        return win32security.ConvertSidToStringSid(sid)
-    finally:
-        token.Close()
-
-
-def requested():
-    try:
-        return tx.read(tx.WORK / "preferences.json").get("admin") is True
-    except (OSError, ValueError, AttributeError):
-        return False
-
-
-def choose_test():
-    return ctypes.windll.user32.MessageBoxW(
-        None, "Запустить тестовую сборку Marvin от администратора для локального анализа NTFS? "
-        "Windows запросит подтверждение. Выберите «Нет» для обычного запуска. "
-        "Настройки установленного Marvin не изменятся.",
-        "Marvin · Приёмка pull request", 0x124) == 6  # Yes/No, default No
-
-
-def start(bundle, params, wait):
-    import pywintypes
-    import win32event
-    from win32com.shell import shell, shellcon
-
-    try:
-        result = shell.ShellExecuteEx(
-            fMask=shellcon.SEE_MASK_NOCLOSEPROCESS | 0x100,  # SEE_MASK_NOASYNC
-            lpVerb="runas", lpFile=str(bundle / "Marvin.exe"), lpDirectory=str(bundle),
-            lpParameters=subprocess.list2cmdline(params), nShow=1)
-    except (OSError, pywintypes.error) as exc:
-        if getattr(exc, "winerror", None) == 1223:  # User declined UAC. Stay in this ordinary process.
-            return False
-        raise
-    process = result["hProcess"]
-    try:
-        if wait:  # PR Testing supervises the original bundled launcher.
-            win32event.WaitForSingleObject(process, win32event.INFINITE)
-    finally:
-        process.Close()
-    return True
+class LaunchDenied(UpdateError):
+    """Expected startup refusal, shown without a traceback."""
 
 
 def handoff(args, profile, installed):
-    """Called before acquiring entry/runtime locks. Rebuild a closed argument list."""
-    if args.test_parent is not None and (not args.admin_owner or installed or args.test_parent <= 0):
-        raise UpdateError("Неизвестный сеанс приёмки")
-    if args.admin_owner:
-        if not elevated() or owner() != args.admin_owner:
-            raise UpdateError("Для запуска Marvin подтвердите UAC в той же учётной записи Windows.")
+    try:
+        require_ordinary_token()
         return False
-    if (os.name != "nt" or args.dev or args.headless or args.restore or args.module or args.stop
-            or args.status or args.audit is not None or os.environ.get("MARVIN_UPDATE_PROBE")
-            or elevated() or (profile / "runtime.lock").exists()):
+    except PermissionError:
+        pass
+
+    if not (args.dev or args.headless or args.restore or args.module or args.stop
+            or args.status or args.audit is not None or args.profile):
+        nonce = os.environ.get("MARVIN_UPDATE_PROBE")
+        if installed and nonce:
+            return legacy_probe(nonce)
+        try:
+            from marvin.pr_testing.session import _launch_identity
+            status = ipc.request(profile, "status")
+            owner, session, _, high, level = _launch_identity(status["pid"])
+            if (not high and level == 0x2000 and
+                    (owner, session) == _launch_identity(os.getpid())[:2]):
+                ipc.request(profile, "open_ui")
+                return True
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    raise LaunchDenied("Marvin работает только с обычными правами. Откройте его обычным двойным щелчком "
+                       "без «Запуска от имени администратора». Для отдельных операций Windows запросит подтверждение UAC.")
+
+
+def ordinary_shell():
+    """Never ask a different logon or an elevated shell to open the candidate."""
+    import ctypes
+    import win32process
+    from marvin.pr_testing.session import _launch_identity
+
+    hwnd = ctypes.windll.user32.GetShellWindow()
+    if not hwnd:
         return False
-    testing = (not installed and profile.parent.parent == tx.DATA / "pr-testing"
-               and profile.match("session-*/profile") and (profile / ".pr-testing").is_file())
-    if installed:
-        if (tx.JOURNAL.exists() or (tx.DATA / "pr-testing" / "active.json").exists()
-                or not requested()):
-            return False
-        bundle = tx.CURRENT
-    elif testing:
-        bundle = Path(sys.executable).resolve().parents[1]
-        if not (bundle / "Marvin.exe").is_file() or not choose_test():
-            return False
-    else:
+    try:
+        pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+        owner, session, kind, high, level = _launch_identity(pid)
+        return (not high and kind in (1, 3) and level == 0x2000 and
+                (owner, session) == _launch_identity(os.getpid())[:2])
+    except OSError:
         return False
-    params = ["--port", str(args.port), "--admin-owner", owner()]
-    if testing:
-        params += ["--profile", str(profile), "--test-parent", str(os.getpid())]
-    return start(bundle, params, testing)
+
+
+def legacy_probe(nonce):
+    """The old coordinator watches this launcher until the ordinary probe commits."""
+    import subprocess
+    import win32api
+    from pathlib import Path
+    from uuid import UUID
+
+    # Serialize publication with resume_probe, which runs under entry.lock.
+    with tx.exclusive(tx.WORK / "entry.lock", 45000):
+        state = tx.read(tx.JOURNAL)
+        if state["phase"] != "probe" or state["nonce"] != nonce or UUID(hex=nonce).hex != nonce:
+            raise LaunchDenied("Неизвестный сеанс проверки обновления.")
+        txn = tx.WORK / UUID(hex=state["id"]).hex
+        marker = txn / "ordinary-probe"
+        with marker.open("x", encoding="ascii") as output:
+            output.write(nonce)
+    try:
+        # Only the installed path, never caller arguments or probe secrets.
+        if ordinary_shell():
+            from marvin.pr_testing.session import _launch_environment
+            subprocess.Popen([str(Path(win32api.GetWindowsDirectory()) / "explorer.exe"),
+                              str(tx.CURRENT / "Marvin.exe")], env=_launch_environment())
+        # Secondary logons can have no shell of their own. Keep the existing
+        # watchdog running even if the user does not dismiss the instruction.
+        hint_at = time.monotonic() + 10
+        deadline = time.monotonic() + 100
+        while time.monotonic() < deadline and tx.JOURNAL.exists():
+            if (txn / "abort").exists():
+                # Never acknowledge an abort while a delegated runtime holds the DB.
+                with tx.lock_profile():
+                    break
+            if hint_at and time.monotonic() >= hint_at and marker.exists():
+                import ctypes
+                import threading
+                threading.Thread(target=ctypes.windll.user32.MessageBoxW, daemon=True, args=(
+                    None, "Чтобы завершить обновление, откройте Marvin обычным двойным щелчком "
+                    "в той же учётной записи Windows, без запуска от администратора.",
+                    "Marvin · Обновление", 0x40)).start()
+                hint_at = None
+            time.sleep(.15)
+    finally:
+        marker.unlink(missing_ok=True)
+    return True
+
+
+def resume_probe(args):
+    """Only a normal shortcut launch can accept the legacy worker's handoff."""
+    from uuid import UUID
+
+    if args.headless or args.restore or args.module or args.stop or args.status or args.audit is not None or args.profile:
+        return
+    state = tx.read(tx.JOURNAL)
+    if state["phase"] != "probe":
+        return
+    marker = tx.WORK / UUID(hex=state["id"]).hex / "ordinary-probe"
+    try:
+        nonce = marker.read_text(encoding="ascii")
+    except FileNotFoundError:
+        return
+    if nonce != state["nonce"] or UUID(hex=nonce).hex != nonce:
+        raise LaunchDenied("Неизвестный сеанс проверки обновления.")
+    marker.unlink()
+    args.port = state["port"]
+    os.environ["MARVIN_UPDATE_PROBE"] = nonce

@@ -43,7 +43,7 @@ ColumnLayout {
     }
     Component {
         id: connection
-        ConnectionPage {}
+        ServerConnection {}
     }
     Component {
         id: access
@@ -438,17 +438,6 @@ ColumnLayout {
                             enabled: !!panel.state.updates?.enabled
                             checked: !!panel.state.updates?.autostart
                             onClicked: panel.updateAction("autostart", checked ? "on" : "off")
-                        }
-                    }
-                    SettingRow {
-                        Layout.fillWidth: true
-                        visible: !!panel.state.updates?.enabled
-                        title: "Запрашивать права администратора"
-                        description: "Со следующего запуска, включая вход в Windows. Каждый раз потребуется согласие UAC. При отказе Marvin запустится с обычными правами."
-                        Switcher {
-                            label: "Запрашивать права администратора"
-                            checked: !!panel.state.updates?.admin
-                            onClicked: panel.updateAction("admin", checked ? "on" : "off")
                         }
                     }
                     SettingRow {

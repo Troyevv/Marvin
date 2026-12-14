@@ -1,5 +1,4 @@
 """Read immutable acceptance artifacts from the official pull-request workflows."""
-from contextlib import closing
 import hashlib
 import json
 import os
@@ -143,7 +142,9 @@ def github(path, output=None):
     gh = shutil.which("gh.exe" if os.name == "nt" else "gh")
     if not gh:
         raise ValueError("Для доступа к Actions artifacts требуется GitHub CLI (gh).")
-    from marvin.core.ordinary import OrdinaryChild, elevated
+    from marvin.core.ordinary import elevated
+    if elevated():
+        raise PermissionError("ordinary_token_required")
     args = [gh, "api", "--hostname", "github.com", f"repos/{REPO}/{path}"]
     # gh uses Go's per-request proxy lookup, including on the signed redirect.
     # Preserve CLI authentication, but never let inherited exclusions bypass the route.
@@ -156,15 +157,10 @@ def github(path, output=None):
         env["NO_PROXY"] = "*"
     if output is not None:
         output.check()
-        if elevated():
-            process = closing(OrdinaryChild(args, env, Path(gh).parent))
-        else:
-            process = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                       stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        process = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         with process as child:
             result = receive_zip(child, output)
-    elif elevated():
-        result = OrdinaryChild(args, env, Path(gh).parent).capture(30)
     else:
         result = subprocess.run(
             args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

@@ -260,7 +260,7 @@ def register(gateway, commands):
         client's private _meta["marvin.dev/command-session"] from the first prepare reply,
         returned via request _meta. Never display or log that key. Without metadata support
         use individual approvals. A key proves possession, not client identity.
-        Default elevated=false uses ordinary rights even if Marvin is elevated. Only set
+        Default elevated=false uses ordinary user rights. Only set
         elevated=true for an administrative action. Requires system_command_admin plus Windows
         UAC for this plan. No automatic retry or rollback. File and network access. Use absolute drive
         cwd, timeout in seconds (1-120), no interactive input, secrets or hidden control characters.

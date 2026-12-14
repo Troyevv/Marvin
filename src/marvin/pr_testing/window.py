@@ -286,7 +286,7 @@ class Acceptance(QObject):
                 except session.ReturnError as exc:
                     self.finished.emit((str(exc), False, True))
                 except Exception as exc:
-                    text = str(exc) if isinstance(exc, session.StorageError) else "Тестовая сборка не подтвердила работу."
+                    text = str(exc) if isinstance(exc, (session.StorageError, session.LaunchError)) else "Тестовая сборка не подтвердила работу."
                     self.finished.emit((text, session.product_ready(), True))
             self.background(supervise)
         self.changed.emit()
