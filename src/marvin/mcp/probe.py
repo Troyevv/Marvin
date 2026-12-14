@@ -25,7 +25,7 @@ from marvin.core.rich_response import RichResponse, StreamReceipt, Update, updat
 from marvin.core.config import Settings
 from marvin.core.tunnel import init_client_profile, launch_spec
 
-from marvin.core.notification import Notification, InitiativeCorrelation, DotRequestCorrelation
+from marvin.core.notification import Notification, InitiativeCorrelation, DotRequestCorrelation, SteamFinding
 from .access import Grant, LocalAccess
 from .fixture import Fixture, FixtureState, Marker, Receipt, now
 from .gateway import Gateway, call_id as call_id
@@ -220,9 +220,15 @@ def create_server(
         rich_response: RichResponse | None = None,
         notification: Notification | None = None,
         initiative: InitiativeCorrelation | None = None,
+        finding: SteamFinding | None = None,
         dot_request: DotRequestCorrelation | None = None,
     ) -> Result[Receipt]:
-        """Supply message_id, title, source and at least one of content_markdown or rich_response (version 1). Use notification for proactive delivery to an approved category with an expiry. For a significant event, pass initiative copied from event data plus rich_response. Requires dot_proactive, dot_notify and source access. Only one message per event; an identical retry returns its receipt. For a marvin.request.created answer, supply dot_request from its webhook and return the normal reply through the user's popup/history preference. Do not mix delivery modes. Never include reply_token in display content."""
+        """Supply message_id, title, source and at least one of content_markdown or rich_response (version 1). Use notification for proactive delivery to an approved category with an expiry. For a significant event, pass initiative copied from event data plus rich_response. Requires dot_proactive, dot_notify and source access. Only one message per event; an identical retry returns its receipt. For a marvin.request.created answer, supply dot_request from its webhook and return the normal reply through the user's popup/history preference. Do not mix delivery modes. Never include reply_token in display content.
+        Optional finding requires a Steam initiative already read with dot_investigate_event, a rich_response and current source access.
+        Use deal for prices, interesting_update for releases/news, return_to_game or store_recommendation for a supported conclusion.
+        The same receipt links one discovery. A different retry conflicts."""
+        if finding and not initiative:
+            raise ValueError("invalid_argument")
         if content_markdown is None and rich_response is None:
             raise ValueError("invalid_argument")
         if dot_request is not None:
@@ -249,6 +255,14 @@ def create_server(
                 raise ValueError("invalid_argument")
             engine = requests.proactive
             row = await anyio.to_thread.run_sync(engine.service.store.run, engine.correlated, initiative)
+            if finding:
+                if row["provider"] != "steam" or not row["investigated_at"]:
+                    raise ValueError("permission_denied")
+                prices = {"steam.discount_started", "steam.price_dropped"}
+                if ((finding.kind == "deal" and row["kind"] not in prices)
+                        or (finding.kind == "interesting_update" and row["kind"] in prices)):
+                    raise ValueError("invalid_argument")
+                payload["finding"] = finding.model_dump()
             grant = "dot_notify"
             message_id = "notify:" + hashlib.sha256(("event."+row["id"]).encode()).hexdigest()
             payload.update(origin="remote_notification",source="Dot",event_id=row["id"],
@@ -281,9 +295,7 @@ def create_server(
         async with probe.message_lock:
             response = await anyio.to_thread.run_sync(probe.show, epoch, message_id, payload, grant, check)
             if initiative is not None:
-                await anyio.to_thread.run_sync(engine.service.store.run, lambda db: db.execute(
-                    "UPDATE significant_events SET state='answered',message_id=? WHERE id=? AND state IN ('sending','delivered','answered')",
-                    (message_id,initiative.event_id)))
+                await anyio.to_thread.run_sync(engine.commit_report, initiative.event_id, message_id, payload.get("finding"))
             return response
 
     @mcp.guarded("message", annotations=READ, conditions=(('message_id starts with notify:', 'dot_notify', 'instead_of_primary'),('message_id starts with dot:', 'dot_events', 'instead_of_primary')))
