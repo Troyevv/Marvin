@@ -56,9 +56,19 @@ jobs:
       - run: uv sync --locked --python 3.12.14
       - name: Verify Cyrillic Windows shell links
         run: uv run --no-sync python packaging/update-shortcuts.py
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+      - id: sdk
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
           dotnet-version: '10.0.405'
+      - name: Select the installed SDK over newer runner defaults
+        shell: pwsh
+        env:
+          SDK: ${{ steps.sdk.outputs.dotnet-version }}
+        run: |
+          @{ sdk = @{ version = $env:SDK; rollForward = 'disable' } } | ConvertTo-Json | Set-Content global.json -Encoding ascii
+          $actual = dotnet --version
+          Write-Host "Expected SDK=$env:SDK, selected SDK=$actual"
+          if ($LASTEXITCODE -or $actual -cne $env:SDK) { throw 'Unexpected .NET SDK' }
       - name: Install, update, fail startup and recover on Windows
         shell: pwsh
         env:

@@ -108,3 +108,16 @@ class WindowsToolchain(unittest.TestCase):
             self.assertTrue(matches, name)
             versions.update(matches)
         self.assertEqual(len(versions), 1, versions)
+
+    def test_installed_sdk_is_selected_even_on_newer_runners(self):
+        import re
+        workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+        pins = set()
+        for name in ("windows-package", "windows-updates"):
+            workflow = (workflows / f"{name}.yml").read_text(encoding="utf-8")
+            pins.add(re.search(r"dotnet-version: '([0-9.]+)'", workflow)[1])
+            self.assertIn("steps.sdk.outputs.dotnet-version", workflow, name)
+            self.assertIn("rollForward = 'disable'", workflow, name)
+            self.assertIn("Set-Content global.json", workflow, name)
+            self.assertIn("dotnet --version", workflow, name)
+        self.assertEqual(len(pins), 1)
