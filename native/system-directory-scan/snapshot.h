@@ -146,6 +146,10 @@ MARVIN_SNAPSHOT_EXPORT std::uint32_t marvin_snapshot_hide(
     void* handle, std::uint64_t node_id, std::uint64_t expected_revision) noexcept;
 // Current ordinary-token authorization of one historical node, no content read.
 MARVIN_SNAPSHOT_EXPORT std::uint32_t marvin_snapshot_verify(void* handle, std::uint64_t node_id) noexcept;
+// Authorize a bounded set of direct children of the same sealed parent.
+MARVIN_SNAPSHOT_EXPORT std::uint32_t marvin_snapshot_verify_siblings(
+    void* handle, std::uint64_t parent, const std::uint64_t* nodes,
+    std::uint32_t count, std::uint32_t* errors) noexcept;
 // Recheck only a configured private root against the sealed identity table.
 MARVIN_SNAPSHOT_EXPORT std::uint32_t marvin_snapshot_verify_private(void* handle, std::uint32_t root) noexcept;
 MARVIN_SNAPSHOT_EXPORT std::uint32_t marvin_snapshot_control(void* handle, std::uint32_t command) noexcept;

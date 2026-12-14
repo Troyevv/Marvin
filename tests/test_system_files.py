@@ -800,6 +800,36 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "permission_denied"):
             await self.files.read("text.txt", 0, 3)
 
+    async def test_mcp_prepare_cleanup_requires_a_verified_snapshot_and_approval(self):
+        from marvin.mcp.gateway import Gateway
+        from marvin.system import file_tools
+
+        gateway = Gateway("analysis", probe=self.files.module.probe)
+        file_tools.register(gateway, self.files)
+        old = self.root / "old.tmp"
+        old.write_bytes(b"temp")
+        os.utime(old, (time.time() - 9 * 86400,) * 2)
+        with self.temporary_provider():
+            identifier = await self.completed_scan()
+            analysis = self.files.analysis
+            snapshot = analysis.snapshots[analysis.requests[identifier]]
+            args = dict(mode="all_scan_candidates", paths=[], scan_id=identifier, idempotency_key="batch")
+            with patch.object(snapshot.guard, "revalidate_rows",
+                              side_effect=lambda page: dict(page, items=[])):
+                denied = await gateway.call_tool("system_prepare_cleanup", args)
+            self.assertEqual(denied.structuredContent["code"], "stale_target")
+            self.assertTrue(old.exists())
+            for mode, paths in (("temporary", ["old.tmp"]), ("all_scan_candidates", [])):
+                reply = await gateway.call_tool("system_prepare_cleanup",
+                    dict(args, paths=paths, mode=mode, idempotency_key=mode))
+                self.assertIsInstance(reply, tuple, str(reply))
+                data = reply[1]["data"]
+                self.assertEqual(data["state"], "awaiting_approval")
+                self.assertEqual(data["plan"]["steps"][0]["bytes"], 4)
+                self.assertFalse(data["plan"]["elevation"])
+                self.assertTrue(old.exists())
+                self.ops.decide(data["plan"]["operation_id"], data["digest"], False)
+
     async def test_scan_cleanup_and_exclusions(self):
         old = self.root / "old.tmp"
         old.write_bytes(b"temp")

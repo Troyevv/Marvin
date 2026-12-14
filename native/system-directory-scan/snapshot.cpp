@@ -471,6 +471,40 @@ public:
         std::lock_guard lock(mutex_);
         return readable() ? ERROR_SUCCESS : ERROR_CANCELLED;
     }
+    unsigned siblings(U64 parent_id, const U64* nodes, unsigned count, unsigned* errors) {
+        if (!protected_blocks_ || parent_id >= none || !nodes || !errors || !count || count > 256)
+            return ERROR_INVALID_PARAMETER;
+        Task parent{};
+        std::vector<Id> expected;
+        std::vector<Sibling> entries;
+        {
+            std::lock_guard lock(mutex_);
+            if (!readable() || state_ != MARVIN_SNAPSHOT_COMPLETED) return ERROR_CANCELLED;
+            const auto directory = Index(parent_id);
+            if (!store_.visible(directory) || !(store_.node(directory).flags & MARVIN_SNAPSHOT_DIRECTORY))
+                return ERROR_FILE_NOT_FOUND;
+            for (auto ch : store_.relative(directory)) parent.relative.push_back(wchar_t(ch));
+            for (auto at = directory; at != none; at = store_.node(at).parent) {
+                const auto id = store_.node(at).identity;
+                expected.push_back({id.low, id.high});
+            }
+            parent.id = expected.front();
+            for (unsigned i = 0; i < count; ++i) {
+                if (nodes[i] >= none || !store_.visible(Index(nodes[i]))) return ERROR_FILE_NOT_FOUND;
+                const auto& row = store_.node(Index(nodes[i]));
+                if (row.parent != directory) return ERROR_INVALID_PARAMETER;
+                const auto path = store_.relative(Index(nodes[i]));
+                std::wstring name;
+                for (auto ch : path.substr(path.size() - row.name_length)) name.push_back(wchar_t(ch));
+                entries.push_back({std::move(name), {row.identity.low, row.identity.high},
+                                   bool(row.flags & MARVIN_SNAPSHOT_DIRECTORY)});
+            }
+        }
+        User user(token_.get());
+        verify_siblings(grant_, parent, expected, entries, errors);
+        std::lock_guard lock(mutex_);
+        return readable() ? ERROR_SUCCESS : ERROR_CANCELLED;
+    }
     unsigned hide(U64 id, U64 expected) {
         std::lock_guard lock(mutex_);
         if (historical(reader_)) return ERROR_NOT_SUPPORTED;
@@ -567,6 +601,12 @@ extern "C" std::uint32_t marvin_snapshot_hide(void* handle, U64 id, U64 expected
 }
 extern "C" std::uint32_t marvin_snapshot_verify(void* handle, U64 node) noexcept {
     return guarded([&]() -> unsigned { return handle ? static_cast<Session*>(handle)->verify(node) : ERROR_INVALID_PARAMETER; });
+}
+extern "C" std::uint32_t marvin_snapshot_verify_siblings(void* handle, U64 parent,
+    const U64* nodes, unsigned count, unsigned* errors) noexcept {
+    return guarded([&]() -> unsigned {
+        return handle ? static_cast<Session*>(handle)->siblings(parent, nodes, count, errors) : ERROR_INVALID_PARAMETER;
+    });
 }
 extern "C" std::uint32_t marvin_snapshot_verify_private(void* handle, std::uint32_t root) noexcept {
     return guarded([&]() -> unsigned { return handle ? static_cast<Session*>(handle)->verify_private(root) : ERROR_INVALID_PARAMETER; });

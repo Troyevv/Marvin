@@ -14,7 +14,7 @@ from mcp.types import CallToolResult, TextContent
 from pydantic import BaseModel, ValidationError
 
 from marvin.core.models import now
-from .dependencies import track_grants
+from .dependencies import PublicationGuard, bind_publication, track_grants
 from .groups import ProviderTool, compile_tool
 from .results import call_id as call_id
 
@@ -84,6 +84,12 @@ class Gateway(FastMCP):
         self.conditions = {}
         self.dot_calls = deque()
         super().__init__(*args, **kwargs)
+
+    def streamable_http_app(self):
+        app = super().streamable_http_app()
+        if self.device_id is None:
+            app.add_middleware(PublicationGuard)
+        return app
 
     def admit_dot_call(self):
         # Shared endpoint; account/client names do not partition the budget.
@@ -332,6 +338,7 @@ class Gateway(FastMCP):
                             reply = await self._dispatch(binding, arguments, epoch)
                         else:
                             reply = await super().call_tool(name, arguments)
+                            await bind_publication(permissions, self)
                 finally:
                     call_id.reset(token)
                 if binding:
