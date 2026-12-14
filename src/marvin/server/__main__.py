@@ -31,6 +31,13 @@ async def serve(core, port, systemd, directory=None, provision=False, admin=None
                 await stack.enter_async_context(browser_listener(None, settings, admin, shell))
         await stack.enter_async_context(workflows(core, directory, provision, shell, policy_socket=policy_socket))
 
+        if systemd:
+            from .metadata import listener as metadata_listener
+            from .link import listener as link_listener
+
+            await stack.enter_async_context(metadata_listener(server.config.app))
+            await stack.enter_async_context(link_listener(server.config.app))
+
         def stop(*_):
             server.should_exit = True
 
@@ -77,6 +84,12 @@ def main():
             policy_socket = args.profile.absolute().parent / "operator.sock" if args.systemd else None
             asyncio.run(serve(core, port, args.systemd, args.workflows, args.provision_workflows,
                               args.admin, policy_socket))
+            # Only an orderly return after draining the listeners can hand off
+            # this particular systemd invocation to a waiting offline restore.
+            if args.systemd and (invocation := os.environ.get("INVOCATION_ID")):
+                from marvin.core.storage import audit
+
+                core.registry.core.run(audit, "server.handoff", invocation + ":" + core.instance_id)
     except BlockingIOError:
         parser.exit(1, "Профиль уже занят.\n")
     except (OSError, ValueError, RuntimeError, sql.Error) as exc:

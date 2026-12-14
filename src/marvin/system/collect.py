@@ -11,7 +11,7 @@ from pathlib import Path
 from pydantic import TypeAdapter
 
 from marvin.core.models import now
-from marvin.core.ordinary import elevated, OrdinaryChild
+from marvin.core.ordinary import elevated
 from .contracts import Reason, Row, SourceReport
 
 ROW = TypeAdapter(Row)
@@ -114,24 +114,20 @@ async def collect(source, options, timeout=None):
             async with asyncio.timeout(timeout or budget):
                 argv, env = await asyncio.to_thread(command, key, options)
                 if elevated():
-                    proc = OrdinaryChild(argv, env, Path(os.environ["SystemRoot"]) / "System32")
-                    await read_lines(proc, key, rows, issues, codes)
-                    if "size_limit" not in issues and await asyncio.to_thread(proc.wait):
-                        issues.add("source_unavailable")
-                else:
-                    proc = await asyncio.create_subprocess_exec(
-                        *argv,
-                        env=env,
-                        cwd=Path(os.environ["SystemRoot"]) / "System32",
-                        stdin=subprocess.DEVNULL,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.DEVNULL,
-                        creationflags=subprocess.CREATE_NO_WINDOW,
-                        limit=32768,
-                    )
-                    await read_lines(proc.stdout, key, rows, issues, codes)
-                    if "size_limit" not in issues and await proc.wait():
-                        issues.add("source_unavailable")
+                    raise PermissionError("ordinary_token_required")
+                proc = await asyncio.create_subprocess_exec(
+                    *argv,
+                    env=env,
+                    cwd=Path(os.environ["SystemRoot"]) / "System32",
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                    limit=32768,
+                )
+                await read_lines(proc.stdout, key, rows, issues, codes)
+                if "size_limit" not in issues and await proc.wait():
+                    issues.add("source_unavailable")
         except TimeoutError:
             issues.add("timeout")
         except PermissionError:
@@ -141,10 +137,7 @@ async def collect(source, options, timeout=None):
         except ValueError:  # asyncio line limit
             issues.add("size_limit")
         finally:
-            if isinstance(proc, OrdinaryChild):
-                await asyncio.to_thread(proc.kill)
-                proc.close()
-            elif proc is not None and proc.returncode is None:
+            if proc is not None and proc.returncode is None:
                 try:
                     proc.kill()
                 except ProcessLookupError:

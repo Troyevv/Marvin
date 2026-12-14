@@ -124,5 +124,14 @@ if __name__ == "__main__":
     app = QCoreApplication([])
     bundle = Path(sys.argv[1]).resolve()
     check_bundle(bundle, *sys.argv[2:])
-    check_startup(bundle)
+    try:
+        check_startup(bundle)
+    finally:
+        # Only the disposable user owns this profile. Preserve diagnostic
+        # output before its logon ends, without reopening the ACL for CI.
+        data = Path(os.environ["LOCALAPPDATA"]) / "Marvin"
+        for log in (data / "launcher.log", data / "user/runtime.log"):
+            if log.is_file():
+                for line in log.read_text(encoding="utf-8", errors="replace").splitlines()[-50:]:
+                    print(line)
     print("Windows x64 package checks passed: native window, IPC, single instance, shutdown and bundled resources")

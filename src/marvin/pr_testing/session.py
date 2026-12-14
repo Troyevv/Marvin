@@ -34,6 +34,10 @@ RETURN = ROOT / "return"
 REPORT = ROOT / "acceptance.json"
 
 
+class LaunchError(ValueError):
+    pass
+
+
 class ReturnError(ValueError):
     pass
 
@@ -169,6 +173,14 @@ def _startup(proc):
     raise ValueError(f"Не удалось открыть окно приёмки PR ({code}). Проверьте доступ к папке pr-testing.")
 
 
+def _launch_environment():
+    # A probe belongs to one installed update, never to a PR or its return.
+    env = os.environ.copy()
+    for key in ("CONTROL_PLANE_API_KEY", "MARVIN_UPDATE_PROBE", "MARVIN_UPDATE_RETURN"):
+        env.pop(key, None)
+    return env
+
+
 def open_window(theme, token):
     if not tx.installed():
         raise ValueError("Режим доступен в установленной версии Marvin")
@@ -178,7 +190,8 @@ def open_window(theme, token):
             return
         # Pass the capability privately. The return pipe only carries a short status.
         proc = subprocess.Popen([sys.executable, "-I", "-m", "marvin.pr_testing.window", theme],
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, creationflags=tx.CREATE_FLAGS)
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=_launch_environment(),
+                                creationflags=tx.CREATE_FLAGS)
         with proc.stdout:
             with proc.stdin:
                 proc.stdin.write(token.encode("ascii"))
@@ -293,8 +306,7 @@ def check_profile(build, bundle, *, active=False):
 
 
 def launch_test(bundle, profile, port):
-    env = os.environ.copy()
-    env.pop("CONTROL_PLANE_API_KEY", None)
+    env = _launch_environment()
     return WindowsChild([str(bundle / "Marvin.exe"), "--profile", str(profile), "--port", str(port)], env, bundle)
 
 
@@ -355,27 +367,58 @@ def monitor(build, bundle, profile, port, expected, incoming, notify):
             stop_test(child, profile)
 
 
-def product_ready():
+def _launch_identity(pid):
+    """Compare the real primary tokens, never settings or the candidate's token."""
+    import pywintypes
+    import win32api
+    import win32security as sec
+
+    try:
+        with closing(win32api.OpenProcess(0x1000, False, pid)) as process, closing(
+                sec.OpenProcessToken(process, 8)) as token:
+            info = sec.GetTokenInformation
+            sid = info(token, sec.TokenIntegrityLevel)[0]
+            return (info(token, sec.TokenUser)[0], info(token, sec.TokenSessionId),
+                    info(token, sec.TokenElevationType), bool(info(token, sec.TokenElevation)),
+                    sid.GetSubAuthority(sid.GetSubAuthorityCount() - 1))
+    except pywintypes.error as exc:
+        raise PermissionError("Не удалось проверить права процесса Marvin.") from exc
+
+
+def _same_launch(status, original):
+    try:
+        _, _, _, elevated, level = original
+        return (not elevated and level == 0x2000
+                and original == _launch_identity(status["pid"])
+                and original == _launch_identity(status["ui_pid"]))
+    except (OSError, KeyError, TypeError):
+        return False
+
+
+def product_ready(original=None):
     try:
         status = ipc.request(tx.PROFILE, "status")
         return bool(status.get("updates", {}).get("enabled") and status.get("ui_pid")
-                    and status.get("mcp") == "listening")
+                    and status.get("mcp") == "listening"
+                    and (not tx.installed() or _same_launch(status, original or _launch_identity(os.getpid()))))
     except (OSError, ValueError):
         return False
 
 
-def confirm_product():
-    if not product_ready():
+def confirm_product(original=None):
+    if not product_ready(original):
         raise ReturnError("Откройте штатный ярлык Marvin и повторите проверку.")
     ipc.request(tx.PROFILE, "open_ui")
 
 
-def restore_product(port):
+def restore_product(port, original=None):
+    if original is not None and _launch_identity(os.getpid()) != original:
+        raise ReturnError("Изменились права переключателя. Откройте штатный ярлык Marvin.")
     launch_product(port)
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         try:
-            confirm_product()
+            confirm_product(original)
             return
         except (OSError, ValueError):
             time.sleep(.3)
@@ -386,6 +429,10 @@ def run_session(first, incoming, token, notify):
     # A single dialog owns this lock for the entire selection / switch / return.
     offline = local_only(first[1])
     check_profile(*first)
+    original = _launch_identity(os.getpid()) if tx.installed() else None
+    if original is not None and not _same_launch(ipc.request(tx.PROFILE, "status"), original):
+        raise LaunchError("Права переключателя и рабочего Marvin не совпадают или не подтверждены. "
+                          "Рабочий сеанс сохранён. Откройте приёмку из основной панели.")
     session_id = uuid4().hex
     history = []
     with tx.exclusive(tx.WORK / "entry.lock", 5000):
@@ -439,7 +486,7 @@ def run_session(first, incoming, token, notify):
             ACTIVE.unlink(missing_ok=True)
         try:
             notify("Возврат к рабочей версии")
-            restore_product(port)
+            restore_product(port, original)
             restored = True
         except Exception as exc:
             result = "Возврат пока не подтверждён. Откройте штатный ярлык Marvin и повторите проверку."
@@ -452,4 +499,4 @@ def run_session(first, incoming, token, notify):
 
 def launch_product(port):
     subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)], cwd=tx.CURRENT,
-                     creationflags=tx.CREATE_FLAGS)
+                     env=_launch_environment(), creationflags=tx.CREATE_FLAGS)

@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "id": "core.server-tunnel-discovery",
+  "component": "core",
+  "category": "fixed",
+  "title": "Обнаружение Marvin Server через Secure MCP Tunnel",
+  "detail": "Сервер принимает запросы обнаружения с метаданными клиентского сертификата, которые передаёт официальный туннель. Для доступа по-прежнему нужен секрет маршрута.",
+  "pr": 218
+}

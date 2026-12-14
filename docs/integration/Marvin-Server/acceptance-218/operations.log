@@ -1,0 +1,117 @@
+[independent]
+roster [('Marvin Server', '3f8c242c-171c-4b79-b779-d69c30e8b1c9', True, 1), ('Test-PC', '37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec', True, 17), ('Test-Laptop', 'f762a079-4b0d-4399-945d-ca2ce5b85a4d', True, 17)]
+event Test-PC marvin.request.created True ['id', 'refreshBefore', 'cursor', 'truncated'] None
+event Test-PC marvin.briefing.requested True ['id', 'refreshBefore', 'cursor', 'truncated'] None
+event Test-PC marvin.context.significant_event True ['id', 'refreshBefore', 'cursor', 'truncated'] None
+event Test-Laptop marvin.request.created True ['id', 'refreshBefore', 'cursor', 'truncated'] None
+event Test-Laptop marvin.briefing.requested True ['id', 'refreshBefore', 'cursor', 'truncated'] None
+event Test-Laptop marvin.context.significant_event True ['id', 'refreshBefore', 'cursor', 'truncated'] None
+roster [('Marvin Server', '3f8c242c-171c-4b79-b779-d69c30e8b1c9', True, 1), ('Test-PC', '37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec', True, 17), ('Test-Laptop', 'f762a079-4b0d-4399-945d-ca2ce5b85a4d', False, 0)]
+unavailable target source_unavailable f762a079-4b0d-4399-945d-ca2ce5b85a4d
+test_read 37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec text e9c2723739 None None False 5c01a09af7d9449a9d32ad8685cd169d ['text']
+roster [('Marvin Server', '3f8c242c-171c-4b79-b779-d69c30e8b1c9', True, 1), ('Test-PC', '37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec', True, 17), ('Test-Laptop', 'f762a079-4b0d-4399-945d-ca2ce5b85a4d', True, 17)]
+event Test-PC marvin.request.created False [] None
+event Test-PC marvin.briefing.requested False [] None
+event Test-PC marvin.context.significant_event False [] None
+event Test-Laptop marvin.request.created False [] None
+event Test-Laptop marvin.briefing.requested False [] None
+event Test-Laptop marvin.context.significant_event False [] None
+revoked Test-Laptop
+roster [('Marvin Server', '3f8c242c-171c-4b79-b779-d69c30e8b1c9', True, 1), ('Test-PC', '37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec', True, 17)]
+test_read 37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec text e9c2723739 None None False 34ba83d6aac2442f86cf6c13f9d8d1e3 ['text']
+
+[pc2]
+2026-12-14T00:04:50Z Test-PC refresh connected True [True, True, True]
+
+[laptop]
+2026-12-14T00:04:41Z Test-Laptop off connected False [False, False, False]
+2026-12-14T00:04:57Z Test-Laptop on connected False [False, False, False]
+2026-12-14T00:05:09Z Test-Laptop refresh connected True [False, False, False]
+2026-12-14T00:06:29Z Test-Laptop offline access
+2026-12-14T00:06:29Z Test-Laptop stopped access
+
+[sign2]
+owner HTTPS 200
+exact test script on separate origin
+approval HTTP 403 cookie False origin matches True site cross-site
+owner status Действие недоступно
+state awaiting_approval None None
+get_operation True None af8e14a31a0d4ea6af7805d482b0b461 awaiting_approval None None None None
+marker count 0
+
+[sibling]
+owner HTTPS 200
+admin session closed
+review HTTPS 200
+Browser key and VM fingerprint match
+owner HTTPS 200
+admin session open
+
+[root-check]
+prepare_root_script True None cbb294bf5a0c447ab7c6335b053f94d2 awaiting_approval None None None None
+get_operation True None cbb294bf5a0c447ab7c6335b053f94d2 awaiting_approval None None None None
+
+[signed]
+owner HTTPS 200
+exact test script on separate origin
+approval HTTP 303 cookie True origin matches True site same-site
+owner status Команды Linux
+state running running None
+state succeeded succeeded None
+get_operation True None cbb294bf5a0c447ab7c6335b053f94d2 succeeded succeeded exited 0 None
+stdout 0
+marker count 1
+owner HTTPS 200
+admin session closed
+
+[lose]
+drop before result body 200
+before lookup 1
+run_command True None 6cec914f33134339b836368dacf3531c running running None None None
+state running running None
+state succeeded succeeded None
+get_operation True None 6cec914f33134339b836368dacf3531c succeeded succeeded exited 0 None
+run_command True conflict None None None error None None
+after repeated key 1
+
+[check-lab2]
+owner HTTPS 200
+admin session open
+
+[ordinary-lab]
+run_command True None 101c3ad89a9e4a77a918c240516b2bd8 approved queued None None None
+run_command True None 101c3ad89a9e4a77a918c240516b2bd8 running running None None None
+state running running None
+state succeeded succeeded None
+get_operation True None 101c3ad89a9e4a77a918c240516b2bd8 succeeded succeeded exited 0 None
+stdout /var/lib/marvin-shell
+994
+isolated
+
+[cancel-lab]
+run_command True None 7e45415fe9f34e5483e0ad25f7039037 approved queued None None None
+cancel_operation True None 7e45415fe9f34e5483e0ad25f7039037 running running None None None
+state running running None
+state cancelled cancelled cancelled
+get_operation True None 7e45415fe9f34e5483e0ad25f7039037 cancelled cancelled cancelled None cancelled
+
+[additional]
+checks network_summary False None ['source', 'observed_at', 'limitations', 'interfaces', 'default_ipv4', 'default_ipv6']
+checks list_ports False None ['source', 'observed_at', 'limitations', 'items', 'cursor']
+checks system_summary False None ['source', 'observed_at', 'limitations', 'cpu_percent', 'sample_seconds', 'ram', 'root_disk', 'load', 'uptime_seconds', 'cpu_temperature_c']
+checks run_diagnostic False None ['source', 'observed_at', 'limitations', 'command_id', 'text']
+checks list_processes False None ['source', 'observed_at', 'limitations', 'items', 'cursor']
+checks list_services False None ['source', 'observed_at', 'limitations', 'items', 'cursor']
+checks read_config True unsupported
+checks read_logs True unsupported
+checks list_containers True unsupported
+checks revoked True
+[red-browser]
+AssertionError: [('POST', 'sign.home.arpa', False)]
+
+[green-browser]
+Different HTTPS origins, same-site POST, owner cookie present
+
+[chat-live]
+rebooted 2ea7ab98-4cab-4c2d-bbcd-d51357e93fa1 Marvin Server
+reinstalled 2ea7ab98-4cab-4c2d-bbcd-d51357e93fa1 Marvin Server

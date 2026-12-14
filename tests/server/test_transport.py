@@ -66,6 +66,27 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(handshake.serverInfo.name, "Marvin Server")
             yield session
 
+    async def test_tunnel_client_cert_is_discarded_and_cannot_authorize(self):
+        cert = {"X-Forwarded-Client-Cert": "untrusted"}
+        for headers in (cert, {**cert, ORIGIN: secrets.token_hex(32)},
+                        {**cert, **self.auth, "X-Forwarded-For": "127.0.0.1"},
+                        {**cert, **self.auth, "X-Forwarded-Client-Cert-Other": "unknown"}):
+            self.assertEqual((await self.http.post("/mcp", headers=headers, json=LIST)).status_code, 403)
+
+        original = self.app.app
+        seen = []
+
+        async def record(scope, receive, send):
+            seen.append(dict(scope["headers"]))
+            await original(scope, receive, send)
+
+        with patch.object(self.app, "app", record):
+            result = await self.http.post("/mcp", headers={**cert, **self.auth}, json=LIST)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(len(seen), 1)
+        self.assertNotIn(b"x-forwarded-client-cert", seen[0])
+        self.assertNotIn(b"x-marvin-origin", seen[0])
+
     async def test_only_exact_origin_header_admits_route(self):
         denied = [
             {}, {ORIGIN: secrets.token_hex(32)}, {"Authorization": "Bearer " + self.key},

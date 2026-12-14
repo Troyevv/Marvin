@@ -1,0 +1,121 @@
+[final-prereq]
+13.8
+systemd 257 (257.13-1~deb13u1)
+active
+
+[final-install]
+install.py: OK
+marvin-server-dc65c421c3bf3f8a308fc7c29f93ca51c5aae9f9.tar.gz: OK
+Постоянное право выдано server_read
+Постоянное право выдано server_workflow_catalog
+Постоянное право выдано server_workflow_read
+Постоянное право выдано server_operations
+Marvin Server готов. Git SHA dc65c421c3bf3f8a308fc7c29f93ca51c5aae9f9
+dc65c421c3bf3f8a308fc7c29f93ca51c5aae9f9
+enabled
+active
+{"core":true,"policy":true,"gateway":true,"transport":"loopback","tunnel":"not_configured","linux":"running","n8n":"not_configured"}
+
+[acceptupdate]
+install.py: OK
+marvin-server-dc65c421c3bf3f8a308fc7c29f93ca51c5aae9f9.tar.gz: OK
+Marvin Server готов. Git SHA dc65c421c3bf3f8a308fc7c29f93ca51c5aae9f9
+enabled
+active
+{"core":true,"policy":true,"gateway":true,"transport":"loopback","tunnel":"not_configured","linux":"running","n8n":"not_configured"}
+/etc/ssh/marvin-desktops.json: OK
+/etc/ssh/marvin-desktops.keys: OK
+/etc/marvin-server/marvin-route: OK
+/var/lib/marvin-server/state/access-policy.json: OK
+
+[console-test]
+tty exit 0
+
+[final-probe]
+ready (200, {'core': True, 'policy': True, 'gateway': True, 'transport': 'loopback', 'tunnel': 'not_configured', 'linux': 'running', 'n8n': 'not_configured'})
+unauth 403 spoofed 403
+tools ['marvin_server_get_info', 'marvin_list_devices', 'marvin_list_device_tools', 'marvin_get_device_tool_schema', 'marvin_call_device_tool']
+events 3
+get_info False {'schema_version': '1', 'request_id': '648eaec66748426abc537e01013e1c82', 'status': 'ok', 'data': {'device_id': '2ea7ab98-4cab-4c2d-bbcd-d51357e93fa1', 'label': 'Marvin Server', 'instance_id': '0f1ef631-d6b6-4f1d-acd4-77ee2fad73a3', 'version': '0.1.0', 'catalogue_revision': '136cd15aeed2f1d674f11a64ecf2a5f4f64796317df037dddc7b7778786a9373', 'sources': {'core': True, 'policy': True, 'gateway': True, 'transport': 'loopback', 'tunnel': 'not_configured', 'linux': 'running', 'n8n': 'not_configured'}}, 'meta': {'source': 'core', 'source_time': None, 'observed_at': None, 'generated_at': '2026-12-14T00:00:49.175848+00:00', 'revision': '1', 'completeness': 'complete', 'limitations': ['source_time_unavailable']}, 'error': None, 'device_id': '2ea7ab98-4cab-4c2d-bbcd-d51357e93fa1'}
+{'devices': [{'device_id': '2ea7ab98-4cab-4c2d-bbcd-d51357e93fa1', 'device_label': 'Marvin Server', 'available': True, 'capabilities': ['marvin_server_get_info']}], 'device_id': '2ea7ab98-4cab-4c2d-bbcd-d51357e93fa1', 'request_id': '1dbb7a6d67ac4ddd8aac63fe6f506b09'}
+
+[afterfix]
+dc65c421c3bf3f8a308fc7c29f93ca51c5aae9f9
+NRestarts=0
+ActiveState=active
+/etc/ssh/marvin-desktops.json: OK
+/etc/ssh/marvin-desktops.keys: OK
+/etc/marvin-server/marvin-route: OK
+/var/lib/marvin-server/state/access-policy.json: OK
+roster [('Marvin Server', '3f8c242c-171c-4b79-b779-d69c30e8b1c9', True, 1), ('Test-PC', '37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec', True, 17), ('Test-Laptop', 'f762a079-4b0d-4399-945d-ca2ce5b85a4d', True, 17)]
+test_read 37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec text e9c2723739 None None False a0eefa0bd27b40e2bfd32f6f94fed85a ['text']
+roster [('Marvin Server', '3f8c242c-171c-4b79-b779-d69c30e8b1c9', True, 1), ('Test-PC', '37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec', True, 17), ('Test-Laptop', 'f762a079-4b0d-4399-945d-ca2ce5b85a4d', True, 14)]
+test_read 37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec text e9c2723739 None None False e2f7140d95d9442e8151a9967a8c70b5 ['text']
+roster [('Marvin Server', '3f8c242c-171c-4b79-b779-d69c30e8b1c9', True, 1), ('Test-PC', '37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec', True, 17), ('Test-Laptop', 'f762a079-4b0d-4399-945d-ca2ce5b85a4d', True, 17)]
+event Test-PC marvin.request.created True ['id', 'refreshBefore', 'cursor', 'truncated'] None
+event Test-PC marvin.briefing.requested True ['id', 'refreshBefore', 'cursor', 'truncated'] None
+event Test-PC marvin.context.significant_event True ['id', 'refreshBefore', 'cursor', 'truncated'] None
+event Test-Laptop marvin.request.created True ['id', 'refreshBefore', 'cursor', 'truncated'] None
+event Test-Laptop marvin.briefing.requested True ['id', 'refreshBefore', 'cursor', 'truncated'] None
+event Test-Laptop marvin.context.significant_event True ['id', 'refreshBefore', 'cursor', 'truncated'] None
+roster [('Marvin Server', '3f8c242c-171c-4b79-b779-d69c30e8b1c9', True, 1), ('Test-PC', '37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec', True, 17), ('Test-Laptop', 'f762a079-4b0d-4399-945d-ca2ce5b85a4d', True, 17)]
+answer dot_answer_request Test-Laptop permission_denied None True da73d1c017f14cef860e92c3ed876574
+answer dot_answer_request Test-PC None answered False 3450405e5559415eb7f34040a808b128
+answer dot_answer_request Test-PC permission_denied None True 69fe47f95d9a4c12b1b529ce39cc77d8
+answer dot_answer_request Test-Laptop None answered False d4088f47622e4ef7b3a266a8378f64ec
+roster [('Marvin Server', '3f8c242c-171c-4b79-b779-d69c30e8b1c9', True, 1), ('Test-PC', '37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec', True, 17), ('Test-Laptop', 'f762a079-4b0d-4399-945d-ca2ce5b85a4d', True, 17)]
+event Test-PC marvin.request.created False [] None
+event Test-PC marvin.briefing.requested False [] None
+event Test-PC marvin.context.significant_event False [] None
+event Test-Laptop marvin.request.created False [] None
+event Test-Laptop marvin.briefing.requested False [] None
+event Test-Laptop marvin.context.significant_event False [] None
+
+[tunnel-restart]
+active
+
+[net]
+MainPID=2251
+NRestarts=0
+2
+MainPID=2251
+NRestarts=0
+{'devices': [{'device_id': '2ea7ab98-4cab-4c2d-bbcd-d51357e93fa1', 'device_label': 'Marvin Server', 'available': True, 'capabilities': ['marvin_server_get_info']}], 'device_id': '2ea7ab98-4cab-4c2d-bbcd-d51357e93fa1', 'request_id': '405c749d6acf4f5c8e3dc7c14bc0bb34'}
+MainPID=2251
+NRestarts=0
+2
+
+[reboot]
+enabled
+enabled
+e38084df-d620-46f3-bf28-b59970afb13b
+680fa675-c65e-49ca-b9b7-7c88df76b59d
+enabled
+enabled
+Result=success
+NRestarts=0
+Id=marvin-server.service
+ActiveState=active
+Result=success
+NRestarts=0
+Id=marvin-tunnel.service
+ActiveState=active
+{"core":true,"policy":true,"gateway":true,"transport":"loopback","tunnel":"not_configured","linux":"running","n8n":"not_configured"}
+
+[same]
+enabled
+enabled
+active
+active
+{"core":true,"policy":true,"gateway":true,"transport":"loopback","tunnel":"not_configured","linux":"running","n8n":"not_configured"}/etc/marvin-server/marvin-route: OK
+{'devices': [{'device_id': '2ea7ab98-4cab-4c2d-bbcd-d51357e93fa1', 'device_label': 'Marvin Server', 'available': True, 'capabilities': ['marvin_server_get_info']}], 'device_id': '2ea7ab98-4cab-4c2d-bbcd-d51357e93fa1', 'request_id': 'e2bddd09f84e4f0c9899e10fc9526218'}
+
+[dock-check]
+{"status":"ok"}
+{"status":"ok"}marvin-p2d-n8n-1 unhealthy running
+inactive
+active
+Server MCP during Docker stop ok
+active
+{"status":"ok"}marvin-p2d-n8n-1 healthy running
+{"status":"ok"}

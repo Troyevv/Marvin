@@ -1,0 +1,87 @@
+[manual]
+system_summary False {'schema_version': '1', 'request_id': '9a9de2a3cdd04f1bb438d58b6b2d5f19', 'status': 'ok', 'data': {'source': 'psutil/procfs+statvfs+boottime+hwmon', 'observed_at': '2026-12-13T23:29:09.277966+00:00', 'limitations': ['cpu_temperature_unavailable'], 'cpu_percent': 71.0, 'sample_seconds': 0.1, 'ram': {'total_bytes': 5162291200, 'available_bytes': 4529274880}, 'root_disk': {'total_bytes': 18808315904, 'free_bytes': 16001925120}, 'load': {'minutes_1': 5.3203125, 'minutes_5': 5.076171875, 'minutes_15': 3.017578125}, 'uptime_seconds': 765.463995756, 'cpu_temperature_c': None}, 'meta': {'source': 'psutil/procfs+statvfs+boottime+hwmon', 'source_time': '2026-12-13T23:29:09.277966+00:00', 'observed_at': '2026-12-13T23:29:09.277966+00:00', 'generated_at': '2026-12-13T23:29:09.287440+00:00', 'revision': '1', 'completeness': 'partial', 'limitations': ['cpu_temperature_unavailable']}, 'error': None, 'device_id': '3f8c242c-171c-4b79-b779-d69c30e8b1c9'}
+list_services False {'schema_version': '1', 'request_id': 'f79786a7b9cc46a9ac2885a349dceb75', 'status': 'ok', 'data': {'source': 'systemctl/show', 'observed_at': '2026-12-13T23:29:10.117722+00:00', 'limitations': [], 'items': [{'alias': 'marvin_server', 'load': 'loaded', 'active': 'active', 'sub': 'running'}, {'alias': 'marvin_tunnel', 'load': 'loaded', 'active': 'active', 'sub': 'running'}], 'cursor': None}, 'meta': {'source': 'systemctl/show', 'source_time': '2026-12-13T23:29:10.117722+00:00', 'observed_at': '2026-12-13T23:29:10.117722+00:00', 'generated_at': '2026-12-13T23:29:10.124005+00:00', 'revision': '1', 'completeness': 'complete', 'limitations': []}, 'error': None, 'device_id': '3f8c242c-171c-4b79-b779-d69c30e8b1c9'}
+list_processes False ['schema_version', 'request_id', 'status', 'data', 'meta', 'error', 'device_id']
+network_summary True ['schema_version', 'status', 'request_id', 'code', 'message', 'device_id']
+list_ports True ['schema_version', 'status', 'request_id', 'code', 'message', 'device_id']
+run_diagnostic False ['schema_version', 'request_id', 'status', 'data', 'meta', 'error', 'device_id']
+
+[adminprep]
+uid=994(marvin-shell) gid=986(marvin-shell) groups=986(marvin-shell)
+uid=993(marvin-admin-tunnel) gid=985(marvin-admin-tunnel) groups=985(marvin-admin-tunnel)
+uid=992(marvin-review) gid=984(marvin-review) groups=984(marvin-review)
+marvin 600 /run/marvin-shell.sock
+marvin 600 /run/marvin-root.sock
+
+[enroll3]
+review HTTPS 200
+Browser key and VM fingerprint match
+
+[owner-start]
+owner HTTPS 200
+admin session open
+admin False None ['marvin_server_find_workflows', 'marvin_server_get_info', 'marvin_server_get_workflow_schema', 'marvin_server_run_workflow', 'marvin_list_devices', 'marvin_list_device_tools', 'marvin_get_device_tool_schema', 'marvin_call_device_tool']
+admin True None ['marvin_server_cancel_operation', 'marvin_server_confirm_access', 'marvin_server_find_workflows', 'marvin_server_get_info', 'marvin_server_get_operation', 'marvin_server_get_workflow_schema', 'marvin_server_prepare_root_script', 'marvin_server_run_command', 'marvin_server_run_workflow']
+run_command False permission_denied None None None error None None
+run_command True None 3019f605efab471e802dc5701e17f3b1 approved queued None None None
+run_command True None 3019f605efab471e802dc5701e17f3b1 running running None None None
+state running running None
+state failed failed launch_failed
+get_operation True None 3019f605efab471e802dc5701e17f3b1 failed failed launch_failed None launch_failed
+run_command True None 7dc25f76985844a889a2935ed5ac58d4 approved queued None None None
+cancel_operation True None 7dc25f76985844a889a2935ed5ac58d4 failed failed launch_failed None launch_failed
+state failed failed launch_failed
+get_operation True None 7dc25f76985844a889a2935ed5ac58d4 failed failed launch_failed None launch_failed
+
+[ops1]
+Dec 13 23:55:54 localhost systemd[1]: Starting marvin-shell@0-2748-999.service - Marvin ordinary Linux command (PID 2748/UID 999)...
+Dec 13 23:55:56 localhost systemd[1]: Started marvin-shell@0-2748-999.service - Marvin ordinary Linux command (PID 2748/UID 999).
+Dec 13 23:56:35 localhost systemd[1]: marvin-shell@0-2748-999.service: Main process exited, code=exited, status=1/FAILURE
+Dec 13 23:56:35 localhost systemd[1]: marvin-shell@0-2748-999.service: Failed with result 'exit-code'.
+Dec 13 23:56:35 localhost systemd[1]: marvin-shell@0-2748-999.service: Consumed 21.436s CPU time, 21.4M memory peak.
+prepare_root_script True source_unavailable None None None error None None
+
+[closed]
+admin False None ['marvin_server_find_workflows', 'marvin_server_get_info', 'marvin_server_get_workflow_schema', 'marvin_server_run_workflow', 'marvin_server_wf_echo_report', 'marvin_list_devices', 'marvin_list_device_tools', 'marvin_get_device_tool_schema', 'marvin_call_device_tool']
+admin True None ['marvin_server_find_workflows', 'marvin_server_get_info', 'marvin_server_get_workflow_schema', 'marvin_server_run_workflow', 'marvin_server_wf_echo_report']
+run_command False unsupported None None None error None None
+run_command True unsupported None None None error None None
+
+[ordinary-lab]
+run_command True None 101c3ad89a9e4a77a918c240516b2bd8 approved queued None None None
+run_command True None 101c3ad89a9e4a77a918c240516b2bd8 running running None None None
+state running running None
+state succeeded succeeded None
+get_operation True None 101c3ad89a9e4a77a918c240516b2bd8 succeeded succeeded exited 0 None
+stdout /var/lib/marvin-shell
+
+[cancel-lab]
+run_command True None 7e45415fe9f34e5483e0ad25f7039037 approved queued None None None
+cancel_operation True None 7e45415fe9f34e5483e0ad25f7039037 running running None None None
+state running running None
+state cancelled cancelled cancelled
+get_operation True None 7e45415fe9f34e5483e0ad25f7039037 cancelled cancelled cancelled None cancelled
+
+[root-lab]
+prepare_root_script True timeout None None None error None None
+
+[root-result]
+get_operation True None af8e14a31a0d4ea6af7805d482b0b461 awaiting_approval None None None None
+owner HTTPS 200
+exact test script on separate origin
+decision complete approve
+state awaiting_approval None None
+get_operation True None af8e14a31a0d4ea6af7805d482b0b461 awaiting_approval None None None None
+marker count 0
+
+[additional]
+checks network_summary False None ['source', 'observed_at', 'limitations', 'interfaces', 'default_ipv4', 'default_ipv6']
+checks list_ports False None ['source', 'observed_at', 'limitations', 'items', 'cursor']
+checks system_summary False None ['source', 'observed_at', 'limitations', 'cpu_percent', 'sample_seconds', 'ram', 'root_disk', 'load', 'uptime_seconds', 'cpu_temperature_c']
+checks run_diagnostic False None ['source', 'observed_at', 'limitations', 'command_id', 'text']
+checks list_processes False None ['source', 'observed_at', 'limitations', 'items', 'cursor']
+checks list_services False None ['source', 'observed_at', 'limitations', 'items', 'cursor']
+checks read_config True unsupported
+checks read_logs True unsupported
+checks list_containers True unsupported
+checks revoked True

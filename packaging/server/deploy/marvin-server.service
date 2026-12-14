@@ -1,6 +1,9 @@
 [Unit]
 Description=Marvin Server (loopback MCP)
 After=local-fs.target
+AssertFileNotEmpty=/etc/marvin-server/marvin-route
+StartLimitIntervalSec=900s
+StartLimitBurst=5
 
 [Service]
 Type=exec
@@ -9,10 +12,12 @@ Group=marvin
 LoadCredential=marvin-route:/etc/marvin-server/marvin-route
 EnvironmentFile=-/etc/marvin-server/administration.env
 ExecStart=/opt/marvin-server/current/python/bin/python3.12 -IB -m marvin.server --systemd --profile /var/lib/marvin-server/state
-ExecStartPost=/opt/marvin-server/current/python/bin/python3.12 -IB /opt/marvin-server/current/ready.py
+ExecStartPost=/opt/marvin-server/current/python/bin/python3.12 -IB /opt/marvin-server/current/ready.py --cold-start
 Restart=on-failure
+# systemd EXIT_CREDENTIALS
+RestartPreventExitStatus=243
 RestartSec=5s
-TimeoutStartSec=60s
+TimeoutStartSec=150s
 TimeoutStopSec=30s
 UMask=0077
 NoNewPrivileges=yes

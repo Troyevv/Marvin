@@ -1,0 +1,164 @@
+[pair]
+Test-PC paired 3f8c242c-171c-4b79-b779-d69c30e8b1c9
+Test-Laptop paired 3f8c242c-171c-4b79-b779-d69c30e8b1c9
+
+[routes]
+public 5 dd8784b1c64425d0
+missing invalid_argument
+marvin_get_status 37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec None 78e74a7a71 ok None False 1968eeece28c478e855e5a4a6b8d4638 ['text']
+test_read 37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec text 78e74a7a71 None None False 7d64936278ff47f7812f9fd6aa6725eb ['text']
+test_read 37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec image 78e74a7a71 None None False be8f294e3ee947cba5428b31ba9552e0 ['text', 'image']
+PNG 9729110713a92061d783fe196cd3a471d0ebfb723f9ff5631a11cb807113339e
+test_read 37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec error 78e74a7a71 None None True 5ac319d168dd40e9bade3d0d62f37eac ['text']
+marvin_get_status f762a079-4b0d-4399-945d-ca2ce5b85a4d None cd5e182664 ok None False fe633ae148da40ecac22f8b7dd74a2e6 ['text']
+test_read f762a079-4b0d-4399-945d-ca2ce5b85a4d text cd5e182664 None None False 9f56aa7a0fea4b17b2be43e297eedd6a ['text']
+test_read f762a079-4b0d-4399-945d-ca2ce5b85a4d image cd5e182664 None None False a509b1f49988435892b4c018b10f690e ['text', 'image']
+PNG 74a280790b703003026bfdaaf4792cdbbe5d113e5042d242a28062377bae8c3c
+test_read f762a079-4b0d-4399-945d-ca2ce5b85a4d error cd5e182664 None None True 34fd785a4d804dc6886726e9266e71a7 ['text']
+wrong revision stale_revision
+public 5 dd8784b1c64425d0
+event Test-PC marvin.request.created True ['id', 'refreshBefore', 'cursor', 'truncated'] None
+event Test-PC marvin.briefing.requested True ['id', 'refreshBefore', 'cursor', 'truncated'] None
+event Test-PC marvin.context.significant_event True ['id', 'refreshBefore', 'cursor', 'truncated'] None
+event Test-Laptop marvin.request.created True ['id', 'refreshBefore', 'cursor', 'truncated'] None
+event Test-Laptop marvin.briefing.requested True ['id', 'refreshBefore', 'cursor', 'truncated'] None
+event Test-Laptop marvin.context.significant_event True ['id', 'refreshBefore', 'cursor', 'truncated'] None
+
+[ask]
+answer dot_answer_request Test-Laptop permission_denied None True 82d556bd5e7e4f60b1e6a72f2103e4b6
+answer dot_answer_request Test-PC source_unavailable None True 2638db3b04794405a3f9dcbe701f63a9
+
+[ask2]
+answer dot_answer_request Test-Laptop permission_denied None True 18188bba89e74de08da2f9e93c29b46c
+answer dot_answer_request Test-PC None answered False 4f5d1b031645418aa15261937f42dcf3
+answer dot_answer_request Test-PC permission_denied None True d75e536adcce4b25bf15b4ca9d5333cb
+answer dot_answer_request Test-Laptop None answered False 586859d897d240aab76339d3db1c450a
+
+[brief]
+answer dot_acknowledge_briefing Test-Laptop permission_denied None True 9a9ec3e44dd04ba5b87bf81733773406
+answer dot_acknowledge_briefing Test-PC None running False d2a848cd50ad40be9f432fe6de483cc8
+answer dot_acknowledge_briefing Test-PC permission_denied None True 2cec6fb1f8fb4d0d94765be5b4ad7dfd
+answer dot_acknowledge_briefing Test-Laptop None running False aceaa4e866f743668baf8eb76b449844
+
+[event]
+answer dot_investigate_event Test-Laptop permission_denied None True da4b1b5bc90748c4956a5ebe71a9683e
+answer dot_investigate_event Test-PC None None False c03a35fdcd744fc6aeded76865fd86a1
+answer dot_investigate_event Test-PC permission_denied None True 0fb0346879fa43aa8c99ec16dd832961
+answer dot_investigate_event Test-Laptop None None False c2851dd0148640e38b874839d4cfe2da
+
+[outage]
+unavailable target source_unavailable f762a079-4b0d-4399-945d-ca2ce5b85a4d
+test_read 37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec text 78e74a7a71 None None False 548199a3729e4af28cf0fcf065d9f0fd ['text']
+test_read 37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec text 78e74a7a71 error source_unavailable True 359029a94f8d4457944705c83eb8c528 ['text']
+
+[relink]
+drop laptop SSH only 16438
+roster [('Marvin Server', '3f8c242c-171c-4b79-b779-d69c30e8b1c9', True, 1), ('Test-PC', '37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec', True, 17), ('Test-Laptop', 'f762a079-4b0d-4399-945d-ca2ce5b85a4d', True, 17)]
+
+[pc2]
+2026-12-13T23:40:03Z Test-PC profile 37e1579e-307e-4bb4-a5bc-2dcdbd7be0ec
+2026-12-13T23:40:10Z Test-PC offline network
+2026-12-13T23:40:11Z Test-PC reconnecting
+2026-12-13T23:40:18Z Test-PC offline network
+2026-12-13T23:40:20Z Test-PC reconnecting
+2026-12-13T23:40:27Z Test-PC open [session]
+2026-12-13T23:40:28Z Test-PC connected
+2026-12-13T23:43:24Z Test-PC ask connected True [True, True, True]
+2026-12-13T23:44:01Z Test-PC brief connected True [True, True, True]
+2026-12-13T23:44:11Z Test-PC event connected True [True, True, True]
+2026-12-13T23:44:30Z Test-PC refresh connected True [True, True, True]
+2026-12-13T23:44:38Z Test-PC refresh connected True [True, True, True]
+2026-12-13T23:45:24Z Test-PC refresh connected True [False, False, False]
+2026-12-13T23:52:22Z Test-PC offline network
+2026-12-13T23:52:23Z Test-PC reconnecting
+2026-12-13T23:52:28Z Test-PC offline network
+2026-12-13T23:52:30Z Test-PC reconnecting
+2026-12-13T23:52:36Z Test-PC offline network
+2026-12-13T23:52:40Z Test-PC reconnecting
+2026-12-13T23:52:44Z Test-PC offline network
+2026-12-13T23:52:52Z Test-PC reconnecting
+2026-12-13T23:52:54Z Test-PC offline network
+2026-12-13T23:53:10Z Test-PC reconnecting
+2026-12-13T23:53:17Z Test-PC offline network
+2026-12-13T23:53:49Z Test-PC reconnecting
+2026-12-13T23:53:54Z Test-PC offline network
+2026-12-13T23:54:54Z Test-PC reconnecting
+2026-12-13T23:55:01Z Test-PC open [session]
+2026-12-13T23:55:02Z Test-PC connected
+2026-12-13T23:55:50Z Test-PC ask connected True [True, True, True]
+2026-12-14T00:04:50Z Test-PC refresh connected True [True, True, True]
+2026-12-14T00:22:55Z Test-PC offline network
+2026-12-14T00:22:56Z Test-PC reconnecting
+2026-12-14T00:22:58Z Test-PC offline network
+2026-12-14T00:23:00Z Test-PC reconnecting
+2026-12-14T00:23:03Z Test-PC offline network
+2026-12-14T00:23:07Z Test-PC reconnecting
+2026-12-14T00:23:09Z Test-PC offline network
+2026-12-14T00:23:17Z Test-PC reconnecting
+2026-12-14T00:23:18Z Test-PC offline network
+2026-12-14T00:23:34Z Test-PC reconnecting
+2026-12-14T00:23:38Z Test-PC offline network
+2026-12-14T00:24:10Z Test-PC reconnecting
+2026-12-14T00:24:14Z Test-PC offline network
+2026-12-14T00:25:14Z Test-PC reconnecting
+2026-12-14T00:25:19Z Test-PC open [session]
+2026-12-14T00:25:19Z Test-PC connected
+2026-12-14T00:42:28Z Test-PC offline network
+2026-12-14T00:42:29Z Test-PC reconnecting
+2026-12-14T00:42:31Z Test-PC offline network
+2026-12-14T00:42:33Z Test-PC reconnecting
+2026-12-14T00:42:34Z Test-PC offline network
+2026-12-14T00:42:38Z Test-PC reconnecting
+2026-12-14T00:42:40Z Test-PC offline network
+2026-12-14T00:42:48Z Test-PC reconnecting
+2026-12-14T00:42:49Z Test-PC offline network
+2026-12-14T00:43:05Z Test-PC reconnecting
+2026-12-14T00:43:09Z Test-PC offline network
+2026-12-14T00:43:41Z Test-PC reconnecting
+2026-12-14T00:43:47Z Test-PC open [session]
+2026-12-14T00:43:47Z Test-PC connected
+
+[laptop]
+2026-12-13T23:42:33Z Test-Laptop profile f762a079-4b0d-4399-945d-ca2ce5b85a4d
+2026-12-13T23:42:37Z Test-Laptop connected
+2026-12-13T23:42:38Z Test-Laptop open [session]
+2026-12-13T23:43:24Z Test-Laptop ask connected True [True, True, True]
+2026-12-13T23:44:01Z Test-Laptop brief connected True [True, True, True]
+2026-12-13T23:44:11Z Test-Laptop event connected True [True, True, True]
+2026-12-13T23:44:38Z Test-Laptop refresh connected True [True, True, True]
+2026-12-13T23:45:24Z Test-Laptop refresh connected True [False, False, False]
+2026-12-13T23:48:13Z Test-Laptop off connected False [False, False, False]
+2026-12-13T23:48:25Z Test-Laptop on connected False [False, False, False]
+2026-12-13T23:48:25Z Test-Laptop open [session]
+2026-12-13T23:48:37Z Test-Laptop deny connected True [False, False, False]
+2026-12-13T23:49:12Z Test-Laptop allow connected True [False, False, False]
+2026-12-13T23:49:20Z Test-Laptop offline network
+2026-12-13T23:49:22Z Test-Laptop reconnecting
+2026-12-13T23:49:30Z Test-Laptop offline network
+2026-12-13T23:49:32Z Test-Laptop reconnecting
+2026-12-13T23:49:34Z Test-Laptop open [session]
+2026-12-13T23:49:35Z Test-Laptop connected
+2026-12-13T23:52:22Z Test-Laptop offline network
+2026-12-13T23:52:23Z Test-Laptop reconnecting
+2026-12-13T23:52:27Z Test-Laptop offline network
+2026-12-13T23:52:29Z Test-Laptop reconnecting
+2026-12-13T23:52:33Z Test-Laptop offline network
+2026-12-13T23:52:37Z Test-Laptop reconnecting
+2026-12-13T23:52:41Z Test-Laptop offline network
+2026-12-13T23:52:49Z Test-Laptop reconnecting
+2026-12-13T23:52:51Z Test-Laptop offline network
+2026-12-13T23:53:07Z Test-Laptop reconnecting
+2026-12-13T23:53:14Z Test-Laptop offline network
+2026-12-13T23:53:46Z Test-Laptop reconnecting
+2026-12-13T23:53:53Z Test-Laptop offline network
+2026-12-13T23:54:53Z Test-Laptop reconnecting
+2026-12-13T23:55:01Z Test-Laptop open [session]
+2026-12-13T23:55:02Z Test-Laptop connected
+2026-12-13T23:55:15Z Test-Laptop deny connected True [False, False, False]
+2026-12-13T23:55:28Z Test-Laptop allow connected True [False, False, False]
+2026-12-13T23:55:50Z Test-Laptop ask connected True [True, True, True]
+2026-12-14T00:04:41Z Test-Laptop off connected False [False, False, False]
+2026-12-14T00:04:57Z Test-Laptop on connected False [False, False, False]
+2026-12-14T00:04:57Z Test-Laptop open [session]
+2026-12-14T00:05:09Z Test-Laptop refresh connected True [False, False, False]
+2026-12-14T00:06:29Z Test-Laptop offline access

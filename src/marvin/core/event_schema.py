@@ -1,0 +1,80 @@
+"""MCP Events definitions shared with the headless Gateway, without Dot runtime imports."""
+
+from contextvars import ContextVar
+from datetime import datetime
+from typing import Literal
+
+from .notification import InitiativeCorrelation as Correlation
+
+registration_attempt = ContextVar("dot_registration_attempt", default=None)
+
+REQUEST_NAME = "marvin.request.created"
+REQUEST = {
+    "name": REQUEST_NAME,
+    "description": "A user submitted text from this Marvin device.",
+    "delivery": ["webhook"],
+    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    "payloadSchema": {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            k: {"type": "string"}
+            for k in ("request_id", "device_id", "text", "reply_token")
+        },
+        "required": ["request_id", "device_id", "text", "reply_token"],
+    },
+}
+
+
+REQUEST["payloadSchema"]["properties"]["parent_event_id"] = {
+    "type":"string","pattern":"^[0-9a-f]{32}$","description":"Present only for an explicit local reply to a significant event."
+}
+
+
+BRIEFING = "marvin.briefing.requested"
+BRIEFING_EVENT = {
+    "name": BRIEFING,
+    "description": "Marvin requests a new Daily Briefing. Publish it with the supplied correlation.",
+    "delivery": ["webhook"],
+    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    "payloadSchema": {
+        "type": "object",
+        "properties": {
+            k: {"type": "string"}
+            for k in ("request_id", "device_id", "reply_token", "expires_at")
+        },
+        "required": ["request_id", "device_id", "reply_token", "expires_at"],
+        "additionalProperties": False,
+    },
+}
+
+SIGNIFICANT_NAME = "marvin.context.significant_event"
+Category = Literal[
+    "development", "games", "system", "news", "everyday", "calendar", "tasks"
+]
+class EnvelopeData(Correlation):
+    schema_version: Literal[1]
+    provider: str
+    kind: str
+    category: Category
+    priority: Literal["normal", "important", "critical"]
+    transition: Literal["point", "entered", "updated", "cleared"]
+    observed_at: datetime
+    expires_at: datetime
+    deliver_by: datetime
+    reply_by: datetime
+
+
+SIGNIFICANT = {
+    "name": SIGNIFICANT_NAME,
+    "description": "A permitted observation deserves consideration. Inspect it with "
+    "dot_investigate_event. If useful, return a Rich Response with marvin_show_message and initiative "
+    "correlation before reply_by. For relevant briefing changes, read dot_get_latest_briefing and call "
+    "dot_update_briefing_for_event with only affected cards and the original observation time. Repeated eventId identifies the same event.",
+    "delivery": ["webhook"],
+    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    "payloadSchema": EnvelopeData.model_json_schema(),
+}
+
+
+EVENTS = {d["name"]: d for d in (REQUEST, BRIEFING_EVENT, SIGNIFICANT)}
