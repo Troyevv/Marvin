@@ -183,7 +183,7 @@ def prepare(repo, number, event_sha):
     if not re.fullmatch(r"[1-9][0-9]*", number):
         raise ValueError("A positive PR number is required")
     pr = api(f"repos/{repo}/pulls/{number}")
-    if not pr["merged"] or pr["base"]["ref"] != "main":
+    if str(pr["number"]) != number or not pr["merged"] or pr["base"]["ref"] != "main":
         raise ValueError("The PR must be merged into main")
     revision = pr["merge_commit_sha"]
     if not SHA.fullmatch(revision or "") or event_sha and event_sha != revision:
@@ -217,7 +217,10 @@ def prepare(repo, number, event_sha):
     if channel == "Preview":
         version += f"-preview.{sequence}"
     print(f"PR #{number}: {version} at {revision}")
-    return {"eligible": "true", "revision": revision, "version": version, "number": number}
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
+    from release_gate import select_mode
+    mode = select_mode(repo, pr, files, revision, api, automatic=bool(event_sha) and channel == "Stable")
+    return {"eligible": "true", "revision": revision, "version": version, "number": number, "mode": mode}
 
 
 def digest(path):
