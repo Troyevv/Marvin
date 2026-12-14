@@ -1,6 +1,7 @@
 """Plan and publish verified Windows prereleases from merged main PRs."""
 
 import argparse
+import base64
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -280,7 +281,20 @@ def publish(repo, version, revision, notes_file, directory):
             version, revision, digest(pkg), pkg.stat().st_size, pkg.name
         ):
             raise ValueError("Signed manifest does not match the release")
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        key = Ed25519PublicKey.from_public_bytes(
+            base64.b64decode(os.environ["MARVIN_UPDATE_PUBLIC_KEY"].strip(), validate=True))
+        for signed in (manifest, history_file):
+            signature = signed.with_name(signed.name + ".sig").read_bytes()
+            key.verify(base64.b64decode(signature, validate=True), signed.read_bytes())
         notes.require(doc["manifest"] == digest(manifest))
+        with ZipFile(pkg) as archive:
+            unpacked = sum(i.file_size for i in archive.infolist())
+        if meta != dict(protocol=1, product="MarvinApp", platform="windows-x64",
+                        channel="Preview" if preview else "Stable", version=version, revision=revision,
+                        filename=pkg.name, size=pkg.stat().st_size, sha256=digest(pkg),
+                        unpacked=unpacked, changes=notes.legacy_summary(doc)):
+            raise ValueError("Signed release differs from package or history")
         assets += [setup, pkg, manifest, directory / "marvin-update.json.sig", directory / (notes.ASSET + ".sig")]
     release = find_release(repo, version)
     if release and (

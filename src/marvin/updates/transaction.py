@@ -45,7 +45,9 @@ def move(source, destination, *, replace=False):
         flags = 8 | int(replace)  # MOVEFILE_WRITE_THROUGH | optional REPLACE_EXISTING
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         if not kernel.MoveFileExW(str(source), str(destination), flags):
-            raise ctypes.WinError(ctypes.get_last_error())
+            error = ctypes.WinError(ctypes.get_last_error())
+            error.funcname = "MoveFileExW"
+            raise error
     elif replace:
         os.replace(source, destination)
     else:
@@ -830,6 +832,16 @@ def finish_commit(txn, state):
     JOURNAL.unlink()
 
 
+def record_error(error, phase):
+    import traceback
+    frames = traceback.extract_tb(error.__traceback__)
+    write(WORK / "error.json", dict(
+        message=str(error), phase=phase, stage=_stage[0], winerror=getattr(error, "winerror", None),
+        operation=getattr(error, "funcname", None),
+        frames=[f"{Path(f.filename).name}:{f.name}:{f.lineno}" for f in frames],
+    ))
+
+
 def worker():
     startup_trace.begin_update()
     startup_trace.mark("worker.start")
@@ -868,7 +880,7 @@ def worker():
             state["failure_code"] = error_code(error)
             if _stage[0] == "migrate":
                 state["failure_phase"] = "migrate"
-            write(WORK / "error.json", dict(message=str(error)))
+            record_error(error, state["phase"])
             if read(JOURNAL)["phase"] == "commit":
                 raise
         if PROFILE.exists():
@@ -905,7 +917,7 @@ if __name__ == "__main__":
         try:
             worker()
         except Exception as error:
-            write(WORK / "error.json", dict(message=str(error)))
+            record_error(error, "recovery")
             from marvin._windows_launcher import show_error
             try:
                 journal = read(JOURNAL)

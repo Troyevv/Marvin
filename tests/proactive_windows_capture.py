@@ -35,36 +35,66 @@ def scroll_to(window, name):
     QTest.qWait(150)
 
 
-def focused_editor():
+def focused_editor(checkpoint, profile):
     """Give a separate native process keyboard focus before showing the overlay."""
+    import psutil
     import win32api
     import win32con
     import win32gui
-
+    import win32process
+    from frame_target import editor_window, owner
     from dot_reply_desktop import EDITOR_TITLE
+
     process = subprocess.Popen([sys.executable, str(Path(__file__).with_name("dot_reply_desktop.py")), "--editor"])
+    launcher = psutil.Process(process.pid)
+    selected = None
+    clicked = False
     try:
         until = time.monotonic() + 15
         while time.monotonic() < until:
-            matches = []
-            win32gui.EnumWindows(lambda h, _: matches.append(h) if win32gui.GetWindowText(h) == EDITOR_TITLE else None, None)
-            hwnd = next(iter(matches), None)
-            if hwnd and win32gui.IsWindowVisible(hwnd):
-                win32api.SetCursorPos(win32gui.ClientToScreen(hwnd,(35,40)))
-                win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN,0,0)
-                win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP,0,0)
-                QTest.qWait(120)
-                if win32gui.GetForegroundWindow() == hwnd:
-                    return process, hwnd
+            if process.poll() is not None:
+                raise RuntimeError(f"Editor exited: {process.returncode}")
+            if selected is None:
+                handles = []
+                win32gui.EnumWindows(lambda h, _: handles.append(h), None)
+                selected = editor_window(handles, EDITOR_TITLE, launcher, win32gui, win32process)
+                if selected:
+                    hwnd, ui = selected
+                    checkpoint("activate", profile=profile, launcher=process.pid, editor=ui.pid, hwnd=hwnd)
+            if selected:
+                if not ui.is_running() or owner(hwnd, win32gui, win32process) != ui.pid:
+                    raise RuntimeError("Editor generation lost")
+                if not clicked:
+                    point = win32gui.ClientToScreen(hwnd, (35, 40))
+                    if owner(win32gui.WindowFromPoint(point), win32gui, win32process) == ui.pid:
+                        win32api.SetCursorPos(point)
+                        win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
+                        win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
+                        clicked = True
+                elif win32gui.GetForegroundWindow() == hwnd:
+                    checkpoint("focused", profile=profile, launcher=process.pid, editor=ui.pid, hwnd=hwnd)
+                    print(f"Editor launcher={process.pid} ui={ui.pid} hwnd={hwnd}", flush=True)
+                    return (process, ui), hwnd
             QTest.qWait(80)
-        raise AssertionError("Редактор не получил фокус")
+        raise AssertionError(f"Editor focus timeout: launcher={process.pid}, selected={selected}, "
+                             f"foreground={win32gui.GetForegroundWindow()}")
     except BaseException:
-        process.terminate()
+        if selected and ui.is_running():
+            ui.terminate()
+        elif process.poll() is None:
+            process.terminate()
         process.wait(10)
         raise
 
 
 def capture(dest):
+    dest.mkdir(parents=True, exist_ok=True)
+
+    def checkpoint(phase, **data):
+        (dest / "last-phase.json").write_text(json.dumps(dict(
+            pid=os.getpid(), scale=os.getenv("QT_SCALE_FACTOR"), phase=phase, **data)))
+
+    checkpoint("create")
     app = QApplication([])
     with (
         tempfile.TemporaryDirectory() as directory,
@@ -118,6 +148,7 @@ def capture(dest):
                     "succeeded",
                     "failed",
                 ):
+                    checkpoint("queue", profile=profile, state=state)
                     pending = int(state == "awaiting_approval")
                     plan = dict(
                         operation_id="a" * 32,
@@ -519,7 +550,8 @@ def capture(dest):
                 if native_focus:
                     import win32gui
                     win.showMinimized()
-                    editor, foreground = focused_editor()
+                    checkpoint("editor", profile=profile)
+                    editor, foreground = focused_editor(checkpoint, profile)
                 for name, title, body, context in (
                     ("discovery","example/engine","Посмотрел сохранение. Похоже, при пустом имени теряется аргумент. Отправить Codex на проверку?",dict(discovery_id="c"*32, activity_category="development")),
                     ("operation","Проверка параметра","Нашёл расхождение в настройке. Посмотри план изменения, прежде чем его запускать.",dict(event_id=eid, operation_id=plan["operation_id"], plan_digest="f"*64,activity_category="system")),
@@ -527,13 +559,14 @@ def capture(dest):
                 ):
                     view = {"discovery": {"finding_state":"new"}, "operation": {"operation_state":"awaiting_approval"},
                             "codex-result": {"task": {"state":task["state"], "finished":task["finished"]}}}[name]
+                    checkpoint("overlay", profile=profile, name=name)
                     panel.show_message(dict(id="notify:"+name,initiative_view=view, source="Dot",title=title,origin="remote_notification",
                                             content_markdown=body,rich_response=dict(version=1,blocks=[dict(type="markdown",text=body)]),
                                             accepted_at=stamp, persistent=False, delivery="queued", **context))
                     for _ in range(10):
                         QTest.qWait(35)
                         if native_focus:
-                            assert win32gui.GetForegroundWindow() == foreground and win.visibility().name == "Minimized", name
+                            assert editor[1].is_running() and win32gui.GetForegroundWindow() == foreground and win.visibility().name == "Minimized", name
                     path = target / (name + "-overlay.png")
                     if native_focus:
                         import win32con
@@ -545,11 +578,12 @@ def capture(dest):
                         assert panel.overlay.grabWindow().save(str(path))
                     panel.closeAnswer("dismissed")
                 if editor:
-                    editor.terminate()
-                    editor.wait(10)
+                    editor[1].terminate()
+                    editor[0].wait(10)
                     editor = None
                     win.showNormal()
             if expected == 1:
+                checkpoint("review")
                 review = dest.parent / "review"
                 review.mkdir(exist_ok=True)
                 for index, (profile,name) in enumerate((
@@ -570,8 +604,8 @@ def capture(dest):
                     encoding="utf-8")
         finally:
             if editor:
-                editor.terminate()
-                editor.wait(10)
+                editor[1].terminate()
+                editor[0].wait(10)
             panel.close()
             app.processEvents()
 
