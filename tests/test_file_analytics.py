@@ -708,6 +708,51 @@ class FileAnalyticsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reply.structuredContent["code"], "snapshot_visibility_unavailable")
         self.assertNotIn("logical_bytes", reply.model_dump_json())
 
+    async def test_connected_discards_page_when_visibility_changes_after_serialization(self):
+        from marvin.core.link import revision
+        from marvin.desktop.link import Link
+
+        gateway = self.gateway()
+        self.next_types.append(OrdinaryNTFS)
+        identifier = await self.complete()
+        invite = SimpleNamespace(device_id=str(uuid4()), client=SimpleNamespace(device_id=str(uuid4())),
+                                 link_token="fixture")
+        link = Link(None, invite, None, str(uuid4()), gateway)
+        link.session = str(uuid4())
+        link.exchange = AsyncMock()
+        call = dict(name="system_get_file_analysis", arguments=dict(request_id=identifier, view="files"),
+                    device_id=link.device, request_id=uuid4().hex,
+                    revision=revision(await link.catalogue(), link.session))
+        execute = link.execute
+
+        async def change(*args):
+            result = await execute(*args)
+            self.assertIn("large-private.bin", str(result))
+            self.snapshot(identifier).guard.generation += 1
+            return result
+
+        link.execute = change
+        await link.respond(call, lambda: True)
+        link.exchange.assert_awaited_once_with("reply", result=dict(
+            request_id=call["request_id"], error="permission_denied"))
+
+    async def test_mcp_bounded_totals_and_narrower_request_use_same_store(self):
+        gateway = self.gateway()
+        self.next_types.append(OrdinaryNTFS)
+        identifier = await self.complete()
+        with patch("marvin.system.snapshot_publication._MAX_CONTRIBUTORS", 2):
+            limited = await self.read_mcp(gateway, request_id=identifier, view="files", limit=1)
+            self.assertEqual(limited["reason"], "verification_budget")
+            self.assertTrue(limited["summary"]["partial"])
+            self.assertEqual(limited["summary"]["logical_bytes"], 132)
+            self.assertIsNone(limited.get("total_matches"))
+            self.assertIsNone(limited.get("progress"))
+            narrowed = await self.read_mcp(gateway, request_id=identifier, directory="beta", view="files")
+            self.assertEqual(narrowed["summary"]["logical_bytes"], 31)
+            self.assertFalse(narrowed["summary"]["partial"])
+            self.assertEqual(narrowed["snapshot_id"], limited["snapshot_id"])
+        self.assertEqual(len(self.native), 1)
+
     async def test_mcp_http_rechecks_grant_after_serialization(self):
         import httpx
         from marvin.mcp import dependencies
