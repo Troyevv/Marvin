@@ -404,7 +404,12 @@ jobs:
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'steam-pages'
           foreach ($theme in 'marvin','covas') {
+            $env:QT_QPA_PLATFORM = 'windows'
             & ./.venv/Scripts/python.exe -u tests/steam_capture.py $out $theme
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            # Hosted desktops clamp native windows to the runner's work area.
+            $env:QT_QPA_PLATFORM = 'offscreen'
+            & ./.venv/Scripts/python.exe -u tests/steam_capture.py $out $theme --large
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
       - name: Publish Steam UI acceptance frames

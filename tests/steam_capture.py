@@ -213,7 +213,9 @@ def capture(folder, theme):
 
     with ExitStack() as stack:
         tmp = stack.enter_context(tempfile.TemporaryDirectory())
-        stack.enter_context(patch("marvin.core.ipc.request", side_effect=request))
+        panel_calls = stack.enter_context(
+            patch("marvin.core.ipc.request", side_effect=request)
+        )
         stack.enter_context(patch("marvin.ui.steam.cover_image", side_effect=art))
         stack.enter_context(patch.object(RuntimePanel, "tick"))
 
@@ -223,7 +225,9 @@ def capture(folder, theme):
         stack.enter_context(
             patch.object(case.service, "configure", side_effect=configure)
         )
-        panel = RuntimePanel(Mock(), LocalAccess(), Path(tmp), Mock(), Mock(), "a" * 64)
+        access = LocalAccess()
+        access.module("steam", True)
+        panel = RuntimePanel(Mock(), access, Path(tmp), Mock(), Mock(), "a" * 64)
         stack.callback(panel.close)
         panel.timer.stop()
         panel.request = Mock()
@@ -289,6 +293,8 @@ def capture(folder, theme):
         def snap(name):
             settle()
             shot = window.grabWindow()
+            if large:
+                assert window.width() == w and window.height() == h
             assert shot.save(str(folder / f"{theme}-{name}.png"))
             assert page.width() <= w and not page.property("warning"), (
                 name,
@@ -304,8 +310,13 @@ def capture(folder, theme):
                 flush=True,
             )
 
-        full = "--smoke" not in sys.argv
-        for label, w, h in [("", 1920, 1080), ("compact-", 470, 350)]:
+        large = "--large" in sys.argv
+        sizes = (
+            [("large-", 1920, 1080)]
+            if large
+            else [("", 1920, 1080), ("compact-", 470, 350)]
+        )
+        for label, w, h in sizes:
             window.resize(w, h)
             wait(180)
             for i, name in enumerate(
@@ -326,6 +337,19 @@ def capture(folder, theme):
                     assert page.property("connected")
                 if i == 1:
                     query = find("steamSearch")
+                    if w == 470:
+                        viewport = find("pageScroll")
+                        query.forceActiveFocus()
+                        for _ in range(6):
+                            QTest.keyClick(window, Qt.Key_Tab)
+                            wait(60)
+                            focus = window.activeFocusItem()
+                            y = focus.mapToItem(viewport, 0, 0).y()
+                            assert -1 <= y <= viewport.height() - focus.height() + 1, (
+                                focus.objectName(),
+                                y,
+                            )
+                        assert viewport.property("contentY") > 0
                     query.forceActiveFocus()
                     QTest.keyClick(window, Qt.Key_1)
                     QTest.keyClick(window, Qt.Key_Return)
@@ -344,6 +368,20 @@ def capture(folder, theme):
                     settle()
                     assert len(page.property("game")["achievements"]["items"]) == 20
                     assert page.property("game")["achievements"]["next_cursor"] is None
+                    before = sum(
+                        call.kwargs.get("target") == "steam_list_library"
+                        for call in panel_calls.call_args_list
+                    )
+                    page.sync("achievements", 620)
+                    wait(900)
+                    settle()
+                    assert (
+                        sum(
+                            call.kwargs.get("target") == "steam_list_library"
+                            for call in panel_calls.call_args_list
+                        )
+                        > before
+                    )
                     page.back()
                 if i == 2:
                     estimate = find("steamEstimate")
@@ -359,7 +397,7 @@ def capture(folder, theme):
                 if i == 6:
                     press("steamAccess")
                     find("grant-steam_library_read")
-                if full and i in (1, 2, 3, 6):
+                if i in (1, 2, 3, 6):
                     page.scrollTop(10000)
                     snap(label + name + "End")
             page.setProperty("detail", "setup")
@@ -413,7 +451,7 @@ def capture(folder, theme):
             case.service.connection = case.c
             page.settings()
             settle()
-        if full:
+        if not large:
             w = 1300
             window.resize(w, 940)
             panel.preference("animations", True)

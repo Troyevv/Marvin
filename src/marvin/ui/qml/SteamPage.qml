@@ -66,6 +66,36 @@ ColumnLayout {
         if (viewport)
             viewport.contentY = Math.min(y || 0, Math.max(0, viewport.contentHeight - viewport.height));
     }
+    // Follow focus from the innermost list out to the control center's page.
+    // As in PR Testing, wait for the layout to settle before mapping coordinates.
+    function followFocus() {
+        const item = steam.Window.window?.activeFocusItem;
+        if (!item || !item.visible || !steam.onScreen)
+            return;
+        let owner = item;
+        const areas = [];
+        while (owner && owner !== steam) {
+            if (owner instanceof ListView)
+                areas.push(owner);
+            owner = owner.parent;
+        }
+        if (!owner)
+            return;
+        areas.push(viewport);
+        for (const area of areas) {
+            const y = item.mapToItem(area.contentItem, 0, 0).y;
+            if (y < area.contentY || y + item.height > area.contentY + area.height) {
+                const offset = y < area.contentY ? y - 6 : Math.min(y, y + item.height - area.height + 6);
+                area.contentY = Math.max(area.originY, Math.min(offset, area.originY + area.contentHeight - area.height));
+            }
+        }
+    }
+    Connections {
+        target: steam.Window.window
+        function onActiveFocusItemChanged() {
+            Qt.callLater(steam.followFocus);
+        }
+    }
     function tell(message, problem) {
         warning = !!problem;
         notice = message;
@@ -359,6 +389,13 @@ ColumnLayout {
             tasks = ({});
             tell(S.jobStatus(result), result.state !== "succeeded");
             refresh();
+            // An explicit Store/achievement check can change the list behind the card.
+            if (detail === "game") {
+                if (tab === 0 || tab === 1)
+                    library();
+                if (tab === 0 || tab === 2 || tab === 5)
+                    wishes();
+            }
         } else if (key === "seen")
             articlesPage();
         else if (key === "decision")
