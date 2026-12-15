@@ -638,6 +638,49 @@
         ],
         "default": null
       },
+      "finding": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "description": "Optional finding for an investigated Steam initiative. Supply a conclusion, not credentials.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "deal",
+                  "interesting_update",
+                  "return_to_game",
+                  "store_recommendation"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 140,
+                "minLength": 1,
+                "title": "Title",
+                "type": "string"
+              },
+              "summary": {
+                "maxLength": 360,
+                "minLength": 1,
+                "title": "Summary",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "title",
+              "summary"
+            ],
+            "title": "SteamFinding",
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      },
       "dot_request": {
         "anyOf": [
           {

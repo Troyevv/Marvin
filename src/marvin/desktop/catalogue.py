@@ -73,6 +73,61 @@ def ssh_binary():
     return Path("/usr/bin/ssh")
 
 
+def ssh_environment():
+    env = tunnel.client_environment()
+    if os.name == "nt":
+        # Windows OpenSSH needs its system data directory even with -F none.
+        data = os.environ.get("ProgramData")
+        if not data:
+            from win32com.shell import shell, shellcon
+
+            data = shell.SHGetFolderPath(0, shellcon.CSIDL_COMMON_APPDATA, None, 0)
+        env["ProgramData"] = data
+    return env
+
+
+def write_identity(path, data):
+    if os.name != "nt":
+        atomic_write(path, data)
+        return
+
+    import ntsecuritycon
+    import win32api
+    import win32con
+    import win32file
+    import win32security as sec
+
+    token = sec.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
+    try:
+        user = sec.GetTokenInformation(token, sec.TokenUser)[0]
+    finally:
+        token.Close()
+
+    # Create exclusively in the per-session workspace. No inherited ACEs,
+    # intermediate plaintext file or interval between writing and securing it.
+    sid = sec.ConvertSidToStringSid(user)
+    attributes = sec.SECURITY_ATTRIBUTES()
+    attributes.bInheritHandle = False
+    attributes.SECURITY_DESCRIPTOR = sec.ConvertStringSecurityDescriptorToSecurityDescriptor(
+        f"O:{sid}D:P(A;;FA;;;{sid})", sec.SDDL_REVISION_1)
+    handle = win32file.CreateFile(str(path), win32con.GENERIC_WRITE, 0, attributes,
+                                  win32con.CREATE_NEW, win32con.FILE_ATTRIBUTE_TEMPORARY, None)
+    try:
+        # Fail closed on filesystems which don't enforce the requested security.
+        sd = sec.GetSecurityInfo(handle, sec.SE_FILE_OBJECT,
+                                 sec.OWNER_SECURITY_INFORMATION | sec.DACL_SECURITY_INFORMATION)
+        acl = sd.GetSecurityDescriptorDacl()
+        if (sd.GetSecurityDescriptorOwner() != user
+                or not sd.GetSecurityDescriptorControl()[0] & sec.SE_DACL_PROTECTED
+                or acl is None or acl.GetAceCount() != 1
+                or acl.GetAce(0) != ((sec.ACCESS_ALLOWED_ACE_TYPE, 0), ntsecuritycon.FILE_ALL_ACCESS, user)):
+            raise PermissionError("Не удалось ограничить доступ к ключу OpenSSH")
+        if win32file.WriteFile(handle, data) != (0, len(data)):
+            raise OSError("Не удалось записать ключ OpenSSH")
+    finally:
+        handle.Close()
+
+
 TITLES = {
     "get_info": "Сведения о сервере", "system_summary": "Сводка системы",
     "list_processes": "Процессы", "list_services": "Службы", "run_diagnostic": "Диагностика",
@@ -384,7 +439,7 @@ class Catalogue:
         invite = self.connection.invitation
         with client_workspace(dir=self.path) as workspace:
             root = Path(workspace)
-            atomic_write(root / "identity", self.key.private_bytes(
+            write_identity(root / "identity", self.key.private_bytes(
                 serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH, serialization.NoEncryption()))
             atomic_write(root / "known_hosts", f"marvin-server {invite.host_key}\n".encode())
             with socket.socket() as sock:
@@ -396,7 +451,7 @@ class Catalogue:
                         other.bind(("127.0.0.1", 0))
                         link = other.getsockname()[1]
             args = ssh_args(ssh_binary(), self.connection.address, invite.port, local, link)
-            child = tunnel.spawn(args, tunnel.client_environment(), root)
+            child = tunnel.spawn(args, ssh_environment(), root)
             try:
                 async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{local}", timeout=5,
                                              trust_env=False) as http:

@@ -243,6 +243,8 @@ def copy_profile(source, target):
     (target / MARKER).touch()
     # Strip primary credentials, rotation receipts and unfinished staged writes.
     for path in target.iterdir():
+        if path.name.lstrip(".").casefold().startswith(("steam.dpapi", "steam-lab.dpapi")):
+            path.unlink()
         if path.name.lstrip(".").casefold().startswith("dot-") and "subscription.bin" in path.name.casefold():
             path.unlink()
     # duplicate_profile links the portable grant file for updater compatibility.

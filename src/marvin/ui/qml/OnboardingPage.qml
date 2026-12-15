@@ -57,7 +57,7 @@ ColumnLayout {
             wizard.checkedLocally = value.local_ready;
             headline.forceActiveFocus();
         }
-        function onConnectionSaved() {
+        function onConnectionChecking() {
             key.clear();
             if (shell.visible) wizard.visit("connecting");
             else panel.setupStep("key", "pause");

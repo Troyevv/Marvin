@@ -11,7 +11,7 @@ CATEGORIES = {"important": "Важные изменения", "known_issue": "И
               "new": "Новое", "improved": "Улучшения", "fixed": "Исправления"}
 FLAGS = {"incompatible": "Несовместимость", "migration": "Миграция", "restart": "Перезапуск"}
 COMPONENTS = {"core": "Marvin Core", "edgpt": "EDGPT", "system": "System", "dot": "Dot",
-              "desktop": "Desktop", "codex": "Codex"}
+              "desktop": "Desktop", "codex": "Codex", "steam": "Steam"}
 NAME = re.compile(r"[a-z][a-z0-9-]{0,62}")
 ID = re.compile(rf"{NAME.pattern}\.{NAME.pattern}")
 VER = re.compile(r"v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(?:-preview\.([1-9][0-9]{0,8}))?")

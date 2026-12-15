@@ -472,6 +472,43 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.engine.describe()["subscribed"])
         self.assertFalse(self.engine.approved_url)
 
+    async def test_steam_finding_reconciles_one_real_report_and_preserves_github_view(self):
+        await self.subscribe()
+        self.access.module("steam", True)
+        self.access.set_grant("steam_wishlist_read", True)
+        self.engine.configure(dict(categories=["games"], sources=["steam"]))
+        self.engine.source_access = lambda owner, kind, subject: self.assertEqual(subject, "account.game")
+        sink = CATALOG.events.bind("steam", self.engine.receive)
+        observation = self.observation(kind="steam.wishlist_released", subject_id="account.game",
+            facts=dict(app_id=620, prior_state="coming_soon", new_state="released",
+                       evidence=dict(source="steam_store", observed_at=datetime.now(UTC).isoformat())))
+        receipt = sink(observation)
+        delivery = self.store.run(self.engine.claim, self.engine.sub)
+        correlation = Correlation(**{k: delivery["data"][k] for k in Correlation.model_fields})
+        self.assertEqual(receipt.event_id, correlation.event_id)
+        args = dict(message_id="analysis", title="Новость", source="Dot", initiative=correlation.model_dump(),
+                    finding=dict(kind="interesting_update", title="Релиз", summary="Игра доступна"),
+                    rich_response={"version": 1, "blocks": [{"type":"markdown","text":"Игра вышла"}]})
+        self.assertTrue((await self.server.call_tool("marvin_show_message", args)).isError)
+        self.engine.investigate(correlation)
+        # Simulate the Core -> Dot crash window after the Core message is durable.
+        with patch.object(self.engine, "commit_report", side_effect=RuntimeError("crash")):
+            self.assertTrue((await self.server.call_tool("marvin_show_message", args)).isError)
+        self.engine.reconcile_messages()
+        queue = self.engine.discoveries
+        item, = queue.findings("steam")["items"]
+        self.assertEqual(item["title"], "Релиз")
+        self.assertEqual(queue.page()["items"], [])
+        self.assertRaises(ValueError, queue.decide, item["id"], "send")
+        self.assertFalse(getattr(await self.server.call_tool("marvin_show_message", args), "isError", False))
+        self.assertEqual(len(queue.findings()["items"]), 1)
+        self.assertEqual(self.core.db.execute("SELECT id FROM messages").fetchone()[0], item["report_message_id"])
+        self.access.set_grant("steam_wishlist_read", False)
+        self.assertTrue((await self.server.call_tool("marvin_show_message", args)).isError)
+        queue.decide(item["id"], "defer")
+        queue.decide(item["id"], "delete")
+        self.assertEqual(queue.findings()["items"], [])
+
     async def test_subscription_reply_retry_and_real_outbox(self):
         c = await self.event()
         names = [

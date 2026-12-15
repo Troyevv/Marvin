@@ -20,7 +20,10 @@ GridLayout {
     property string savedSignature: ""
     property string mode: "direct"
     function fill() {
-        const s = panel.state.settings;
+        const check = panel.state.connection_check;
+        const s = check?.state === "error" && check.client_path
+            ? Object.assign({}, panel.state.settings, {route: check.route, client_path: check.client_path})
+            : panel.state.settings;
         if (!s || !s.route || edited || savedSignature === JSON.stringify(s))
             return;
         mode = s.route.mode;
@@ -38,13 +41,19 @@ GridLayout {
         function onChanged() {
             connection.fill();
         }
+        function onConnectionChecking() {
+            if (connection.submitted) {
+                key.clear();
+                connection.edited = true;
+            }
+        }
         function onConnectionSaved() {
             if (connection.submitted) {
                 key.clear();
                 connection.submitted = false;
                 connection.edited = false;
-                // Keep the draft while the runtime still publishes the previous settings.
-                connection.savedSignature = JSON.stringify(panel.state.settings);
+                connection.savedSignature = "";
+                connection.fill();
             }
         }
         function onSelectedFile(path) {

@@ -179,21 +179,25 @@ def remember_key(profile, tunnel_id, key):
         atomic_write(key_path(profile, tunnel_id), protect_key(key))
 
 
+def unprotect_key(sealed):
+    import win32crypt
+
+    import pywintypes
+
+    try:
+        return win32crypt.CryptUnprotectData(
+            sealed, None, None, None, 1
+        )[1].decode()
+    except (pywintypes.error, OSError, UnicodeError) as exc:
+        raise ValueError(
+            "Ключ туннеля — Windows не смогла открыть сохранённый ключ текущего пользователя."
+        ) from exc
+
+
 def read_key(profile, tunnel_id, fallback, sealed=None):
     path = key_path(profile, tunnel_id)
     if os.name == "nt" and (sealed or path.exists()):
-        import win32crypt
-
-        import pywintypes
-
-        try:
-            return win32crypt.CryptUnprotectData(
-                sealed or path.read_bytes(), None, None, None, 1
-            )[1].decode()
-        except (pywintypes.error, OSError, UnicodeError) as exc:
-            raise ValueError(
-                "Ключ туннеля — Windows не смогла открыть сохранённый ключ текущего пользователя."
-            ) from exc
+        return unprotect_key(sealed or path.read_bytes())
     if not fallback:
         raise ValueError("Введите ключ туннеля в настройках")
     return fallback

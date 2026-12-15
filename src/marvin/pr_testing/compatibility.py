@@ -16,7 +16,7 @@ class StorageError(ValueError):
 
 
 def module_name(name):
-    return {"core": "Core", "system": "System", "dot": "Dot", "edgpt": "EDGPT", "codex": "Codex", "media": "Медиа"}.get(name, "Модуль")
+    return {"core": "Core", "system": "System", "dot": "Dot", "edgpt": "EDGPT", "codex": "Codex", "media": "Медиа", "steam": "Steam"}.get(name, "Модуль")
 
 
 def schema_limit(package, name):

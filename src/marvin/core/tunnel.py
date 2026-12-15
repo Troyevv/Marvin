@@ -290,14 +290,20 @@ def verify_socks(binary, settings, directory, profile, cancel):
                     peer, _ = listener.accept()
                 except TimeoutError:
                     continue
+                # A concurrent HTTP CONNECT probe may reach this listener first.
+                # Only a complete SOCKS5 greeting confirms the selected transport.
                 with peer:
-                    peer.settimeout(2)
-                    with peer.makefile("rb") as stream:
-                        if stream.read(1) == b"\x05":
+                    peer.settimeout(1)
+                    try:
+                        with peer.makefile("rb") as stream:
+                            if stream.read(1) != b"\x05":
+                                continue
                             count = int.from_bytes(stream.read(1))
-                            if count and 0 in stream.read(count):
+                            methods = stream.read(count)
+                            if len(methods) == count and 0 in methods:
                                 return
-                break
+                    except OSError:
+                        continue
         finally:
             terminate(child)
         raise ValueError("не подтверждена передача через HTTPS_PROXY по SOCKS5")
@@ -554,6 +560,16 @@ class Tunnel:
                                 result["client_readiness"] = readiness(url.port)
                         with measure("control_health"):
                             result["control_plane"], result["control_http_status"] = component(url.port, "control-plane")
+                        if result["control_plane"] == "unknown/starting":
+                            # Newer clients wait for a local catalog before their first poll.
+                            # Older clients may not expose either component.
+                            oauth, _ = component(url.port, "oauth")
+                            harpoon, _ = component(url.port, "harpoon")
+                            result.update(oauth=oauth, harpoon=harpoon)
+                            if oauth != "unknown" and not oauth.startswith("ok/"):
+                                result["stage"] = "Опрос OpenAI не начался. Не завершена проверка OAuth локального MCP."
+                            elif harpoon != "unknown" and not harpoon.startswith("ok/"):
+                                result["stage"] = "Опрос OpenAI не начался. Не завершена регистрация каталога Harpoon."
                         if not startup:
                             with measure("mcp_health"):
                                 result["mcp_probe"], _ = component(url.port, "mcp")

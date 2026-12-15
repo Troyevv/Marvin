@@ -117,6 +117,7 @@ class RuntimePanel(QObject):
     navigate = Signal(str)
     completed = Signal(str, object, object)
     selectedFile = Signal(str)
+    connectionChecking = Signal()
     connectionSaved = Signal()
     serverResult = Signal(str, str, "QVariantMap")
     setupMoved = Signal("QVariantMap")
@@ -742,6 +743,8 @@ class RuntimePanel(QObject):
         if click is None or "finished" not in trace or trace["runtime"] < click:
             return
         self.connection_click = None
+        if self.snapshot.get("connection_check", {}).get("state") == "succeeded":
+            self.connectionSaved.emit()
         # changed.emit() has synchronously updated QML bindings. Frame presentation
         # and time spent with a hidden window are not network measurements.
         self.connection_trace = {**trace, "click": click, "ui": clock_ms()}
@@ -1007,9 +1010,14 @@ class RuntimePanel(QObject):
                     tunnel = {**self.snapshot.get("tunnel", {}), "channel": "connecting",
                               "phase": "connecting", "stage": "Проверяем подключение…",
                               "error": None, "retry_seconds": None}
-                    self.snapshot = {**self.snapshot, "connection_check": result, "tunnel": tunnel}
+                    tunnel.update(client_version=None, pid=None, process="stopped", proxy="unknown",
+                                  control_plane="unknown", client_readiness="unknown", last_transport_poll=None)
+                    check = {**result, "route": settings.route.model_dump()}
+                    self.snapshot = {**self.snapshot, "connection_check": check, "tunnel": tunnel}
                     self.changed.emit()
-                self.connectionSaved.emit()
+                    self.connectionChecking.emit()
+                else:
+                    self.connectionSaved.emit()
 
             self.schedule("connect", connect, accepted)
 

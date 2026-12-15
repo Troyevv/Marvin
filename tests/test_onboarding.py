@@ -224,6 +224,29 @@ class TrialTests(unittest.IsolatedAsyncioTestCase):
                 await host.cancel_trial()
                 await host.disconnect()
 
+    async def test_rejected_transport_never_launches_previous_client_or_route(self):
+        old = Settings(tunnel_id="tunnel_existing", client_path="client23.exe",
+                       route=Route(mode="socks5"), connect_at_start=True)
+        for change in (dict(client_path="client13.exe"), dict(route=Route(mode="http"))):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                save(root, old)
+                tunnel = Mock()
+                tunnel.status.return_value = {"error": "HTTP 401"}
+                host = Management(root, Mock(), Mock(), tunnel, SimpleNamespace(modules={}), None)
+                selected = old.model_copy(update=change)
+                await host.handle(SimpleNamespace(op="check_connection", previous_id=old.tunnel_id,
+                                                  settings=selected, sealed_key=""))
+                await host.trial
+                self.assertEqual(host.trial_status["state"], "error")
+                self.assertIn("HTTP 401", host.trial_status["message"])
+                self.assertEqual(host.trial_status["route"], selected.route.model_dump())
+                self.assertEqual(host.trial_status["client_path"], selected.client_path)
+                self.assertEqual(load(root), old)
+                self.assertIsNone(host.connecting)
+                self.assertTrue(tunnel.user_disconnected)
+                tunnel.start.assert_called_once_with(selected, host.trial_cancel, b"")
+
     async def test_failed_rotation_keeps_key_settings_and_old_authority(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

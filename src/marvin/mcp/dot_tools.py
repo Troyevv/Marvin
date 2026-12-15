@@ -136,6 +136,8 @@ def register(mcp, service, requests, probe):
         storage (+log_headers for disk health, analysis for a completion). EDGPT session: navigation,
         ship, missions, source. Risk: navigation/ship/source. Mission: missions/navigation/source.
         Stale game: source/modules. Core: modules (+operation for needs_review). Codex: task.
+        Steam: use steam_get_game or steam_list_news directly. Money is minor / 10**scale in
+        the original currency. A relevant Steam reply can include finding alongside initiative.
         displays/active_window only with Desktop context enabled. No screenshots, changes or delegation.
         Subject and arguments are fixed locally. Wrong check: invalid_argument. Revoked event: denied.
         Extra reads use original tool grants. facts named checks.<check>.status indicate complete/partial,
