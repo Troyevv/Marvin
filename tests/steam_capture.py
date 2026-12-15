@@ -183,17 +183,18 @@ def seed(case):
 def capture(folder, theme):
     app = QApplication.instance() or QApplication([])
     print("platform", app.platformName(), flush=True)
-    if sys.platform == "win32":
-        # The offscreen plugin does not enumerate Windows system fonts.
-        if app.platformName() == "offscreen":
-            fonts = Path(os.environ["WINDIR"]) / "Fonts"
-            for name in ("segoeui", "seguisb", "segoeuib", "seguisym"):
-                path = fonts / f"{name}.ttf"
-                font_id = QFontDatabase.addApplicationFont(str(path))
-                assert font_id >= 0, name
-            app.setFont(QFont("Segoe UI", 9))
-        metrics = QFontMetrics(QFont("Segoe UI", 9))
-        assert all(metrics.inFont(c) for c in "Библиотека Steam 123")
+    # The offscreen plugin does not enumerate Windows system fonts.
+    if sys.platform == "win32" and app.platformName() == "offscreen":
+        fonts = Path(os.environ["WINDIR"]) / "Fonts"
+        for name in ("segoeui", "seguisb", "segoeuib", "seguisym"):
+            path = fonts / f"{name}.ttf"
+            font_id = QFontDatabase.addApplicationFont(str(path))
+            assert font_id >= 0, name
+        app.setFont(QFont("Segoe UI", 9))
+    family = "Segoe UI" if sys.platform == "win32" else "Liberation Sans"
+    metrics = QFontMetrics(QFont(family, 9))
+    for char in "Библиотека Steam 123":
+        assert metrics.inFontUcs4(ord(char)), (family, char)
     folder.mkdir(exist_ok=True, parents=True)
     case = SteamTests()
     asyncio.run(case.asyncSetUp())
