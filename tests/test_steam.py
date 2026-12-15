@@ -585,7 +585,7 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         )
         with (
             patch.object(sources, "fetch", side_effect=fetch),
-            patch.object(sync, "reserve", return_value=None),
+            patch.object(sync, "INTERVAL", 0),
         ):
             # Execute the same provider slices without wall-clock sleeps for 857 HTTP calls.
             from marvin.core.jobs import ProviderDeferred
@@ -672,7 +672,7 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.service.command(get))["state"], "queued")
         with (
             patch.object(sources, "fetch", side_effect=fetch),
-            patch.object(sync, "reserve", return_value=None),
+            patch.object(sync, "INTERVAL", 0),
         ):
             await jobs.start()
             self.addAsyncCleanup(jobs.stop)
@@ -832,7 +832,7 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
                 return {str(app): data}
             return {"game": {"availableGameStats": {"achievements": []}}}
 
-        with patch.object(sources, "fetch", fetch), patch.object(sync, "reserve", return_value=None):
+        with patch.object(sources, "fetch", fetch), patch.object(sync, "INTERVAL", 0):
             await jobs.start()
             self.addAsyncCleanup(jobs.stop)
             async with asyncio.timeout(6):
@@ -868,10 +868,13 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
             data["data"]["steam_appid"] = app
             return {str(app): data}
 
-        with patch.object(sources, "fetch", fetch), patch.object(sync, "reserve", return_value=None):
+        with patch.object(sources, "fetch", fetch), patch.object(sync, "INTERVAL", 0.1):
             await jobs.start()
             try:
                 self.assertTrue(await asyncio.to_thread(second.wait, 4))
+                async with asyncio.timeout(3):
+                    while not self.db.run(sync.status, self.c, "store", 620):
+                        await asyncio.sleep(0.01)
                 await self.service.stop()
                 await jobs.stop()
             finally:
@@ -922,12 +925,28 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
             data["data"]["steam_appid"] = app
             return {str(app): data}
 
+        # Durable admission can precede the real HTTP start by a slow WAL commit.
+        reserve = sync.reserve
+        delayed = False
+
+        def delayed_commit(*args):
+            nonlocal delayed
+            due = reserve(*args)
+            if not delayed and not due:
+                delayed = True
+                time.sleep(0.06)
+            return due
+
         apps = [620, 620, 730, 731, 732]
-        with patch.object(sources, "fetch", fetch), patch.object(sync, "INTERVAL", 0.09):
+        with (
+            patch.object(sources, "fetch", fetch),
+            patch.object(sync, "INTERVAL", 0.09),
+            patch.object(sync, "reserve", delayed_commit),
+        ):
             await asyncio.gather(*(self.service.request(self.c, "store", a, manual=True) for a in apps))
         self.assertEqual(peak, 2)
         self.assertCountEqual([a for _, a in times], [620, 730, 731, 732])
-        self.assertTrue(all(b[0] - a[0] >= 0.075 for a, b in zip(times, times[1:])))
+        self.assertTrue(all(b[0] - a[0] >= 0.075 for a, b in zip(times, times[1:])), times)
 
     async def test_manual_web_jobs_early_timer(self):
         from unittest.mock import AsyncMock
@@ -1338,7 +1357,7 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
             item["data"]["steam_appid"] = app
             return {str(app): item}
 
-        with patch.object(sources, "fetch", fetch), patch.object(sync, "reserve", return_value=None):
+        with patch.object(sources, "fetch", fetch), patch.object(sync, "INTERVAL", 0):
             result = await self.service.run_job("abc", self.service.population_plan(self.c), AsyncMock())
             self.assertEqual(result["processed"], 2)
             self.assertEqual(result["failed"], 0)

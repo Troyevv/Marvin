@@ -13,8 +13,6 @@ from PySide6.QtGui import QDesktopServices, QImage, QImageReader
 
 from marvin.core import ipc
 from marvin.core.config import protect_key
-from marvin.steam.artwork import trusted
-from marvin.steam.sources import retry_at
 
 from .media import Covers
 
@@ -40,6 +38,10 @@ class AssetThrottle(Exception):
 
 
 def cover_image(url):
+    # The control center can also run without the optional Steam package.
+    from marvin.steam.artwork import trusted
+    from marvin.steam.sources import retry_at
+
     # No redirect, API key, Steam ID, cookie jar or arbitrary news URL.
     if not trusted(url):
         return QImage()
@@ -91,6 +93,8 @@ class SteamPanel(QObject):
     def artwork(self, urls):
         if not self.store_enabled:
             return {}
+        from marvin.steam.artwork import trusted
+
         images = self.covers.images
         for url in urls:
             if not trusted(url):

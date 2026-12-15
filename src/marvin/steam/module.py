@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import os
+import threading
 import time
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -45,6 +46,8 @@ class Steam(Module):
         self.pending_requests = WeakValueDictionary()
         self.network = {host: asyncio.Semaphore(2) for host in ("web", *sync.HOST.values())}
         self.admission = {host: asyncio.Lock() for host in self.network}
+        self.dispatch = {host: threading.Lock() for host in self.network}
+        self.next_start = {}
         self.visible_apps = ()
         self.population = None
         self.pausing = None
@@ -502,12 +505,24 @@ class Steam(Module):
                         raise ValueError("source_unavailable")
                     await asyncio.sleep(max(0.02, wait))
 
+            cancelled = threading.Event()
+
             def collect():
                 try:
                     key = c.secret() if source in sync.PRIVATE else None
                 except Exception:
                     raise sources.Unavailable("invalid_credentials", "protected_key_unavailable") from None
-                self.current(c)
+                # A WAL commit, key decryption or a busy executor can delay a reserved start.
+                # Apply only the remaining gap at the worker boundary, never holding the DB
+                # or locking another host. The next response can overlap this one.
+                with self.dispatch[host]:
+                    while (gap := self.next_start.get(host, 0) - time.monotonic()) > 0:
+                        if cancelled.wait(gap):
+                            return
+                    if cancelled.is_set():
+                        return
+                    self.current(c)
+                    self.next_start[host] = time.monotonic() + sync.INTERVAL
                 return sources.fetch(source, c.profile, app, key, time.time())
 
             def commit(db, raw):
@@ -519,6 +534,9 @@ class Steam(Module):
                 raw = await asyncio.to_thread(collect)
                 await asyncio.to_thread(self.store.run, commit, raw)
                 return
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
             except sources.Unavailable as exc:
                 error = exc
             except (httpx.HTTPError, OSError):
