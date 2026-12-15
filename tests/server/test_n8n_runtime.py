@@ -1,8 +1,19 @@
 """Production composition, isolated Core profile and loopback n8n peer."""
 
+import asyncio
+import errno
 import json
 import os
+import socket
+import ssl
+import subprocess
 import unittest
+from unittest.mock import patch
+
+import httpx
+
+from marvin.server.operator import exchange
+from marvin.server.transport import local_server
 
 from marvin.server.n8n.management import readiness
 from marvin.server.n8n.provider import FIND, SCHEMA, RUN, NAMED
@@ -10,7 +21,7 @@ from marvin.server.n8n.runtime import workflows
 from marvin.server.runtime import open_core
 from test_n8n_execution import API, CATALOG, READ
 from test_n8n_publication import wire
-from test_n8n_registration import Fixture, commit, request
+from test_n8n_registration import Fixture, approve, commit, request
 
 
 class ReadRuntime(Fixture, unittest.IsolatedAsyncioTestCase):
@@ -137,3 +148,144 @@ class ReadRuntime(Fixture, unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(core.registry.workflow_problem)
                     self.assertFalse((self.profile / "workflows.json").exists())
                     self.assertFalse(self.peer.gets or self.peer.posts)
+
+    async def wait_phase(self, http, expected):
+        async with asyncio.timeout(5):
+            while True:
+                reply = await http.get("/readyz")
+                self.assertEqual(reply.status_code, 200)
+                if reply.json()["n8n"] == expected:
+                    return
+                await asyncio.sleep(0.02)
+
+    async def transport(self, core):
+        server, _ = await self.enterAsyncContext(local_server(core, 0))
+        app = server.config.app
+        return await self.enterAsyncContext(httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://" + app.host))
+
+    async def test_late_bind_preserves_policy_socket_and_registration(self):
+        core = self.enterContext(open_core(self.profile))
+        http = await self.transport(core)
+        sock = self.root / "operator.sock"
+        busy = self.enterContext(socket.socket())
+        busy.bind(("127.0.0.1", 0))
+        port = busy.getsockname()[1]
+        self.settings.update(management_port=port, operator_socket=str(sock))
+        for grant in ("server_operations", CATALOG, READ):
+            core.set_policy(grant, "session")
+        (self.directory / "settings.json").write_text(json.dumps(self.settings))
+        reg = core.operations.registration
+        with patch.object(reg, "attach", wraps=reg.attach) as attach:
+            async with workflows(core, self.directory, True, policy_socket=sock) as endpoint:
+                self.assertIsNone(endpoint)
+                await self.wait_phase(http, "degraded")
+                self.assertIsNone(core.registry.workflow_provider)
+                rights = await asyncio.to_thread(exchange, sock, "policy.list", {})
+                self.assertTrue(rights[READ]["active"])
+                busy.close()
+                await self.wait_phase(http, "running")
+                attach.assert_called_once()
+                self.assertEqual((await asyncio.to_thread(exchange, sock, "list", {}))["items"], [])
+                _, writer = await asyncio.open_connection("127.0.0.1", port)
+                writer.close()
+                await writer.wait_closed()
+            self.assertIsNone(reg.management)
+            self.assertIsNone(core.registry.workflow_provider)
+            self.assertFalse(sock.exists())
+
+    async def test_n8n_outage_preserves_provider_and_revocations(self):
+        core = self.enterContext(open_core(self.profile))
+        http = await self.transport(core)
+        self.enterContext(patch("marvin.server.n8n.runtime.PROBE_INTERVAL", 0.1))
+        self.peer.readiness = 503, b""
+        async with self.start(core):
+            await self.wait_phase(http, "degraded")
+            provider = core.registry.workflow_provider
+            self.peer.readiness = 200, wire({"status": "ok"})
+            await self.wait_phase(http, "running")
+            reg = core.operations.registration
+            op = await asyncio.to_thread(reg.prepare, request(), "operator")
+            await asyncio.to_thread(approve, reg, op)
+            async with asyncio.timeout(5):
+                while reg.book.snapshot.revision == 0:
+                    await asyncio.sleep(0.02)
+            snapshot = reg.book.snapshot
+            self.peer.readiness = 200, wire({"status": "error"})
+            await self.wait_phase(http, "degraded")
+            core.set_policy(READ, "denied")
+            self.peer.readiness = 200, wire({"status": "ok"})
+            await self.wait_phase(http, "running")
+            self.assertIs(core.registry.workflow_provider, provider)
+            self.assertIs(reg.book.snapshot, snapshot)
+            gateway = core.registry.gateway
+            args = dict(expected_revision=1, input={"text": "test"})
+            self.assertTrue((await gateway.call_tool(NAMED + "echo", args)).isError)
+            self.assertFalse(self.peer.posts)
+            core.set_policy(READ, "session")
+            self.assertEqual([t.name for t in await gateway.list_tools()].count(NAMED + "echo"), 1)
+            self.assertFalse((await gateway.call_tool(NAMED + "echo", args)).isError)
+            self.assertEqual(len(self.peer.posts), 1)
+            for headers in self.peer.probes:
+                self.assertFalse({"x-n8n-api-key", "x-marvin-workflow-key", "authorization"} &
+                                 {key.lower() for key in headers})
+
+    async def test_partial_https_bind_is_rolled_back_and_retried_once(self):
+        core = self.enterContext(open_core(self.profile))
+        http = await self.transport(core)
+        with socket.socket() as sock, socket.socket() as https:
+            sock.bind(("127.0.0.1", 0))
+            https.bind(("127.0.0.1", 0))
+            host, port = https.getsockname()
+            management = sock.getsockname()
+        self.settings.update(management_port=management[1], browser=dict(
+            bind=host, origin=f"https://owner.test:{port}", n8n_origin="https://forms.test"))
+        verifier = self.directory / "owner-verifier"
+        verifier.touch(mode=0o600)
+        verifier.write_bytes(b"v" * 48)
+        await asyncio.to_thread(subprocess.run, [
+            "openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+            "-nodes", "-subj", "/CN=owner.test", "-addext", "subjectAltName=DNS:owner.test",
+            "-keyout", "owner.key", "-out", "owner.crt"], cwd=self.directory, capture_output=True, check=True)
+        bind = socket.socket.bind
+        attempts = []
+
+        def late_address(sock, address):
+            if address == (host, port):
+                attempts.append(address)
+                if len(attempts) == 1:
+                    raise OSError(errno.EADDRNOTAVAIL, "sensitive detail")
+            return bind(sock, address)
+
+        reg = core.operations.registration
+        with (patch.object(socket.socket, "bind", late_address),
+              self.assertLogs("marvin.server.n8n.runtime", level="WARNING") as logs):
+            async with self.start(core):
+                self.assertIsNone(reg.management)
+                self.assertIsNone(reg.owner)
+                with socket.socket() as free:
+                    free.bind(management)
+                await self.wait_phase(http, "running")
+                self.assertIsNotNone(reg.owner)
+                ctx = ssl.create_default_context(cafile=str(self.directory / "owner.crt"))
+                _, writer = await asyncio.open_connection(host, port, ssl=ctx, server_hostname="owner.test")
+                writer.close()
+                await writer.wait_closed()
+                self.assertEqual(sum(t.get_name() == "n8n-runtime" for t in asyncio.all_tasks()), 1)
+        self.assertIsNone(reg.owner)
+        self.assertIsNone(reg.management)
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual([r.getMessage() for r in logs.records],
+                         ["n8n degraded reason=https_EADDRNOTAVAIL", "n8n recovered previous=https_EADDRNOTAVAIL"])
+
+    async def test_stop_during_backoff(self):
+        core = self.enterContext(open_core(self.profile))
+        with (patch.object(socket.socket, "bind", side_effect=OSError(errno.EADDRNOTAVAIL, "sensitive detail")),
+              self.assertLogs("marvin.server.n8n.runtime", level="WARNING") as logs):
+            async with asyncio.timeout(1), self.start(core):
+                await asyncio.sleep(0)
+                self.assertTrue(core.registry.workflow_problem)
+                self.assertIsNone(core.registry.workflow_provider)
+        self.assertIn("management_EADDRNOTAVAIL", logs.output[0])
+        self.assertFalse(any(t.get_name() == "n8n-runtime" for t in asyncio.all_tasks()))
+        self.assertFalse(self.peer.probes)

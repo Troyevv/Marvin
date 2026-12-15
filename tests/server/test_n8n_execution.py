@@ -112,6 +112,10 @@ class Peer(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        if self.path == "/healthz/readiness" and hasattr(self.server, "readiness"):
+            self.server.probes.append(self.headers)
+            self.answer(*self.server.readiness)
+            return
         self.server.gets.append((self.path, self.headers))
         try:
             self.server.verify(self)

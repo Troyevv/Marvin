@@ -176,17 +176,18 @@ class EntryPoint(registration.Fixture, unittest.IsolatedAsyncioTestCase):
                           "server_container_read"):
                 self.core.set_policy(grant, "always")
 
-        def readiness(handler):
-            self.assertEqual(handler.path, "/healthz/readiness")
-            handler.answer(503, b"{}")
-
-        self.peer.verify = readiness
+        self.peer.readiness = 503, b"{}"
         async with self.server(directory) as client:
             names = {t.name for t in (await client.list_tools()).tools}
             self.assertIn(PREFIX + "wf_echo", names)
             self.assertIn(SUMMARY, names)
             self.assertNotIn(PREFIX + "read_logs", names)
+            probes = len(self.peer.probes)
             status = (await client.call_tool(PREFIX + "n8n_status", {})).structuredContent["data"]
+            self.assertGreater(len(self.peer.probes), probes)  # GET /healthz/readiness
+            self.assertEqual(status["http_status"], 503)
+            info = (await client.call_tool(PREFIX + "get_info", {})).structuredContent["data"]
+            self.assertEqual(info["sources"]["n8n"], "degraded")
             self.assertTrue(status["reachable"])
             self.assertFalse(status["ready"])
             self.assertTrue((await client.call_tool(PREFIX + "list_containers", {})).isError)
