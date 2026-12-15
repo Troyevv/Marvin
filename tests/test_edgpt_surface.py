@@ -273,7 +273,7 @@ class Surface(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(article(FONT), "https://canonn.science/codex/fonticulua/")
         self.assertIsNone(article("https://example.invalid"))
-        self.assertFalse(photographs(FONT, "fonticulua_fonticulua_digitos", ""))
+        self.assertFalse(photographs(FONT, "fonticulua_fonticulua_fluctus", ""))
         self.assertFalse(photographs(FONT, "electricae_electricae_pluma", ""))
         self.assertFalse(photographs(FONT, "", ""))
         self.assertFalse(photographs(FONT, "../photos/gec-74-059.jpg", ""))
@@ -284,10 +284,15 @@ class Surface(unittest.IsolatedAsyncioTestCase):
         genus = "$Codex_Ent_Fungoids_Genus_Name;"
         species = "fungoida_fungoida_gelata"
         mulberry = "$Codex_Ent_Fungoids_04_Molybdenum_Name;"
-        direct, example = photographs(genus.lower(), species, mulberry)
+        direct, *examples = photographs(genus.lower(), species, mulberry)
         self.assertTrue(direct["exact"])
         self.assertEqual(direct["colour"], "Mulberry")
-        self.assertFalse(example["exact"])
+        self.assertEqual(len(examples), 3)
+        self.assertFalse(any(p["exact"] for p in examples))
+        green = photographs(genus, species, "$Codex_Ent_Fungoids_04_Niobium_Name;")
+        self.assertTrue(green[0]["exact"])
+        self.assertEqual(green[0]["author"], "CMDR Falrenica")
+        self.assertEqual(green[0]["colour"], "Green")
         self.assertFalse(any(p["exact"] for p in photographs(genus, species, "unknown")))
         self.f.append(event("Log", Genus=genus, Species="$Codex_Ent_Fungoids_04_Name;", Variant=mulberry))
         cycle = self.body()["cycles"][0]
@@ -297,6 +302,7 @@ class Surface(unittest.IsolatedAsyncioTestCase):
         for value in (self.body(), mcp):
             self.assertNotIn("file:", json.dumps(value))
             self.assertNotIn("gec-", json.dumps(value))
+            self.assertNotIn("edexo-", json.dumps(value))
 
     def test_bundled_photographs(self):
         from hashlib import sha256
@@ -308,7 +314,23 @@ class Surface(unittest.IsolatedAsyncioTestCase):
 
         directory = Path(edexo.__file__).with_name("photos")
         sources = catalogue()["photos"]
-        self.assertGreaterEqual(len({p["species_id"] for p in sources}), 28)
+        self.assertEqual(sum(len(g["species"]) for g in catalogue()["genera"].values()), 117)
+        self.assertEqual(len({p["species_id"] for p in sources}), 83)
+        self.assertEqual(len([p for p in sources if p["file"].startswith("gec-")]), 33)
+        added = [p for p in sources if p["file"].startswith("edexo-")]
+        self.assertEqual(len(added), 157)
+        self.assertEqual(len({p["species_id"] for p in added}), 75)
+        by_name = {p["file"]: p for p in added}
+        self.assertEqual(
+            by_name["edexo-sinuous-tubers-prasinum.jpg"]["species_id"],
+            "sinuous_tuber_sinuous_tubers_prasinum",
+        )
+        self.assertEqual(
+            by_name["edexo-rubeum-bioluminescent-anemone.jpg"]["species_id"], "anemone_rubeum_bioluminescent"
+        )
+        self.assertEqual(len({p["original_sha256"] for p in added}), 157)
+        self.assertEqual(len({p["variant_token"] for p in added if p["colour"]}), 150)
+        self.assertEqual(len({p["file"] for p in sources}), len(sources))
         self.assertEqual(len({p["sha256"] for p in sources}), len(sources))
         self.assertEqual({p.name for p in directory.iterdir()}, {p["file"] for p in sources})
         for row in sources:
@@ -327,9 +349,20 @@ class Surface(unittest.IsolatedAsyncioTestCase):
                 path = directory / name
                 self.assertIn(path.as_uri(), [p["file"] for p in files])
                 self.assertEqual(sha256(path.read_bytes()).hexdigest(), row["sha256"])
-                self.assertTrue(row["source_url"].startswith("https://edastro.com/gec/view/"))
-                self.assertTrue(row["original"].startswith("https://edastro.com/"))
-                self.assertEqual(row["permission"], "CC BY-NC-SA 3.0")
+                if name.startswith("gec-"):
+                    self.assertTrue(row["source_url"].startswith("https://edastro.com/gec/view/"))
+                    self.assertTrue(row["original"].startswith("https://edastro.com/"))
+                    self.assertEqual(row["permission"], "CC BY-NC-SA 3.0")
+                else:
+                    self.assertTrue(name.startswith("edexo-"))
+                    self.assertEqual(row["collection"], "EDEXO · Bahuckel")
+                    self.assertEqual(row["author"], "CMDR Falrenica")
+                    self.assertEqual(row["source_url"], "https://bahuckel.com/projects/edexo-compare")
+                    self.assertTrue(row["original"].startswith("CMDR Falrenica - Bahuckel/"))
+                    self.assertRegex(row["original_sha256"], r"^[0-9a-f]{64}$")
+                    self.assertEqual(row["permission"], "С разрешения автора для Marvin")
+                    self.assertEqual(bool(variant), bool(row["colour"]))
+                    self.assertLessEqual(QImageReader(str(path)).size().width(), 1600)
                 self.assertTrue(row["author"] and row["title"])
                 self.assertFalse(QImageReader(str(path)).read().isNull())
 

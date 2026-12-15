@@ -426,18 +426,34 @@ def capture(profile, output):
     finally:
         fixture.doCleanups()
     panel.flightChanged.emit()
+    picture = item(command, "organismPhoto")
+    for _ in range(150):
+        QTest.qWait(20)
+        if picture.property("ready"):
+            break
+    assert picture.property("ready") and picture.property("source").isLocalFile()
     snap(command, "surface-minimum")
     assert item(command, "sampleRange").property("text")=="426 м"
     assert item(command, "sampleProgress").property("text")=="2 из 3 образцов"
     command.setProperty("availableWidth", 1651)
     command.setProperty("availableHeight", 886)
     snap(command, "surface")
-    click(command, "sampleGenus")
-    assert panel.actions[-1] == ("mark","1","2",FONT,True)
     hud.show()
     snap(hud, "surface-hud")
     hud.hide()
-    assert item(command, "organismPhoto").property("source").isEmpty()
+    command.setProperty("availableWidth", 1920)
+    command.setProperty("availableHeight", 1080)
+    snap(command, "edexo")
+    assert item(command, "organismPhoto").property("source").fileName()=="edexo-fonticulua-digitos-amethyst.jpg"
+    credit = item(command, "photoCredit")
+    assert "Amethyst" in credit.property("text") and "Пример" not in credit.property("text")
+    assert not credit.property("truncated")
+    click(command, "photoZoom")
+    snap(command, "edexo-zoom")
+    assert item(command, "photoZoom").property("selected")
+    assert item(command, "photoThanks").isVisible() and not item(command, "photoThanks").property("truncated")
+    click(command, "sampleGenus")
+    assert panel.actions[-1] == ("mark","1","2",FONT,True)
     taxon = dict(Genus="$Codex_Ent_Electricae_Genus_Name;",Species="$Codex_Ent_Electricae_01_Name;",
                  Variant="$Codex_Ent_Electricae_01_Tellurium_Name;",Variant_Localised="Electricae pluma · Red",
                  Species_Localised="Electricae pluma")
@@ -522,10 +538,26 @@ def capture(profile, output):
                     QTest.qWait(20)
                     if picture.property("ready") and picture.property("source").fileName()==row["file"]:
                         break
-                assert picture.isVisible() and picture.property("source").fileName()==row["file"]
+                assert picture.isVisible() and picture.property("ready")
+                assert picture.property("source").isLocalFile() and picture.property("source").fileName()==row["file"]
                 credit = item(command, "photoCredit")
                 assert not credit.property("truncated") and not title.property("truncated"), row["file"]
                 assert row["author"] in credit.property("text")
+                assert "© Frontier Developments plc" in credit.property("text")
+                thanks = item(command, "photoThanks")
+                if row["file"].startswith("edexo-"):
+                    assert thanks.isVisible() and not thanks.property("truncated")
+                    link = '<a href="https://bahuckel.com/">Bahuckel</a>'
+                    assert thanks.property("text") == (
+                        f"Особая благодарность {link} (CMDR Falrenica) за предоставленные фотографии "
+                        "и вклад в развитие Marvin EDGPT"
+                    )
+                    assert "EDEXO · " + link in credit.property("text")
+                    assert thanks.y()+thanks.height() <= thanks.parentItem().height()
+                    assert "EDAstro" not in credit.property("text") and "CC BY" not in credit.property("text")
+                else:
+                    assert not thanks.isVisible()
+                    assert "EDAstro" in credit.property("text") and row["permission"] in credit.property("text")
                 if row["colour"]:
                     assert "Пример" in credit.property("text")
     from datetime import timedelta
