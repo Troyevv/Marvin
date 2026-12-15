@@ -7,6 +7,11 @@ from suite import ordinary_analysis_case
 
 
 class RoutingTests(unittest.TestCase):
+    def test_steam_routes_to_dot_and_shared_contracts(self):
+        for path in ("src/marvin/steam/module.py", "tests/test_steam.py"):
+            self.assertTrue({"steam", "dot"} <= set(plan([path])["domains"]))
+            self.assertEqual(required_plan([path])["package"], path.startswith("src/"))
+
     def test_media_is_local_and_has_visual_coverage(self):
         self.assertEqual(plan(["src/marvin/media/history.py"])["domains"], ["media"])
         self.assertEqual(plan(["src/marvin/ui/qml/MediaPage.qml"])["visuals"], ["media"])

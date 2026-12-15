@@ -59,7 +59,7 @@ class Link:
     async def catalogue(self):
         items = []
         for tool in await self.gateway.list_tools():
-            grant = self.gateway.grants[tool.name]
+            grant = self.gateway.primary_grant(tool.name)
             if grant.startswith("dot_") and (not self.requests or self.requests.isolated):
                 continue
             try:

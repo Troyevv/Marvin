@@ -16,7 +16,7 @@ from pydantic import Field, model_validator
 from marvin.core.discoveries import RepositoryName
 from marvin.core.event_schema import Category, EnvelopeData, SIGNIFICANT as DEFINITION, SIGNIFICANT_NAME as NAME
 from marvin.core.notification import InitiativeCorrelation as Correlation
-from marvin.core.observations import Observation, Receipt, advance
+from marvin.core.observations import Observation, Receipt, advance, fields
 from marvin.system.analysis_events import requested_completion
 from .activity import dot_reports, initiative_messages
 from .contracts import Contract
@@ -38,7 +38,7 @@ PRIORITIES = ("normal", "important", "critical")
 
 
 class Policy(Contract):
-    sources: list[Source] = Field(default_factory=lambda: list(LEGACY), max_length=7)
+    sources: list[Source] = Field(default_factory=lambda: list(LEGACY), max_length=8)
     discovery: bool = False
     repositories: list[RepositoryName] = Field(default_factory=list, max_length=30)
     research_per_day: int = Field(2, ge=1, le=24)
@@ -433,6 +433,17 @@ class SignificantEvents(EventSubscription):
         ):
             raise ValueError("busy")
 
+    def commit_report(self, event_id, mid, finding=None):
+        def apply(db):
+            row = db.execute("SELECT * FROM significant_events WHERE id=?", (event_id,)).fetchone()
+            if not row or row["state"] not in ("sending", "delivered", "answered"):
+                return
+            if finding and row["provider"] == "steam" and row["investigated_at"]:
+                self.discoveries.from_report(db, row, mid, finding)
+            db.execute("UPDATE significant_events SET message_id=?,state='answered' WHERE id=?",
+                       (mid, event_id))
+        self.service.store.run(apply)
+
     def reconcile_messages(self):
         # The Core outbox may have committed just before a process stop.
         rows = self.service.store.run(
@@ -450,12 +461,10 @@ class SignificantEvents(EventSubscription):
                 outbox.status(mid)
             except ValueError:
                 continue
-            self.service.store.run(
-                lambda db: db.execute(
-                    "UPDATE significant_events SET message_id=?,state='answered' WHERE id=?",
-                    (mid, row["id"]),
-                )
-            )
+            record = self.service.core.run(lambda db: db.execute(
+                "SELECT payload FROM messages WHERE id=?", (mid,)).fetchone())
+            payload = json.loads(record[0]) if record else {}
+            self.commit_report(row["id"], mid, payload.get("finding"))
 
     def visible_categories(self):
         try:
@@ -504,7 +513,7 @@ class SignificantEvents(EventSubscription):
             "kind": obs.kind,
             "observed_at": obs.observed_at,
             "expires_at": obs.expires_at,
-            "facts": [
+            "facts": list(fields(obs.facts, "")) if row["provider"] == "steam" else [
                 {"name": f"{item.kind}.{key}", "value": value}
                 for item in related
                 for key, value in (item.facts | {"observed_at": item.observed_at.isoformat()}).items()

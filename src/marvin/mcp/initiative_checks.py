@@ -4,6 +4,7 @@ import asyncio
 from datetime import UTC, datetime
 from typing import Literal
 
+from marvin.core.observations import fields
 from marvin.dot.proactive import policy
 
 Check = Literal["load", "processes", "log_headers", "storage", "adapters", "reachability",
@@ -41,17 +42,6 @@ TOOLS = {
 }
 SNAPSHOTS = {"storage": "storage", "adapters": "adapters", "reachability": "reachability", "log_headers": "events"}
 DESKTOP = ("displays", "active_window")
-
-
-def fields(value, path):
-    if isinstance(value, dict):
-        for key, child in value.items():
-            yield from fields(child, path + "." + key)
-    elif isinstance(value, list):
-        for i, child in enumerate(value):
-            yield from fields(child, f"{path}[{i}]")
-    elif value is not None:
-        yield {"name": path, "value": value}
 
 
 async def investigate(gateway, engine, correlation, evidence, checks):

@@ -33,7 +33,7 @@ Move-Item $root $stage
 Push-Location $stage
 try {
     $env:QT_QPA_PLATFORM = 'offscreen'
-    & .\python\python.exe -I -c "import marvin.runtime, win32crypt, socksio, winrt.windows.graphics.capture, winrt.windows.media.control, winrt.windows.storage.streams, marvin.media.service; from marvin.core.catalog import CATALOG; assert set(CATALOG.modules) == {'core','system','desktop','edgpt','dot','codex','media'}; from marvin.core.component import PACKAGE; assert PACKAGE.is_file()"
+    & .\python\python.exe -I -c "import marvin.runtime, win32crypt, socksio, winrt.windows.graphics.capture, winrt.windows.media.control, winrt.windows.storage.streams, marvin.media.service; from marvin.core.catalog import CATALOG; assert set(CATALOG.modules) == {'core','system','desktop','edgpt','dot','codex','media','steam'}; from marvin.core.component import PACKAGE; assert PACKAGE.is_file()"
     & "$PSScriptRoot/../ci/analysis-test-account.ps1" -Python "$stage/python/python.exe" `
         -Arguments @('-I',"$PSScriptRoot/acceptance-start.py")
     tar.exe -a -cf "$env:RUNNER_TEMP/Marvin-R1.8-Windows-x64.zip" .

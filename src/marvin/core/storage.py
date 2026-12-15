@@ -149,6 +149,16 @@ class Store:
                 if self.name == "core":
                     with stage:
                         invalidate_restored_jobs(stage)
+                if self.name == "steam":
+                    with stage:
+                        # Restore historical facts without replaying delivery authority or
+                        # claiming that private API access survived a backup boundary.
+                        stage.execute("UPDATE observation_outbox SET status='revoked',observation=NULL WHERE status='pending'")
+                        stage.execute("UPDATE event_scope SET grant_id=NULL")
+                        stage.execute("UPDATE metadata SET baseline=NULL")
+                        stage.execute("UPDATE sessions SET state='interrupted' WHERE state='running'")
+                        stage.execute("""UPDATE sync SET state='unverified',observed=NULL,reason='restored',due=0
+                                      WHERE source IN ('library','progress','schema','wishlist')""")
                 if self.name == "dot":
                     from marvin.dot.service import prefs, put
 

@@ -91,5 +91,25 @@ SCHEMA = (
             "ALTER TABLE significant_events ADD COLUMN work_digest TEXT",
             "CREATE INDEX significant_work ON significant_events(work_request_id) WHERE state='pending_work'",
         ),
+        (
+            "ALTER TABLE discovery_queue RENAME TO github_queue",
+            """CREATE TABLE discovery_queue(
+                id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL UNIQUE,repo TEXT,category TEXT NOT NULL,
+                body TEXT NOT NULL,state TEXT NOT NULL,created REAL NOT NULL,updated REAL NOT NULL,
+                notify INTEGER NOT NULL,grant_id TEXT NOT NULL,handoff TEXT,delegation_id TEXT,
+                task_id TEXT,pr_url TEXT,evidence_key TEXT,
+                source TEXT NOT NULL DEFAULT 'github',kind TEXT NOT NULL DEFAULT 'research',
+                subject_ref TEXT,report_message_id TEXT,observed_at REAL,
+                CHECK ((source='github' AND repo IS NOT NULL) OR
+                       (source='steam' AND repo IS NULL AND notify=0 AND handoff IS NULL AND
+                        subject_ref IS NOT NULL AND report_message_id IS NOT NULL)))""",
+            """INSERT INTO discovery_queue(rowid,id,fingerprint,repo,category,body,state,created,updated,
+                   notify,grant_id,handoff,delegation_id,task_id,pr_url,evidence_key)
+               SELECT rowid,* FROM github_queue""",
+            "DROP TABLE github_queue",
+            "CREATE INDEX discovery_states ON discovery_queue(state,created)",
+            "CREATE INDEX discovery_evidence ON discovery_queue(evidence_key)",
+            "CREATE INDEX discovery_sources ON discovery_queue(source,created)",
+        ),
     ),
 )

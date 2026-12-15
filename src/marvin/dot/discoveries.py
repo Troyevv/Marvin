@@ -436,6 +436,36 @@ class Discoveries:
 
         return self.store.run(read)
 
+    @staticmethod
+    def from_report(db, event, mid, finding):
+        # The committed Core message is the authority for this link, including on recovery.
+        identity = "steam:" + event["source_id"] + ":" + finding["kind"]
+        fingerprint = hashlib.sha256(identity.encode()).hexdigest()
+        now = time.time()
+        inserted = db.execute(
+            """INSERT INTO discovery_queue(id,fingerprint,category,body,state,created,updated,
+                   notify,grant_id,source,kind,subject_ref,report_message_id,observed_at)
+               VALUES (?,?,'games',?,'new',?,?,0,'','steam',?,?,?,?)
+               ON CONFLICT(fingerprint) DO NOTHING""",
+            (event["id"], fingerprint, json.dumps(finding), now, now, finding["kind"],
+             event["subject"], mid, event["observed"]))
+        if inserted.rowcount:
+            Discoveries.decision(db, event["id"], "new", now)
+
+    def findings(self, source=None, before=0, limit=20):
+        if source not in {None, "steam", "github"} or not 1 <= limit <= 40 or not 0 <= before < 2**63:
+            raise ValueError("invalid_argument")
+        rows = self.store.run(lambda db: db.execute(
+            """SELECT rowid AS seq,id,source,kind,category,coalesce(subject_ref,repo) AS subject_ref,
+                      state,created,updated,coalesce(observed_at,created) AS observed_at,report_message_id,
+                      coalesce(json_extract(body,'$.title'),repo) AS title,
+                      coalesce(json_extract(body,'$.summary'),json_extract(body,'$.hypothesis')) AS summary
+               FROM discovery_queue WHERE state!='rejected' AND (? IS NULL OR source=?)
+                  AND (?=0 OR rowid<?) ORDER BY rowid DESC LIMIT ?""",
+            (source, source, before, before, limit + 1)).fetchall())
+        return dict(items=[dict(r) for r in rows[:limit]],
+                    next_cursor=rows[limit - 1]["seq"] if len(rows) > limit else None)
+
     def page(self, before=0, limit=20):
         if not 0 <= before < 2**63 or not 1 <= limit <= 40:
             raise ValueError("invalid_argument")
@@ -443,7 +473,7 @@ class Discoveries:
             lambda db: db.execute(
                 """SELECT rowid AS seq,id,repo,state,created,updated,
             json_extract(body,'$.hypothesis') AS hypothesis,json_extract(body,'$.sha') AS sha,
-            delegation_id,task_id,pr_url FROM discovery_queue WHERE state!='rejected' AND (?=0 OR rowid<?)
+            delegation_id,task_id,pr_url FROM discovery_queue WHERE source='github' AND state!='rejected' AND (?=0 OR rowid<?)
             ORDER BY rowid DESC LIMIT ?""",
                 (before, before, limit + 1),
             ).fetchall()
@@ -456,11 +486,13 @@ class Discoveries:
     def details(self, did):
         def read(db):
             row = db.execute(
-                "SELECT * FROM discovery_queue WHERE id=? AND state!='rejected'", (did,)
+                "SELECT * FROM discovery_queue WHERE source='github' AND id=? AND state!='rejected'", (did,)
             ).fetchone()
             if not row:
                 raise ValueError("source_unavailable")
             info = dict(row)
+            for key in ("source", "kind", "subject_ref", "report_message_id", "observed_at"):
+                info.pop(key)
             info.pop("grant_id")
             info.pop("evidence_key")
             info["finding"] = json.loads(info.pop("body"))
@@ -493,6 +525,8 @@ class Discoveries:
                 return
             handoff = None
             if action == "send":
+                if row["source"] != "github":
+                    raise ValueError("permission_denied")
                 cfg = policy(db)
                 if (
                     not cfg.discovery
@@ -523,7 +557,7 @@ class Discoveries:
                     "DELETE FROM discovery_decisions WHERE discovery_id=?", (did,)
                 )
                 db.execute(
-                    """UPDATE discovery_queue SET repo='',category='',body='{}',grant_id='',handoff=NULL,
+                    """UPDATE discovery_queue SET repo=CASE WHEN source='github' THEN '' END,category='',body='{}',grant_id='',handoff=NULL,
                            delegation_id=NULL,task_id=NULL,pr_url=NULL WHERE id=?""",
                     (did,),
                 )
