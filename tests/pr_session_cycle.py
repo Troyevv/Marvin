@@ -17,15 +17,10 @@ HERE = str(Path(__file__).resolve())
 
 
 def legacy_tunnel(target):
-    # Restore the byte-exact pre-UAC launcher for the pinned legacy fixture.
-    # Production still accepts only the original audited digest.
-    from marvin.core import tunnel
-    source = Path(tunnel.__file__).read_text(encoding="utf8")
-    source = source.replace("import threading", "import tempfile\nimport threading", 1)
-    source = source.replace(", client_workspace\n", "\n").replace("client_workspace(", "tempfile.TemporaryDirectory(")
-    source = source.replace("        from .ordinary import create_process\n", "")
-    target.write_text(source.replace("self.pid, _ = create_process(", "self.pid, _ = win32process.CreateProcess("),
-                      encoding="utf8")
+    # Exact audited source from 86436c6. Reconstructing it from the current
+    # launcher couples this legacy isolation test to unrelated runtime changes.
+    fixture = Path(__file__).with_name("fixtures") / "tunnel-86436c6.py.txt"
+    target.write_text(fixture.read_text(encoding="utf8"), encoding="utf8")
 
 
 def product():
