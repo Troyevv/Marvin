@@ -344,7 +344,7 @@ def monitor(build, bundle, profile, port, expected, incoming, notify):
                 missing = expected.difference(item["name"] for item in state["storage"])
                 if missing:
                     raise StorageError("Не открыты хранилища " + ", ".join(map(module_name, sorted(missing))) + ".")
-                if state["ui_pid"] and state["mcp"] == "listening":
+                if state["ui_pid"] and (state["mcp"] == "listening" or state.get("server_connected")):
                     panel_pid = psutil.Process(state["ui_pid"])
                     runtime_pid = psutil.Process(state["pid"])
                     # Older candidates can have a different IPC fingerprint.
@@ -401,7 +401,7 @@ def product_ready(original=None):
     try:
         status = ipc.request(tx.PROFILE, "status")
         return bool(status.get("updates", {}).get("enabled") and status.get("ui_pid")
-                    and status.get("mcp") == "listening"
+                    and (status.get("mcp") == "listening" or status.get("server_connected"))
                     and (not tx.installed() or _same_launch(status, original or _launch_identity(os.getpid()))))
     except (OSError, ValueError):
         return False

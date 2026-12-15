@@ -386,7 +386,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         binary.write_bytes(b"first")
         settings = Settings(tunnel_id="tunnel_first", client_path=str(binary), connect_at_start=True)
         save(tunnel.profile, settings)
-        host = Management(tunnel.profile, Mock(), Mock(), tunnel, SimpleNamespace(modules={}), self.jobs)
+        host = Management(tunnel.profile, Mock(started=True, accepting=True, should_exit=False), Mock(), tunnel, SimpleNamespace(modules={}), self.jobs)
         host.requests = Mock()
         host.setup = SimpleNamespace(probe=AsyncMock(return_value=True))
         module = self.system.commands
@@ -613,10 +613,11 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                 module.prepare(step, mode+"-later", generation=self.generation, require_session=True)
 
     async def test_server_mode_revokes_command_session(self):
-        from unittest.mock import Mock
+        from unittest.mock import AsyncMock, Mock
         from marvin.runtime import Management
 
         manager = Management(self.folder, None, SimpleNamespace(access=self.access), Mock(), None, self.jobs)
+        manager.setup = SimpleNamespace(local_ready=True, probe=AsyncMock(return_value=True))
         manager.catalogue.path.mkdir(exist_ok=True)
         module = self.system.commands
         step = CommandStep(**{k: v for k, v in self.args.items() if k != "idempotency_key"})
@@ -625,11 +626,14 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         self.ops.decide(root, self.ops.get(root).digest, True, start_session=True)
         follow = module.prepare(step, "queued", generation=self.generation, require_session=True)
         await manager.switch_mode(True)
+        self.assertFalse(manager.setup.local_ready)
         manager.tunnel.stop.assert_called_once()
         self.assertIsNone(module.session)
         for oid in (root, follow.operation_id):
             self.assertEqual(self.ops.get(oid).state, "cancelled")
         await manager.switch_mode(False)
+        manager.setup.probe.assert_awaited_once()
+        self.assertTrue(manager.setup.local_ready)
         with self.assertRaisesRegex(ValueError, "permission_denied"):
             module.prepare(step, "after-return", generation=self.generation, require_session=True)
 

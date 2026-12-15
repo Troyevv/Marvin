@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from marvin.dev_profiles import profile_home
 
+from .connection_timing import measure
 from .models import now
 from .config import Settings, atomic_write, key_path, load, save
 
@@ -80,8 +81,10 @@ class Onboarding:
         async with httpx.AsyncClient(trust_env=False, timeout=4) as http:
             async with streamable_http_client(f"http://127.0.0.1:{port}/mcp", http_client=http) as (reader, writer, _):
                 async with ClientSession(reader, writer) as session:
-                    await session.initialize()
-                    catalog = await session.list_tools()
+                    with measure("gateway_initialize"):
+                        await session.initialize()
+                    with measure("gateway_tools"):
+                        catalog = await session.list_tools()
                     return any(tool.name == "marvin_get_status" for tool in catalog.tools)
 
 
