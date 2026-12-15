@@ -11,7 +11,6 @@ from PySide6.QtGui import QDesktopServices, QImage, QImageReader
 
 from marvin.core import ipc
 from marvin.core.config import protect_key
-from marvin.steam.profile import Profile
 
 from .media import Covers
 
@@ -137,7 +136,6 @@ class SteamPanel(QObject):
                     options[k] = int(options[k])
             if action == "connect":
                 options["interests"] = [int(i) for i in options.get("interests", [])]
-                Profile.model_validate(options)
             if secret and action in {"connect", "key"}:
                 args["sealed"] = base64.b64encode(protect_key(secret)).decode("ascii")
             if action in {"findings", "discovery_archive", "discovery_defer"}:
