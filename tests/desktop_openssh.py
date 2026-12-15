@@ -1,6 +1,7 @@
 """System OpenSSH against a disposable SSH peer. Run as an ordinary user."""
 
 import asyncio
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -19,6 +20,7 @@ from marvin.core import tunnel
 from marvin.core.link import Frame, STATUS, proof
 from marvin.core.metadata import ACCOUNT, HOST, LINK_HOST, Invitation, Request, fingerprint
 from marvin.core.storage import Store
+from marvin.core.tunnel_client import client_workspace
 from marvin.desktop import catalogue
 from marvin.runtime import Management
 from test_connected import desktop_gateway
@@ -96,6 +98,30 @@ class OpenSSH(unittest.IsolatedAsyncioTestCase):
         self.spawn = tunnel.spawn
         self.workspaces = []
 
+    @contextmanager
+    def audit_workspace(self, *, dir):
+        with client_workspace(dir=dir) as workspace:
+            try:
+                yield workspace
+            finally:
+                # Windows OpenSSH holds ssh.log exclusively until termination.
+                # Inspect every file after it exits, before TemporaryDirectory cleanup.
+                self.check_secrets(Path(workspace))
+
+    def check_secrets(self, workspace):
+        invite = self.client.connection.invitation
+        markers = [b"PRIVATE KEY", invite.token.encode()]
+        if invite.link_token:
+            markers.append(invite.link_token.encode())
+        for path in self.client.path.rglob("*"):
+            # A rejected host never reaches the first snapshot. Its identity
+            # is removed by the workspace exit, checked separately below.
+            if path == workspace / "identity" and self.client.snapshot is None:
+                continue
+            if path.is_file():
+                contents = path.read_bytes()
+                self.assertFalse(any(secret in contents for secret in markers))
+
     def check_identity(self, path):
         if os.name != "nt":
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
@@ -161,6 +187,7 @@ class OpenSSH(unittest.IsolatedAsyncioTestCase):
                             port=server.get_port(), token="md1_" + secrets.token_hex(32),
                             link_token="sc1_" + secrets.token_hex(32) if version == 2 else None)
         self.client.inspect("127.0.0.1", invite.model_dump_json())
+        self.enterContext(patch.object(catalogue, "client_workspace", self.audit_workspace))
         self.enterContext(patch.object(tunnel, "spawn", self.observe))
         self.addAsyncCleanup(self.client.stop)
         await self.client.confirm(fingerprint(invite.host_key))
@@ -174,7 +201,7 @@ class OpenSSH(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.snapshot.items[0]["name"], "marvin_server_get_info")
         self.assertEqual(len(self.workspaces), 1)
         self.assertFalse((self.workspaces[0] / "identity").exists())
-        self.assertFalse(any(b"PRIVATE KEY" in p.read_bytes() for p in self.client.path.rglob("*") if p.is_file()))
+        self.assertTrue((self.workspaces[0] / "ssh.log").is_file())
         self.manager.tunnel.stop.assert_not_called()
 
     @unittest.skipUnless(os.name == "nt", "Windows security descriptors")
@@ -198,10 +225,16 @@ class OpenSSH(unittest.IsolatedAsyncioTestCase):
     async def test_host_rejection_cleans_workspace(self):
         await self.pair(2, wrong_host=True)
 
+    async def stop_and_check(self):
+        task = self.client.task
+        await self.client.stop()
+        # stop() gathers cancellation results. Surface any audit or cleanup error.
+        self.assertTrue(task.cancelled() or task.result() is None)
+        self.assertFalse(self.workspaces[0].exists())
+
     async def test_p4(self):
         await self.pair(1)
-        await self.client.stop()
-        self.assertFalse(self.workspaces[0].exists())
+        await self.stop_and_check()
 
     async def test_p5(self):
         if os.name == "nt":
@@ -213,8 +246,7 @@ class OpenSSH(unittest.IsolatedAsyncioTestCase):
         self.manager.tunnel.stop.assert_called_once()
         await self.client.command(SimpleNamespace(op="server_mode", mode="standalone"))
         self.assertFalse(self.client.connected_mode)
-        await self.client.stop()
-        self.assertFalse(self.workspaces[0].exists())
+        await self.stop_and_check()
 
 
 if __name__ == "__main__":
