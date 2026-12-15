@@ -191,7 +191,40 @@ def seed(case):
             )
 
 
+def settle(panel):
+    def pending():
+        return any(key.startswith("steam-") for key in panel.pending)
+
+    wait(170)
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline:
+        if pending():
+            wait(30)
+            continue
+        # Qt can start a refresh during the final frame wait. Recheck within
+        # the original budget, including requests chained by the first reply.
+        wait(100)
+        if not pending():
+            return
+    raise AssertionError(f"Steam panel did not settle: {list(panel.pending)}")
+
+
 def capture(folder, theme):
+    case = SteamTests()
+    try:
+        capture_pages(folder, theme, case)
+    finally:
+        # asyncSetUp registers service.stop, both stores and the temp directory.
+        # Keep the cleanup runner out of the Qt lifecycle, even on failure.
+        case._setupAsyncioRunner()
+        try:
+            cleaned = case.doCleanups()
+            assert cleaned
+        finally:
+            case._tearDownAsyncioRunner()
+
+
+def capture_pages(folder, theme, case):
     app = QApplication.instance() or QApplication([])
     print("platform", app.platformName(), flush=True)
     # The offscreen plugin does not enumerate Windows system fonts.
@@ -207,7 +240,6 @@ def capture(folder, theme):
     for char in "Библиотека Steam 123":
         assert metrics.inFontUcs4(ord(char)), (family, char)
     folder.mkdir(exist_ok=True, parents=True)
-    case = SteamTests()
     asyncio.run(case.asyncSetUp())
     seed(case)
     mutations = []
@@ -322,19 +354,8 @@ def capture(folder, theme):
             QTest.keyClick(window, Qt.Key_Space)
             wait(100)
 
-        def settle():
-            wait(170)
-            for _ in range(100):
-                if not any(k.startswith("steam-") for k in panel.pending):
-                    break
-                wait(30)
-            wait(100)
-            assert not any(k.startswith("steam-") for k in panel.pending), (
-                panel.pending.keys()
-            )
-
         def snap(name):
-            settle()
+            settle(panel)
             shot = window.grabWindow()
             if large:
                 assert window.width() == w and window.height() == h
@@ -400,11 +421,11 @@ def capture(folder, theme):
                     query.forceActiveFocus()
                     QTest.keyClick(window, Qt.Key_1)
                     QTest.keyClick(window, Qt.Key_Return)
-                    settle()
+                    settle(panel)
                     assert find("steamGames").property("count") == 1
                     QTest.keyClick(window, Qt.Key_Backspace)
                     QTest.keyClick(window, Qt.Key_Return)
-                    settle()
+                    settle(panel)
                     assert find("steamGames").property("count") == 7
                     page.openGame("steam:620")
                     snap(label + "Game")
@@ -420,7 +441,7 @@ def capture(folder, theme):
                     columns = find("steamAchievements").property("columns")
                     assert columns == max(1, min(4, int(page.width() / 360)))
                     page.gamePage(True)
-                    settle()
+                    settle(panel)
                     assert len(page.property("game")["achievements"]["items"]) == 20
                     assert page.property("game")["achievements"]["next_cursor"] is None
                     before = sum(
@@ -429,7 +450,7 @@ def capture(folder, theme):
                     )
                     page.sync("achievements", 620)
                     wait(900)
-                    settle()
+                    settle(panel)
                     assert (
                         sum(
                             call.kwargs.get("target") == "steam_list_library"
@@ -459,13 +480,13 @@ def capture(folder, theme):
                     assert "₽" in estimate.property("text")
                     assert "₽" in find("steamHistoryEstimate").property("text")
                     page.selectWish("steam:624")
-                    settle()
+                    settle(panel)
                     assert not plot.isVisible()
                     assert "Одно наблюдение" in find("steamFirstObservation").property("text")
                     assert "₽" in find("steamHistoryEstimate").property("text")
                     snap(label + "OneCheck")
                     page.selectWish("steam:620")
-                    settle()
+                    settle(panel)
                     estimate = find("steamEstimate")
                     page.setProperty("clock", time.time() * 1000 + 365 * 86400000)
                     wait(30)
@@ -474,14 +495,14 @@ def capture(folder, theme):
                     page.setProperty("clock", time.time() * 1000)
                     press("steamWishSync")
                     wait(850)
-                    settle()
+                    settle(panel)
                     assert mutations[-1] == "sync" and not page.property("busy")
                     assert "Состав желаемого" in page.property("notice")
                     before = len(mutations)
                     press("steamPopulate")
                     assert page.property("confirmLoad") and len(mutations) == before
                     press("steamPopulate")
-                    settle()
+                    settle(panel)
                     assert page.property("loadingGames")
                     for _ in range(60):
                         wait(100)
@@ -506,7 +527,7 @@ def capture(folder, theme):
                         ("deal", "Скидки и цены"),
                     ):
                         page.discoveries(False)
-                        settle()
+                        settle(panel)
                         label_text = find("steamFindingType").property("text")
                         assert expected in label_text and "undefined" not in label_text
                 if i == 6:
@@ -544,7 +565,7 @@ def capture(folder, theme):
                 snap(label + state)
             case.db.run(sync.record, case.c, "library", 0, time.time())
             page.go(6)
-            settle()
+            settle(panel)
             press("steamDisconnect")
             press("steamConfirm")
             snap(label + "Disconnected")
@@ -566,7 +587,7 @@ def capture(folder, theme):
             assert case.service.connection.profile.fx.mode == "auto"
             case.service.connection = case.c
             page.settings()
-            settle()
+            settle(panel)
         if not large:
             w = 1300
             window.resize(w, 940)
@@ -588,14 +609,6 @@ def capture(folder, theme):
             "cpu",
             round(time.process_time() - cpu, 2),
         )
-    asyncio.run(case.service.stop())
-    # Directly driving an IsolatedAsyncioTestCase needs its cleanup runner too.
-    # Do not keep that runner's loop/debug context installed while Qt drives the UI.
-    case._setupAsyncioRunner()
-    try:
-        assert case.doCleanups()
-    finally:
-        case._tearDownAsyncioRunner()
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -313,3 +314,57 @@ class QmlRefreshTests(unittest.TestCase):
         value = json.loads(result.toString())
         self.assertEqual(value['ids'], list(range(730, 750)))
         self.assertIsNone(value['cursor'])
+
+
+class CaptureTests(unittest.TestCase):
+    def test_failed_capture_releases_profile(self):
+        import steam_capture
+
+        def fail(folder, theme, case):
+            asyncio.run(case.asyncSetUp())
+            self.assertTrue(case.root.exists())
+            raise AssertionError("capture failed")
+
+        with patch.object(steam_capture, "capture_pages", side_effect=fail) as pages:
+            with self.assertRaisesRegex(AssertionError, "capture failed"):
+                steam_capture.capture(None, "marvin")
+        case = pages.call_args.args[2]
+        self.assertFalse(case.root.exists())
+        self.assertIsNone(case.service.connection)
+
+    def test_refresh_during_frame_wait_also_drains_price_request(self):
+        import steam_capture
+
+        panel = SimpleNamespace(pending={})
+        requests = iter(["steam-panel-wishes", "steam-panel-history", None])
+
+        def pump(ms):
+            if ms == 170:
+                return
+            panel.pending.clear()
+            if key := next(requests, None):
+                panel.pending[key] = None
+
+        with patch.object(steam_capture, "wait", pump):
+            steam_capture.settle(panel)
+        self.assertFalse(panel.pending)
+        self.assertEqual(list(requests), [])
+
+    def test_stuck_refresh_fails_within_original_budget(self):
+        import steam_capture
+
+        panel = SimpleNamespace(pending={})
+        elapsed = 0
+
+        def pump(ms):
+            nonlocal elapsed
+            elapsed += ms
+            if elapsed >= 270:
+                panel.pending["steam-panel-wishes"] = None
+            self.assertLessEqual(elapsed, 170 + 3000 + 100)
+
+        with patch.object(steam_capture, "wait", pump), patch.object(steam_capture, "time") as clock:
+            clock.monotonic.side_effect = lambda: elapsed / 1000
+            with self.assertRaisesRegex(AssertionError, "steam-panel-wishes"):
+                steam_capture.settle(panel)
+        self.assertGreaterEqual(elapsed, 170 + 3000)
