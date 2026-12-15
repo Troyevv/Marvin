@@ -185,7 +185,7 @@ class LogTests(unittest.TestCase):
         logger.setLevel(logging.INFO)
         self.addCleanup(logger.removeHandler, handler)
         self.addCleanup(logger.setLevel, previous)
-        url = "https://assets.invalid/archive?jwt=private&sig=temporary%2B&se=tomorrow"
+        url = "https://assets.invalid/archive?jwt=private&name=owner's&sig=temporary%2B&se=tomorrow"
 
         def reply(request):
             if request.url.path == "/start":

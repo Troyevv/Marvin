@@ -50,7 +50,7 @@ class RuntimeFormatter(logging.Formatter):
     def format(self, record):
         # HTTPX renders the full redirect target. HTTPStatusError repeats it
         # in tracebacks, so sanitize the final text for both output handlers.
-        return re.sub(r"(?i)(https?://[^\s?\x22'<>]+)\?[^\s\x22'<>]*", r"\1?[redacted]", super().format(record))
+        return re.sub(r"(?i)(https?://[^\s?<>]+)\?[^\s<>]*", r"\1?[redacted]", super().format(record))
 
 
 class PanelHost:
@@ -152,11 +152,14 @@ class Management:
         self.windows.access.invalidate_tickets()
         if getattr(self, "requests", None):
             self.requests.server_mode(connected)
-        if connected:
+        # A standalone catalogue can switch routes without hosting HTTP.
+        if self.server is not None:
             self.setup.local_ready = False
+        if connected:
             await self.disconnect()
         else:
-            await self.refresh_gateway()
+            if self.server is not None:
+                await self.refresh_gateway()
             self.connect()
 
     async def supervise(self, verified=False):
@@ -350,6 +353,8 @@ class Management:
             cause = exc
             while isinstance(cause, BaseExceptionGroup):
                 cause = cause.exceptions[0]
+            if isinstance(cause.__cause__, OSError):
+                cause = cause.__cause__
             logger.warning("Gateway probe failed port=%s error=%s code=%s", self.tunnel.port,
                            type(cause).__name__, getattr(cause, "winerror", None))
             raise ValueError("Локальный MCP Gateway не ответил на проверку инструментов.") from exc
@@ -367,7 +372,13 @@ class Management:
         if self.closing or self.maintenance or self.catalogue.connected_mode:
             return
         if not self.gateway_check or self.gateway_check.done():
-            self.gateway_check = asyncio.create_task(self.refresh_gateway())
+            self.gateway_check = asyncio.create_task(self.check_recovery())
+
+    async def check_recovery(self):
+        ready = await self.refresh_gateway()
+        logger.info("Gateway recovery pid=%d port=%d failures=%d ready=%s",
+                    os.getpid(), self.tunnel.port, self.server.failures, self.gateway_ready())
+        return ready
 
     def gateway_ready(self):
         return (self.server.started and self.server.accepting and not self.server.should_exit

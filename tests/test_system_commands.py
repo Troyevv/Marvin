@@ -616,7 +616,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         from unittest.mock import AsyncMock, Mock
         from marvin.runtime import Management
 
-        manager = Management(self.folder, None, SimpleNamespace(access=self.access), Mock(), None, self.jobs)
+        manager = Management(self.folder, Mock(), SimpleNamespace(access=self.access), Mock(), None, self.jobs)
         manager.setup = SimpleNamespace(local_ready=True, probe=AsyncMock(return_value=True))
         manager.catalogue.path.mkdir(exist_ok=True)
         module = self.system.commands
