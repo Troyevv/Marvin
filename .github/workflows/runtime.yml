@@ -392,6 +392,28 @@ jobs:
           name: Media-latency-Windows
           path: ${{ runner.temp }}/media-latency/*.json
           if-no-files-found: error
+      - name: Exercise Steam in the Windows control center with isolated data
+        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'steam') && runner.os == 'Windows' && matrix.client == '0.0.13' && !inputs.legacy_revision
+        working-directory: 'Marvin исходники'
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: windows
+          QT_QUICK_BACKEND: software
+          QT_SCALE_FACTOR: '1'
+          PYTHONUTF8: '1'
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'steam-pages'
+          foreach ($theme in 'marvin','covas') {
+            & ./.venv/Scripts/python.exe -u tests/steam_capture.py $out $theme
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: Publish Steam UI acceptance frames
+        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'steam') && runner.os == 'Windows' && matrix.client == '0.0.13' && !inputs.legacy_revision
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Steam-Windows
+          path: ${{ runner.temp }}/steam-pages/*.png
+          if-no-files-found: error
       - name: Capture Marvin Media surfaces in both Windows profiles
         if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'media') && runner.os == 'Windows' && matrix.client == '0.0.13' && !inputs.legacy_revision
         working-directory: 'Marvin исходники'
