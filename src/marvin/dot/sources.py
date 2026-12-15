@@ -2,9 +2,10 @@
 
 from typing import Literal
 
-Source = Literal["resources", "storage", "network", "edgpt", "core", "desktop", "codex"]
+Source = Literal["resources", "storage", "network", "edgpt", "core", "desktop", "codex", "steam"]
 LEGACY = ("resources", "storage", "edgpt", "codex")
 PERMISSIONS = {
+    "steam": ("steam_wishlist_read", "steam_news_read"),
     "resources": ("system_inventory", "system_app_inventory", "system_event_metadata"),
     "storage": ("system_inventory", "system_file_metadata"),
     "network": ("system_inventory", "system_network"),
@@ -14,6 +15,8 @@ PERMISSIONS = {
     "codex": ("codex_observations",),
 }
 GROUPS = {
+    "steam": ("steam.discount_started", "steam.price_dropped", "steam.wishlist_released",
+              "steam.official_news_published"),
     "resources": ("system.resource_alert", "system.process_growth", "system.log_error_cluster"),
     "storage": ("system.volume_space", "system.free_space_drop", "system.folder_growth",
                 "system.disk_health_degraded", "system.file_analysis_completed"),

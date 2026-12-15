@@ -15,6 +15,14 @@ class Notification(BaseModel):
     expires_at: AwareDatetime
 
 
+class SteamFinding(BaseModel):
+    """Optional finding for an investigated Steam initiative. Supply a conclusion, not credentials."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    kind: Literal["deal", "interesting_update", "return_to_game", "store_recommendation"]
+    title: str = Field(min_length=1, max_length=140)
+    summary: str = Field(min_length=1, max_length=360)
+
+
 class InitiativeCorrelation(BaseModel):
     """Copy only from data in the signed significant-event webhook on this device."""
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)

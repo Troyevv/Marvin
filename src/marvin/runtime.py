@@ -404,6 +404,8 @@ class Management:
             briefings.wake.set()
             engine.signal()
             return {}
+        if cmd.action == "findings":
+            return await asyncio.to_thread(engine.discoveries.findings, cmd.changes.get("source"), int(cmd.key or 0))
         if cmd.action == "github_projects":
             if self.registry.modules["dot"].state != "running":
                 return {"state": "unavailable"}
@@ -703,6 +705,14 @@ class Management:
                 if not module or module.state != "running":
                     raise ValueError("source_unavailable")
                 return await module.galaxy.command(cmd)
+            case "steam":
+                from .pr_testing.isolation import is_test_profile
+                if not cmd.panel_token and not is_test_profile(self.profile):
+                    raise ValueError("permission_denied")
+                module = self.registry.modules.get("steam")
+                if not module or module.state != "running":
+                    raise ValueError("source_unavailable")
+                return await module.command(cmd)
             case "media":
                 if not getattr(self, "media", None):
                     return {"error": "Хранилище музыки недоступно."}

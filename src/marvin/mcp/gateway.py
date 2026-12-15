@@ -131,6 +131,16 @@ class Gateway(FastMCP):
 
         return register
 
+    def primary_grant(self, name):
+        grant = self.grants.get(name)
+        # Some read-only providers admit multiple projections of the same tool.
+        # The handler checks every right needed for the requested fields.
+        if name in {"steam_status", "steam_get_game"} and grant:
+            for candidate in (grant, *(g for _, g, mode in self.conditions[name] if mode == "instead_of_primary")):
+                if self.probe.access.live[candidate].value:
+                    return candidate
+        return grant
+
     def input_schema(self, tool):
         schema = {**tool.inputSchema, "additionalProperties": False}
         # Some tool clients import each property independently and discard $defs.
@@ -277,7 +287,7 @@ class Gateway(FastMCP):
         provider = reply = None
         try:
             binding = None
-            grant = self.grants.get(name)
+            grant = self.primary_grant(name)
             if self.device_id is not None:
                 workflows = self.probe.workflow_provider
                 if workflows is not None and name == "marvin_server_get_info":

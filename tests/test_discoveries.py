@@ -64,6 +64,29 @@ class DiscoveryTests(unittest.TestCase):
             message="Посмотрел сохранение проекта. Похоже, один вызов пропускает аргумент. Отправить Codex на проверку?",
         )
 
+    def test_github_queue_upgrade_retains_rowids_and_backup(self):
+        from contextlib import closing
+        from marvin.dot.schema import SCHEMA
+        import pysqlite3
+
+        root = self.dir / "upgrade"
+        root.mkdir()
+        identity, steps = SCHEMA
+        old = {"dot":(identity,steps[:-1])}
+        data = self.finding().model_dump_json()
+        with closing(Store(root, "dot", schemas=old)) as store:
+            store.run(lambda db: db.execute("""INSERT INTO discovery_queue
+                (rowid,id,fingerprint,repo,category,body,state,created,updated,notify,grant_id,evidence_key)
+                VALUES (42,'first','pin','test/Example','development',?,'deferred',1,2,0,'legacy','proof')""",(data,)))
+        with closing(Store(root, "dot")) as store:
+            row = store.db.execute("SELECT rowid,* FROM discovery_queue").fetchone()
+            self.assertEqual((row["rowid"],row["body"],row["fingerprint"],row["evidence_key"],row["source"]),
+                             (42,data,"pin","proof","github"))
+        backup = root / "backups" / ("before-v"+str(len(steps)-1)) / "dot.sqlite"
+        with closing(pysqlite3.connect(backup)) as db:
+            self.assertEqual(db.execute("SELECT body FROM discovery_queue WHERE rowid=42").fetchone()[0],data)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],len(steps)-1)
+
     def test_silent_and_budget(self):
         self.assertRaises(
             ValueError, self.queue.begin, "key", "other/nonapproved", "development"

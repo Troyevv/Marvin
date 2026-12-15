@@ -110,6 +110,8 @@ QA-02 [#53](https://github.com/Troyevv/Marvin/issues/53) проверяет пр
 
 ## Опциональные расширения
 
+[Steam #238](docs/integration/Steam.md) — отдельная реализация Backend и MCP в PR 1. Ожидается техническая приёмка владельцем. PR 2 с интерфейсом не начат. Market и исполнение на Marvin Server в эту поставку не входят.
+
 Требования R5–R11 остаются в [главном трекере](https://github.com/Troyevv/Marvin/issues/1) и исходных задачах.
 
 | Этап | Объём и зависимости |

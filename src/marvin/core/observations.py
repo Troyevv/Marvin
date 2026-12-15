@@ -108,6 +108,17 @@ def drain_outbox(store, publish: Publisher, limit=32):
     return len(rows)
 
 
+def fields(value, path):
+    if isinstance(value, dict):
+        for key, child in value.items():
+            yield from fields(child, path + "." + key if path else key)
+    elif isinstance(value, list):
+        for i, child in enumerate(value):
+            yield from fields(child, f"{path}[{i}]")
+    elif value is not None:
+        yield {"name": path, "value": value}
+
+
 class EventRegistry:
     def __init__(self, manifests):
         self.kinds = {}
