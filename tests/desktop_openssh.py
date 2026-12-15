@@ -106,7 +106,10 @@ class OpenSSH(unittest.IsolatedAsyncioTestCase):
         import win32security as sec
 
         token = sec.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
-        user = sec.GetTokenInformation(token, sec.TokenUser)[0]
+        try:
+            user = sec.GetTokenInformation(token, sec.TokenUser)[0]
+        finally:
+            token.Close()
         sd = sec.GetNamedSecurityInfo(str(path), sec.SE_FILE_OBJECT,
                                       sec.OWNER_SECURITY_INFORMATION | sec.DACL_SECURITY_INFORMATION)
         self.assertEqual(sd.GetSecurityDescriptorOwner(), user)
@@ -119,13 +122,16 @@ class OpenSSH(unittest.IsolatedAsyncioTestCase):
         self.workspaces.append(root)
         self.assertEqual(args[0], str(catalogue.ssh_binary()))
         self.assertFalse("canary" in env.values())
-        self.assertFalse("PRIVATE KEY" in str((args, env)))
+        launch = str((args, env))
+        invite = self.client.connection.invitation
+        self.assertFalse(any(secret in launch for secret in ("PRIVATE KEY", invite.token, invite.link_token) if secret))
         self.assertEqual({p.name for p in root.iterdir()}, {"identity", "known_hosts"})
-        if os.name == "nt" and not self.client.connection.invitation.link_token:
+        if os.name == "nt" and not invite.link_token:
             version = subprocess.run([args[0], "-V"], env=env, cwd=root, capture_output=True, timeout=5)
             self.assertEqual(version.returncode, 0)
             self.assertIn(b"OpenSSH_for_Windows", version.stderr + version.stdout)
-            self.assertNotIn("PROGRAMDATA", tunnel.client_environment())
+            print((version.stderr + version.stdout).decode().strip())
+            self.assertNotIn("PROGRAMDATA", {k.upper() for k in tunnel.client_environment()})
             self.assertEqual(env["ProgramData"], os.environ["ProgramData"])
         self.check_identity(root / "identity")
         return self.spawn(args, env, root)
@@ -139,7 +145,7 @@ class OpenSSH(unittest.IsolatedAsyncioTestCase):
                 self.assertNotEqual(self.client.state, "offline", self.client.reason)
                 await asyncio.sleep(.05)
 
-    async def pair(self, version):
+    async def pair(self, version, *, wrong_host=False):
         if version == 2:
             store = Store(self.root, "core")
             self.addCleanup(store.close)
@@ -149,6 +155,8 @@ class OpenSSH(unittest.IsolatedAsyncioTestCase):
         host = asyncssh.generate_private_key("ssh-ed25519")
         server = await asyncssh.listen("127.0.0.1", 0, server_factory=lambda: Peer(invite), server_host_keys=[host])
         await self.enterAsyncContext(server)
+        if wrong_host:
+            host = asyncssh.generate_private_key("ssh-ed25519")
         invite = Invitation(client=request, device_id=str(uuid4()), host_key=host.export_public_key().decode().strip(),
                             port=server.get_port(), token="md1_" + secrets.token_hex(32),
                             link_token="sc1_" + secrets.token_hex(32) if version == 2 else None)
@@ -156,6 +164,12 @@ class OpenSSH(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(tunnel, "spawn", self.observe))
         self.addAsyncCleanup(self.client.stop)
         await self.client.confirm(fingerprint(invite.host_key))
+        if wrong_host:
+            await asyncio.wait_for(self.client.task, 15)
+            self.assertEqual((self.client.state, self.client.reason), ("offline", "host"))
+            self.assertFalse(self.workspaces[0].exists())
+            self.assertIsNone(self.client.snapshot)
+            return
         await self.wait(lambda: self.client.state == "connected")
         self.assertEqual(self.client.snapshot.items[0]["name"], "marvin_server_get_info")
         self.assertEqual(len(self.workspaces), 1)
@@ -163,12 +177,36 @@ class OpenSSH(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(b"PRIVATE KEY" in p.read_bytes() for p in self.client.path.rglob("*") if p.is_file()))
         self.manager.tunnel.stop.assert_not_called()
 
+    @unittest.skipUnless(os.name == "nt", "Windows security descriptors")
+    def test_acl_failure_prevents_plaintext_write(self):
+        import win32file
+        import win32security as sec
+
+        path = self.root / "identity"
+        insecure = sec.GetNamedSecurityInfo(str(self.root), sec.SE_FILE_OBJECT,
+                                            sec.OWNER_SECURITY_INFORMATION | sec.DACL_SECURITY_INFORMATION)
+        insecure.SetSecurityDescriptorDacl(True, None, False)
+        with patch.object(sec, "GetSecurityInfo", return_value=insecure), patch.object(win32file, "WriteFile") as write:
+            with self.assertRaises(PermissionError):
+                catalogue.write_identity(path, b"canary")
+            write.assert_not_called()
+        self.assertEqual(path.stat().st_size, 0)
+        with self.assertRaises(tunnel.NativeError):
+            catalogue.write_identity(path, b"canary")
+        self.assertEqual(path.stat().st_size, 0)
+
+    async def test_host_rejection_cleans_workspace(self):
+        await self.pair(2, wrong_host=True)
+
     async def test_p4(self):
         await self.pair(1)
         await self.client.stop()
         self.assertFalse(self.workspaces[0].exists())
 
     async def test_p5(self):
+        if os.name == "nt":
+            # A launcher may have filtered the parent environment as well.
+            os.environ.pop("ProgramData", None)
         await self.pair(2)
         await self.client.command(SimpleNamespace(op="server_mode", mode="server"))
         await self.wait(lambda: self.client.connected_mode and not self.client.action)
