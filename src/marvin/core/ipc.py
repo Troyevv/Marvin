@@ -123,6 +123,10 @@ class CodexPage(RetryComponent):
     model_offset: Annotated[int, Field(ge=0, le=256)] = 0
 
 
+class ConnectionStatus(RetryComponent):
+    op: Literal["connection_status"]
+
+
 class CheckConnection(RetryComponent):
     op: Literal["check_connection"]
     settings: Settings
@@ -448,6 +452,7 @@ Command = Annotated[
     | StopCommandSession
     | Retention
     | SetupStep
+    | ConnectionStatus
     | CheckConnection
     | CodexPage
     | CodexTask

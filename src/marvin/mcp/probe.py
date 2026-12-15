@@ -169,11 +169,12 @@ def create_server(
             ],
         ),
         instructions="Use permitted diagnostics and prepare a concrete plan for supported system changes. "
-        "Marvin shows the local approval automatically and executes after consent. Use the operation ID from the "
-        "tool result to check progress and report the verified result. Never ask the user to find IDs, run commands "
+        "Marvin shows local approval when required. Use the operation ID from the tool result to check progress "
+        "and report the verified result. Never ask the user to find IDs, run commands "
         "or launch a helper. Sensitive reads need their own local consent. To show requested text locally, "
         "call marvin_show_message and check its delivery receipt."
-        + (" For a progressive local response, use marvin_update_message: create revision 1, then "
+        + (" Marvin automatically applies local command sessions on the approved Windows tunnel."
+           " For a progressive local response, use marvin_update_message: create revision 1, then "
            "append or replace blocks with successive revisions under the same message_id, and finish, "
            "cancel or report an error. Read marvin_get_stream_status to resume. Each update is an explicit tool call."
            if jobs else ""),

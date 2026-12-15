@@ -459,7 +459,7 @@ ApplicationWindow {
                         variant: "danger"
                         glyph: "stop-circle"
                         text: frame.width >= 500 ? "Отозвать доступ к командам" : "Стоп"
-                        hint: "Остановить команды сессии и отозвать её ключ"
+                        hint: "Остановить команды и отозвать допуск для этого туннеля"
                         onClicked: panel.stopCommandSession()
                     }
                 }

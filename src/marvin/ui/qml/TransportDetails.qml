@@ -3,6 +3,7 @@ import QtQuick.Layouts
 
 ColumnLayout {
     spacing: 9
+    readonly property var timing: panel.connectionTiming || ({})
         Repeater {
             model: [
                 ["Локальный MCP", panel.state.mcp === "listening" ? "Доступен" : "Ожидание"],
@@ -31,6 +32,18 @@ ColumnLayout {
                 label: modelData[0]
                 value: modelData[1]
             }
+        }
+        Pair {
+            visible: timing.ui !== undefined
+            Layout.fillWidth: true
+            label: timing.reused ? "Текущее соединение проверено" : "Последняя проверка"
+            value: visible ? (timing.ui - timing.click) + " мс" : ""
+        }
+        MarvinButton {
+            visible: timing.ui !== undefined
+            text: "Копировать замеры подключения"
+            variant: "link"
+            onClicked: panel.copy(JSON.stringify(timing))
         }
         Txt {
             visible: !!shell.tunnel.notice

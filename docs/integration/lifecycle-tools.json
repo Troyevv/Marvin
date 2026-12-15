@@ -480,6 +480,19 @@
                 ],
                 "default": null,
                 "title": "Session Id"
+              },
+              "tunnel_generation": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9a-f]{32}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Tunnel Generation"
               }
             },
             "required": [

@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 import queue
+from urllib.parse import parse_qs, urlsplit
 import shutil
 import threading
 from contextlib import ExitStack, contextmanager
@@ -38,7 +39,7 @@ def command_for(method, params):
 
 
 @contextmanager
-def endpoint(proxy):
+def endpoint(proxy, *, poll_waits=None):
     requests = queue.Queue()
     replies = queue.Queue()
 
@@ -59,6 +60,8 @@ def endpoint(proxy):
 
         def do_GET(self):
             if self.path.split("?")[0].endswith("/poll"):
+                if poll_waits is not None:
+                    poll_waits.append(parse_qs(urlsplit(self.path).query).get("timeout_ms"))
                 try:
                     commands = [requests.get(timeout=0.1)]
                 except queue.Empty:
