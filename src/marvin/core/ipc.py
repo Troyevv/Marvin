@@ -200,7 +200,7 @@ class StationSearch(RetryComponent):
 class SteamRequest(Model):
     op: Literal["steam"]
     panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = None
-    action: Literal["detect", "connect", "key", "fx", "disconnect", "clear", "settings", "sync", "view", "seen"]
+    action: Literal["detect", "connect", "key", "fx", "disconnect", "clear", "settings", "sync", "job", "view", "seen"]
     target: str = Field("", max_length=80)
     app_id: int = Field(0, ge=0, le=4294967295)
     options: dict = Field(default_factory=dict)

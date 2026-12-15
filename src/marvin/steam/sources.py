@@ -66,7 +66,7 @@ def fetch(source, profile, app, secret, now):
         if source == "library":
             params.update(include_appinfo=1, include_played_free_games=1)
         if source == "news":
-            params.update(count=100, maxlength=600)
+            params.update(count=100)
         if source in ("schema", "progress"):
             params["l"] = profile.language
     headers = {}
@@ -234,6 +234,48 @@ def achievements(raw, app, source, now):
     return result
 
 
+# maxlength makes Steam discard paragraph separators and clip mid-word.
+# Keep the original boundaries until after stripping embeds and inline formatting.
+_EMBED = re.compile(
+    r"\[(img|video|previewyoutube|dynamiclink|previewtwitch|youtube)(?:[ =][^\]]*)?\].*?\[/\1\]",
+    re.I | re.S,
+)
+_INLINE = re.compile(
+    r"\[/?(?:b|i|u|s|strike|spoiler|url|color|size|code|noparse)(?:[ =][^\]]*)?\]"
+    r"|</?(?:b|i|u|s|em|strong|span|a|code)(?:\s[^>]*)?>",
+    re.I,
+)
+_BLOCK = re.compile(
+    r"\[/?(?:\*|p|h[1-6]|br|hr|list|olist|quote|table|tr|th|td|carousel|img|video|dynamiclink|previewyoutube|expand|center|float|storepage|previewtwitch)(?:[ =][^\]]*)?\]"
+    r"|</?[a-zA-Z][^>]*>|\{STEAM_CLAN_(?:LOC_)?IMAGE\}\S*|https?://clan\.[\w.]+/images/\S+",
+    re.I,
+)
+
+
+def news_text(value, limit=300):
+    if not isinstance(value, str):
+        raise ValueError("invalid_text")
+    plain = _EMBED.sub(" ", unescape(value))
+    plain = _BLOCK.sub(" ", _INLINE.sub("", plain))
+    plain = " ".join(plain.replace("\x00", "").split())
+    if len(plain) <= limit:
+        return plain
+    return plain[:limit].rpartition(" ")[0].rstrip() + "…"
+
+
+def publication_type(tags, title):
+    if isinstance(tags, list):
+        for tag, kind in (("patchnotes", "patch"), ("dlc", "dlc"), ("event", "event"), ("update", "update")):
+            if tag in tags:
+                return kind
+    # Only an explicit, numbered release heading, never a mention in the body.
+    if re.match(r"^(?:patch|hotfix|патч|хотфикс)\s+v?\d+(?:\.\d+)*\b", title, re.I):
+        return "patch"
+    if re.match(r"^(?:update|обновление)\s+v?\d+(?:\.\d+)*\b", title, re.I):
+        return "update"
+    return "announcement"
+
+
 def announcements(raw, app, now):
     d = raw["appnews"]
     if number(d["appid"]) != app or not isinstance(d["newsitems"], list):
@@ -258,29 +300,16 @@ def announcements(raw, app, now):
             raise ValueError("unverified_url")
         published = utc(number(item["date"], 1))
         ev = Evidence(source="steam_news", observed_at=utc(now), source_at=published, url=url)
-        tags = item.get("tags", [])
-        kind = next(
-            (
-                v
-                for k, v in (
-                    ("patchnotes", "patch"),
-                    ("dlc", "dlc"),
-                    ("event", "event"),
-                    ("update", "update"),
-                )
-                if k in tags
-            ),
-            "announcement",
-        )
+        title = news_text(item["title"])
         yield News(
             news_id="steam-" + gid,
             original_id=gid,
             app_ids=[app],
-            title=clean(item["title"]),
-            excerpt=clean(item.get("contents", ""), 600) or None,
-            publisher=clean(item.get("author", "")) or None,
+            title=title,
+            excerpt=news_text(item.get("contents", ""), 600) or None,
+            publisher=news_text(item.get("author", "")) or None,
             published_at=fact(published, ev),
-            type=kind,
+            type=publication_type(item.get("tags"), title),
             url=url,
             evidence=ev,
         )

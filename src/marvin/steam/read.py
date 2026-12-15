@@ -63,7 +63,9 @@ def source_status(db, c, source, now, app=0):
         reason=row["reason"],
         observed_at=row["observed"],
         last_attempt_at=row["attempt"],
-        retry_at=row["due"] if row["failures"] else None,
+        retry_at=row["due"]
+        if (row["failures"] or row["reason"] == "host_backoff") and state != "invalid_credentials"
+        else None,
     )
 
 
@@ -88,7 +90,9 @@ def achievements(db, c, app, q, paginate, states, now):
     personal = data.get("progress", {}) if visible(progress) else {}
     schema_ev = Evidence(source="steam_web", observed_at=schema.observed_at) if visible(schema) else None
     ev = Evidence(source="steam_web", observed_at=progress.observed_at) if visible(progress) else None
-    reason = "privacy_limited" if progress.state == "privacy_limited" else "not_observed"
+    reason = {"privacy_limited": "privacy_limited", "not_observed": "not_observed"}.get(
+        progress.state, "not_reported" if ev else "unavailable"
+    )
     keys, cursor = paginate(sorted(definitions.keys() | personal.keys()))
     items = []
     for key in keys:
@@ -202,14 +206,22 @@ def project(db, c, device, name, q, rights, now, secret, local):
         return s
 
     def summary(source, apps):
-        statuses = [source_status(db, c, source, now, a) for a in apps]
-        if not statuses:
-            return state(source)
-        worst = min(
-            statuses, key=lambda x: (x.state == "fresh", x.observed_at.timestamp() if x.observed_at else 0)
-        )
-        states.append(worst)
-        return worst
+        # One representative per outcome. Keep successful coverage alongside failures,
+        # without leaking the size or the AppIDs of an inaccessible collection.
+        groups = {}
+        for app_id in sorted(apps):
+            status = source_status(db, c, source, now, app_id)
+            key = (status.state, status.reason)
+            prior = groups.get(key)
+            if prior is None or (
+                status.observed_at and (not prior.observed_at or status.observed_at < prior.observed_at)
+            ):
+                groups[key] = status
+        if not groups:
+            return [state(source)]
+        entries = sorted(groups.values(), key=lambda s: (s.state != "fresh", s.state, s.reason or ""))
+        states.extend(entries)
+        return entries
 
     def allowed(source, grant):
         if grant not in rights or not visible(source_status(db, c, source, now)):
@@ -243,10 +255,8 @@ def project(db, c, device, name, q, rights, now, secret, local):
                 library=[state("library")] if LIBRARY in rights else None,
                 activity=[state("activity")] if ACTIVITY in rights else None,
                 wishlist=[state("wishlist")] if WISHLIST in rights else None,
-                store=[summary("store", wished)] if WISHLIST in rights else None,
-                news=[summary("news", set(owned) | set(wished) | set(p.interests))]
-                if NEWS in rights
-                else None,
+                store=summary("store", wished) if WISHLIST in rights else None,
+                news=summary("news", set(owned) | set(wished) | set(p.interests)) if NEWS in rights else None,
                 country=p.country if WISHLIST in rights else None,
                 language=p.language if WISHLIST in rights else None,
             )
@@ -288,8 +298,8 @@ def project(db, c, device, name, q, rights, now, secret, local):
         )
         if q.app_id:
             apps.intersection_update([q.app_id])
-        summary("news", apps)
-        if not p.news or not any(visible(source_status(db, c, "news", now, a)) for a in apps):
+        coverage = summary("news", apps)
+        if not p.news or not any(map(visible, coverage)):
             return result(None)
         items = {}
         for row in db.execute(

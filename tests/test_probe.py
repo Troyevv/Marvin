@@ -201,6 +201,10 @@ class RuntimeJobWireTest(WireHarness):
                 response = await session.call_tool(name,args)
                 self.assertFalse(response.isError, response)
                 self.assertEqual(response.structuredContent["schema_version"],1)
+                if name == "steam_get_game":
+                    game = response.structuredContent["data"]
+                    self.assertEqual(game["metadata"]["app_id"], 620)
+                    self.assertNotIn("metadata", game["library"])
                 if name == "steam_list_library":
                     cursor = response.structuredContent["next_cursor"]
             page = await session.call_tool("steam_list_library", {"limit":1,"cursor":cursor})

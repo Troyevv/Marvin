@@ -101,7 +101,7 @@ TOOLS = {
         Game,
         m.Game,
         LIBRARY,
-        "Read a cached steam:<appid> game. Wishlist permission alone allows wishlist metadata. Achievements require library. Price requires wishlist. Estimate requires include_price. Page achievements with achievement_after.",
+        "Read a cached steam:<appid> game. Metadata appears once at data.metadata. data.library contains only ownership, installation and play facts. Wishlist permission alone allows wishlist or public Store metadata. Achievements require library. Price requires wishlist. Estimate requires include_price. Page achievements with achievement_after.",
     ),
     "steam_list_wishlist": (
         Wishlist,

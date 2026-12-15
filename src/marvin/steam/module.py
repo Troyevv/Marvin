@@ -257,9 +257,34 @@ class Steam(Module):
                 ),
             )
             return {"ok": True}
+        if cmd.action == "job":
+            return await asyncio.to_thread(self.job_status, c, cmd.target)
         if cmd.action == "sync":
             return {"job_id": await self.submit(c, cmd.target, cmd.app_id)}
         raise ValueError("invalid_argument")
+
+    def job_status(self, c, identifier):
+        if not self.jobs:
+            raise ValueError("unavailable")
+        job = self.jobs.provider_request("steam_sync", identifier)
+        plan = job["plan"]
+        self.check_job(plan)
+
+        def statuses(db):
+            now = time.time()
+            return {
+                source: read.source_status(db, c, source, now, app).model_dump(mode="json")
+                for _, source, app in plan
+            }
+
+        current = self.store.run(statuses)
+        self.current(c)
+        return {
+            "job_id": identifier,
+            "state": job["state"],
+            "error": job["error"],
+            "current_sources": current,
+        }
 
     async def submit(self, c, source, app):
         if not self.jobs:
@@ -310,6 +335,13 @@ class Steam(Module):
 
                 if not await asyncio.to_thread(self.store.run, eligible):
                     raise ValueError("permission_denied")
+            if source == "schema" and len(plan) > 1:
+                status = await asyncio.to_thread(
+                    self.store.run, read.source_status, c, source, time.time(), app
+                )
+                if status.state == "fresh":
+                    await progress(i + 1)
+                    continue
             await self.request(c, source, app, manual=True)
             await progress(i + 1)
         return {"processed": len(plan)}
@@ -323,16 +355,26 @@ class Steam(Module):
                 if manual:
                     raise ValueError("source_unavailable")
                 return
-            delay = await asyncio.to_thread(self.store.run, sync.reserve, source, now)
-            if delay:
+            # Windows timers may wake before the wall-clock reservation. Recheck
+            # admission under the same lock. No HTTP call is retried here.
+            until = time.monotonic() + 2
+            while True:
+                self.current(c)
+                due = await asyncio.to_thread(self.store.run, sync.reserve, source, time.time())
+                if not due:
+                    break
                 if not manual:
                     return
-                if delay - now > 2:
+                wait = max(0, due - time.time())
+                if wait > until - time.monotonic():
+
+                    def deferred(db):
+                        self.current(c)
+                        sync.defer(db, c, source, app, due)
+
+                    await asyncio.to_thread(self.store.run, deferred)
                     raise ValueError("source_unavailable")
-                await asyncio.sleep(max(0, delay - time.time()))
-                self.current(c)
-                if await asyncio.to_thread(self.store.run, sync.reserve, source, time.time()):
-                    raise ValueError("source_unavailable")
+                await asyncio.sleep(max(0.02, wait))
 
             def collect():
                 try:
@@ -421,7 +463,11 @@ class Steam(Module):
                 continuous = True
                 if c.profile.library and c.sealed:
                     for app in ended:
-                        await self.submit(c, "achievements", app)
+                        try:
+                            await self.submit(c, "achievements", app)
+                        except Exception as exc:
+                            # The observation already committed. Queue pressure is not a process gap.
+                            LOG.warning("Steam achievement submission failed (%s)", type(exc).__name__)
             except Exception:
                 continuous = False
                 self.current(c)
@@ -434,7 +480,11 @@ class Steam(Module):
                     time.time(),
                     sources.Unavailable("unverified", "process_unconfirmed"),
                 )
-            await asyncio.sleep(max(0, 5 - (time.monotonic() - start)))
+            await asyncio.sleep(
+                max(0, sync.PERIOD["activity"] - (time.monotonic() - start))
+                if continuous
+                else sync.PERIOD["activity"]
+            )
 
     def drain(self, c):
         self.current(c)

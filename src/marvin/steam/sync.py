@@ -50,13 +50,28 @@ def reserve(db, source, now):
     return None
 
 
+def defer(db, c, source, app, due):
+    # Local admission failed. This is not an HTTP attempt or evidence of privacy.
+    # Never make an earlier permission failure readable by replacing it with a throttle.
+    db.execute(
+        """INSERT INTO sync VALUES (?,?,?,?,'rate_limited','host_backoff',NULL,NULL,?,0,1)
+           ON CONFLICT(scope,source,app,region) DO UPDATE SET state=excluded.state,
+               reason=excluded.reason,due=excluded.due,revision=sync.revision+1
+           WHERE sync.state IN ('fresh','stale') OR sync.reason='host_backoff'""",
+        (*key(c, source, app), due),
+    )
+
+
 def record(db, c, source, app, now, error=None, period=None):
     prev = status(db, c, source, app)
     observed = prev["observed"] if prev else None
     failures = 0
     due = now + (period or PERIOD[source])
     state, reason = "fresh", None
-    if error:
+    if error and source == "activity":
+        state, reason = error.state, error.reason
+        failures = 1
+    elif error:
         state, reason = error.state, error.reason
         failures = (prev["failures"] if prev else 0) + 1
         delay = min(3600, 30 * 2 ** min(7, failures - 1)) + random.uniform(0, 10)
@@ -65,7 +80,7 @@ def record(db, c, source, app, now, error=None, period=None):
         elif failures > 3:
             delay = max(delay, period or PERIOD[source])
         due = max(now + delay, error.retry)
-        if source != "activity" and (state in ("offline", "rate_limited") or error.retry):
+        if state in ("offline", "rate_limited") or error.retry:
             db.execute("UPDATE budget SET due=max(due,?) WHERE host=?", (due, HOST.get(source, "web")))
     else:
         observed = now
@@ -293,13 +308,13 @@ def apply(db, c, source, app, now, raw, grant):
     elif source in ("schema", "progress"):
         items = sources.achievements(raw, app, source, now)
         if source == "progress" and str(raw["playerstats"]["steamID"]) != c.profile.steam_id:
-            raise ValueError("account_mismatch")
+            raise sources.Unavailable("unverified", "account_mismatch")
         if source == "progress":
             schema = db.execute(
                 "SELECT body FROM achievement WHERE scope=? AND app=? AND source='schema'", (c.scope, app)
             ).fetchone()
             if schema and set(json.loads(schema[0])) != items.keys():
-                raise ValueError("partial_progress")
+                raise sources.Unavailable("unverified", "partial_progress")
         db.execute(
             "INSERT OR REPLACE INTO achievement VALUES (?,?,?,?,?)",
             (c.scope, app, source, json.dumps(items), now),

@@ -170,12 +170,15 @@ class Metadata(Model):
     availability: Fact[Literal["paid", "free", "coming_soon", "released_unknown_price", "unavailable"]]
 
 
-class LibraryGame(Model):
-    metadata: Metadata
+class LibraryFacts(Model):
     owned: Fact[bool]
     installed: Fact[bool]
     lifetime_minutes: Fact[int]
     last_played_at: Fact[AwareDatetime]
+
+
+class LibraryGame(LibraryFacts):
+    metadata: Metadata
 
 
 class OptionalEstimate(Model):
@@ -215,7 +218,7 @@ class AchievementPage(Model):
 
 class Game(OptionalEstimate):
     metadata: Metadata
-    library: LibraryGame | None
+    library: LibraryFacts | None
     achievements: AchievementPage | None
     price: Fact[Price] | None = None
     display_estimate: Estimate | None = None

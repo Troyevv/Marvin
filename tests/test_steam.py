@@ -354,3 +354,251 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         self.service.connection = self.c.model_copy(update={"scope": "other", "generation": "new"})
         self.service.drain(self.service.connection)
         self.assertEqual(self.stores["core"].db.execute("SELECT count(*) FROM messages").fetchone()[0], 0)
+
+    async def test_manual_web_jobs_early_timer(self):
+        from unittest.mock import AsyncMock
+
+        now = self.now
+        clock = Mock(time=lambda: now, monotonic=lambda: now)
+
+        async def early(seconds):
+            nonlocal now
+            # A Windows event loop may fire a timer just before the wall clock deadline.
+            now += seconds - 0.008
+
+        def fetch(source, *_):
+            return {
+                "wishlist": {"response": {"items": [{"appid": 730}]}},
+                "schema": {"game": {"availableGameStats": {"achievements": [{"name": "A"}]}}},
+                "progress": {
+                    "playerstats": {
+                        "success": True,
+                        "steamID": self.c.profile.steam_id,
+                        "achievements": [{"apiname": "A", "achieved": 1, "unlocktime": self.now}],
+                    }
+                },
+            }[source]
+
+        self.db.run(sync.reserve, "news", now)
+        with (
+            patch("marvin.steam.module.time", clock),
+            patch("marvin.steam.module.asyncio.sleep", side_effect=early),
+            patch.object(sources, "fetch", side_effect=fetch) as http,
+        ):
+            for plan in ([("wishlist", 0)], [("schema", 620), ("progress", 620)]):
+                await self.service.run_job("test", [[self.c.generation, k, a] for k, a in plan], AsyncMock())
+        self.assertEqual(http.call_count, 3)
+        self.assertEqual(set(self.db.run(sync.members, self.c, "wishlist")), {730})
+        card = (await self.call("get_game", dict(game_key="steam:620", include_achievements=True)))["data"]
+        self.assertEqual(card["achievements"]["unlocked"]["value"], 1)
+        self.assertIsNotNone(card["achievements"]["items"][0]["unlocked_at"]["value"])
+
+    async def test_web_deferral_does_not_invent_attempt(self):
+        self.db.db.execute("DELETE FROM sync WHERE source='wishlist'")
+        self.db.db.commit()
+        now = time.time()
+        self.db.run(sync.reserve, "news", now)
+        self.db.run(
+            sync.record, self.c, "news", 620, now, sources.Unavailable("rate_limited", "http_429", now + 900)
+        )
+        for source, app in (("wishlist", 0), ("progress", 620)):
+            with patch.object(sources, "fetch") as http:
+                with self.assertRaises(ValueError):
+                    await self.service.request(self.c, source, app, True)
+                http.assert_not_called()
+        status = (await self.call("status"))["data"]["wishlist"][0]
+        self.assertEqual(status["state"], "rate_limited")
+        self.assertEqual(status["reason"], "host_backoff")
+        self.assertIsNone(status["last_attempt_at"])
+        self.assertIsNotNone(status["retry_at"])
+        card = await self.call("get_game", dict(game_key="steam:620", include_achievements=True))
+        self.assertEqual(card["data"]["achievements"]["unlocked"]["reason"], "unavailable")
+        self.assertEqual(card["sources"][-1]["reason"], "host_backoff")
+
+    async def test_news_mixed_results_and_scope(self):
+        self.apply("news", {"appnews": dict(appid=620, count=1, newsitems=[news_item("1", self.now)])}, 620)
+        self.db.run(
+            sync.record, self.c, "news", 730, self.now, sources.Unavailable("unverified", "access_denied")
+        )
+        news = await self.call("list_news", dict(scope="library"))
+        self.assertEqual(news["status"], "partial")
+        self.assertEqual(len(news["data"]), 1)
+        self.assertEqual(
+            [(s["state"], s["reason"]) for s in news["sources"]],
+            [("fresh", None), ("unverified", "access_denied")],
+        )
+        self.assertEqual((await self.call("status"))["data"]["news"], news["sources"])
+        self.assertEqual((await self.call("list_news", dict(app_id=620)))["status"], "ok")
+        self.assertIsNone((await self.call("list_news", dict(app_id=730)))["data"])
+        self.access.set_grant(LIBRARY, False)
+        self.assertEqual(len((await self.call("status"))["data"]["news"]), 1)
+
+    async def test_news_markup_word_boundary_and_type(self):
+        def article(text, tags, title="Update?"):
+            n = news_item("123", self.now)
+            n.update(contents=text, tags=tags, title=title)
+            return next(
+                sources.announcements(dict(appnews=dict(appid=620, count=1, newsitems=[n])), 620, self.now)
+            )
+
+        text = '[p]Привет, [b]пилот[/b]![/p][img]{STEAM_CLAN_IMAGE}/123/abc.png[/img][p]Список[/p][list][*]но[i]во[/i]сти[/*][*]и [url="https://example.org"]патчи[/url].[/*][/list]'
+        self.assertEqual(article(text, []).excerpt, "Привет, пилот! Список новости и патчи.")
+        self.assertEqual(article("<p>Hi <b>you</b>!</p><br>Next", []).excerpt, "Hi you! Next")
+        self.assertEqual(
+            article("новость " * 74 + "длинноеслово", []).excerpt, ("новость " * 74).strip() + "…"
+        )
+        self.assertEqual(article("текст", ["patchnotes"]).type, "patch")
+        self.assertEqual(article("текст", ["mod_reviewed"], "Patch 2.51 hits Cyberpunk 2077!").type, "patch")
+        self.assertEqual(
+            article("текст", ["mod_reviewed"], "What about a patch or DLC?").type, "announcement"
+        )
+
+    async def test_library_metadata_only_once_in_detail(self):
+        listing = (await self.call("list_library"))["data"]
+        card = (await self.call("get_game", dict(game_key="steam:620")))["data"]
+        row = next(i for i in listing if i["metadata"]["app_id"] == 620)
+        self.assertEqual(row.pop("metadata"), card["metadata"])
+        self.assertEqual(row, card["library"])
+
+    async def test_local_retry_follows_observer(self):
+        for i in range(10):
+            self.db.run(
+                sync.record,
+                self.c,
+                "activity",
+                0,
+                self.now + i,
+                sources.Unavailable("unverified", "process_unconfirmed"),
+            )
+        status = (await self.call("status"))["data"]["activity"][0]
+        self.assertEqual(
+            status["retry_at"], utc(self.now + 9 + sync.PERIOD["activity"]).isoformat().replace("+00:00", "Z")
+        )
+
+    async def test_job_diagnostics_are_scoped_and_show_blocked_progress(self):
+        import asyncio
+
+        from marvin.core.ipc import SteamRequest
+        from marvin.core.jobs import Jobs
+
+        jobs = Jobs(self.stores, self.root)
+        self.service.jobs = jobs
+        jobs.register_handler("steam_sync", self.service.run_job, inspect=self.service.check_job)
+        self.apply("schema", {"game": {"availableGameStats": {"achievements": [{"name": "A"}]}}}, 620)
+        self.db.run(sync.reserve, "news", time.time())
+        self.db.run(
+            sync.record,
+            self.c,
+            "news",
+            620,
+            time.time(),
+            sources.Unavailable("rate_limited", "http_429", time.time() + 400),
+        )
+        await jobs.start()
+        self.addAsyncCleanup(jobs.stop)
+        with patch.object(sources, "fetch") as http:
+            started = await self.service.command(
+                SteamRequest(op="steam", action="sync", target="achievements", app_id=620)
+            )
+            query = SteamRequest(op="steam", action="job", target=started["job_id"])
+            async with asyncio.timeout(10):
+                while (job := await self.service.command(query))["state"] in ("running", "queued"):
+                    await asyncio.sleep(0.05)
+            http.assert_not_called()
+        self.assertEqual(job["state"], "failed")
+        self.assertEqual(job["error"], "source_unavailable")
+        self.assertEqual(job["current_sources"]["schema"]["state"], "fresh")
+        self.assertEqual(job["current_sources"]["progress"]["reason"], "host_backoff")
+        self.assertNotIn(self.c.generation, json.dumps(job))
+        self.service.connection = self.c.model_copy(update={"generation": "other"})
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            await self.service.command(query)
+
+    async def test_personal_privacy_and_partial_progress_are_explicit(self):
+        self.apply("schema", {"game": {"availableGameStats": {"achievements": [{"name": "A"}]}}}, 620)
+        args = dict(game_key="steam:620", include_achievements=True)
+        with patch.object(
+            sources,
+            "fetch",
+            return_value={
+                "playerstats": {"success": True, "steamID": self.c.profile.steam_id, "achievements": []}
+            },
+        ):
+            with self.assertRaises(ValueError):
+                await self.service.request(self.c, "progress", 620, manual=True)
+        card = await self.call("get_game", args)
+        self.assertEqual(card["sources"][-1]["reason"], "partial_progress")
+        self.assertEqual(card["data"]["achievements"]["items"][0]["unlocked"]["reason"], "unavailable")
+        self.db.run(
+            sync.record,
+            self.c,
+            "progress",
+            620,
+            time.time(),
+            sources.Unavailable("privacy_limited", "progress_not_visible"),
+        )
+        self.db.run(sync.defer, self.c, "progress", 620, time.time() + 60)
+        card = await self.call("get_game", args)
+        self.assertEqual(card["data"]["achievements"]["items"][0]["unlocked"]["reason"], "privacy_limited")
+
+    def test_acceptance_arguments_and_redaction(self):
+        from marvin.steam import acceptance as cli
+
+        args = cli.parse_args(
+            "view steam_get_game --app 1091500 --achievements --achievement-limit 50 --price --estimate".split()
+        )
+        self.assertEqual(
+            args.options,
+            dict(
+                game_key="steam:1091500",
+                include_achievements=True,
+                achievement_limit=50,
+                include_price=True,
+                include_display_estimate=True,
+            ),
+        )
+        history = cli.parse_args(
+            "view steam_get_price_history --app 359320 --from 2026-12-01T00:00:00Z --to 2026-12-19T00:00:00Z".split()
+        )
+        self.assertEqual(history.options["app_id"], 359320)
+        self.assertIn("from", history.options)
+        self.assertFalse(cli.parse_args("view steam_list_wishlist --no-on-sale".split()).options["on_sale"])
+        self.assertEqual(cli.parse_args("fx --mode auto --adjustment 2".split()).options["adjustment"], "2")
+        self.assertEqual(cli.parse_args("sync wishlist --wait 0".split()).wait, 0)
+        path = self.root / "test parameters.json"
+        path.write_text('{"query":"Проверка"}', encoding="utf-8-sig")
+        self.assertEqual(
+            cli.parse_args(["view", "steam_list_library", "--options-file", str(path)]).options,
+            {"query": "Проверка"},
+        )
+        self.assertEqual(
+            cli.parse_args(["view", "steam_list_news", "--options", '{"limit":3}']).options, {"limit": 3}
+        )
+        for opts in (
+            ["--options", "{PRIVATE}"],
+            ["--limit", "PRIVATE"],
+            ["--options", '{"PRIVATE":42}'],
+            ["--PRIVATE"],
+        ):
+            with self.assertRaises(ValueError) as failure:
+                cli.parse_args(["view", "steam_list_library", *opts])
+            self.assertNotIn("PRIVATE", cli.explain(failure.exception))
+        self.assertNotIn("PRIVATE", cli.explain(ValueError("PRIVATE")))
+        with self.assertRaisesRegex(ValueError, "--app"):
+            cli.parse_args(["sync", "achievements"])
+        with patch.object(cli.time, "sleep"):
+            check = Mock(side_effect=[dict(state="queued"), dict(state="failed", error="source_unavailable")])
+            self.assertEqual(cli.job_result(check, "a" * 32, 1)["state"], "failed")
+
+    async def test_achievement_queue_failure_is_not_a_process_gap(self):
+        self.service.connection = self.c.model_copy(update={"sealed": "unused"})
+        with (
+            patch.object(activity, "scan", return_value=({620}, {})),
+            patch.object(activity, "sample", return_value=[620]),
+            patch.object(self.service, "submit", side_effect=ValueError("queue_full")),
+            patch.object(sync, "record") as record,
+            patch("marvin.steam.module.asyncio.sleep", side_effect=StopAsyncIteration),
+        ):
+            with self.assertRaises(StopAsyncIteration):
+                await self.service.observe()
+            record.assert_not_called()
