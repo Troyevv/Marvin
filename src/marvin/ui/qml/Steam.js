@@ -8,7 +8,9 @@ var news = {announcement:"Объявление",patch:"Патч",update:"Обн�
 var states = {disabled:"Отключено",fresh:"Данные получены",stale:"Данные устарели",not_observed:"Нет наблюдений",
     privacy_limited:"Доступ ограничен настройками Steam",invalid_credentials:"Проверьте ключ Steam Web API",
     unverified:"Данные не подтверждены",offline:"Нет связи с источником",rate_limited:"Лимит запросов"}
-var reasons = {missing_key:"Введите ключ Steam Web API",protected_key_unavailable:"Обновите сохранённый ключ",
+var reasons = {store_unavailable:"Игра недоступна на этой витрине",http_429:"Steam ограничил частоту запросов",
+    http_error:"Ошибка сервиса Steam",network_error:"Не удалось связаться со Steam",invalid_snapshot:"Ответ неполный",
+    progress_not_visible:"Steam не открыл личный прогресс",missing_key:"Введите ключ Steam Web API",protected_key_unavailable:"Обновите сохранённый ключ",
     key_rejected:"Steam отклонил ключ",access_denied:"Steam ограничил доступ",host_backoff:"Ожидание разрешённого запроса",
     process_unconfirmed:"Откройте Steam и проверьте аккаунт и папки",ambiguous_empty_response:"Steam не подтвердил пустой список",
     partial_progress:"Каталог и личный прогресс расходятся",account_mismatch:"Ответ для другого аккаунта",
@@ -20,14 +22,27 @@ function stamp(v, format) {
 }
 function status(rows, issuesOnly) {
     if (!rows?.length) return issuesOnly ? "" : "Нет сведений"
-    return rows.filter(s => !issuesOnly || !["fresh","disabled"].includes(s.state)).map(s => {
-        const partial = ["steam_news","steam_store"].includes(s.source) && s.state !== "fresh" &&
-            rows.some(r => r.source === s.source && r.state === "fresh")
-        const prefix = issuesOnly && s.source === "steam_store" ? "Витрина · " : ""
+    const lines = [], store = []
+    let retry = 0
+    for (const s of rows) {
+        if (s.source === "steam_store" && s.state !== "disabled" && s.state !== "fresh") {
+            const reason = reasons[s.reason] || states[s.state] || "Нет сведений"
+            if (!store.includes(reason)) store.push(reason)
+            if (s.retry_at && (!retry || Date.parse(s.retry_at) < Date.parse(retry))) retry = s.retry_at
+            continue
+        }
+        if (issuesOnly && ["fresh","disabled"].includes(s.state)) continue
         const label = reasons[s.reason] || states[s.state] || "Недоступно"
-        const message = !partial ? label : s.state === "not_observed" ? "Часть игр ещё не проверена" : "Для части игр · " + label
-        return prefix + message + (s.retry_at ? " · повтор после " + stamp(s.retry_at) : s.observed_at ? " · " + stamp(s.observed_at) : "")
-    }).join("\n")
+        const partial = s.source === "steam_news" && s.state !== "fresh" && rows.some(r => r.source === s.source && r.state === "fresh")
+        const text = (partial ? "Часть игр · " : "") + label + (s.retry_at ? " · повтор после " + stamp(s.retry_at) : s.observed_at ? " · " + stamp(s.observed_at) : "")
+        if (!lines.includes(text)) lines.push(text)
+    }
+    if (store.length) {
+        const partial = rows.some(r => r.source === "steam_store" && r.state === "fresh")
+        lines.push((issuesOnly ? "Витрина · " : "") + (partial ? "Часть игр · " : "") + store.join(" · ") +
+                   (retry ? " · ближайший повтор после " + stamp(retry) : ""))
+    }
+    return lines.join("\n")
 }
 function source(rows) { return status(rows, true) }
 function time(sec) {
@@ -45,7 +60,7 @@ function money(m, rounded) {
 }
 function estimate(game, fx, clock) {
     const m=game?.display_estimate?.amount
-    return m && fx?.state==="available" && Date.parse(fx.quote.valid_until)>Math.max(clock,Date.now()) ? "≈ "+money(m,true) : ""
+    return m && fx?.state==="available" && Date.parse(fx.quote.valid_until)>Math.max(clock,Date.now()) ? "≈ "+money(m) : ""
 }
 function title(metadata) { return metadata?.title?.value || (metadata?.app_id ? "Игра Steam · "+metadata.app_id : "Название недоступно") }
 function labels(list) {
@@ -78,12 +93,17 @@ function coverageText(c, p) {
     return parts.join("     ")
 }
 function populationStatus(r) {
-    if (r?.total == null) return "Ожидаем списки игр…"
+    if (r?.total == null) return r?.library_ready ? "Библиотека доступна · проверяем состав коллекции…" : "Ожидаем списки игр…"
     const parts = ["Обработано игр · " + r.processed + " из " + r.total, "Осталось · " + r.remaining]
     if (r.failed) parts.push("С ошибками · " + r.failed)
     if (r.deferred) parts.push("Отложено · " + r.deferred)
     const labels = {library:"Библиотека",wishlist:"Желаемое",store:"Витрина",schema:"Каталог достижений",progress:"Личный прогресс"}
-    for (let k of Object.keys(r.issues || {})) parts.push((labels[k] || k) + " · ошибок " + r.issues[k])
+    for (let k of Object.keys(r.issues || {})) {
+        const problem = r.reasons?.[k]
+        const why = problem ? reasons[problem.reason] || states[problem.state] : ""
+        parts.push((labels[k] || k) + " · " + (why || "ошибок") + " (" + r.issues[k] + ")" +
+                   (problem?.retry_at ? " · повтор после " + stamp(problem.retry_at) : ""))
+    }
     return parts.join("    ")
 }
 function jobStatus(job, source) {

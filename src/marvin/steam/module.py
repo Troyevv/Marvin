@@ -6,10 +6,13 @@ import json
 import logging
 import os
 import time
+from datetime import UTC, datetime
 from uuid import uuid4
+from weakref import WeakValueDictionary
 
 import httpx
 
+from marvin.core.jobs import ProviderDeferred
 from marvin.core.link import profile_device
 from marvin.core.modules import Module
 from marvin.core.observations import drain_outbox
@@ -39,19 +42,24 @@ class Steam(Module):
         self.connection = None
         self.workers = []
         self.secret = os.urandom(32)
-        self.network = asyncio.Lock()
+        self.pending_requests = WeakValueDictionary()
+        self.network = {host: asyncio.Semaphore(2) for host in ("web", *sync.HOST.values())}
+        self.admission = {host: asyncio.Lock() for host in self.network}
+        self.visible_apps = ()
         self.population = None
-        self.run_id = uuid4().hex
+        self.pausing = None
         if self.jobs:
             self.jobs.register_handler("steam_sync", self.run_job, inspect=self.check_job, admit=self.admit)
 
     def admit(self, identifier, plan):
+        if self.state != "running":
+            return False
         batch = self.population
         return not batch or batch.identifier != identifier or time.monotonic() >= batch.resume_at
 
     def population_plan(self, c):
-        # A manually approved pass cannot start again after a Runtime restart.
-        return [[c.generation, "populate", self.run_id]]
+        # Legacy per-process nonces never match the resumable consent shown in the panel.
+        return [[c.generation, "populate", "one-pass-v1"]]
 
     def register_tools(self, gateway):
         tools.register(gateway, self)
@@ -65,8 +73,17 @@ class Steam(Module):
         self.device = await asyncio.to_thread(profile_device, self.core, isolated=is_test_profile(root))
         self.connection = await asyncio.to_thread(profile.load, root)
         self.secret = os.urandom(32)
+        self.pausing = None
+        if self.jobs and self.connection:
+            # One approval covers only the original freshness window, never a periodic refresh.
+            since = datetime.fromtimestamp(time.time() - sync.PERIOD["store"], UTC).isoformat()
+            await asyncio.to_thread(
+                self.jobs.resume_provider, "steam_sync", self.population_plan(self.connection), since
+            )
         await super().start()
         self.launch()
+        if self.jobs:
+            self.jobs.wake.set()
 
     def launch(self):
         if self.connection:
@@ -75,7 +92,7 @@ class Steam(Module):
     async def suspend(self):
         # Pausing locally ends pending delivery authority. Process shutdown instead preserves replay.
         c = self.connection
-        await self.stop()
+        await self.stop(preserve=False)
         if c:
             await asyncio.to_thread(
                 profile.save, self.store.path.parent, c.model_copy(update={"generation": uuid4().hex})
@@ -88,7 +105,8 @@ class Steam(Module):
                           WHERE delivery='queued' AND id LIKE 'local:steam:%'""")
         )
 
-    async def stop(self):
+    async def stop(self, preserve=True):
+        self.pausing = self.population_plan(self.connection) if preserve and self.connection else None
         self.connection = None
         await super().stop()
         await self.halt()
@@ -99,8 +117,9 @@ class Steam(Module):
         await asyncio.gather(*self.workers, return_exceptions=True)
         self.workers = []
         self.population = None
+        self.visible_apps = ()
         if self.jobs:
-            await asyncio.to_thread(self.jobs.cancel_provider, "steam_sync")
+            await asyncio.to_thread(self.jobs.cancel_provider, "steam_sync", preserve=self.pausing)
 
     def current(self, c):
         if not c or self.state != "running" or self.connection is not c or not self.access.enabled("steam"):
@@ -131,6 +150,22 @@ class Steam(Module):
             return self.access.grant_identity(name)
         except (ValueError, OSError):
             return None
+
+    def briefing_status(self):
+        from .briefing import overview
+
+        c = self.connection
+        if self.state != "running":
+            return {"state": "stopped"}
+        if not c:
+            return {"state": "disconnected"}
+        self.current(c)
+        rights = {name: self.grant(name) for name in GRANTS}
+        result = self.store.run(overview, c, rights, time.time())
+        self.current(c)
+        if any(self.grant(name) != token for name, token in rights.items()):
+            return {"state": "permission_denied"}
+        return result
 
     def briefing(self, start, end, now, findings, excluded):
         from .briefing import project
@@ -297,6 +332,17 @@ class Steam(Module):
                 ),
             )
             return {"ok": True}
+        if cmd.action in {"job", "sync"} and "visible" in options:
+            visible = options["visible"]
+            if (
+                not isinstance(visible, list)
+                or len(visible) > 24
+                or any(
+                    type(a) not in (int, float) or not 1 <= a <= 4294967295 or a != int(a) for a in visible
+                )
+            ):
+                raise ValueError("invalid_argument")
+            self.visible_apps = tuple(map(int, visible))
         if cmd.action == "job":
             job = await asyncio.to_thread(self.job_status, c, cmd.target)
             if options.get("cancel") is True and "population" in job:
@@ -377,12 +423,19 @@ class Steam(Module):
                 raise ValueError("invalid_argument")
 
     async def run_job(self, job_id, plan, progress):
+        if plan == self.pausing:
+            raise ProviderDeferred()
         self.check_job(plan)
         c = self.connection
         if plan == self.population_plan(c):
             if not self.population or self.population.identifier != job_id:
                 self.population = Population(job_id)
-            report = await self.population.run(self, c)
+            try:
+                report = await self.population.run(self, c)
+            except (asyncio.CancelledError, ValueError):
+                if plan == self.pausing:
+                    raise ProviderDeferred() from None
+                raise
             await progress(1)
             return report
         for i, (_, source, app) in enumerate(plan):
@@ -402,39 +455,52 @@ class Steam(Module):
         return {"processed": len(plan)}
 
     async def request(self, c, source, app, manual=False, populate=False):
-        async with self.network:
-            self.current(c)
-            now = time.time()
-            row = await asyncio.to_thread(self.store.run, sync.status, c, source, app)
-            if populate:
-                if not await asyncio.to_thread(self.store.run, eligible, c, source, app):
-                    raise ValueError("source_unavailable")
-                if row and row["state"] == "fresh" and row["due"] > now:
-                    return
-            if row and row["due"] > now and (not manual or row["failures"]):
-                if manual:
-                    raise ValueError("source_unavailable")
-                return
-            # Windows timers may wake before the wall-clock reservation. Recheck
-            # admission under the same lock. No HTTP call is retried here.
-            until = time.monotonic() + 2
-            while True:
+        # Identical requests share a result. Different apps may overlap only when a response
+        # outlives the one-second host reservation. Never hold the database across HTTP.
+        same = self.pending_requests.setdefault((c.generation, source, app), asyncio.Lock())
+        waiting_since = time.time() if same.locked() else None
+        host = sync.HOST.get(source, "web")
+        gate = self.network[host]
+        async with same, gate:
+
+            def admit(db):
                 self.current(c)
-                due = await asyncio.to_thread(self.store.run, sync.reserve, source, time.time())
-                if not due:
-                    break
-                if not manual:
-                    return
-                wait = max(0, due - time.time())
-                if wait > until - time.monotonic():
-
-                    def deferred(db):
-                        self.current(c)
-                        sync.defer(db, c, source, app, due)
-
-                    await asyncio.to_thread(self.store.run, deferred)
+                now = time.time()
+                row = sync.status(db, c, source, app)
+                if populate and not eligible(db, c, source, app):
                     raise ValueError("source_unavailable")
-                await asyncio.sleep(max(0.02, wait))
+                if row and row["state"] == "fresh":
+                    if populate and row["due"] > now:
+                        return None
+                    if waiting_since is not None and row["observed"] and row["observed"] >= waiting_since:
+                        return None
+                if row and row["due"] > now and (not manual or row["failures"]):
+                    if manual:
+                        raise ValueError("source_unavailable")
+                    return None
+                return sync.reserve(db, source, now) or 0
+
+            # FIFO admission prevents two waiters from competing for the same deadline.
+            async with self.admission[host]:
+                until = time.monotonic() + 2
+                while True:
+                    due = await asyncio.to_thread(self.store.run, admit)
+                    if due is None:
+                        return
+                    if not due:
+                        break
+                    if not manual:
+                        return
+                    wait = max(0, due - time.time())
+                    if wait > until - time.monotonic():
+
+                        def deferred(db):
+                            self.current(c)
+                            sync.defer(db, c, source, app, due)
+
+                        await asyncio.to_thread(self.store.run, deferred)
+                        raise ValueError("source_unavailable")
+                    await asyncio.sleep(max(0.02, wait))
 
             def collect():
                 try:

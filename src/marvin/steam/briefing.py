@@ -83,6 +83,114 @@ def recommendation(leader, cards, candidates, title):
             return f"Из желаемого — {title(app)}. Общий жанр с {title(leader)} — {short(favorite[min(match)])}."
 
 
+def overview(db, c, rights, now):
+    """Health of permitted local sources, independent of the existence of a daily edition."""
+    rows = []
+    deadlines = []
+    memberships = {}
+    for source, right in (("library", LIBRARY), ("wishlist", WISHLIST), ("activity", ACTIVITY)):
+        if not getattr(c.profile, source):
+            continue
+        if not rights[right]:
+            rows.append(dict(name=source, state="permission_denied"))
+            continue
+        status = read.source_status(db, c, source, now)
+        entry = dict(name=source, **status.model_dump(mode="json"))
+        if read.visible(status) and source != "activity":
+            apps = sync.members(db, c, source)
+            memberships[source] = apps.keys()
+            entry["count"] = len(apps)
+        if status.state == "fresh":
+            deadlines.append(sync.status(db, c, source)["due"])
+        rows.append(entry)
+
+    owned = set(memberships.get("library", ()))
+    apps = owned.union(memberships.get("wishlist", ()))
+    signals = {
+        (row["source"], row["app"]): row
+        for row in db.execute("SELECT * FROM sync WHERE scope=? AND app>0", (c.scope,))
+        if row["region"] == sync.key(c, row["source"], row["app"])[-1]
+    }
+
+    def group(name, keys):
+        if not keys:
+            return
+        reported = [signals[key] for key in keys if key in signals]
+        valid = [r for r in reported if r["state"] == "fresh" and r["due"] > now]
+        deadlines.extend(r["due"] for r in valid)
+        observed = max((r["observed"] for r in reported if r["observed"]), default=None)
+        state = (
+            "fresh"
+            if len(valid) == len(keys)
+            else "partial"
+            if valid
+            else "stale"
+            if observed
+            else "not_observed"
+        )
+        issue = next((r for r in reported if r["reason"]), None)
+        rows.append(
+            dict(
+                name=name,
+                state=state,
+                count=len(valid),
+                total=len(keys),
+                observed_at=utc(observed).isoformat() if observed else None,
+                reason=issue["reason"] if issue else None,
+                retry_at=utc(issue["due"]).isoformat()
+                if issue and issue["failures"] and issue["state"] != "invalid_credentials"
+                else None,
+            )
+        )
+
+    if c.profile.store:
+        group("store", [("store", a) for a in apps])
+        wishes = memberships.get("wishlist", ())
+        if wishes:
+            prices = [
+                json.loads(body)
+                for app, body in db.execute(
+                    "SELECT app,price FROM metadata WHERE scope=? AND region=? AND price IS NOT NULL",
+                    (c.scope, c.profile.region),
+                )
+                if app in wishes
+                and ("store", app) in signals
+                and signals["store", app]["state"] == "fresh"
+                and signals["store", app]["due"] > now
+            ]
+            rows[-1]["prices"] = len(prices)
+            discounts = [offer.get("discount_pct") for offer in prices]
+            if discounts and None not in discounts:
+                rows[-1]["sales"] = sum(d > 0 for d in discounts)
+    if owned:
+        empty = {
+            r[0]
+            for r in db.execute(
+                "SELECT app FROM achievement WHERE scope=? AND source='schema' AND body='{}'", (c.scope,)
+            )
+        }
+        group("achievements", [("schema" if a in empty else "progress", a) for a in owned])
+    if c.profile.news:
+        if rights[NEWS]:
+            group("news", [("news", a) for a in apps.union(c.profile.interests)])
+        else:
+            rows.append(dict(name="news", state="permission_denied"))
+    states = {row["state"] for row in rows}
+    if states == {"fresh"}:
+        state = "fresh"
+    elif states.intersection({"fresh", "partial"}):
+        state = "partial"
+    elif "stale" in states:
+        state = "stale"
+    elif "permission_denied" in states:
+        state = "permission_denied"
+    elif states - {"not_observed"}:
+        state = "unavailable"
+    else:
+        state = "not_observed"
+    return dict(state=state, rows=rows, deadline=min(deadlines, default=None))
+
+
 def project(db, c, device, start, end, now, grants, findings, excluded):
     deadlines = [end + sync.DAY]
 
@@ -183,10 +291,19 @@ def project(db, c, device, start, end, now, grants, findings, excluded):
         note = finding(change["source_id"], WISHLIST)
         if note:
             text += " · Dot — " + short(note["title"])
-        offers.append((bool(note), price.discount_pct or 0, change["at"], text))
+        offer = {
+            "title": title(app),
+            "discount": price.discount_pct,
+            "original": money(price.reference) if price.reference and price.discount_pct else None,
+            "current": money(price.current),
+            "estimate": money(estimate.amount) if estimate else None,
+            "expires": rate.quote.valid_until.timestamp() if estimate else None,
+        }
+        offers.append((bool(note), price.discount_pct or 0, change["at"], text, offer))
         covered.add(app)
     lines.extend(text for _, text in sorted(releases, reverse=True)[:2])
-    lines.extend(item[-1] for item in sorted(offers, reverse=True)[:2])
+    best = sorted(offers, key=lambda item:item[:3], reverse=True)[:2]
+    lines.extend(item[3] for item in best)
 
     if owned and p.news and grants.get(NEWS):
         seen = set()
@@ -234,4 +351,5 @@ def project(db, c, device, start, end, now, grants, findings, excluded):
         "source_deadline": min(deadlines),
         "provenance": "Steam · локальные данные за период с " + utc(start).strftime("%d.%m %H:%M UTC"),
         "links": [],
+        "offers": [item[4] for item in best],
     }

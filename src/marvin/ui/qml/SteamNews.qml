@@ -73,6 +73,7 @@ ColumnLayout {
                 Layout.minimumWidth: 0
                 Layout.preferredWidth: 400
                 implicitHeight: steam.compact ? 140 : 280
+                large: steam.artFor(feed.key, "articles")
                 url: steam.label(feed.key, "articles").cover || ""
             }
             ColumnLayout {
@@ -154,6 +155,7 @@ ColumnLayout {
                 }
                 SteamCover {
                     visible: !steam.compact
+                    large: steam.artFor(gameKey, "articles")
                     url: steam.label(gameKey, "articles").cover || ""
                     implicitWidth: steam.wide ? 174 : 112
                     implicitHeight: steam.wide ? 82 : 54

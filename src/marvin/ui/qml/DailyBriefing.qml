@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "DotCategories.js" as Categories
+import "Steam.js" as Games
 
 ColumnLayout {
     id: daily
@@ -17,7 +18,9 @@ ColumnLayout {
     readonly property string serializedCards: JSON.stringify(report.cards || [])
     readonly property var cards: JSON.parse(serializedCards)
     readonly property var shown: (snapshot.preferences?.categories || Object.keys(Categories.labels))
-        .concat(cards.some(c => c.category === "steam") ? ["steam"] : [])
+        .concat(["steam"])
+    readonly property var steamStatus: panel.dotReadFailed ? {state:"unavailable"} : snapshot.steam || {state:"not_observed"}
+    readonly property var steamEvent: cards.find(c => c.category === "steam")
     readonly property bool stale: !!report.valid_until && Date.parse(report.valid_until) <= clock.getTime()
     readonly property var history: snapshot.history || []
     readonly property var received: history.find(r => r.id === report.briefing_id)?.received
@@ -54,7 +57,7 @@ ColumnLayout {
         selectedCategory = category;
         const index = cards.findIndex(c => c.category === category);
         Qt.callLater(() => {
-            const item = index < 0 ? missing : stories.itemAt(index);
+            const item = category === "steam" ? steamDetail : index < 0 ? missing : stories.itemAt(index);
             if (item) { item.forceActiveFocus(Qt.OtherFocusReason); shell.scrollBriefingTo(item, true); }
         });
     }
@@ -457,15 +460,79 @@ ColumnLayout {
                 }
             }
             Card {
+                id: steamDetail
+                objectName: "dotSteamDetail"
+                visible: daily.selectedCategory === "steam"
+                Layout.fillWidth: true
+                RowLayout {
+                    Layout.fillWidth: true
+                    Glyph { symbol: "media-games"; color: Theme.blue }
+                    Txt { text: "Сводка Steam"; strong: true; size: 22; Layout.fillWidth: true }
+                }
+                Txt {
+                    Layout.fillWidth: true
+                    color: Theme.blue
+                    text: Categories.steamState(daily.steamStatus, daily.clock.getTime())
+                }
+                Txt {
+                    Layout.fillWidth: true
+                    text: ({disabled:"Включите мониторинг и источник Steam в настройках Dot.",
+                        stopped:"Проверьте, включены ли модули Dot и Steam.",
+                        disconnected:"Подключите профиль Steam для начала наблюдений.",
+                        permission_denied:"Проверьте разрешения источников в настройках Steam."})[daily.steamStatus.state] ||
+                        (daily.steamEvent ? "События этого выпуска показаны в общей сводке." :
+                        daily.report.briefing_id ? "В этом выпуске нет новых подтверждённых событий Steam." : "Пока нет опубликованного брифинга.")
+                    color: Theme.muted
+                }
+                Repeater {
+                    model: daily.steamStatus.rows || []
+                    SettingRow {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        title: ({library:"Библиотека", wishlist:"Желаемое", activity:"Игровые сессии",
+                                 store:"Карточки и цены", achievements:"Достижения", news:"Новости"})[modelData.name] +
+                               (modelData.count != null ? " · " + modelData.count + (modelData.total != null ? " из " + modelData.total : "") : "")
+                        description: [modelData.state === "permission_denied" ? "Нет прав чтения" :
+                                      modelData.state === "partial" ? "Часть данных" : Games.states[modelData.state],
+                                      modelData.prices != null ? "Цен в желаемом " + modelData.prices : "",
+                                      modelData.sales != null ? "Со скидкой " + modelData.sales : "",
+                                      Games.reasons[modelData.reason], modelData.observed_at ? Games.stamp(modelData.observed_at) : "",
+                                      modelData.retry_at ? "Повтор после " + Games.stamp(modelData.retry_at) : ""].filter(Boolean).join(" · ")
+                    }
+                }
+                Repeater {
+                    model: daily.steamEvent?.offers || []
+                    Flow {
+                        id: offer
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 12
+                        Txt { text: offer.modelData.title; strong: true }
+                        Txt { visible: !!text; text: offer.modelData.original || ""; color: Theme.muted; font.strikeout: true }
+                        Txt { text: offer.modelData.current; color: Theme.green; strong: true }
+                        Badge { visible: !!offer.modelData.discount; text: "−" + (offer.modelData.discount || "") + " %"; ink: Theme.green }
+                        Txt { visible: !!text; color: Theme.muted; text: offer.modelData.expires * 1000 > daily.clock.getTime() ? "≈ " + offer.modelData.estimate : "" }
+                    }
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    MarvinButton { text: "Открыть Steam"; onClicked: shell.go("modules", "steam") }
+                    MarvinButton { text: "Мониторинг"; onClicked: { shell.dotTab = 0; shell.go("modules", "dot") } }
+                    MarvinButton { text: "Инициатива Dot"; onClicked: { shell.dotTab = 4; shell.go("modules", "dot") } }
+                    MarvinButton { text: "К категориям"; variant: "link"; onClicked: { daily.selectedCategory = ""; shell.scrollBriefingTo(daily.wide ? articles : categoryGrid) } }
+                }
+            }
+            Card {
                 id: missing
-                visible: daily.selectedCategory !== "" && !daily.cards.some(c => c.category === daily.selectedCategory)
+                visible: daily.selectedCategory !== "" && daily.selectedCategory !== "steam" && !daily.cards.some(c => c.category === daily.selectedCategory)
                 Layout.fillWidth: true
                 Txt { strong: true; size: 22; text: Categories.label(daily.selectedCategory) || "" }
                 Txt { Layout.fillWidth: true; text: "В этой публикации нет наблюдений из выбранной категории." }
                 MarvinButton { text: "К категориям"; variant: "link"; onClicked: shell.scrollBriefingTo(daily.wide ? articles : categoryGrid) }
             }
             Card {
-                visible: !daily.cards.length
+                visible: !daily.cards.length && daily.selectedCategory !== "steam"
                 Layout.fillWidth: true
                 Glyph {
                     symbol: shell.waitingBriefing ? "timer" : "book-open"
@@ -574,6 +641,7 @@ ColumnLayout {
                         opacity: daily.revealAt(.71 + Math.min(index,6) * .022,.85 + Math.min(index,6) * .022)
                         transform: Translate { y: 16 * (1 - sourceTile.opacity) }
                         category: modelData
+                        steamStatus: daily.steamStatus
                         entry: daily.cards.find(c => c.category === modelData) || null
                         selected: daily.selectedCategory === category
                         onActivated: daily.selectCategory(modelData)

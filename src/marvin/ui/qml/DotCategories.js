@@ -71,3 +71,10 @@ var registration = {
     "subscription.storage_error":"Не удалось сохранить подписку на устройстве",
     "rpc.error":"Регистрация завершилась ошибкой"
 }
+
+function steamState(source, now) {
+    if (source?.deadline && now >= source.deadline * 1000 && source.state === "fresh") return "Пора обновить"
+    return ({disabled:"Выключено в Dot",stopped:"Модуль выключен",disconnected:"Нет подключения",
+        not_observed:"Ожидаем данные",unavailable:"Источник недоступен",permission_denied:"Нет прав чтения",
+        partial:"Часть данных",fresh:"Данные актуальны",stale:"Данные устарели"})[source?.state] || "Нет наблюдений"
+}

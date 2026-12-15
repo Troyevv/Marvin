@@ -47,10 +47,13 @@ def page(items, q, c, revision, now, secret):
 
 
 def source_status(db, c, source, now, app=0):
-    if source == "library" and c.profile.library and not c.sealed and not sync.status(db, c, source):
+    return describe(c, source, now, sync.status(db, c, source, app))
+
+
+def describe(c, source, now, row):
+    if source == "library" and c.profile.library and not c.sealed and not row:
         return m.Status(source="steam_web", state="invalid_credentials", reason="missing_key")
     enabled = getattr(c.profile, source, True)
-    row = sync.status(db, c, source, app)
     name = SOURCES[source]
     if not enabled or not row:
         return m.Status(source=name, state="not_observed" if enabled else "disabled")
@@ -214,6 +217,20 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
         if grant not in rights:
             raise ValueError("permission_denied")
 
+    # Build each source index at most once per projection. Never reuse observations across snapshots.
+    grouped = {}
+
+    def indexed(source, app):
+        if source not in grouped:
+            grouped[source] = {
+                row["app"]: row
+                for row in db.execute(
+                    "SELECT * FROM sync WHERE scope=? AND source=? AND region=?",
+                    (c.scope, source, sync.key(c, source)[-1]),
+                )
+            }
+        return describe(c, source, now, grouped[source].get(app))
+
     def state(source, app=0):
         s = source_status(db, c, source, now, app)
         states.append(s)
@@ -224,7 +241,7 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
         # without leaking the size or the AppIDs of an inaccessible collection.
         groups = {}
         for app_id in sorted(apps):
-            status = source_status(db, c, source, now, app_id)
+            status = indexed(source, app_id)
             key = (status.state, status.reason)
             prior = groups.get(key)
             if prior is None or (
@@ -237,8 +254,11 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
         states.extend(entries)
         return entries
 
+    library_status = source_status(db, c, "library", now)
+    wishlist_status = source_status(db, c, "wishlist", now)
+
     def allowed(source, grant):
-        if grant not in rights or not visible(source_status(db, c, source, now)):
+        if grant not in rights or not visible(library_status if source == "library" else wishlist_status):
             return {}
         return sync.members(db, c, source)
 
@@ -262,6 +282,8 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
                 "SELECT body FROM metadata WHERE scope=? AND app=? AND region=?", (c.scope, a, p.region)
             ).fetchone()
             meta = json.loads(row[0]) if row else {}
+            if meta.get("artwork"):
+                panel.setdefault("artwork", {})[f"steam:{a}"] = meta["artwork"]
             summaries[f"steam:{a}"] = {"title": meta.get("title") or member.get("title"), "cover": meta.get("cover")}
         panel["labels"] = summaries
 
@@ -285,19 +307,18 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
             cards = prices = 0
             if p.store:
                 for a, has_price in db.execute(
-                    "SELECT app,price IS NOT NULL FROM metadata WHERE scope=? AND region=?", (c.scope, p.region)
+                    "SELECT app,price IS NOT NULL FROM metadata WHERE scope=? AND region=?",
+                    (c.scope, p.region),
                 ):
                     cards += a in apps
                     prices += a in wished and has_price
             panel["coverage"] = {
-                "total": len(apps) if visible(source_status(db, c, "library", now)) or visible(
-                    source_status(db, c, "wishlist", now)
-                ) else None,
+                "total": len(apps) if visible(library_status) or visible(wishlist_status) else None,
                 "cards": cards,
                 "prices": prices,
-                "wishes": len(wished) if visible(source_status(db, c, "wishlist", now)) else None,
-                "owned": len(owned) if visible(source_status(db, c, "library", now)) else None,
-                "progress": sum(bool(visible(source_status(db, c, "progress", now, a))) for a in owned),
+                "wishes": len(wished) if visible(wishlist_status) else None,
+                "owned": len(owned) if visible(library_status) else None,
+                "progress": sum(bool(visible(indexed("progress", a))) for a in owned),
             }
         return result(
             m.Readiness(
@@ -382,7 +403,10 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
     store = (
         {
             r["app"]: r
-            for r in db.execute("SELECT * FROM metadata WHERE scope=? AND region=?", (c.scope, p.region))
+            for r in db.execute(
+                "SELECT * FROM metadata WHERE scope=? AND region=?" + (" AND app=?" if app else ""),
+                (c.scope, p.region, app) if app else (c.scope, p.region),
+            )
         }
         if p.store
         else {}
@@ -397,7 +421,7 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
         ev = Evidence(source="steam_store", observed_at=utc(row["observed"]), url=url) if row else None
         member = json.loads(owned[a]["body"]) if a in owned else {}
         web = (
-            Evidence(source="steam_web", observed_at=source_status(db, c, "library", now).observed_at)
+            Evidence(source="steam_web", observed_at=library_status.observed_at)
             if member
             else None
         )
@@ -429,7 +453,7 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
         if a in wished:
             added = json.loads(wished[a]["body"]).get("added")
             wish = Evidence(
-                source="steam_wishlist", observed_at=source_status(db, c, "wishlist", now).observed_at
+                source="steam_wishlist", observed_at=wishlist_status.observed_at
             )
         extra = {"display_estimate": fx.estimate(price, display)} if display else {}
         return m.WishlistGame(
@@ -448,6 +472,8 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
             require(WISHLIST)
         if app not in owned and app not in wished and not (WISHLIST in rights and app in store):
             raise ValueError("not_found")
+        if panel is not None and app in store:
+            panel["artwork"] = {q.game_key: json.loads(store[app]["body"]).get("artwork", [])}
         library = game(app, True) if app in owned else None
         if library:
             state("library")
@@ -567,6 +593,12 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
         reverse=q.direction == "desc" if library else q.sort in ("discount", "added"),
     )
     data, cursor = paginate([x[1] for x in known] + missing)
+    if panel is not None and p.store:
+        panel["artwork"] = {
+            item.metadata.game_key: json.loads(store[item.metadata.app_id]["body"]).get("artwork", [])
+            for item in data
+            if item.metadata.app_id in store
+        }
     if panel is not None and library:
         panel.update(facets)
         counts = {}

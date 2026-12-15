@@ -18,6 +18,7 @@ ColumnLayout {
         Layout.minimumWidth: 0
         hero: true
         implicitHeight: Math.max(!url ? 124 : steam.compact ? 180 : steam.showAchievements ? 198 : 248, titleBox.implicitHeight + 40)
+        large: steam.artFor(steam.gameKey, "game")
         url: detailPage.meta?.cover_url.value || ""
         ColumnLayout {
             id: titleBox
@@ -155,6 +156,7 @@ ColumnLayout {
                 SteamTitle {
                     size: 23
                     color: Theme.blue
+                    visible: detailPage.ach?.total.value > 0
                     text: (detailPage.ach?.unlocked.value ?? "—") + " из " + (detailPage.ach?.total.value ?? "—")
                 }
                 Txt {
@@ -302,7 +304,15 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 12
                     Txt {
+                        visible: !!steam.game.price?.value?.discount_pct && !!steam.game.price?.value?.reference
+                        font.strikeout: true
+                        text: S.money(steam.game.price?.value?.reference)
+                        color: Theme.muted
+                        size: 17
+                    }
+                    Txt {
                         size: 22
+                        color: steam.game.price?.value?.discount_pct ? Theme.green : Theme.text
                         strong: true
                         text: S.priceLabel(steam.game)
                     }
@@ -315,6 +325,9 @@ ColumnLayout {
                         text: S.estimate(steam.game, steam.dataSet.game?.display_fx, steam.clock)
                         color: Theme.muted
                     }
+                }
+                SteamNote {
+                    text: steam.profile.store && steam.game.metadata?.availability?.value === "released_unknown_price" ? "Steam не указал цену для выбранного региона." : ""
                 }
                 Flow {
                     Layout.fillWidth: true

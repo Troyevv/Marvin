@@ -5,6 +5,10 @@ import "Steam.js" as S
 
 ColumnLayout {
     id: library
+    function visibleApps() {
+        const first = Math.max(0, Math.floor((games.contentY - games.originY) / games.lineSize));
+        return rows.slice(first, first + Math.min(24, Math.ceil(games.height / games.lineSize) + 1)).map(g => g.metadata.app_id);
+    }
     objectName: "steamLibrary"
     readonly property var result: steam.dataSet.library
     readonly property var rows: result?.data || []
@@ -164,9 +168,10 @@ ColumnLayout {
             clip: true
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            readonly property int lineSize: steam.width >= 1060 ? 86 : 65
-            readonly property int lines: Math.max(3, Math.floor(((steam.viewport?.height || 720) - 355) / lineSize))
-            Layout.preferredHeight: Math.min(steam.compact ? 220 : lines * lineSize, Math.max(86, contentHeight))
+            readonly property int lineSize: steam.width >= 1060 ? 92 : 80
+            readonly property int lines: Math.max(3, Math.floor(((steam.viewport?.height || 720) - (steam.loadingGames ? 455 : 355)) / lineSize))
+            Layout.preferredHeight: Math.min(count, steam.compact ? 3 : lines) * lineSize
+            snapMode: ListView.SnapToItem
             model: library.rows
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: MarvinScrollBar {}
@@ -175,6 +180,7 @@ ColumnLayout {
                 id: gameRow
                 required property var modelData
                 width: games.width
+                height: games.lineSize
                 readonly property var meta: modelData.metadata
                 readonly property var count: library.result?.panel?.counts?.[meta.game_key]
                 readonly property string played: modelData.last_played_at.value ? S.stamp(modelData.last_played_at.value) : modelData.lifetime_minutes.value === 0 ? "Нет запусков" : "Нет данных"
@@ -184,6 +190,7 @@ ColumnLayout {
                     steam.openGame(meta.game_key);
                 }
                 SteamCover {
+                    large: steam.artFor(gameRow.meta.game_key, "library")
                     url: gameRow.meta.cover_url.value || ""
                     implicitWidth: steam.compact ? 62 : steam.width >= 1060 ? 144 : 100
                     implicitHeight: steam.compact ? 32 : steam.width >= 1060 ? 68 : 47
@@ -193,11 +200,15 @@ ColumnLayout {
                     spacing: 3
                     SteamTitle {
                         text: S.title(gameRow.meta)
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        ToolTip.visible: truncated && gameRow.hovered
+                        ToolTip.text: text
                         size: steam.compact ? 15 : 17
                     }
                     SteamNote {
                         text: steam.wide ? S.tags(gameRow.meta.genres.value) : gameRow.played
-                        maximumLineCount: 2
+                        maximumLineCount: 1
                         elide: Text.ElideRight
                     }
                 }
@@ -229,7 +240,7 @@ ColumnLayout {
                     Txt {
                         size: 14
                         color: gameRow.count ? Theme.text : Theme.muted
-                        text: gameRow.count ? (gameRow.count[0] ?? "—") + " / " + (gameRow.count[1] ?? "—") : "Нет данных"
+                        text: gameRow.count?.[1] === 0 ? "Нет достижений" : gameRow.count ? (gameRow.count[0] ?? "—") + " / " + (gameRow.count[1] ?? "—") : "Нет данных"
                     }
                     SteamProgress {
                         earned: gameRow.count?.[0]

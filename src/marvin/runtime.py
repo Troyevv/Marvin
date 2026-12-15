@@ -502,6 +502,7 @@ class Management:
         )
         ed = self.registry.modules.get("edgpt")
         data["sources"] = {
+            "steam": data["steam"]["state"],
             "system": self.registry.modules["system"].state,
             "edgpt": "unavailable" if ed is None else ed.state
             if ed.state != "running"

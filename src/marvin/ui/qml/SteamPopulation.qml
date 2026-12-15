@@ -14,7 +14,7 @@ ColumnLayout {
         Layout.fillWidth: true
         SteamNote {
             objectName: "steamBatchStatus"
-            text: steam.loadingGames ? S.populationStatus(batch.info) : steam.confirmLoad ? "Один проход по всей коллекции · " + batch.scopeText + ". Свежие данные будут использованы повторно. Загрузка может занять десятки минут. Можно перейти на другую страницу или остановить задание." : S.coverageText(batch.counts, steam.profile)
+            text: steam.loadingGames ? S.populationStatus(batch.info) : steam.confirmLoad ? "Один проход по всей коллекции · " + batch.scopeText + ". Свежие данные будут использованы повторно. После перезапуска в течение двух часов Marvin продолжит этот проход. Задание можно остановить." : S.coverageText(batch.counts, steam.profile)
             color: steam.loadingGames || steam.confirmLoad ? Theme.text : Theme.muted
         }
         RowLayout {
@@ -42,6 +42,12 @@ ColumnLayout {
                 onClicked: steam.confirmLoad = false
             }
         }
+    }
+    SteamNote {
+        visible: steam.loadingGames && batch.info?.total != null && batch.info?.store_remaining != null
+        text: visible ? [steam.profile.store ? "Карточки и цены · осталось " + batch.info.store_remaining : "",
+                        steam.profile.library ? "Достижения · осталось " + batch.info.achievements_remaining : ""].filter(Boolean).join("     ") : ""
+        color: Theme.blue
     }
     SteamProgress {
         earned: batch.info?.processed

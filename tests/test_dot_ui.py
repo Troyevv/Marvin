@@ -184,6 +184,14 @@ def exercise():
                     QTest.qWait(25)
                 # Keyboard toggles use the real grant/category UI. The categories
                 # shown locally and those granted to MCP remain independent.
+                page.setProperty("tab", 0)
+                QTest.qWait(35)
+                toggle = visual_item(window, "dotMonitorSteam")
+                for expected in (True, False):
+                    toggle.forceActiveFocus()
+                    QTest.keyClick(window, Qt.Key.Key_Space)
+                    QTest.qWait(35)
+                    assert panel.dot_data["preferences"]["steam_briefing"] == expected
                 page.setProperty("tab", 1)
                 QTest.qWait(35)
                 for category in ("steam", "system", "system"):
@@ -284,6 +292,24 @@ def exercise():
 
                 window.go("overview", "", 0)
                 assert not window.property("waitingBriefing")
+            # No published edition and no pre-seeded Steam story. The tile must still open real source details.
+            for profile in ("marvin", "covas"):
+                panel.preference("assistant", profile)
+                panel.dot_data["steam"] = {
+                    "state": "partial",
+                    "rows": [{"name": "library", "state": "fresh", "count": 244}],
+                }
+                panel.dotChanged.emit()
+                window.go("briefing", "", 0)
+                QTest.qWait(80)
+                tile = visual_item(window, "category-steam")
+                assert tile and tile.property("stateLabel") == "Часть данных"
+                tile.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key.Key_Return)
+                QTest.qWait(60)
+                assert visual_item(window, "dotSteamDetail")
+                window.go("overview", "", 0)
+            panel.dot_data.pop("steam")
             panel.dot_data["preferences"]["frequency"] = "new"
             window.afterStartup()
             assert window.property("page") == "overview"

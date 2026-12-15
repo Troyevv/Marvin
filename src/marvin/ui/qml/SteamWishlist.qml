@@ -6,6 +6,11 @@ import "Steam.js" as S
 ColumnLayout {
     id: wishlist
     objectName: "steamWishlist"
+    function visibleApps() {
+        const first = Math.max(0, Math.floor((offers.contentY - offers.originY) / offers.rowHeight));
+        const count = Math.ceil(offers.height / offers.rowHeight) + 1;
+        return (offers.model || []).slice(first, first + Math.min(count, 24)).map(g => g.metadata.app_id);
+    }
     spacing: 12
     readonly property var result: steam.dataSet.wishes
     property bool filters: false
@@ -209,6 +214,7 @@ ColumnLayout {
                 Accessible.name: S.title(modelData.metadata)
                 onClicked: steam.selectWish(modelData.metadata.game_key)
                 SteamCover {
+                    large: steam.artFor(row.modelData.metadata.game_key, "wishes")
                     url: row.modelData.metadata.cover_url.value || ""
                     implicitWidth: steam.compact ? 54 : 132
                     implicitHeight: steam.compact ? 27 : 62

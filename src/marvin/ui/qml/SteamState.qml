@@ -14,7 +14,9 @@ Card {
     readonly property bool waiting: !!steam.pending[section]
     readonly property bool disabled: !!flag && !steam.profile[flag]
     readonly property bool empty: !response?.data || response.data.length === 0
-    readonly property var issues: (response?.sources || []).filter(s => s.state !== "fresh" && s.state !== "disabled")
+    readonly property var sources: (response?.sources || []).filter(s =>
+        !(s.source === "steam_store" && steam.loadingGames && (steam.tasks.summary?.issues?.store || (s.state === "not_observed" && steam.profile.store))))
+    readonly property var issues: sources.filter(s => s.state !== "fresh" && s.state !== "disabled")
     readonly property bool partial: !disabled && !empty && !response?.error
     color: partial ? Qt.alpha(Theme.amber, .075) : Theme.surface
     visible: disabled || empty || issues.length > 0 || !!response?.error
@@ -30,7 +32,7 @@ Card {
         Layout.fillWidth: true
         columns: steam.compact ? 1 : 2
         SteamNote {
-            text: stateCard.disabled ? "Выберите источник в настройках Steam." : stateCard.response?.error || S.source(stateCard.response?.sources)
+            text: stateCard.disabled ? "Выберите источник в настройках Steam." : stateCard.response?.error || S.source(stateCard.sources)
             objectName: "steamSourceDetail"
             color: Theme.amber
         }

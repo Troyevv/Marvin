@@ -51,6 +51,7 @@ ColumnLayout {
             Layout.minimumWidth: 0
             Layout.preferredWidth: 6
             implicitHeight: Math.max(!url ? 142 : steam.compact ? 214 : 320, heroContent.implicitHeight + 44)
+            large: steam.artFor(overview.hero, steam.current ? "sessions" : overview.recent ? "library" : "wishes")
             url: steam.current ? steam.label(overview.hero).cover || "" : (overview.recent || overview.firstWish)?.cover_url?.value || ""
             ColumnLayout {
                 id: heroContent
@@ -145,6 +146,7 @@ ColumnLayout {
                     SteamCover {
                         implicitWidth: steam.compact ? 60 : 100
                         implicitHeight: steam.compact ? 30 : 47
+                        large: steam.artFor(entry.metadata.game_key, "wishes")
                         url: entry.metadata.cover_url.value || ""
                     }
                     ColumnLayout {
@@ -160,6 +162,15 @@ ColumnLayout {
                     }
                     ColumnLayout {
                         Txt {
+                            Layout.alignment: Qt.AlignRight
+                            visible: !!entry.price.value.reference
+                            text: S.money(entry.price.value.reference)
+                            font.strikeout: true
+                            size: 13
+                            color: Theme.muted
+                        }
+                        Txt {
+                            color: Theme.green
                             text: S.priceLabel(entry)
                             strong: true
                             size: steam.compact ? 14 : 16
@@ -252,6 +263,7 @@ ColumnLayout {
                     steam.go(4);
                 }
                 SteamCover {
+                    large: steam.artFor(updateRow.articleKey, "articles")
                     url: steam.label(updateRow.articleKey, "articles").cover || ""
                 }
                 ColumnLayout {

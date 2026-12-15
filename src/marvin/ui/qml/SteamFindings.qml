@@ -107,7 +107,7 @@ ColumnLayout {
                         }
                     }
                     SteamTitle {
-                        text: entry.modelData.title || "Находка Dot"
+                        text: [entry.item?.metadata?.title?.value, entry.modelData.title || "Находка Dot"].filter(Boolean).join(" · ")
                         size: steam.compact ? 20 : 25
                     }
                     SteamNote {
@@ -125,7 +125,7 @@ ColumnLayout {
                             color: Theme.green
                         }
                         Txt {
-                            visible: !!entry.item?.price?.value?.reference
+                            visible: !!entry.item?.price?.value?.discount_pct && !!entry.item?.price?.value?.reference
                             text: S.money(entry.item?.price?.value?.reference)
                             color: Theme.muted
                             font.strikeout: true
@@ -194,6 +194,7 @@ ColumnLayout {
                     visible: !entry.github && !!entry.item?.metadata.cover_url.value
                     hero: true
                     shade: false
+                    large: steam.artFor(entry.item?.metadata?.game_key, "wishes")
                     url: entry.item?.metadata.cover_url.value || ""
                     Layout.fillWidth: true
                     Layout.preferredWidth: 255

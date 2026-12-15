@@ -3,24 +3,23 @@ import QtQuick
 Item {
     id: artwork
     property string url: ""
-    property string key: ""
+    property var large: []
+    property var asset: ({})
     property bool hero: false
     property bool shade: hero
+    readonly property var choices: hero ? large.concat([url]) : [url].concat(large)
     implicitWidth: 100
     implicitHeight: 48
     function load() {
-        key = visible && url ? panel.steam.cover(url) : "";
+        asset = visible ? panel.steam.artwork(choices) : {};
     }
-    onKeyChanged: if (painting.available)
-        painting.display()
-    onUrlChanged: load()
-    onVisibleChanged: if (visible)
-        load()
-    Component.onCompleted: load()
+    onChoicesChanged: Qt.callLater(load)
+    onVisibleChanged: Qt.callLater(load)
+    Component.onCompleted: Qt.callLater(load)
     Connections {
         target: panel.steam
         function onCoverReady(value) {
-            if (value === artwork.url)
+            if (artwork.visible && artwork.choices.includes(value))
                 artwork.load();
         }
     }
@@ -29,13 +28,15 @@ Item {
     Canvas {
         id: painting
         anchors.fill: parent
+        readonly property string digest: artwork.asset.key || ""
+        onDigestChanged: if (available) display()
         property string loaded: ""
         property bool ready: false
         function display() {
             if (loaded)
                 unloadImage(loaded);
             ready = false;
-            loaded = artwork.key ? "image://steam/" + artwork.key : "";
+            loaded = digest ? "image://steam/" + digest : "";
             if (loaded)
                 loadImage(loaded);
             requestPaint();
@@ -64,11 +65,15 @@ Item {
             if (!ready)
                 return;
             const span = banner ? Math.min(w, Math.max(h * 2.14, w * .61)) : w;
-            // Steam Store header artwork uses the 460 × 215 aspect ratio.
-            const iw = Math.max(span, h * 460 / 215), ih = iw * 215 / 460;
-            ctx.drawImage(loaded, w - (span + iw) / 2, (h - ih) / 2, iw, ih);
+            const sourceWidth = artwork.asset.width, sourceHeight = artwork.asset.height;
+            if (!sourceWidth || !sourceHeight) return;
+            // Small assets stay at their native resolution even on a high-DPI display.
+            const scale = Math.min(1 / Screen.devicePixelRatio, Math.max(span / sourceWidth, h / sourceHeight));
+            const iw = sourceWidth * scale, ih = sourceHeight * scale;
+            const area = Math.min(span, iw);
+            ctx.drawImage(loaded, w - (area + iw) / 2 - (banner ? 0 : (w-area)/2), (h - ih) / 2, iw, ih);
             if (banner) {
-                const fade = ctx.createLinearGradient(w - span, 0, w, 0);
+                const fade = ctx.createLinearGradient(w - area, 0, w, 0);
                 fade.addColorStop(0, base);
                 fade.addColorStop(.28, Qt.alpha(base, w < 700 ? .94 : .77));
                 fade.addColorStop(.72, Qt.alpha(base, w < 700 ? .77 : .08));

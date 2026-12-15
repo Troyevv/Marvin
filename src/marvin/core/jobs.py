@@ -79,7 +79,27 @@ class Jobs:
             raise ValueError("unsupported")
         return self._submit(kind, key, plan, authorize, reuse_active=reuse_active)
 
-    def cancel_provider(self, kind):
+    def resume_provider(self, kind, plan, since):
+        """Reopen only the latest approved read after recover() or a normal shutdown."""
+
+        def resume(db):
+            row = db.execute(
+                "SELECT id,state,created,cancel_requested FROM jobs WHERE owner=? AND kind=? AND params=? "
+                "ORDER BY rowid DESC LIMIT 1",
+                (self.owner, kind, json.dumps(plan, sort_keys=True)),
+            ).fetchone()
+            if not row or row[1] not in ("queued", "interrupted"):
+                return
+            valid = since <= row[2] <= now() and not row[3]
+            db.execute(
+                "UPDATE jobs SET state=?,error=?,updated=? WHERE id=?",
+                ("queued" if valid else "cancelled", None if valid else "snapshot_expired", now(), row[0]),
+            )
+            audit(db, "job.resume" if valid else "job.cancel", row[0])
+
+        self.core.run(resume)
+
+    def cancel_provider(self, kind, *, preserve=None):
         """Withdraw queued and running reads when their trusted provider stops."""
         if kind not in self.handlers:
             return
@@ -87,8 +107,8 @@ class Jobs:
             rows = db.execute("UPDATE jobs SET cancel_requested=1,updated=?,"
                               "state=CASE WHEN state='queued' THEN 'cancelled' ELSE state END "
                               "WHERE owner=? AND kind=? AND cancel_requested=0 "
-                              "AND state IN ('queued','running') RETURNING id",
-                              (now(), self.owner, kind)).fetchall()
+                              "AND state IN ('queued','running') AND params<>? RETURNING id",
+                              (now(), self.owner, kind, json.dumps(preserve, sort_keys=True))).fetchall()
             for (identifier,) in rows:
                 audit(db, "job.cancel", identifier)
         self.core.run(withdraw)

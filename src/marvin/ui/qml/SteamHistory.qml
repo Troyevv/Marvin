@@ -200,8 +200,23 @@ GridLayout {
             size: 28
             color: Theme.blue
         }
-        SteamNote {
-            text: "Цена до скидки в Steam · " + (historyBox.price?.discount_pct ? S.money(historyBox.price.reference) : historyBox.price?.discount_pct === 0 ? "без скидки" : "нет данных")
+        Flow {
+            visible: !!historyBox.price?.discount_pct
+            Layout.fillWidth: true
+            spacing: 10
+            Txt {
+                visible: !!historyBox.price?.reference
+                text: S.money(historyBox.price?.reference)
+                font.strikeout: true
+                color: Theme.muted
+            }
+            Txt { text: S.money(historyBox.price?.current); strong: true; color: Theme.green }
+            Badge { text: "−" + (historyBox.price?.discount_pct || "") + " %"; ink: Theme.green }
+            Txt {
+                text: S.estimate(steam.detail === "game" ? steam.game : steam.wish, steam.detail === "game" ? steam.dataSet.game?.display_fx : steam.fx, steam.clock)
+                visible: !!text
+                color: Theme.muted
+            }
         }
         SteamNote {
             text: "Предыдущее наблюдение · " + (historyBox.price?.previous_observed ? S.stamp(historyBox.price.previous_observed_at) + " · " + S.money(historyBox.price.previous_observed) : "нет данных")

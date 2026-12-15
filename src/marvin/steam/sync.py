@@ -11,6 +11,7 @@ from . import sources
 from .descriptor import KINDS
 from .models import CURRENCIES, Evidence, Price, utc
 
+INTERVAL = 1.0
 HOUR = 3600
 DAY = 24 * HOUR
 PERIOD = {
@@ -46,7 +47,7 @@ def reserve(db, source, now):
         return row["due"]
     if count >= 3000:
         return (day + 1) * DAY
-    db.execute("INSERT OR REPLACE INTO budget VALUES (?,?,?,?)", (host, day, count + 1, now + 1))
+    db.execute("INSERT OR REPLACE INTO budget VALUES (?,?,?,?)", (host, day, count + 1, now + INTERVAL))
     return None
 
 
@@ -248,7 +249,12 @@ def save_store(db, c, app, now, raw, grant):
                 (now, now, *series, row["at"]),
             )
         else:
-            start = prior and prior.discount_pct == 0 and price.discount_pct > 0
+            start = (
+                prior
+                and prior.discount_pct == 0
+                and price.discount_pct is not None
+                and price.discount_pct > 0
+            )
             episode = uuid4().hex if start or not prior else row["episode"]
             db.execute(
                 "INSERT INTO prices VALUES (?,?,?,?,?,?,?,?,json_array(?))",

@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import fx
+from . import artwork, fx
 from .models import CURRENCIES, Evidence, Money, News, Tag, fact, utc
 
 
@@ -160,10 +160,7 @@ def store_item(raw, app, country):
         state = "coming_soon"
     elif soon is False and d.get("type") == "game" and genres is not None:
         state = "early_access" if any(t["id"] == 70 for t in genres) else "released"
-    cover = d.get("header_image", "")
-    u = urlsplit(cover)
-    if not (u.scheme == "https" and u.netloc.endswith(".steamstatic.com") and f"/apps/{app}/" in u.path):
-        cover = None
+    cover, large = artwork.assets(d)
     price = d.get("price_overview")
     availability = "coming_soon" if soon is True else "released_unknown_price" if soon is False else None
     offer = None
@@ -184,14 +181,17 @@ def store_item(raw, app, country):
 
         offer = dict(
             current=money("final"),
-            reference=money("initial"),
-            discount_pct=number(price["discount_percent"], 0, 100),
+            reference=money("initial") if price.get("initial") is not None else None,
+            discount_pct=number(price["discount_percent"], 0, 100)
+            if price.get("discount_percent") is not None
+            else None,
         )
         if soon is not True:
             availability = "paid"
     return dict(
         title=clean(d["name"]),
         cover=cover,
+        artwork=large,
         genres=genres,
         categories=tags("categories"),
         availability=availability,

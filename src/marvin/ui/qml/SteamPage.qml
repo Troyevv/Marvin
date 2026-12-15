@@ -115,6 +115,16 @@ ColumnLayout {
         }
         return true;
     }
+    function artFor(key, page) {
+        return dataSet[page]?.panel?.artwork?.[key] || [];
+    }
+    function visibleApps() {
+        if (detail === "game") return [Number(gameKey.slice(6))];
+        if (body.item?.visibleApps) return body.item.visibleApps();
+        if (tab !== 0) return [];
+        const ids = (dataSet.library?.data || []).slice(0, 4).concat((dataSet.wishes?.data || []).slice(0, 3));
+        return ids.map(g => g.metadata.app_id);
+    }
     function label(key, page) {
         return dataSet[page || "sessions"]?.panel?.labels?.[key] || {};
     }
@@ -237,6 +247,7 @@ ColumnLayout {
     }
     function gamePage(more) {
         let opts = {
+            panel: {},
             game_key: gameKey,
             include_achievements: true,
             include_price: true,
@@ -321,7 +332,8 @@ ColumnLayout {
         tell("");
         ask("sync", "sync", {
             target: target,
-            app_id: app || 0
+            app_id: app || 0,
+            options: target === "populate" ? {visible: visibleApps()} : {}
         });
     }
     function save(action, options, secret) {
@@ -396,13 +408,16 @@ ColumnLayout {
                 id: result.job_id,
                 target: request.target
             };
+            if (request.target === "populate" && tab === 6 && profile.library)
+                go(1);
             poll.restart();
         } else if (key === "job") {
             if (["running", "queued"].includes(result.state)) {
                 if (result.population) {
-                    const done = result.population.processed || 0;
+                    const done = (result.population.total || 0) * 2 - (result.population.store_remaining ?? result.population.remaining ?? 0) - (result.population.achievements_remaining ?? result.population.remaining ?? 0);
                     const prior = tasks.seen || 0;
-                    const update = done > 0 && (!prior || done - prior >= 10);
+                    const firstList = result.population.library_ready && !tasks.summary?.library_ready;
+                    const update = firstList || (done > 0 && (!prior || done - prior >= 10));
                     tasks = {id: result.job_id, target: "populate", summary: result.population,
                              seen: update ? done : prior};
                     if (update && !detail) {
@@ -444,7 +459,7 @@ ColumnLayout {
                 else {
                     result.data = previous.data.concat(result.data || []);
                     if (result.panel) {
-                        for (const field of ["labels", "counts"])
+                        for (const field of ["labels", "counts", "artwork"])
                             result.panel[field] = Object.assign({}, previous.panel?.[field], result.panel[field]);
                     }
                 }
@@ -476,10 +491,11 @@ ColumnLayout {
     }
     Timer {
         id: poll
-        interval: steam.loadingGames ? 1700 : 600
+        interval: steam.loadingGames && steam.tasks.summary?.total != null ? 1700 : 600
         onTriggered: if (steam.onScreen && steam.tasks.id && !steam.pending.job)
             steam.ask("job", "job", {
-                target: steam.tasks.id
+                target: steam.tasks.id,
+                options: steam.loadingGames ? {visible: steam.visibleApps()} : {}
             })
     }
     onOnScreenChanged: if (onScreen) {
