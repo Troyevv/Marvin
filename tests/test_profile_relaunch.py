@@ -32,7 +32,10 @@ class ProfileRelaunchTests(unittest.TestCase):
                 ),
                 route=Route(mode="http", host="127.0.0.1", port=proxy_port),
             )
-            save(profile, config)
+            save(profile, config.model_copy(update={
+                "client_path": str(base / "missing.exe"),
+                "route": config.route.model_copy(update={"mode": "socks5"}),
+            }))
             env = os.environ | {
                 "LOCALAPPDATA": str(base),
                 "MARVIN_RELAUNCH_DIR": str(base),

@@ -3,17 +3,19 @@ import QtQuick.Layouts
 
 ColumnLayout {
     spacing: 9
+    readonly property bool checking: panel.state.connection_check?.state === "checking"
+    readonly property var route: checking ? panel.state.connection_check.route : panel.state.settings?.route
     readonly property var timing: panel.connectionTiming || ({})
         Repeater {
             model: [
                 ["Локальный MCP", panel.state.mcp === "listening" ? "Доступен" : "Ожидание"],
                 ["Управляемый клиент", Theme.status(shell.tunnel.process)],
                 ["Версия клиента", shell.tunnel.client_version || "—"],
-                ["Маршрут", Theme.status(panel.state.settings?.route?.mode)],
+                [checking ? "Проверяемый маршрут" : "Сохранённый маршрут", Theme.status(route?.mode)],
                 ["Автоподключение", panel.state.settings?.connect_at_start ? "Включено" : "Выключено"],
                 ["Диагностический endpoint", shell.tunnel.admin_probe || "—"],
                 ["PID клиента", shell.tunnel.pid || "—"],
-                ["Адрес прокси", panel.state.settings?.route?.mode === "direct" ? "Напрямую" : (panel.state.settings?.route?.host || "") + ":" + (panel.state.settings?.route?.port || "")],
+                ["Адрес прокси", !route ? "—" : route.mode === "direct" ? "Напрямую" : route.host + ":" + route.port],
                 ["Порт прокси", Theme.status(shell.tunnel.proxy)],
                 ["Удалённый транспорт", shell.connectionLabel],
                 ["Успешный опрос OpenAI", Theme.observationTime(shell.tunnel.last_transport_poll)],
@@ -32,6 +34,12 @@ ColumnLayout {
                 label: modelData[0]
                 value: modelData[1]
             }
+        }
+        Pair {
+            visible: !!shell.tunnel.oauth
+            Layout.fillWidth: true
+            label: "OAuth / Harpoon"
+            value: (shell.tunnel.oauth || "—") + " · " + (shell.tunnel.harpoon || "—")
         }
         Pair {
             visible: timing.ui !== undefined

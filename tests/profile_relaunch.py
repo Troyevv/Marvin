@@ -195,6 +195,18 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
         previous = p.snapshot["tunnel"].get("pid")
         saved = []
         p.connectionSaved.connect(lambda: saved.append(True))
+        selected = str(Path(os.environ["MARVIN_TEST_TUNNEL_CLIENT"]).resolve())
+        if stage == "write":
+            click(w, "saveConnection")
+            wait(lambda: p.snapshot.get("connection_check", {}).get("state") == "error" and not p.busy)
+            assert not saved
+            assert p.snapshot["settings"]["route"]["mode"] == "socks5"
+            assert visual_item(w, "connection-route-http").property("selected")
+            assert p.snapshot["tunnel"]["process"] == "stopped"
+            p.selectedFile.emit(selected)
+        else:
+            assert p.snapshot["settings"]["client_path"] == selected
+            assert p.snapshot["settings"]["route"]["mode"] == "http"
         click(w, "saveConnection")
         wait(
             lambda: (
@@ -212,6 +224,9 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
                 and w.property("channel") == "connected"
             )
         )
+        assert saved == [True]
+        assert p.snapshot["settings"]["client_path"] == selected
+        assert p.snapshot["settings"]["route"]["mode"] == "http"
         if stage == "restore":
             assert p.snapshot["tunnel"]["pid"] == previous
             timing("reuse")
