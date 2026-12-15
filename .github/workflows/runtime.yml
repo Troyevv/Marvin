@@ -49,6 +49,7 @@ jobs:
       tree: ${{ steps.plan.outputs.tree }}
       base: ${{ steps.plan.outputs.base }}
       plan: ${{ steps.plan.outputs.plan }}
+      server_bundle: ${{ steps.plan.outputs.server_bundle }}
       clients: ${{ steps.plan.outputs.clients }}
       shadow: ${{ steps.shadow.outputs.artifact-id }}
     steps:
@@ -98,6 +99,11 @@ jobs:
             [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
             if ! git cat-file -e "$commit^{commit}"; then git fetch --no-tags --depth=1 --filter=blob:none origin "$commit"; fi
           done
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            if ! git diff --quiet "$BASE_SHA" HEAD -- src/marvin/server packaging/server; then
+              echo "server_bundle=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
           python3 -m unittest discover -s "${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci' || 'ci' }}" -v
           python3 "${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci/pr_scope.py' || 'ci/pr_scope.py' }}"
 
@@ -145,6 +151,16 @@ jobs:
         run: |
           bash packaging/server/deploy/build.sh "$RUNNER_TEMP/bundle"
           bash packaging/server/deploy/verify.sh "$RUNNER_TEMP/bundle"
+
+      - name: Keep the verified Server bundle for PR acceptance
+        if: needs.scope.outputs.server_bundle == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Marvin-Server-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bundle/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
   policy-compatibility:
     needs: scope
