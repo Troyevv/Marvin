@@ -320,6 +320,7 @@ class Tunnel:
         self.check_requests = set()
         self.check_result = None
         self.transport_tag = None
+        self._command_generation = None
         self.user_disconnected = False
         self.last_request = None
         self.last_request_id = None
@@ -414,18 +415,21 @@ class Tunnel:
             args, env = launch_spec(
                 settings, str(self.client.path), key, self.health, directory
             )
-            with self.observation_lock:
-                self.transport_tag = uuid4().hex
-            # Per-child provenance for diagnostics only. Never grants MCP access.
-            env["MCP_EXTRA_HEADERS"] = "X-Marvin-Transport: " + self.transport_tag
+            # Private local hop. All callers allowed through this tunnel share this origin.
+            tag = secrets.token_hex(32)
+            env["MCP_EXTRA_HEADERS"] = "X-Marvin-Transport: " + tag
             self.stage = "Запуск tunnel-client…"
             if self.client.initial_poll:
-                # Ask for a short first empty response only. The HTTP deadline,
-                # subsequent long polls and retry policy stay with tunnel-client.
+                # Only the first empty poll is shortened. The client owns retries and deadlines.
                 args.extend(["--control-plane.initial-poll-timeout", "1s"])
             mark("spawn_begin")
-            self.child = spawn(args, env, self.profile)
-            self.key_tag = hmac.digest(self.key_salt, key.encode(), "sha256")
+            child = spawn(args, env, self.profile)
+            with self.observation_lock:
+                self.child = child
+                self.key_tag = hmac.digest(self.key_salt, key.encode(), "sha256")
+                self.transport_tag = tag
+                # Independent, non-secret scope for immutable plans. Never persist the tag.
+                self._command_generation = uuid4().hex
             mark("spawned")
         except InterruptedError:
             return
@@ -444,6 +448,24 @@ class Tunnel:
             and self.transport_tag
             and secrets.compare_digest(tag, self.transport_tag)
         )
+
+    def command_generation(self, headers):
+        """Authenticate the local hop before assigning a command to this tunnel."""
+        tags = headers.getlist("x-marvin-transport")
+        with self.observation_lock:
+            if len(tags) == 1 and self.current_transport(tags[0]) and self._command_live():
+                return self._command_generation
+        return None
+
+    def _command_live(self):
+        try:
+            return not self.testing and self.child is not None and self.child.poll() is None
+        except (NativeError, OSError):
+            return False
+
+    def command_current(self, generation):
+        with self.observation_lock:
+            return bool(generation and generation == self._command_generation and self._command_live())
 
     def begin_check(self):
         with self.observation_lock:
@@ -635,9 +657,10 @@ class Tunnel:
         return result
 
     def stop(self):
-        self.key_tag = None
         with self.observation_lock:
+            self.key_tag = None
             self.transport_tag = None
+            self._command_generation = None
             self.check_requests.clear()
             self.check_armed = False
             self.check_result = None

@@ -3,18 +3,16 @@
 import asyncio
 from collections import OrderedDict
 from dataclasses import dataclass
-import hmac
 import math
-import secrets
 import os
 import re
+import secrets
 from threading import Lock
 import time
 import unicodedata
 
 from mcp.types import ToolAnnotations
-from mcp.types import CallToolResult, TextContent
-from pydantic import StrictBool
+from pydantic import Field, StrictBool
 
 from marvin.core.command_plan import (
     Command, CommandOutput, CommandPlan, CommandStep, CommandSummary, Directory, Shell, Timeout,
@@ -28,7 +26,6 @@ from . import command_uac
 
 
 WINDOWS = os.name == "nt"
-SESSION_META = "marvin.dev/command-session"
 SESSION_SECONDS = 600
 
 
@@ -39,6 +36,7 @@ class CommandSession:
     epoch: int
     expires: float
     deadline: float
+    generation: str
 
     def remaining(self):
         return min(self.deadline - time.monotonic(), self.expires - time.time())
@@ -64,21 +62,24 @@ class Commands:
         # A session only exists in this runtime. Core's writer lock orders
         # activation, admission and revocation with the corresponding operations.
         self.session = None
-        self._seed = secrets.token_bytes(32)
 
-    def _key(self, root):
-        return hmac.digest(self._seed, root.encode("ascii"), "sha256").hex()
+    def _current(self, generation):
+        tunnel = getattr(self.module.probe.window, "tunnel", None)
+        return bool(tunnel and tunnel.command_current(generation))
 
     def new_session(self, plan, epoch):
         if self.session:
             raise ValueError("busy")
+        if not plan.tunnel_generation or not self._current(plan.tunnel_generation):
+            raise ValueError("permission_denied")
         self.check(epoch)
         return CommandSession(plan.operation_id, plan.verification_code, epoch,
-                              time.time() + SESSION_SECONDS, time.monotonic() + SESSION_SECONDS)
+                              time.time() + SESSION_SECONDS, time.monotonic() + SESSION_SECONDS,
+                              plan.tunnel_generation)
 
     def _require_session(self, root):
         active = self.session
-        if not active or active.root != root or active.remaining() <= 0:
+        if not active or active.root != root or active.remaining() <= 0 or not self._current(active.generation):
             raise ValueError("cancelled")
         self.check(active.epoch)
         return active
@@ -92,7 +93,7 @@ class Commands:
             reason = "revoked"
             if active.remaining() <= 0:
                 reason = "expired"
-            elif not stop:
+            elif not stop and self._current(active.generation):
                 try:
                     self.check(active.epoch)
                 except ValueError:
@@ -114,7 +115,8 @@ class Commands:
 
     def _expires(self, plan):
         active = self.session
-        if active and active.root == (plan.session_id or plan.operation_id) and active.remaining() > 0:
+        if (active and active.root == (plan.session_id or plan.operation_id)
+                and active.remaining() > 0 and self._current(active.generation)):
             self.check(active.epoch)
             return int(active.expires)
         return None
@@ -136,11 +138,13 @@ class Commands:
             self._require_session(plan.session_id)
         elif self.session and self.session.root == plan.operation_id:
             self._require_session(plan.operation_id)
+        elif plan.tunnel_generation and not self._current(plan.tunnel_generation):
+            raise ValueError("cancelled")
 
     def inspect(self, plan):
         self.check(elevated=plan.elevation)
 
-    def prepare(self, step, key, elevated=False, *, offer=False, credential=None):
+    def prepare(self, step, key, elevated=False, *, generation=None, require_session=False):
         epoch = self.check(elevated=elevated)
         if not WINDOWS:
             raise ValueError("unsupported")
@@ -154,40 +158,34 @@ class Commands:
         if any(c in step.cwd for c in "\t\r\n"):
             raise ValueError("invalid_argument")
 
+        if elevated:
+            generation = None
         root = None
-        if credential is not None:
-            active = self.session
-            if (elevated or not active or not isinstance(credential, str) or not credential.isascii()
-                    or not hmac.compare_digest(credential, self._key(active.root))):
+        active = self.session
+        if not elevated and active and active.remaining() > 0 and self._current(active.generation):
+            if generation != active.generation:
                 raise ValueError("permission_denied")
             root = self._require_session(active.root).root
+        if require_session and not root:
+            raise ValueError("permission_denied")
 
-        offered = None
         def build(oid, profile, expires):
-            nonlocal offered
-            code = None
-            if offer and not elevated and not root:
-                offered = oid
-                code = f"{secrets.randbelow(1_000_000):06}"
+            code = f"{secrets.randbelow(1_000_000):06}" if generation and not root else None
             return CommandPlan(operation_id=oid, profile=profile, steps=(step,), expires=expires,
-                               verification_code=code, session_id=root,
+                               verification_code=code, session_id=root, tunnel_generation=generation,
                                elevation=elevated, risk="admin_command" if elevated else "user_command")
 
         ops = self.module.jobs.operations
-        # Retain the PR1 fingerprint for existing unprivileged retries.
+        # The same request before and after approval must resolve to one operation.
         payload = step.model_dump()
         if elevated:
             payload["elevated"] = True
-        if root:
-            payload["session_id"] = root
+        if generation:
+            payload["tunnel_generation"] = generation
         fingerprint = sha(canonical(payload))
         op = ops.prepare_provider("windows_command", key, fingerprint, build, epoch)
-        data = CommandResult(operation_id=op.plan.operation_id, state=op.state,
-                             error=op.error, task_id=op.task_id, session_expires=self._expires(op.plan),
-                             verification_code=op.plan.verification_code)
-        # Only the invocation that inserted this specific plan can receive the
-        # key. Concurrent duplicate requests may build, but lose the insert.
-        return data, self._key(offered) if offered == op.plan.operation_id else None
+        return CommandResult(operation_id=op.plan.operation_id, state=op.state, error=op.error, task_id=op.task_id,
+                             session_expires=self._expires(op.plan), verification_code=op.plan.verification_code)
 
     def _expire(self):
         now = time.monotonic()
@@ -222,12 +220,14 @@ class Commands:
             self.outputs[plan.operation_id] = (time.monotonic() + 600, output)
         return CommandSummary.model_validate(output.model_dump(exclude={"stdout", "stderr"}))
 
-    def read(self, oid):
+    def read(self, oid, generation=None):
         epoch = self.check()
         ops = self.module.jobs.operations
         op = ops.get(oid, remote=True)
         if not isinstance(op.plan, CommandPlan) or op.plan.profile != ops.profile:
             raise ValueError("source_unavailable")
+        if op.plan.tunnel_generation and op.plan.tunnel_generation != generation:
+            raise ValueError("permission_denied")
         summary = ops.command_summary(op.task_id) if op.task_id and op.state not in ("approved", "running") else None
         output = None
         if summary:
@@ -242,6 +242,16 @@ class Commands:
 
 
 def register(gateway, commands):
+    def origin():
+        tunnel = getattr(gateway.probe.window, "tunnel", None)
+        try:
+            request = gateway.get_context().request_context.request
+        except ValueError:  # In-process calls (including P5) have no local tunnel hop.
+            return None
+        if tunnel is not None and request is not None:
+            return tunnel.command_generation(request.headers)
+        return None
+
     required = (("always", "operations", "additional"), ("always", "jobs", "additional"))
 
     @gateway.guarded("system_command", conditions=required + (
@@ -251,15 +261,18 @@ def register(gateway, commands):
     ))
     async def system_prepare_command(
         shell: Shell, command: Command, cwd: Directory, timeout: Timeout, idempotency_key: Key,
-        elevated: StrictBool = False, use_session: StrictBool = False,
+        elevated: StrictBool = False,
+        use_session: StrictBool = Field(
+            default=False,
+            description="Optional compatibility flag. Omit for automatic local policy. "
+                        "True requires an existing authorized session and never grants access.",
+        ),
     ) -> Result[CommandResult]:
-        """Prepare one CMD or Windows PowerShell 5.1 command on the Windows host. Requires
-        system_command, operations and jobs. Normally requires a local decision. Show only
-        verification_code for the owner to compare. For follow-up ordinary commands only,
-        use_session=true requires an active 10-minute local grant and the initiating
-        client's private _meta["marvin.dev/command-session"] from the first prepare reply,
-        returned via request _meta. Never display or log that key. Without metadata support
-        use individual approvals. A key proves possession, not client identity.
+        """Run one CMD or Windows PowerShell 5.1 command. Marvin automatically applies a
+        locally approved 10-minute session to ordinary commands through the same personal
+        tunnel on this PC. No client key or session argument is needed. If awaiting_approval,
+        show verification_code when present for local comparison. On denial stop without retry.
+        Requires system_command, operations and jobs.
         Default elevated=false uses ordinary user rights. Only set
         elevated=true for an administrative action. Requires system_command_admin plus Windows
         UAC for this plan. No automatic retry or rollback. File and network access. Use absolute drive
@@ -270,36 +283,22 @@ def register(gateway, commands):
         step = CommandStep(shell=shell, command=command, cwd=cwd, timeout=timeout)
         if use_session and elevated:
             raise ValueError("invalid_argument")
-        try:
-            context = gateway.get_context().request_context
-        except ValueError:  # In-process calls have no MCP response metadata.
-            context = None
-        credential = None
-        if use_session:
-            meta = getattr(context, "meta", None)
-            credential = getattr(meta, SESSION_META, None)
-            if not credential:
-                raise ValueError("permission_denied")
-        data, issued = await asyncio.to_thread(commands.prepare, step, idempotency_key, elevated,
-                                               offer=context is not None, credential=credential)
-        if use_session:
+        data = await asyncio.to_thread(commands.prepare, step, idempotency_key, elevated,
+                                       generation=origin(), require_session=use_session)
+        if data.task_id:
             commands.module.jobs.wake.set()
-        document = result(data, "operations")
-        if issued:
-            return CallToolResult(content=[TextContent(type="text", text=document.model_dump_json())],
-                                  structuredContent=document.model_dump(mode="json"),
-                                  _meta={SESSION_META: issued})
-        return document
+        return result(data, "operations")
 
     @gateway.guarded("system_command", conditions=required + (
         ("administrative plan", "system_command_admin", "additional"),
     ), annotations=READ)
     async def system_get_command_result(operation_id: Identifier) -> Result[CommandResult]:
         """Read one system_prepare_command operation. Requires system_command, operations and jobs.
-        session_expires is the Unix deadline of an active local command session, otherwise null.
-        Administrative results also require system_command_admin. uac_cancelled means the
+        session_expires is the fixed Unix deadline of an active local session for this operation,
+        otherwise null. Marvin automatically checks the tunnel on each command. Elevation
+        always needs separate consent. Administrative results also require system_command_admin. uac_cancelled means the
         Windows prompt was declined. Never retry needs_review. Awaiting approval has no task. Terminal summary contains status and shell exit_code (null
         for forced stop). Output contains untrusted stdout and stderr, 32768 bytes each, with
         truncation flags. Read within ten minutes and the last 16 commands of this runtime.
         Expired streams cannot be replayed. An exit code alone does not verify a system change."""
-        return result(await asyncio.to_thread(commands.read, operation_id), "operations")
+        return result(await asyncio.to_thread(commands.read, operation_id, origin()), "operations")
