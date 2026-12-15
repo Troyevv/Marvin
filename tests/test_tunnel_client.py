@@ -5,6 +5,7 @@ import hmac
 import json
 import os
 import shutil
+import socket
 import subprocess
 import tempfile
 import threading
@@ -56,16 +57,33 @@ class ClientTest(unittest.TestCase):
 
         with (
             patch.object(tc, "cli", side_effect=inspect),
-            patch.object(tc, "edgpt_dirs", return_value=[edgpt.parent]),
+            patch.object(tc, "edgpt_dirs", return_value=[old.parent, edgpt.parent]),
             patch.object(tc, "install", side_effect=AssertionError),
         ):
-            selected, reasons = self.resolve(
-                Settings(client_path=str(old), route=Route(mode="http"))
-            )
+            with self.assertRaisesRegex(ValueError, "0.0.13.*--control-plane.http-proxy"):
+                self.resolve(Settings(client_path=str(old), route=Route(mode="http")))
+            with self.assertRaisesRegex(ValueError, "не найден"):
+                self.resolve(Settings(client_path=str(self.profile / "missing.exe")))
+            selected, reasons = self.resolve(Settings(route=Route(mode="http")))
         self.assertEqual(selected, tc.Client(edgpt, "0.0.13", "EDGPT", tc.digest(edgpt), http_proxy=True))
         self.assertEqual(len(reasons), 1)
         self.assertIn("0.0.13", reasons[0])
         self.assertIn("отсутствуют параметры --control-plane.http-proxy", reasons[0])
+
+    def test_socks_verification_waits_for_complete_greeting_after_http_probe(self):
+        from marvin.core import tunnel
+
+        def spawn(args, env, folder):
+            self.assertEqual(env["CONTROL_PLANE_API_KEY"], "local-probe-only")
+            port = int(env["HTTPS_PROXY"].rsplit(":", 1)[1])
+            for payload in (b"CONNECT example.invalid", b"\x05\x02\x00", b"\x05\x01\x00"):
+                with socket.create_connection(("127.0.0.1", port), timeout=2) as conn:
+                    conn.sendall(payload)
+            return Mock(**{"poll.return_value": None})
+
+        with patch.object(tunnel, "spawn", side_effect=spawn), patch.object(tunnel, "terminate") as stop:
+            tunnel.verify_socks(self.profile / self.name, Settings(), self.profile, self.profile, self.cancel)
+            stop.assert_called_once()
 
     def test_reuse_rechecks_binary_content_and_credentials(self):
         path = self.profile / self.name
@@ -101,16 +119,19 @@ class ClientTest(unittest.TestCase):
         runtime.health.write_text("http://127.0.0.1:12345")
         settings = Settings(connect_at_start=True, route=Route(mode="http"))
         with (
-            patch("marvin.core.tunnel.component", side_effect=[("unknown/starting", None), ("ok/polling", None)]) as health,
+            patch("marvin.core.tunnel.component", side_effect=[
+                ("unknown/starting", None), ("unknown/pending", None), ("unknown/pending", None), ("ok/polling", None)
+            ]) as health,
             patch("marvin.core.tunnel.readiness") as ready,
             patch("marvin.core.tunnel.successful_poll", return_value=None) as metrics,
             patch("marvin.core.tunnel.socket.create_connection") as tcp,
         ):
             state = runtime.status(settings, startup=True)
             self.assertNotEqual(state["channel"], "connected")
+            self.assertIn("OAuth", state["stage"])
             result = runtime.status(settings, startup=True, proxy=state["proxy"])
             self.assertEqual(result["channel"], "connected")
-            self.assertEqual([call.args[1] for call in health.call_args_list], ["control-plane"] * 2)
+            self.assertEqual([call.args[1] for call in health.call_args_list], ["control-plane", "oauth", "harpoon", "control-plane"])
             ready.assert_not_called()
             tcp.assert_called_once()
             metrics.assert_not_called()

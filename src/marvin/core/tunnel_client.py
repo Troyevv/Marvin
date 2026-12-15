@@ -169,6 +169,7 @@ def candidates(configured, name):
             else Path(shutil.which(configured) or configured),
             "настройки",
         )
+        return
     for folder in edgpt_dirs():
         yield folder / name, "EDGPT"
     for entry in os.get_exec_path():
@@ -277,17 +278,22 @@ def resolve(settings, profile, env, progress, cancel, previous=None):
                 reasons.append(f"Указанный файл {path.name} не найден.")
             continue
         path = path.resolve()
-        if path in seen or path == managed.resolve():
+        if path in seen or (path == managed.resolve() and source != "настройки"):
             continue
         seen.add(path)
         try:
             if system == "windows" and path.suffix.lower() != ".exe":
                 raise ValueError("Выберите исполняемый файл .exe.")
-            return checked(path, source, digest(path)), reasons
+            sha = digest(path)
+            if path == managed.resolve() and (system not in DIGESTS or sha != DIGESTS[system][1]):
+                raise ValueError("Контрольная сумма клиента Marvin не совпала.")
+            return checked(path, source, sha), reasons
         except OSError:
             reasons.append("Не удалось прочитать файл tunnel-client.")
         except ValueError as exc:
             reasons.append(str(exc))
+    if settings.client_path not in ("tunnel-client", "tunnel-client.exe", "@marvin"):
+        raise ValueError(" ".join(reasons) or "Выбранный клиент недоступен.")
     progress("Проверка клиента Marvin…", reasons)
     source = "кэш Marvin"
     try:
