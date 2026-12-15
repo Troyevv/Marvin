@@ -9,7 +9,7 @@ var states = {disabled:"Отключено",fresh:"Данные получены
     privacy_limited:"Доступ ограничен настройками Steam",invalid_credentials:"Проверьте ключ Steam Web API",
     unverified:"Данные не подтверждены",offline:"Нет связи с источником",rate_limited:"Лимит запросов"}
 var reasons = {store_unavailable:"Игра недоступна на этой витрине",http_429:"Steam ограничил частоту запросов",
-    http_error:"Ошибка сервиса Steam",network_error:"Не удалось связаться со Steam",invalid_snapshot:"Ответ неполный",
+    resource_unavailable:"Steam не предоставил данные этой игры",http_error:"Ошибка сервиса Steam",network_error:"Не удалось связаться со Steam",invalid_snapshot:"Ответ неполный",
     progress_not_visible:"Steam не открыл личный прогресс",missing_key:"Введите ключ Steam Web API",protected_key_unavailable:"Обновите сохранённый ключ",
     key_rejected:"Steam отклонил ключ",access_denied:"Steam ограничил доступ",host_backoff:"Ожидание разрешённого запроса",
     process_unconfirmed:"Откройте Steam и проверьте аккаунт и папки",ambiguous_empty_response:"Steam не подтвердил пустой список",

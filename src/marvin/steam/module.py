@@ -5,7 +5,6 @@ import hashlib
 import json
 import logging
 import os
-import threading
 import time
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -46,7 +45,8 @@ class Steam(Module):
         self.pending_requests = WeakValueDictionary()
         self.network = {host: asyncio.Semaphore(2) for host in ("web", *sync.HOST.values())}
         self.admission = {host: asyncio.Lock() for host in self.network}
-        self.dispatch = {host: threading.Lock() for host in self.network}
+        self.dispatch = {host: asyncio.Lock() for host in self.network}
+        self.requests = set()
         self.next_start = {}
         self.pace = {host: sync.Pace(host) for host in self.network}
         self.visible_apps = ()
@@ -116,9 +116,9 @@ class Steam(Module):
         await self.halt()
 
     async def halt(self):
-        for task in self.workers:
+        for task in (*self.workers, *self.requests):
             task.cancel()
-        await asyncio.gather(*self.workers, return_exceptions=True)
+        await asyncio.gather(*self.workers, *self.requests, return_exceptions=True)
         self.workers = []
         self.population = None
         self.visible_apps = ()
@@ -459,6 +459,14 @@ class Steam(Module):
         return {"processed": len(plan)}
 
     async def request(self, c, source, app, manual=False, populate=False):
+        task = asyncio.current_task()
+        self.requests.add(task)
+        try:
+            return await self._request(c, source, app, manual, populate)
+        finally:
+            self.requests.discard(task)
+
+    async def _request(self, c, source, app, manual=False, populate=False):
         # Identical requests share a result. Different apps may overlap only when a response
         # outlives the adaptive host reservation. Never hold the database across HTTP.
         same = self.pending_requests.setdefault((c.generation, source, app), asyncio.Lock())
@@ -508,28 +516,6 @@ class Steam(Module):
                         raise ValueError("source_unavailable")
                     await asyncio.sleep(max(0.02, wait))
 
-            cancelled = threading.Event()
-
-            def collect():
-                nonlocal started
-                try:
-                    key = c.secret() if source in sync.PRIVATE else None
-                except Exception:
-                    raise sources.Unavailable("invalid_credentials", "protected_key_unavailable") from None
-                # A WAL commit, key decryption or a busy executor can delay a reserved start.
-                # Apply only the remaining gap at the worker boundary, never holding the DB
-                # or locking another host. The next response can overlap this one.
-                with self.dispatch[host]:
-                    while (gap := self.next_start.get(host, 0) - time.monotonic()) > 0:
-                        if cancelled.wait(gap):
-                            return
-                    if cancelled.is_set():
-                        return
-                    self.current(c)
-                    started = time.monotonic()
-                    self.next_start[host] = started + pace.interval
-                return sources.fetch(source, c.profile, app, key, time.time())
-
             def commit(db, raw):
                 self.current(c)
                 sync.apply(db, c, source, app, time.time(), raw, self.grant)
@@ -537,13 +523,40 @@ class Steam(Module):
 
             started = time.monotonic()
             try:
-                raw = await asyncio.to_thread(collect)
+                try:
+                    key = await asyncio.to_thread(c.secret) if source in sync.PRIVATE else None
+                except Exception:
+                    raise sources.Unavailable("invalid_credentials", "protected_key_unavailable") from None
+                # Reservation and transport start can be separated by key decryption or WAL I/O.
+                # Serialize starts, not responses, and keep the host slot through HTTP teardown.
+                async def before_start():
+                    nonlocal started
+                    async with self.dispatch[host]:
+                        while (gap := self.next_start.get(host, 0) - time.monotonic()) > 0:
+                            await asyncio.sleep(gap)
+                        self.current(c)
+                        started = time.monotonic()
+                        self.next_start[host] = started + pace.interval
+
+                raw = await sources.fetch(source, c.profile, app, key, time.time(), before_start=before_start)
                 elapsed = time.monotonic() - started
-                await asyncio.to_thread(self.store.run, commit, raw)
+                # SQLite transactions cannot be cancelled once their worker starts. Join
+                # that bounded transaction before releasing ownership or closing the Store.
+                transaction = asyncio.create_task(asyncio.to_thread(self.store.run, commit, raw))
+                try:
+                    await asyncio.shield(transaction)
+                except asyncio.CancelledError:
+                    while not transaction.done():
+                        try:
+                            await asyncio.shield(transaction)
+                        except asyncio.CancelledError:
+                            continue
+                    # Retrieve failures too; stale connection checks roll back the transaction.
+                    transaction.result()
+                    raise
                 pace.observe(elapsed)
                 return
             except asyncio.CancelledError:
-                cancelled.set()
                 raise
             except sources.Unavailable as exc:
                 error = exc
@@ -565,6 +578,8 @@ class Steam(Module):
         ).fetchone()
 
     def due(self, db, c):
+        self.current(c)
+        sync.maintain(db, time.time())
         p = c.profile
         # Store and wishlist require an explicit local command, including whole-collection passes.
         items = []

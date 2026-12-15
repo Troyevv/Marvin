@@ -259,7 +259,7 @@ ColumnLayout {
             text: steam.pending.library ? "Загрузка…" : "Ещё игры"
             variant: "link"
             enabled: !steam.pending.library
-            visible: !!library.result?.next_cursor
+            visible: !!library.result?.next_cursor || !!library.result?.panel?.has_more
             onClicked: steam.library(true)
         }
     }

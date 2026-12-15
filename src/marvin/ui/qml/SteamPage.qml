@@ -154,8 +154,10 @@ ColumnLayout {
         if (key === "library" || key === "wishes") {
             const rows = dataSet[key]?.data || [];
             if (more === "refresh") {
-                if (rows.length > opts.limit && !detail && body.item?.visibleApps)
+                if (rows.length > opts.limit && !detail && body.item?.visibleApps) {
                     opts.panel.focus = visibleApps();
+                    opts.panel.shown = rows.map(g => g.metadata.app_id);
+                }
                 more = false;
             } else if (more) opts.panel.shown = rows.map(g => g.metadata.app_id);
         } else if (more && key !== "game")
@@ -463,9 +465,9 @@ ColumnLayout {
         else {
             const previous = dataSet[key];
             if (result.panel?.refresh && previous?.data && result.data) {
-                const updates = new Map(result.data.map(g => [g.metadata.game_key, g]));
-                result.data = previous.data.map(g => updates.get(g.metadata.game_key) || g);
-                result.next_cursor = previous.next_cursor;
+                const rows = new Map(previous.data.map(g => [g.metadata.app_id, g]));
+                for (const game of result.data) rows.set(game.metadata.app_id, game);
+                result.data = result.panel.order.map(id => rows.get(id)).filter(g => !!g);
                 for (const field of ["counts", "artwork"])
                     result.panel[field] = Object.assign({}, previous.panel?.[field], result.panel[field]);
             } else if (request.append && previous && (key === "findings" || result.data)) {

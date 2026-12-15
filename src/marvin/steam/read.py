@@ -604,18 +604,25 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
         reverse=q.direction == "desc" if library else q.sort in ("discount", "added"),
     )
     ordered = [x[1] for x in known] + missing
+    has_more = None
     if panel is not None:
-        # Keep each private reply bounded even after many pages. Reapply all permissions
-        # and filters before refreshing visible rows or skipping already displayed IDs.
+        # Refresh payloads remain bounded. IDs/order are authoritative for all loaded rows,
+        # including offscreen rows that no longer match the filter.
         shown = set(panel.pop("shown", ()))
         focus = set(panel.pop("focus", ()))
         if focus:
             panel["refresh"] = True
+            loaded = shown | focus
+            panel["order"] = [item.metadata.app_id for item in ordered if item.metadata.app_id in loaded]
+            has_more = any(item.metadata.app_id not in loaded for item in ordered)
             ordered = [item for item in ordered if item.metadata.app_id in focus]
         elif shown:
             ordered = [item for item in ordered if item.metadata.app_id not in shown]
     data, cursor = paginate(ordered)
     if panel is not None:
+        if panel.get("refresh"):
+            cursor = None
+        panel["has_more"] = has_more if has_more is not None else bool(cursor)
         panel["total"] = len(known) + len(missing)
     if panel is not None and p.store:
         panel["artwork"] = {

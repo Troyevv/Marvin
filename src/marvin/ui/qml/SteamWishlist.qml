@@ -286,7 +286,7 @@ ColumnLayout {
             }
         }
         SteamButton {
-            visible: !!wishlist.result?.next_cursor
+            visible: !!wishlist.result?.next_cursor || !!wishlist.result?.panel?.has_more
             text: "Ещё игры"
             variant: "link"
             enabled: !steam.pending.wishes
