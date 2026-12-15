@@ -330,8 +330,16 @@ class AcceptanceTest(unittest.TestCase):
         grant_ids = PolicyFiles(path, CATALOG.bindings).saved.grant_ids
         (source/'instance.json').write_text('fixture')
         (source/'key-tunnel_test.dpapi').write_bytes(b'sealed test bytes')
+        from marvin.core.config import Route, Settings, load, save
+        original = Settings(client_path="client23.exe", route=Route(mode="socks5"))
+        save(source, original)
         before = tx.inventory(source)
         session.copy_profile(source, target)
+        self.assertEqual(load(target), original)
+        selected = Settings(client_path="client13.exe", route=Route(mode="http"))
+        save(target, selected)
+        self.assertEqual(load(target), selected)
+        self.assertEqual(load(source), original)
         self.assertEqual(tx.inventory(source), before)
         self.assertFalse((target/'instance.json').exists())
         self.assertEqual((target/'key-tunnel_test.dpapi').read_bytes(), b'sealed test bytes')

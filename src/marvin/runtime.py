@@ -212,6 +212,8 @@ class Management:
 
     async def run_trial(self, cmd):
         # The active configuration and DPAPI blob are untouched until a successful poll.
+        changed_transport = (self.settings.route != cmd.settings.route
+                             or self.settings.client_path != cmd.settings.client_path)
         committed = verified = False
         probe = None
         sealed = base64.b64decode(cmd.sealed_key, validate=True)
@@ -233,9 +235,10 @@ class Management:
             with measure("disconnect"):
                 await self.disconnect()
             mark("stopped")
-            self.trial_status = {"state": "checking"}
+            self.trial_status = {"state": "checking", "route": cmd.settings.route.model_dump()}
             await asyncio.to_thread(self.tunnel.start, cmd.settings, self.trial_cancel, sealed)
-            self.trial_status["stage"] = "Клиент запущен. Ждём подтверждения связи с OpenAI…"
+            waiting = "Клиент запущен. Ждём подтверждения связи с OpenAI…"
+            self.trial_status["stage"] = waiting
             until = time.monotonic() + 45
             proxy = None
             while not self.trial_cancel.is_set():
@@ -243,6 +246,7 @@ class Management:
                 self.observed = state
                 if state["error"]:
                     raise ValueError(state["error"])
+                self.trial_status["stage"] = state.get("stage") or waiting
                 proxy = state.get("proxy")
                 if probe is None:
                     # Local list_tools does not depend on the long poll. Tool calls
@@ -263,6 +267,8 @@ class Management:
                         raise ValueError("Проверка инструментов Marvin не прошла.")
                     self.setup.local_ready = True
                 if time.monotonic() >= until:
+                    if state.get("control_plane") == "unknown/starting":
+                        raise ValueError(state.get("stage") or "Клиент не начал опрос OpenAI.")
                     raise ValueError("OpenAI не ответил. Проверьте интернет и выбранный маршрут.")
                 await asyncio.sleep(0.3)
             if self.trial_cancel.is_set():
@@ -305,6 +311,16 @@ class Management:
             self.tunnel.testing = False
             if verified:
                 self.connect(verified=True)
+            elif not committed and changed_transport:
+                # Keep the last verified profile intact. Never silently launch a
+                # different executable or route after rejecting an explicit edit.
+                self.tunnel.user_disconnected = True
+                self.trial_status["message"] = (
+                    "Проверка не пройдена. Изменения не сохранены. Туннель остановлен. "
+                    + self.trial_status.get("message", "Проверка прервана.")
+                )
+                if self.settings.tunnel_id == cmd.settings.tunnel_id:
+                    self.trial_status.update(route=cmd.settings.route.model_dump(), client_path=cmd.settings.client_path)
             elif not committed:
                 self.connect()
 
