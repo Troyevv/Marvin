@@ -129,7 +129,7 @@ ColumnLayout {
             SteamButton {
                 visible: !!steam.profile.wishlist
                 objectName: "steamWishSync"
-                text: "Обновить список"
+                text: "Только список"
                 glyph: "arrows-clockwise"
                 enabled: !steam.busy
                 onClicked: steam.sync("wishlist")
@@ -286,7 +286,7 @@ ColumnLayout {
         }
     }
     SteamNote {
-        text: steam.wish && !steam.wish.price.value ? "Выберите игру и обновите цену. Для неизвестного названия доступен номер игры в Steam." : ""
+        text: steam.wish && !steam.wish.price.value ? "Цена не подтверждена. Номер игры показан, если Steam ещё не передал название." : ""
     }
     SteamHistory {
         visible: !!steam.wish && !!steam.profile.store

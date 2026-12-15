@@ -67,7 +67,34 @@ function period(days) {
     start.setUTCDate(start.getUTCDate()-days+1)
     return {from:start.toISOString(),to:now.toISOString()}
 }
-function jobStatus(job) {
+function coverageText(c, p) {
+    if (!c || c.total == null) return p.wishlist ? "Желаемое загружается по вашей команде." : "Ожидаем библиотеку Steam."
+    const parts = []
+    if (p.store) {
+        parts.push("Карточки · " + c.cards + " из " + c.total)
+        if (c.wishes != null) parts.push("Цены в желаемом · " + c.prices + " из " + c.wishes)
+    } else parts.push("Витрина выключена. Для обложек и цен включите её в настройках.")
+    if (c.owned != null) parts.push("Личный прогресс · " + c.progress + " из " + c.owned)
+    return parts.join("     ")
+}
+function populationStatus(r) {
+    if (r?.total == null) return "Ожидаем списки игр…"
+    const parts = ["Обработано игр · " + r.processed + " из " + r.total, "Осталось · " + r.remaining]
+    if (r.failed) parts.push("С ошибками · " + r.failed)
+    if (r.deferred) parts.push("Отложено · " + r.deferred)
+    const labels = {library:"Библиотека",wishlist:"Желаемое",store:"Витрина",schema:"Каталог достижений",progress:"Личный прогресс"}
+    for (let k of Object.keys(r.issues || {})) parts.push((labels[k] || k) + " · ошибок " + r.issues[k])
+    return parts.join("    ")
+}
+function jobStatus(job, source) {
+    if (job.state === "succeeded") {
+        if (job.population) {
+            const partial = Object.keys(job.population.issues || {}).length > 0
+            return (partial ? "Данные получены частично. " : "Проверка завершена. ") + populationStatus(job.population)
+        }
+        if (source === "wishlist") return "Состав желаемого обновлён. Карточки и цены загружаются отдельно."
+        if (source === "library") return "Состав библиотеки обновлён. Данные игр загружаются отдельно."
+    }
     const details=Object.values(job.current_sources || {}).filter(x=>x.state!=="fresh")
     return details.length ? status(details) : ({succeeded:"Данные обновлены",cancelled:"Проверка отменена",
         interrupted:"Задание прервано",failed:"Не удалось обновить источник"})[job.state] || "Проверяем источник…"

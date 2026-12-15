@@ -28,7 +28,7 @@ ColumnLayout {
         text: "Аккаунт •••• " + (steam.profile.steam_id || "").slice(-4) + "  ·  " + S.countries[S.regions.indexOf(steam.profile.country)]
     }
     SteamNote {
-        text: steam.checking ? "Настройки сохранены. Ниже показан результат по каждому источнику. Желаемое и цены проверяются вручную. При ограничениях можно продолжать с доступными данными." : ""
+        text: steam.checking ? "Настройки сохранены. Состояние каждого источника показано ниже. Разрешения Dot и MCP не нужны для локальной загрузки." : ""
     }
     SteamButton {
         visible: steam.checking

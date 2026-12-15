@@ -22,6 +22,12 @@ ColumnLayout {
     property var dataSet: ({})
     property var pending: ({})
     property var tasks: ({})
+    property bool confirmLoad: false
+    readonly property var coverage: dataSet.status?.panel?.coverage
+    readonly property bool loadingGames: tasks.target === "populate"
+    function loadStatus() {
+        view("status", "status", {panel: {}});
+    }
     property var status: dataSet.status?.data || ({})
     property int tab: 0
     property string detail: ""
@@ -124,6 +130,7 @@ ColumnLayout {
         const entry = {
             ticket: panel.steam.send(action, args || {}, secret || ""),
             action: action,
+            target: args?.target,
             append: !!append
         };
         const map = Object.assign({}, pending);
@@ -269,6 +276,7 @@ ColumnLayout {
             findingSource = 0;
         }
         checking = false;
+        confirmLoad = false;
         tab = index;
         detail = "";
         activityKey = "";
@@ -286,7 +294,7 @@ ColumnLayout {
     function refresh() {
         if (!running || !connected)
             return;
-        view("status", "status", {});
+        loadStatus();
         if (detail === "game") {
             gamePage();
             activity();
@@ -348,11 +356,16 @@ ColumnLayout {
         }
         if (key === "settings") {
             config = result;
+            if (result.population && !tasks.id) {
+                tasks = {id: result.population, target: "populate"};
+                poll.restart();
+            }
             ready = true;
             if (connected)
                 refresh();
         } else if (key === "save") {
             const saved = request.action;
+            confirmLoad = false;
             dataSet = ({});
             tasks = ({});
             detail = "";
@@ -380,16 +393,33 @@ ColumnLayout {
             settings();
         } else if (key === "sync") {
             tasks = {
-                id: result.job_id
+                id: result.job_id,
+                target: request.target
             };
             poll.restart();
         } else if (key === "job") {
             if (["running", "queued"].includes(result.state)) {
+                if (result.population) {
+                    const done = result.population.processed || 0;
+                    const prior = tasks.seen || 0;
+                    const update = done > 0 && (!prior || done - prior >= 10);
+                    tasks = {id: result.job_id, target: "populate", summary: result.population,
+                             seen: update ? done : prior};
+                    if (update && !detail) {
+                        loadStatus();
+                        if ((tab === 0 || tab === 1) && !pending.library && (dataSet.library?.data?.length || 0) <= 18)
+                            library();
+                        if ((tab === 0 || tab === 2) && !pending.wishes && (dataSet.wishes?.data?.length || 0) <= 14)
+                            wishes();
+                    }
+                }
                 poll.restart();
                 return;
             }
+            const source = tasks.target;
             tasks = ({});
-            tell(S.jobStatus(result), result.state !== "succeeded");
+            const partial = result.population && Object.keys(result.population.issues || {}).length > 0;
+            tell(S.jobStatus(result, source), result.state !== "succeeded" || partial);
             refresh();
             // An explicit Store/achievement check can change the list behind the card.
             if (detail === "game") {
@@ -446,8 +476,8 @@ ColumnLayout {
     }
     Timer {
         id: poll
-        interval: 600
-        onTriggered: if (steam.onScreen && steam.tasks.id)
+        interval: steam.loadingGames ? 1700 : 600
+        onTriggered: if (steam.onScreen && steam.tasks.id && !steam.pending.job)
             steam.ask("job", "job", {
                 target: steam.tasks.id
             })
@@ -466,7 +496,7 @@ ColumnLayout {
             if (steam.profile.activity && !steam.pending.sessions && (steam.detail === "game" || steam.tab === 0 || steam.tab === 3) && steam.sessions.length <= 20)
                 steam.activity();
             if (!steam.pending.status && !steam.detail && (steam.tab === 0 || steam.tab === 6))
-                steam.view("status", "status", {});
+                steam.loadStatus();
         }
     }
     onRunningChanged: {
@@ -541,7 +571,7 @@ ColumnLayout {
         onPick: i => steam.go(i)
     }
     RowLayout {
-        visible: !!steam.notice || steam.busy
+        visible: !!steam.notice || (steam.busy && !steam.loadingGames)
         Layout.fillWidth: true
         Glyph {
             visible: steam.busy
@@ -562,6 +592,9 @@ ColumnLayout {
             variant: "link"
             onClicked: steam.tell("")
         }
+    }
+    SteamPopulation {
+        visible: steam.connected && steam.running && (steam.loadingGames || (!steam.detail && [0, 1, 2, 6].includes(steam.tab) && !!(steam.profile.library || steam.profile.wishlist)))
     }
     Card {
         border.width: 0

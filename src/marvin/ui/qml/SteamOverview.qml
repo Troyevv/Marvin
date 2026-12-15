@@ -50,8 +50,8 @@ ColumnLayout {
             Layout.fillHeight: true
             Layout.minimumWidth: 0
             Layout.preferredWidth: 6
-            implicitHeight: Math.max(steam.compact ? 214 : 320, heroContent.implicitHeight + 44)
-            url: steam.current ? steam.label(overview.hero).cover || "" : overview.recent?.cover_url?.value || overview.firstWish?.cover_url.value || ""
+            implicitHeight: Math.max(!url ? 142 : steam.compact ? 214 : 320, heroContent.implicitHeight + 44)
+            url: steam.current ? steam.label(overview.hero).cover || "" : (overview.recent || overview.firstWish)?.cover_url?.value || ""
             ColumnLayout {
                 id: heroContent
                 anchors.left: parent.left
@@ -175,7 +175,7 @@ ColumnLayout {
             }
             SteamNote {
                 visible: !overview.discounts.length
-                text: !steam.profile.wishlist ? "Список желаемого отключён" : !steam.profile.store ? "Витрина отключена" : !steam.dataSet.wishes?.data ? "Список ещё не получен" : "По доступным ценам скидок не найдено."
+                text: !steam.profile.wishlist ? "Список желаемого отключён" : !steam.profile.store ? "Витрина отключена" : !steam.dataSet.wishes?.data ? "Список ещё не получен" : !steam.coverage?.prices ? "Нет подтверждённых цен в желаемом." : "По доступным ценам скидок не найдено."
             }
             Item {
                 Layout.fillHeight: true

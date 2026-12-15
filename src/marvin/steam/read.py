@@ -279,12 +279,32 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
             raise ValueError("invalid_argument")
         start, end = (q.start.timestamp(), q.to.timestamp()) if q.start else (0, now + 1)
     if type(q) is tools.Empty:
+        if panel is not None:
+            # Whole visible collections, independent of the page, search and sale filter.
+            apps = owned.keys() | wished.keys()
+            cards = prices = 0
+            if p.store:
+                for a, has_price in db.execute(
+                    "SELECT app,price IS NOT NULL FROM metadata WHERE scope=? AND region=?", (c.scope, p.region)
+                ):
+                    cards += a in apps
+                    prices += a in wished and has_price
+            panel["coverage"] = {
+                "total": len(apps) if visible(source_status(db, c, "library", now)) or visible(
+                    source_status(db, c, "wishlist", now)
+                ) else None,
+                "cards": cards,
+                "prices": prices,
+                "wishes": len(wished) if visible(source_status(db, c, "wishlist", now)) else None,
+                "owned": len(owned) if visible(source_status(db, c, "library", now)) else None,
+                "progress": sum(bool(visible(source_status(db, c, "progress", now, a))) for a in owned),
+            }
         return result(
             m.Readiness(
                 library=[state("library")] if LIBRARY in rights else None,
                 activity=[state("activity")] if ACTIVITY in rights else None,
                 wishlist=[state("wishlist")] if WISHLIST in rights else None,
-                store=summary("store", wished) if WISHLIST in rights else None,
+                store=summary("store", apps if panel is not None else wished) if WISHLIST in rights else None,
                 news=summary("news", set(owned) | set(wished) | set(p.interests)) if NEWS in rights else None,
                 country=p.country if WISHLIST in rights else None,
                 language=p.language if WISHLIST in rights else None,

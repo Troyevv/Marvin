@@ -17,7 +17,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         hero: true
-        implicitHeight: Math.max(steam.compact ? 180 : steam.showAchievements ? 198 : 248, titleBox.implicitHeight + 40)
+        implicitHeight: Math.max(!url ? 124 : steam.compact ? 180 : steam.showAchievements ? 198 : 248, titleBox.implicitHeight + 40)
         url: detailPage.meta?.cover_url.value || ""
         ColumnLayout {
             id: titleBox

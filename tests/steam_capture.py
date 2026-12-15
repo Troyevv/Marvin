@@ -207,6 +207,7 @@ def capture(folder, theme):
     asyncio.run(case.asyncSetUp())
     seed(case)
     mutations = []
+    batch_checks = []
     kind = "deal"
 
     def request(profile, op, **args):
@@ -234,8 +235,17 @@ def capture(folder, theme):
         if cmd.action in ("connect", "disconnect", "sync", "key", "clear", "fx"):
             mutations.append(cmd.action)
         if cmd.action == "sync":
+            if cmd.target == "populate":
+                batch_checks.clear()
+                return {"job_id": "populate"}
             return {"job_id": "synthetic"}
         if cmd.action == "job":
+            if cmd.target == "populate":
+                batch_checks.append(True)
+                running = len(batch_checks) == 1
+                report = dict(processed=4 if running else 6, total=6, remaining=2 if running else 0,
+                              failed=1, deferred=0, issues={"store": 1})
+                return dict(job_id="populate", state="running" if running else "succeeded", population=report)
             assert cmd.target == "synthetic"
             return {"state": "succeeded"}
         return asyncio.run(case.service.command(cmd))
@@ -450,6 +460,26 @@ def capture(folder, theme):
                     wait(850)
                     settle()
                     assert mutations[-1] == "sync" and not page.property("busy")
+                    assert "Состав желаемого" in page.property("notice")
+                    before = len(mutations)
+                    press("steamPopulate")
+                    assert page.property("confirmLoad") and len(mutations) == before
+                    press("steamPopulate")
+                    settle()
+                    assert page.property("loadingGames")
+                    for _ in range(60):
+                        wait(100)
+                        if "4 из 6" in find("steamBatchStatus").property("text"):
+                            break
+                    assert "Осталось · 2" in find("steamBatchStatus").property("text")
+                    for _ in range(60):
+                        wait(100)
+                        if not page.property("busy"):
+                            break
+                    assert not page.property("busy") and page.property("warning")
+                    assert "частично" in page.property("notice")
+                    assert "6 из 6" in page.property("notice")
+                    page.tell("", False)
                 if i == 4:
                     assert "Часть игр" in find("steamSourceDetail").property("text")
                 if i == 5:
