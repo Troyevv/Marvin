@@ -1,6 +1,7 @@
 """Selection, capability diagnostics and the trust boundary for automatic installs."""
 
 import hashlib
+import hmac
 import json
 import os
 import shutil
@@ -14,7 +15,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from marvin.core import tunnel_client as tc
-from marvin.core.config import Route, Settings, load
+from marvin.core.config import Route, Settings, load, save
 from marvin.core.tunnel import Tunnel, client_environment
 from marvin.ui.panel import RuntimePanel
 
@@ -61,10 +62,58 @@ class ClientTest(unittest.TestCase):
             selected, reasons = self.resolve(
                 Settings(client_path=str(old), route=Route(mode="http"))
             )
-        self.assertEqual(selected, tc.Client(edgpt, "0.0.13", "EDGPT"))
+        self.assertEqual(selected, tc.Client(edgpt, "0.0.13", "EDGPT", tc.digest(edgpt), http_proxy=True))
         self.assertEqual(len(reasons), 1)
         self.assertIn("0.0.13", reasons[0])
         self.assertIn("отсутствуют параметры --control-plane.http-proxy", reasons[0])
+
+    def test_reuse_rechecks_binary_content_and_credentials(self):
+        path = self.profile / self.name
+        path.write_bytes(b"first")
+        settings = Settings(client_path=str(path), tunnel_id="tunnel_test", connect_at_start=True)
+        save(self.profile, settings)
+        runtime = Tunnel(self.profile, 8765, "saved")
+        runtime.key_tag = hmac.digest(runtime.key_salt, b"saved", "sha256")
+        with patch.object(tc, "inspect_client", return_value=tc.Client(path, "test", "настройки")) as inspect:
+            runtime.client, _ = self.resolve(settings)
+            self.assertTrue(runtime.same_client(settings, b""))
+            with patch("marvin.core.tunnel.read_key", side_effect=["saved", "changed"]):
+                self.assertFalse(runtime.same_client(settings, b"new blob"))
+            runtime.fallback_key = "rotated"
+            self.assertFalse(runtime.same_client(settings, b""))
+            runtime.fallback_key = "saved"
+            def again():
+                return tc.resolve(settings, self.profile, self.env, Mock(), self.cancel, runtime.client)[0]
+            self.assertEqual(again(), runtime.client)
+            inspect.assert_called_once()
+            stamp = path.stat().st_mtime_ns
+            path.write_bytes(b"other")
+            os.utime(path, ns=(stamp, stamp))
+            self.assertFalse(runtime.same_client(settings, b""))
+            self.assertNotEqual(again().sha256, runtime.client.sha256)
+            self.assertEqual(inspect.call_count, 2)
+
+    def test_startup_defers_secondary_probes_and_requires_remote_confirmation(self):
+        runtime = Tunnel(self.profile, 8765, "")
+        runtime.child = Mock(pid=123)
+        runtime.child.poll.return_value = None
+        runtime.health = self.profile / "health.url"
+        runtime.health.write_text("http://127.0.0.1:12345")
+        settings = Settings(connect_at_start=True, route=Route(mode="http"))
+        with (
+            patch("marvin.core.tunnel.component", side_effect=[("unknown/starting", None), ("ok/polling", None)]) as health,
+            patch("marvin.core.tunnel.readiness") as ready,
+            patch("marvin.core.tunnel.successful_poll", return_value=None) as metrics,
+            patch("marvin.core.tunnel.socket.create_connection") as tcp,
+        ):
+            state = runtime.status(settings, startup=True)
+            self.assertNotEqual(state["channel"], "connected")
+            result = runtime.status(settings, startup=True, proxy=state["proxy"])
+            self.assertEqual(result["channel"], "connected")
+            self.assertEqual([call.args[1] for call in health.call_args_list], ["control-plane"] * 2)
+            ready.assert_not_called()
+            tcp.assert_called_once()
+            metrics.assert_not_called()
 
     def test_required_options_follow_the_route(self):
         def cli(path, args, env):

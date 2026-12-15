@@ -9,7 +9,12 @@ GridLayout {
     rowSpacing: 16
     property bool loaded: false
     property bool edited: false
-    readonly property bool installed: !!panel.state.onboarding?.installed
+    property bool submitted: false
+    function edit() {
+        edited = true;
+        submitted = false;
+    }
+    readonly property bool installed: !!panel.state.onboarding?.installed || !!panel.prTestLabel
     readonly property bool changingRecipient: installed && !!panel.state.settings?.tunnel_id &&
         tunnelId.text.trim() !== panel.state.settings.tunnel_id
     property string savedSignature: ""
@@ -22,6 +27,7 @@ GridLayout {
         host.text = s.route.host;
         port.text = String(s.route.port);
         tunnelId.text = s.tunnel_id;
+        managed.checked = s.client_path === "@marvin";
         client.text = ["tunnel-client", "@marvin"].includes(s.client_path) ? "" : s.client_path;
         savedSignature = JSON.stringify(s);
         loaded = true;
@@ -33,13 +39,18 @@ GridLayout {
             connection.fill();
         }
         function onConnectionSaved() {
-            key.clear();
-            connection.edited = false;
-            connection.savedSignature = "";
+            if (connection.submitted) {
+                key.clear();
+                connection.submitted = false;
+                connection.edited = false;
+                // Keep the draft while the runtime still publishes the previous settings.
+                connection.savedSignature = JSON.stringify(panel.state.settings);
+            }
         }
         function onSelectedFile(path) {
+            managed.checked = false;
             client.text = path;
-            connection.edited = true;
+            connection.edit();
         }
     }
     Card {
@@ -60,7 +71,7 @@ GridLayout {
         }
         Entry {
             id: tunnelId
-            onTextEdited: connection.edited = true
+            onTextEdited: connection.edit()
             objectName: "connection-tunnelId"
             Layout.fillWidth: true
             placeholderText: "Tunnel ID · tunnel_…"
@@ -73,7 +84,7 @@ GridLayout {
         }
         Entry {
             id: key
-            onTextEdited: connection.edited = true
+            onTextEdited: connection.edit()
             objectName: "connection-key"
             Layout.fillWidth: true
             placeholderText: "Ключ туннеля · пусто для сохранённого ключа"
@@ -81,7 +92,9 @@ GridLayout {
             Accessible.name: "Ключ туннеля"
         }
         Disclosure {
-            Layout.fillWidth: true; title: "Маршрут и прокси"; expanded: connection.mode !== "direct"
+            expanded: (panel.state.settings?.route?.mode || "direct") !== "direct"
+            Layout.fillWidth: true
+            title: "Маршрут и прокси"
             GridLayout {
                 Layout.fillWidth: true
                 columns: connection.width < 600 ? 1 : 3
@@ -89,34 +102,44 @@ GridLayout {
                 columnSpacing: 8
                 Repeater {
                     model: [["direct", "Напрямую", "Без прокси"], ["http", "HTTP-прокси", "Через HTTP(S)"], ["socks5", "SOCKS5", "Локальный прокси"]]
-                    Card {
+                    MarvinButton {
+                        id: route
                         required property var modelData
+                        objectName: "connection-route-" + modelData[0]
                         Layout.fillWidth: true
-                        Layout.minimumHeight: 82
-                        pad: 10
-                        spacing: 2
-                        color: connection.mode === modelData[0] ? "#202638" : Theme.surface
-                        border.color: connection.mode === modelData[0] ? Theme.blue : Theme.border
-                        MarvinButton {
-                            text: modelData[1]
-                            variant: "link"
-                            typeSize: 14
-                            selected: connection.mode === modelData[0]
-                            onClicked: {
-                                connection.mode = modelData[0];
-                                connection.edited = true;
+                        Layout.minimumHeight: Math.max(82, contentItem.implicitHeight + 20)
+                        padding: 10
+                        horizontalPadding: 10
+                        text: modelData[1]
+                        selected: connection.mode === modelData[0]
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.checked: selected
+                        Accessible.description: modelData[2]
+                        background: Rectangle {
+                            radius: 12
+                            color: route.down ? Theme.pressed : route.selected ? Theme.selected :
+                                   route.hovered ? Theme.hover : Theme.surface
+                            border.color: route.selected || route.visualFocus ? Theme.blue : Theme.border
+                            border.width: route.visualFocus ? 2 : 1
+                        }
+                        contentItem: ColumnLayout {
+                            spacing: 2
+                            Txt {
+                                Layout.fillWidth: true
+                                text: route.text
+                                color: Theme.blue
+                                size: 14
+                            }
+                            Txt {
+                                Layout.fillWidth: true
+                                text: route.modelData[2]
+                                color: Theme.muted
+                                size: 12
                             }
                         }
-                        Txt {
-                            text: modelData[2]
-                            color: Theme.muted
-                            size: 12
-                        }
-                        TapHandler {
-                            onTapped: {
-                                connection.mode = modelData[0];
-                                connection.edited = true;
-                            }
+                        onClicked: {
+                            connection.edit();
+                            connection.mode = modelData[0];
                         }
                     }
                 }
@@ -126,14 +149,14 @@ GridLayout {
                 Layout.fillWidth: true
                 Entry {
                     id: host
-                    onTextEdited: connection.edited = true
+                    onTextEdited: connection.edit()
                     objectName: "connection-host"
                     Layout.fillWidth: true
                     placeholderText: "Адрес прокси"
                 }
                 Entry {
                     id: port
-                    onTextEdited: connection.edited = true
+                    onTextEdited: connection.edit()
                     objectName: "connection-port"
                     Layout.preferredWidth: 78
                     placeholderText: "Порт"
@@ -147,11 +170,19 @@ GridLayout {
         Disclosure {
             Layout.fillWidth: true
             title: "Расположение tunnel-client"
+            CheckBox {
+                id: managed
+                palette.windowText: Theme.text
+                objectName: "connection-managed"
+                text: "Проверенный клиент Marvin 0.0.21"
+                onToggled: connection.edit()
+            }
             RowLayout {
                 Layout.fillWidth: true
                 Entry {
                     id: client
-                    onTextEdited: connection.edited = true
+                    enabled: !managed.checked
+                    onTextEdited: connection.edit()
                     objectName: "connection-client"
                     placeholderText: "Автоматический подбор клиента"
                     Layout.fillWidth: true
@@ -190,9 +221,10 @@ GridLayout {
                 variant: "primary"
                 enabled: connection.loaded && !!panel.state.settings && !panel.action && (!connection.changingRecipient || replaceRecipient.checked) && panel.state.connection_check?.state !== "checking"
                 onClicked: {
+                    connection.submitted = true;
                     const fields = {
                         tunnel_id: tunnelId.text.trim(),
-                        client_path: client.text.trim() || (panel.state.settings?.client_path === "@marvin" ? "@marvin" : "tunnel-client"),
+                        client_path: managed.checked ? "@marvin" : (client.text.trim() || "tunnel-client"),
                         route: {
                             mode: connection.mode,
                             host: host.text.trim(),

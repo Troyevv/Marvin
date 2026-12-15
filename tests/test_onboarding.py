@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from marvin.codex import installation
 from marvin.codex.setup import Setup, TEST_PROMPT
 from marvin.core.component import Components
-from marvin.core.config import Settings, key_path, load, repair_settings, save
+from marvin.core.config import Route, Settings, key_path, load, repair_settings, save
 from marvin.core.onboarding import ConnectionCommit, Onboarding, recover_connection
 from marvin.core.tunnel import Tunnel
 from marvin.runtime import Management
@@ -180,6 +180,50 @@ class ProfileTests(unittest.TestCase):
 
 
 class TrialTests(unittest.IsolatedAsyncioTestCase):
+    async def test_verified_child_is_supervised_without_relaunch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            old = Settings(tunnel_id="tunnel_existing")
+            save(root, old)
+            tunnel = Mock()
+            tunnel.status.return_value = {"error": None, "channel": "connected", "process": "running"}
+            host = Management(root, Mock(), Mock(), tunnel, SimpleNamespace(modules={}), None)
+            host.requests = Mock()
+            checking, release = asyncio.Event(), asyncio.Event()
+
+            async def probe(port):
+                checking.set()
+                await release.wait()
+                return True
+
+            host.setup = SimpleNamespace(probe=probe)
+            candidate = SimpleNamespace(op="check_connection", previous_id=old.tunnel_id, sealed_key="",
+                                        settings=Settings(tunnel_id=old.tunnel_id, connect_at_start=True,
+                                                          route=Route(mode="socks5")))
+            await host.handle(candidate)
+            try:
+                await asyncio.wait_for(checking.wait(), 5)
+                self.assertTrue(tunnel.testing)
+                self.assertEqual(load(root), old)
+                with self.assertRaisesRegex(ValueError, "уже выполняется"):
+                    await host.handle(candidate)
+                release.set()
+                await host.trial
+                self.assertEqual(host.trial_status, {"state": "succeeded"})
+                self.assertFalse(tunnel.testing)
+                self.assertEqual(load(root), candidate.settings)
+                self.assertIsNotNone(host.connecting)
+                self.assertFalse(host.connecting.done())
+                tunnel.start.assert_called_once()
+                tunnel.stop.assert_called_once()  # only the previous connection
+                self.assertEqual(host.observed["channel"], "connected")
+                host.requests.reset.assert_not_called()
+                host.windows.access.revoke_policy.assert_not_called()
+            finally:
+                release.set()
+                await host.cancel_trial()
+                await host.disconnect()
+
     async def test_failed_rotation_keeps_key_settings_and_old_authority(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
