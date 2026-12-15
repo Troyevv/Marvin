@@ -129,6 +129,8 @@ EDGPT читает журналы и свежие снимки состояни�
 
 Код Marvin распространяется по [MIT](LICENSE). Для сторонних данных и графики действуют условия их авторов.
 
+Особая благодарность [Bahuckel](https://bahuckel.com/) (CMDR Falrenica) за предоставленные фотографии и вклад в развитие Marvin EDGPT.
+
 Спасибо [участникам Marvin](https://github.com/Troyevv/Marvin/graphs/contributors), тестировщикам, [PanosFilGit и участникам EDGPT](https://github.com/PanosFilGit/EDGPT), авторам EDEXO и Spansh, ED Astrometrics и авторам кадров Galactic Exploration Catalog, Elite Dangerous Almanac, SpyTec и Frontier Developments. Подробные сведения об авторах и условиях использования приведены в уведомлениях. [EDGPT](docs/integration/EDGPT-LICENSE.txt) · [EDEXO](src/marvin/edgpt/edexo/NOTICE.md) · [Фотографии](src/marvin/edgpt/edexo/PHOTOS.md) · [Корабли](src/marvin/ui/qml/ships/README.md) · [Знаки рангов](src/marvin/ui/qml/ranks/README.md)
 
 > Marvin was created using assets and imagery from Elite Dangerous, with the permission of Frontier Developments plc, for non-commercial purposes. It is not endorsed by nor reflects the views or opinions of Frontier Developments and no employee of Frontier Developments was involved in the making of it.
