@@ -66,6 +66,8 @@ class Fixture(unittest.TestCase):
         self.profile = self.root / "profile"
         self.peer = peer = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), Peer))
         peer.posts, peer.gets = [], []
+        peer.probes = []
+        peer.readiness = 200, wire({"status": "ok"})
         self.graphs = {"wf1": publication(), "wf2": version_two()[0]}
         peer.verify = lambda h: h.answer(200, wire(self.graphs[h.path.split("?")[0].split("/")[-1]]))
         peer.execute = lambda h, body: h.answer(200, wire(success(body)))

@@ -2,9 +2,12 @@
 
 import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
+import errno
+import logging
 from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 import socket
+from time import monotonic
 
 from pydantic import Field
 import uvicorn
@@ -13,7 +16,7 @@ from marvin.core.config import Model
 from marvin.core.storage import sql
 from ..operator import operator_socket
 from ..runtime import profile_path
-from .catalogue import WorkflowCatalogue
+from .catalogue import CatalogueError, WorkflowCatalogue
 from .history import read_file
 from .management import Management
 from .manifest import Identifier
@@ -21,7 +24,13 @@ from .owner import Owner, origin
 from .provider import WorkflowProvider
 from .publication import _decode
 from .registration import Publications
-from .webhook import Webhook
+from .webhook import Webhook, _exchange
+
+
+log = logging.getLogger(__name__)
+PROBE_INTERVAL = 5
+MAX_BACKOFF = 30
+RETRYABLE = {errno.EADDRNOTAVAIL, errno.EADDRINUSE, errno.ENETDOWN, errno.ENETUNREACH}
 
 
 class Browser(Model):
@@ -153,37 +162,115 @@ def configure(core, directory, provision):
     return settings, reg, tokens
 
 
+def readiness_problem(port):
+    # Same bounded loopback transport as publication GETs, without credentials.
+    try:
+        data = _exchange(port, "/healthz/readiness", {}, monotonic() + 2, nullcontext)
+        if _decode(data).get("status") == "ok":
+            return None
+    except OSError:
+        return "unreachable"
+    except ValueError as exc:
+        if exc.args == ("n8n_unavailable",):
+            return "unreachable"
+        if exc.args == ("workflow_timeout",):
+            return "timeout"
+    return "not_ready"
+
+
 @asynccontextmanager
 async def workflows(core, directory, provision=False, shell=None, *, policy_socket=None):
     if directory is None:
         async with operator_socket(None, policy_socket, core=core) if policy_socket else nullcontext():
             yield None
         return
+
+    registry = core.registry
+    registry.workflow_problem = True
     async with AsyncExitStack() as stack:
-        shared = False
+        # Attach exactly once. Keep local policy available even before the
+        # Docker bridge has an address. Registration still requires the module.
+        stage = "configuration"
         try:
             settings, reg, tokens = await asyncio.to_thread(configure, core, directory, provision)
+            if settings.browser and not tokens:
+                raise ValueError("invalid_argument")
             if settings.operator_socket:
+                stage = "operator"
                 path = Path(settings.operator_socket)
                 if not path.is_absolute():
                     raise ValueError("invalid_argument")
                 await stack.enter_async_context(operator_socket(reg, path, core=core if policy_socket else None))
-                shared = True
-            endpoint = None
-            if tokens:
-                endpoint = await stack.enter_async_context(listener(reg, settings, *tokens))
-            if settings.browser:
-                if endpoint is None:
-                    raise ValueError("invalid_argument")
-                await stack.enter_async_context(browser_listener(endpoint[0], settings.browser, directory, shell))
-            provider = await stack.enter_async_context(core.registry.provider(WorkflowProvider(reg.book)))
-            if provider.state != "running":
-                raise ValueError("source_unavailable")
-        except (ValueError, OSError, sql.Error):
-            await stack.aclose()
-            shared = False
-            core.registry.workflow_problem = True
-            endpoint = None
-        if policy_socket and not shared:
+        except (ValueError, OSError, sql.Error) as exc:
+            log.warning("n8n degraded reason=%s", "catalogue" if isinstance(exc, CatalogueError) else stage)
+            if policy_socket:
+                await stack.enter_async_context(operator_socket(None, policy_socket, core=core))
+            yield None
+            return
+        if policy_socket and not settings.operator_socket:
             await stack.enter_async_context(operator_socket(None, policy_socket, core=core))
-        yield endpoint
+
+        # Only the private listeners depend on local network addresses.
+        # Roll back a partial attempt before sleeping or publishing any tools.
+        active = await stack.enter_async_context(AsyncExitStack())
+        stop = asyncio.Event()
+        problem = None
+
+        def report(reason):
+            nonlocal problem
+            registry.workflow_problem = reason is not None
+            if reason != problem:
+                if reason:
+                    log.warning("n8n degraded reason=%s", reason)
+                else:
+                    log.warning("n8n recovered previous=%s", problem)
+                problem = reason
+
+        async def activate():
+            endpoint = None
+            stage = "management"
+            try:
+                if tokens:
+                    endpoint = await active.enter_async_context(listener(reg, settings, *tokens))
+                if settings.browser:
+                    stage = "https"
+                    await active.enter_async_context(browser_listener(endpoint[0], settings.browser, directory, shell))
+                stage = "provider"
+                provider = await active.enter_async_context(registry.provider(WorkflowProvider(reg.book)))
+                if provider.state != "running":
+                    raise ValueError("source_unavailable")
+                return endpoint
+            except (ValueError, OSError, sql.Error) as exc:
+                await active.aclose()
+                if stage != "provider" and isinstance(exc, OSError) and exc.errno in RETRYABLE:
+                    report(stage + "_" + errno.errorcode[exc.errno])
+                else:
+                    report(stage)
+                    stop.set()
+                return None
+
+        async def maintain():
+            delay = 1
+            while not stop.is_set():
+                if registry.workflow_provider is not None:
+                    # A container outage never unloads the catalogue or replays a POST.
+                    report(await asyncio.to_thread(readiness_problem, settings.n8n_port))
+                try:
+                    await asyncio.wait_for(stop.wait(), delay if problem else PROBE_INTERVAL)
+                    return
+                except TimeoutError:
+                    pass
+                delay = min(delay * 2, MAX_BACKOFF) if problem else 1
+                if "n8n" not in registry.modules and not stop.is_set():
+                    await activate()
+
+        endpoint = await activate()
+        if stop.is_set():
+            yield None
+            return
+        task = asyncio.create_task(maintain(), name="n8n-runtime")
+        try:
+            yield endpoint
+        finally:
+            stop.set()
+            await task
