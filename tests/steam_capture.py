@@ -208,8 +208,7 @@ def capture(folder, theme):
         assert metrics.inFontUcs4(ord(char)), (family, char)
     folder.mkdir(exist_ok=True, parents=True)
     case = SteamTests()
-    case._setupAsyncioRunner()
-    case._asyncioRunner.run(case.asyncSetUp())
+    asyncio.run(case.asyncSetUp())
     seed(case)
     mutations = []
     batch_checks = []
@@ -589,9 +588,14 @@ def capture(folder, theme):
             "cpu",
             round(time.process_time() - cpu, 2),
         )
-    case._asyncioRunner.run(case.service.stop())
-    assert case.doCleanups()
-    case._tearDownAsyncioRunner()
+    asyncio.run(case.service.stop())
+    # Directly driving an IsolatedAsyncioTestCase needs its cleanup runner too.
+    # Do not keep that runner's loop/debug context installed while Qt drives the UI.
+    case._setupAsyncioRunner()
+    try:
+        assert case.doCleanups()
+    finally:
+        case._tearDownAsyncioRunner()
 
 
 if __name__ == "__main__":

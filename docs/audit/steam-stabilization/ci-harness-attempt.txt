@@ -60,12 +60,12 @@ test_partial_rerun_counts_only_the_jobs_that_executed (test_timing.TimingTests.t
 ERROR: test_cli_same_outputs_and_stale_event_base (test_shadow.ShadowTests.test_cli_same_outputs_and_stale_event_base)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "C:\ClaudeTest\marvin-steam-stabilization-20261215\repo\ci\test_shadow.py", line 114, in test_cli_same_outputs_and_stale_event_base
+  File "<isolated>\repo\ci\test_shadow.py", line 114, in test_cli_same_outputs_and_stale_event_base
     official = execute("plain", "")
                ^^^^^^^^^^^^^^^^^^^^
-  File "C:\ClaudeTest\marvin-steam-stabilization-20261215\repo\ci\test_shadow.py", line 111, in execute
+  File "<isolated>\repo\ci\test_shadow.py", line 111, in execute
     subprocess.run(cmd, check=True, stdout=subprocess.PIPE,
-  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 571, in run
+  File "<user-profile>\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 571, in run
     raise CalledProcessError(retcode, process.args,
 subprocess.CalledProcessError: Command '['python3', 'C:\\ClaudeTest\\marvin-steam-stabilization-20261215\\repo\\ci\\pr_scope.py']' returned non-zero exit status 9009.
 

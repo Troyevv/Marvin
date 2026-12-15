@@ -1,5 +1,5 @@
 platform windows
-Executing <Task pending name='Task-1' coro=<SteamTests.asyncSetUp() running at C:\ClaudeTest\marvin-steam-stabilization-20261215\repo\tests\test_steam.py:63> wait_for=<Future pending cb=[_chain_future.<locals>._call_check_cancel() at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\futures.py:389, Task.task_wakeup()] created at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py:448> cb=[_run_until_complete_cb() at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py:181] created at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py:100> took 0.140 seconds
+Executing <Task pending name='Task-1' coro=<SteamTests.asyncSetUp() running at <isolated>\repo\tests\test_steam.py:63> wait_for=<Future pending cb=[_chain_future.<locals>._call_check_cancel() at <user-profile>\AppData\Local\Programs\Python\Python312\Lib\asyncio\futures.py:389, Task.task_wakeup()] created at <user-profile>\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py:448> cb=[_run_until_complete_cb() at <user-profile>\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py:181] created at <user-profile>\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py:100> took 0.140 seconds
 Overview 1920 1080 1676 1051
 Library 1920 1080 1676 959
 Game 1920 1080 1676 955
@@ -11,52 +11,52 @@ PricePoint 1920 1080 1676 983
 OneCheck 1920 1080 1676 845
 WishlistEnd 1920 1080 1676 983
 Traceback (most recent call last):
-  File "C:\ClaudeTest\marvin-steam-stabilization-20261215\checks\run_isolated.py", line 35, in <module>
+  File "<isolated>\checks\run_isolated.py", line 35, in <module>
     runpy.run_path(str(target), run_name='__main__')
   File "<frozen runpy>", line 287, in run_path
   File "<frozen runpy>", line 98, in _run_module_code
   File "<frozen runpy>", line 88, in _run_code
-  File "C:\ClaudeTest\marvin-steam-stabilization-20261215\repo\tests\steam_capture.py", line 598, in <module>
+  File "<isolated>\repo\tests\steam_capture.py", line 598, in <module>
     capture(Path(sys.argv[1]), sys.argv[2])
-  File "C:\ClaudeTest\marvin-steam-stabilization-20261215\repo\tests\steam_capture.py", line 382, in capture
+  File "<isolated>\repo\tests\steam_capture.py", line 382, in capture
     snap(label + name)
-  File "C:\ClaudeTest\marvin-steam-stabilization-20261215\repo\tests\steam_capture.py", line 338, in snap
+  File "<isolated>\repo\tests\steam_capture.py", line 338, in snap
     settle()
-  File "C:\ClaudeTest\marvin-steam-stabilization-20261215\repo\tests\steam_capture.py", line 333, in settle
+  File "<isolated>\repo\tests\steam_capture.py", line 333, in settle
     assert not any(k.startswith("steam-") for k in panel.pending), (
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AssertionError: dict_keys(['steam-panel-3162b344f87c4b5a8396359c58eac504'])
 Traceback (most recent call last):
-  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\shutil.py", line 633, in _rmtree_unsafe
+  File "<user-profile>\AppData\Local\Programs\Python\Python312\Lib\shutil.py", line 633, in _rmtree_unsafe
     os.unlink(fullname)
 PermissionError: [WinError 32] Процесс не может получить доступ к файлу, так как этот файл занят другим процессом: 'C:\\ClaudeTest\\marvin-steam-stabilization-20261215\\artifacts\\sandbox\\temp\\tmp_el3baee\\core.sqlite'
 
 During handling of the above exception, another exception occurred:
 
 Traceback (most recent call last):
-  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\weakref.py", line 666, in _exitfunc
+  File "<user-profile>\AppData\Local\Programs\Python\Python312\Lib\weakref.py", line 666, in _exitfunc
     f()
-  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\weakref.py", line 590, in __call__
+  File "<user-profile>\AppData\Local\Programs\Python\Python312\Lib\weakref.py", line 590, in __call__
     return info.func(*info.args, **(info.kwargs or {}))
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\tempfile.py", line 939, in _cleanup
+  File "<user-profile>\AppData\Local\Programs\Python\Python312\Lib\tempfile.py", line 939, in _cleanup
     cls._rmtree(name, ignore_errors=ignore_errors)
-  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\tempfile.py", line 934, in _rmtree
+  File "<user-profile>\AppData\Local\Programs\Python\Python312\Lib\tempfile.py", line 934, in _rmtree
     _shutil.rmtree(name, onexc=onexc)
-  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\shutil.py", line 781, in rmtree
+  File "<user-profile>\AppData\Local\Programs\Python\Python312\Lib\shutil.py", line 781, in rmtree
     return _rmtree_unsafe(path, onexc)
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\shutil.py", line 635, in _rmtree_unsafe
+  File "<user-profile>\AppData\Local\Programs\Python\Python312\Lib\shutil.py", line 635, in _rmtree_unsafe
     onexc(os.unlink, fullname, err)
-  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\tempfile.py", line 909, in onexc
+  File "<user-profile>\AppData\Local\Programs\Python\Python312\Lib\tempfile.py", line 909, in onexc
     _os.unlink(path)
 PermissionError: [WinError 32] Процесс не может получить доступ к файлу, так как этот файл занят другим процессом: 'C:\\ClaudeTest\\marvin-steam-stabilization-20261215\\artifacts\\sandbox\\temp\\tmp_el3baee\\core.sqlite'
 Exception ignored in: <function IsolatedAsyncioTestCase.__del__ at 0x0000025BD30896C0>
 Traceback (most recent call last):
-  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\unittest\async_case.py", line 143, in __del__
-  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\unittest\async_case.py", line 127, in _tearDownAsyncioRunner
-  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py", line 72, in close
-  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py", line 691, in run_until_complete
-  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py", line 602, in shutdown_default_executor
-  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\threading.py", line 994, in start
+  File "<user-profile>\AppData\Local\Programs\Python\Python312\Lib\unittest\async_case.py", line 143, in __del__
+  File "<user-profile>\AppData\Local\Programs\Python\Python312\Lib\unittest\async_case.py", line 127, in _tearDownAsyncioRunner
+  File "<user-profile>\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py", line 72, in close
+  File "<user-profile>\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py", line 691, in run_until_complete
+  File "<user-profile>\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py", line 602, in shutdown_default_executor
+  File "<user-profile>\AppData\Local\Programs\Python\Python312\Lib\threading.py", line 994, in start
 RuntimeError: can't create new thread at interpreter shutdown

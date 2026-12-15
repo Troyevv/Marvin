@@ -7,7 +7,7 @@
 - Исходный PR: [#245](https://github.com/Troyevv/Marvin/pull/245), OPEN/Draft, не объединён при повторной проверке.
 - База исходников: `eabfcc7eada20649e8631b5601fa02961c8864c6`, ветка `feat/steam-ui-ux`.
 - Отдельная ветка исправлений: `claude/steam-stabilization`; [Draft PR #256](https://github.com/Troyevv/Marvin/pull/256), base — `feat/steam-ui-ux`, чтобы diff не включал весь исходный UI-PR повторно.
-- Коммит реализации и проверенного исходного дерева: `5c2cc02a15aff1cc7468a527971b8d3269d63555`; следующие коммиты добавляют только доказательства/release notes/отчёт.
+- Коммит реализации и проверенного исходного дерева: `5c2cc02a15aff1cc7468a527971b8d3269d63555`; позднее дополнительно исправлен lifecycle только capture-harness, добавлены доказательства/release notes/отчёт. Продуктовые `src` и unit-тесты не изменились.
 - Исходная ветка #245, main и чужие рабочие копии не менялись.
 - [Независимый аудит](independent-audit.md), оригинал `C:\ClaudeTest\MARVIN_STEAM_AUDIT.md`, SHA-256 `7a3973091e6d34ac79b69dc7fcdbf7f724b25f2029a5c4f37a4cf12f6a7c7740`.
 - Windows 11, Python 3.12 из отдельного окружения, SQLite WAL/FULL. Все профили, БД и HTTP-ответы синтетические. Steam/NBK/CDN не вызывались. Реальные ключи, токены и пользовательские хранилища не читались.
@@ -80,8 +80,10 @@ RU/RUB **не поддерживается как страна Steam Store** в 
 ## Windows / QML / пользовательская приёмка
 
 - Windows offscreen/software Qt: полный существующий capture-сценарий прошёл в MARVIN и COVAS, включая компактные 470×350, библиотеку, wishlist, историю, достижения, настройки и состояния ошибок. Выбранные PNG просмотрены; синтетические изображения/названия не являются настоящей библиотекой.
-- Нативный `QT_QPA_PLATFORM=windows`: MARVIN открылся, библиотека/game/achievements/wishlist и история отрисованы. Полный сценарий **не прошёл**: после WishlistEnd остались pending Steam panel requests при переходе к Sessions. Повтор после разделения loop по запросам воспроизвёл отказ. Первопричина нативного ожидания не установлена; тайм-аут/assertions не расширялись. Нативный COVAS не засчитан. На кадре присутствует предупреждение о занятом системном hotkey; изменение системных hotkey не предпринималось.
-- Полный installer/bundle, установленный PR Testing, reboot, обновление пользовательского профиля и решение владельца **не проверены**. Отдельную Windows-сборку не выдаём: отсутствует проверенный bundle/MSI этой ветки. GitHub CI может предоставить артефакт после успешной сборки.
+- Нативный `QT_QPA_PLATFORM=windows`: полный синтетический capture в **MARVIN и COVAS прошёл** (35.39/35.25 с, CPU 4.48/4.23 с), включая обычные 1920×1080 и компактные 470×350 сценарии. Нативные кадры просмотрены. Это настоящий Windows Qt, но IPC-получатель и данные синтетические, не установленный Runtime/PR Testing.
+- Сохранены неуспешные попытки: постоянный unittest Runner в Qt-потоке приводил к pending panel requests после WishlistEnd. Неизменённый baseline прошёл UI-путь (с прежней ошибкой cleanup). Перенос создания cleanup Runner только в конец capture восстановил исходный lifecycle UI: обе нативные темы прошли без ошибки очистки; timeouts/assertions не расширялись. Это исправление собственного capture-harness, не новое неподтверждённое обвинение продуктового кода.
+- На нативном кадре присутствует предупреждение о занятом системном hotkey; изменение системных hotkey не предпринималось.
+- Полный installer/bundle, установленный PR Testing, reboot, обновление пользовательского профиля и решение владельца **не проверены**. Отдельную Windows-сборку не выдаём: отсутствует проверенный bundle/MSI этой ветки; `cmake`, `ctest`, `cl`, `pwsh` не доступны в PATH, а wheel hook требует CMake/CTest и Windows compiler. Глобальные инструменты не устанавливались. GitHub CI может предоставить артефакт после успешной сборки.
 
 ### Следующий обязательный сценарий владельцу
 
@@ -98,7 +100,7 @@ RU/RUB **не поддерживается как страна Steam Store** в 
 
 Первая GitHub-попытка [49653602320](https://github.com/Troyevv/Marvin/actions/runs/49653602320) на merge `56a0958288c7242bd4c923e1e7ae5cdfc6d7f471`, head `5c2cc02`: scope отказал из-за отсутствующего release note (номер PR ещё не был известен при первом push); PR gate закономерно отказал вслед за scope, продуктовые jobs были skipped. [Лог](github-first-ci.txt). После открытия #256 добавлен корректный fragment с `pr:256`, проверен production-валидатором; это исправление метаданных, не обход gate. Следующая полная попытка ещё не засчитана; ни сборка, ни общий gate не объявляются зелёными заранее.
 
-Доказательства: [baseline failures](baseline-proof.txt), [81 passed](final-proof.txt), [9 routing tests](ci-routing.txt), [локальный полный CI-harness с environment error](ci-harness-attempt.txt), [MARVIN offscreen](ui-marvin.txt), [COVAS offscreen](ui-covas.txt), [первая нативная ошибка](native-first-failure.txt), [повтор нативной ошибки](native-repeat-failure.txt).
+Доказательства: [baseline failures](baseline-proof.txt), [81 passed](final-proof.txt), [9 routing tests](ci-routing.txt), [локальный полный CI-harness с environment error](ci-harness-attempt.txt), [MARVIN offscreen](ui-marvin.txt), [COVAS offscreen](ui-covas.txt), [первая нативная ошибка](native-first-failure.txt), [повтор нативной ошибки](native-repeat-failure.txt), [нативный baseline](native-baseline.txt), [native MARVIN pass](native-marvin-pass.txt), [native COVAS pass](native-covas-pass.txt).
 
 Просмотренные примеры: [MARVIN Library](frames/marvin-ReferenceLibrary.png), [COVAS Library](frames/covas-ReferenceLibrary.png), [MARVIN Wishlist](frames/marvin-Wishlist.png), [COVAS Wishlist](frames/covas-Wishlist.png), [нативный Windows Wishlist](frames/native-marvin-Wishlist.png). Полные кадры сохранены в изолированных artifacts; эти изображения не являются установленной пользовательской приёмкой.
 
