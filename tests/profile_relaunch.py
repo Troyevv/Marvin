@@ -62,7 +62,9 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
     def timing(label):
         trace = p.connection_trace
         assert trace["click"] <= trace["runtime"] <= trace["finished"] <= trace["ui"], trace
+        assert trace["gateway_initialize_count"] == trace["gateway_tools_count"] == 1, trace
         if label == "reuse":
+            assert trace["gateway_begin"] <= trace["gateway_end"] <= trace["reused"], trace
             assert "reused" in trace and "spawned" not in trace and "disconnect_ms" not in trace, trace
         else:
             assert trace["spawned"] <= trace["remote"] <= trace["published"], trace
@@ -267,13 +269,16 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
         assert visual_item(w, "lastRemoteRequest").property("text") != "—"
         capture("permission-denied")
         click(w, "connectionNextAction")
-        for name in ("grant-read", "grant-read-option-1"):
+        def wait_enabled(name):
             def available():
                 try:
                     return visual_item(w, name).isEnabled()
                 except AssertionError:
                     return False
             wait(available)
+
+        for name in ("grant-read", "grant-read-option-1"):
+            wait_enabled(name)
             click(w, name)
         wait(lambda: any(row["name"] == "read" and row["enabled"] for row in p.grants))
         atomic_write(root / ("granted-" + stage), status_id.encode())
@@ -370,7 +375,9 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
             )
         else:
             w.go("settings", "", 0)
-            QTest.qWait(120)
+            # ServerConnection disables the entire form during its initial
+            # catalogue read, even after the onboarding action has finished.
+            wait_enabled("disconnectTunnel")
             capture("succeeded")
             observed = p.snapshot["tunnel"]["last_remote_request"]
             previous_pid = p.snapshot["tunnel"]["pid"]
