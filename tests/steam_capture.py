@@ -1,6 +1,7 @@
 """Production control center and Steam projections with synthetic, isolated inputs."""
 
 import asyncio
+import os
 import sys
 import tempfile
 import time
@@ -9,7 +10,15 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontDatabase,
+    QFontMetrics,
+    QImage,
+    QLinearGradient,
+    QPainter,
+)
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from test_steam import SteamTests, activity, fx, news_item, store_item
@@ -174,6 +183,17 @@ def seed(case):
 def capture(folder, theme):
     app = QApplication.instance() or QApplication([])
     print("platform", app.platformName(), flush=True)
+    if sys.platform == "win32":
+        # The offscreen plugin does not enumerate Windows system fonts.
+        if app.platformName() == "offscreen":
+            fonts = Path(os.environ["WINDIR"]) / "Fonts"
+            for name in ("segoeui", "seguisb", "segoeuib", "seguisym"):
+                path = fonts / f"{name}.ttf"
+                font_id = QFontDatabase.addApplicationFont(str(path))
+                assert font_id >= 0, name
+            app.setFont(QFont("Segoe UI", 9))
+        metrics = QFontMetrics(QFont("Segoe UI", 9))
+        assert all(metrics.inFont(c) for c in "Библиотека Steam 123")
     folder.mkdir(exist_ok=True, parents=True)
     case = SteamTests()
     asyncio.run(case.asyncSetUp())
