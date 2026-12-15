@@ -59,6 +59,7 @@ from .placement import defer_update_panel, anchor_point, display_keys, foregroun
 from .preferences import Preferences
 from .gameplay import Gameplay
 from .media import MediaHost
+from .steam import ERRORS as STEAM_ERRORS, SteamPanel
 from .flight_state import FlightState
 from .flight import FlightHost
 from .flight_hotkey import normalize_hotkey
@@ -89,6 +90,7 @@ class RuntimePanel(QObject):
     changed = Signal()
     metricsChanged = Signal()
     desktopChanged = Signal()
+    steam = Property(QObject, lambda s: s.steam_host, constant=True)
     media = Property(QObject, lambda s: s.media_host, constant=True)
     gameplayChanged = Signal()
     flightChanged = Signal()
@@ -197,7 +199,9 @@ class RuntimePanel(QObject):
         startup_trace.mark("qml.engine.begin")
         self.media_dirty = media_dirty
         self.media_host = MediaHost(self)
+        self.steam_host = SteamPanel(self)
         self.engine = QQmlApplicationEngine()
+        self.engine.addImageProvider("steam", self.steam_host.covers)
         self.engine.addImageProvider("media", self.media_host.covers)
         self.engine.rootContext().setContextProperty("panel", self)
         self.engine.rootContext().setContextProperty("marvinVersion", application_version())
@@ -498,7 +502,7 @@ class RuntimePanel(QObject):
         if key in self.pending or self.closed:
             return
         self.pending[key] = callback
-        if key != "export":
+        if key != "export" and not key.startswith("steam-cover-"):
             self.ipc_pool.start(lambda: self.run_ipc(key, fn), priority)
             return
         job = self.export_worker.submit(fn)
@@ -548,6 +552,10 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key.startswith("steam-"):
+                # Validation errors may contain input. Only expose translated, known codes.
+                callback({"error": STEAM_ERRORS.get(str(exc), "Проверьте параметры и доступность Marvin.")})
+                return
             if key.startswith("media-"):
                 callback({"error": "Нет ответа от музыкального плеера."})
                 return
@@ -2469,6 +2477,7 @@ class RuntimePanel(QObject):
         self.request("shutdown")
 
     def close(self):
+        self.steam_host.leave()
         self.media_host.close()
         self.cancelFlightHotkeyCapture()
         if self.flight_host:

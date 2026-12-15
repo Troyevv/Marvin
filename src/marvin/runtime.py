@@ -404,6 +404,9 @@ class Management:
             briefings.wake.set()
             engine.signal()
             return {}
+        if cmd.action == "discovery_archive" or (cmd.action == "discovery_defer" and cmd.changes.get("source") == "steam"):
+            await asyncio.to_thread(engine.discoveries.decide, cmd.key, cmd.action.removeprefix("discovery_"), steam=True)
+            return {}
         if cmd.action == "findings":
             return await asyncio.to_thread(engine.discoveries.findings, cmd.changes.get("source"), int(cmd.key or 0))
         if cmd.action == "github_projects":

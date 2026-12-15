@@ -120,7 +120,7 @@ class Steam(Module):
         except (ValueError, OSError):
             return None
 
-    def read(self, name, query, local=False):
+    def read(self, name, query, local=False, panel=None):
         c = self.connection
         if not c:
             raise ValueError("unavailable")
@@ -137,7 +137,7 @@ class Steam(Module):
                 raise ValueError("permission_denied")
             before_publication(lambda: self.current(c))
         data = self.store.run(
-            read.project, c, self.device, name, query, rights, time.time(), self.secret, local
+            read.project, c, self.device, name, query, rights, time.time(), self.secret, local, panel
         )
         self.current(c)
         return data
@@ -205,7 +205,7 @@ class Steam(Module):
                 profile=p,
                 configured=time.time(),
                 scope=scope,
-                sealed=cmd.sealed or (c.sealed if same else None),
+                sealed=(cmd.sealed or (c.sealed if same else None)) if p.library else None,
             )
             if new.sealed:
                 await asyncio.to_thread(new.secret)
@@ -246,8 +246,16 @@ class Steam(Module):
             if cmd.target not in tools.TOOLS:
                 raise ValueError("invalid_argument")
             model = tools.TOOLS[cmd.target][0]
-            result = await asyncio.to_thread(self.read, cmd.target, model.model_validate(options), True)
-            return result.model_dump(mode="json", by_alias=True)
+            # The panel needs list totals and page labels, never exposed in MCP responses.
+            options = dict(options)
+            panel = options.pop("panel", None)
+            if panel is not None:
+                panel = read.panel_options(panel)
+            result = await asyncio.to_thread(self.read, cmd.target, model.model_validate(options), True, panel)
+            payload = result.model_dump(mode="json", by_alias=True)
+            if panel is not None:
+                payload["panel"] = panel
+            return payload
         if cmd.action == "seen":
             await asyncio.to_thread(
                 self.store.run,

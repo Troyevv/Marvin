@@ -1,0 +1,442 @@
+"""Production control center and Steam projections with synthetic, isolated inputs."""
+
+import asyncio
+import sys
+import tempfile
+import time
+from contextlib import ExitStack
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from test_steam import SteamTests, activity, fx, news_item, store_item
+
+from marvin.core.ipc import SteamRequest
+from marvin.mcp.access import LocalAccess
+from marvin.steam import sources, sync
+from marvin.ui.panel import RuntimePanel
+
+
+def wait(ms):
+    end = time.monotonic() + ms / 1000
+    while time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.005)
+
+
+def art(url):
+    image = QImage(640, 300, QImage.Format_RGB32)
+    painter = QPainter(image)
+    blue = "/620/" in url
+    sky = QLinearGradient(0, 0, 640, 300)
+    sky.setColorAt(0, QColor("#031326"))
+    sky.setColorAt(1, QColor("#387c9c" if blue else "#874e48"))
+    painter.fillRect(image.rect(), sky)
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(QColor("#97dbef" if blue else "#f9bf83"))
+    painter.drawEllipse(388, 38, 220, 220)
+    painter.setBrush(QColor("#102134"))
+    painter.drawEllipse(355, 47, 240, 235)
+    for i in range(85):
+        painter.setBrush(QColor("#93b5cf"))
+        painter.drawEllipse(i * 171 % 640, i * i * 71 % 300, 2, 2)
+    painter.end()
+    return image
+
+
+def seed(case):
+    now = case.now
+    case.c = case.service.connection = case.c.model_copy(
+        update={
+            "profile": case.c.profile.model_copy(
+                update={"fx": fx.Preferences(mode="auto")}
+            )
+        }
+    )
+    games = []
+    for i, name in enumerate(
+        [
+            "Орбита Эхо",
+            "Северный предел",
+            "Глубина 17",
+            "Край прилива",
+            "Пепельный маяк",
+            "Граница сумерек",
+            "Очень длинное название с дополнительными главами и полным изданием",
+        ]
+    ):
+        app = 620 + i
+        games.append(
+            dict(
+                appid=app,
+                name=name,
+                playtime_forever=2541 - i * 300,
+                rtime_last_played=now - i * 7200,
+            )
+        )
+    case.apply(
+        "library",
+        {"response": {"game_count": len(games), "games": games}},
+        delta=-10 * 86400,
+    )
+    case.apply(
+        "wishlist",
+        {"response": {"items": [{"appid": g["appid"]} for g in games[:4]]}},
+        delta=-10 * 86400,
+    )
+    for g in games:
+        app = g["appid"]
+        for offset, pct in [(-8 * 86400, 0), (-1200, 20), (0, 20)]:
+            raw = store_item(507200 if pct else 634000, pct)["620"]
+            raw["data"].update(
+                steam_appid=app,
+                name=g["name"],
+                genres=[dict(id="1", description="Приключения")],
+                header_image=f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{app}/header.jpg",
+            )
+            case.apply("store", {str(app): raw}, app, offset)
+    case.apply("library", {"response": {"game_count": len(games), "games": games}})
+    case.apply(
+        "wishlist", {"response": {"items": [{"appid": g["appid"]} for g in games[:4]]}}
+    )
+    case.apply("fx", (now - 86400, 1, "5.66"))
+    case.apply(
+        "schema",
+        {
+            "game": {
+                "availableGameStats": {
+                    "achievements": [
+                        dict(
+                            name=str(i),
+                            displayName="Первая экспедиция"
+                            if not i
+                            else f"Новый маршрут {i}",
+                        )
+                        for i in range(20)
+                    ]
+                }
+            }
+        },
+        620,
+    )
+    case.apply(
+        "progress",
+        {
+            "playerstats": {
+                "steamID": case.c.profile.steam_id,
+                "success": True,
+                "achievements": [
+                    dict(apiname=str(i), achieved=int(i < 9), unlocktime=now - 220)
+                    for i in range(20)
+                ],
+            }
+        },
+        620,
+    )
+    items = [
+        news_item(str(200 + i), now - i * 200)
+        | dict(
+            title=t,
+            contents="Новые маршруты, награды экспедиции и обновление навигации.",
+        )
+        for i, t in enumerate(
+            ["Сезон «Полярная ночь»", "Обновление 1.6.2", "Открыт набор в экспедицию"]
+        )
+    ]
+    case.apply("news", {"appnews": {"appid": 620, "count": 3, "newsitems": items}}, 620)
+    for i in range(6, -1, -1):
+        last = now - 86400 * i
+        for j in range(1 + (i % 3 + 1) * 48):
+            case.db.run(
+                activity.sample,
+                case.c,
+                case.service.device,
+                last - (i % 3 + 1) * 240 + j * 5,
+                {620, 621},
+                {620: [str(i)]},
+                bool(j),
+            )
+        if i:
+            case.db.run(
+                activity.sample,
+                case.c,
+                case.service.device,
+                last + 5,
+                {620, 621},
+                {},
+                True,
+            )
+
+
+def capture(folder, theme):
+    app = QApplication.instance() or QApplication([])
+    print("platform", app.platformName(), flush=True)
+    folder.mkdir(exist_ok=True, parents=True)
+    case = SteamTests()
+    asyncio.run(case.asyncSetUp())
+    seed(case)
+    mutations = []
+
+    def request(profile, op, **args):
+        if op == "dot_panel" and args.get("action") == "findings":
+            return {
+                "items": [
+                    dict(
+                        id="sample",
+                        source="steam",
+                        kind="deal",
+                        state="new",
+                        observed_at=case.now,
+                        title="Орбита Эхо подешевела",
+                        summary="В игре появились новые маршруты. Витрина Казахстана показывает скидку.",
+                        app_id=620,
+                        report_message_id="sample",
+                    )
+                ]
+            }
+        if op != "steam":
+            return {}
+        cmd = SteamRequest(op=op, **args)
+        if cmd.action == "detect":
+            return {"steam_id": None}
+        if cmd.action in ("connect", "disconnect", "sync", "key", "clear", "fx"):
+            mutations.append(cmd.action)
+        if cmd.action == "sync":
+            return {"job_id": "synthetic"}
+        if cmd.action == "job":
+            assert cmd.target == "synthetic"
+            return {"state": "succeeded"}
+        return asyncio.run(case.service.command(cmd))
+
+    with ExitStack() as stack:
+        tmp = stack.enter_context(tempfile.TemporaryDirectory())
+        stack.enter_context(patch("marvin.core.ipc.request", side_effect=request))
+        stack.enter_context(patch("marvin.ui.steam.cover_image", side_effect=art))
+        stack.enter_context(patch.object(RuntimePanel, "tick"))
+
+        async def configure(new, clear=False):
+            case.service.connection = new
+
+        stack.enter_context(
+            patch.object(case.service, "configure", side_effect=configure)
+        )
+        panel = RuntimePanel(Mock(), LocalAccess(), Path(tmp), Mock(), Mock(), "a" * 64)
+        stack.callback(panel.close)
+        panel.timer.stop()
+        panel.request = Mock()
+        panel.preference("animations", False)
+        panel.preference("assistant", theme)
+        panel.snapshot = {
+            "pid": 1,
+            "modules": [
+                {"name": "steam", "title": "Steam", "state": "running"},
+                {"name": "dot", "title": "Dot", "state": "running"},
+            ],
+        }
+        panel.dot_data = {
+            "initiative": {
+                "policy": {"sources": ["steam"]},
+                "subscription": {"subscribed": True},
+            }
+        }
+        panel.changed.emit()
+        panel.dotChanged.emit()
+        window = panel.window
+        window.resize(1300, 940)
+        window.show()
+        wait(280)
+        start = time.monotonic()
+        cpu = time.process_time()
+        window.go("modules", "steam", 0)
+
+        def find(name):
+            def visit(item):
+                if item.objectName() == name and item.isVisible():
+                    return item
+                for child in item.childItems():
+                    result = visit(child)
+                    if result is not None:
+                        return result
+
+            item = visit(window.contentItem())
+            assert item is not None, name
+            return item
+
+        wait(360)
+        page = find("steamPage")
+
+        def press(name):
+            button = find(name)
+            assert button.isEnabled(), name
+            button.forceActiveFocus()
+            QTest.keyClick(window, Qt.Key_Space)
+            wait(100)
+
+        def settle():
+            wait(170)
+            for _ in range(100):
+                if not any(k.startswith("steam-") for k in panel.pending):
+                    break
+                wait(30)
+            wait(100)
+            assert not any(k.startswith("steam-") for k in panel.pending), (
+                panel.pending.keys()
+            )
+
+        def snap(name):
+            settle()
+            shot = window.grabWindow()
+            assert shot.save(str(folder / f"{theme}-{name}.png"))
+            assert page.width() <= w and not page.property("warning"), (
+                name,
+                page.property("notice"),
+            )
+            print(
+                name,
+                shot.width(),
+                shot.height(),
+                round(page.width()),
+                round(page.height()),
+                page.property("notice"),
+                flush=True,
+            )
+
+        full = "--smoke" not in sys.argv
+        for label, w, h in [("", 1920, 1080), ("compact-", 470, 350)]:
+            window.resize(w, h)
+            wait(180)
+            for i, name in enumerate(
+                [
+                    "Overview",
+                    "Library",
+                    "Wishlist",
+                    "Sessions",
+                    "News",
+                    "Findings",
+                    "Settings",
+                ]
+            ):
+                page.go(i)
+                snap(label + name)
+                find("steam" + name)
+                if i == 0:
+                    assert page.property("connected")
+                if i == 1:
+                    query = find("steamSearch")
+                    query.forceActiveFocus()
+                    QTest.keyClick(window, Qt.Key_1)
+                    QTest.keyClick(window, Qt.Key_Return)
+                    settle()
+                    assert find("steamGames").property("count") == 1
+                    QTest.keyClick(window, Qt.Key_Backspace)
+                    QTest.keyClick(window, Qt.Key_Return)
+                    settle()
+                    assert find("steamGames").property("count") == 7
+                    page.openGame("steam:620")
+                    snap(label + "Game")
+                    find("steamGame")
+                    page.setProperty("showAchievements", True)
+                    snap(label + "Achievements")
+                    page.gamePage(True)
+                    settle()
+                    assert len(page.property("game")["achievements"]["items"]) == 20
+                    assert page.property("game")["achievements"]["next_cursor"] is None
+                    page.back()
+                if i == 2:
+                    estimate = find("steamEstimate")
+                    assert "₽" in estimate.property("text")
+                    page.setProperty("clock", time.time() * 1000 + 365 * 86400000)
+                    wait(30)
+                    assert not estimate.isVisible()
+                    page.setProperty("clock", time.time() * 1000)
+                    press("steamWishSync")
+                    wait(850)
+                    settle()
+                    assert mutations[-1] == "sync" and not page.property("busy")
+                if i == 6:
+                    press("steamAccess")
+                    find("grant-steam_library_read")
+                if full and i in (1, 2, 3, 6):
+                    page.scrollTop(10000)
+                    snap(label + name + "End")
+            page.setProperty("detail", "setup")
+            snap(label + "Setup")
+            setup = find("steamSetup")
+            for i in range(1, 4):
+                setup.setProperty("step", i)
+                snap(label + "Setup" + str(i))
+            page.setProperty("detail", "")
+            page.go(1)
+            page.setProperty("search", "XYZ")
+            page.library(False)
+            snap(label + "Empty")
+            page.setProperty("search", "")
+            for state, reason in [
+                ("privacy_limited", "access_denied"),
+                ("offline", "timeout"),
+                ("invalid_credentials", "key_rejected"),
+            ]:
+                case.db.run(
+                    sync.record,
+                    case.c,
+                    "library",
+                    0,
+                    time.time(),
+                    sources.Unavailable(state, reason),
+                )
+                page.refresh()
+                snap(label + state)
+            case.db.run(sync.record, case.c, "library", 0, time.time())
+            page.go(6)
+            settle()
+            press("steamDisconnect")
+            press("steamConfirm")
+            snap(label + "Disconnected")
+            assert not page.property("connected")
+            press("steamStart")
+            setup = find("steamSetup")
+            find("steamStoreOption").setProperty("checked", True)
+            press("steamNext")
+            assert setup.property("step") == 1
+            assert not find("steamNext").isEnabled()
+            find("steamAccount").setProperty("text", case.c.profile.steam_id)
+            press("steamNext")
+            press("steamNext")
+            assert mutations[-1] == "disconnect"
+            press("steamNext")
+            snap(label + "Connected")
+            assert mutations[-1] == "connect" and page.property("connected")
+            assert case.service.connection.profile.country == "KZ"
+            case.service.connection = case.c
+            page.settings()
+            settle()
+        if full:
+            w = 1300
+            window.resize(w, 940)
+            panel.preference("animations", True)
+            wait(280)
+            page.go(0)
+            snap("Reference")
+            page.go(1)
+            for i in range(8):
+                wait(20)
+                assert window.grabWindow().save(str(folder / f"{theme}-Motion{i}.png"))
+            snap("ReferenceLibrary")
+            window.hide()
+            wait(100)
+            assert not page.property("onScreen")
+        print(
+            "elapsed",
+            round(time.monotonic() - start, 2),
+            "cpu",
+            round(time.process_time() - cpu, 2),
+        )
+    asyncio.run(case.service.stop())
+    case.doCleanups()
+
+
+if __name__ == "__main__":
+    capture(Path(sys.argv[1]), sys.argv[2])

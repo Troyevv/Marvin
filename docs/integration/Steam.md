@@ -1,4 +1,6 @@
-# Steam · техническая проверка PR 1
+# Steam · Backend и MCP
+
+[Подключение через интерфейс и приёмка PR 2](Steam-UI.md)
 
 [Задача #238](https://github.com/Troyevv/Marvin/issues/238) · [Утверждённые материалы](https://github.com/Troyevv/Marvin/tree/94d4ef979212d287d217c4ce30eeaaee1011b520/docs/integration/Marvin-Steam) · [PR Testing](PR-Testing.md)
 

@@ -167,7 +167,21 @@ def history(db, c, q, start, end, paginate):
     ), cursor
 
 
-def project(db, c, device, name, q, rights, now, secret, local):
+def panel_options(options):
+    if not isinstance(options, dict) or options.keys() - {"search", "recent", "category_label"}:
+        raise ValueError("invalid_argument")
+    search, recent = options.get("search", ""), options.get("recent", "")
+    if not isinstance(search, str) or len(search) > 120 or recent not in ("", "recent", "old"):
+        raise ValueError("invalid_argument")
+    label = options.get("category_label", "")
+    if not isinstance(label, str) or len(label) > 512:
+        raise ValueError("invalid_argument")
+    return {"search": search, "recent": recent, "category_label": label}
+
+
+def project(db, c, device, name, q, rights, now, secret, local, panel=None):
+    if panel is not None and not local:
+        raise ValueError("permission_denied")
     p = c.profile
     states = []
     cursor = None
@@ -232,9 +246,24 @@ def project(db, c, device, name, q, rights, now, secret, local):
     wished = allowed("wishlist", WISHLIST)
 
     def paginate(items):
+        if panel is not None:
+            panel["total"] = len(items)
         # Bind to the actual query projections, not the last activity heartbeat.
         revision = [device, rights, display, states, hashlib.sha256(str(items).encode()).hexdigest()]
         return page(items, q, c, revision, now, secret)
+
+    def labels(apps):
+        if panel is None:
+            return
+        summaries = {}
+        for a in apps:
+            member = json.loads(owned[a]["body"]) if a in owned else {}
+            row = p.store and db.execute(
+                "SELECT body FROM metadata WHERE scope=? AND app=? AND region=?", (c.scope, a, p.region)
+            ).fetchone()
+            meta = json.loads(row[0]) if row else {}
+            summaries[f"steam:{a}"] = {"title": meta.get("title") or member.get("title"), "cover": meta.get("cover")}
+        panel["labels"] = summaries
 
     app = int(q.game_key[6:]) if getattr(q, "game_key", None) else None
     if app and app > 4294967295:
@@ -268,6 +297,8 @@ def project(db, c, device, name, q, rights, now, secret, local):
         if isinstance(q, tools.Stats):
             data = activity.stats(db, c, device, start, end, app, q.bucket)
             partial = bool(data and data.coverage_gaps)
+            if data and data.top_games:
+                labels([int(data.top_games[0].game_key[6:])])
         else:
             rows = activity.sessions(db, c, device, start, end, app, q.status)
             if (
@@ -280,6 +311,7 @@ def project(db, c, device, name, q, rights, now, secret, local):
                 return result(None)
             items, cursor = paginate([(dict(row), spans) for row, spans in rows])
             data = [activity.session(*item) for item in items]
+            labels({row["app"] for row, _ in items})
         return result(data)
     if isinstance(q, tools.News):
         require(NEWS)
@@ -316,6 +348,7 @@ def project(db, c, device, name, q, rights, now, secret, local):
                 update={"app_ids": ids + item.app_ids, "read": bool(row["seen"])}
             )
         data, cursor = paginate(list(items.values()))
+        labels({item.app_ids[0] for item in data})
         return result(data)
     if isinstance(q, tools.History):
         require(WISHLIST)
@@ -426,10 +459,32 @@ def project(db, c, device, name, q, rights, now, secret, local):
     if apps:
         summary("store", apps)
     known, missing = [], []
+    facets = {"genres": {}, "categories": {}}
     for a in sorted(apps):
         item = game(a, library)
         if library:
             meta = item.metadata
+            if panel is not None:
+                for key in facets:
+                    for tag in getattr(meta, key).value or []:
+                        if tag.label and not tag.label.startswith("#"):
+                            facets[key][tag.id] = tag.label
+                if panel["category_label"]:
+                    if meta.categories.value is None:
+                        partial = True
+                        continue
+                    if not any(t.label == panel["category_label"] for t in meta.categories.value):
+                        continue
+                if panel["recent"]:
+                    last = item.last_played_at.value
+                    if not last:
+                        partial = True
+                        continue
+                    age = now - last.timestamp()
+                    if (panel["recent"] == "old" and age < 90 * sync.DAY) or (
+                        panel["recent"] == "recent" and age > 14 * sync.DAY
+                    ):
+                        continue
             minutes = item.lifetime_minutes.value
             if (
                 q.query
@@ -463,6 +518,13 @@ def project(db, c, device, name, q, rights, now, secret, local):
                 "playtime": minutes,
             }[q.sort]
         else:
+            if panel is not None and panel["search"]:
+                title = item.metadata.title.value
+                if not title:
+                    partial = True
+                    continue
+                if panel["search"].casefold() not in title.casefold() and panel["search"] != str(a):
+                    continue
             price = item.price.value
             if q.on_sale is not None:
                 if not price or price.discount_pct is None:
@@ -485,4 +547,13 @@ def project(db, c, device, name, q, rights, now, secret, local):
         reverse=q.direction == "desc" if library else q.sort in ("discount", "added"),
     )
     data, cursor = paginate([x[1] for x in known] + missing)
+    if panel is not None and library:
+        panel.update(facets)
+        counts = {}
+        for item in data:
+            a = item.metadata.app_id
+            if visible(source_status(db, c, "schema", now, a)):
+                count = achievements(db, c, a, q, lambda keys: ([], None), [], now)
+                counts[item.metadata.game_key] = [count.unlocked.value, count.total.value]
+        panel["counts"] = counts
     return result(data)

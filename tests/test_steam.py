@@ -10,6 +10,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from marvin.core.ipc import SteamRequest
 from marvin.core.modules import EventBus, Registry
 from marvin.core.storage import Store
 from marvin.mcp.access import LocalAccess
@@ -452,6 +453,51 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             article("текст", ["mod_reviewed"], "What about a patch or DLC?").type, "announcement"
         )
+
+    def test_panel_artwork_and_external_links_are_bounded(self):
+        from marvin.ui.steam import HEADER, LINK, cover_image
+
+        valid = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/header.jpg"
+        self.assertTrue(HEADER.fullmatch(valid + "?t=1234567890"))
+        self.assertTrue(LINK.fullmatch(news_item("1234", self.now)["url"]))
+        with patch("marvin.ui.steam.httpx.stream") as get:
+            for invalid in ("file:///tmp/image.jpg", valid + "?steamid=1", valid + "#key",
+                            valid.replace("steamstatic.com", "steamstatic.com.invalid"),
+                            valid.replace("shared.akamai", "user@shared")):
+                self.assertTrue(cover_image(invalid).isNull())
+                self.assertFalse(LINK.fullmatch(invalid))
+            get.assert_not_called()
+            get.return_value.__enter__.return_value.status_code = 302
+            self.assertTrue(cover_image(valid).isNull())
+            get.assert_called_once_with("GET", valid, timeout=6, follow_redirects=False)
+
+    async def test_private_panel_filters_and_tag_identity(self):
+        async def view(name, panel):
+            return await self.service.command(
+                SteamRequest(op="steam", action="view", target="steam_list_" + name, options={"panel": panel})
+            )
+
+        for app, tag in ((620, 55), (730, 56)):
+            data = store_item()["620"]
+            data["data"].update(steam_appid=app, name="Орбита " + str(app),
+                                categories=[dict(id=tag, description="Облако"),
+                                            dict(id=57, description="#category_untranslated")])
+            self.apply("store", {str(app): data}, app)
+        both = await view("library", {"category_label": "Облако"})
+        self.assertEqual(both["panel"]["total"], 2)
+        self.assertEqual(set(both["panel"]["categories"]), {55, 56})
+        self.assertEqual(len(both["data"][0]["metadata"]["categories"]["value"]), 2)
+        self.assertEqual((await view("library", {"recent": "recent"}))["panel"]["total"], 1)
+        self.assertEqual((await view("library", {"recent": "old"}))["panel"]["total"], 0)
+        self.assertEqual((await view("wishlist", {"search": "орби"}))["panel"]["total"], 1)
+        self.assertEqual((await view("wishlist", {"search": "730"}))["panel"]["total"], 0)
+        with self.assertRaises(ValueError):
+            await view("library", {"recent": "invalid"})
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.service.read("steam_list_library", tools.Library(), panel={})
+        public = await self.call("list_library", {"category": 55})
+        self.assertNotIn("panel", public)
+        self.assertEqual([g["metadata"]["app_id"] for g in public["data"]], [620])
 
     async def test_library_metadata_only_once_in_detail(self):
         listing = (await self.call("list_library"))["data"]

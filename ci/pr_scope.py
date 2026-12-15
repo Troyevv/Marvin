@@ -8,8 +8,8 @@ import subprocess
 import tomllib
 from urllib.parse import unquote, urlsplit
 
-UI_DOMAINS = {"media", "edgpt", "system", "desktop", "dot", "codex"}
-DOMAINS = UI_DOMAINS | {"server", "steam"}
+UI_DOMAINS = {"steam", "media", "edgpt", "system", "desktop", "dot", "codex"}
+DOMAINS = UI_DOMAINS | {"server"}
 # Consumers of data, events and provider contracts in the current monolith.
 CONSUMERS = {
     "steam": {"dot"},
@@ -18,7 +18,7 @@ CONSUMERS = {
     "edgpt": {"dot"}, "system": {"dot"}, "desktop": {"codex", "dot"},
     "codex": {"dot", "desktop"}, "dot": {"codex"},
 }
-UI_TESTS = {"test_media_ui", "test_dot_ui", "test_dot_companion", "test_overlay_geometry",
+UI_TESTS = {"test_steam", "test_media_ui", "test_dot_ui", "test_dot_companion", "test_overlay_geometry",
             "test_desktop_visual_geometry", "test_control_center", "test_startup_landing",
             "test_flight_host", "test_flight_input", "test_flight_hotkey_settings"}
 DOMAIN_TESTS = {

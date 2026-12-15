@@ -498,6 +498,7 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         queue = self.engine.discoveries
         item, = queue.findings("steam")["items"]
         self.assertEqual(item["title"], "Релиз")
+        self.assertEqual(item["app_id"], 620)
         self.assertEqual(queue.page()["items"], [])
         self.assertRaises(ValueError, queue.decide, item["id"], "send")
         self.assertFalse(getattr(await self.server.call_tool("marvin_show_message", args), "isError", False))
@@ -505,7 +506,10 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.core.db.execute("SELECT id FROM messages").fetchone()[0], item["report_message_id"])
         self.access.set_grant("steam_wishlist_read", False)
         self.assertTrue((await self.server.call_tool("marvin_show_message", args)).isError)
-        queue.decide(item["id"], "defer")
+        queue.decide(item["id"], "defer", steam=True)
+        self.assertEqual(queue.findings("steam")["items"][0]["state"], "deferred")
+        queue.decide(item["id"], "archive", steam=True)
+        self.assertEqual(queue.findings("steam")["items"][0]["state"], "archived")
         queue.decide(item["id"], "delete")
         self.assertEqual(queue.findings()["items"], [])
 

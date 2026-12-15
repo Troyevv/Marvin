@@ -121,6 +121,13 @@ ColumnLayout {
                 ActionCenter { Layout.fillWidth: true; queue: proposals.decisions }
                 MarvinButton { visible: !!proposals.decisions.next_cursor; text: "Ещё ожидающие операции"; onClicked: { shell.initiativePendingOnly = true; panel.dotAction("initiative_page",String(proposals.decisions.next_cursor),{}) } }
                 MarvinButton { visible: shell.initiativePendingOnly; text: "Все предложения"; variant: "link"; onClicked: { shell.initiativePendingOnly = false; panel.dotAction("read","",{}) } }
+                SteamButton {
+                    visible: !shell.initiativePendingOnly && shell.modules.some(m=>m.name==="steam")
+                    text: "Находки Steam и GitHub"
+                    glyph: "media-games"
+                    variant: "link"
+                    onClicked: shell.go("modules","steam",5)
+                }
                 DotDiscoveries { visible: !shell.initiativePendingOnly; objectName: "discoveryQueue"; Layout.fillWidth: true; initiative: hub.snapshot; group: "new" }
                 SectionTitle { visible: !shell.initiativePendingOnly && proposals.deferred > 0; glyph: "archive"; Layout.fillWidth: true; title: "Отложенные"; count: proposals.deferred }
                 DotDiscoveries { visible: !shell.initiativePendingOnly; Layout.fillWidth: true; initiative: hub.snapshot; group: "deferred" }

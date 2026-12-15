@@ -100,5 +100,5 @@ DESCRIPTOR = Manifest(
             ),
         )
     ),
-    ui=("Steam", "Steam", "Библиотека, желаемое, активность и новости", "STEAM", "desktop-focus"),
+    ui=("Steam", "Steam", "Библиотека, желаемое, активность и новости", "STEAM", "media-games"),
 )

@@ -22,6 +22,8 @@ function operationTitle(op) {
            (op.plan.scope === "user" ? " в реестре пользователя" : " в системном реестре")
 }
 var eventTitles = {
+    "steam.discount_started":"Началась скидка", "steam.price_dropped":"Цена снизилась",
+    "steam.wishlist_released":"Игра вышла", "steam.official_news_published":"Новость Steam",
     "system.resource_alert":"Нагрузка на компьютер", "system.process_growth":"Рост памяти процесса",
     "system.log_error_cluster":"Повторяющиеся ошибки Windows", "system.network_degraded":"Проблема локальной сети",
     "system.volume_space":"Свободное место на диске", "system.free_space_drop":"Резкое уменьшение свободного места",
