@@ -235,6 +235,10 @@ jobs:
       - name: Install locked environment
         working-directory: 'Marvin исходники'
         run: uv sync --locked --python 3.12.14
+      - name: Desktop pairing and forwarding with system Windows OpenSSH
+        if: runner.os == 'Windows' && matrix.client == '0.0.21' && (!inputs.legacy_revision || hashFiles('Marvin исходники/tests/desktop_openssh.py') != '')
+        working-directory: 'Marvin исходники'
+        run: uv run --no-sync --with asyncssh==2.24.2 python ci/ordinary.py tests/desktop_openssh.py
       - name: Verify the bounded native RAM store with an independent portable oracle
         if: runner.os == 'Linux' && matrix.client == '0.0.21' && fromJSON(needs.scope.outputs.plan).system && (!inputs.legacy_revision || hashFiles('Marvin исходники/native/system-directory-scan/snapshot_store.cpp') != '')
         working-directory: 'Marvin исходники'

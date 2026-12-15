@@ -52,6 +52,19 @@ class CatalogueTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             second.inspect("10.0.0.2", answer)
 
+    async def test_launch_failure_leaves_no_plaintext_or_workspace(self):
+        self.client.inspect("10.0.0.2", self.reply.model_dump_json())
+        self.client.connection = self.client.candidate
+        before = set(self.client.path.iterdir())
+
+        def fail(args, env, root):
+            self.assertTrue((root / "identity").is_file())
+            raise OSError("spawn failed")
+
+        with patch.object(desktop.tunnel, "spawn", fail), self.assertRaisesRegex(OSError, "spawn failed"):
+            await self.client.session()
+        self.assertEqual(set(self.client.path.iterdir()), before)
+
     async def test_mismatch_blocks_until_reconfigured(self):
         self.client.inspect("10.0.0.2", self.reply.model_dump_json())
         with patch.object(self.client, "session", side_effect=desktop.Mismatch("device")):
