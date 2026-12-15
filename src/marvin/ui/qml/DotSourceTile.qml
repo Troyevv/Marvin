@@ -11,7 +11,7 @@ Rectangle {
     objectName: "category-" + category
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
-    Accessible.name: Categories.labels[category] + " · " + stateLabel
+    Accessible.name: Categories.label(category) + " · " + stateLabel
     Accessible.onPressAction: activated()
     Keys.onSpacePressed: activated()
     Keys.onReturnPressed: activated()
@@ -41,7 +41,7 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         width: Math.min(tile.width * .34, 100)
         height: width * 2 / 3
-        source: Qt.resolvedUrl("icons/dot-source-" + tile.category + ".svg")
+        source: Qt.resolvedUrl(tile.category === "steam" ? "icons/media-games.svg" : "icons/dot-source-" + tile.category + ".svg")
         fillMode: Image.PreserveAspectFit
         sourceSize: Qt.size(width * Screen.devicePixelRatio * 2, height * Screen.devicePixelRatio * 2)
         mipmap: true
@@ -56,7 +56,7 @@ Rectangle {
         spacing: 7
         Txt {
             Layout.fillWidth: true
-            text: Categories.labels[tile.category]
+            text: Categories.label(tile.category)
             size: 17
             strong: true
         }

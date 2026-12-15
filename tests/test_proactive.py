@@ -472,6 +472,122 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.engine.describe()["subscribed"])
         self.assertFalse(self.engine.approved_url)
 
+    async def steam_to_briefing(self, disposition):
+        from marvin.core.modules import EventBus, Registry
+        from marvin.steam import sync
+        from marvin.steam.profile import Connection, Profile
+        from test_steam import store_item
+
+        db = Store(self.core.path.parent, "steam")
+        self.addCleanup(db.close)
+        registry = Registry({"core": self.core, "steam": db}, EventBus(), self.access)
+        await registry.change("steam", True)
+        steam = registry.modules["steam"]
+        self.addAsyncCleanup(steam.stop)
+        self.access.configure(self.grants | {"steam_wishlist_read"})
+        await self.subscribe()
+        self.engine.configure(dict(categories=["games"], sources=["steam"]))
+        registry.observation_receiver = self.engine.receive
+        self.engine.source_access = registry.authorize_observation
+        t = int(time.time()) - 25
+        steam.connection = c = Connection(
+            profile=Profile(steam_id="76561198000000001", wishlist=True, store=True),
+            configured=t,
+            scope="test",
+        )
+        db.run(
+            sync.apply,
+            c,
+            "wishlist",
+            0,
+            t,
+            {"response": {"items": [dict(appid=620)]}},
+            steam.grant,
+        )
+        db.run(sync.apply, c, "store", 620, t + 1, store_item(soon=True), steam.grant)
+        db.run(sync.apply, c, "store", 620, t + 2, store_item(), steam.grant)
+        steam.drain(c)
+        delivery = self.store.run(self.engine.claim, self.engine.sub)
+        correlation = Correlation(**{k: delivery["data"][k] for k in Correlation.model_fields})
+        self.engine.investigate(correlation)
+        args = dict(
+            message_id="release-note",
+            title="Новость",
+            source="Dot",
+            initiative=correlation.model_dump(),
+            finding=dict(
+                kind="interesting_update",
+                title="Ожидание окончено",
+                summary="Игра доступна",
+            ),
+            rich_response={
+                "version": 1,
+                "blocks": [{"type": "markdown", "text": "Игра вышла"}],
+            },
+        )
+        reply = await self.server.call_tool("marvin_show_message", args)
+        self.assertFalse(getattr(reply, "isError", False), reply)
+
+        async def publish(key, delta):
+            stamp = datetime.fromtimestamp(t + delta, UTC)
+            report = dict(
+                version=1,
+                briefing_id=key,
+                timezone="UTC",
+                generated_at=stamp.isoformat(),
+                valid_until=(stamp + timedelta(hours=2)).isoformat(),
+                cards=[
+                    dict(
+                        category="system",
+                        title="Обзор",
+                        text="Система",
+                        provenance="test",
+                        observed_at=stamp.isoformat(),
+                    )
+                ],
+            )
+            result = await self.server.call_tool("dot_publish_briefing", dict(report=report))
+            self.assertFalse(getattr(result, "isError", False), result)
+
+        def section():
+            return [
+                card["text"]
+                for card in self.service.local_snapshot(steam=steam)["report"]["cards"]
+                if card["category"] == "steam"
+            ]
+
+        self.service.configure({"allowed": ["system"]})
+        await publish("edition", 10)
+        self.assertEqual(section(), [])
+        self.service.configure({"steam_briefing": True})
+        self.assertEqual(section(), ["A — состоялся релиз · Dot — Ожидание окончено"])
+        remote = await self.server.call_tool("dot_get_latest_briefing", {})
+        self.assertFalse(getattr(remote, "isError", False))
+        self.assertNotIn("Ожидание окончено", str(remote))
+        self.service.configure({"steam_briefing": False})
+        self.assertEqual(section(), [])
+        self.service.configure({"steam_briefing": True})
+        if disposition == "shown":
+            (item,) = self.engine.discoveries.findings("steam")["items"]
+            Outbox(self.core).acknowledge(item["report_message_id"])
+            self.assertEqual(section(), [])
+        elif disposition == "archive":
+            self.engine.discoveries.decide(correlation.event_id, "archive", steam=True)
+            self.assertEqual(section(), [])
+        else:
+            self.service.briefing_displayed("edition")
+        await publish("tomorrow", 15)
+        self.assertEqual(section(), [])
+
+    async def test_steam_to_finding_to_local_briefing(self):
+        await self.steam_to_briefing("edition")
+
+    async def test_steam_briefing_skips_displayed_report(self):
+        await self.steam_to_briefing("shown")
+
+    async def test_steam_briefing_respects_archived_findings(self):
+        await self.steam_to_briefing("archive")
+
     async def test_steam_finding_reconciles_one_real_report_and_preserves_github_view(self):
         await self.subscribe()
         self.access.module("steam", True)

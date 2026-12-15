@@ -497,7 +497,8 @@ class Management:
         elif cmd.action == "forget_briefing":
             briefings.reset()
         data = await asyncio.to_thread(
-            self.dot.local_snapshot, cmd.key if cmd.action == "read" else None
+            self.dot.local_snapshot, cmd.key if cmd.action == "read" else None,
+            steam=self.registry.modules.get("steam") if self.registry.modules["dot"].state == "running" else None,
         )
         ed = self.registry.modules.get("edgpt")
         data["sources"] = {

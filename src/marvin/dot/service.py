@@ -418,7 +418,7 @@ class Service:
 
         return self.store.run(read)
 
-    def local_snapshot(self, briefing_id=None):
+    def local_snapshot(self, briefing_id=None, *, steam=None):
         def read(db):
             prune(db)
             settings = prefs(db)
@@ -493,6 +493,12 @@ class Service:
             }
 
         result = self.store.run(read)
+        settings = result["preferences"]
+        if (steam is not None and settings["steam_briefing"] and settings["monitoring"]
+                and result["report"] and result["report"]["briefing_id"] == result["history"][0]["id"]):
+            from .briefing_editions import include_steam
+
+            include_steam(self, steam, result)
         page = self.request_history()
         result.update(requests=page["items"], requests_next=page["next"])
         result["last_displayed"] = self.core.run(

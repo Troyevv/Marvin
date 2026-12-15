@@ -8,8 +8,8 @@ ColumnLayout {
     required property bool accessPage
     readonly property var prefs: controller.p
     readonly property string key: accessPage ? "allowed" : "categories"
-    readonly property var chosen: prefs[key] || []
-    readonly property var catalog: Object.keys(Categories.labels)
+    readonly property var chosen: (prefs[key] || []).concat(!accessPage && prefs.steam_briefing ? ["steam"] : [])
+    readonly property var catalog: Object.keys(Categories.labels).concat(accessPage ? [] : ["steam"])
     readonly property var modes: ["daily", "always", "new"]
     readonly property var frequencies: ["Раз в день", "Каждый полный запуск", "Только новый брифинг"]
     spacing: 16
@@ -61,18 +61,26 @@ ColumnLayout {
                             color: page.chosen.includes(modelData) ? Theme.blue : Theme.muted
                         }
                         Txt {
-                            text: Categories.labels[modelData]
+                            text: Categories.label(modelData)
                             strong: page.chosen.includes(modelData)
                             Layout.fillWidth: true
                         }
                         Switcher {
                             objectName: "dotCategory-" + modelData
-                            label: Categories.labels[modelData]
+                            label: Categories.label(modelData)
                             checked: page.chosen.includes(modelData)
-                            onClicked: page.controller.save(page.key, page.chosen.includes(modelData) ? page.chosen.filter(c => c !== modelData) : page.chosen.concat([modelData]))
+                            onClicked: if (modelData === "steam")
+                                page.controller.save("steam_briefing", !page.prefs.steam_briefing)
+                            else page.controller.save(page.key, page.chosen.includes(modelData) ? page.prefs[page.key].filter(c => c !== modelData) : page.prefs[page.key].concat([modelData]))
                         }
                     }
                 }
+            }
+            Txt {
+                visible: !page.accessPage && !!page.prefs.steam_briefing
+                Layout.fillWidth: true
+                color: Theme.muted
+                text: "Steam добавляет в свежий брифинг только значимые события за последние сутки с учётом прав чтения. Для цен обновите витрину и желаемое в Steam."
             }
         }
         Card {

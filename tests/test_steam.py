@@ -198,6 +198,157 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
             sources.store_item(store_item(140000, currency="JPY"), 620, "JP")[1]["current"].minor, 1400
         )
 
+    def briefing(self, *, start=-1, end=45, age=50, excluded=()):
+        with patch.object(sources, "fetch", side_effect=AssertionError("network in briefing")):
+            card = self.service.briefing(
+                self.now + start, self.now + end, self.now + age, {}, set(excluded)
+            )
+        return card["text"] if card else ""
+
+    async def test_briefing_changes_not_first_prices_and_no_remote_refresh(self):
+        self.service.connection = self.c = self.c.model_copy(
+            update={"profile": self.c.profile.model_copy(update={"fx": fx.Preferences(mode="auto")})}
+        )
+        self.apply("fx", (self.now, 1, "5"))
+        self.apply("store", store_item(), 620)
+        self.assertEqual(self.briefing(), "")
+        self.apply("store", store_item(602300, 5), 620, 1)
+        self.apply("store", store_item(602300, 5), 620, 2)
+        text = self.briefing()
+        self.assertIn("−5 %", text)
+        self.assertIn("6023,00 KZT (≈ 1204,60 RUB)", text)
+        self.assertEqual(self.briefing(start=1), "")
+        self.assertEqual(self.briefing(age=7300), "")
+        self.access.set_grant(WISHLIST, False)
+        self.assertEqual(self.briefing(), "")
+        self.access.set_grant(WISHLIST, True)
+        self.apply("store", store_item(595960, 6), 620, 3)
+        self.assertEqual(self.briefing(), "")
+        self.apply("store", store_item(507200, 20), 620, 4)
+        self.assertIn("Цена снизилась", self.briefing())
+        self.apply("store", store_item(), 620, 5)
+        self.assertIn("Цена выросла", self.briefing())
+        self.db.run(
+            sync.record,
+            self.c,
+            "wishlist",
+            0,
+            self.now + 6,
+            sources.Unavailable("privacy_limited", "private"),
+        )
+        self.assertEqual(self.briefing(), "")
+
+    async def test_briefing_earned_release_and_significant_news(self):
+        items = [news_item("123", self.now)]
+
+        def publish():
+            self.apply(
+                "news",
+                {"appnews": dict(appid=620, count=len(items), newsitems=items)},
+                620,
+                len(items),
+            )
+
+        publish()
+        self.assertEqual(self.briefing(), "")
+        for i, (tag, title) in enumerate(
+            [
+                ("update", "Исправление"),
+                ("dlc", "Расширение"),
+                ("announcement", "Крупное обновление"),
+            ],
+            1,
+        ):
+            items.append(dict(news_item(str(i), self.now + i), tags=[tag], title=title))
+        publish()
+        early = store_item()
+        early["620"]["data"]["genres"].append(dict(id="70", description="Early Access"))
+        self.apply("store", early, 620)
+        self.apply("store", store_item(), 620, 1)
+        self.apply("store", store_item(), 620, 2)
+        self.apply(
+            "schema",
+            {
+                "game": {
+                    "availableGameStats": {
+                        "achievements": [
+                            dict(name="A", displayName="Первый шаг"),
+                            dict(name="B"),
+                        ]
+                    }
+                }
+            },
+            620,
+        )
+        progress = [
+            dict(apiname=key, achieved=1, unlocktime=self.now + delta)
+            for key, delta in [("A", 2), ("B", -2)]
+        ]
+        self.apply(
+            "progress",
+            {"playerstats": dict(success=True, steamID=self.c.profile.steam_id, achievements=progress)},
+            620,
+            4,
+        )
+        text = self.briefing()
+        for part in [
+            "вышла из раннего доступа",
+            "Получено достижений · 1",
+            "Первый шаг",
+            "Расширение",
+            "Крупное обновление",
+        ]:
+            self.assertIn(part, text)
+        self.assertNotIn("Исправление", text)
+        self.assertNotIn("Title", text)
+        self.assertNotIn(
+            "Расширение",
+            self.briefing(excluded=[sync.event_id(self.c, "steam.official_news_published", "2")]),
+        )
+        self.access.set_grant(LIBRARY, False)
+        self.assertNotIn("достижений", self.briefing())
+        self.assertNotIn("Расширение", self.briefing())
+
+    async def test_briefing_activity_window_and_grounded_wish(self):
+        self.apply("wishlist", {"response": {"items": [dict(appid=999)]}})
+        self.apply("store", store_item(), 620)
+        item = store_item()["620"]
+        item["data"].update(steam_appid=999, name="Новая игра")
+        self.apply("store", {"999": item}, 999)
+        for offset in range(0, 1801, 10):
+            self.db.run(
+                activity.sample,
+                self.c,
+                self.service.device,
+                self.now + offset,
+                {620},
+                {620: ["a"]},
+                True,
+            )
+        text = self.briefing(end=1801, age=1802)
+        self.assertIn("30 мин · начато сессий 1", text)
+        self.assertIn("лидеры по времени — A", text)
+        self.assertIn("Новая игра. Общий жанр с A — Action", text)
+        self.assertNotIn("Новая игра", self.briefing(end=60, age=1802))
+        self.access.set_grant(WISHLIST, False)
+        self.assertNotIn("Новая игра", self.briefing(end=1801, age=1802))
+        self.access.set_grant("steam_activity_read", False)
+        self.assertEqual(self.briefing(end=1801, age=1802), "")
+
+    async def test_wishlist_uses_authorized_title_and_allows_app_id_before_enrichment(
+        self,
+    ):
+        result = await self.call("list_wishlist")
+        self.assertEqual(result["data"][0]["metadata"]["title"]["value"], "A")
+        self.access.set_grant(LIBRARY, False)
+        result = await self.call("list_wishlist")
+        self.assertIsNone(result["data"][0]["metadata"]["title"]["value"])
+        self.apply("wishlist", {"response": {"items": [dict(appid=999)]}}, delta=1)
+        page = self.service.read(
+            "steam_list_wishlist", tools.Wishlist(), local=True, panel={"search": "999"}
+        )
+        self.assertEqual(page.data[0].metadata.app_id, 999)
+
     async def test_fx_ttl_and_opt_in(self):
         self.apply("store", store_item(507200, 20), 620)
         xml = b"<rss><channel><item><title>RUB</title><pubDate>15.12.2026</pubDate><quant>22</quant><description>125</description></item></channel></rss>"

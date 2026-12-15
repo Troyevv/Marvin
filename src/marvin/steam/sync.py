@@ -99,10 +99,14 @@ def record(db, c, source, app, now, error=None, period=None):
     )
 
 
+def event_id(c, kind, identity):
+    return hashlib.sha256(f"{c.scope}:{kind}:{identity}".encode()).hexdigest()
+
+
 def emit(db, c, kind, subject, identity, now, grant, **facts):
     spec = next(k for k in KINDS if k.name == kind)
     subject = c.generation + "." + subject
-    source_id = hashlib.sha256(f"{c.scope}:{kind}:{identity}".encode()).hexdigest()
+    source_id = event_id(c, kind, identity)
     position = db.execute(
         "INSERT OR IGNORE INTO event_scope(scope,source_id,grant_id) VALUES (?,?,?) RETURNING position",
         (c.scope, source_id, grant(spec.read_permission)),
@@ -163,7 +167,8 @@ def save_store(db, c, app, now, raw, grant):
     tracked = (
         p.wishlist
         and db.execute(
-            "SELECT 1 FROM membership WHERE scope=? AND app=? AND source='wishlist'", (c.scope, app)
+            "SELECT 1 FROM membership WHERE scope=? AND app=? AND source='wishlist'",
+            (c.scope, app),
         ).fetchone()
     )
     if tracked:
@@ -176,9 +181,22 @@ def save_store(db, c, app, now, raw, grant):
             raise sources.Unavailable("unverified", "wishlist_not_visible")
     baseline = tracked and old and old["baseline"] == c.generation
     ev = Evidence(
-        source="steam_store", observed_at=utc(now), url=f"https://store.steampowered.com/app/{app}/"
+        source="steam_store",
+        observed_at=utc(now),
+        url=f"https://store.steampowered.com/app/{app}/",
     )
-    if baseline and json.loads(old["body"])["release"] == "coming_soon" and meta["release"] == "released":
+    previous = json.loads(old["body"]) if old else {}
+    # Preserve the last confirmed transition across identical refreshes. The
+    # local briefing reads this snapshot, never a second notification queue.
+    released = meta["release"] == "released" and previous.get("release") in (
+        "coming_soon",
+        "early_access",
+    )
+    if previous.get("release") == meta["release"] and "released_at" in previous:
+        meta.update(released_at=previous["released_at"], prior_state=previous["prior_state"])
+    elif released:
+        meta.update(released_at=now, prior_state=previous["release"])
+    if baseline and released:
         emit(
             db,
             c,
@@ -188,7 +206,7 @@ def save_store(db, c, app, now, raw, grant):
             now,
             grant,
             app_id=app,
-            prior_state="coming_soon",
+            prior_state=previous["release"],
             new_state="released",
             evidence=ev,
         )
@@ -215,6 +233,8 @@ def save_store(db, c, app, now, raw, grant):
             if prior
             else None,
         )
+        if baseline and same and prior.discount_pct == price.discount_pct and "change" in previous:
+            meta["change"] = previous["change"]
         if (
             same
             and prior.reference == price.reference
@@ -237,10 +257,36 @@ def save_store(db, c, app, now, raw, grant):
             if prior and baseline:
                 subject = f"{app}.{p.country}.{currency}"
                 common = dict(
-                    app_id=app, country=p.country, currency=currency, evidence=ev, episode_id=episode
+                    app_id=app,
+                    country=p.country,
+                    currency=currency,
+                    evidence=ev,
+                    episode_id=episode,
                 )
+                if start or not same:
+                    source_id = None
+                    if start:
+                        source_id = event_id(c, "steam.discount_started", episode)
+                    elif price.current.minor < prior.current.minor:
+                        source_id = event_id(c, "steam.price_dropped", f"{subject}.{now}")
+                    meta["change"] = dict(
+                        at=now,
+                        source_id=source_id,
+                        discount=start,
+                        previous=prior.current.minor,
+                    )
                 if start:
-                    emit(db, c, "steam.discount_started", subject, episode, now, grant, price=price, **common)
+                    emit(
+                        db,
+                        c,
+                        "steam.discount_started",
+                        subject,
+                        episode,
+                        now,
+                        grant,
+                        price=price,
+                        **common,
+                    )
                 elif prior.current.minor > price.current.minor:
                     emit(
                         db,

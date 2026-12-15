@@ -395,16 +395,16 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
         d = json.loads(row["body"]) if row else {}
         url = f"https://store.steampowered.com/app/{a}/"
         ev = Evidence(source="steam_store", observed_at=utc(row["observed"]), url=url) if row else None
-        member = json.loads(owned[a]["body"]) if library else {}
+        member = json.loads(owned[a]["body"]) if a in owned else {}
         web = (
             Evidence(source="steam_web", observed_at=source_status(db, c, "library", now).observed_at)
-            if library
+            if member
             else None
         )
         meta = m.Metadata(
             app_id=a,
             game_key=f"steam:{a}",
-            title=fact(d.get("title") or member.get("title"), ev or web),
+            title=fact(d.get("title") or member.get("title"), ev if d.get("title") else web),
             genres=fact(d.get("genres"), ev),
             categories=fact(d.get("categories"), ev),
             store_url=url,
@@ -538,12 +538,12 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
                 "playtime": minutes,
             }[q.sort]
         else:
-            if panel is not None and panel["search"]:
+            if panel is not None and panel["search"] and panel["search"] != str(a):
                 title = item.metadata.title.value
                 if not title:
                     partial = True
                     continue
-                if panel["search"].casefold() not in title.casefold() and panel["search"] != str(a):
+                if panel["search"].casefold() not in title.casefold():
                     continue
             price = item.price.value
             if q.on_sale is not None:

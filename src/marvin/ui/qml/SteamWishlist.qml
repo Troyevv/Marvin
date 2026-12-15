@@ -286,7 +286,8 @@ ColumnLayout {
         }
     }
     SteamNote {
-        text: steam.wish && !steam.wish.price.value ? "Цена не подтверждена. Номер игры показан, если Steam ещё не передал название." : ""
+        text: steam.wish && !steam.wish.price.value
+            && !["free", "coming_soon", "unavailable"].includes(steam.wish.metadata.availability?.value) ? "Цена не подтверждена. Номер игры показан, если Steam ещё не передал название." : ""
     }
     SteamHistory {
         visible: !!steam.wish && !!steam.profile.store

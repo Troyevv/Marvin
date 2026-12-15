@@ -16,7 +16,8 @@ ColumnLayout {
     readonly property var report: snapshot.report || ({})
     readonly property string serializedCards: JSON.stringify(report.cards || [])
     readonly property var cards: JSON.parse(serializedCards)
-    readonly property var shown: snapshot.preferences?.categories || Object.keys(Categories.labels)
+    readonly property var shown: (snapshot.preferences?.categories || Object.keys(Categories.labels))
+        .concat(cards.some(c => c.category === "steam") ? ["steam"] : [])
     readonly property bool stale: !!report.valid_until && Date.parse(report.valid_until) <= clock.getTime()
     readonly property var history: snapshot.history || []
     readonly property var received: history.find(r => r.id === report.briefing_id)?.received
@@ -364,7 +365,7 @@ ColumnLayout {
                                 color: story.ink
                             }
                             Txt {
-                                text: Categories.labels[story.entry.category]
+                                text: Categories.label(story.entry.category)
                                 color: story.ink
                                 strong: true
                                 Layout.fillWidth: true
@@ -459,7 +460,7 @@ ColumnLayout {
                 id: missing
                 visible: daily.selectedCategory !== "" && !daily.cards.some(c => c.category === daily.selectedCategory)
                 Layout.fillWidth: true
-                Txt { strong: true; size: 22; text: Categories.labels[daily.selectedCategory] || "" }
+                Txt { strong: true; size: 22; text: Categories.label(daily.selectedCategory) || "" }
                 Txt { Layout.fillWidth: true; text: "В этой публикации нет наблюдений из выбранной категории." }
                 MarvinButton { text: "К категориям"; variant: "link"; onClicked: shell.scrollBriefingTo(daily.wide ? articles : categoryGrid) }
             }

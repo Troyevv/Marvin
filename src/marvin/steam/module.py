@@ -132,6 +132,19 @@ class Steam(Module):
         except (ValueError, OSError):
             return None
 
+    def briefing(self, start, end, now, findings, excluded):
+        from .briefing import project
+
+        c = self.connection
+        self.current(c)
+        grants = {name: self.grant(name) for name in (*GRANTS, "dot_proactive")}
+        if not any(grants[name] for name in GRANTS):
+            return None
+        card = self.store.run(project, c, self.device, start, end, now, grants, findings, excluded)
+        self.current(c)
+        if all(not token or self.grant(name) == token for name, token in grants.items()):
+            return card
+
     def read(self, name, query, local=False, panel=None):
         c = self.connection
         if not c:
