@@ -1,0 +1,92 @@
+test_real_accept_removes_filtered_row_keeps_offscreen_and_order (test_steam_stabilization.QmlRefreshTests.test_real_accept_removes_filtered_row_keeps_offscreen_and_order) ... ok
+test_404_then_healthy_game_still_updates (test_steam_stabilization.StabilizationTests.test_404_then_healthy_game_still_updates) ... Executing <Task pending name='Task-1' coro=<SteamTests.asyncSetUp() running at C:\ClaudeTest\marvin-steam-stabilization-20261215\repo\tests\test_steam.py:63> wait_for=<Future pending cb=[_chain_future.<locals>._call_check_cancel() at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\futures.py:389, Task.task_wakeup()] created at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py:448> cb=[_run_until_complete_cb() at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py:181] created at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py:100> took 0.157 seconds
+ok
+test_actual_httpx_stream_is_closed_on_cancel_and_stop (test_steam_stabilization.StabilizationTests.test_actual_httpx_stream_is_closed_on_cancel_and_stop) ... ok
+test_cancel_closes_actual_transport_before_reusing_slot (test_steam_stabilization.StabilizationTests.test_cancel_closes_actual_transport_before_reusing_slot) ... ok
+test_cancel_waiting_for_slot_never_starts_http (test_steam_stabilization.StabilizationTests.test_cancel_waiting_for_slot_never_starts_http) ... ok
+test_currency_minor_units_free_and_unknown_price (test_steam_stabilization.StabilizationTests.test_currency_minor_units_free_and_unknown_price) ... ok
+test_daily_budget_is_not_bypassed_for_large_library (test_steam_stabilization.StabilizationTests.test_daily_budget_is_not_bypassed_for_large_library) ... Executing <Task finished name='Task-38' coro=<StabilizationTests.test_daily_budget_is_not_bypassed_for_large_library() done, defined at C:\ClaudeTest\marvin-steam-stabilization-20261215\repo\tests\test_steam_stabilization.py:135> result=None created at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py:100> took 1.375 seconds
+ok
+test_focus_remaining_rows_offer_next_page (test_steam_stabilization.StabilizationTests.test_focus_remaining_rows_offer_next_page) ... ok
+test_focus_returns_authoritative_order_for_loaded_rows (test_steam_stabilization.StabilizationTests.test_focus_returns_authoritative_order_for_loaded_rows) ... ok
+test_http_status_scope_and_retry_after (test_steam_stabilization.StabilizationTests.test_http_status_scope_and_retry_after) ... ok
+test_resource_404_does_not_pause_healthy_game (test_steam_stabilization.StabilizationTests.test_resource_404_does_not_pause_healthy_game) ... ok
+test_retention_daily_and_migration_preserve_history (test_steam_stabilization.StabilizationTests.test_retention_daily_and_migration_preserve_history) ... ok
+test_retention_is_indexed_and_not_per_snapshot (test_steam_stabilization.StabilizationTests.test_retention_is_indexed_and_not_per_snapshot) ... ok
+test_stop_joins_inflight_sqlite_transaction_and_rolls_back_stale_result (test_steam_stabilization.StabilizationTests.test_stop_joins_inflight_sqlite_transaction_and_rolls_back_stale_result) ... ok
+test_acceptance_arguments_and_redaction (test_steam.SteamTests.test_acceptance_arguments_and_redaction) ... ok
+test_achievement_queue_failure_is_not_a_process_gap (test_steam.SteamTests.test_achievement_queue_failure_is_not_a_process_gap) ... Steam achievement submission failed (ValueError)
+ok
+test_activity_continuity_gap_and_parallel_union (test_steam.SteamTests.test_activity_continuity_gap_and_parallel_union) ... ok
+test_adaptive_budget_is_bounded_and_host_specific (test_steam.SteamTests.test_adaptive_budget_is_bounded_and_host_specific) ... ok
+test_asset_paths_are_opaque_but_origins_and_content_are_verified (test_steam.SteamTests.test_asset_paths_are_opaque_but_origins_and_content_are_verified) ... ok
+test_briefing_activity_window_and_grounded_wish (test_steam.SteamTests.test_briefing_activity_window_and_grounded_wish) ... Executing <Task finished name='Task-117' coro=<SteamTests.test_briefing_activity_window_and_grounded_wish() done, defined at C:\ClaudeTest\marvin-steam-stabilization-20261215\repo\tests\test_steam.py:313> result=None created at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py:100> took 0.109 seconds
+ok
+test_briefing_changes_not_first_prices_and_no_remote_refresh (test_steam.SteamTests.test_briefing_changes_not_first_prices_and_no_remote_refresh) ... ok
+test_briefing_earned_release_and_significant_news (test_steam.SteamTests.test_briefing_earned_release_and_significant_news) ... ok
+test_catalogue_permissions_and_cursor (test_steam.SteamTests.test_catalogue_permissions_and_cursor) ... ok
+test_cold_store_starts_before_slow_wishlist_and_does_not_duplicate (test_steam.SteamTests.test_cold_store_starts_before_slow_wishlist_and_does_not_duplicate) ... ok
+test_dot_steam_health_without_edition_does_not_fetch_or_leak_after_revoke (test_steam.SteamTests.test_dot_steam_health_without_edition_does_not_fetch_or_leak_after_revoke) ... ok
+test_failures_privacy_and_achievements (test_steam.SteamTests.test_failures_privacy_and_achievements) ... ok
+test_fx_ttl_and_opt_in (test_steam.SteamTests.test_fx_ttl_and_opt_in) ... ok
+test_inflight_profile_change_discards_response (test_steam.SteamTests.test_inflight_profile_change_discards_response) ... ok
+test_job_diagnostics_are_scoped_and_show_blocked_progress (test_steam.SteamTests.test_job_diagnostics_are_scoped_and_show_blocked_progress) ... ok
+test_library_metadata_only_once_in_detail (test_steam.SteamTests.test_library_metadata_only_once_in_detail) ... ok
+test_local_retry_follows_observer (test_steam.SteamTests.test_local_retry_follows_observer) ... ok
+test_manual_web_jobs_early_timer (test_steam.SteamTests.test_manual_web_jobs_early_timer) ... ok
+test_minimum_inside_a_compressed_price_run (test_steam.SteamTests.test_minimum_inside_a_compressed_price_run) ... ok
+test_nbk_today_in_kazakhstan_and_future_cache_recovery (test_steam.SteamTests.test_nbk_today_in_kazakhstan_and_future_cache_recovery) ... ok
+test_news_markup_word_boundary_and_type (test_steam.SteamTests.test_news_markup_word_boundary_and_type) ... ok
+test_news_mixed_results_and_scope (test_steam.SteamTests.test_news_mixed_results_and_scope) ... ok
+test_official_news_dedup_and_rollback (test_steam.SteamTests.test_official_news_dedup_and_rollback) ... ok
+test_panel_artwork_and_external_links_are_bounded (test_steam.SteamTests.test_panel_artwork_and_external_links_are_bounded) ... ok
+test_panel_history_only_real_checks_and_unchanged_mcp (test_steam.SteamTests.test_panel_history_only_real_checks_and_unchanged_mcp) ... ok
+test_panel_refresh_only_visible_and_next_page_during_collection (test_steam.SteamTests.test_panel_refresh_only_visible_and_next_page_during_collection) ... ok
+test_personal_privacy_and_partial_progress_are_explicit (test_steam.SteamTests.test_personal_privacy_and_partial_progress_are_explicit) ... ok
+test_population_inflight_shutdown_reopens_same_job_and_only_missing_apps (test_steam.SteamTests.test_population_inflight_shutdown_reopens_same_job_and_only_missing_apps) ... ok
+test_population_large_clean_profile_and_reuse (test_steam.SteamTests.test_population_large_clean_profile_and_reuse) ... ok
+test_population_parallel_origins_and_visible_priority (test_steam.SteamTests.test_population_parallel_origins_and_visible_priority) ... ok
+test_population_queued_partial_failure_and_cancel (test_steam.SteamTests.test_population_queued_partial_failure_and_cancel) ... ok
+test_population_respects_privacy_permissions_and_host_budget (test_steam.SteamTests.test_population_respects_privacy_permissions_and_host_budget) ... ok
+test_population_resume_queued_crashed_cancelled_and_expired (test_steam.SteamTests.test_population_resume_queued_crashed_cancelled_and_expired) ... ok
+test_price_replay_currency_and_local_receipt (test_steam.SteamTests.test_price_replay_currency_and_local_receipt) ... ok
+test_private_panel_filters_and_tag_identity (test_steam.SteamTests.test_private_panel_filters_and_tag_identity) ... ok
+test_protected_connection (test_steam.SteamTests.test_protected_connection) ... ok
+test_release_and_drop_replay_and_new_account (test_steam.SteamTests.test_release_and_drop_replay_and_new_account) ... ok
+test_restore_withdraws_delivery_and_rechecks_personal_data (test_steam.SteamTests.test_restore_withdraws_delivery_and_rechecks_personal_data) ... ok
+test_slow_requests_observe_fifo_host_budget_and_coalesce (test_steam.SteamTests.test_slow_requests_observe_fifo_host_budget_and_coalesce) ... ok
+test_store_art_fallback_and_unknown_reference (test_steam.SteamTests.test_store_art_fallback_and_unknown_reference) ... ok
+test_store_only_no_membership_or_alert (test_steam.SteamTests.test_store_only_no_membership_or_alert) ... ok
+test_web_deferral_does_not_invent_attempt (test_steam.SteamTests.test_web_deferral_does_not_invent_attempt) ... ok
+test_wishlist_uses_authorized_title_and_allows_app_id_before_enrichment (test_steam.SteamTests.test_wishlist_uses_authorized_title_and_allows_app_id_before_enrichment) ... ok
+test_all_subsystems_and_independent_restart (test_r18_integration.IntegratedProfile.test_all_subsystems_and_independent_restart) ... ok
+test_broken_provider_cannot_disable_core_or_sibling_services (test_r18_integration.IntegratedProfile.test_broken_provider_cannot_disable_core_or_sibling_services) ... ok
+test_build_without_optional_packages_opens_mixed_profile (test_r18_integration.IntegratedProfile.test_build_without_optional_packages_opens_mixed_profile) ... ok
+test_historical_application_id_backup_restore_and_wrong_store (test_r18_integration.IntegratedProfile.test_historical_application_id_backup_restore_and_wrong_store) ... ok
+test_settings_keep_unknown_fields_and_reject_downgrade (test_r18_integration.IntegratedProfile.test_settings_keep_unknown_fields_and_reject_downgrade) ... ok
+test_panel_and_gateway_share_live_counters_across_system_restart (test_r18_integration.SystemMonitorLifecycle.test_panel_and_gateway_share_live_counters_across_system_restart) ... Executing <Task pending name='Task-1986' coro=<SystemMonitorLifecycle.test_panel_and_gateway_share_live_counters_across_system_restart() running at C:\ClaudeTest\marvin-steam-stabilization-20261215\repo\tests\test_r18_integration.py:254> wait_for=<Future pending cb=[_chain_future.<locals>._call_check_cancel() at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\futures.py:389, Task.task_wakeup()] created at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py:448> cb=[_run_until_complete_cb() at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py:181] created at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py:100> took 0.375 seconds
+ok
+test_config_and_child_environment (test_runtime.ProfileTest.test_config_and_child_environment) ... ok
+test_key_and_profile_acl (test_runtime.ProfileTest.test_key_and_profile_acl) ... ok
+test_migration_rolls_back (test_runtime.ProfileTest.test_migration_rolls_back) ... ok
+test_migration_wal_backup_restore (test_runtime.ProfileTest.test_migration_wal_backup_restore) ... ok
+test_shutdown_removes_endpoint_after_concurrent_reader_closes (test_runtime.ProfileTest.test_shutdown_removes_endpoint_after_concurrent_reader_closes) ... ok
+test_bounded_queue_and_collector (test_runtime.ServicesTest.test_bounded_queue_and_collector) ... ok
+test_cancel_running_at_checkpoint (test_runtime.ServicesTest.test_cancel_running_at_checkpoint) ... ok
+test_dashboard_primary_is_running_and_profile_scoped (test_runtime.ServicesTest.test_dashboard_primary_is_running_and_profile_scoped) ... ok
+test_media_delete_keeps_earlier_backup_intact (test_runtime.ServicesTest.test_media_delete_keeps_earlier_backup_intact) ... ok
+test_recovery_and_result (test_runtime.ServicesTest.test_recovery_and_result) ... ok
+test_collision_and_dependency_validation (test_modular_core.Compatibility.test_collision_and_dependency_validation) ... ok
+test_contract_change_denies_old_approval (test_modular_core.Compatibility.test_contract_change_denies_old_approval) ... ok
+test_grant_identity_survives_restart_but_not_regrant (test_modular_core.Compatibility.test_grant_identity_survives_restart_but_not_regrant) ... ok
+test_named_right_revoked_across_spawn (test_modular_core.Compatibility.test_named_right_revoked_across_spawn) ... ok
+test_unknown_remains_inactive_after_install_and_reinstall (test_modular_core.Compatibility.test_unknown_remains_inactive_after_install_and_reinstall) ... ok
+test_provider_collision_rolls_back_only_its_own_tools (test_modular_core.Registration.test_provider_collision_rolls_back_only_its_own_tools) ... Executing <Task finished name='Task-2026' coro=<Registration.test_provider_collision_rolls_back_only_its_own_tools() done, defined at C:\ClaudeTest\marvin-steam-stabilization-20261215\repo\tests\test_modular_core.py:98> result=None created at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py:100> took 0.110 seconds
+ok
+test_stop_even_when_policy_file_cannot_be_saved (test_modular_core.Registration.test_stop_even_when_policy_file_cannot_be_saved) ... ok
+test_close_between_stop_check_and_exec (test_ipc_wait.ListenerTests.test_close_between_stop_check_and_exec) ... ok
+
+----------------------------------------------------------------------
+Ran 81 tests in 30.174s
+
+OK

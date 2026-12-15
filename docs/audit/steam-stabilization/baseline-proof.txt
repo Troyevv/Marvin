@@ -1,0 +1,110 @@
+test_cancel_closes_actual_transport_before_reusing_slot (test_steam_stabilization.StabilizationTests.test_cancel_closes_actual_transport_before_reusing_slot) ... Executing <Task pending name='Task-1' coro=<SteamTests.asyncSetUp() running at C:\ClaudeTest\marvin-steam-stabilization-20261215\baseline\tests\test_steam.py:62> wait_for=<Future pending cb=[_chain_future.<locals>._call_check_cancel() at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\futures.py:389, Task.task_wakeup()] created at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py:448> cb=[_run_until_complete_cb() at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py:181] created at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py:100> took 0.156 seconds
+FAIL
+test_resource_404_does_not_pause_healthy_game (test_steam_stabilization.StabilizationTests.test_resource_404_does_not_pause_healthy_game) ... FAIL
+test_retention_is_indexed_and_not_per_snapshot (test_steam_stabilization.StabilizationTests.test_retention_is_indexed_and_not_per_snapshot) ... FAIL
+test_focus_returns_authoritative_order_for_loaded_rows (test_steam_stabilization.StabilizationTests.test_focus_returns_authoritative_order_for_loaded_rows) ... FAIL
+test_real_accept_removes_filtered_row_keeps_offscreen_and_order (test_steam_stabilization.QmlRefreshTests.test_real_accept_removes_filtered_row_keeps_offscreen_and_order) ... FAIL
+
+======================================================================
+FAIL: test_cancel_closes_actual_transport_before_reusing_slot (test_steam_stabilization.StabilizationTests.test_cancel_closes_actual_transport_before_reusing_slot)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\ClaudeTest\marvin-steam-stabilization-20261215\baseline\tests\test_steam_stabilization.py", line 66, in test_cancel_closes_actual_transport_before_reusing_slot
+    self.assertEqual(len(active), 0, 'cancel returned with unaccounted transport operations')
+AssertionError: 2 != 0 : cancel returned with unaccounted transport operations
+
+======================================================================
+FAIL: test_resource_404_does_not_pause_healthy_game (test_steam_stabilization.StabilizationTests.test_resource_404_does_not_pause_healthy_game)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\ClaudeTest\marvin-steam-stabilization-20261215\baseline\tests\test_steam_stabilization.py", line 83, in test_resource_404_does_not_pause_healthy_game
+    self.assertLessEqual(due, time.time())
+AssertionError: 1797370407.4314811 not less than or equal to 1797370371.2344687
+
+======================================================================
+FAIL: test_retention_is_indexed_and_not_per_snapshot (test_steam_stabilization.StabilizationTests.test_retention_is_indexed_and_not_per_snapshot)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\ClaudeTest\marvin-steam-stabilization-20261215\baseline\tests\test_steam_stabilization.py", line 93, in test_retention_is_indexed_and_not_per_snapshot
+    self.assertTrue(any('INDEX' in str(tuple(r)) for r in plan), [tuple(r) for r in plan])
+AssertionError: False is not true : [(3, 0, 216, 'SCAN prices')]
+
+======================================================================
+FAIL: test_focus_returns_authoritative_order_for_loaded_rows (test_steam_stabilization.StabilizationTests.test_focus_returns_authoritative_order_for_loaded_rows)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "C:\ClaudeTest\marvin-steam-stabilization-20261215\baseline\tests\test_steam_stabilization.py", line 117, in test_focus_returns_authoritative_order_for_loaded_rows
+    self.assertEqual(response['panel'].get('order'), [730])
+AssertionError: None != [730]
+
+======================================================================
+FAIL: test_real_accept_removes_filtered_row_keeps_offscreen_and_order (test_steam_stabilization.QmlRefreshTests.test_real_accept_removes_filtered_row_keeps_offscreen_and_order)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\ClaudeTest\marvin-steam-stabilization-20261215\baseline\tests\test_steam_stabilization.py", line 314, in test_real_accept_removes_filtered_row_keeps_offscreen_and_order
+    self.assertEqual(value['ids'], list(range(730, 750)))
+AssertionError: Lists differ: [620, 730, 731, 732, 733, 734, 735, 736, 7[58 chars] 749] != [730, 731, 732, 733, 734, 735, 736, 737, 7[53 chars] 749]
+
+First differing element 0:
+620
+730
+
+First list contains 1 additional elements.
+First extra element 20:
+749
+
+- [620,
+-  730,
+? ^
+
++ [730,
+? ^
+
+   731,
+   732,
+   733,
+   734,
+   735,
+   736,
+   737,
+   738,
+   739,
+   740,
+   741,
+   742,
+   743,
+   744,
+   745,
+   746,
+   747,
+   748,
+   749]
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.526s
+
+FAILED (failures=5)

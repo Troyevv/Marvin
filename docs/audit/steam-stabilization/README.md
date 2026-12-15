@@ -6,7 +6,8 @@
 
 - Исходный PR: [#245](https://github.com/Troyevv/Marvin/pull/245), OPEN/Draft, не объединён при повторной проверке.
 - База исходников: `eabfcc7eada20649e8631b5601fa02961c8864c6`, ветка `feat/steam-ui-ux`.
-- Отдельная ветка исправлений: `claude/steam-stabilization`; base нового PR — `feat/steam-ui-ux`, чтобы diff не включал весь исходный UI-PR повторно.
+- Отдельная ветка исправлений: `claude/steam-stabilization`; [Draft PR #256](https://github.com/Troyevv/Marvin/pull/256), base — `feat/steam-ui-ux`, чтобы diff не включал весь исходный UI-PR повторно.
+- Коммит реализации и проверенного исходного дерева: `5c2cc02a15aff1cc7468a527971b8d3269d63555`; следующие коммиты добавляют только доказательства/release notes/отчёт.
 - Исходная ветка #245, main и чужие рабочие копии не менялись.
 - [Независимый аудит](independent-audit.md), оригинал `C:\ClaudeTest\MARVIN_STEAM_AUDIT.md`, SHA-256 `7a3973091e6d34ac79b69dc7fcdbf7f724b25f2029a5c4f37a4cf12f6a7c7740`.
 - Windows 11, Python 3.12 из отдельного окружения, SQLite WAL/FULL. Все профили, БД и HTTP-ответы синтетические. Steam/NBK/CDN не вызывались. Реальные ключи, токены и пользовательские хранилища не читались.
@@ -92,6 +93,14 @@ RU/RUB **не поддерживается как страна Steam Store** в 
 6. На синтетической копии v1 проверить backup→v2→restart→restore; история и валюты не смешиваются, outbox не переотправляет старое. Downlevel v1 не открывает v2 молча. После reboot/паузы права не расширяются.
 7. 0/1/несколько ценовых точек, free/unavailable, KZT/EUR/USD/JPY, истёкший NBK и «≈ RUB» проверить глазами. Фактические Steam API не включать без отдельного разрешения владельца.
 8. Сохранить SHA, версию комплекта, конфигурацию Windows/DPI, наблюдаемые результаты, логи без секретов и явное решение владельца. До этого Ready for review/merge не выполнять.
+
+## Публикация и CI
+
+Первая GitHub-попытка [49653602320](https://github.com/Troyevv/Marvin/actions/runs/49653602320) на merge `56a0958288c7242bd4c923e1e7ae5cdfc6d7f471`, head `5c2cc02`: scope отказал из-за отсутствующего release note (номер PR ещё не был известен при первом push); PR gate закономерно отказал вслед за scope, продуктовые jobs были skipped. [Лог](github-first-ci.txt). После открытия #256 добавлен корректный fragment с `pr:256`, проверен production-валидатором; это исправление метаданных, не обход gate. Следующая полная попытка ещё не засчитана; ни сборка, ни общий gate не объявляются зелёными заранее.
+
+Доказательства: [baseline failures](baseline-proof.txt), [81 passed](final-proof.txt), [9 routing tests](ci-routing.txt), [локальный полный CI-harness с environment error](ci-harness-attempt.txt), [MARVIN offscreen](ui-marvin.txt), [COVAS offscreen](ui-covas.txt), [первая нативная ошибка](native-first-failure.txt), [повтор нативной ошибки](native-repeat-failure.txt).
+
+Просмотренные примеры: [MARVIN Library](frames/marvin-ReferenceLibrary.png), [COVAS Library](frames/covas-ReferenceLibrary.png), [MARVIN Wishlist](frames/marvin-Wishlist.png), [COVAS Wishlist](frames/covas-Wishlist.png), [нативный Windows Wishlist](frames/native-marvin-Wishlist.png). Полные кадры сохранены в изолированных artifacts; эти изображения не являются установленной пользовательской приёмкой.
 
 ## Воспроизведение локальных проверок
 

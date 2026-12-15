@@ -1,0 +1,57 @@
+platform offscreen
+Executing <Task pending name='Task-1' coro=<SteamTests.asyncSetUp() running at C:\ClaudeTest\marvin-steam-stabilization-20261215\repo\tests\test_steam.py:63> wait_for=<Future pending cb=[_chain_future.<locals>._call_check_cancel() at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\futures.py:389, Task.task_wakeup()] created at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py:448> cb=[_run_until_complete_cb() at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\base_events.py:181] created at C:\Users\user\AppData\Local\Programs\Python\Python312\Lib\asyncio\runners.py:100> took 0.125 seconds
+Overview 1920 1080 1676 1051
+Library 1920 1080 1676 959
+Game 1920 1080 1676 955
+Achievements 1920 1080 1676 1042
+LibraryEnd 1920 1080 1676 959
+Wishlist 1920 1080 1676 983
+WishlistScroll 1920 1080 1676 983
+PricePoint 1920 1080 1676 983
+OneCheck 1920 1080 1676 845
+WishlistEnd 1920 1080 1676 983
+Sessions 1920 1080 1676 1403
+SessionsEnd 1920 1080 1676 1403
+News 1920 1080 1676 865
+Findings 1920 1080 1676 547
+Settings 1920 1080 1676 1061
+SettingsEnd 1920 1080 1676 1139
+Setup 1920 1080 1676 655
+Setup1 1920 1080 1676 601
+Setup2 1920 1080 1676 739
+Setup3 1920 1080 1676 663
+Empty 1920 1080 1676 439
+privacy_limited 1920 1080 1676 467
+offline 1920 1080 1676 1016
+invalid_credentials 1920 1080 1676 475
+Disconnected 1920 1080 1676 324 Подключение удалено. История сохранена.
+Connected 1920 1080 1676 1013 Настройки сохранены.
+compact-Overview 470 350 436 1596
+compact-Library 470 350 436 448
+compact-Game 470 350 436 1249
+compact-Achievements 470 350 436 1922
+compact-LibraryEnd 470 350 436 448
+compact-Wishlist 470 350 436 1114
+compact-WishlistScroll 470 350 436 1114
+compact-PricePoint 470 350 436 1114
+compact-OneCheck 470 350 436 902
+compact-WishlistEnd 470 350 436 1114
+compact-Sessions 470 350 436 1426
+compact-SessionsEnd 470 350 436 1426
+compact-News 470 350 436 897
+compact-Findings 470 350 436 606
+compact-Settings 470 350 436 1562
+compact-SettingsEnd 470 350 436 1766
+compact-Setup 470 350 436 603
+compact-Setup1 470 350 436 525
+compact-Setup2 470 350 436 730
+compact-Setup3 470 350 436 573
+compact-Empty 470 350 436 301
+compact-privacy_limited 470 350 436 335
+compact-offline 470 350 436 530
+compact-invalid_credentials 470 350 436 343
+compact-Disconnected 470 350 436 345 Подключение удалено. История сохранена.
+compact-Connected 470 350 436 1459 Настройки сохранены.
+Reference 1300 940 1056 1051
+ReferenceLibrary 1300 940 1056 887
+elapsed 34.98 cpu 3.86

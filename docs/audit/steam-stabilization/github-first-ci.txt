@@ -1,0 +1,82 @@
+scope	Validate release notes on the tested tree	﻿2026-12-15T21:37:45.5809462Z ##[group]Run python3 packaging/check-release-notes.py
+scope	Validate release notes on the tested tree	2026-12-15T21:37:45.5810430Z ^[[36;1mpython3 packaging/check-release-notes.py^[[0m
+scope	Validate release notes on the tested tree	2026-12-15T21:37:45.5821168Z shell: /usr/bin/bash -e {0}
+scope	Validate release notes on the tested tree	2026-12-15T21:37:45.5821780Z env:
+scope	Validate release notes on the tested tree	2026-12-15T21:37:45.5822339Z   TESTED_MERGE: 56a0958288c7242bd4c923e1e7ae5cdfc6d7f471
+scope	Validate release notes on the tested tree	2026-12-15T21:37:45.5823045Z ##[endgroup]
+scope	Validate release notes on the tested tree	2026-12-15T21:37:46.2727589Z PR merge=56a0958288c7242bd4c923e1e7ae5cdfc6d7f471 base=eabfcc7eada20649e8631b5601fa02961c8864c6 head=5c2cc02a15aff1cc7468a527971b8d3269d63555 event_base=eabfcc7eada20649e8631b5601fa02961c8864c6
+scope	Validate release notes on the tested tree	2026-12-15T21:37:46.2732766Z Traceback (most recent call last):
+scope	Validate release notes on the tested tree	2026-12-15T21:37:46.2736096Z   File "/home/runner/work/Marvin/Marvin/packaging/check-release-notes.py", line 49, in <module>
+scope	Validate release notes on the tested tree	2026-12-15T21:37:46.2741245Z     base = check(event["pull_request"], os.environ.get("TESTED_MERGE"))
+scope	Validate release notes on the tested tree	2026-12-15T21:37:46.2745064Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+scope	Validate release notes on the tested tree	2026-12-15T21:37:46.2756722Z   File "/home/runner/work/Marvin/Marvin/packaging/check-release-notes.py", line 42, in check
+scope	Validate release notes on the tested tree	2026-12-15T21:37:46.2767805Z     raise ValueError("Добавьте пользовательские фрагменты или укажите «Без пользовательских изменений — причина»")
+scope	Validate release notes on the tested tree	2026-12-15T21:37:46.2772376Z ValueError: Добавьте пользовательские фрагменты или укажите «Без пользовательских изменений — причина»
+scope	Validate release notes on the tested tree	2026-12-15T21:37:46.2870080Z ##[error]Process completed with exit code 1.
+PR gate	Verify the selected checks on this revision	﻿2026-12-15T21:37:57.9049650Z ##[group]Run python3 ci/gate.py
+PR gate	Verify the selected checks on this revision	2026-12-15T21:37:57.9050423Z ^[[36;1mpython3 ci/gate.py^[[0m
+PR gate	Verify the selected checks on this revision	2026-12-15T21:37:57.9064480Z shell: /usr/bin/bash -e {0}
+PR gate	Verify the selected checks on this revision	2026-12-15T21:37:57.9065046Z env:
+PR gate	Verify the selected checks on this revision	2026-12-15T21:37:57.9069696Z   NEEDS: {
+PR gate	Verify the selected checks on this revision	  "scope": {
+PR gate	Verify the selected checks on this revision	    "result": "failure",
+PR gate	Verify the selected checks on this revision	    "outputs": {}
+PR gate	Verify the selected checks on this revision	  },
+PR gate	Verify the selected checks on this revision	  "server": {
+PR gate	Verify the selected checks on this revision	    "result": "skipped",
+PR gate	Verify the selected checks on this revision	    "outputs": {}
+PR gate	Verify the selected checks on this revision	  },
+PR gate	Verify the selected checks on this revision	  "runtime": {
+PR gate	Verify the selected checks on this revision	    "result": "skipped",
+PR gate	Verify the selected checks on this revision	    "outputs": {}
+PR gate	Verify the selected checks on this revision	  },
+PR gate	Verify the selected checks on this revision	  "policy-compatibility": {
+PR gate	Verify the selected checks on this revision	    "result": "skipped",
+PR gate	Verify the selected checks on this revision	    "outputs": {}
+PR gate	Verify the selected checks on this revision	  },
+PR gate	Verify the selected checks on this revision	  "first-opening": {
+PR gate	Verify the selected checks on this revision	    "result": "skipped",
+PR gate	Verify the selected checks on this revision	    "outputs": {}
+PR gate	Verify the selected checks on this revision	  },
+PR gate	Verify the selected checks on this revision	  "dpi": {
+PR gate	Verify the selected checks on this revision	    "result": "skipped",
+PR gate	Verify the selected checks on this revision	    "outputs": {}
+PR gate	Verify the selected checks on this revision	  },
+PR gate	Verify the selected checks on this revision	  "response-windows": {
+PR gate	Verify the selected checks on this revision	    "result": "skipped",
+PR gate	Verify the selected checks on this revision	    "outputs": {}
+PR gate	Verify the selected checks on this revision	  },
+PR gate	Verify the selected checks on this revision	  "external-overlay": {
+PR gate	Verify the selected checks on this revision	    "result": "skipped",
+PR gate	Verify the selected checks on this revision	    "outputs": {}
+PR gate	Verify the selected checks on this revision	  },
+PR gate	Verify the selected checks on this revision	  "desktop": {
+PR gate	Verify the selected checks on this revision	    "result": "skipped",
+PR gate	Verify the selected checks on this revision	    "outputs": {}
+PR gate	Verify the selected checks on this revision	  },
+PR gate	Verify the selected checks on this revision	  "cockpit": {
+PR gate	Verify the selected checks on this revision	    "result": "skipped",
+PR gate	Verify the selected checks on this revision	    "outputs": {}
+PR gate	Verify the selected checks on this revision	  },
+PR gate	Verify the selected checks on this revision	  "portable": {
+PR gate	Verify the selected checks on this revision	    "result": "skipped",
+PR gate	Verify the selected checks on this revision	    "outputs": {}
+PR gate	Verify the selected checks on this revision	  },
+PR gate	Verify the selected checks on this revision	  "package": {
+PR gate	Verify the selected checks on this revision	    "result": "skipped",
+PR gate	Verify the selected checks on this revision	    "outputs": {}
+PR gate	Verify the selected checks on this revision	  },
+PR gate	Verify the selected checks on this revision	  "updater": {
+PR gate	Verify the selected checks on this revision	    "result": "skipped",
+PR gate	Verify the selected checks on this revision	    "outputs": {}
+PR gate	Verify the selected checks on this revision	  }
+PR gate	Verify the selected checks on this revision	}
+PR gate	Verify the selected checks on this revision	2026-12-15T21:37:57.9077664Z   REVISION: 56a0958288c7242bd4c923e1e7ae5cdfc6d7f471
+PR gate	Verify the selected checks on this revision	2026-12-15T21:37:57.9081011Z ##[endgroup]
+PR gate	Verify the selected checks on this revision	2026-12-15T21:37:58.4483188Z Traceback (most recent call last):
+PR gate	Verify the selected checks on this revision	2026-12-15T21:37:58.4487423Z   File "/home/runner/work/Marvin/Marvin/ci/gate.py", line 61, in <module>
+PR gate	Verify the selected checks on this revision	2026-12-15T21:37:58.4493271Z     verify(needs)
+PR gate	Verify the selected checks on this revision	2026-12-15T21:37:58.4500953Z   File "/home/runner/work/Marvin/Marvin/ci/gate.py", line 18, in verify
+PR gate	Verify the selected checks on this revision	2026-12-15T21:37:58.4507142Z     raise ValueError("Scope calculation did not succeed")
+PR gate	Verify the selected checks on this revision	2026-12-15T21:37:58.4509469Z ValueError: Scope calculation did not succeed
+PR gate	Verify the selected checks on this revision	2026-12-15T21:37:58.4606773Z ##[error]Process completed with exit code 1.
