@@ -5,12 +5,14 @@ import "Steam.js" as S
 
 Card {
     id: chart
+    border.width: 0
     Layout.fillWidth: true
     pad: 14
     spacing: 8
     property bool overview: false
     readonly property var buckets: steam.stats?.by_bucket || []
-    readonly property int peak: Math.max(60, ...buckets.map(b => b.observed_seconds))
+    readonly property int tallest: Math.max(0, ...buckets.map(b => b.observed_seconds))
+    readonly property int peak: Math.max(3, Math.ceil(tallest / 900) * 15) * 60
     readonly property double start: Date.parse(steam.sessionPeriod.from)
     RowLayout {
         Layout.fillWidth: true
@@ -30,14 +32,24 @@ Card {
     }
     Item {
         Layout.fillWidth: true
-        implicitHeight: chart.overview ? 94 : 126
+        implicitHeight: chart.overview ? 106 : 149
+        Layout.leftMargin: 54
+        Layout.rightMargin: 14
         Repeater {
             model: 4
             Rectangle {
                 required property int index
                 width: parent.width
                 height: 1
-                color: Theme.border
+                color: Qt.alpha(Theme.muted, .15)
+                Txt {
+                    anchors.right: parent.left
+                    anchors.rightMargin: 9
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 12
+                    color: Theme.muted
+                    text: Math.round((3 - index) * chart.peak / 180) + " мин"
+                }
                 y: index * (parent.height - 25) / 3
             }
         }
@@ -57,14 +69,14 @@ Card {
                     Accessible.name: dateLabel + " · " + (value < 0 ? "Нет наблюдений" : S.time(value))
                     activeFocusOnTab: true
                     Rectangle {
-                        width: bar.value === 0 ? 5 : Math.min(52, bar.width * .64)
-                        height: bar.value < 0 ? 24 : bar.value === 0 ? 5 : Math.max(3, (parent.height - 28) * bar.value / chart.peak)
+                        width: bar.value === 0 ? 5 : Math.min(72, bar.width * .58)
+                        height: bar.value < 0 ? 24 : bar.value === 0 ? 5 : Math.max(3, (parent.height - 25) * bar.value / chart.peak)
                         x: (parent.width - width) / 2
                         y: parent.height - height - 25
                         radius: 3
-                        color: bar.value < 0 ? Theme.raised : Theme.blue
-                        border.color: bar.value < 0 ? Theme.muted : Theme.blue
-                        opacity: bar.value < 0 ? .52 : 1
+                        color: bar.value < 0 ? Theme.raised : hover.hovered || bar.activeFocus ? Theme.text : Theme.blue
+                        border.color: bar.value < 0 ? Theme.muted : color
+                        opacity: bar.value < 0 ? .52 : hover.hovered || bar.activeFocus || bar.value === chart.tallest ? 1 : .73
                         clip: true
                         Repeater {
                             model: bar.value < 0 ? 10 : 0
@@ -82,7 +94,7 @@ Card {
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom
                         visible: bar.index % Math.max(1, Math.ceil(38 / bar.width)) === 0
-                        size: 11
+                        size: 12
                         color: Theme.muted
                         text: bar.dateLabel
                     }
@@ -91,6 +103,7 @@ Card {
                     }
                     ToolTip.visible: hover.hovered || activeFocus
                     ToolTip.text: Accessible.name
+                    ToolTip.delay: 100
                 }
             }
         }

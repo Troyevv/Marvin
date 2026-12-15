@@ -93,7 +93,7 @@ def seed(case):
     )
     case.apply(
         "wishlist",
-        {"response": {"items": [{"appid": g["appid"]} for g in games[:4]]}},
+        {"response": {"items": [{"appid": g["appid"]} for g in games[:5]]}},
         delta=-10 * 86400,
     )
     for g in games:
@@ -104,12 +104,19 @@ def seed(case):
                 steam_appid=app,
                 name=g["name"],
                 genres=[dict(id="1", description="Приключения")],
+                categories=[
+                    dict(id=j + 1, description=label)
+                    for j, label in enumerate([
+                        "Для одного игрока", "Достижения Steam", "Контроллер",
+                        "Кооператив", "Субтитры", "Облако Steam", "Субтитры", "#category_key"
+                    ])
+                ],
                 header_image=f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{app}/header.jpg",
             )
             case.apply("store", {str(app): raw}, app, offset)
     case.apply("library", {"response": {"game_count": len(games), "games": games}})
     case.apply(
-        "wishlist", {"response": {"items": [{"appid": g["appid"]} for g in games[:4]]}}
+        "wishlist", {"response": {"items": [{"appid": g["appid"]} for g in games[:5]]}}
     )
     case.apply("fx", (now - 86400, 1, "5.66"))
     case.apply(
@@ -200,6 +207,7 @@ def capture(folder, theme):
     asyncio.run(case.asyncSetUp())
     seed(case)
     mutations = []
+    kind = "deal"
 
     def request(profile, op, **args):
         if op == "dot_panel" and args.get("action") == "findings":
@@ -208,7 +216,7 @@ def capture(folder, theme):
                     dict(
                         id="sample",
                         source="steam",
-                        kind="deal",
+                        kind=kind,
                         state="new",
                         observed_at=case.now,
                         title="Орбита Эхо подешевела",
@@ -316,6 +324,7 @@ def capture(folder, theme):
             shot = window.grabWindow()
             if large:
                 assert window.width() == w and window.height() == h
+                assert (shot.width(), shot.height()) == (1920, 1080)
             assert shot.save(str(folder / f"{theme}-{name}.png"))
             assert page.width() <= w and not page.property("warning"), (
                 name,
@@ -337,6 +346,9 @@ def capture(folder, theme):
             if large
             else [("", 1920, 1080), ("compact-", 470, 350)]
         )
+        if large and window.devicePixelRatio() > 1:
+            scale = window.devicePixelRatio()
+            sizes = [(f"dpi{round(scale * 100)}-", round(1920 / scale), round(1080 / scale))]
         for label, w, h in sizes:
             window.resize(w, h)
             wait(180)
@@ -382,9 +394,16 @@ def capture(folder, theme):
                     assert find("steamGames").property("count") == 7
                     page.openGame("steam:620")
                     snap(label + "Game")
-                    find("steamGame")
+                    game = find("steamGame")
+                    assert len(game.property("categories").toVariant()) == 6
+                    press("steamCategories")
+                    assert game.property("allCategories")
+                    press("steamCategories")
+                    page.scrollTop(0)
                     page.setProperty("showAchievements", True)
                     snap(label + "Achievements")
+                    columns = find("steamAchievements").property("columns")
+                    assert columns == max(1, min(4, int(page.width() / 360)))
                     page.gamePage(True)
                     settle()
                     assert len(page.property("game")["achievements"]["items"]) == 20
@@ -405,6 +424,22 @@ def capture(folder, theme):
                     )
                     page.back()
                 if i == 2:
+                    offers = find("steamOffers")
+                    assert offers.height() % offers.property("rowHeight") == 0
+                    assert offers.property("contentHeight") > offers.height()
+                    offers.positionViewAtEnd()
+                    snap(label + "WishlistScroll")
+                    assert offers.property("atYEnd")
+                    offers.revealSelection()
+                    wait(90)
+                    assert offers.property("atYBeginning")
+                    plot = find("steamPricePlot")
+                    plot.forceActiveFocus()
+                    QTest.keyClick(window, Qt.Key_Right)
+                    wait(90)
+                    assert plot.property("cursor") == 1
+                    snap(label + "PricePoint")
+                    page.scrollTop(0)
                     estimate = find("steamEstimate")
                     assert "₽" in estimate.property("text")
                     page.setProperty("clock", time.time() * 1000 + 365 * 86400000)
@@ -415,6 +450,19 @@ def capture(folder, theme):
                     wait(850)
                     settle()
                     assert mutations[-1] == "sync" and not page.property("busy")
+                if i == 4:
+                    assert "Часть игр" in find("steamSourceDetail").property("text")
+                if i == 5:
+                    # Unknown legacy input must not leak the JS value "undefined".
+                    for kind, expected in (
+                        ("news", "Находка Dot"),
+                        ("interesting_update", "Обновление"),
+                        ("deal", "Скидки и цены"),
+                    ):
+                        page.discoveries(False)
+                        settle()
+                        label_text = find("steamFindingType").property("text")
+                        assert expected in label_text and "undefined" not in label_text
                 if i == 6:
                     press("steamAccess")
                     find("grant-steam_library_read")

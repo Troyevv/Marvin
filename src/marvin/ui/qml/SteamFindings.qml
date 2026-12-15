@@ -12,9 +12,14 @@ ColumnLayout {
     spacing: 12
     RowLayout {
         Layout.fillWidth: true
+        DotMark {
+            visible: !steam.compact
+            Layout.preferredWidth: 44
+            Layout.preferredHeight: 44
+        }
         SteamTitle {
             text: "Находки Dot"
-            size: 22
+            size: steam.compact ? 20 : 28
         }
         Choice {
             model: ["Steam", "Все источники", "GitHub"]
@@ -40,6 +45,7 @@ ColumnLayout {
         }
     }
     Card {
+        border.width: 0
         Layout.fillWidth: true
         pad: 14
         visible: !shell.dotEnabled || !panel.dot.initiative?.subscription?.subscribed || !page.policy?.sources?.includes("steam")
@@ -63,64 +69,59 @@ ColumnLayout {
         model: page.list
         Card {
             id: entry
+            border.width: 0
             required property var modelData
             readonly property bool github: modelData.source === "github"
             readonly property string key: modelData.app_id ? "steam:" + modelData.app_id : ""
             readonly property var item: (steam.dataSet.wishes?.data || []).concat(steam.dataSet.library?.data || []).find(x => x.metadata.game_key === key)
             property bool why: false
             Layout.fillWidth: true
-            pad: 7
+            pad: steam.compact ? 14 : 22
+            color: Qt.tint(Theme.surface, Qt.alpha(Theme.warm ? Theme.amber : Theme.green, .045))
             GridLayout {
                 columns: steam.compact ? 1 : 2
                 Layout.fillWidth: true
                 columnSpacing: 14
-                SteamCover {
-                    visible: !entry.github
-                    hero: true
-                    shade: false
-                    url: entry.item?.metadata.cover_url.value || ""
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 300
-                    Layout.minimumWidth: 0
-                    implicitHeight: steam.compact ? 120 : 170
-                    Layout.fillHeight: true
-                }
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 500
                     Layout.minimumWidth: 0
-                    Layout.margins: 12
-                    spacing: 9
+                    Layout.margins: 2
+                    spacing: 12
                     RowLayout {
                         Layout.fillWidth: true
                         DotMark {
-                            Layout.preferredWidth: 25
-                            Layout.preferredHeight: 25
+                            Layout.preferredWidth: 32
+                            Layout.preferredHeight: 32
                         }
                         SteamNote {
-                            text: (entry.github ? "GitHub" : "Steam · " + ({
-                                        store_recommendation: "Рекомендация",
-                                        deal: "Скидки и цены",
-                                        interesting_update: "Обновление",
-                                        return_to_game: "Вернуться в игру"
-                                    })[entry.modelData.kind]) + " · " + S.stamp(entry.modelData.observed_at * 1000)
-                            color: Theme.blue
+                            objectName: "steamFindingType"
+                            text: (entry.github ? "GitHub" : "Steam  /  " + (({
+                                            store_recommendation: "Рекомендация",
+                                            deal: "Скидки и цены",
+                                            interesting_update: "Обновление",
+                                            return_to_game: "Вернуться в игру"
+                                        })[entry.modelData.kind] || "Находка Dot")) + "   ·   " + S.stamp(entry.modelData.observed_at * 1000)
+                            color: Theme.warm ? Theme.blue : Theme.green
+                            strong: true
                         }
                     }
                     SteamTitle {
                         text: entry.modelData.title || "Находка Dot"
-                        size: 20
+                        size: steam.compact ? 20 : 25
                     }
                     SteamNote {
                         text: entry.modelData.summary || ""
                         size: 15
                     }
-                    RowLayout {
+                    Flow {
+                        spacing: 14
                         visible: entry.modelData.kind === "deal" && !!entry.item?.price?.value
                         Layout.fillWidth: true
-                        SteamTitle {
+                        Txt {
+                            strong: true
                             text: S.priceLabel(entry.item)
-                            size: 20
+                            size: steam.compact ? 20 : 25
                             color: Theme.green
                         }
                         Txt {
@@ -160,6 +161,7 @@ ColumnLayout {
                         SteamButton {
                             visible: !entry.github && entry.modelData.state === "new"
                             text: "Отложить"
+                            variant: "ghost"
                             onClicked: steam.ask("decision", "discovery_defer", {
                                 key: entry.modelData.id,
                                 changes: {
@@ -170,6 +172,7 @@ ColumnLayout {
                         SteamButton {
                             visible: !entry.github && entry.modelData.state !== "archived"
                             text: "В архив"
+                            variant: "ghost"
                             onClicked: steam.ask("decision", "discovery_archive", {
                                 key: entry.modelData.id
                             })
@@ -186,6 +189,17 @@ ColumnLayout {
                         visible: entry.why
                         text: "Источник · " + (entry.item ? S.title(entry.item.metadata) : "Steam") + " · " + S.stamp(entry.modelData.observed_at * 1000) + ". Подробности и основания — в связанном отчёте Dot."
                     }
+                }
+                SteamCover {
+                    visible: !entry.github && !!entry.item?.metadata.cover_url.value
+                    hero: true
+                    shade: false
+                    url: entry.item?.metadata.cover_url.value || ""
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 255
+                    Layout.minimumWidth: 0
+                    implicitHeight: steam.compact ? 126 : 195
+                    Layout.fillHeight: true
                 }
             }
         }

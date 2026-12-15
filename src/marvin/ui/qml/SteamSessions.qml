@@ -9,7 +9,7 @@ ColumnLayout {
         Layout.fillWidth: true
         SteamTitle {
             text: "Игровые сессии"
-            size: steam.compact ? 19 : 24
+            size: steam.compact ? 21 : 28
         }
         Choice {
             objectName: "steamPeriod"
@@ -42,25 +42,34 @@ ColumnLayout {
         emptyText: "Нет сессий в выбранном периоде"
     }
     Card {
+        border.width: 0
         visible: !!steam.current
         Layout.fillWidth: true
         pad: 14
-        SteamNote {
-            text: "●  Сейчас в игре"
-            color: Theme.green
-        }
         RowLayout {
             Layout.fillWidth: true
+            spacing: 16
             SteamCover {
+                implicitWidth: steam.compact ? 72 : 172
+                implicitHeight: steam.compact ? 36 : 81
                 url: steam.label(steam.current?.game_key || "").cover || ""
             }
-            SteamTitle {
-                text: steam.current ? steam.caption(steam.current.game_key) : ""
+            ColumnLayout {
+                Layout.fillWidth: true
+                SteamNote {
+                    text: "●  Сейчас в игре"
+                    color: Theme.green
+                }
+                SteamTitle {
+                    size: steam.compact ? 16 : 24
+                    text: steam.current ? steam.caption(steam.current.game_key) : ""
+                }
             }
             Txt {
                 text: S.time(steam.current?.observed_seconds)
                 strong: true
-                size: 20
+                size: steam.compact ? 17 : 28
+                color: Theme.green
             }
         }
     }
@@ -88,6 +97,7 @@ ColumnLayout {
     }
     SteamDays {}
     Card {
+        border.width: 0
         Layout.fillWidth: true
         visible: steam.sessions.length > 0
         pad: 10
@@ -110,16 +120,16 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 3
                     SteamTitle {
-                        size: 15
+                        size: 17
                         text: steam.caption(item.game_key)
                     }
                     SteamNote {
-                        text: S.stamp(item.started_at.value) + " — " + (item.ended_at.value ? S.stamp(item.ended_at.value) : item.state === "running" ? "в игре" : "конец неизвестен")
+                        text: S.stamp(item.started_at.value) + " — " + (item.ended_at.value ? S.stamp(item.ended_at.value) : item.state === "running" ? steam.live ? "в игре" : "нет свежих данных" : "конец неизвестен")
                     }
                     SteamNote {
-                        color: item.state === "running" ? Theme.green : Theme.muted
+                        color: item.state === "running" && steam.live ? Theme.green : Theme.muted
                         text: ({
-                                running: "Идёт",
+                                running: steam.live ? "Идёт" : "Последняя известная сессия",
                                 interrupted: "Прервана",
                                 completed: "Завершена"
                             })[item.state] + (item.coverage_gaps.length ? " · Пропуски: " + item.coverage_gaps.map(g => S.stamp(g.from) + " — " + S.stamp(g.to)).join(", ") : "")

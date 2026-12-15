@@ -55,7 +55,9 @@ ColumnLayout {
     readonly property var fx: dataSet.wishes?.display_fx || dataSet.game?.display_fx || ({})
     readonly property var sessions: dataSet.sessions?.data || []
     readonly property var stats: dataSet.stats?.data
-    readonly property var current: sessions.find(x => x.state === "running")
+    readonly property bool live: dataSet.sessions?.sources?.[0]?.state === "fresh"
+    readonly property var current: live ? sessions.find(x => x.state === "running") : null
+    readonly property string activeTime: current ? S.time(current.observed_seconds) : !profile.activity ? "Наблюдение выключено" : live && dataSet.sessions?.data ? "Нет активной игры" : "Нет свежих данных"
     readonly property var last: sessions.find(x => x.state === "completed")
     readonly property var articles: dataSet.articles?.data || []
     readonly property var selectedNews: articles.find(x => x.news_id === newsKey) || articles[0]
@@ -526,7 +528,7 @@ ColumnLayout {
             size: steam.compact ? 19 : 26
         }
         Badge {
-            text: steam.mod.paused ? "Пауза" : !steam.running ? "Выключен" : steam.connected ? "Подключён" : "Подключение"
+            text: steam.mod.paused ? "Пауза" : !steam.running ? "Выключен" : steam.connected ? "Профиль настроен" : "Подключение"
             ink: steam.connected ? Theme.green : Theme.muted
         }
     }
@@ -541,9 +543,17 @@ ColumnLayout {
     RowLayout {
         visible: !!steam.notice || steam.busy
         Layout.fillWidth: true
+        Glyph {
+            visible: steam.busy
+            symbol: "arrows-clockwise"
+            color: Theme.blue
+            implicitWidth: 18
+            implicitHeight: 18
+        }
         SteamNote {
             text: steam.busy ? "Проверяем данные…" : steam.notice
-            color: steam.warning ? Theme.amber : Theme.green
+            color: steam.busy ? Theme.blue : steam.warning ? Theme.amber : Theme.green
+            strong: true
         }
         SteamButton {
             visible: !steam.busy
@@ -554,6 +564,7 @@ ColumnLayout {
         }
     }
     Card {
+        border.width: 0
         visible: !steam.fromDot && (!steam.running || !steam.ready || !steam.connected && steam.detail !== "setup")
         Layout.fillWidth: true
         SteamTitle {

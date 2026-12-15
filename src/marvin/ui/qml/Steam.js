@@ -18,14 +18,18 @@ function stamp(v, format) {
     if (!v) return "Нет данных"
     return new Date(v).toLocaleString(Qt.locale("ru_RU"), format || "d MMM, HH:mm")
 }
-function status(rows) {
-    if (!rows?.length) return "Нет сведений"
-    return rows.map(s => (reasons[s.reason] || states[s.state] || "Недоступно") +
-        (s.retry_at ? " · повтор после " + stamp(s.retry_at) : s.observed_at ? " · " + stamp(s.observed_at) : "")).join("\n")
+function status(rows, issuesOnly) {
+    if (!rows?.length) return issuesOnly ? "" : "Нет сведений"
+    return rows.filter(s => !issuesOnly || !["fresh","disabled"].includes(s.state)).map(s => {
+        const partial = ["steam_news","steam_store"].includes(s.source) && s.state !== "fresh" &&
+            rows.some(r => r.source === s.source && r.state === "fresh")
+        const prefix = issuesOnly && s.source === "steam_store" ? "Витрина · " : ""
+        const label = reasons[s.reason] || states[s.state] || "Недоступно"
+        const message = !partial ? label : s.state === "not_observed" ? "Часть игр ещё не проверена" : "Для части игр · " + label
+        return prefix + message + (s.retry_at ? " · повтор после " + stamp(s.retry_at) : s.observed_at ? " · " + stamp(s.observed_at) : "")
+    }).join("\n")
 }
-function source(rows) {
-    return status(rows?.filter(s => s.state !== "fresh" && s.state !== "disabled"))
-}
+function source(rows) { return status(rows, true) }
 function time(sec) {
     if (sec == null) return "Нет данных"
     if (sec > 0 && sec < 60) return sec + " с"
@@ -44,10 +48,13 @@ function estimate(game, fx, clock) {
     return m && fx?.state==="available" && Date.parse(fx.quote.valid_until)>Math.max(clock,Date.now()) ? "≈ "+money(m,true) : ""
 }
 function title(metadata) { return metadata?.title?.value || (metadata?.app_id ? "Игра Steam · "+metadata.app_id : "Название недоступно") }
-function tags(list) {
+function labels(list) {
     let labels=[]
     for(const t of list || []) if(t.label && !t.label.startsWith("#") && !labels.includes(t.label)) labels.push(t.label)
-    return labels.join(" · ")
+    return labels
+}
+function tags(list) {
+    return labels(list).join(" · ")
 }
 function priceLabel(g) {
     if(g?.price?.value) return money(g.price.value.current)

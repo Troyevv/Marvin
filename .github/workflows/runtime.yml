@@ -413,8 +413,12 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             # Hosted desktops clamp native windows to the runner's work area.
             $env:QT_QPA_PLATFORM = 'offscreen'
-            & ./.venv/Scripts/python.exe -u tests/steam_capture.py $out $theme --large
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            foreach ($scale in '1','1.25','1.5') {
+              $env:QT_SCALE_FACTOR = $scale
+              & ./.venv/Scripts/python.exe -u tests/steam_capture.py $out $theme --large
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            }
+            $env:QT_SCALE_FACTOR = '1'
           }
       - name: Publish Steam UI acceptance frames
         if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'steam') && runner.os == 'Windows' && matrix.client == '0.0.13' && !inputs.legacy_revision

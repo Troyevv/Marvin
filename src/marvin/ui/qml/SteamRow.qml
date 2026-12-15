@@ -12,12 +12,22 @@ AbstractButton {
     hoverEnabled: true
     background: Rectangle {
         color: row.down ? Theme.pressed : row.hovered ? Theme.hover : row.chosen ? Theme.selected : Theme.surface
+        radius: 8
+        Behavior on color {
+            ColorAnimation {
+                duration: Theme.motion(row)
+                easing.type: Theme.easing
+            }
+        }
         border.color: row.visualFocus ? Theme.blue : "transparent"
         Rectangle {
-            width: parent.width
-            height: 1
-            color: Theme.border
-            anchors.bottom: parent.bottom
+            width: 3
+            height: parent.height - 20
+            radius: 1.5
+            anchors.verticalCenter: parent.verticalCenter
+            visible: row.chosen || row.hovered || row.visualFocus
+            color: Theme.blue
+            opacity: row.chosen || row.visualFocus ? 1 : .5
         }
     }
     contentItem: Item {
@@ -26,7 +36,7 @@ AbstractButton {
             width: Math.max(0, parent.width - 24)
             x: 12
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 10
+            spacing: steam.compact ? 8 : 15
         }
     }
 }

@@ -13,7 +13,7 @@ ColumnLayout {
         Layout.fillWidth: true
         SteamTitle {
             text: "Новости Steam"
-            size: 23
+            size: steam.compact ? 22 : 28
         }
         SteamButton {
             text: "Фильтры"
@@ -56,11 +56,12 @@ ColumnLayout {
         emptyText: "Нет подходящих новостей"
     }
     Card {
+        border.width: 0
         visible: !!feed.lead
         Layout.fillWidth: true
-        pad: 6
+        pad: 14
         GridLayout {
-            columns: steam.compact ? 1 : 2
+            columns: steam.wide ? 2 : 1
             Layout.fillWidth: true
             columnSpacing: 16
             rowSpacing: 8
@@ -71,23 +72,8 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 Layout.preferredWidth: 400
-                implicitHeight: steam.compact ? 128 : 210
+                implicitHeight: steam.compact ? 140 : 280
                 url: steam.label(feed.key, "articles").cover || ""
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: gameLabel.implicitHeight + 16
-                    color: Qt.alpha(Theme.bg, .86)
-                    Txt {
-                        id: gameLabel
-                        x: 12
-                        width: parent.width - 24
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: feed.key ? steam.caption(feed.key, "articles") : ""
-                        strong: true
-                    }
-                }
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -95,20 +81,30 @@ ColumnLayout {
                 Layout.minimumWidth: 0
                 Layout.margins: 10
                 spacing: 10
-                SteamNote {
-                    text: (S.news[feed.lead?.type] || "") + (feed.lead?.read ? "" : "   ·   ●  Не прочитано")
-                    color: Theme.blue
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    Badge {
+                        text: S.news[feed.lead?.type] || "Публикация"
+                        ink: Theme.blue
+                    }
+                    SteamNote {
+                        text: feed.key ? steam.caption(feed.key, "articles") : ""
+                        color: Theme.blue
+                        strong: true
+                    }
                 }
                 SteamTitle {
                     text: feed.lead?.title || ""
-                    size: 22
+                    size: steam.compact ? 22 : 30
                 }
                 SteamNote {
                     text: feed.lead?.excerpt || ""
-                    size: 15
+                    size: 16
+                    lineHeight: 1.28
                 }
                 SteamNote {
-                    text: (feed.lead?.publisher || "Steam") + " · " + S.stamp(feed.lead?.published_at.value)
+                    text: (feed.lead?.publisher || "Steam") + " · " + S.stamp(feed.lead?.published_at.value) + (feed.lead?.read ? "" : "   ·   ●  Не прочитано")
                 }
                 Flow {
                     Layout.fillWidth: true
@@ -137,6 +133,7 @@ ColumnLayout {
         }
     }
     Card {
+        border.width: 0
         visible: steam.articles.length > 1 || !!steam.dataSet.articles?.next_cursor
         Layout.fillWidth: true
         pad: 10
@@ -149,30 +146,33 @@ ColumnLayout {
             SteamRow {
                 required property var modelData
                 readonly property var article: modelData
-                chosen: article.news_id === feed.lead?.news_id
+                readonly property string gameKey: "steam:" + article.app_ids[0]
                 Accessible.name: article.title
                 onClicked: {
                     steam.newsKey = article.news_id;
                     steam.scrollTop();
                 }
+                SteamCover {
+                    visible: !steam.compact
+                    url: steam.label(gameKey, "articles").cover || ""
+                    implicitWidth: steam.wide ? 174 : 112
+                    implicitHeight: steam.wide ? 82 : 54
+                }
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 4
+                    spacing: 6
                     SteamNote {
-                        text: article.read ? "Прочитано" : "●  Не прочитано"
+                        text: (article.read ? "" : "●   ") + steam.caption(gameKey, "articles") + "    ·    " + (S.news[article.type] || "Публикация") + "    ·    " + S.stamp(article.published_at.value)
                         color: article.read ? Theme.muted : Theme.blue
                     }
                     SteamTitle {
                         text: article.title
-                        size: 16
+                        size: steam.compact ? 16 : 19
                     }
                     SteamNote {
                         text: article.excerpt || ""
                         maximumLineCount: 2
                         elide: Text.ElideRight
-                    }
-                    SteamNote {
-                        text: steam.caption("steam:" + article.app_ids[0], "articles") + " · " + S.news[article.type] + " · " + S.stamp(article.published_at.value)
                     }
                 }
                 Glyph {

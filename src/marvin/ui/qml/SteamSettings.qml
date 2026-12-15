@@ -12,10 +12,11 @@ ColumnLayout {
         Layout.fillWidth: true
         SteamTitle {
             text: steam.checking ? "Проверка подключения" : "Настройки Steam"
-            size: 22
+            size: steam.compact ? 21 : 28
         }
         SteamButton {
             text: "Изменить"
+            variant: "primary"
             glyph: "gear-six"
             onClicked: {
                 steam.detail = "setup";
@@ -47,6 +48,7 @@ ColumnLayout {
             Layout.alignment: Qt.AlignTop
             spacing: 12
             Card {
+                border.width: 0
                 Layout.fillWidth: true
                 pad: 15
                 SteamTitle {
@@ -63,6 +65,7 @@ ColumnLayout {
                 }
             }
             Card {
+                border.width: 0
                 Layout.fillWidth: true
                 pad: 15
                 RowLayout {
@@ -83,9 +86,13 @@ ColumnLayout {
                         Layout.fillWidth: true
                         RowLayout {
                             Layout.fillWidth: true
+                            Glyph {
+                                symbol: !steam.profile[modelData[0]] ? "circle" : steam.status[modelData[0]]?.every(s => s.state === "fresh") ? "check-circle" : "clock"
+                                color: !steam.profile[modelData[0]] ? Theme.muted : symbol === "clock" ? Theme.amber : Theme.green
+                            }
                             SteamTitle {
                                 text: modelData[1]
-                                size: 14
+                                size: 16
                             }
                             SteamButton {
                                 visible: !!steam.profile[modelData[0]] && ["library", "wishlist"].includes(modelData[0])
@@ -129,6 +136,7 @@ ColumnLayout {
             Layout.alignment: Qt.AlignTop
             spacing: 12
             Card {
+                border.width: 0
                 Layout.fillWidth: true
                 pad: 15
                 SteamTitle {
@@ -138,6 +146,7 @@ ColumnLayout {
                     text: "Локальный сбор не выдаёт права на чтение. Разрешено разделов — " + panel.grants.filter(g => g.owner === "steam" && g.enabled).length + " из 4."
                 }
                 SteamButton {
+                    selected: settings.rights
                     text: settings.rights ? "Свернуть" : "Настроить доступ"
                     objectName: "steamAccess"
                     onClicked: settings.rights = !settings.rights
@@ -153,6 +162,7 @@ ColumnLayout {
             }
             SteamFx {}
             Card {
+                border.width: 0
                 Layout.fillWidth: true
                 pad: 15
                 SteamTitle {
@@ -173,6 +183,7 @@ ColumnLayout {
         }
     }
     Card {
+        border.width: 0
         Layout.fillWidth: true
         pad: 15
         SteamTitle {

@@ -17,15 +17,15 @@ ColumnLayout {
             SteamTitle {
                 visible: !steam.compact
                 text: "Библиотека"
-                size: 24
+                size: 28
             }
             SteamNote {
                 visible: !steam.compact || steam.showLibraryFilters
-                text: (library.result?.panel?.total != null ? "Игр в выборке · " + library.result.panel.total + "   " : "") + S.status(steam.status.library)
+                text: (library.result?.panel?.total != null ? "Игр в выборке · " + library.result.panel.total + "   " : "") + (steam.status.library?.[0]?.state === "fresh" ? S.status(steam.status.library) : "")
             }
         }
         SteamButton {
-            visible: !!steam.profile.library && (!steam.compact || steam.showLibraryFilters)
+            visible: !!steam.profile.library && (!steam.compact || steam.showLibraryFilters || !library.rows.length)
             text: "Обновить"
             glyph: "arrows-clockwise"
             enabled: !steam.busy
@@ -126,13 +126,13 @@ ColumnLayout {
     SteamState {
         section: "library"
         flag: "library"
-        target: "library"
         emptyText: steam.search || steam.quick || steam.genre || steam.category ? "По этим условиям игр нет" : "Библиотека пуста"
     }
     SteamNote {
         text: library.result?.status === "partial" && (steam.quick || steam.genre || steam.category) ? "В выборку входят только игры с подтверждёнными полями фильтра." : ""
     }
     Card {
+        border.width: 0
         Layout.fillWidth: true
         visible: library.rows.length > 0
         pad: 6
@@ -140,8 +140,8 @@ ColumnLayout {
         RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 12
-            Layout.rightMargin: 40
-            spacing: 10
+            Layout.rightMargin: 43
+            spacing: 15
             visible: steam.wide
             SteamNote {
                 text: "Игра"
@@ -154,7 +154,7 @@ ColumnLayout {
                     text: modelData
                     size: 13
                     color: Theme.muted
-                    Layout.preferredWidth: [112, 141, 103, 110][index]
+                    Layout.preferredWidth: [119, 141, 103, 118][index]
                 }
             }
         }
@@ -164,7 +164,9 @@ ColumnLayout {
             clip: true
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            Layout.preferredHeight: Math.min(steam.compact ? 220 : Math.max(300, (steam.viewport?.height || 720) - 332), Math.max(86, contentHeight))
+            readonly property int lineSize: steam.width >= 1060 ? 86 : 65
+            readonly property int lines: Math.max(3, Math.floor(((steam.viewport?.height || 720) - 355) / lineSize))
+            Layout.preferredHeight: Math.min(steam.compact ? 220 : lines * lineSize, Math.max(86, contentHeight))
             model: library.rows
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: MarvinScrollBar {}
@@ -183,15 +185,15 @@ ColumnLayout {
                 }
                 SteamCover {
                     url: gameRow.meta.cover_url.value || ""
-                    implicitWidth: steam.compact ? 54 : 78
-                    implicitHeight: steam.compact ? 32 : 42
+                    implicitWidth: steam.compact ? 62 : steam.width >= 1060 ? 144 : 100
+                    implicitHeight: steam.compact ? 32 : steam.width >= 1060 ? 68 : 47
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 3
                     SteamTitle {
                         text: S.title(gameRow.meta)
-                        size: 15
+                        size: steam.compact ? 15 : 17
                     }
                     SteamNote {
                         text: steam.wide ? S.tags(gameRow.meta.genres.value) : gameRow.played
@@ -201,9 +203,9 @@ ColumnLayout {
                 }
                 Txt {
                     visible: steam.wide
-                    Layout.preferredWidth: 112
+                    Layout.preferredWidth: 119
                     size: 13
-                    color: Theme.muted
+                    color: gameRow.modelData.installed.value ? Theme.green : Theme.muted
                     text: gameRow.modelData.installed.value == null ? "Нет данных" : gameRow.modelData.installed.value ? "Установлена" : "Не установлена"
                 }
                 Txt {
@@ -219,11 +221,20 @@ ColumnLayout {
                     size: 14
                     text: S.lifetime(gameRow.modelData.lifetime_minutes.value)
                 }
-                Txt {
+                ColumnLayout {
                     visible: steam.wide
-                    Layout.preferredWidth: 110
-                    size: 13
-                    text: gameRow.count ? (gameRow.count[0] ?? "—") + " / " + gameRow.count[1] : "Нет данных"
+                    Layout.preferredWidth: 118
+                    Layout.maximumWidth: 118
+                    spacing: 6
+                    Txt {
+                        size: 14
+                        color: gameRow.count ? Theme.text : Theme.muted
+                        text: gameRow.count ? (gameRow.count[0] ?? "—") + " / " + (gameRow.count[1] ?? "—") : "Нет данных"
+                    }
+                    SteamProgress {
+                        earned: gameRow.count?.[0]
+                        total: gameRow.count?.[1]
+                    }
                 }
                 Glyph {
                     symbol: "caret-right"

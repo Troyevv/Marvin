@@ -4,6 +4,7 @@ import "Steam.js" as S
 
 Card {
     id: fxCard
+    border.width: 0
     objectName: "steamFx"
     Layout.fillWidth: true
     property bool edit: false
@@ -26,8 +27,14 @@ Card {
             onClicked: fxCard.edit = !fxCard.edit
         }
     }
+    SteamTitle {
+        size: 21
+        color: Theme.blue
+        visible: !fxCard.other && steam.fx.state === "available" && !!fxCard.quote && Date.parse(fxCard.quote.valid_until) > steam.clock
+        text: visible ? "1 KZT ≈ " + Number(fxCard.quote.effective_rate).toLocaleString(Qt.locale("ru_RU"), "f", 6) + " RUB" : ""
+    }
     SteamNote {
-        text: fxCard.other ? "Оценка доступна для витрины Казахстана." : steam.fx.state === "disabled" ? "Выключена · только KZT" : fxCard.quote && Date.parse(fxCard.quote.valid_until) > steam.clock ? (fxCard.quote.source === "nbk" ? "НБК · " + fxCard.quote.effective_date + " · проверено " + S.stamp(fxCard.quote.checked_at) : "Вручную") + "\n1 KZT ≈ " + fxCard.quote.effective_rate + " RUB" + (Number(fxCard.quote.adjustment_pct) ? " · поправка " + fxCard.quote.adjustment_pct + " %" : "") + " · до " + S.stamp(fxCard.quote.valid_until) : fxCard.quote || steam.fx.reason === "expired" ? "Срок курса истёк. Показываем только KZT." : "Актуальный курс пока не получен."
+        text: fxCard.other ? "Оценка доступна для витрины Казахстана." : steam.fx.state === "disabled" ? "Выключена · только KZT" : fxCard.quote && Date.parse(fxCard.quote.valid_until) > steam.clock ? (fxCard.quote.source === "nbk" ? "НБК · " + fxCard.quote.effective_date + " · проверено " + S.stamp(fxCard.quote.checked_at) : "Вручную") + (Number(fxCard.quote.adjustment_pct) ? " · поправка " + fxCard.quote.adjustment_pct + " %" : "") + " · до " + S.stamp(fxCard.quote.valid_until) : fxCard.quote || steam.fx.reason === "expired" ? "Срок курса истёк. Показываем только KZT." : "Актуальный курс пока не получен."
     }
     SteamNote {
         text: "Оценка может отличаться от суммы списания. История, скидки и уведомления остаются в исходной валюте."

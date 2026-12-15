@@ -11,18 +11,20 @@ ColumnLayout {
     readonly property var ach: steam.game.achievements
     readonly property var finding: steam.findings.find(f => f.app_id === detailPage.appId && f.source === "steam")
     readonly property double appId: Number(steam.gameKey.slice(6))
+    readonly property var categories: S.labels(meta?.categories.value)
+    property bool allCategories: false
     SteamCover {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         hero: true
-        implicitHeight: Math.max(190, titleBox.implicitHeight + 36)
+        implicitHeight: Math.max(steam.compact ? 180 : steam.showAchievements ? 198 : 248, titleBox.implicitHeight + 40)
         url: detailPage.meta?.cover_url.value || ""
         ColumnLayout {
             id: titleBox
             anchors.left: parent.left
-            anchors.right: parent.right
+            width: steam.compact ? parent.width - 36 : parent.width * .52
             anchors.verticalCenter: parent.verticalCenter
-            anchors.margins: 18
+            anchors.margins: steam.compact ? 18 : 30
             spacing: 7
             SteamButton {
                 text: "К разделу «" + S.tabs[steam.tab] + "»"
@@ -35,7 +37,7 @@ ColumnLayout {
             }
             SteamTitle {
                 text: detailPage.meta ? S.title(detailPage.meta) : "Игра Steam · " + detailPage.appId
-                size: steam.compact ? 24 : 32
+                size: steam.compact ? 25 : 40
             }
             SteamNote {
                 text: S.tags(detailPage.meta?.genres.value)
@@ -53,18 +55,19 @@ ColumnLayout {
     }
     GridLayout {
         Layout.fillWidth: true
+        visible: !steam.showAchievements
         columns: steam.compact ? 1 : 3
         columnSpacing: 10
         rowSpacing: 10
         SteamMetric {
             heading: "Всего в Steam"
             value: S.lifetime(detailPage.lib?.lifetime_minutes.value)
-            note: "За всё время"
+            note: detailPage.lib?.last_played_at.value ? "Последний запуск · " + S.stamp(detailPage.lib.last_played_at.value) : ""
         }
         SteamMetric {
             heading: "Текущая сессия"
             icon: "play"
-            value: steam.current ? S.time(steam.current.observed_seconds) : steam.status.activity?.[0]?.state === "fresh" ? "Нет активной игры" : "Нет данных"
+            value: steam.activeTime
             ink: steam.current ? Theme.green : Theme.text
         }
         SteamMetric {
@@ -79,6 +82,7 @@ ColumnLayout {
         columnSpacing: 12
         rowSpacing: 12
         Card {
+            border.width: 0
             visible: !steam.showAchievements
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -104,7 +108,7 @@ ColumnLayout {
                 }
             }
             SteamNote {
-                text: steam.sessions.length ? "" : "За год нет доступных сессий"
+                text: !steam.profile.activity ? "Локальное наблюдение отключено" : steam.pending.sessions && !steam.dataSet.sessions ? "Читаем сессии…" : S.source(steam.dataSet.sessions?.sources) || steam.dataSet.sessions?.error || (steam.sessions.length ? "" : "За год нет доступных сессий")
             }
             Repeater {
                 model: steam.sessions.slice(0, 3)
@@ -112,7 +116,7 @@ ColumnLayout {
                     required property var modelData
                     Layout.fillWidth: true
                     SteamNote {
-                        text: S.stamp(modelData.started_at.value) + " — " + (modelData.ended_at.value ? S.stamp(modelData.ended_at.value) : modelData.state === "running" ? "в игре" : "прервана")
+                        text: S.stamp(modelData.started_at.value) + " — " + (modelData.ended_at.value ? S.stamp(modelData.ended_at.value) : modelData.state === "running" ? steam.live ? "в игре" : "нет свежих данных" : "прервана")
                     }
                     Txt {
                         text: S.time(modelData.observed_seconds)
@@ -128,6 +132,7 @@ ColumnLayout {
             }
         }
         Card {
+            border.width: 0
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.preferredWidth: 1
@@ -145,48 +150,77 @@ ColumnLayout {
                     onClicked: steam.showAchievements = !steam.showAchievements
                 }
             }
-            SteamTitle {
-                size: 21
-                color: Theme.blue
-                text: (detailPage.ach?.unlocked.value ?? "—") + " из " + (detailPage.ach?.total.value ?? "—")
-            }
-            Rectangle {
-                visible: !!detailPage.ach?.total.value && detailPage.ach?.unlocked.value != null
+            RowLayout {
                 Layout.fillWidth: true
-                height: 6
-                radius: 3
-                color: Theme.raised
-                Rectangle {
-                    height: 6
-                    radius: 3
+                SteamTitle {
+                    size: 23
                     color: Theme.blue
-                    width: parent.width * (detailPage.ach?.unlocked.value || 0) / (detailPage.ach?.total.value || 1)
+                    text: (detailPage.ach?.unlocked.value ?? "—") + " из " + (detailPage.ach?.total.value ?? "—")
                 }
+                Txt {
+                    visible: achievementProgress.known
+                    text: visible ? Math.floor(100 * achievementProgress.earned / achievementProgress.total) + " %" : ""
+                    strong: true
+                    color: Theme.blue
+                }
+            }
+            SteamProgress {
+                id: achievementProgress
+                earned: detailPage.ach?.unlocked.value
+                total: detailPage.ach?.total.value
+                implicitHeight: 7
             }
             SteamNote {
                 text: !detailPage.lib ? "Личный прогресс доступен для игр из библиотеки." : detailPage.ach?.total.value === 0 ? "В каталоге нет достижений" : detailPage.ach?.unlocked.value == null ? S.status(steam.dataSet.game?.sources?.slice(-2)) : ""
             }
-            Repeater {
-                model: (detailPage.ach?.items || []).slice(0, steam.showAchievements ? undefined : 2)
-                RowLayout {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    Glyph {
-                        symbol: modelData.unlocked.value ? "check-circle" : modelData.unlocked.value === false ? "lock-simple" : "circle"
-                        color: modelData.unlocked.value ? Theme.blue : Theme.muted
-                    }
-                    ColumnLayout {
+            GridLayout {
+                objectName: "steamAchievements"
+                Layout.fillWidth: true
+                columns: steam.showAchievements ? Math.max(1, Math.min(4, Math.floor(steam.width / 360))) : 1
+                uniformCellWidths: true
+                columnSpacing: 14
+                rowSpacing: steam.showAchievements ? 12 : 5
+                Repeater {
+                    model: (detailPage.ach?.items || []).slice(0, steam.showAchievements ? undefined : 2)
+                    Rectangle {
+                        id: award
+                        required property var modelData
+                        readonly property var unlocked: modelData.unlocked.value
+                        readonly property color ink: unlocked ? Theme.blue : Theme.muted
                         Layout.fillWidth: true
-                        spacing: 3
-                        SteamTitle {
-                            text: modelData.name.value || (modelData.hidden.value ? "Скрытое достижение" : "Без названия")
-                            size: 15
-                        }
-                        SteamNote {
-                            text: steam.showAchievements ? modelData.description.value || "" : ""
-                        }
-                        SteamNote {
-                            text: modelData.unlocked.value == null ? "Прогресс недоступен" : modelData.unlocked.value ? (modelData.unlocked_at.value ? "Получено · " + S.stamp(modelData.unlocked_at.value) : "Получено") : "Ещё не открыто"
+                        Layout.fillHeight: true
+                        Layout.minimumWidth: 0
+                        implicitHeight: awardInfo.implicitHeight + (steam.showAchievements ? 26 : 6)
+                        radius: 9
+                        color: !steam.showAchievements ? "transparent" : unlocked ? Theme.selected : Qt.alpha(Theme.bg, .55)
+                        RowLayout {
+                            id: awardInfo
+                            x: steam.showAchievements ? 12 : 0
+                            width: Math.max(0, parent.width - x * 2)
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 12
+                            Glyph {
+                                symbol: award.unlocked ? "check-circle" : award.unlocked === false ? "lock-simple" : "circle"
+                                color: award.ink
+                                implicitWidth: steam.showAchievements ? 28 : 21
+                                implicitHeight: implicitWidth
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                SteamTitle {
+                                    text: award.modelData.name.value || (award.modelData.hidden.value ? "Скрытое достижение" : "Без названия")
+                                    size: 16
+                                }
+                                SteamNote {
+                                    text: steam.showAchievements ? award.modelData.description.value || "" : ""
+                                }
+                                SteamNote {
+                                    size: 13
+                                    color: award.ink
+                                    text: award.unlocked == null ? "Прогресс недоступен" : award.unlocked ? (award.modelData.unlocked_at.value ? "Получено · " + S.stamp(award.modelData.unlocked_at.value) : "Получено") : "Ещё не открыто"
+                                }
+                            }
                         }
                     }
                 }
@@ -207,40 +241,104 @@ ColumnLayout {
         }
     }
     Card {
+        border.width: 0
         Layout.fillWidth: true
         pad: 14
-        SteamTitle {
-            text: "Витрина Steam"
-        }
-        SteamNote {
-            text: S.tags(detailPage.meta?.categories.value)
-        }
-        SteamNote {
-            text: steam.game.price?.value ? S.priceLabel(steam.game) + "   " + S.estimate(steam.game, steam.dataSet.game?.display_fx, steam.clock) : S.priceLabel(steam.game)
-        }
-        SteamNote {
-            text: !steam.profile.store ? "Витрина отключена" : S.status(steam.dataSet.game?.sources?.slice(detailPage.lib ? 1 : 0).filter(s => s.source === "steam_store"))
-        }
-        Flow {
+        GridLayout {
+            columns: steam.wide ? 2 : 1
             Layout.fillWidth: true
-            spacing: 7
-            SteamButton {
-                text: "В Steam"
-                glyph: "arrow-square-out"
-                onClicked: steam.open("https://store.steampowered.com/app/" + detailPage.appId + "/")
+            columnSpacing: 24
+            rowSpacing: 12
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: 800
+                spacing: 10
+                SteamTitle {
+                    text: "Витрина Steam"
+                }
+                Flow {
+                    id: tags
+                    Layout.fillWidth: true
+                    visible: detailPage.categories.length > 0
+                    readonly property int limit: steam.compact ? 2 : steam.wide ? 5 : 3
+                    spacing: 7
+                    Repeater {
+                        model: detailPage.allCategories ? detailPage.categories : detailPage.categories.slice(0, tags.limit)
+                        Rectangle {
+                            required property string modelData
+                            height: tagLabel.implicitHeight + 10
+                            width: Math.min(tags.width, tagLabel.implicitWidth + 20)
+                            color: Theme.raised
+                            radius: 7
+                            Txt {
+                                id: tagLabel
+                                anchors.centerIn: parent
+                                width: Math.max(0, parent.width - 20)
+                                text: parent.modelData
+                                size: 13
+                            }
+                        }
+                    }
+                    SteamButton {
+                        objectName: "steamCategories"
+                        visible: detailPage.categories.length > tags.limit
+                        text: detailPage.allCategories ? "Свернуть" : "Ещё " + (detailPage.categories.length - tags.limit)
+                        variant: "link"
+                        onClicked: detailPage.allCategories = !detailPage.allCategories
+                    }
+                }
+                SteamNote {
+                    text: !steam.profile.store ? "Витрина отключена" : S.status(steam.dataSet.game?.sources?.slice(detailPage.lib ? 1 : 0).filter(s => s.source === "steam_store"))
+                }
             }
-            SteamButton {
-                visible: !!steam.profile.store
-                text: "Обновить витрину"
-                enabled: !steam.busy
-                onClicked: steam.sync("store", detailPage.appId)
-            }
-            SteamButton {
-                visible: !!steam.profile.store && !!steam.game.price?.value
-                text: "История цены"
-                variant: "link"
-                onClicked: {
-                    steam.selectWish(steam.gameKey);
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: 430
+                spacing: 12
+                Flow {
+                    visible: !!steam.profile.store
+                    Layout.fillWidth: true
+                    spacing: 12
+                    Txt {
+                        size: 22
+                        strong: true
+                        text: S.priceLabel(steam.game)
+                    }
+                    Badge {
+                        visible: !!steam.game.price?.value?.discount_pct
+                        text: "−" + (steam.game.price?.value?.discount_pct || 0) + " %"
+                        ink: Theme.green
+                    }
+                    Txt {
+                        text: S.estimate(steam.game, steam.dataSet.game?.display_fx, steam.clock)
+                        color: Theme.muted
+                    }
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 7
+                    SteamButton {
+                        text: "В Steam"
+                        variant: "primary"
+                        glyph: "arrow-square-out"
+                        onClicked: steam.open("https://store.steampowered.com/app/" + detailPage.appId + "/")
+                    }
+                    SteamButton {
+                        visible: !!steam.profile.store
+                        text: "Обновить витрину"
+                        enabled: !steam.busy
+                        onClicked: steam.sync("store", detailPage.appId)
+                    }
+                    SteamButton {
+                        visible: !!steam.profile.store && !!steam.game.price?.value
+                        text: "История цены"
+                        variant: "link"
+                        onClicked: {
+                            steam.selectWish(steam.gameKey);
+                        }
+                    }
                 }
             }
         }

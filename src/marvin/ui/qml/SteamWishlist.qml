@@ -15,7 +15,7 @@ ColumnLayout {
         Layout.fillWidth: true
         SteamTitle {
             text: "Список желаемого"
-            size: steam.compact ? 20 : 24
+            size: steam.compact ? 21 : 28
         }
         SteamButton {
             text: "Витрина"
@@ -25,9 +25,10 @@ ColumnLayout {
         }
     }
     SteamNote {
-        text: S.countries[S.regions.indexOf(steam.profile.country)] + " · " + S.currencies[S.regions.indexOf(steam.profile.country)] + (wishlist.result?.panel?.total != null ? " · Игр в выборке " + wishlist.result.panel.total : "") + " · " + S.status(steam.status.wishlist)
+        text: S.countries[S.regions.indexOf(steam.profile.country)] + " · " + S.currencies[S.regions.indexOf(steam.profile.country)] + (wishlist.result?.panel?.total != null ? " · Игр в выборке " + wishlist.result.panel.total : "") + (steam.status.wishlist?.[0]?.state === "fresh" ? " · " + S.status(steam.status.wishlist) : "")
     }
     Card {
+        border.width: 0
         visible: wishlist.lookup
         Layout.fillWidth: true
         pad: 12
@@ -118,39 +119,46 @@ ColumnLayout {
             }
         }
     }
-    Flow {
+    GridLayout {
         Layout.fillWidth: true
-        spacing: 8
-        SteamButton {
-            visible: !!steam.profile.wishlist
-            objectName: "steamWishSync"
-            text: "Обновить список"
-            glyph: "arrows-clockwise"
-            enabled: !steam.busy
-            onClicked: steam.sync("wishlist")
+        columns: steam.width >= 1280 ? 2 : 1
+        Flow {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 700
+            spacing: 8
+            SteamButton {
+                visible: !!steam.profile.wishlist
+                objectName: "steamWishSync"
+                text: "Обновить список"
+                glyph: "arrows-clockwise"
+                enabled: !steam.busy
+                onClicked: steam.sync("wishlist")
+            }
+            SteamButton {
+                visible: !!steam.wish && !!steam.profile.store
+                objectName: "steamStoreSync"
+                text: "Обновить цену"
+                variant: "primary"
+                enabled: !steam.busy
+                onClicked: steam.sync("store", steam.wish.metadata.app_id)
+            }
+            SteamButton {
+                visible: !!steam.wish
+                text: "Карточка игры"
+                variant: "link"
+                onClicked: steam.openGame(steam.wishKey)
+            }
+            SteamButton {
+                text: "Курс и оценка"
+                variant: "link"
+                glyph: "caret-down"
+                onClicked: wishlist.rate = !wishlist.rate
+            }
         }
-        SteamButton {
-            visible: !!steam.wish && !!steam.profile.store
-            objectName: "steamStoreSync"
-            text: "Обновить цену"
-            enabled: !steam.busy
-            onClicked: steam.sync("store", steam.wish.metadata.app_id)
+        SteamNote {
+            horizontalAlignment: steam.width >= 1280 ? Text.AlignRight : Text.AlignLeft
+            text: !!steam.wish && steam.profile.country === "KZ" && steam.fx.state === "available" && Date.parse(steam.fx.quote.valid_until) > steam.clock ? "≈ ₽ — оценка для бюджета. Сумма списания может отличаться." : ""
         }
-        SteamButton {
-            visible: !!steam.wish
-            text: "Карточка игры"
-            variant: "link"
-            onClicked: steam.openGame(steam.wishKey)
-        }
-        SteamButton {
-            text: "Курс и оценка"
-            variant: "link"
-            glyph: "caret-down"
-            onClicked: wishlist.rate = !wishlist.rate
-        }
-    }
-    SteamNote {
-        text: steam.profile.country === "KZ" && steam.fx.state === "available" && Date.parse(steam.fx.quote.valid_until) > steam.clock ? "≈ ₽ · Оценка в RUB для бюджета. Может отличаться от суммы списания." : ""
     }
     SteamFx {
         visible: wishlist.rate
@@ -161,6 +169,7 @@ ColumnLayout {
         emptyText: steam.sales || steam.wishSearch ? "Нет совпадений среди полученных данных" : "Список желаемого пуст"
     }
     Card {
+        border.width: 0
         visible: !!wishlist.result?.data?.length
         Layout.fillWidth: true
         pad: 5
@@ -170,7 +179,16 @@ ColumnLayout {
             objectName: "steamOffers"
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            Layout.preferredHeight: Math.min(steam.compact ? 250 : 284, Math.max(95, contentHeight))
+            readonly property int rowHeight: steam.compact ? 96 : 80
+            Layout.preferredHeight: rowHeight * Math.min(count, steam.compact ? 2 : 4)
+            snapMode: ListView.SnapToItem
+            function revealSelection() {
+                const i = model.findIndex(g => g.metadata.game_key === steam.wishKey);
+                if (i >= 0)
+                    positionViewAtIndex(i, ListView.Contain);
+            }
+            onModelChanged: Qt.callLater(revealSelection)
+            onHeightChanged: Qt.callLater(revealSelection)
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             model: wishlist.result?.data || []
@@ -186,63 +204,74 @@ ColumnLayout {
                         released: "Вышла"
                     })[modelData.release_state.value] || ""
                 width: offers.width
+                height: offers.rowHeight
                 chosen: modelData.metadata.game_key === steam.wishKey
                 Accessible.name: S.title(modelData.metadata)
                 onClicked: steam.selectWish(modelData.metadata.game_key)
                 SteamCover {
                     url: row.modelData.metadata.cover_url.value || ""
-                    implicitWidth: steam.compact ? 44 : 76
-                    implicitHeight: steam.compact ? 28 : 40
+                    implicitWidth: steam.compact ? 54 : 132
+                    implicitHeight: steam.compact ? 27 : 62
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 3
                     SteamTitle {
                         text: S.title(row.modelData.metadata)
-                        size: 15
+                        size: steam.compact ? 14 : 17
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        ToolTip.visible: truncated && row.hovered
+                        ToolTip.text: text
                     }
                     SteamNote {
                         text: [row.release, row.modelData.release_label.value, steam.compact ? row.sale : ""].filter(Boolean).join(" · ")
+                        maximumLineCount: steam.compact ? 2 : 1
+                        elide: Text.ElideRight
                     }
                 }
                 Badge {
                     visible: !steam.compact && !!row.sale
                     ink: row.offer?.discount_pct ? Theme.green : Theme.muted
                     text: row.sale
+                    implicitHeight: row.offer?.discount_pct ? 32 : 26
                 }
                 ColumnLayout {
                     spacing: 3
-                    Txt {
-                        Layout.alignment: Qt.AlignRight
-                        objectName: "steamEstimate"
-                        text: S.estimate(row.modelData, steam.fx, steam.clock)
-                        visible: !!text
-                        color: Theme.blue
-                        strong: true
-                        size: 16
-                    }
+                    Layout.preferredWidth: steam.compact ? 84 : 145
                     GridLayout {
                         Layout.alignment: Qt.AlignRight
                         columns: steam.compact ? 1 : 2
-                        Txt {
-                            Layout.alignment: Qt.AlignRight
-                            text: S.priceLabel(row.modelData)
-                            strong: true
-                            size: 14
-                        }
+                        columnSpacing: 9
                         Txt {
                             Layout.alignment: Qt.AlignRight
                             visible: !!row.offer?.discount_pct && !!row.offer?.reference
                             text: S.money(row.offer?.reference)
                             color: Theme.muted
                             font.strikeout: true
-                            size: 12
+                            size: 13
                         }
+                        Txt {
+                            Layout.alignment: Qt.AlignRight
+                            text: S.priceLabel(row.modelData)
+                            strong: true
+                            size: steam.compact ? 15 : 20
+                            color: row.offer?.discount_pct ? Theme.green : Theme.text
+                        }
+                    }
+                    Txt {
+                        Layout.alignment: Qt.AlignRight
+                        objectName: "steamEstimate"
+                        text: S.estimate(row.modelData, steam.fx, steam.clock)
+                        visible: !!text
+                        color: Theme.muted
+                        size: 14
                     }
                 }
                 SteamButton {
                     glyph: "arrow-square-out"
-                    text: steam.compact ? "" : "В Steam"
+                    text: steam.wide ? "В Steam" : ""
+                    variant: "ghost"
                     hint: "Открыть в Steam"
                     onClicked: steam.open(row.modelData.metadata.store_url)
                 }

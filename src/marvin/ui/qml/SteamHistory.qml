@@ -14,11 +14,13 @@ GridLayout {
     readonly property var price: (steam.detail === "game" ? steam.game : steam.wish)?.price?.value
     readonly property var minPrice: info?.minimum_observed
     Card {
+        border.width: 0
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.preferredWidth: 3
         Layout.minimumWidth: 0
         pad: 14
+        spacing: 6
         GridLayout {
             columns: steam.compact ? 1 : 2
             Layout.fillWidth: true
@@ -35,18 +37,70 @@ GridLayout {
             }
         }
         SteamNote {
-            text: historyBox.info ? S.countries[S.regions.indexOf(historyBox.info.country)] + " · " + historyBox.info.currency : steam.pending.history ? "Загружаем историю…" : steam.dataSet.history?.error || "Нет зафиксированных цен этого региона."
+            opacity: plot.sample ? 0 : 1
+            text: historyBox.info && !historyBox.points.length ? "За этот период нет наблюдений." : historyBox.info ? S.countries[S.regions.indexOf(historyBox.info.country)] + " · " + historyBox.info.currency : steam.pending.history ? "Загружаем историю…" : steam.dataSet.history?.error || "Нет зафиксированных цен этого региона."
         }
         Canvas {
             id: plot
+            objectName: "steamPricePlot"
             visible: historyBox.points.length > 0
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            implicitHeight: 134
+            implicitHeight: 132
+            readonly property double startTime: Date.parse(steam.pricePeriod.from)
+            readonly property double endTime: Date.parse(steam.pricePeriod.to)
+            readonly property int inset: 91
+            property int cursor: -1
+            readonly property var sample: entries[cursor]
+            function xAt(t) {
+                return inset + (t - startTime) * (width - inset - 9) / (endTime - startTime);
+            }
+            function nearest(at) {
+                let index = -1, distance = 15;
+                for (let i = 0; i < entries.length; i++) {
+                    const delta = Math.abs(xAt(Date.parse(entries[i].observed_at)) - at);
+                    if (delta < distance) {
+                        distance = delta;
+                        index = i;
+                    }
+                }
+                return index;
+            }
+            HoverHandler {
+                onPointChanged: if (hovered)
+                    plot.cursor = plot.nearest(point.position.x)
+                onHoveredChanged: plot.cursor = hovered ? plot.nearest(point.position.x) : -1
+            }
+            activeFocusOnTab: true
+            Accessible.name: sample ? S.money(sample.current) + " · " + S.stamp(sample.observed_at) : "История цены. Выберите наблюдение стрелками."
+            Keys.onLeftPressed: cursor = Math.max(0, cursor - 1)
+            Keys.onRightPressed: cursor = Math.min(entries.length - 1, cursor + 1)
+            onActiveFocusChanged: cursor = activeFocus ? 0 : -1
+            onCursorChanged: requestPaint()
+            Rectangle {
+                visible: !!plot.sample
+                width: tip.implicitWidth + 20
+                height: 29
+                radius: 7
+                color: Theme.blue
+                y: -22
+                x: plot.sample ? Math.max(0, Math.min(plot.width - width, plot.xAt(Date.parse(plot.sample.observed_at)) - width / 2)) : 0
+                Txt {
+                    id: tip
+                    anchors.centerIn: parent
+                    strong: true
+                    size: 13
+                    color: Theme.bg
+                    text: plot.sample ? plot.Accessible.name : ""
+                }
+            }
             property var entries: historyBox.points
             property color ink: Theme.blue
             property color muted: Theme.muted
-            onEntriesChanged: requestPaint()
+            onEntriesChanged: {
+                cursor = -1;
+                requestPaint();
+            }
             onInkChanged: requestPaint()
             onWidthChanged: requestPaint()
             onVisibleChanged: requestPaint()
@@ -55,13 +109,12 @@ GridLayout {
                 ctx.reset();
                 if (!entries.length || width < 100 || !historyBox.info)
                     return;
-                const a = Date.parse(steam.pricePeriod.from), b = Date.parse(steam.pricePeriod.to);
+                const a = startTime, b = endTime;
                 const amounts = entries.map(p => S.amount(p.current));
                 const low = Math.min(...amounts), high = Math.max(...amounts);
-                const start = 90, w = width - start - 6;
-                const x = t => start + (t - a) * w / (b - a);
+                const start = inset;
                 const y = n => low === high ? 52 : 91 - (n - low) * 76 / (high - low);
-                ctx.font = "12px sans-serif";
+                ctx.font = "13px " + Theme.family;
                 ctx.fillStyle = muted;
                 for (const n of low === high ? [low] : [low, high]) {
                     ctx.fillText(S.money(entries[amounts.indexOf(n)].current), 1, y(n) + 4);
@@ -72,28 +125,46 @@ GridLayout {
                     ctx.stroke();
                 }
                 const gaps = historyBox.info.gaps.map(g => [Date.parse(g.from), Date.parse(g.to)]);
-                ctx.fillStyle = ink;
-                ctx.strokeStyle = ink;
-                ctx.lineWidth = 2;
+                for (const gap of gaps) {
+                    ctx.fillStyle = Qt.alpha(muted, .07);
+                    ctx.fillRect(Math.max(start, xAt(gap[0])), 8, Math.min(width - 6, xAt(gap[1])) - Math.max(start, xAt(gap[0])), 92);
+                }
+                ctx.lineWidth = 2.5;
                 for (let i = 0; i < entries.length; i++) {
-                    const t = Date.parse(entries[i].observed_at), at = x(t), level = y(amounts[i]);
+                    const t = Date.parse(entries[i].observed_at), at = xAt(t), level = y(amounts[i]);
                     if (i) {
                         const prev = Date.parse(entries[i - 1].observed_at);
                         if (!gaps.some(g => g[0] < t && g[1] > prev)) {
                             ctx.beginPath();
-                            ctx.moveTo(x(prev), y(amounts[i - 1]));
+                            ctx.strokeStyle = ink;
+                            ctx.moveTo(xAt(prev), y(amounts[i - 1]));
                             ctx.lineTo(at, y(amounts[i - 1]));
                             ctx.lineTo(at, level);
                             ctx.stroke();
                         }
                     }
+                    if (cursor === i) {
+                        ctx.strokeStyle = muted;
+                        ctx.lineWidth = 1;
+                        ctx.beginPath();
+                        ctx.moveTo(at, 7);
+                        ctx.lineTo(at, 103);
+                        ctx.stroke();
+                        ctx.lineWidth = 2.5;
+                    }
+                    ctx.fillStyle = cursor === i ? Theme.text : ink;
                     ctx.beginPath();
-                    ctx.arc(at, level, 3, 0, Math.PI * 2);
+                    ctx.arc(at, level, cursor === i ? 6 : 3.5, 0, Math.PI * 2);
                     ctx.fill();
                 }
                 ctx.fillStyle = muted;
-                ctx.fillText(S.stamp(a, "d MMM"), start - 10, 122);
-                ctx.fillText(S.stamp(b, "d MMM"), width - 51, 122);
+                const ticks = Math.max(1, Math.min(6, Math.floor((width - start) / 115)));
+                for (let j = 0; j <= ticks; j++) {
+                    const tick = a + j * (b - a) / ticks;
+                    const label = S.stamp(tick, "d MMM");
+                    const size = ctx.measureText(label).width;
+                    ctx.fillText(label, Math.min(width - size - 1, xAt(tick) - size / 2), 123);
+                }
             }
         }
         SteamNote {
@@ -110,6 +181,7 @@ GridLayout {
         }
     }
     Card {
+        border.width: 0
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.preferredWidth: 2
@@ -124,7 +196,7 @@ GridLayout {
         }
         SteamTitle {
             text: historyBox.minPrice ? S.money(historyBox.minPrice.amount) : "Нет данных"
-            size: 22
+            size: 28
             color: Theme.blue
         }
         SteamNote {

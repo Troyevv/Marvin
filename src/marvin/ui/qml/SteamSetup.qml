@@ -46,10 +46,11 @@ ColumnLayout {
         key.clear();
     }
     Card {
+        border.width: 0
         Layout.fillWidth: true
-        Layout.maximumWidth: 720
+        Layout.maximumWidth: 800
         Layout.alignment: Qt.AlignHCenter
-        pad: steam.compact ? 12 : 20
+        pad: steam.compact ? 14 : 28
         spacing: 16
         enabled: !steam.busy
         GridLayout {
@@ -61,28 +62,38 @@ ColumnLayout {
                 Rectangle {
                     required property int index
                     required property string modelData
-                    color: setup.step === index ? Theme.selected : "transparent"
+                    color: "transparent"
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     implicitHeight: 36
                     Txt {
                         anchors.centerIn: parent
                         text: (index + 1) + (steam.compact ? "" : ". " + modelData)
-                        size: 13
-                        color: index < setup.step ? Theme.green : Theme.text
+                        size: 14
+                        strong: index === setup.step
+                        color: index < setup.step ? Theme.green : index === setup.step ? Theme.blue : Theme.muted
                     }
                     Rectangle {
                         width: parent.width
-                        height: 2
+                        height: 4
+                        radius: 2
                         anchors.bottom: parent.bottom
-                        color: setup.step === index ? Theme.blue : Theme.border
+                        color: index <= setup.step ? Theme.blue : Theme.border
                     }
                 }
             }
         }
-        SteamTitle {
-            size: 22
-            text: ["Выберите данные Steam", "Подтвердите аккаунт Steam", "Настройте витрину и сессии", "Проверьте подключение"][setup.step]
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 14
+            Tile {
+                visible: !steam.compact
+                glyph: ["stack", "lock-simple", "gear-six", "check-circle"][setup.step]
+            }
+            SteamTitle {
+                size: steam.compact ? 21 : 26
+                text: ["Выберите данные Steam", "Подтвердите аккаунт Steam", "Настройте витрину и сессии", "Проверьте подключение"][setup.step]
+            }
         }
         ColumnLayout {
             visible: setup.step === 0
@@ -291,8 +302,20 @@ ColumnLayout {
                 text: "Профиль •••• " + account.text.slice(-4)
                 size: 16
             }
-            SteamNote {
-                text: [lib.checked ? "Библиотека и достижения" : "", store.checked ? "Витрина · " + country.currentText + " · " + S.currencies[country.currentIndex] : "", wishlist.checked ? "Список желаемого по запросу" : "", news.checked ? "Официальные новости" : "", local.checked ? "Папок наблюдения — " + setup.folders.length : ""].filter(Boolean).join("\n")
+            Repeater {
+                model: [lib.checked ? "Библиотека и достижения" : "", store.checked ? "Витрина · " + country.currentText + " · " + S.currencies[country.currentIndex] : "", wishlist.checked ? "Список желаемого по запросу" : "", news.checked ? "Официальные новости" : "", local.checked ? "Папок наблюдения — " + setup.folders.length : ""].filter(Boolean)
+                RowLayout {
+                    required property string modelData
+                    Layout.fillWidth: true
+                    Glyph {
+                        symbol: "check-circle"
+                        color: Theme.green
+                    }
+                    SteamNote {
+                        text: modelData
+                        color: Theme.text
+                    }
+                }
             }
             SteamNote {
                 text: "Разрешения Dot и MCP выдаются отдельно. Можно пользоваться доступными источниками, если часть данных скрыта."

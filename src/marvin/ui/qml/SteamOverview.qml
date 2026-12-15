@@ -16,7 +16,7 @@ ColumnLayout {
         Layout.fillWidth: true
         SteamTitle {
             text: steam.compact ? "Steam" : "Обзор Steam"
-            size: steam.compact ? 19 : 24
+            size: steam.compact ? 21 : 28
         }
         Badge {
             visible: !steam.compact && steam.articles.some(a => !a.read)
@@ -50,21 +50,21 @@ ColumnLayout {
             Layout.fillHeight: true
             Layout.minimumWidth: 0
             Layout.preferredWidth: 6
-            implicitHeight: Math.max(steam.compact ? 200 : 248, heroContent.implicitHeight + 44)
+            implicitHeight: Math.max(steam.compact ? 214 : 320, heroContent.implicitHeight + 44)
             url: steam.current ? steam.label(overview.hero).cover || "" : overview.recent?.cover_url?.value || overview.firstWish?.cover_url.value || ""
             ColumnLayout {
                 id: heroContent
                 anchors.left: parent.left
-                anchors.right: parent.right
+                width: steam.compact ? parent.width - 26 : Math.max(310, parent.width * .51)
                 anchors.bottom: parent.bottom
-                anchors.margins: steam.compact ? 13 : 22
+                anchors.margins: steam.compact ? 13 : 28
                 spacing: 10
                 Badge {
                     text: steam.current ? "●  Сейчас в игре" : overview.recent ? "Из библиотеки" : overview.hero ? "В желаемом" : "Начало работы"
                     ink: steam.current ? Theme.green : Theme.blue
                 }
                 SteamTitle {
-                    size: steam.compact ? 23 : 32
+                    size: steam.compact ? 25 : 39
                     text: steam.current ? steam.caption(overview.hero) : overview.recent ? S.title(overview.recent) : overview.hero ? S.title(overview.firstWish) : "Ваши игры в Steam"
                 }
                 RowLayout {
@@ -111,6 +111,7 @@ ColumnLayout {
             }
         }
         Card {
+            border.width: 0
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.preferredWidth: 4
@@ -142,31 +143,31 @@ ColumnLayout {
                         steam.go(2);
                     }
                     SteamCover {
-                        implicitWidth: 58
-                        implicitHeight: 34
+                        implicitWidth: steam.compact ? 60 : 100
+                        implicitHeight: steam.compact ? 30 : 47
                         url: entry.metadata.cover_url.value || ""
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
                         SteamTitle {
                             text: S.title(entry.metadata)
-                            size: 14
+                            size: steam.compact ? 14 : 16
                         }
-                        SteamNote {
+                        Badge {
                             text: "−" + entry.price.value.discount_pct + " %"
-                            color: Theme.green
+                            ink: Theme.green
                         }
                     }
                     ColumnLayout {
                         Txt {
                             text: S.priceLabel(entry)
                             strong: true
-                            size: 14
+                            size: steam.compact ? 14 : 16
                             Layout.alignment: Qt.AlignRight
                         }
                         SteamNote {
                             text: S.estimate(entry, steam.fx, steam.clock)
-                            color: Theme.blue
+                            color: Theme.muted
                             horizontalAlignment: Text.AlignRight
                         }
                     }
@@ -197,9 +198,9 @@ ColumnLayout {
         columnSpacing: 10
         rowSpacing: 10
         SteamMetric {
-            heading: "Библиотека"
+            heading: "Игр в библиотеке"
             icon: "stack"
-            value: steam.dataSet.library?.panel?.total != null ? String(steam.dataSet.library.panel.total) + " игр" : "Нет данных"
+            value: steam.dataSet.library?.panel?.total != null ? String(steam.dataSet.library.panel.total) : "Нет данных"
             note: S.status(steam.status.library)
         }
         SteamMetric {
@@ -210,7 +211,7 @@ ColumnLayout {
         SteamMetric {
             heading: "Текущая сессия"
             icon: "play"
-            value: steam.current ? S.time(steam.current.observed_seconds) : steam.status.activity?.[0]?.state === "fresh" ? "Нет активной игры" : "Нет данных"
+            value: steam.activeTime
             note: steam.current ? steam.caption(steam.current.game_key) : ""
         }
     }
@@ -225,6 +226,7 @@ ColumnLayout {
             Layout.minimumWidth: 0
         }
         Card {
+            border.width: 0
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.preferredWidth: 1
@@ -252,9 +254,21 @@ ColumnLayout {
                 SteamCover {
                     url: steam.label(updateRow.articleKey, "articles").cover || ""
                 }
-                SteamTitle {
-                    text: steam.articles[0]?.title || ""
-                    size: 15
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    SteamNote {
+                        text: steam.articles.length ? steam.caption(updateRow.articleKey, "articles") : ""
+                        color: Theme.blue
+                    }
+                    SteamTitle {
+                        text: steam.articles[0]?.title || ""
+                        size: 17
+                    }
+                    SteamNote {
+                        text: steam.articles[0]?.excerpt || ""
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
                 }
                 Glyph {
                     symbol: "caret-right"
@@ -264,7 +278,7 @@ ColumnLayout {
                 text: steam.articles.length ? "" : S.status(steam.status.news)
             }
             SteamNote {
-                text: steam.last ? "Последняя завершённая · " + steam.caption(steam.last.game_key) + " · " + S.time(steam.last.observed_seconds) : ""
+                text: steam.articles.length ? S.stamp(steam.articles[0].published_at.value) : ""
             }
         }
     }

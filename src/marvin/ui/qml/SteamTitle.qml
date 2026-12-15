@@ -5,5 +5,6 @@ Txt {
     Layout.fillWidth: true
     Layout.minimumWidth: 0
     strong: true
-    size: 17
+    size: 19
+    font.weight: size >= 22 ? Font.Bold : Font.DemiBold
 }

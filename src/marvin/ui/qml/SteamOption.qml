@@ -14,7 +14,7 @@ RowLayout {
         spacing: 4
         SteamTitle {
             text: option.title
-            size: 15
+            size: steam.compact ? 15 : 17
         }
         SteamNote {
             text: option.note
