@@ -370,6 +370,97 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(module.session_state())
                 self.assertEqual(shell.call_count, 2)
 
+    async def test_command_session_follows_verified_child_across_settings_saves(self):
+        import base64
+        from unittest.mock import AsyncMock, Mock
+        from starlette.datastructures import Headers
+        from marvin.core.config import Route, Settings, key_path, save
+        from marvin.core.tunnel_client import Client, digest
+        from marvin.runtime import Management
+
+        # Exercise the real trial, reuse check, Tunnel.start/stop and Core decisions.
+        # Replace only the executable, health endpoint and platform key store.
+        tunnel = self.tunnel
+        tunnel.child = None
+        binary = self.folder / "client"
+        binary.write_bytes(b"first")
+        settings = Settings(tunnel_id="tunnel_first", client_path=str(binary), connect_at_start=True)
+        save(tunnel.profile, settings)
+        host = Management(tunnel.profile, Mock(), Mock(), tunnel, SimpleNamespace(modules={}), self.jobs)
+        host.requests = Mock()
+        host.setup = SimpleNamespace(probe=AsyncMock(return_value=True))
+        module = self.system.commands
+        step = CommandStep(**{k: v for k, v in self.args.items() if k != "idempotency_key"})
+        headers = []
+
+        def spawn(args, env, profile):
+            self.assertEqual(args[-2:], ["--control-plane.initial-poll-timeout", "1s"])
+            name, value = env["MCP_EXTRA_HEADERS"].split(": ", 1)
+            headers.append(Headers({name: value}))
+            return SimpleNamespace(poll=lambda: None)
+
+        def read_key(profile, tunnel_id, fallback, sealed=None):
+            path = key_path(profile, tunnel_id)
+            blob = sealed or (path.read_bytes() if path.exists() else b"")
+            return "changed" if blob == b"new" else "saved"
+
+        def resolve(*args):
+            return Client(binary, "test", "test", digest(binary), initial_poll=True), []
+
+        async def submit(settings, key=b""):
+            cmd = SimpleNamespace(settings=settings, sealed_key=base64.b64encode(key).decode())
+            await host.check_connection(cmd)
+            self.assertEqual(host.trial_status, {"state": "succeeded"})
+            self.assertFalse(tunnel.testing)
+            self.assertTrue(tunnel.command_generation(headers[-1]))
+
+        self.enterContext(patch("marvin.core.tunnel.resolve", resolve))
+        self.enterContext(patch("marvin.core.tunnel.spawn", spawn))
+        self.enterContext(patch("marvin.core.tunnel.terminate"))
+        self.enterContext(patch("marvin.core.tunnel.read_key", read_key))
+        self.enterContext(patch.object(tunnel, "prepare_profile", return_value=self.folder))
+        self.enterContext(patch.object(tunnel, "status", return_value=dict(
+            error=None, channel="connected", process="running", client_readiness="ready")))
+        self.addAsyncCleanup(host.disconnect)
+        await submit(settings)
+        for case in ("key", "route", "recipient", "binary", "disconnect"):
+            with self.subTest(change=case):
+                previous = headers[-1]
+                generation = tunnel.command_generation(previous)
+                first = module.prepare(step, case, generation=generation)
+                self.ops.decide(first.operation_id, self.ops.get(first.operation_id).digest, True, start_session=True)
+                active = module.session
+                count = len(headers)
+                for same in ((b"", b"same") if case == "key" else (b"",)):
+                    await submit(settings, same)
+                    self.assertIn("reused", host.connection_timing)
+                    self.assertEqual(len(headers), count)
+                    self.assertIs(module.session, active)
+                    self.assertEqual(tunnel.command_generation(previous), generation)
+                follow = module.prepare(step, case + "-next", generation=tunnel.command_generation(previous))
+                self.assertEqual(follow.session_expires, int(active.expires))
+                self.assertTrue(follow.task_id)
+                if case == "disconnect":
+                    await host.disconnect()
+                    self.assertIsNone(tunnel.command_generation(previous))
+                    self.assertIsNone(tunnel.key_tag)
+                else:
+                    if case == "route":
+                        settings = settings.model_copy(update={"route": Route(mode="http")})
+                    elif case == "recipient":
+                        settings = settings.model_copy(update={"tunnel_id": "tunnel_second"})
+                    elif case == "binary":
+                        binary.write_bytes(b"second")
+                    await submit(settings, b"new" if case == "key" else b"")
+                    self.assertEqual(len(headers), count + 1)
+                    self.assertIsNone(tunnel.command_generation(previous))
+                    self.assertNotEqual(tunnel.command_generation(headers[-1]), generation)
+                self.assertFalse(tunnel.command_current(generation))
+                self.assertIsNone(module.session)
+                for oid in (first.operation_id, follow.operation_id):
+                    self.assertEqual(self.ops.get(oid).state, "cancelled")
+        host.windows.access.revoke_policy.assert_called_once()
+
     async def test_dead_tunnel_cannot_approve_or_run_queued_work(self):
         module = self.system.commands
         step = CommandStep(**{k: v for k, v in self.args.items() if k != "idempotency_key"})

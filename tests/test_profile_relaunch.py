@@ -23,7 +23,8 @@ class ProfileRelaunchTests(unittest.TestCase):
         base = Path(self.enterContext(tempfile.TemporaryDirectory()))
         profile = base / "Marvin" / "dev"
         prepare_profile(profile)
-        with endpoint(True) as (_, proxy_port, inbox, outbox):
+        waits = []
+        with endpoint(True, poll_waits=waits) as (_, proxy_port, inbox, outbox):
             config = Settings(
                 tunnel_id=("tunnel_" + "1" * 32),
                 client_path=str(
@@ -167,6 +168,10 @@ class ProfileRelaunchTests(unittest.TestCase):
                     self.assertEqual(
                         db.execute("SELECT count(*) FROM messages").fetchone()[0], 0
                     )
+                version = json.loads((base / ("ready-" + stage)).read_text())["client_version"]
+                if version.startswith(("0.0.21", "0.0.13")):
+                    first = "1000" if version.startswith("0.0.21") else "30000"
+                    self.assertEqual(waits[:2], [[first], ["30000"]])
                 persisted = Settings.model_validate_json(
                     (profile / "settings.json").read_bytes()
                 )

@@ -17,26 +17,10 @@ HERE = str(Path(__file__).resolve())
 
 
 def legacy_tunnel(target):
-    # Restore the byte-exact pre-UAC launcher for the pinned legacy fixture.
-    # Production still accepts only the original audited digest.
-    from marvin.core import tunnel
-    source = Path(tunnel.__file__).read_text(encoding="utf8")
-    # Undo the per-launch command scope introduced in #233. Keep the exact
-    # 86436c6 fixture even in packaged tests without a Git checkout.
-    source = source.replace("        self._command_generation = None\n", "", 1)
-    source = source.replace("            self._command_generation = None\n", "", 1)
-    source = (source[:source.index("            # Private local hop.")] + """            with self.observation_lock:
-                self.transport_tag = uuid4().hex
-            # Per-child provenance for diagnostics only. Never grants MCP access.
-            env["MCP_EXTRA_HEADERS"] = "X-Marvin-Transport: " + self.transport_tag
-            self.child = spawn(args, env, self.profile)
-""" + source[source.index("        except InterruptedError:", source.index("            # Private local hop.")):])
-    source = source[:source.index("    def command_generation(")] + source[source.index("    def begin_check("):]
-    source = source.replace("import threading", "import tempfile\nimport threading", 1)
-    source = source.replace(", client_workspace\n", "\n").replace("client_workspace(", "tempfile.TemporaryDirectory(")
-    source = source.replace("        from .ordinary import create_process\n", "")
-    target.write_text(source.replace("self.pid, _ = create_process(", "self.pid, _ = win32process.CreateProcess("),
-                      encoding="utf8")
+    # Exact audited source from 86436c6. Reconstructing it from the current
+    # launcher couples this legacy isolation test to unrelated runtime changes.
+    fixture = Path(__file__).with_name("fixtures") / "tunnel-86436c6.py.txt"
+    target.write_text(fixture.read_text(encoding="utf8"), encoding="utf8")
 
 
 def product():

@@ -10,6 +10,7 @@ Card {
     property color statusInk: shell.connectionInk
     readonly property string explanation: {
         if (!panel.state.settings) return "Получаем состояние локального сервиса…";
+        if (shell.channel === "connecting" && tunnel.stage) return tunnel.stage;
         if (tunnel.retry_seconds) return "Клиент остановился. Интервал повторного подключения — " + tunnel.retry_seconds + " с.";
         if (shell.channel === "disconnected") return "Туннель остановлен. Чтобы возобновить обмен, подключитесь снова.";
         if (shell.channel === "degraded") return tunnel.error || "Клиент сообщил об ошибке соединения.";
@@ -89,7 +90,7 @@ Card {
         TransportDetails { Layout.fillWidth: true }
     }
     Txt {
-        visible: !!status.tunnel.stage
+        visible: !!status.tunnel.stage && shell.channel !== "connecting"
         Layout.fillWidth: true
         text: status.tunnel.stage || ""
         color: Theme.blue
