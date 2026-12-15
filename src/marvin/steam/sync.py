@@ -38,7 +38,36 @@ def status(db, c, source, app=0):
     ).fetchone()
 
 
-def reserve(db, source, now):
+class Pace:
+    """Per-origin local safety policy. A fast response is not a quota guarantee."""
+
+    def __init__(self, host):
+        self.floor = {"web": 0.25, "store": 0.5, "nbk": 1.0}[host]
+        self.factor = 1.0
+        self.fast = 0
+
+    @property
+    def interval(self):
+        return INTERVAL * self.factor
+
+    def observe(self, seconds, error=None):
+        if error or seconds > 2 * self.interval:
+            self.fast = 0
+            if not error or error.state in ("offline", "rate_limited") or error.retry:
+                self.factor = min(1.75, self.factor * 2)
+            else:
+                self.factor = max(1.0, self.factor)
+        elif seconds <= self.interval:
+            self.fast += 1
+            if self.fast >= 3:
+                self.factor = max(self.floor, self.factor * 0.75)
+                self.fast = 0
+        else:
+            self.fast = 0
+
+
+def reserve(db, source, now, interval=None):
+    interval = INTERVAL if interval is None else interval
     host = HOST.get(source, "web")
     row = db.execute("SELECT * FROM budget WHERE host=?", (host,)).fetchone()
     day = int(now // DAY)
@@ -47,7 +76,7 @@ def reserve(db, source, now):
         return row["due"]
     if count >= 3000:
         return (day + 1) * DAY
-    db.execute("INSERT OR REPLACE INTO budget VALUES (?,?,?,?)", (host, day, count + 1, now + INTERVAL))
+    db.execute("INSERT OR REPLACE INTO budget VALUES (?,?,?,?)", (host, day, count + 1, now + interval))
     return None
 
 
@@ -375,7 +404,8 @@ def apply(db, c, source, app, now, raw, grant):
         db.execute("INSERT OR REPLACE INTO fx VALUES (?,?,?,?)", (*raw, now))
     else:
         raise ValueError("invalid_source")
-    period = None
+    # The next official date starts at midnight in Kazakhstan, independent of host timezone.
+    period = max(1, raw[0] + DAY - now) if source == "fx" else None
     if source == "news" and (
         app in c.profile.interests
         or c.profile.wishlist

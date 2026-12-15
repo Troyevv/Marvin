@@ -48,6 +48,7 @@ class Steam(Module):
         self.admission = {host: asyncio.Lock() for host in self.network}
         self.dispatch = {host: threading.Lock() for host in self.network}
         self.next_start = {}
+        self.pace = {host: sync.Pace(host) for host in self.network}
         self.visible_apps = ()
         self.population = None
         self.pausing = None
@@ -459,11 +460,12 @@ class Steam(Module):
 
     async def request(self, c, source, app, manual=False, populate=False):
         # Identical requests share a result. Different apps may overlap only when a response
-        # outlives the one-second host reservation. Never hold the database across HTTP.
+        # outlives the adaptive host reservation. Never hold the database across HTTP.
         same = self.pending_requests.setdefault((c.generation, source, app), asyncio.Lock())
         waiting_since = time.time() if same.locked() else None
         host = sync.HOST.get(source, "web")
         gate = self.network[host]
+        pace = self.pace[host]
         async with same, gate:
 
             def admit(db):
@@ -477,11 +479,12 @@ class Steam(Module):
                         return None
                     if waiting_since is not None and row["observed"] and row["observed"] >= waiting_since:
                         return None
-                if row and row["due"] > now and (not manual or row["failures"]):
+                if (row and row["due"] > now and (not manual or row["failures"])
+                        and not (source == "fx" and row["state"] == "fresh" and self.missing_rate(db, now))):
                     if manual:
                         raise ValueError("source_unavailable")
                     return None
-                return sync.reserve(db, source, now) or 0
+                return sync.reserve(db, source, now, pace.interval) or 0
 
             # FIFO admission prevents two waiters from competing for the same deadline.
             async with self.admission[host]:
@@ -508,6 +511,7 @@ class Steam(Module):
             cancelled = threading.Event()
 
             def collect():
+                nonlocal started
                 try:
                     key = c.secret() if source in sync.PRIVATE else None
                 except Exception:
@@ -522,7 +526,8 @@ class Steam(Module):
                     if cancelled.is_set():
                         return
                     self.current(c)
-                    self.next_start[host] = time.monotonic() + sync.INTERVAL
+                    started = time.monotonic()
+                    self.next_start[host] = started + pace.interval
                 return sources.fetch(source, c.profile, app, key, time.time())
 
             def commit(db, raw):
@@ -530,9 +535,12 @@ class Steam(Module):
                 sync.apply(db, c, source, app, time.time(), raw, self.grant)
                 self.current(c)
 
+            started = time.monotonic()
             try:
                 raw = await asyncio.to_thread(collect)
+                elapsed = time.monotonic() - started
                 await asyncio.to_thread(self.store.run, commit, raw)
+                pace.observe(elapsed)
                 return
             except asyncio.CancelledError:
                 cancelled.set()
@@ -545,9 +553,16 @@ class Steam(Module):
                 LOG.info("Steam %s snapshot rejected (%s)", source, type(exc).__name__)
                 error = sources.Unavailable("unverified", "invalid_snapshot")
             self.current(c)
+            pace.observe(time.monotonic() - started, error)
             await asyncio.to_thread(self.store.run, sync.record, c, source, app, time.time(), error)
             if manual:
                 raise ValueError("source_unavailable")
+
+    @staticmethod
+    def missing_rate(db, now):
+        return not db.execute(
+            "SELECT 1 FROM fx WHERE effective<=? AND effective>?", (now, now - sync.DAY)
+        ).fetchone()
 
     def due(self, db, c):
         p = c.profile
@@ -569,25 +584,37 @@ class Steam(Module):
                 "SELECT source,app,due FROM sync WHERE scope=? AND region=''", (c.scope,)
             )
         }
+        # A previous build may have cached only tomorrow's RSS and marked the source fresh.
+        if ("fx", 0) in items and self.missing_rate(db, time.time()):
+            previous = sync.status(db, c, "fx")
+            if previous and previous["state"] == "fresh":
+                deadlines.pop(("fx", 0), None)
         budget = dict(db.execute("SELECT host,due FROM budget"))
 
         def deadline(item):
             return max(deadlines.get(item, 0), budget.get(sync.HOST.get(item[0], "web"), 0))
 
-        return min((item for item in items if deadline(item) <= time.time()), key=deadline, default=None)
+        ready = {}
+        now = time.time()
+        for item in items:
+            host = sync.HOST.get(item[0], "web")
+            if deadline(item) <= now and (host not in ready or deadline(item) < deadline(ready[host])):
+                ready[host] = item
+        return list(ready.values())
 
     async def collect(self):
         c = self.connection
         while self.connection is c:
-            item = None
+            items = []
             try:
-                item = await asyncio.to_thread(self.store.run, self.due, c)
-                if item:
-                    await self.request(c, *item)
+                items = await asyncio.to_thread(self.store.run, self.due, c)
+                async with asyncio.TaskGroup() as group:
+                    for item in items:
+                        group.create_task(self.request(c, *item))
                 await asyncio.to_thread(self.drain, c)
             except Exception as exc:
                 LOG.warning("Steam sync deferred (%s)", type(exc).__name__)
-            await asyncio.sleep(1 if item else 5)
+            await asyncio.sleep(self.pace["web"].interval if items else 5)
 
     async def observe(self):
         c = self.connection

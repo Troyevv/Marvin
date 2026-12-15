@@ -5,6 +5,7 @@ import "Steam.js" as S
 
 ColumnLayout {
     id: library
+    readonly property alias list: games
     function visibleApps() {
         const first = Math.max(0, Math.floor((games.contentY - games.originY) / games.lineSize));
         return rows.slice(first, first + Math.min(24, Math.ceil(games.height / games.lineSize) + 1)).map(g => g.metadata.app_id);

@@ -58,7 +58,9 @@ ColumnLayout {
     property var pricePeriod: S.period(priceDays)
     readonly property var game: dataSet.game?.data || ({})
     readonly property var wish: (dataSet.wishes?.data || []).find(x => x.metadata.game_key === wishKey)
-    readonly property var fx: dataSet.wishes?.display_fx || dataSet.game?.display_fx || ({})
+    readonly property var rateView: detail === "game" ? dataSet.game : dataSet.wishes
+    readonly property var fx: rateView?.display_fx || ({})
+    readonly property string rateIssue: profile.store && profile.country === "KZ" ? S.rateIssue(fx, rateView?.panel?.rate, clock) : ""
     readonly property var sessions: dataSet.sessions?.data || []
     readonly property var stats: dataSet.stats?.data
     readonly property bool live: dataSet.sessions?.sources?.[0]?.state === "fresh"
@@ -149,7 +151,14 @@ ColumnLayout {
     }
     function view(key, name, options, more) {
         let opts = Object.assign({}, options);
-        if (more && key !== "game")
+        if (key === "library" || key === "wishes") {
+            const rows = dataSet[key]?.data || [];
+            if (more === "refresh") {
+                if (rows.length > opts.limit && !detail && body.item?.visibleApps)
+                    opts.panel.focus = visibleApps();
+                more = false;
+            } else if (more) opts.panel.shown = rows.map(g => g.metadata.app_id);
+        } else if (more && key !== "game")
             opts.cursor = dataSet[key].next_cursor;
         ask(key, "view", {
             target: "steam_" + name,
@@ -200,6 +209,7 @@ ColumnLayout {
             pricePeriod = S.period(priceDays);
         view("history", "get_price_history", Object.assign({
             app_id: Number(wishKey.slice(6)),
+            panel: {},
             limit: 80
         }, pricePeriod), more);
     }
@@ -417,15 +427,18 @@ ColumnLayout {
                     const done = (result.population.total || 0) * 2 - (result.population.store_remaining ?? result.population.remaining ?? 0) - (result.population.achievements_remaining ?? result.population.remaining ?? 0);
                     const prior = tasks.seen || 0;
                     const firstList = result.population.library_ready && !tasks.summary?.library_ready;
-                    const update = firstList || (done > 0 && (!prior || done - prior >= 10));
+                    const update = firstList || (done > prior && (done - prior >= 8 || result.population.processed < 10 || !!detail)) ||
+                        (result.population.store_remaining === 0 && tasks.summary?.store_remaining > 0);
                     tasks = {id: result.job_id, target: "populate", summary: result.population,
                              seen: update ? done : prior};
-                    if (update && !detail) {
-                        loadStatus();
-                        if ((tab === 0 || tab === 1) && !pending.library && (dataSet.library?.data?.length || 0) <= 18)
-                            library();
-                        if ((tab === 0 || tab === 2) && !pending.wishes && (dataSet.wishes?.data?.length || 0) <= 14)
-                            wishes();
+                    if (update && detail === "game" && !pending.game && !showAchievements) {
+                        gamePage();
+                    } else if (update && !detail) {
+                        if (firstList || !prior || done - prior >= 8) loadStatus();
+                        if ((tab === 0 || tab === 1) && !pending.library)
+                            library("refresh");
+                        if ((tab === 0 || tab === 2) && !pending.wishes)
+                            wishes("refresh");
                     }
                 }
                 poll.restart();
@@ -449,7 +462,13 @@ ColumnLayout {
             discoveries();
         else {
             const previous = dataSet[key];
-            if (request.append && previous) {
+            if (result.panel?.refresh && previous?.data && result.data) {
+                const updates = new Map(result.data.map(g => [g.metadata.game_key, g]));
+                result.data = previous.data.map(g => updates.get(g.metadata.game_key) || g);
+                result.next_cursor = previous.next_cursor;
+                for (const field of ["counts", "artwork"])
+                    result.panel[field] = Object.assign({}, previous.panel?.[field], result.panel[field]);
+            } else if (request.append && previous && (key === "findings" || result.data)) {
                 if (key === "game")
                     result.data.achievements.items = previous.data.achievements.items.concat(result.data.achievements.items);
                 else if (key === "history")
@@ -471,9 +490,20 @@ ColumnLayout {
                 if (!pending.articles && dataSet.articles && JSON.stringify(status.news) !== JSON.stringify(result.data?.news))
                     articlesPage();
             }
+            if (loadingGames && previous?.data && (key === "library" || key === "wishes") &&
+                    JSON.stringify(result.data) === JSON.stringify(previous.data))
+                result.data = previous.data;
+            const list = loadingGames && (key === "library" || key === "wishes") && !detail ? body.item?.list : null;
+            const y = list?.contentY;
             put(key, result);
-            if (key === "wishes" && tab === 2 && !detail && !request.append)
-                selectWish(wish ? wishKey : result.data?.[0]?.metadata?.game_key || "");
+            if (list && y > 0) list.contentY = Math.min(y, Math.max(0, list.contentHeight - list.height));
+            if (key === "wishes" && tab === 2 && !detail && !request.append) {
+                const chosen = wish ? wishKey : result.data?.[0]?.metadata?.game_key || "";
+                const old = previous?.data?.find(g => g.metadata.game_key === chosen);
+                if (chosen !== wishKey || !loadingGames || !dataSet.history ||
+                        wish?.price?.value?.observed_at !== old?.price?.value?.observed_at)
+                    selectWish(chosen);
+            }
         }
     }
     Connections {
@@ -491,7 +521,7 @@ ColumnLayout {
     }
     Timer {
         id: poll
-        interval: steam.loadingGames && steam.tasks.summary?.total != null ? 1700 : 600
+        interval: steam.loadingGames && (steam.tasks.summary?.processed || 0) >= 10 ? 1700 : 600
         onTriggered: if (steam.onScreen && steam.tasks.id && !steam.pending.job)
             steam.ask("job", "job", {
                 target: steam.tasks.id,
@@ -506,9 +536,22 @@ ColumnLayout {
     Timer {
         interval: 5000
         repeat: true
-        running: steam.onScreen && steam.running && steam.connected && !steam.busy && steam.detail !== "setup"
+        running: steam.onScreen && steam.running && steam.connected && steam.detail !== "setup"
         onTriggered: {
             steam.clock = Date.now();
+            // The first projection can race the independent NBK collector. Only reread local data.
+            const rate = steam.rateView?.panel?.rate;
+            const midnight = steam.fx.quote?.effective_date ? Date.parse(steam.fx.quote.effective_date + "T00:00:00+05:00") + 86400000 : 0;
+            if (steam.profile.fx?.mode === "auto" && rate && (rate.state === "not_observed" ||
+                    (midnight && midnight <= steam.clock && !rate.retry_at) ||
+                    (rate.retry_at && Date.parse(rate.retry_at) <= steam.clock) ||
+                    (steam.fx.quote && Date.parse(steam.fx.quote.valid_until) <= steam.clock))) {
+                if (steam.detail === "game" && !steam.pending.game && !steam.showAchievements)
+                    steam.gamePage();
+                else if (!steam.detail && [0, 2, 6].includes(steam.tab) && !steam.pending.wishes)
+                    steam.wishes("refresh");
+            }
+            if (steam.busy) return;
             if (steam.profile.activity && !steam.pending.sessions && (steam.detail === "game" || steam.tab === 0 || steam.tab === 3) && steam.sessions.length <= 20)
                 steam.activity();
             if (!steam.pending.status && !steam.detail && (steam.tab === 0 || steam.tab === 6))

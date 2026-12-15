@@ -130,7 +130,7 @@ def achievements(db, c, app, q, paginate, states, now):
     )
 
 
-def history(db, c, q, start, end, paginate):
+def history(db, c, q, start, end, paginate, *, expand=False):
     country = q.country or c.profile.country
     currency = m.CURRENCIES[country]
     if q.currency and q.currency != currency:
@@ -152,7 +152,9 @@ def history(db, c, q, start, end, paginate):
         checks = [t for t in json.loads(row["checks"]) if start <= t < end]
         if checks:
             spans.extend((stamp, stamp + 2 * sync.HOUR) for stamp in checks)
-            points.append(price.model_copy(update={"observed_at": utc(checks[0])}))
+            # Panel charts plot the real checks, including identical prices. Keep MCP runs compressed.
+            for stamp in checks if expand else checks[:1]:
+                points.append(price.model_copy(update={"observed_at": utc(stamp)}))
     low = min(points, key=lambda x: x.current.minor, default=None)
     minimum = (
         m.Minimum(amount=low.current, observed_at=low.observed_at, **{"from": q.start}, to=q.to)
@@ -171,7 +173,7 @@ def history(db, c, q, start, end, paginate):
 
 
 def panel_options(options):
-    if not isinstance(options, dict) or options.keys() - {"search", "recent", "category_label"}:
+    if not isinstance(options, dict) or options.keys() - {"search", "recent", "category_label", "shown", "focus"}:
         raise ValueError("invalid_argument")
     search, recent = options.get("search", ""), options.get("recent", "")
     if not isinstance(search, str) or len(search) > 120 or recent not in ("", "recent", "old"):
@@ -179,7 +181,14 @@ def panel_options(options):
     label = options.get("category_label", "")
     if not isinstance(label, str) or len(label) > 512:
         raise ValueError("invalid_argument")
-    return {"search": search, "recent": recent, "category_label": label}
+    result = {"search": search, "recent": recent, "category_label": label}
+    for key in ("shown", "focus"):
+        ids = options.get(key, [])
+        if not isinstance(ids, list) or any(type(a) is not int or not 0 < a <= 4294967295 for a in ids):
+            raise ValueError("invalid_argument")
+        if ids:
+            result[key] = ids
+    return result
 
 
 def project(db, c, device, name, q, rights, now, secret, local, panel=None):
@@ -194,6 +203,8 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
     if getattr(q, "include_display_estimate", False):
         display = fx.display(db, p.country, p.fx, c.configured, now, local)
         out["display_fx"] = display
+        if panel is not None and p.fx.mode == "auto" and p.country == "KZ":
+            panel["rate"] = source_status(db, c, "fx", now).model_dump(mode="json")
 
     def result(data):
         status = (
@@ -396,7 +407,7 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
         if not p.store:
             return result(None)
         state("store", q.app_id)
-        data, cursor = history(db, c, q, start, end, paginate)
+        data, cursor = history(db, c, q, start, end, paginate, expand=panel is not None)
         partial = bool(data.gaps)
         return result(data if data.retained_from else None)
 
@@ -592,7 +603,20 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
         key=lambda pair: pair[0],
         reverse=q.direction == "desc" if library else q.sort in ("discount", "added"),
     )
-    data, cursor = paginate([x[1] for x in known] + missing)
+    ordered = [x[1] for x in known] + missing
+    if panel is not None:
+        # Keep each private reply bounded even after many pages. Reapply all permissions
+        # and filters before refreshing visible rows or skipping already displayed IDs.
+        shown = set(panel.pop("shown", ()))
+        focus = set(panel.pop("focus", ()))
+        if focus:
+            panel["refresh"] = True
+            ordered = [item for item in ordered if item.metadata.app_id in focus]
+        elif shown:
+            ordered = [item for item in ordered if item.metadata.app_id not in shown]
+    data, cursor = paginate(ordered)
+    if panel is not None:
+        panel["total"] = len(known) + len(missing)
     if panel is not None and p.store:
         panel["artwork"] = {
             item.metadata.game_key: json.loads(store[item.metadata.app_id]["body"]).get("artwork", [])

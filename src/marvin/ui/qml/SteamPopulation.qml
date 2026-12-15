@@ -45,7 +45,8 @@ ColumnLayout {
     }
     SteamNote {
         visible: steam.loadingGames && batch.info?.total != null && batch.info?.store_remaining != null
-        text: visible ? [steam.profile.store ? "Карточки и цены · осталось " + batch.info.store_remaining : "",
+        text: visible ? [steam.profile.store ? (batch.info.store_remaining ? "Карточки и цены · осталось " + batch.info.store_remaining :
+                            (batch.info.issues?.store ? "Витрина проверена частично" : "Карточки проверены")) : "",
                         steam.profile.library ? "Достижения · осталось " + batch.info.achievements_remaining : ""].filter(Boolean).join("     ") : ""
         color: Theme.blue
     }

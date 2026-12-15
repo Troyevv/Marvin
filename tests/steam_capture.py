@@ -99,6 +99,10 @@ def seed(case):
     for g in games:
         app = g["appid"]
         for offset, pct in [(-8 * 86400, 0), (-1200, 20), (0, 20)]:
+            if app == 624:
+                if offset:
+                    continue
+                pct = 0
             raw = store_item(507200 if pct else 634000, pct)["620"]
             raw["data"].update(
                 steam_appid=app,
@@ -408,6 +412,7 @@ def capture(folder, theme):
                     assert len(game.property("categories").toVariant()) == 6
                     press("steamCategories")
                     assert game.property("allCategories")
+                    assert "₽" in find("steamGameEstimate").property("text")
                     press("steamCategories")
                     page.scrollTop(0)
                     page.setProperty("showAchievements", True)
@@ -452,9 +457,20 @@ def capture(folder, theme):
                     page.scrollTop(0)
                     estimate = find("steamEstimate")
                     assert "₽" in estimate.property("text")
+                    assert "₽" in find("steamHistoryEstimate").property("text")
+                    page.selectWish("steam:624")
+                    settle()
+                    assert not plot.isVisible()
+                    assert "Одно наблюдение" in find("steamFirstObservation").property("text")
+                    assert "₽" in find("steamHistoryEstimate").property("text")
+                    snap(label + "OneCheck")
+                    page.selectWish("steam:620")
+                    settle()
+                    estimate = find("steamEstimate")
                     page.setProperty("clock", time.time() * 1000 + 365 * 86400000)
                     wait(30)
                     assert not estimate.isVisible()
+                    assert "истёк" in find("steamRateNote").property("text")
                     page.setProperty("clock", time.time() * 1000)
                     press("steamWishSync")
                     wait(850)
@@ -547,6 +563,7 @@ def capture(folder, theme):
             snap(label + "Connected")
             assert mutations[-1] == "connect" and page.property("connected")
             assert case.service.connection.profile.country == "KZ"
+            assert case.service.connection.profile.fx.mode == "auto"
             case.service.connection = case.c
             page.settings()
             settle()

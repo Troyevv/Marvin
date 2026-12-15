@@ -58,6 +58,15 @@ function money(m, rounded) {
     return n.toLocaleString(Qt.locale("ru_RU"),"f",rounded || Math.floor(n)===n ? 0 : m.scale) + " " +
             ({KZT:"₸",RUB:"₽",EUR:"€",JPY:"¥",USD:"$"}[m.currency] || m.currency)
 }
+function rateIssue(fx, source, clock) {
+    if (fx?.state === "disabled") return "Оценка RUB выключена · в разделе «Курс и оценка» можно выбрать НБК."
+    if (fx?.quote && Date.parse(fx.quote.valid_until) > clock) return ""
+    const issue = fx?.quote || fx?.reason === "expired" ? "Срок курса истёк" :
+        source?.state === "offline" ? "НБК недоступен" :
+        source?.state === "rate_limited" ? "НБК ограничил запросы" :
+        source?.state === "unverified" ? "Курс НБК не подтверждён" : "Курс НБК пока не получен"
+    return "Без оценки RUB · " + issue + (source?.retry_at ? " · повтор после " + stamp(source.retry_at) : "")
+}
 function estimate(game, fx, clock) {
     const m=game?.display_estimate?.amount
     return m && fx?.state==="available" && Date.parse(fx.quote.valid_until)>Math.max(clock,Date.now()) ? "≈ "+money(m) : ""

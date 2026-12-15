@@ -489,6 +489,66 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone((await self.call("list_library"))["data"])
         self.assertIsNone((await self.call("list_wishlist"))["data"])
 
+    async def test_nbk_today_in_kazakhstan_and_future_cache_recovery(self):
+        from datetime import date
+        import httpx
+
+        xml = b"<rates><date>15.12.2026</date><item><title>RUB</title><quant>1</quant><description>5.66</description></item></rates>"
+        day = date(2026, 12, 15)
+        start = 1797274800
+        with patch.object(httpx, "stream") as stream:
+            from contextlib import nullcontext
+            stream.return_value = nullcontext(httpx.Response(200, content=xml))
+            rate = sources.fetch("fx", self.c.profile, 0, None, start + sync.DAY - 1)
+            self.assertEqual(stream.call_args.kwargs["params"], {"fdate": "15.12.2026"})
+        self.assertEqual(rate, (start, 1, "5.66"))
+        self.assertEqual(fx.local_day(start), day)
+        with self.assertRaises(ValueError):
+            fx.parse_nbk(xml, fx.local_day(start + sync.DAY))
+        p = self.c.profile.model_copy(update={"news": False, "fx": fx.Preferences(mode="auto")})
+        self.c = self.service.connection = self.c.model_copy(update={"profile": p})
+        self.apply("fx", (self.now + 1800, 1, "5.65"))
+        self.assertEqual(self.db.run(self.service.due, self.c), [("fx", 0)])
+        with patch.object(sources, "fetch", return_value=(self.now - 200, 1, "5.66")) as fetch:
+            await self.service.request(self.c, "fx", 0)
+            await self.service.request(self.c, "fx", 0)
+            self.assertEqual(fetch.call_count, 1)
+        self.assertEqual(self.db.run(self.service.due, self.c), [])
+        self.apply("store", store_item(76000, 90), 620)
+        for target in ("list_wishlist", "get_game"):
+            options = dict(include_display_estimate=True, panel={})
+            if target == "get_game":
+                options.update(game_key="steam:620", include_price=True)
+            out = await self.service.command(SteamRequest(op="steam", action="view", target="steam_"+target, options=options))
+            self.assertEqual(out["panel"]["rate"]["state"], "fresh")
+            row = out["data"] if target == "get_game" else out["data"][0]
+            self.assertEqual(row["display_estimate"]["amount"]["minor"], 13428)
+            self.assertEqual(row["price"]["value"]["current"]["minor"], 76000)
+
+    async def test_panel_history_only_real_checks_and_unchanged_mcp(self):
+        for delta in (0, 20):
+            self.apply("store", store_item(), 620, delta)
+        options = dict(self.window, app_id=620)
+        cmd = SteamRequest(op="steam", action="view", target="steam_get_price_history",
+                           options=dict(options, panel={}))
+        points = (await self.service.command(cmd))["data"]["points"]
+        self.assertEqual([x["observed_at"] for x in points],
+                         [utc(self.now + i).isoformat().replace("+00:00", "Z") for i in (0, 20)])
+        self.assertEqual(len((await self.call("get_price_history", options))["data"]["points"]), 1)
+
+    async def test_adaptive_budget_is_bounded_and_host_specific(self):
+        web, store = self.service.pace["web"], self.service.pace["store"]
+        for _ in range(30):
+            web.observe(0.1)
+        self.assertEqual(web.interval, 0.25)
+        self.assertEqual(store.interval, 1)
+        web.observe(1)
+        self.assertEqual(web.interval, 0.5)
+        web.observe(0.1, sources.Unavailable("rate_limited", "http_429", time.time() + 180))
+        self.assertGreaterEqual(web.interval, 1)
+        self.assertEqual(sources.retry_at("180", self.now), self.now + 180)
+        self.assertEqual(sources.retry_at("Tue, 15 Dec 2026 19:00:00 GMT", self.now), 1797361200)
+
     async def test_minimum_inside_a_compressed_price_run(self):
         for delta in (0, 10, 20):
             self.apply("store", store_item(), 620, delta)
@@ -1336,6 +1396,51 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         del data["price_overview"]["discount_percent"]
         self.apply("store", row, 620, delta=1)
         self.assertIsNone((await self.call("list_wishlist"))["data"][0]["price"]["value"]["discount_pct"])
+
+    async def test_cold_store_starts_before_slow_wishlist_and_does_not_duplicate(self):
+        import threading
+        from unittest.mock import AsyncMock
+
+        self.prepare_population()
+        self.db.run(lambda db: db.execute("DELETE FROM sync WHERE source='wishlist'"))
+        loaded = threading.Event()
+        seen = []
+
+        def fetch(source, profile, app, secret, now):
+            seen.append((source, app))
+            if source == "wishlist":
+                if not loaded.wait(3):
+                    raise AssertionError("Store blocked by wishlist")
+                return {"response": {"items": [{"appid": 730}]}}
+            if source == "schema":
+                return {"game": {"availableGameStats": {"achievements": []}}}
+            loaded.set()
+            item = store_item()["620"]
+            item["data"]["steam_appid"] = app
+            return {str(app): item}
+
+        with patch.object(sources, "fetch", fetch), patch.object(sync, "INTERVAL", 0):
+            report = await self.service.run_job("cold", self.service.population_plan(self.c), AsyncMock())
+        self.assertFalse(report["issues"])
+        self.assertEqual(len(seen), len(set(seen)))
+        self.assertEqual(report["processed"], 2)
+
+    async def test_panel_refresh_only_visible_and_next_page_during_collection(self):
+        async def panel(**opts):
+            return await self.service.command(SteamRequest(
+                op="steam", action="view", target="steam_list_library", options={"limit": 1, "panel": opts}
+            ))
+
+        first = await panel()
+        app = first["data"][0]["metadata"]["app_id"]
+        other = 730 if app == 620 else 620
+        self.apply("store", store_item(), 620)
+        more = await panel(shown=[app])
+        self.assertEqual(more["data"][0]["metadata"]["app_id"], other)
+        refreshed = await panel(focus=[app, 999])
+        self.assertEqual(len(refreshed["data"]), 1)
+        self.assertEqual(refreshed["data"][0]["metadata"]["app_id"], app)
+        self.assertEqual(refreshed["panel"]["total"], 2)
 
     async def test_population_parallel_origins_and_visible_priority(self):
         import threading

@@ -229,7 +229,8 @@ ColumnLayout {
                 id: rate
                 title: "Оценка в RUB"
                 visible: country.currentIndex === 0 && store.checked
-                checked: steam.connected && steam.profile.fx?.mode !== "off"
+                objectName: "steamAutoRate"
+                checked: !steam.connected || steam.profile.fx?.mode !== "off"
                 note: "Цена остаётся в KZT. Для оценки используется курс НБК или сохранённый ручной курс."
             }
             SteamTitle {
@@ -303,7 +304,7 @@ ColumnLayout {
                 size: 16
             }
             Repeater {
-                model: [lib.checked ? "Библиотека и достижения" : "", store.checked ? "Витрина · " + country.currentText + " · " + S.currencies[country.currentIndex] : "", wishlist.checked ? "Список желаемого по запросу" : "", news.checked ? "Официальные новости" : "", local.checked ? "Папок наблюдения — " + setup.folders.length : ""].filter(Boolean)
+                model: [lib.checked ? "Библиотека и достижения" : "", store.checked ? "Витрина · " + country.currentText + " · " + S.currencies[country.currentIndex] : "", store.checked && country.currentIndex === 0 && rate.checked ? (steam.profile.fx?.mode === "manual" ? "Оценка RUB · вручную" : "Оценка RUB · ежедневно по курсу НБК") : "", wishlist.checked ? "Список желаемого по запросу" : "", news.checked ? "Официальные новости" : "", local.checked ? "Папок наблюдения — " + setup.folders.length : ""].filter(Boolean)
                 RowLayout {
                     required property string modelData
                     Layout.fillWidth: true

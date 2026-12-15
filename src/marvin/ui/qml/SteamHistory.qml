@@ -43,7 +43,7 @@ GridLayout {
         Canvas {
             id: plot
             objectName: "steamPricePlot"
-            visible: historyBox.points.length > 0
+            visible: historyBox.points.length > 1
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             implicitHeight: 132
@@ -168,10 +168,11 @@ GridLayout {
             }
         }
         SteamNote {
-            text: historyBox.points.length === 1 ? "Одно наблюдение · " + S.stamp(historyBox.points[0].observed_at) : ""
+            objectName: "steamFirstObservation"
+            text: historyBox.points.length === 1 ? "Одно наблюдение Marvin за период · " + S.stamp(historyBox.points[0].observed_at) + " · " + S.money(historyBox.points[0].current) + ". График появится со второй точки. Для проверки цены обновите витрину." : ""
         }
         SteamNote {
-            text: historyBox.info?.gaps.length ? "Разрывы на графике — интервалы без наблюдений." : ""
+            text: historyBox.points.length > 1 && historyBox.info?.gaps.length ? "Разрывы на графике — интервалы без наблюдений." : ""
         }
         SteamButton {
             visible: !!steam.dataSet.history?.next_cursor
@@ -193,32 +194,36 @@ GridLayout {
             text: "Статистика цены"
         }
         SteamNote {
-            text: "Минимум среди наблюдений" + (historyBox.minPrice ? " · " + S.stamp(historyBox.minPrice.observed_at) : "")
+            visible: historyBox.points.length > 1
+            text: "Минимум Marvin за период" + (historyBox.minPrice ? " · " + S.stamp(historyBox.minPrice.observed_at) : "")
         }
         SteamTitle {
+            visible: historyBox.points.length > 1
             text: historyBox.minPrice ? S.money(historyBox.minPrice.amount) : "Нет данных"
             size: 28
             color: Theme.blue
         }
         Flow {
-            visible: !!historyBox.price?.discount_pct
+            visible: !!historyBox.price
             Layout.fillWidth: true
             spacing: 10
             Txt {
-                visible: !!historyBox.price?.reference
+                visible: !!historyBox.price?.discount_pct && !!historyBox.price?.reference
                 text: S.money(historyBox.price?.reference)
                 font.strikeout: true
                 color: Theme.muted
             }
             Txt { text: S.money(historyBox.price?.current); strong: true; color: Theme.green }
-            Badge { text: "−" + (historyBox.price?.discount_pct || "") + " %"; ink: Theme.green }
+            Badge { visible: !!historyBox.price?.discount_pct; text: "−" + (historyBox.price?.discount_pct || "") + " %"; ink: Theme.green }
             Txt {
+                objectName: "steamHistoryEstimate"
                 text: S.estimate(steam.detail === "game" ? steam.game : steam.wish, steam.detail === "game" ? steam.dataSet.game?.display_fx : steam.fx, steam.clock)
                 visible: !!text
                 color: Theme.muted
             }
         }
         SteamNote {
+            visible: !!historyBox.price?.previous_observed
             text: "Предыдущее наблюдение · " + (historyBox.price?.previous_observed ? S.stamp(historyBox.price.previous_observed_at) + " · " + S.money(historyBox.price.previous_observed) : "нет данных")
         }
         SteamNote {

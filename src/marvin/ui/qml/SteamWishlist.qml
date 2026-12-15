@@ -5,6 +5,7 @@ import "Steam.js" as S
 
 ColumnLayout {
     id: wishlist
+    readonly property alias list: offers
     objectName: "steamWishlist"
     function visibleApps() {
         const first = Math.max(0, Math.floor((offers.contentY - offers.originY) / offers.rowHeight));
@@ -162,7 +163,8 @@ ColumnLayout {
         }
         SteamNote {
             horizontalAlignment: steam.width >= 1280 ? Text.AlignRight : Text.AlignLeft
-            text: !!steam.wish && steam.profile.country === "KZ" && steam.fx.state === "available" && Date.parse(steam.fx.quote.valid_until) > steam.clock ? "≈ ₽ — оценка для бюджета. Сумма списания может отличаться." : ""
+            objectName: "steamRateNote"
+            text: (!wishlist.rate && steam.rateIssue) || (!!steam.wish && steam.profile.country === "KZ" && steam.fx.state === "available" && Date.parse(steam.fx.quote.valid_until) > steam.clock ? "≈ ₽ — оценка для бюджета. Сумма списания может отличаться." : "")
         }
     }
     SteamFx {
@@ -192,7 +194,7 @@ ColumnLayout {
                 if (i >= 0)
                     positionViewAtIndex(i, ListView.Contain);
             }
-            onModelChanged: Qt.callLater(revealSelection)
+            onModelChanged: if (!steam.loadingGames) Qt.callLater(revealSelection)
             onHeightChanged: Qt.callLater(revealSelection)
             clip: true
             boundsBehavior: Flickable.StopAtBounds

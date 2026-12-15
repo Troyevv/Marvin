@@ -322,9 +322,13 @@ ColumnLayout {
                         ink: Theme.green
                     }
                     Txt {
+                        objectName: "steamGameEstimate"
                         text: S.estimate(steam.game, steam.dataSet.game?.display_fx, steam.clock)
                         color: Theme.muted
                     }
+                }
+                SteamNote {
+                    text: steam.game.price?.value ? steam.rateIssue : ""
                 }
                 SteamNote {
                     text: steam.profile.store && steam.game.metadata?.availability?.value === "released_unknown_price" ? "Steam не указал цену для выбранного региона." : ""

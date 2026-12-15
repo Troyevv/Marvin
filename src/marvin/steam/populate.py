@@ -71,7 +71,7 @@ def pending(db, c):
     return len(items), store, achievements
 
 
-async def bounded(items, run):
+async def bounded(items, run, pace):
     """Take a second slot only if the previous item outlives the host's start interval."""
     active = set()
     try:
@@ -79,7 +79,7 @@ async def bounded(items, run):
             active.add(asyncio.create_task(run(item)))
             done, active = await asyncio.wait(
                 active,
-                timeout=sync.INTERVAL if len(active) == 1 else None,
+                timeout=pace.interval if len(active) == 1 else None,
                 return_when=asyncio.FIRST_COMPLETED,
             )
             for task in done:
@@ -161,19 +161,49 @@ class Population:
 
         if self.total is None:
 
+            early = set()
+            wishes_ready = False
+
             async def membership(name):
+                nonlocal wishes_ready
                 result = await check(name)
                 if result == "deferred":
                     self.issues[name] = max(1, self.issues[name])
-                if name == "library":
-                    self.library_ready = result == "ready"
+                if name == "wishlist":
+                    wishes_ready = True
+                    return
+                self.library_ready = result == "ready"
+                if not (self.library_ready and c.profile.store and c.profile.wishlist) or wishes_ready:
+                    return
+                # A slow wishlist must not prevent painting confirmed library cards.
+                # Only request owned games. The normal admission check still enforces TTL.
+                def first_cards(db):
+                    if read.source_status(db, c, "wishlist", time.time()).state == "fresh":
+                        return []
+                    return [app for app, member in games(db, c) if member]
 
-            await bounded(
-                [name for name in ("library", "wishlist") if getattr(c.profile, name)], membership
-            )
+                owned = await asyncio.to_thread(service.store.run, first_cards)
+                while owned and not wishes_ready:
+                    app = next((a for a in service.visible_apps if a in owned), owned[0])
+                    owned.remove(app)
+                    early.add(app)
+                    outcome = await check("store", app)
+                    if outcome == "failed":
+                        self.failed.add(app)
+                    elif outcome == "deferred":
+                        self.skipped.add(app)
+
+            async with asyncio.TaskGroup() as group:
+                for name in ("library", "wishlist"):
+                    if getattr(c.profile, name):
+                        group.create_task(membership(name))
             self.total, store, achievements = await asyncio.to_thread(service.store.run, pending, c)
-            self.store = dict.fromkeys(store)
+            self.store = dict.fromkeys(a for a in store if a not in early)
             self.achievements = dict.fromkeys(achievements)
+
+        # A fixed number of games couples fast Store replies to the slowest pair
+        # of achievement calls (and vice versa). Share time, not item counts.
+        deadline = time.monotonic() + 4
 
         async def lane(queue, source):
             async def enrich(app):
@@ -198,7 +228,7 @@ class Population:
             # Choose only members of this approved pass, rechecking viewport before each start.
             def candidates():
                 sent = set()
-                for _ in range(6 if source == "store" else 3):
+                while len(sent) < 20 and (not sent or time.monotonic() < deadline):
                     app = next((a for a in service.visible_apps if a in queue and a not in sent), None)
                     if app is None:
                         app = next((a for a in queue if a not in sent), None)
@@ -207,7 +237,7 @@ class Population:
                     sent.add(app)
                     yield app
 
-            await bounded(candidates(), enrich)
+            await bounded(candidates(), enrich, service.pace[sync.HOST.get(source, "web")])
 
         # A Store reply already contains the price. Never request it twice.
         # Share the provider slot, cancel both lanes before yielding it on failure.

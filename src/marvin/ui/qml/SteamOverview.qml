@@ -197,6 +197,9 @@ ColumnLayout {
                 glyph: "caret-down"
                 onClicked: rate.visible = !rate.visible
             }
+            SteamNote {
+                text: !rate.visible ? steam.rateIssue : ""
+            }
             SteamFx {
                 id: rate
                 visible: false

@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+import time
 from email.utils import parsedate_to_datetime
 from html import unescape
 from urllib.parse import urlsplit
@@ -53,7 +54,9 @@ def retry_at(value, now):
 
 def fetch(source, profile, app, secret, now):
     if source == "fx":
-        url, params = fx.RSS, {}
+        # The undated feed can already contain tomorrow's rate in Kazakhstan.
+        day = fx.local_day(now)
+        url, params = fx.RSS, {"fdate": day.strftime("%d.%m.%Y")}
     elif source == "store":
         url, params = STORE, dict(appids=app, cc=profile.country.lower(), l=profile.language)
     else:
@@ -77,19 +80,19 @@ def fetch(source, profile, app, secret, now):
     # A fresh client carries neither cookies nor credentials across origins.
     with httpx.stream("GET", url, params=params, headers=headers, follow_redirects=False, timeout=10) as r:
         if r.status_code == 429:
-            raise Unavailable("rate_limited", "http_429", retry_at(r.headers.get("Retry-After"), now))
+            raise Unavailable("rate_limited", "http_429", retry_at(r.headers.get("Retry-After"), time.time()))
         if r.status_code in (401, 403):
             if headers:
                 raise Unavailable("invalid_credentials", "key_rejected")
             raise Unavailable("privacy_limited" if source == "wishlist" else "unverified", "access_denied")
         if r.status_code != 200:
-            raise Unavailable("offline", "http_error", retry_at(r.headers.get("Retry-After"), now))
+            raise Unavailable("offline", "http_error", retry_at(r.headers.get("Retry-After"), time.time()))
         body = bytearray()
         for chunk in r.iter_bytes(65536):
             if len(body) + len(chunk) > (256 * 1024 if source == "fx" else 8 * 1024**2):
                 raise Unavailable("unverified", "too_large")
             body.extend(chunk)
-    return fx.parse_nbk(bytes(body)) if source == "fx" else json.loads(body)
+    return fx.parse_nbk(bytes(body), day) if source == "fx" else json.loads(body)
 
 
 def number(value, low=0, high=4294967295):
