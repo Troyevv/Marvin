@@ -349,6 +349,8 @@ class OfflineCatalogueTests(unittest.TestCase):
         dirty = catalog()["families"]["THRUSTERS"]["blueprints"]["Engine_Dirty"]
         self.assertEqual(dirty["engineers"]["Professor Palin"], 5)
         self.assertEqual(dirty["engineers"]["Felicity Farseer"], 3)
+        pulse = catalog()["families"]["PULSE_LASER"]["blueprints"]["Weapon_ShortRange"]
+        self.assertEqual(pulse["engineers"]["The Dweller"], 4)
         self.assertIn("5000", catalog()["engineers"]["Professor Palin"]["unlock"])
 
     def test_grade_norms_and_isolation_of_ordinary_and_innate_variants(self):

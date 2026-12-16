@@ -240,6 +240,21 @@ def verify_and_publish(data, args):
     process.stdout.write(JSON.stringify(context.eddb));"""
     reference = json.loads(subprocess.check_output(["node","-e",edsy_reader,str(args.edsy / "eddb.js")]))
     names = {code:(mat.get("fdname") or "").lower() for code,mat in reference["material"].items()}
+    material_rows = {names[k]:v for k,v in reference["material"].items()}
+    reference_groups = defaultdict(set)
+    for symbol, mat in data["materials"].items():
+        other = material_rows[symbol]
+        category = reference["mattype"][other["mattype"]]["name"]
+        if (category, other["rarity"]) != (mat["category"], mat["grade"]):
+            raise ValueError(("independent material classification", symbol))
+        group = other["matgrp"]
+        if bool(group) != bool(mat["group"]):
+            raise ValueError(("independent trader availability", symbol))
+        if group:
+            reference_groups[mat["group"]].add((category, group))
+    if (any(len(ids) != 1 for ids in reference_groups.values())
+            or len(set.union(*reference_groups.values())) != len(reference_groups)):
+        raise ValueError("Material trader groups disagree")
     reference_recipes = defaultdict(list)
     for section in ("blueprint", "expeffect"):
         for record in reference[section].values():
@@ -400,6 +415,9 @@ def main():
     # the current Inara card both include the five mechanical components.
     families["PLASMA_ACCELERATOR"]["effects"]["special_blinding_shell"]["ingredients"] = dict(
         families["FRAGMENT_CANNON"]["effects"]["special_blinding_shell"]["ingredients"])
+    # Both the live grade card and the engineer's own specialization list show
+    # Short Range G4, corroborated by the independent Coriolis module record.
+    families["PULSE_LASER"]["blueprints"]["Weapon_ShortRange"]["engineers"]["The Dweller"] = 4
     used = {mat for family in families.values() for bp in family["blueprints"].values()
             for recipe in bp["grades"] if recipe for mat in recipe}
     used.update(mat for family in families.values() for effect in family["effects"].values()
@@ -423,6 +441,8 @@ def main():
         "modules":f"https://github.com/EDCD/EDDI/blob/{EDDI}/DataDefinitions/ModuleDefinitions.cs",
         "effects_crosscheck":"https://inara.cz/elite/experimentaleffects/",
         "guardian_recipe":"https://inara.cz/elite/blueprint/182/",
+        "dweller_pulse":"https://inara.cz/elite/blueprint/172/",
+        "engineer_index":"https://inara.cz/elite/engineers/",
         "family_index":"https://inara.cz/elite/blueprints/",
         "recipe_crosscheck_edsy":f"https://github.com/taleden/EDSY/blob/{EDSY}/eddb.js",
         "trade":f"https://github.com/jixxed/ed-odyssey-materials-helper/blob/{OMH}/application/src/main/java/nl/jixxed/eliteodysseymaterials/domain/HorizonsTradeSuggestion.java",

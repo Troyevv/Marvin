@@ -109,6 +109,8 @@
     "modules": "https://github.com/EDCD/EDDI/blob/b0781bc9c6d1a17afade68185851dcda357f645e/DataDefinitions/ModuleDefinitions.cs",
     "effects_crosscheck": "https://inara.cz/elite/experimentaleffects/",
     "guardian_recipe": "https://inara.cz/elite/blueprint/182/",
+    "dweller_pulse": "https://inara.cz/elite/blueprint/172/",
+    "engineer_index": "https://inara.cz/elite/engineers/",
     "family_index": "https://inara.cz/elite/blueprints/",
     "recipe_crosscheck_edsy": "https://github.com/taleden/EDSY/blob/9b93daf98cd4aadd5b595ecf55e283e7d9fdbf4b/eddb.js",
     "trade": "https://github.com/jixxed/ed-odyssey-materials-helper/blob/ccad49c4d9e365131ddb2ff023c40ac47f742879/application/src/main/java/nl/jixxed/eliteodysseymaterials/domain/HorizonsTradeSuggestion.java",
@@ -7333,7 +7335,7 @@
           ],
           "engineers": {
             "Mel Brandon": 5,
-            "The Dweller": 3,
+            "The Dweller": 4,
             "Broo Tarquin": 5
           },
           "modifiers": [
