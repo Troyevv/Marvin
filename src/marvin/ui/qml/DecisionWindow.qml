@@ -139,7 +139,7 @@ Window {
                     Txt { Layout.fillWidth:true; textFormat:Text.PlainText; wrapMode:Text.WrapAnywhere; text:dialog.d.engineering?.details || "" }
                 }
                 Fact {
-                    visible: !!dialog.d.engineering && !dialog.d.archive
+                    visible: !!dialog.d.archive
                     Layout.fillWidth: true
                     label: "Запись · " + (dialog.d.archive?.entry_id || "") + " · ревизия " + (dialog.d.archive?.revision || "")
                     value: dialog.d.archive?.title || ""

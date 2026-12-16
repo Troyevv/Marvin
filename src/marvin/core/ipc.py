@@ -163,6 +163,22 @@ class CodexConnection(RetryComponent):
     route: CodexRoute
 
 
+class EngineeringRequest(RetryComponent):
+    op: Literal["edgpt_engineering"]
+    action: Literal["overview", "options", "detail", "preview", "apply"]
+    ship_id: str = Field("", max_length=256)
+    slot_id: str = Field("", max_length=256)
+    plan_id: str = Field("", max_length=64)
+    section: Literal["configuration", "materials", "progress", "history"] = "configuration"
+    cursor: str | None = Field(None, max_length=180)
+    body: str = Field("", max_length=32768)
+    pilot: str | None = Field(None, pattern=r"^[a-f0-9]{64}$")
+    key: Id | None = None
+    digest: str | None = Field(None, pattern=r"^[a-f0-9]{64}$")
+    proposed_id: Id | None = None
+    deadline: float = Field(0, ge=0, allow_inf_nan=False)
+
+
 class StationSearch(RetryComponent):
     op: Literal["edgpt_station_search"]
     action: Literal["start", "read", "cancel", "access", "status", "guide", "release", "clipboard",
@@ -470,6 +486,7 @@ Command = Annotated[
     | CodexConnection
     | CodexSelection
     | StationSearch
+    | EngineeringRequest
     | SteamRequest
     | MediaRequest
     | CockpitRead

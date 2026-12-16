@@ -103,6 +103,10 @@ class PlanList(Model):
 
 
 class Engineer(Model):
+    system: str
+    base: str
+    source: str
+    unlock: str | None = None
     name: str
     max_grade: int
     rank: int | None
@@ -140,7 +144,15 @@ class Material(Model):
     deficit: int | None
 
 
+class Comparison(Model):
+    label: str
+    before: float
+    after: float
+    unit: str
+
+
 class Progress(Model):
+    comparison: list[Comparison]
     slot_id: str
     engineer: Engineer | None
     current_grade: int | None

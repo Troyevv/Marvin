@@ -130,6 +130,7 @@ class RuntimePanel(QObject):
     selectedFile = Signal(str)
     connectionChecking = Signal()
     connectionSaved = Signal()
+    engineeringResult = Signal(str, "QVariantMap")
     serverResult = Signal(str, str, "QVariantMap")
     setupMoved = Signal("QVariantMap")
     info = Signal(str)
@@ -536,6 +537,14 @@ class RuntimePanel(QObject):
         self.request(operation, fields, lambda data: self.serverResult.emit(ticket, operation, data),
                      key="server-" + ticket, trusted=True)
 
+    @Slot(str, "QVariantMap", result=str)
+    def engineeringRequest(self, action, fields):
+        ticket = uuid4().hex
+        self.request("edgpt_engineering", dict(fields, action=action),
+                     lambda data: self.engineeringResult.emit(ticket, data),
+                     key="engineering-" + ticket, trusted=True)
+        return ticket
+
     def request(self, op, fields=None, callback=None, key=None, trusted=False):
         args = dict(fields or {})
         if trusted:
@@ -566,6 +575,11 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key.startswith("engineering-"):
+                messages = {"conflict": "Данные изменились. Обновите план и повторите действие.",
+                            "timeout": "Срок подтверждения истёк.", "not_found": "План или корабль не найден."}
+                callback({"error": messages.get(str(exc), "Проверьте доступность EDGPT и данные инженерной цели.")})
+                return
             if key.startswith("steam-"):
                 # Validation errors may contain input. Only expose translated, known codes.
                 callback({"error": STEAM_ERRORS.get(str(exc), "Проверьте параметры и доступность Marvin.")})

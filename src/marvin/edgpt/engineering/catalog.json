@@ -27,6 +27,17 @@
     "special_engine_overloaded":{"name":"Drag Drives","ingredients":{"iron":5,"hybridcapacitors":3,"securityfirmware":1}},
     "special_fsd_heavy":{"name":"Mass Manager","ingredients":{"disruptedwakeechoes":5,"galvanisingalloys":3,"hyperspacetrajectories":1}}
   },
+  "engineers":{
+    "Felicity Farseer":{"system":"Deciat","base":"Farseer Inc","unlock":"Ранг разведки Scout, вклад 1 Meta-Alloys","source":"https://inara.cz/elite/engineer/1/"},
+    "Professor Palin":{"system":"Arque","base":"Abel Laboratory","unlock":"Знакомство через Марко Квента, удаление от начала карьеры на 5 000 св. лет, вклад 25 Sensor Fragments","source":"https://inara.cz/elite/engineer/3/"},
+    "Chloe Sedesi":{"system":"Shenve","base":"Cinder Dock","source":"https://inara.cz/elite/engineer/25/"},
+    "Mel Brandon":{"system":"Luchtaine","base":"The Brig","source":"https://inara.cz/elite/engineer/22/"}
+  },
+  "comparisons":{
+    "int_hyperdrive_overcharge_size5_class5":{"blueprint":"FSD_LongRange","from_grade":4,"from_effect":null,"to_grade":5,"to_effect":"special_fsd_heavy","rows":[
+      {"label":"Оптимальная масса","before":1703.75,"after":1894.10,"unit":"т"},
+      {"label":"Масса модуля","before":25,"after":26,"unit":"т"}],"source":"scenario"}
+  },
   "material_categories":{
     "Raw":["chromium","selenium","cadmium","iron","arsenic","phosphorus","manganese"],
     "Encoded":["legacyfirmware","consumerfirmware","industrialfirmware","securityfirmware","disruptedwakeechoes","hyperspacetrajectories","dataminedwake","wakesolutions"],

@@ -30,7 +30,7 @@ def catalog():
 
 def candidates(blueprint, engineers):
     return [
-        {"name": name, "max_grade": grade, "access": engineers.get(name, {}).get("Progress"),
+        {"name": name, **catalog()["engineers"][name], "max_grade": grade, "access": engineers.get(name, {}).get("Progress"),
          "rank": engineers.get(name, {}).get("Rank")}
         for name, grade in blueprint["engineers"].items()
     ]

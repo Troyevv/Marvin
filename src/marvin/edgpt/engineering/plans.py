@@ -6,25 +6,12 @@ from collections import Counter
 from uuid import uuid4
 
 from marvin.core.models import now
+from ..player_labels import SHIPS
 from ..outfitting import catalogue
 from ..paging import continuation, position, signature
 from ..queries import latest_scope
 from ..values import dump
 from .budget import candidates, catalog, evaluate
-
-MIGRATION = (
-    """CREATE TABLE engineering_plans (
-       scope TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL,
-       content TEXT NOT NULL, PRIMARY KEY(scope,id))""",
-    """CREATE TABLE engineering_focus (
-       scope TEXT PRIMARY KEY, plan TEXT, revision INTEGER NOT NULL)""",
-    """CREATE TABLE engineering_history (
-       scope TEXT NOT NULL, plan TEXT NOT NULL, revision INTEGER NOT NULL, content TEXT NOT NULL,
-       PRIMARY KEY(scope,plan,revision))""",
-    """CREATE TABLE engineering_receipts (
-       scope TEXT NOT NULL, key TEXT NOT NULL, digest TEXT NOT NULL, response TEXT NOT NULL,
-       PRIMARY KEY(scope,key))""",
-)
 
 
 def page(items, binding, cursor, limit):
@@ -84,7 +71,14 @@ class Snapshot:
             if plan["catalog_version"] != catalog()["version"]:
                 reasons.append("Версия каталога изменилась")
             current = slot.get("Engineering") or {}
-            progress.append(dict(slot_id=target["slot_id"], current_grade=current.get("Level"),
+            model = catalog()["comparisons"].get(slot.get("Item", "").lower())
+            compare = []
+            if (model and not reasons and current.get("Quality") == 1
+                    and current.get("BlueprintName") == model["blueprint"] == target["blueprint_id"]
+                    and current.get("Level") == model["from_grade"] and current.get("ExperimentalEffect") == model["from_effect"]
+                    and target["grade"] == model["to_grade"] and target.get("experimental_effect_id") == model["to_effect"]):
+                compare = model["rows"]
+            progress.append(dict(comparison=compare, slot_id=target["slot_id"], current_grade=current.get("Level"),
                                  current_effect=current.get("ExperimentalEffect"), reasons=reasons, engineer=engineer))
             need.update(cost)
         return need, progress
@@ -129,10 +123,15 @@ class EngineeringPlans:
             ships = dict((k, v) for k, v, *_ in s.entities("ships"))
             fleet = dict((k, v) for k, v, *_ in s.entities("fleet"))
             from ..outfitting import display_module
-            return [dict(ship_id=k, name=(ships.get(k, {}).get("ShipName") or fleet.get(k, {}).get("Name") or k),
-                         model=ships.get(k, {}).get("Ship") or fleet.get(k, {}).get("ShipType"),
-                         current=k == s.context["ship"], slots=[display_module(slot) for slot, _, _ in s.slots(k).values()])
-                    for k in sorted(s.owned - {None})]
+            rows = []
+            for key in sorted(s.owned - {None}):
+                ship, stored = ships.get(key, {}), fleet.get(key, {})
+                code = (ship.get("Ship") or stored.get("ShipType") or "").lower()
+                model = SHIPS.get(code, [code or "Неизвестная модель"])[0]
+                rows.append(dict(ship_id=key, model=model, silhouette=code if code in SHIPS else "unknown",
+                                 name=ship.get("ShipName") or stored.get("Name") or model,
+                                 current=key == s.context["ship"], slots=[display_module(slot) for slot, _, _ in s.slots(key).values()]))
+            return rows
         return self.read(read)
 
     def options(self, ship_id, slot_id, cursor=None, limit=50):
@@ -210,7 +209,12 @@ class EngineeringPlans:
         if op in ("release_reserve","cancel"):
             plan.update(reserve_held=False, reserve={})
         budget = s.budget(plan)
-        if plan["status"] == "active" and op != "cancel":
+        if plan["status"] == "active":
+            claimed = {t["slot_id"] for t in plan["targets"]}
+            if any(other["plan_id"] != plan_id and other["status"] == "active"
+                   and other["ship_id"] == plan["ship_id"]
+                   and any(t["slot_id"] in claimed for t in other["targets"]) for other in s.plans.values()):
+                raise ValueError("conflict")
             if not budget["exact"]:
                 raise ValueError("source_unavailable")
             if op != "select":
@@ -228,13 +232,14 @@ class EngineeringPlans:
         elif focus == plan_id and plan["status"] != "active":
             focus = None
         plan["revision"] += 1
+        slots = s.slots(plan["ship_id"])
         return dict(scope=s.scope, op=op, before=previous, after=plan, old_focus=s.focus, focus=focus,
                     focus_revision=s.focus_revision, budget=budget, slots=[
-                        s.slots(plan["ship_id"]).get(t["slot_id"]) for t in plan["targets"]])
+                        slots.get(t["slot_id"]) for t in plan["targets"]])
 
-    def change(self, key, cmd, authorize, consent):
+    def change(self, key, cmd, authorize, consent, *, proposed_id=None):
         digest = signature(cmd.model_dump(exclude_unset=True))
-        plan_id = cmd.plan_id if cmd.op != "create" else uuid4().hex
+        plan_id = cmd.plan_id if cmd.op != "create" else (proposed_id or uuid4().hex)
 
         def prior(s):
             row = s.db.execute("SELECT digest,response FROM engineering_receipts WHERE scope=? AND key=?",

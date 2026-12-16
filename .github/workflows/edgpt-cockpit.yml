@@ -45,6 +45,8 @@ jobs:
       - name: Capture native QML Command, HUD, reduced motion and minimum geometry
         run: |
           foreach ($name in @("marvin","covas")) {
+            uv run --no-sync python tests/engineering_visual.py $name "$env:RUNNER_TEMP/cockpit"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
             uv run --no-sync --with pillow==13.0.0 python tests/covas_visual.py $name "$env:RUNNER_TEMP/cockpit"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }

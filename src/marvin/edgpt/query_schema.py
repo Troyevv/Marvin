@@ -58,3 +58,18 @@ EXPEDITION_NOTES = (
     "CREATE UNIQUE INDEX expedition_active ON knowledge_expeditions(scope) WHERE ended IS NULL",
     "CREATE INDEX expedition_history ON knowledge_expeditions(scope,started)",
 )
+
+
+ENGINEERING_PLANS = (
+    """CREATE TABLE engineering_plans (
+       scope TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL,
+       content TEXT NOT NULL, PRIMARY KEY(scope,id))""",
+    """CREATE TABLE engineering_focus (
+       scope TEXT PRIMARY KEY, plan TEXT, revision INTEGER NOT NULL)""",
+    """CREATE TABLE engineering_history (
+       scope TEXT NOT NULL, plan TEXT NOT NULL, revision INTEGER NOT NULL, content TEXT NOT NULL,
+       PRIMARY KEY(scope,plan,revision))""",
+    """CREATE TABLE engineering_receipts (
+       scope TEXT NOT NULL, key TEXT NOT NULL, digest TEXT NOT NULL, response TEXT NOT NULL,
+       PRIMARY KEY(scope,key))""",
+)
