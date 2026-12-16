@@ -123,6 +123,8 @@ ColumnLayout {
                                 editor.engineerLabel(moduleCard.evidence.engineer?.name || moduleCard.modelData.engineer)
                                 size:13;color:FlightTheme.muted}
                         }
+                        FlightButton {glyph:"user";hint:"Инженеры этого модуля";enabled:!editor.pending
+                            onClicked:editor.showEngineers(moduleCard.modelData.slot_id)}
                     }
                     RowLayout {
                         Layout.fillWidth:true;spacing:4

@@ -5,6 +5,7 @@ import QtQuick.Layouts
 Item {
     id: root
     objectName: "flightEngineering"
+    property var materialGroups: ({})
     property var engineersRu: ({})
     property var effectsRu: ({})
     property var blueprintsRu: ({})
@@ -26,9 +27,12 @@ Item {
     property string action: ""
     property string error: ""
     property int focusRevision: 0
+    property string restoreSlot:""
     property string materialInfo: ""
     property bool missingOnly: false
     property bool editing: false
+    readonly property int blueprintIndex:blueprints.currentIndex
+    function chooseBlueprint(i) {blueprints.currentIndex=i}
     readonly property var choice: (options.options || [])[blueprints.currentIndex] || ({})
     readonly property var effects: choice.effects || []
     readonly property var engineerList: choice.engineers || []
@@ -51,11 +55,19 @@ Item {
         options = ({})
         if (slot.slot) request("options", {ship_id:ship.ship_id, slot_id:slot.slot})
     }
-    function openPlan(p) {
+    function showEngineers(slotId) {
+        tab="Инженеры"
+        const slots=ship.slots || []
+        const targetId=slotId || slot.slot || targets[0]?.slot_id
+        const i=slots.findIndex(s=>s.slot===targetId)
+        if (slots.length) pickSlot(Math.max(0,i))
+    }
+    function openPlan(p, section, savedSlot) {
         resetEditor()
         plan = p
         ship = ships.find(s => s.ship_id === p.ship_id) || ({ship_id:p.ship_id, name:p.ship_id})
-        tab = "План"
+        tab = section || "План"
+        restoreSlot = savedSlot || ""
         request("detail", {plan_id:p.plan_id, section:"configuration"})
     }
     function prepare(cmd) {
@@ -98,6 +110,7 @@ Item {
         return ({"draft":"Черновик","active":"Активен","paused":"На паузе","cancelled":"Отменён",
             "blocked":"Заблокирован","completed":"Завершён","revalidating":"Сверка"})[status] || ""
     }
+    onTabChanged: if (scroll) scroll.contentY=0
     Component.onCompleted: overview()
     Connections {
         target: panel
@@ -109,25 +122,29 @@ Item {
                 const previous = root.plan.plan_id
                 const shipId = root.ship.ship_id
                 if (root.pilot !== r.pilot) root.resetEditor()
-                root.pilot = r.pilot; root.engineersRu = r.engineers || ({}); root.blueprintsRu = r.blueprints || ({}); root.effectsRu = r.effects || ({})
+                root.materialGroups=r.material_groups || ({});root.pilot = r.pilot; root.engineersRu = r.engineers || ({}); root.blueprintsRu = r.blueprints || ({}); root.effectsRu = r.effects || ({})
                 root.ships = r.ships || []; root.plans = r.plans || []; root.focusRevision = r.focus_revision
                 root.ship = root.ships.find(s=>s.ship_id===shipId) || root.ships.find(s=>s.current) || root.ships[0] || ({})
                 const p = root.plans.find(p=>p.plan_id===previous)
-                if (p) root.openPlan(p)
+                if (p) root.openPlan(p, root.tab, root.slot.slot)
             } else if (root.action === "options") {
-                root.options=r; blueprints.currentIndex=0; grade.currentIndex=grade.count-1; effect.currentIndex=0; engineer.currentIndex=0
+                root.options=r
+                const planTarget=root.tab==="Инженеры" && root.targets.find(t=>t.slot_id===r.slot_id)
+                blueprints.currentIndex=Math.max(0,(r.options || []).findIndex(o=>o.blueprint_id===planTarget?.blueprint_id))
+                grade.currentIndex=grade.count-1; effect.currentIndex=0; engineer.currentIndex=0
             } else if (root.action === "preview") root.decision = r
             else if (root.action === "apply") {
                 root.decision=null; root.editing=false; root.plan={plan_id:r.plan_id}; root.overview()
             } else if (root.action === "detail") {
                 root.detail=r; root.plan=r.plan
-                if (r.section === "configuration") {
-                    root.targets=r.targets || []
-                    root.request("detail",{plan_id:r.plan.plan_id,section:"progress"})
-                } else if (r.section === "progress") {
-                    root.progress=r.progress || []
-                    root.request("detail",{plan_id:r.plan.plan_id,section:"materials"})
-                } else if (r.section === "materials") root.materials=r.materials || []
+                if (r.section==="configuration") root.targets=root.targets.concat(r.targets || [])
+                if (r.section==="progress") root.progress=root.progress.concat(r.progress || [])
+                if (r.section==="materials") root.materials=root.materials.concat(r.materials || [])
+                if (r.next_cursor) root.request("detail",{plan_id:r.plan.plan_id,section:r.section,cursor:r.next_cursor})
+                else if (r.section==="configuration") root.request("detail",{plan_id:r.plan.plan_id,section:"progress"})
+                else if (r.section==="progress") root.request("detail",{plan_id:r.plan.plan_id,section:"materials"})
+                else if (root.tab==="Инженеры") root.showEngineers(root.restoreSlot)
+
             }
         }
     }
@@ -151,14 +168,15 @@ Item {
                     FlightButton {
                         required property string modelData
                         text:modelData; selected:root.tab===modelData
-                        onClicked:root.tab=modelData
+                        enabled:!root.pending
+                        onClicked:{if (modelData==="Инженеры") root.showEngineers();else root.tab=modelData}
                     }
                 }
             }
             FlightButton {text:"Обновить";glyph:"arrows-clockwise";enabled:!root.pending;onClicked:root.overview()}
         }
         Flickable {
-            objectName:"engineeringScroll"
+            id:scroll;objectName:"engineeringScroll"
             Layout.fillWidth:true; Layout.fillHeight:true; clip:true; contentWidth:width
             contentHeight:body.implicitHeight+12; boundsBehavior:Flickable.StopAtBounds
             ScrollBar.vertical:MarvinScrollBar {}
@@ -181,36 +199,83 @@ Item {
                 }
                 ColumnLayout {
                     visible:root.tab==="Обзор" && !root.decision
-                    Layout.fillWidth:true
-                    Sheet {
-                        RowLayout {
-                            Layout.fillWidth:true
-                            ShipHologram {Layout.preferredWidth:Math.min(190,body.width*.31); Layout.preferredHeight:110;
+                    Layout.fillWidth:true;spacing:12
+                    Rectangle {
+                        Layout.fillWidth:true;implicitHeight:shipDeck.implicitHeight+30;radius:8;border.color:FlightTheme.edge
+                        gradient:Gradient {orientation:Gradient.Horizontal
+                            GradientStop {position:0;color:Qt.tint(FlightTheme.surface,Qt.alpha(FlightTheme.ink,.17))}
+                            GradientStop {position:1;color:FlightTheme.well}}
+                        GridLayout {
+                            id:shipDeck;x:16;y:15;width:parent.width-32;columns:width>680?3:2;columnSpacing:16
+                            ShipHologram {Layout.preferredWidth:Math.min(170,shipDeck.width*.23);Layout.preferredHeight:120
                                 symbol:root.ship.silhouette || "unknown";model:root.ship.model || ""}
-                            ColumnLayout {
-                                Heading {text:root.ship.name || "Нет наблюдавшихся кораблей"}
+                            ColumnLayout {Layout.fillWidth:true;spacing:3
+                                Txt {text:"ИНЖЕНЕРНЫЙ ЦЕНТР";color:FlightTheme.ink;size:12;font.letterSpacing:1.2;strong:true}
+                                Txt {text:root.ship.name || "Корабль не наблюдался";size:28;strong:true;Layout.fillWidth:true}
                                 Caption {text:root.ship.model || "Дождитесь LoadGame и Loadout в Journal."}
-                                Choice {Layout.fillWidth:true; model:root.ships.map(s=>s.name+" · "+s.ship_id)
+                                Txt {text:root.ship.current?"Текущий корабль":"Корабль флота";visible:!!root.ship.ship_id;size:13;color:FlightTheme.bright}
+                            }
+                            ColumnLayout {
+                                Layout.columnSpan:shipDeck.columns===2?2:1;Layout.fillWidth:true;Layout.preferredWidth:240;spacing:4
+                                Txt {text:"КОРАБЛИ ФЛОТА  ·  "+root.ships.length;color:FlightTheme.bright;size:12;strong:true;font.letterSpacing:.6}
+                                Choice {Layout.fillWidth:true;Layout.minimumWidth:0;model:root.ships.map(s=>s.name+" · "+s.ship_id)
                                     currentIndex:root.ships.findIndex(s=>s.ship_id===root.ship.ship_id);onActivated:i=>root.pickShip(i)}
+                                FlightButton {text:"Оснащение корабля";glyph:"cube";onClicked:panel.openFlightSectionDetail("ship")}
                             }
                         }
                     }
-                    Heading {text:"Планы"}
+                    RowLayout {
+                        Layout.fillWidth:true
+                        Heading {text:"Инженерные планы"}
+                        FlightButton {text:"Создать план";glyph:"note-pencil";enabled:!!root.ship.ship_id
+                            onClicked:{root.resetEditor();root.tab="План";root.editing=true;titleInput.text="";root.pickSlot(0)}}
+                    }
+                    Caption {visible:!root.plans.length;text:"Создайте первый план для выбранного корабля."}
                     Repeater {
                         model:root.plans
-                        FlightButton {
+                        Button {
+                            id:planRow
                             required property var modelData
                             required property int index
+                            readonly property var vessel:root.ships.find(s=>s.ship_id===modelData.ship_id) || ({})
                             objectName:"engineeringPlan_"+index
-                            text:modelData.title+" · "+root.statusLabel(modelData.status)+(modelData.selected?" · HUD":"")
+                            Layout.fillWidth:true;implicitHeight:Math.max(contentItem.implicitHeight+16,64)
+                            leftPadding:14;rightPadding:14;topPadding:8;bottomPadding:8;hoverEnabled:true
+                            Accessible.name:modelData.title+" · "+root.statusLabel(modelData.status)
                             onClicked:root.openPlan(modelData)
+                            background:Rectangle {radius:5;color:planRow.hovered?Qt.tint(FlightTheme.well,Qt.alpha(FlightTheme.ink,.12)):FlightTheme.well
+                                border.color:planRow.visualFocus?FlightTheme.ink:FlightTheme.edge
+                                Rectangle {width:3;height:parent.height;color:planRow.modelData.status==="active"?FlightTheme.good:FlightTheme.edge}}
+                            contentItem:RowLayout {spacing:12
+                                Glyph {symbol:planRow.modelData.selected?"push-pin":"list-checks";Layout.preferredWidth:24;Layout.preferredHeight:24;color:FlightTheme.ink}
+                                ColumnLayout {Layout.fillWidth:true;spacing:2
+                                    Txt {Layout.fillWidth:true;text:planRow.modelData.title;size:18;strong:true}
+                                    Txt {Layout.fillWidth:true;text:[planRow.vessel.name || "Корабль "+planRow.modelData.ship_id,
+                                        planRow.vessel.model,planRow.modelData.selected?"Фокус HUD":""].filter(Boolean).join("  ·  ");size:13;color:FlightTheme.muted}}
+                                Txt {text:root.statusLabel(planRow.modelData.status);color:planRow.modelData.status==="active"?FlightTheme.good:FlightTheme.bright;strong:true;size:14}
+                                Glyph {symbol:"caret-right";Layout.preferredWidth:16;Layout.preferredHeight:16;color:FlightTheme.bright}
+                            }
                         }
                     }
-                    Flow {
-                        Layout.fillWidth:true;Layout.preferredHeight:childrenRect.height;spacing:6
-                        FlightButton {text:"Создать план"; enabled:!!root.ship.ship_id
-                            onClicked:{root.resetEditor();root.tab="План";root.editing=true;titleInput.text="";root.pickSlot(0)}}
-                        FlightButton {text:"Оснащение корабля";onClicked:panel.openFlightSectionDetail("ship")}
+                    Heading {text:"Инженерия на борту";visible:fitted.count>0}
+                    GridLayout {
+                        Layout.fillWidth:true;columns:width>730?2:1;columnSpacing:8;rowSpacing:6
+                        Repeater {
+                            id:fitted;model:(root.ship.slots || []).filter(s=>s.blueprint_id)
+                            Sheet {
+                                required property var modelData
+                                Layout.preferredWidth:360
+                                RowLayout {
+                                    Layout.fillWidth:true;spacing:8
+                                    Glyph {symbol:modelData.group==="weapon"?"crosshair":"cube";color:FlightTheme.ink;Layout.preferredWidth:21;Layout.preferredHeight:21}
+                                    ColumnLayout {Layout.fillWidth:true;spacing:1
+                                        Txt {Layout.fillWidth:true;text:modelData.title+" "+(modelData.rating || "");strong:true;size:16}
+                                        Caption {text:root.blueprintLabel(modelData.blueprint_id)+(modelData.level?" · G"+modelData.level:"")}}
+                                    FlightButton {glyph:"user";hint:"Инженеры этого модуля";enabled:!root.pending
+                                        onClicked:{root.showEngineers(modelData.slot)}}
+                                }
+                            }
+                        }
                     }
                 }
                 ColumnLayout {
@@ -252,51 +317,8 @@ Item {
                         }
                     }
                 }
-                ColumnLayout {
-                    visible:root.tab==="Материалы" && !root.decision;Layout.fillWidth:true
-                    Heading {text:"Потребность и резерв"}
-                    Caption {text:root.selectedPlan?(root.detail.exact?"Расчёт по подтверждённым уровням":"Частичный расчёт"):"Выберите план на вкладке «Обзор»."}
-                    FlightButton {text:"Только недостающие";selected:root.missingOnly;onClicked:root.missingOnly=!root.missingOnly}
-                    Repeater {
-                        model:[["Raw","Сырьё"],["Manufactured","Произведённые"],["Encoded","Данные"]]
-                        Sheet {
-                            required property var modelData
-                            Heading {text:modelData[1]}
-                            Repeater {
-                                model:root.materials.filter(r=>r.category===modelData[0] && (!root.missingOnly || r.deficit===null || r.deficit>0))
-                                ColumnLayout {
-                                    required property var modelData
-                                    Layout.fillWidth:true
-                                    Txt {Layout.fillWidth:true;strong:true;text:modelData.name;color:modelData.deficit>0?FlightTheme.caution:FlightTheme.paper}
-                                    FlightButton {text:root.materialInfo===modelData.material_id?"Скрыть сведения":"Способы получения";typeSize:12
-                                        onClicked:root.materialInfo=root.materialInfo===modelData.material_id?"":modelData.material_id}
-                                    Caption {visible:root.materialInfo===modelData.material_id;text:"G"+modelData.grade+" · предел "+modelData.inventory_limit+
-                                        " ед. · "+(modelData.gathering || "Способ получения требует проверки.")}
-                                    Caption {visible:root.materialInfo===modelData.material_id;text:modelData.exchange || ""}
-                                    Caption {objectName:"engineeringMaterialBalance_"+modelData.material_id
-                                        text:"Нужно "+modelData.needed+" · запас "+(modelData.stock??"—")+" · чужой резерв "+modelData.other_reserve+
-                                        " · доступно "+(modelData.available??"—")+" · дефицит "+(modelData.deficit??"—")}
-                                }
-                            }
-                        }
-                    }
-                }
-                ColumnLayout {
-                    visible:root.tab==="Инженеры" && !root.decision;Layout.fillWidth:true
-                    Heading {text:"Инженеры модуля"}
-                    Choice {Layout.fillWidth:true;model:(root.ship.slots || []).map(s=>s.title+" "+(s.rating || "")+" · "+s.slot_label)
-                        currentIndex:(root.ship.slots || []).findIndex(s=>s.slot===root.slot.slot);onActivated:i=>root.pickSlot(i)}
-                    Caption {visible:!root.engineerList.length;text:root.options.reason || "Выберите слот для подбора инженера."}
-                    Repeater {
-                        model:root.engineerList
-                        Sheet {
-                            required property var modelData
-                            Heading {text:root.engineerLabel(modelData.name)+" · G"+modelData.max_grade}
-                            Caption {text:[modelData.system,modelData.base,root.accessLabel(modelData.access)].filter(v=>v).join(" · ")}
-                            Caption {text:modelData.unlock || "Условия открытия требуют сверки."}
-                        }
-                    }
-                }
+                EngineeringMaterials {Layout.fillWidth:true;editor:root;visible:root.tab==="Материалы" && !root.decision}
+                EngineeringEngineers {Layout.fillWidth:true;editor:root;visible:root.tab==="Инженеры" && !root.decision}
             }
         }
     }

@@ -64,23 +64,30 @@ def verify_shared_balance(window, page, plans, collector, store, path):
         QTest.qWait(180)
         page.setProperty("tab", "Материалы")
         QTest.qWait(80)
-        caption = item(window, "engineeringMaterialBalance_chemicalmanipulators")
-        assert caption.property("text") == expected, caption.property("text")
+        actual = [item(window, "engineeringBalance_chemicalmanipulators_" + key).property("text")
+                  for key in ("needed", "stock", "other_reserve", "available", "deficit")]
+        assert actual == expected, actual
 
-    check("Нужно 5 · запас 21 · чужой резерв 5 · доступно 16 · дефицит 0")
+    check(["5", "21", "5", "16", "0"])
     observe([fsd_craft(5, q) for q in (.2, .4, .6, .8, 1.0)], 40)
     page.overview()
-    check("Нужно 5 · запас 16 · чужой резерв 0 · доступно 16 · дефицит 0")
+    check(["5", "16", "0", "16", "0"])
 
 
-def capture(profile, output):
+def capture(profile, output, reference=None):
     app = QApplication.instance() or QApplication([])
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temporary:
         path = Path(temporary)
         store = Store(path, "edgpt")
         try:
-            (path/"Journal.fixture.log").write_text(journal(scenario()),encoding="utf-8")
+            events = scenario()
+            for action, fields in events:
+                if action == "EngineerProgress":
+                    fields["Engineers"] = [*fields["Engineers"],
+                        dict(Engineer="Elvira Martuuk", Progress="Unlocked", Rank=2),
+                        dict(Engineer="Chloe Sedesi", Progress="Invited")]
+            (path/"Journal.fixture.log").write_text(journal(events), encoding="utf-8")
             collector = Collector(store,path)
             while collector.tick(0):
                 pass
@@ -95,6 +102,8 @@ def capture(profile, output):
             engine = QQmlApplicationEngine()
             engine.rootContext().setContextProperty("panel",panel)
             source = Path(__file__).resolve().parents[1]/"src/marvin/ui/qml/FlightCommand.qml"
+            if reference:
+                source = reference / "FlightCommand.qml"
             component = QQmlComponent(engine,QUrl.fromLocalFile(str(source)))
             window = component.create()
             assert window is not None, component.errors()
@@ -109,13 +118,14 @@ def capture(profile, output):
                 QTest.qWait(250)
                 click(window,"openEngineering")
                 QTest.qWait(150)
+                assert window.grabWindow().save(str(output/f"{profile}-engineering-Обзор.png"))
                 click(window,"engineeringPlan_0")
                 QTest.qWait(200)
                 page=item(window,"flightEngineering")
                 assert not page.property("error"), page.property("error")
                 detail=page.property("detail")
                 assert detail["needed"]==69 and detail["deficit"]==4,detail
-                for tab,height in (("План",820),("Материалы",600),("Инженеры",600)):
+                for tab,height in (("План",820),("Материалы",820),("Инженеры",820)):
                     page.setProperty("tab",tab)
                     window.setProperty("availableHeight",height)
                     if tab=="Инженеры":
@@ -124,6 +134,32 @@ def capture(profile, output):
                     image=window.grabWindow()
                     assert not image.isNull()
                     assert image.save(str(output/f"{profile}-engineering-{tab}.png"))
+                if reference:
+                    return
+                # Exercise the actual disclosure and directory controls before the short-window captures.
+                page.setProperty("tab","Материалы")
+                QTest.qWait(120)
+                click(window,"engineeringShortageFilter")
+                click(window,"engineeringMaterial_configurablecomponents")
+                QTest.qWait(80)
+                assert page.property("materialInfo") == "configurablecomponents"
+                assert item(window,"engineeringTotalDeficit").property("text") == "4 ед."
+                assert window.grabWindow().save(str(output/f"{profile}-engineering-дефицит.png"))
+                click(window,"engineeringMaterial_configurablecomponents")
+                click(window,"engineeringShortageFilter")
+                page.showEngineers("FrameShiftDrive")
+                QTest.qWait(180)
+                for name, cap, grade in (("Elvira Martuuk","G5","G2"),("Chloe Sedesi","G3","Закрыто")):
+                    click(window, "engineeringEngineer_"+name)
+                    assert item(window,"engineeringEngineerCap").property("text") == cap
+                    assert item(window,"engineeringPlayerGrade").property("text") == grade
+                click(window,"engineeringEngineer_Felicity Farseer")
+                for tab in ("Материалы","Инженеры"):
+                    page.setProperty("tab",tab)
+                    window.setProperty("availableWidth",914)
+                    window.setProperty("availableHeight",600)
+                    QTest.qWait(130)
+                    assert window.grabWindow().save(str(output/f"{profile}-engineering-{tab}-914x600.png"))
                 page.setProperty("tab","План")
                 window.setProperty("availableWidth",914)
                 window.setProperty("availableHeight",600)
@@ -157,9 +193,31 @@ def capture(profile, output):
             store.close()
 
 
+def comparison_page(profile, output):
+    """Keep actual Windows screenshots at full resolution, with a two-column index."""
+    sections = []
+    for tab in ("Обзор", "План", "Материалы", "Инженеры"):
+        filename = f"{profile}-engineering-{tab}.png"
+        sides = []
+        for label, src in (("До", "before/"+filename), ("После", filename)):
+            if not (output/src).is_file():
+                raise FileNotFoundError(output/src)
+            sides.append(f'<figure><figcaption>{label}</figcaption><a href="{src}"><img alt="{label} · {tab}" src="{src}"></a></figure>')
+        sections.append(f"<section><h2>{tab}</h2><div>{''.join(sides)}</div></section>")
+    html = (f'<!doctype html><html lang="ru"><meta charset="utf-8"><title>Инженерия · {profile.upper()}</title>'
+            '<style>body{background:#101820;color:#eff4f8;font:16px system-ui;margin:2vw}div{display:flex;gap:12px}'
+            'figure{margin:0;flex:1;min-width:0}img{width:100%}figcaption{margin-bottom:5px}a:focus{outline:2px solid white}</style>'
+            f'<h1>Инженерия · {profile.upper()}</h1>'+''.join(sections)+'</html>')
+    (output/f"compare-{profile}.html").write_text(html, encoding="utf-8")
+
+
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("profile",choices=["marvin","covas"])
     parser.add_argument("output",type=Path)
+    parser.add_argument("--reference", type=Path, help="Capture the same four views from baseline QML")
+    parser.add_argument("--comparison", action="store_true")
     args=parser.parse_args()
-    capture(args.profile,args.output)
+    capture(args.profile,args.output,args.reference)
+    if args.comparison:
+        comparison_page(args.profile,args.output)
