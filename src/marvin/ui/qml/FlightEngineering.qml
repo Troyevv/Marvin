@@ -272,6 +272,7 @@ Item {
                                         onClicked:root.materialInfo=root.materialInfo===modelData.material_id?"":modelData.material_id}
                                     Caption {visible:root.materialInfo===modelData.material_id;text:"G"+modelData.grade+" · предел "+modelData.inventory_limit+
                                         " ед. · "+(modelData.gathering || "Способ получения требует проверки.")}
+                                    Caption {visible:root.materialInfo===modelData.material_id;text:modelData.exchange || ""}
                                     Caption {objectName:"engineeringMaterialBalance_"+modelData.material_id
                                         text:"Нужно "+modelData.needed+" · запас "+(modelData.stock??"—")+" · чужой резерв "+modelData.other_reserve+
                                         " · доступно "+(modelData.available??"—")+" · дефицит "+(modelData.deficit??"—")}

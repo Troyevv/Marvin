@@ -27,8 +27,8 @@ def scenario():
     # The approved fixture starts two units short of each of these manufactured materials.
     amounts = {"configurablecomponents": 2, "pharmaceuticalisolators": 3,
                "chemicalmanipulators":21, "mechanicalcomponents":15}
-    materials = {category:[dict(Name=name, Count=amounts.get(name, 10)) for name in names]
-                 for category,names in catalog()["material_categories"].items()}
+    materials = {category:[dict(Name=name, Count=amounts.get(name, 10)) for name, mat in catalog()["materials"].items() if mat["category"] == category]
+                 for category in ("Raw", "Encoded", "Manufactured")}
     return [*LOGIN, ("Loadout", dict(Ship="python_nx",ShipID=42,ShipName="Астра",Modules=MODULES)),
             ("EngineerProgress", dict(Engineers=PEOPLE)), ("Materials", materials)]
 
@@ -37,9 +37,10 @@ def targets(service):
     result = []
     for slot in MODULES:
         options = service.options("42", slot["Slot"])
-        row = options["options"][0]
+        row = next(r for r in options["options"] if r["blueprint_id"] == slot["Engineering"]["BlueprintName"])
+        effect = "special_fsd_heavy" if slot["Slot"] == "FrameShiftDrive" else "special_engine_overloaded"
         result.append(dict(slot_id=slot["Slot"], expected_module_symbol=slot["Item"],
-                           blueprint_id=row["blueprint_id"], grade=5, experimental_effect_id=row["effects"][0],
+                           blueprint_id=row["blueprint_id"], grade=5, experimental_effect_id=effect,
                            snapshot_id=options["snapshot_id"]))
     return result
 
@@ -55,8 +56,9 @@ def competing_ship_events():
 
 
 def fsd_craft(level, quality, *, effect=False, preview=False):
-    bp = catalog()["blueprints"]["FSD_LongRange"]
-    recipe = (catalog()["effects"]["special_fsd_heavy"]["ingredients"] if effect else bp["grades"][level-1])
+    family = catalog()["families"]["FRAME_SHIFT_DRIVE"]
+    bp = family["blueprints"]["FSD_LongRange"]
+    recipe = (family["effects"]["special_fsd_heavy"]["ingredients"] if effect else bp["grades"][level-1])
     fields = dict(Slot="FrameShiftDrive", Module=MODULES[1]["Item"], BlueprintName="FSD_LongRange",
                   Engineer="Felicity Farseer", Level=level,
                   Ingredients=[dict(Name=k, Count=v) for k, v in recipe.items()])
@@ -161,6 +163,27 @@ class EngineeringTests(unittest.TestCase):
         self.assertFalse(r["exact"])
         self.assertIsNone(r["deficit"])
         self.assertFalse(self.plans.options("other","MainEngines")["options"])
+
+    def test_owned_hulls_weapons_and_grade_caps_through_normal_options(self):
+        from marvin.edgpt.engineering.contracts import Options
+        self.event_clock = 40
+        ships = [(42, "python_nx", "LargeHardpoint1", "hpt_beamlaser_fixed_small"),
+                 (43, "mandalay", "MediumHardpoint2", "hpt_railgun_fixed_medium"),
+                 (44, "anaconda", "Slot02_Size6", "int_shieldcellbank_size6_class5")]
+        for ship_id, ship, slot_id, item in ships:
+            self.observe(("Loadout", dict(Ship=ship, ShipID=ship_id,
+                         Modules=[dict(Slot="Armour", Item=ship+"_armour_grade1"), dict(Slot=slot_id, Item=item)])))
+        self.observe(("StoredShips", dict(ShipsHere=[dict(ShipID=i, ShipType=n) for i,n,*_ in ships[:-1]], ShipsRemote=[])))
+        options = []
+        for ship_id, _, slot_id, _ in ships:
+            self.assertEqual(len(self.plans.options(str(ship_id), "Armour")["options"]), 5)
+            options.append(Options(**self.plans.options(str(ship_id), slot_id)).options)
+        laser, rail = [next(o for o in rows if o.blueprint_id == "Weapon_LightWeight") for rows in options[:2]]
+        self.assertIn("special_thermal_vent", laser.effects)
+        self.assertNotIn("special_thermal_vent", rail.effects)
+        self.assertIn("special_super_penetrator_cooled", rail.effects)
+        self.assertNotEqual({e.name for e in laser.engineers}, {e.name for e in rail.engineers})
+        self.assertTrue(all(o.grades == [1,2,3,4] for o in options[2]))
 
     def test_concurrent_plans_and_pagination(self):
         first=self.change("one",self.command)
@@ -281,3 +304,94 @@ class EngineeringTests(unittest.TestCase):
         self.assertEqual(self.shared_material(second)["other_reserve"], 1)
         history = self.plans.detail(first, "history")["history"]
         self.assertEqual([(h["revision"], h["reserve"]["hyperspacetrajectories"]) for h in history], [(1, 5)])
+
+
+class OfflineCatalogueTests(unittest.TestCase):
+    def test_entire_current_equipment_registry_and_independent_indexes(self):
+        from collections import Counter
+        from marvin.edgpt.outfitting import catalogue
+
+        data = catalog()
+        indexes = Path(__file__).resolve().parents[1] / "ci/engineering"
+        ordinary = json.loads((indexes / "ordinary-families.json").read_text())
+        effects = json.loads((indexes / "ordinary-effects.json").read_text())
+        self.assertEqual(ordinary, {k: len(v["blueprints"]) for k,v in data["families"].items()})
+        self.assertEqual(effects, {k: len(v["effects"]) for k,v in data["families"].items() if v["effects"]})
+        self.assertTrue(catalogue("outfitting").keys() <= data["modules"].keys())
+        self.assertEqual(set(data["families"]), {v["family"] for v in data["modules"].values() if "family" in v})
+        counts = Counter(mat["category"] for mat in data["materials"].values() if mat["group"])
+        self.assertEqual(counts, {"Raw":28, "Encoded":30, "Manufactured":50})
+        self.assertEqual(set(data["engineer_ids"].values()), set(data["engineers"]))
+        for spec in data["families"].values():
+            for key, bp in spec["blueprints"].items():
+                grades = [i for i, recipe in enumerate(bp["grades"],1) if recipe]
+                self.assertEqual(grades, list(range(1, max(bp["engineers"].values())+1)), key)
+                self.assertTrue(bp["engineers"].keys() <= data["engineers"].keys())
+                self.assertRegex(data["blueprints"][key]["name"], "[А-Яа-я]")
+            for key, effect in spec["effects"].items():
+                self.assertRegex(data["effects"][key]["display_name"], "[А-Яа-я]")
+                self.assertTrue(set(effect["engineers"]) <= data["engineers"].keys())
+        for mat in data["materials"].values():
+            self.assertTrue(mat["gathering"])
+            self.assertRegex(mat["name"], "[А-Яа-я]")
+            self.assertGreater(mat["limit"], 0)
+
+    def test_trader_grade_group_category_and_npc_limits(self):
+        from marvin.edgpt.engineering.budget import exchange_rate, trader_reference
+        self.assertEqual(exchange_rate("chemicalmanipulators","chemicaldistillery"), (1,3))
+        self.assertEqual(exchange_rate("chemicaldistillery","chemicalmanipulators"), (6,1))
+        self.assertEqual(exchange_rate("chemicalmanipulators","configurablecomponents"), (6,1))
+        self.assertEqual(exchange_rate("pharmaceuticalisolators","mechanicalcomponents"), (2,3))
+        self.assertIsNone(exchange_rate("carbon","chemicalmanipulators"))
+        self.assertIsNone(exchange_rate("chemicalmanipulators","tg_causticcrystal"))
+        self.assertIn("Другая группа", trader_reference("carbon"))
+        self.assertEqual(catalog()["materials"]["selenium"]["limit"], 150)
+        dirty = catalog()["families"]["THRUSTERS"]["blueprints"]["Engine_Dirty"]
+        self.assertEqual(dirty["engineers"]["Professor Palin"], 5)
+        self.assertEqual(dirty["engineers"]["Felicity Farseer"], 3)
+        self.assertIn("5000", catalog()["engineers"]["Professor Palin"]["unlock"])
+
+    def test_grade_norms_and_isolation_of_ordinary_and_innate_variants(self):
+        from marvin.edgpt.engineering.budget import evaluate, family_for
+        slot = {"Item": "int_engine_size6_class5"}
+        target = dict(expected_module_symbol=slot["Item"], blueprint_id="Engine_Dirty", grade=1)
+        engineers = {"Professor Palin": dict(Progress="Unlocked", Rank=3)}
+        recipe = catalog()["families"]["THRUSTERS"]["blueprints"]["Engine_Dirty"]["grades"][0]
+        cost, blocked, _ = evaluate(target, slot, engineers)
+        self.assertFalse(blocked)
+        self.assertEqual(cost, {m:3*q for m,q in recipe.items()})
+        self.assertTrue(evaluate({**target, "grade":5}, slot, engineers)[1])
+        nanite = next(s for s,r in catalog()["modules"].items() if r.get("status") == "built_in")
+        self.assertFalse(family_for({"Item":nanite})[0])
+        self.assertFalse(family_for({"Item":MODULES[1]["Item"], "Engineering":{"BlueprintName":"Double_Engineered"}})[0])
+        for family in ("GUARDIAN_POWER_PLANT","GUARDIAN_POWER_DISTRIBUTOR"):
+            symbol = next(s for s,r in catalog()["modules"].items() if r.get("family") == family)
+            target = dict(expected_module_symbol=symbol, blueprint_id="GuardianModule_Sturdy", grade=1)
+            cost, reasons, _ = evaluate(target, {"Item":symbol}, {"Ram Tah":dict(Progress="Unlocked", Rank=1)})
+            self.assertFalse(reasons)
+            self.assertEqual(cost, {"tg_abrasion03":2, "tg_causticcrystal":1})
+
+    def test_module_comparison_outside_acceptance_ship(self):
+        from marvin.edgpt.engineering.budget import comparison
+        data = catalog()
+        slot = {"Item": "hpt_beamlaser_fixed_small"}
+        rows = comparison(dict(blueprint_id="Weapon_LightWeight", grade=5), slot)
+        mass = next(r for r in rows if r["label"] == "Масса модуля")
+        self.assertEqual(mass["before"], data["modules"][slot["Item"]]["base"]["MASS"])
+        self.assertAlmostEqual(mass["after"], mass["before"] * 0.1)
+        self.assertEqual(mass["unit"], "т")
+
+    def test_corrupt_or_incompatible_offline_package_is_rejected(self):
+        from importlib.resources import files
+        package = files("marvin.edgpt.engineering")
+        for field in ("sha256","data_version"):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root/"catalog.json").write_bytes(package.joinpath("catalog.json").read_bytes())
+                manifest = json.loads(package.joinpath("provenance.json").read_text("utf-8"))
+                manifest[field] = "invalid"
+                (root/"provenance.json").write_text(json.dumps(manifest))
+                catalog.cache_clear()
+                with patch("marvin.edgpt.engineering.budget.files", return_value=root), self.assertRaises(ValueError):
+                    catalog()
+                self.assertEqual(catalog()["schema_version"], 2)

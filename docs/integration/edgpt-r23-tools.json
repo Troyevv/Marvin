@@ -4929,6 +4929,19 @@
                 ],
                 "title": "Gathering"
               },
+              "exchange": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Offline material trader ratios, offered units to received units, by source grade and group.",
+                "title": "Exchange"
+              },
               "material_id": {
                 "title": "Material Id",
                 "type": "string"
@@ -7477,7 +7490,7 @@
         "op": "create",
         "title": "Перехватчик",
         "ship_id": "42",
-        "catalog_version": "live-18.08-r2",
+        "catalog_version": "live-18.08-r3",
         "targets": [
           {
             "slot_id": "FrameShiftDrive",

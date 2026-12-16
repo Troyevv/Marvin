@@ -1,0 +1,69 @@
+{
+  "comparisons": {
+    "int_hyperdrive_overcharge_size5_class5": {
+      "blueprint": "FSD_LongRange",
+      "from_grade": 4,
+      "from_effect": null,
+      "to_grade": 5,
+      "to_effect": "special_fsd_heavy",
+      "rows": [
+        {
+          "label": "Оптимальная масса",
+          "before": 1703.75,
+          "after": 1894.1,
+          "unit": "т"
+        },
+        {
+          "label": "Масса модуля",
+          "before": 25,
+          "after": 26,
+          "unit": "т"
+        }
+      ],
+      "source": "scenario"
+    }
+  },
+  "rules": {
+    "minimum_live_update": "18.08",
+    "max_rank_full_grade_attempts": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "trader": {
+      "same_group_down": [
+        1,
+        3
+      ],
+      "same_group_up": [
+        6,
+        1
+      ],
+      "same_grade_other_group": [
+        6,
+        1
+      ],
+      "limits_by_grade": [
+        300,
+        250,
+        200,
+        150,
+        100
+      ],
+      "source": "scenario"
+    }
+  },
+  "sources": {
+    "rules": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5963414363386948326",
+    "scenario": "https://github.com/Troyevv/Marvin/blob/36bac5ad6275cafc5d9649452509bb2261ff2ab3/docs/design/edgpt-flight/implementation/engineering-assistant/SPEC.md",
+    "engine": "https://inara.cz/elite/blueprint/4/",
+    "fsd": "https://inara.cz/elite/blueprint/2/",
+    "recipe_crosscheck": "https://github.com/EDCD/coriolis-data/tree/0db9234b5b9ce8c939ea84133d7ce336eea88e27/modifications",
+    "journal": "Обезличенные игровые факты EDGPT Live, ноябрь–декабрь 2026 г. См. provenance.json.",
+    "material_index": "https://github.com/EDCD/FDevIDs/blob/87e3d7922bf335ac20006fa4c30717937a359033/material.csv",
+    "ru_blueprints": "https://github.com/EDCD/EDDI/blob/b0781bc9c6d1a17afade68185851dcda357f645e/DataDefinitions/Properties/Modifications.ru.resx",
+    "ru_effects": "https://github.com/jixxed/ed-odyssey-materials-helper/blob/b43987984af59ce24954b8a4a34afa7de535a2c8/application/src/main/resources/locale/blueprint/horizons/type.names.csv"
+  }
+}

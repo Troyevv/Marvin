@@ -14,7 +14,9 @@ ColumnLayout {
     readonly property var missing: stock.filter(r=>r.deficit>0)
     readonly property real fraction: confirmed && detail.needed ? covered/detail.needed : 0
     readonly property bool compact: width < 805
-    readonly property var comparison: progress.reduce((rows,p)=>rows.concat(p.comparison || []),[])
+    property bool showAllMetrics: false
+    readonly property var comparison: progress.slice().sort((a,b)=>(b.slot_id==="FrameShiftDrive")-(a.slot_id==="FrameShiftDrive"))
+        .reduce((rows,p)=>rows.concat((p.comparison || []).map(r=>Object.assign({},r,{module:moduleName(moduleFor(p.slot_id),p.slot_id)}))),[])
     readonly property var engineers: progress.map(p=>p.engineer?.name).filter((n,i,a)=>n && a.indexOf(n)===i)
     spacing:12
 
@@ -169,7 +171,7 @@ ColumnLayout {
             Well {
                 HeadingText {text:"Изменение характеристик"}
                 Repeater {
-                    model:view.comparison
+                    model:view.showAllMetrics?view.comparison:view.comparison.slice(0,2)
                     ColumnLayout {
                         id:metric
                         required property var modelData
@@ -180,7 +182,7 @@ ColumnLayout {
                         Rule {}
                         RowLayout {
                             Layout.fillWidth:true
-                            Txt {Layout.fillWidth:true;text:metric.modelData.label;size:14;strong:true}
+                            Txt {Layout.fillWidth:true;text:metric.modelData.label+(view.showAllMetrics?" · "+metric.modelData.module:"");size:14;strong:true}
                             Txt {text:view.signed(metric.diff,metric.digits)+" "+metric.modelData.unit+
                                 (metric.modelData.before?"  ("+view.signed(100*metric.diff/metric.modelData.before,1)+" %)":"")
                                 size:14;strong:true;color:metric.modelData.label==="Оптимальная масса"?FlightTheme.good:FlightTheme.bright}
@@ -199,6 +201,8 @@ ColumnLayout {
                         }
                     }
                 }
+                FlightButton {visible:view.comparison.length>2;text:view.showAllMetrics?"Свернуть характеристики":"Все характеристики ("+view.comparison.length+")"
+                    onClicked:view.showAllMetrics=!view.showAllMetrics}
                 Txt {visible:!view.comparison.length;text:"Для выбранной конфигурации прогноз ещё не подтверждён.";Layout.fillWidth:true;size:14;color:FlightTheme.muted}
             }
             Well {

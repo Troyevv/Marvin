@@ -2,8 +2,8 @@
 import asyncio
 
 from marvin.mcp.probe import Key, READ, WRITE, Result, result
-from ..outfitting import catalogue, display_module, engineering_slot_label
-from .budget import catalog
+from ..outfitting import engineering_slot_label
+from .budget import catalog, localized_module
 from ..contracts import Cursor, Limit, Short
 from .contracts import Change, Details, Options, PlanList, Receipt, Section, Status
 
@@ -21,8 +21,8 @@ def confirmation(intent):
         data = catalog()
         for target in plan["targets"]:
             slot, symbol = target["slot_id"], target["expected_module_symbol"]
-            module = display_module({"Slot":slot, "Item":symbol})
-            name = module["title"] if symbol.lower() in catalogue("outfitting") else symbol
+            module = localized_module({"Slot":slot, "Item":symbol})
+            name = module["title"]
             blueprint = data["blueprints"].get(target["blueprint_id"],{}).get("name",target["blueprint_id"])
             effect_id = target.get("experimental_effect_id")
             effect = (data["effects"].get(effect_id,{}).get("display_name",effect_id) if effect_id
@@ -46,7 +46,7 @@ def confirmation(intent):
     shown = {r["material_id"] for r in budget["materials"]}
     for mat, qty in (before or {}).get("reserve", {}).items():
         if mat not in shown and qty:
-            lines.append(f"{catalogue('materials').get(mat,mat)} · резерв {qty} → {p['reserve'].get(mat, 0)}")
+            lines.append(f"{catalog()['materials'].get(mat, {}).get('name', mat)} · резерв {qty} → {p['reserve'].get(mat, 0)}")
     return {"title": ACTIONS[intent["op"]], "details": "\n".join(lines)}
 
 

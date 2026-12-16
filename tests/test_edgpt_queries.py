@@ -780,11 +780,11 @@ class QueryWire(WireHarness):
                 self.assertFalse(response.isError,response.content)
                 return response.structuredContent["data"]
             options = await read("edgpt_get_engineering_options", {"ship_id":"42", "slot_id":"FrameShiftDrive"})
-            option = options["options"][0]
+            option = next(row for row in options["options"] if row["blueprint_id"] == "FSD_LongRange")
             args = {"idempotency_key":"wire-test","change":{"op":"create", "title":"Тестовый план",
                     "ship_id":"42", "targets":[{"slot_id":options["slot_id"],"expected_module_symbol":options["module_symbol"],
                     "snapshot_id":options["snapshot_id"],"blueprint_id":option["blueprint_id"],"grade":5,
-                    "experimental_effect_id":option["effects"][0]}], "catalog_version":options["catalog_version"]}}
+                    "experimental_effect_id":"special_fsd_heavy"}], "catalog_version":options["catalog_version"]}}
             name = "edgpt_change_engineering_plan"
             with patch.object(self.window, "call", side_effect=ValueError("permission_denied")):
                 refused = await client.call_tool(name,args)

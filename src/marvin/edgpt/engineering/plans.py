@@ -8,11 +8,10 @@ from uuid import uuid4
 from marvin.core.models import now
 from ..game import GameData
 from ..player_labels import SHIPS
-from ..outfitting import catalogue
 from ..paging import continuation, position, signature
 from ..queries import latest_scope
 from ..values import dump
-from .budget import candidates, catalog, compatible_effects, evaluate
+from .budget import candidates, catalog, comparison, evaluate, family_for, localized_module, trader_reference
 
 
 def page(items, binding, cursor, limit):
@@ -42,7 +41,11 @@ class Snapshot:
             "SELECT id,content FROM engineering_plans WHERE scope=? ORDER BY id", (self.scope,))}
         focus = db.execute("SELECT plan,revision FROM engineering_focus WHERE scope=?", (self.scope,)).fetchone()
         self.focus, self.focus_revision = tuple(focus) if focus else (None, 0)
-        self.engineers = {v["Engineer"]: v for _, v, *_ in self.entities("engineers") if v.get("Engineer")}
+        self.engineers = {}
+        for _, record, *_ in self.entities("engineers"):
+            name = catalog()["engineer_ids"].get(str(record.get("EngineerID"))) or record.get("Engineer")
+            if name:
+                self.engineers[name.replace("'", '"')] = record
         self.stock = dict(db.execute("SELECT item,count FROM stock WHERE edition=? AND scope=? AND container='materials'", self.base))
         self.stock_known = any(k == "materials" for k, *_ in self.entities("stock_snapshot"))
         self.owned = {self.context["ship"], *(k for k, *_ in self.entities("fleet"))}
@@ -105,13 +108,7 @@ class Snapshot:
             if plan["catalog_version"] != catalog()["version"]:
                 reasons.append("Версия каталога изменилась")
             current = slot.get("Engineering") or {}
-            model = catalog()["comparisons"].get(slot.get("Item", "").lower())
-            compare = []
-            if (model and not reasons and current.get("Quality") == 1
-                    and current.get("BlueprintName") == model["blueprint"] == target["blueprint_id"]
-                    and current.get("Level") == model["from_grade"] and current.get("ExperimentalEffect") == model["from_effect"]
-                    and target["grade"] == model["to_grade"] and target.get("experimental_effect_id") == model["to_effect"]):
-                compare = model["rows"]
+            compare = comparison(target, slot) if not reasons else []
             progress.append(dict(ingredients=dict(cost), comparison=compare, slot_id=target["slot_id"], current_grade=current.get("Level"),
                                  current_effect=current.get("ExperimentalEffect"), reasons=reasons, engineer=engineer))
             need.update(cost)
@@ -142,10 +139,10 @@ class Snapshot:
         for mat, qty in sorted(need.items()):
             stock = self.stock.get(mat, 0 if self.stock_known else None)
             available = None if stock is None else max(0, stock - others[mat])
-            grade = catalog()["material_grades"][mat]
-            rows.append(dict(grade=grade, inventory_limit=catalog()["rules"]["trader"]["limits_by_grade"][grade-1],
-                             gathering=catalog()["gathering"].get(mat), material_id=mat, name=catalogue("materials")[mat],
-                             category=catalog()["categories"][mat], needed=qty, stock=stock,
+            material = catalog()["materials"][mat]
+            rows.append(dict(grade=material["grade"], inventory_limit=material["limit"],
+                             gathering=material["gathering"], exchange=trader_reference(mat), material_id=mat, name=material["name"],
+                             category=material["category"], needed=qty, stock=stock,
                              other_reserve=others[mat], available=available,
                              deficit=None if available is None else max(0, qty-available)))
         reasons = [reason for p in progress for reason in p["reasons"]]
@@ -194,7 +191,7 @@ class EngineeringPlans:
         def read(s):
             ships = dict((k, v) for k, v, *_ in s.entities("ships"))
             fleet = dict((k, v) for k, v, *_ in s.entities("fleet"))
-            from ..outfitting import display_module, engineering_slot_label
+            from ..outfitting import engineering_slot_label
             rows = []
             for key in sorted(s.owned - {None}):
                 ship, stored = ships.get(key, {}), fleet.get(key, {})
@@ -202,7 +199,7 @@ class EngineeringPlans:
                 model = SHIPS.get(code, [code or "Неизвестная модель"])[0]
                 rows.append(dict(ship_id=key, model=model, silhouette=code if code in SHIPS else "unknown",
                                  name=ship.get("ShipName") or stored.get("Name") or model,
-                                 current=key == s.context["ship"], slots=[dict(display_module(slot), slot_label=engineering_slot_label(slot["Slot"]))
+                                 current=key == s.context["ship"], slots=[dict(localized_module(slot), slot_label=engineering_slot_label(slot["Slot"]))
                                      for slot, _, _ in s.slots(key).values()]))
             return rows
         return self.read(read)
@@ -212,19 +209,19 @@ class EngineeringPlans:
             slot, seq, quality = s.slots(ship_id).get(slot_id, ({}, None, None))
             item = slot.get("Item")
             choices = []
-            for key, bp in catalog()["blueprints"].items():
-                if item and item.lower() in bp["module_symbols"]:
-                    effects = compatible_effects(bp, item.lower())
-                    choices.append(dict(blueprint_id=key, name=bp["name"],
-                                        grades=[n for n, recipe in enumerate(bp["grades"],1) if recipe],
-                                        effects=effects, effect_labels={e:catalog()["effects"][e]["display_name"] for e in effects},
-                                        engineers=candidates(bp, s.engineers)))
-            rows, following = page(choices, [s.scope, ship_id, slot_id, seq], cursor, limit)
+            family, reason = family_for(slot)
+            effects = sorted(family.get("effects", {}))
+            for key, bp in sorted(family.get("blueprints", {}).items()):
+                choices.append(dict(blueprint_id=key, name=catalog()["blueprints"][key]["name"],
+                                    grades=[n for n, recipe in enumerate(bp["grades"], 1) if recipe],
+                                    effects=effects, effect_labels={e:catalog()["effects"][e]["display_name"] for e in effects},
+                                    engineers=candidates(bp, s.engineers)))
+            rows, following = page(choices, [s.scope, ship_id, slot_id, seq, catalog()["version"]], cursor, limit)
             stamp = self.game.provenance(s.db, int(seq)) if seq else {}
             return dict(ship_id=ship_id, slot_id=slot_id, module_symbol=item, snapshot_id=seq,
                         source_time=stamp.get("source_time"), catalog_version=catalog()["version"], options=rows,
                         reason=("Слот не наблюдался" if not item else "Оснащение подтверждено частично" if quality != "known"
-                                else None if choices else "Нет проверенных вариантов для этого модуля"), next_cursor=following)
+                                else reason), next_cursor=following)
         return self.read(read)
 
     def listing(self, ship_id=None, statuses=None, cursor=None, limit=50):

@@ -139,6 +139,7 @@ class Material(Model):
     grade: int
     inventory_limit: int
     gathering: str | None
+    exchange: str | None = Field(default=None, description="Offline material trader ratios, offered units to received units, by source grade and group.")
     material_id: str
     name: str
     category: str
