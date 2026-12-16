@@ -1,0 +1,300 @@
+{
+  "schema_version": 1,
+  "data_version": "live-18.08-r2",
+  "sha256": "d4413e2ac5a880a0e70ab464333cc80bfe281041b58eade4dc6aed629a033750",
+  "rules_version": "Frontier Live 18.08",
+  "source": "EDGPT · наблюдавшиеся EngineerCraft, сверка ингредиентов с указанной версией Coriolis. Исходные поля командира и профиля исключены.",
+  "client_build": null,
+  "build_limitation": "В доступной проекции EngineerCraft точная сборка клиента не указана.",
+  "editor": "Marvin · PR 264",
+  "coverage": [
+    {
+      "module_symbol": "anaconda_armour_grade3",
+      "blueprint_id": "Armour_HeavyDuty",
+      "grades": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "effects": [],
+      "from_date": "2026-12-01",
+      "through_date": "2026-12-01"
+    },
+    {
+      "module_symbol": "hpt_beamlaser_gimbal_medium",
+      "blueprint_id": "Weapon_Efficient",
+      "grades": [
+        3,
+        4,
+        5
+      ],
+      "effects": [],
+      "from_date": "2026-11-30",
+      "through_date": "2026-12-07"
+    },
+    {
+      "module_symbol": "hpt_dumbfiremissilerack_fixed_small",
+      "blueprint_id": "Weapon_LightWeight",
+      "grades": [
+        1,
+        2,
+        3
+      ],
+      "effects": [],
+      "from_date": "2026-12-06",
+      "through_date": "2026-12-06"
+    },
+    {
+      "module_symbol": "hpt_multicannon_gimbal_huge",
+      "blueprint_id": "Weapon_Overcharged",
+      "grades": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "effects": [
+        "special_auto_loader"
+      ],
+      "from_date": "2026-11-30",
+      "through_date": "2026-11-30"
+    },
+    {
+      "module_symbol": "hpt_multicannon_gimbal_large",
+      "blueprint_id": "Weapon_Overcharged",
+      "grades": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "effects": [
+        "special_auto_loader"
+      ],
+      "from_date": "2026-11-30",
+      "through_date": "2026-12-07"
+    },
+    {
+      "module_symbol": "hpt_multicannon_gimbal_small",
+      "blueprint_id": "Weapon_HighCapacity",
+      "grades": [
+        4,
+        5
+      ],
+      "effects": [
+        "special_corrosive_shell",
+        "special_incendiary_rounds"
+      ],
+      "from_date": "2026-11-30",
+      "through_date": "2026-12-07"
+    },
+    {
+      "module_symbol": "hpt_pulselaser_fixed_small",
+      "blueprint_id": "Weapon_Efficient",
+      "grades": [
+        2,
+        3
+      ],
+      "effects": [],
+      "from_date": "2026-12-07",
+      "through_date": "2026-12-07"
+    },
+    {
+      "module_symbol": "hpt_pulselaser_gimbal_large",
+      "blueprint_id": "Weapon_Efficient",
+      "grades": [
+        3,
+        4,
+        5
+      ],
+      "effects": [
+        "special_weapon_damage"
+      ],
+      "from_date": "2026-12-07",
+      "through_date": "2026-12-07"
+    },
+    {
+      "module_symbol": "hpt_pulselaserburst_gimbal_large",
+      "blueprint_id": "Weapon_Efficient",
+      "grades": [
+        4,
+        5
+      ],
+      "effects": [
+        "special_weapon_damage"
+      ],
+      "from_date": "2026-12-07",
+      "through_date": "2026-12-07"
+    },
+    {
+      "module_symbol": "hpt_shieldbooster_size0_class2",
+      "blueprint_id": "ShieldBooster_Resistive",
+      "grades": [
+        1,
+        2,
+        3
+      ],
+      "effects": [],
+      "from_date": "2026-12-01",
+      "through_date": "2026-12-01"
+    },
+    {
+      "module_symbol": "hpt_shieldbooster_size0_class5",
+      "blueprint_id": "ShieldBooster_HeavyDuty",
+      "grades": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "effects": [
+        "special_shieldbooster_chunky"
+      ],
+      "from_date": "2026-12-01",
+      "through_date": "2026-12-01"
+    },
+    {
+      "module_symbol": "hpt_shieldbooster_size0_class5",
+      "blueprint_id": "ShieldBooster_Resistive",
+      "grades": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "effects": [
+        "special_shieldbooster_chunky"
+      ],
+      "from_date": "2026-12-01",
+      "through_date": "2026-12-01"
+    },
+    {
+      "module_symbol": "int_detailedsurfacescanner_tiny",
+      "blueprint_id": "Sensor_Expanded",
+      "grades": [
+        1,
+        2,
+        3
+      ],
+      "effects": [],
+      "from_date": "2026-12-07",
+      "through_date": "2026-12-07"
+    },
+    {
+      "module_symbol": "int_engine_size6_class5",
+      "blueprint_id": "Engine_Dirty",
+      "grades": [
+        1,
+        2,
+        3
+      ],
+      "effects": [],
+      "from_date": "2026-12-09",
+      "through_date": "2026-12-09"
+    },
+    {
+      "module_symbol": "int_hyperdrive_overcharge_size5_class5",
+      "blueprint_id": "FSD_LongRange",
+      "grades": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "effects": [
+        "special_fsd_heavy"
+      ],
+      "from_date": "2026-12-09",
+      "through_date": "2026-12-09"
+    },
+    {
+      "module_symbol": "int_hyperdrive_overcharge_size6_class5",
+      "blueprint_id": "FSD_LongRange",
+      "grades": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "effects": [
+        "special_fsd_heavy"
+      ],
+      "from_date": "2026-11-30",
+      "through_date": "2026-11-30"
+    },
+    {
+      "module_symbol": "int_powerdistributor_size8_class5",
+      "blueprint_id": "PowerDistributor_HighFrequency",
+      "grades": [
+        5
+      ],
+      "effects": [
+        "special_powerdistributor_fast"
+      ],
+      "from_date": "2026-11-30",
+      "through_date": "2026-11-30"
+    },
+    {
+      "module_symbol": "int_powerplant_size2_class3",
+      "blueprint_id": "PowerPlant_Armoured",
+      "grades": [
+        1,
+        2,
+        3
+      ],
+      "effects": [],
+      "from_date": "2026-12-06",
+      "through_date": "2026-12-06"
+    },
+    {
+      "module_symbol": "int_powerplant_size6_class5",
+      "blueprint_id": "PowerPlant_Boosted",
+      "grades": [
+        4
+      ],
+      "effects": [
+        "special_powerplant_highcharge"
+      ],
+      "from_date": "2026-12-09",
+      "through_date": "2026-12-09"
+    },
+    {
+      "module_symbol": "int_powerplant_size8_class5",
+      "blueprint_id": "PowerPlant_Armoured",
+      "grades": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "effects": [
+        "special_powerplant_highcharge"
+      ],
+      "from_date": "2026-12-01",
+      "through_date": "2026-12-01"
+    },
+    {
+      "module_symbol": "int_shieldgenerator_size7_class3_fast",
+      "blueprint_id": "ShieldGenerator_Thermic",
+      "grades": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "effects": [],
+      "from_date": "2026-12-01",
+      "through_date": "2026-12-01"
+    }
+  ],
+  "unresolved_effects": [
+    "special_shield_regenerative",
+    "special_thermal_vent"
+  ]
+}

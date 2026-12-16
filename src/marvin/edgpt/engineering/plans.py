@@ -11,7 +11,7 @@ from ..outfitting import catalogue
 from ..paging import continuation, position, signature
 from ..queries import latest_scope
 from ..values import dump
-from .budget import candidates, catalog, evaluate
+from .budget import candidates, catalog, compatible_effects, evaluate
 
 
 def page(items, binding, cursor, limit):
@@ -35,6 +35,7 @@ class Snapshot:
         if not self.scope or json.loads(self.scope)[0] != "live":
             raise ValueError("source_unavailable")
         self.base = (control["active"], self.scope)
+        self.rebuilding = control["building"] is not None
         self.context = game.scope_context(db, control, self.scope)
         self.plans = {row[0]: json.loads(row[1]) for row in db.execute(
             "SELECT id,content FROM engineering_plans WHERE scope=? ORDER BY id", (self.scope,))}
@@ -55,6 +56,36 @@ class Snapshot:
             return {}
         return {key: (data, str(seq), quality) for key, data, seq, quality in self.entities("modules", ship)}
 
+    def same_installation(self, ship, target, seq):
+        baseline = target.get("snapshot_id")
+        if not baseline or baseline == seq:
+            return True
+        if not baseline.isascii() or not baseline.isdecimal() or len(baseline) > 18 or not seq:
+            return False
+        # The projection can replay late observations. Order by Journal order, not ingest seq.
+        args = (*self.base, ship)
+        base = self.db.execute("""SELECT ordering FROM game_history WHERE edition=? AND scope=?
+            AND object=? AND section='configuration' AND seq=?""", (*args, int(baseline))).fetchone()
+        if not base:
+            return False
+        changes = self.db.execute("""SELECT action,details FROM game_history WHERE edition=? AND scope=?
+            AND object=? AND section='configuration' AND ordering>=? ORDER BY ordering""", (*args,base[0]))
+        slot_id, symbol = target["slot_id"], target["expected_module_symbol"].lower()
+        for index,(action, payload) in enumerate(changes):
+            observation = json.loads(payload)
+            if action == "Loadout":
+                slots = {m.get("Slot"):m.get("Item") for m in observation.get("modules",[])}
+                if str(slots.get(slot_id)).lower() != symbol:
+                    return False
+            elif action in {"EngineerCraft","EngineerLegacyConvert"}:
+                if observation.get("Slot") == slot_id and str(observation.get("Module")).lower() != symbol:
+                    return False
+            elif index == 0 or slot_id in (observation.get("FromSlot"),observation.get("ToSlot"),observation.get("Slot")):
+                return False
+            elif any(m.get("Slot")==slot_id for m in observation.get("Items",[])):
+                return False
+        return True
+
     def find(self, plan_id):
         if plan_id not in self.plans:
             raise ValueError("not_found")
@@ -66,7 +97,7 @@ class Snapshot:
         for target in plan["targets"]:
             slot, seq, quality = slots.get(target["slot_id"], ({}, None, None))
             cost, reasons, engineer = evaluate(target, slot, self.engineers)
-            if quality != "known" or (target.get("snapshot_id") and target["snapshot_id"] != seq):
+            if quality != "known" or not self.same_installation(plan["ship_id"], target, seq):
                 reasons.append("Снимок слота требует повторной сверки")
             if plan["catalog_version"] != catalog()["version"]:
                 reasons.append("Версия каталога изменилась")
@@ -97,7 +128,9 @@ class Snapshot:
         for mat, qty in sorted(need.items()):
             stock = self.stock.get(mat, 0 if self.stock_known else None)
             available = None if stock is None else max(0, stock - others[mat])
-            rows.append(dict(material_id=mat, name=catalogue("materials")[mat],
+            grade = catalog()["material_grades"][mat]
+            rows.append(dict(grade=grade, inventory_limit=catalog()["rules"]["trader"]["limits_by_grade"][grade-1],
+                             gathering=catalog()["gathering"].get(mat), material_id=mat, name=catalogue("materials")[mat],
                              category=catalog()["categories"][mat], needed=qty, stock=stock,
                              other_reserve=others[mat], available=available,
                              deficit=None if available is None else max(0, qty-available)))
@@ -141,8 +174,10 @@ class EngineeringPlans:
             choices = []
             for key, bp in catalog()["blueprints"].items():
                 if item and item.lower() in bp["module_symbols"]:
-                    choices.append(dict(blueprint_id=key, name=catalogue("engineering")[key.replace("_", "").lower()],
-                                        grades=list(range(1, len(bp["grades"])+1)), effects=bp["effects"],
+                    effects = compatible_effects(bp, item.lower())
+                    choices.append(dict(blueprint_id=key, name=bp["name"],
+                                        grades=[n for n, recipe in enumerate(bp["grades"],1) if recipe],
+                                        effects=effects, effect_labels={e:catalog()["effects"][e]["display_name"] for e in effects},
                                         engineers=candidates(bp, s.engineers)))
             rows, following = page(choices, [s.scope, ship_id, slot_id, seq], cursor, limit)
             stamp = self.game.provenance(s.db, int(seq)) if seq else {}
@@ -192,8 +227,13 @@ class EngineeringPlans:
         if op in ("create", "edit_targets"):
             if cmd.catalog_version != catalog()["version"]:
                 raise ValueError("conflict")
-            plan.update(catalog_version=cmd.catalog_version,
-                        targets=[t.model_dump(exclude_unset=True) for t in cmd.targets])
+            slots = s.slots(plan["ship_id"])
+            targets = [t.model_dump(exclude_unset=True) for t in cmd.targets]
+            for target in targets:
+                slot = slots.get(target["slot_id"])
+                if slot and not target.get("snapshot_id"):
+                    target["snapshot_id"] = slot[1]
+            plan.update(catalog_version=cmd.catalog_version, targets=targets)
         allowed = {"activate": {"draft"}, "resume": {"paused","blocked"}, "pause": {"active","blocked"},
                    "select": {"active"}, "release_reserve": {"paused"}, "edit_targets": {"draft","paused","active","blocked"},
                    "cancel": {"draft","active","paused","blocked"}}
@@ -210,6 +250,8 @@ class EngineeringPlans:
             plan.update(reserve_held=False, reserve={})
         budget = s.budget(plan)
         if plan["status"] == "active":
+            if s.rebuilding:
+                raise ValueError("source_unavailable")
             claimed = {t["slot_id"] for t in plan["targets"]}
             if any(other["plan_id"] != plan_id and other["status"] == "active"
                    and other["ship_id"] == plan["ship_id"]
@@ -238,7 +280,12 @@ class EngineeringPlans:
                         slots.get(t["slot_id"]) for t in plan["targets"]])
 
     def change(self, key, cmd, authorize, consent, *, proposed_id=None):
-        digest = signature(cmd.model_dump(exclude_unset=True))
+        normalized = cmd.model_dump()
+        if hasattr(cmd, "targets"):
+            for row, target in zip(normalized["targets"], cmd.targets):
+                if "experimental_effect_id" not in target.model_fields_set:
+                    row.pop("experimental_effect_id")
+        digest = signature(normalized)
         plan_id = cmd.plan_id if cmd.op != "create" else (proposed_id or uuid4().hex)
 
         def prior(s):

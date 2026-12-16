@@ -103,7 +103,7 @@ def plan(paths, protected=()):
                 cockpit |= domain == "edgpt" and (
                     path.stem in {"live", "live_cards", "tracking", "player_labels", "page_views", "flight_state",
                                   "galaxy", "guidance", "stations", "spansh"}
-                    or "locales" in path.parts
+                    or "locales" in path.parts or "engineering" in path.parts
                 )
                 if (path.stem in {"contracts", "descriptor", "file_scope", "app_server", "proxy",
                                   "callback_route", "delegation", "subscription", "targets"}

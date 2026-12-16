@@ -5,6 +5,8 @@ import QtQuick.Layouts
 Item {
     id: root
     objectName: "flightEngineering"
+    property var effectsRu: ({})
+    property var blueprintsRu: ({})
     property var ships: []
     property var plans: []
     property var ship: ({})
@@ -23,6 +25,7 @@ Item {
     property string action: ""
     property string error: ""
     property int focusRevision: 0
+    property string materialInfo: ""
     property bool missingOnly: false
     property bool editing: false
     readonly property var choice: (options.options || [])[blueprints.currentIndex] || ({})
@@ -65,7 +68,7 @@ Item {
     }
     function addTarget() {
         const t = {slot_id:slot.slot, expected_module_symbol:options.module_symbol,
-            snapshot_id:options.snapshot_id, blueprint_id:choice.blueprint_id, grade:grade.currentIndex+1}
+            snapshot_id:options.snapshot_id, blueprint_id:choice.blueprint_id, grade:choice.grades[grade.currentIndex]}
         if (effect.currentIndex === 1) t.experimental_effect_id = null
         if (effect.currentIndex > 1) t.experimental_effect_id = effects[effect.currentIndex-2]
         if (engineer.currentIndex > 0) t.engineer = engineerList[engineer.currentIndex-1].name
@@ -78,18 +81,20 @@ Item {
             catalog_version:options.catalog_version, targets:targets})
     }
     function blueprintLabel(id) {
-        return ({"Engine_Dirty":"«Грязная» донастройка", "FSD_LongRange":"Увеличенная дальность РСД"})[id] || "Модификация"
+        return blueprintsRu[id] || "Модификация"
     }
     function engineerLabel(name) {
         return ({"Professor Palin":"профессор Пэйлин","Felicity Farseer":"Фелисити Фарсир",
-            "Chloe Sedesi":"Хлоя Седеси","Mel Brandon":"Мел Брэндон"})[name] || name || "Инженер не выбран"
+            "Chloe Sedesi":"Хлоя Седеси","Mel Brandon":"Мел Брэндон","Broo Tarquin":"Бру Таркуин","Didi Vatermann":"Диди Ватерманн",
+            "Hera Tani":"Хера Тани","Lei Cheung":"Лей Чун","Liz Ryder":"Лиз Райдер","Marco Qwent":"Марко Квент",
+            "Selene Jean":"Селена Джин","The Dweller":"Обитатель","Tod 'The Blaster' McQuinn":"Тодд «Бластер» Маккуин"})[name] || name || "Инженер не выбран"
     }
     function accessLabel(id) {
         return ({"Unlocked":"Доступ открыт","Invited":"Есть приглашение","Known":"Инженер известен",
                  "Unknown":"Доступ неизвестен"})[id] || "Доступ неизвестен"
     }
     function effectLabel(id) {
-        return ({"special_engine_overloaded":"Увеличение тяги", "special_fsd_heavy":"Увеличение оптимальной массы"})[id] || id || "Без эффекта"
+        return effectsRu[id] || (id?"Эффект без перевода":"Без эффекта")
     }
     function statusLabel(status) {
         return ({"draft":"Черновик","active":"Активен","paused":"На паузе","cancelled":"Отменён",
@@ -106,13 +111,13 @@ Item {
                 const previous = root.plan.plan_id
                 const shipId = root.ship.ship_id
                 if (root.pilot !== r.pilot) root.resetEditor()
-                root.pilot = r.pilot
+                root.pilot = r.pilot; root.blueprintsRu = r.blueprints || ({}); root.effectsRu = r.effects || ({})
                 root.ships = r.ships || []; root.plans = r.plans || []; root.focusRevision = r.focus_revision
                 root.ship = root.ships.find(s=>s.ship_id===shipId) || root.ships.find(s=>s.current) || root.ships[0] || ({})
                 const p = root.plans.find(p=>p.plan_id===previous)
                 if (p) root.openPlan(p)
             } else if (root.action === "options") {
-                root.options=r; blueprints.currentIndex=0; grade.currentIndex=4; effect.currentIndex=0; engineer.currentIndex=0
+                root.options=r; blueprints.currentIndex=0; grade.currentIndex=grade.count-1; effect.currentIndex=0; engineer.currentIndex=0
             } else if (root.action === "preview") root.decision = r
             else if (root.action === "apply") {
                 root.decision=null; root.editing=false; root.plan={plan_id:r.plan_id}; root.overview()
@@ -224,11 +229,11 @@ Item {
                         Choice {id:blueprints;visible:count>0;Layout.fillWidth:true;model:(root.options.options || []).map(o=>o.name)}
                         RowLayout {
                             visible:!!root.choice.blueprint_id;Layout.fillWidth:true
-                            Choice {id:grade;model:["G1","G2","G3","G4","G5"];implicitWidth:80}
+                            Choice {id:grade;model:(root.choice.grades || []).map(g=>"G"+g);implicitWidth:80}
                             Choice {id:effect;Layout.fillWidth:true;model:["Сохранить эффект","Без эффекта"].concat(root.effects.map(root.effectLabel))}
                         }
                         Choice {id:engineer;visible:!!root.choice.blueprint_id;Layout.fillWidth:true
-                            model:["Подобрать инженера"].concat(root.engineerList.map(e=>root.engineerLabel(e.name)+" · до G"+e.max_grade))}
+                            model:["Подобрать инженера"].concat(root.engineerList.map(e=>root.engineerLabel(e.name)+" · подтверждён G"+e.max_grade))}
                         FlightButton {text:"Добавить цель слота";enabled:!!root.choice.blueprint_id && !root.pending;onClicked:root.addTarget()}
                     }
                     EngineeringPlanView {Layout.fillWidth:true;editor:root;visible:root.selectedPlan || root.targets.length>0}
@@ -264,6 +269,10 @@ Item {
                                     required property var modelData
                                     Layout.fillWidth:true
                                     Txt {Layout.fillWidth:true;strong:true;text:modelData.name;color:modelData.deficit>0?FlightTheme.caution:FlightTheme.paper}
+                                    FlightButton {text:root.materialInfo===modelData.material_id?"Скрыть сведения":"Способы получения";typeSize:12
+                                        onClicked:root.materialInfo=root.materialInfo===modelData.material_id?"":modelData.material_id}
+                                    Caption {visible:root.materialInfo===modelData.material_id;text:"G"+modelData.grade+" · предел "+modelData.inventory_limit+
+                                        " ед. · "+(modelData.gathering || "Способ получения требует проверки.")}
                                     Caption {text:"Нужно "+modelData.needed+" · запас "+(modelData.stock??"—")+" · чужой резерв "+modelData.other_reserve+
                                         " · доступно "+(modelData.available??"—")+" · дефицит "+(modelData.deficit??"—")}
                                 }
@@ -282,7 +291,7 @@ Item {
                         Sheet {
                             required property var modelData
                             Heading {text:root.engineerLabel(modelData.name)+" · G"+modelData.max_grade}
-                            Caption {text:modelData.system+" · "+modelData.base+" · "+root.accessLabel(modelData.access)}
+                            Caption {text:[modelData.system,modelData.base,root.accessLabel(modelData.access)].filter(v=>v).join(" · ")}
                             Caption {text:modelData.unlock || "Условия открытия требуют сверки."}
                         }
                     }

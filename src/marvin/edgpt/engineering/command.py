@@ -5,6 +5,7 @@ from uuid import uuid4
 from pydantic import TypeAdapter
 
 from ..paging import signature
+from .budget import catalog
 from .contracts import Change
 from .tools import confirmation
 
@@ -14,7 +15,9 @@ COMMAND = TypeAdapter(Change)
 def run(service, cmd, authorize):
     authorize()
     if cmd.action == "overview":
-        return {"ships": service.ships(), **service.listing(), "pilot": service.read(lambda s: signature(s.scope))}
+        return {"ships": service.ships(), **service.listing(),
+                "blueprints": {k:b["name"] for k,b in catalog()["blueprints"].items()},
+                "effects": {k:e["display_name"] for k,e in catalog()["effects"].items()}, "pilot": service.read(lambda s: signature(s.scope))}
     if cmd.action == "options":
         return service.options(cmd.ship_id, cmd.slot_id)
     if cmd.action == "detail":

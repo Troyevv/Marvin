@@ -763,6 +763,43 @@ class PublicQueries(unittest.IsolatedAsyncioTestCase):
 class QueryWire(WireHarness):
     runtime_jobs = True
 
+    async def test_engineering_plan_wire_consent_and_retry(self):
+        from test_edgpt_engineering import scenario
+        from marvin.edgpt.engineering.tools import WRITE_GRANT
+
+        module = self.registry.modules["edgpt"]
+        with patch("test_edgpt_queries.EVENTS", scenario()):
+            load(module, self.profile / "game")
+        self.access.module("edgpt", True)
+        self.access.configure({"edgpt_game", WRITE_GRANT})
+        async with self.connect() as client:
+            tools = {t.name:t for t in (await client.list_tools()).tools}
+            async def read(name, args):
+                Draft202012Validator(tools[name].inputSchema).validate(args)
+                response = await client.call_tool(name,args)
+                self.assertFalse(response.isError,response.content)
+                return response.structuredContent["data"]
+            options = await read("edgpt_get_engineering_options", {"ship_id":"42", "slot_id":"FrameShiftDrive"})
+            option = options["options"][0]
+            args = {"idempotency_key":"wire-test","change":{"op":"create", "title":"Тестовый план",
+                    "ship_id":"42", "targets":[{"slot_id":options["slot_id"],"expected_module_symbol":options["module_symbol"],
+                    "snapshot_id":options["snapshot_id"],"blueprint_id":option["blueprint_id"],"grade":5,
+                    "experimental_effect_id":option["effects"][0]}], "catalog_version":options["catalog_version"]}}
+            name = "edgpt_change_engineering_plan"
+            with patch.object(self.window, "call", side_effect=ValueError("permission_denied")):
+                refused = await client.call_tool(name,args)
+                self.assertTrue(refused.isError)
+            self.assertEqual((await read("edgpt_list_engineering_plans",{}))["plans"],[])
+            with patch.object(self.window, "call", return_value=True) as consent:
+                receipt = await read(name,args)
+                self.assertEqual(await read(name,args),receipt)
+                consent.assert_called_once()
+                self.assertIn("FrameShiftDrive", consent.call_args.args[2]["details"])
+            detail = await read("edgpt_get_engineering_plan",{"plan_id":receipt["plan_id"],"section":"materials"})
+            self.assertEqual(detail["needed"],24)
+            self.access.configure({WRITE_GRANT})
+            self.assertTrue((await client.call_tool(name,args)).isError)
+
     async def test_station_search_consent_and_legacy_grant(self):
         import httpx
         from test_edgpt_stations import response

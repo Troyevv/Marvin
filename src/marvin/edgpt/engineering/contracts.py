@@ -103,12 +103,12 @@ class PlanList(Model):
 
 
 class Engineer(Model):
-    system: str
-    base: str
+    system: str | None = None
+    base: str | None = None
     source: str
     unlock: str | None = None
     name: str
-    max_grade: int
+    max_grade: int = Field(description="Highest grade verified in this catalog for this specialization. Actual capability may be higher.")
     rank: int | None
     access: str | None
 
@@ -118,6 +118,7 @@ class Option(Model):
     name: str
     grades: list[int]
     effects: list[str]
+    effect_labels: dict[str, str]
     engineers: list[Engineer]
 
 
@@ -134,6 +135,9 @@ class Options(Model):
 
 
 class Material(Model):
+    grade: int
+    inventory_limit: int
+    gathering: str | None
     material_id: str
     name: str
     category: str

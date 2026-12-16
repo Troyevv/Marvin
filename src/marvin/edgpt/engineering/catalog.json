@@ -1,46 +1,887 @@
 {
   "schema_version": 1,
-  "version": "live-18.08-r1",
-  "rules": {"minimum_live_update":"18.08","max_rank_full_grade_attempts":[1,2,3,4,5]},
-  "sources": {
-    "rules":"https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5963414363386948326",
-    "scenario":"https://github.com/Troyevv/Marvin/blob/36bac5ad6275cafc5d9649452509bb2261ff2ab3/docs/design/edgpt-flight/implementation/engineering-assistant/SPEC.md",
-    "engine":"https://inara.cz/elite/blueprint/4/",
-    "fsd":"https://inara.cz/elite/blueprint/2/",
-    "recipe_crosscheck":"https://github.com/EDCD/coriolis-data/tree/0db9234b5b9ce8c939ea84133d7ce336eea88e27/modifications"
-  },
-  "blueprints":{
-    "Engine_Dirty":{
-      "source":"engine","module_symbols":["int_engine_size6_class5"],
-      "effects":["special_engine_overloaded"],
-      "engineers":{"Professor Palin":5,"Felicity Farseer":3,"Chloe Sedesi":5,"Mel Brandon":5},
-      "grades":[{"legacyfirmware":1},{"mechanicalequipment":1,"legacyfirmware":1},{"chromium":1,"mechanicalcomponents":1,"legacyfirmware":1},{"selenium":1,"configurablecomponents":1,"consumerfirmware":1},{"cadmium":1,"pharmaceuticalisolators":1,"industrialfirmware":1}]
-    },
-    "FSD_LongRange":{
-      "source":"fsd","module_symbols":["int_hyperdrive_overcharge_size5_class5","int_hyperdrive_size5_class5"],
-      "effects":["special_fsd_heavy"],
-      "engineers":{"Felicity Farseer":5,"Mel Brandon":5},
-      "grades":[{"disruptedwakeechoes":1},{"disruptedwakeechoes":1,"chemicalprocessors":1},{"chemicalprocessors":1,"phosphorus":1,"wakesolutions":1},{"chemicaldistillery":1,"hyperspacetrajectories":1,"manganese":1},{"arsenic":1,"chemicalmanipulators":1,"dataminedwake":1}]
+  "version": "live-18.08-r2",
+  "rules": {
+    "minimum_live_update": "18.08",
+    "max_rank_full_grade_attempts": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "trader": {
+      "same_group_down": [
+        1,
+        3
+      ],
+      "same_group_up": [
+        6,
+        1
+      ],
+      "same_grade_other_group": [
+        6,
+        1
+      ],
+      "limits_by_grade": [
+        300,
+        250,
+        200,
+        150,
+        100
+      ],
+      "source": "scenario"
     }
   },
-  "effects":{
-    "special_engine_overloaded":{"name":"Drag Drives","ingredients":{"iron":5,"hybridcapacitors":3,"securityfirmware":1}},
-    "special_fsd_heavy":{"name":"Mass Manager","ingredients":{"disruptedwakeechoes":5,"galvanisingalloys":3,"hyperspacetrajectories":1}}
+  "sources": {
+    "rules": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5963414363386948326",
+    "scenario": "https://github.com/Troyevv/Marvin/blob/36bac5ad6275cafc5d9649452509bb2261ff2ab3/docs/design/edgpt-flight/implementation/engineering-assistant/SPEC.md",
+    "engine": "https://inara.cz/elite/blueprint/4/",
+    "fsd": "https://inara.cz/elite/blueprint/2/",
+    "recipe_crosscheck": "https://github.com/EDCD/coriolis-data/tree/0db9234b5b9ce8c939ea84133d7ce336eea88e27/modifications",
+    "journal": "Обезличенные игровые факты EDGPT Live, ноябрь–декабрь 2026 г. См. provenance.json.",
+    "material_index": "https://github.com/EDCD/FDevIDs/blob/87e3d7922bf335ac20006fa4c30717937a359033/material.csv"
   },
-  "engineers":{
-    "Felicity Farseer":{"system":"Deciat","base":"Farseer Inc","unlock":"Ранг разведки Scout, вклад 1 Meta-Alloys","source":"https://inara.cz/elite/engineer/1/"},
-    "Professor Palin":{"system":"Arque","base":"Abel Laboratory","unlock":"Знакомство через Марко Квента, удаление от начала карьеры на 5 000 св. лет, вклад 25 Sensor Fragments","source":"https://inara.cz/elite/engineer/3/"},
-    "Chloe Sedesi":{"system":"Shenve","base":"Cinder Dock","source":"https://inara.cz/elite/engineer/25/"},
-    "Mel Brandon":{"system":"Luchtaine","base":"The Brig","source":"https://inara.cz/elite/engineer/22/"}
+  "blueprints": {
+    "Engine_Dirty": {
+      "source": "engine",
+      "module_symbols": [
+        "int_engine_size6_class5"
+      ],
+      "effects": [
+        "special_engine_overloaded"
+      ],
+      "engineers": {
+        "Professor Palin": 5,
+        "Felicity Farseer": 3,
+        "Chloe Sedesi": 5,
+        "Mel Brandon": 5
+      },
+      "grades": [
+        {
+          "legacyfirmware": 1
+        },
+        {
+          "legacyfirmware": 1,
+          "mechanicalequipment": 1
+        },
+        {
+          "chromium": 1,
+          "legacyfirmware": 1,
+          "mechanicalcomponents": 1
+        },
+        {
+          "selenium": 1,
+          "configurablecomponents": 1,
+          "consumerfirmware": 1
+        },
+        {
+          "cadmium": 1,
+          "pharmaceuticalisolators": 1,
+          "industrialfirmware": 1
+        }
+      ],
+      "name": "«Грязная» донастройка двигателя"
+    },
+    "FSD_LongRange": {
+      "source": "fsd",
+      "module_symbols": [
+        "int_hyperdrive_overcharge_size5_class5",
+        "int_hyperdrive_size5_class5",
+        "int_hyperdrive_overcharge_size6_class5"
+      ],
+      "effects": [
+        "special_fsd_heavy"
+      ],
+      "engineers": {
+        "Felicity Farseer": 5,
+        "Mel Brandon": 5
+      },
+      "grades": [
+        {
+          "disruptedwakeechoes": 1
+        },
+        {
+          "chemicalprocessors": 1,
+          "disruptedwakeechoes": 1
+        },
+        {
+          "chemicalprocessors": 1,
+          "phosphorus": 1,
+          "wakesolutions": 1
+        },
+        {
+          "chemicaldistillery": 1,
+          "hyperspacetrajectories": 1,
+          "manganese": 1
+        },
+        {
+          "arsenic": 1,
+          "chemicalmanipulators": 1,
+          "dataminedwake": 1
+        }
+      ],
+      "observed_effects": {
+        "int_hyperdrive_overcharge_size5_class5": [
+          "special_fsd_heavy"
+        ],
+        "int_hyperdrive_overcharge_size6_class5": [
+          "special_fsd_heavy"
+        ]
+      },
+      "name": "Увеличенная дальность РСД"
+    },
+    "PowerPlant_Boosted": {
+      "source": "journal",
+      "module_symbols": [
+        "int_powerplant_size6_class5"
+      ],
+      "grades": [
+        null,
+        null,
+        null,
+        {
+          "cadmium": 1,
+          "conductiveceramics": 1,
+          "heatdispersionplate": 1
+        },
+        null
+      ],
+      "effects": [
+        "special_powerplant_highcharge"
+      ],
+      "engineers": {
+        "Marco Qwent": 4
+      },
+      "observed_effects": {
+        "int_powerplant_size6_class5": [
+          "special_powerplant_highcharge"
+        ]
+      },
+      "name": "Повышенная мощность силовой установки"
+    },
+    "Sensor_Expanded": {
+      "source": "journal",
+      "module_symbols": [
+        "int_detailedsurfacescanner_tiny"
+      ],
+      "grades": [
+        {
+          "mechanicalscrap": 1
+        },
+        {
+          "germanium": 1,
+          "mechanicalscrap": 1
+        },
+        {
+          "germanium": 1,
+          "mechanicalscrap": 1,
+          "phasealloys": 1
+        },
+        null,
+        null
+      ],
+      "effects": [],
+      "engineers": {
+        "Felicity Farseer": 3
+      },
+      "name": "Увеличенная область сканирования"
+    },
+    "Weapon_HighCapacity": {
+      "source": "journal",
+      "module_symbols": [
+        "hpt_multicannon_gimbal_small"
+      ],
+      "grades": [
+        null,
+        null,
+        null,
+        {
+          "highdensitycomposites": 1,
+          "mechanicalequipment": 1,
+          "tin": 1
+        },
+        {
+          "fedproprietarycomposites": 1,
+          "mechanicalcomponents": 1,
+          "militarysupercapacitors": 1
+        }
+      ],
+      "effects": [
+        "special_incendiary_rounds",
+        "special_corrosive_shell"
+      ],
+      "engineers": {
+        "Tod 'The Blaster' McQuinn": 5
+      },
+      "observed_effects": {
+        "hpt_multicannon_gimbal_small": [
+          "special_incendiary_rounds",
+          "special_corrosive_shell"
+        ]
+      },
+      "name": "Увеличенный боезапас"
+    },
+    "Weapon_Overcharged": {
+      "source": "journal",
+      "module_symbols": [
+        "hpt_multicannon_gimbal_large",
+        "hpt_multicannon_gimbal_huge"
+      ],
+      "grades": [
+        {
+          "nickel": 1
+        },
+        {
+          "conductivecomponents": 1,
+          "nickel": 1
+        },
+        {
+          "conductivecomponents": 1,
+          "electrochemicalarrays": 1,
+          "nickel": 1
+        },
+        {
+          "conductiveceramics": 1,
+          "polymercapacitors": 1,
+          "zinc": 1
+        },
+        {
+          "conductivepolymers": 1,
+          "embeddedfirmware": 1,
+          "zirconium": 1
+        }
+      ],
+      "effects": [
+        "special_auto_loader"
+      ],
+      "engineers": {
+        "Tod 'The Blaster' McQuinn": 5
+      },
+      "observed_effects": {
+        "hpt_multicannon_gimbal_large": [
+          "special_auto_loader"
+        ],
+        "hpt_multicannon_gimbal_huge": [
+          "special_auto_loader"
+        ]
+      },
+      "name": "Повышенная мощность оружия"
+    },
+    "Weapon_Efficient": {
+      "source": "journal",
+      "module_symbols": [
+        "hpt_beamlaser_gimbal_medium",
+        "hpt_pulselaser_gimbal_large",
+        "hpt_pulselaserburst_gimbal_large",
+        "hpt_pulselaser_fixed_small"
+      ],
+      "grades": [
+        null,
+        {
+          "heatdispersionplate": 1,
+          "sulphur": 1
+        },
+        {
+          "chromium": 1,
+          "heatexchangers": 1,
+          "scrambledemissiondata": 1
+        },
+        {
+          "archivedemissiondata": 1,
+          "heatvanes": 1,
+          "selenium": 1
+        },
+        {
+          "cadmium": 1,
+          "emissiondata": 1,
+          "protoheatradiators": 1
+        }
+      ],
+      "effects": [
+        "special_weapon_damage"
+      ],
+      "engineers": {
+        "Broo Tarquin": 5,
+        "The Dweller": 3
+      },
+      "observed_effects": {
+        "hpt_pulselaser_gimbal_large": [
+          "special_weapon_damage"
+        ],
+        "hpt_pulselaserburst_gimbal_large": [
+          "special_weapon_damage"
+        ]
+      },
+      "name": "Энергоэффективное оружие"
+    },
+    "PowerPlant_Armoured": {
+      "source": "journal",
+      "module_symbols": [
+        "int_powerplant_size2_class3",
+        "int_powerplant_size8_class5"
+      ],
+      "grades": [
+        {
+          "wornshieldemitters": 1
+        },
+        {
+          "carbon": 1,
+          "shieldemitters": 1
+        },
+        {
+          "carbon": 1,
+          "highdensitycomposites": 1,
+          "shieldemitters": 1
+        },
+        {
+          "fedproprietarycomposites": 1,
+          "shieldingsensors": 1,
+          "vanadium": 1
+        },
+        null
+      ],
+      "effects": [
+        "special_powerplant_highcharge"
+      ],
+      "engineers": {
+        "Hera Tani": 3,
+        "Marco Qwent": 4
+      },
+      "observed_effects": {
+        "int_powerplant_size8_class5": [
+          "special_powerplant_highcharge"
+        ]
+      },
+      "name": "Бронированная силовая установка"
+    },
+    "Weapon_LightWeight": {
+      "source": "journal",
+      "module_symbols": [
+        "hpt_dumbfiremissilerack_fixed_small"
+      ],
+      "grades": [
+        {
+          "phosphorus": 1
+        },
+        {
+          "manganese": 1,
+          "salvagedalloys": 1
+        },
+        {
+          "conductiveceramics": 1,
+          "manganese": 1,
+          "salvagedalloys": 1
+        },
+        null,
+        null
+      ],
+      "effects": [],
+      "engineers": {
+        "Liz Ryder": 3
+      },
+      "name": "Облегчённое оружие"
+    },
+    "ShieldBooster_Resistive": {
+      "source": "journal",
+      "module_symbols": [
+        "hpt_shieldbooster_size0_class5",
+        "hpt_shieldbooster_size0_class2"
+      ],
+      "grades": [
+        {
+          "phosphorus": 1
+        },
+        {
+          "conductivecomponents": 1,
+          "phosphorus": 1
+        },
+        {
+          "conductivecomponents": 1,
+          "focuscrystals": 1,
+          "phosphorus": 1
+        },
+        {
+          "conductiveceramics": 1,
+          "manganese": 1,
+          "refinedfocuscrystals": 1
+        },
+        null
+      ],
+      "effects": [
+        "special_shieldbooster_chunky"
+      ],
+      "engineers": {
+        "Didi Vatermann": 4,
+        "Lei Cheung": 3
+      },
+      "observed_effects": {
+        "hpt_shieldbooster_size0_class5": [
+          "special_shieldbooster_chunky"
+        ]
+      },
+      "name": "Повышенное сопротивление щитов"
+    },
+    "ShieldBooster_HeavyDuty": {
+      "source": "journal",
+      "module_symbols": [
+        "hpt_shieldbooster_size0_class5"
+      ],
+      "grades": [
+        {
+          "gridresistors": 1
+        },
+        {
+          "hybridcapacitors": 1,
+          "shieldcyclerecordings": 1
+        },
+        {
+          "hybridcapacitors": 1,
+          "niobium": 1,
+          "shieldcyclerecordings": 1
+        },
+        {
+          "electrochemicalarrays": 1,
+          "shieldsoakanalysis": 1,
+          "tin": 1
+        },
+        null
+      ],
+      "effects": [
+        "special_shieldbooster_chunky"
+      ],
+      "engineers": {
+        "Didi Vatermann": 4,
+        "Lei Cheung": 3
+      },
+      "observed_effects": {
+        "hpt_shieldbooster_size0_class5": [
+          "special_shieldbooster_chunky"
+        ]
+      },
+      "name": "Усиленный щитовой усилитель"
+    },
+    "Armour_HeavyDuty": {
+      "source": "journal",
+      "module_symbols": [
+        "anaconda_armour_grade3"
+      ],
+      "grades": [
+        {
+          "carbon": 1
+        },
+        {
+          "carbon": 1,
+          "shieldemitters": 1
+        },
+        {
+          "carbon": 1,
+          "highdensitycomposites": 1,
+          "shieldemitters": 1
+        },
+        {
+          "fedproprietarycomposites": 1,
+          "shieldingsensors": 1,
+          "vanadium": 1
+        },
+        null
+      ],
+      "effects": [],
+      "engineers": {
+        "Selene Jean": 4
+      },
+      "name": "Усиленная броня"
+    },
+    "ShieldGenerator_Thermic": {
+      "source": "journal",
+      "module_symbols": [
+        "int_shieldgenerator_size7_class3_fast"
+      ],
+      "grades": [
+        {
+          "shieldcyclerecordings": 1
+        },
+        {
+          "germanium": 1,
+          "shieldcyclerecordings": 1
+        },
+        {
+          "germanium": 1,
+          "selenium": 1,
+          "shieldcyclerecordings": 1
+        },
+        {
+          "focuscrystals": 1,
+          "mercury": 1,
+          "shieldsoakanalysis": 1
+        },
+        {
+          "refinedfocuscrystals": 1,
+          "ruthenium": 1,
+          "shielddensityreports": 1
+        }
+      ],
+      "effects": [],
+      "engineers": {
+        "Lei Cheung": 5
+      },
+      "name": "Термостойкий щит"
+    },
+    "PowerDistributor_HighFrequency": {
+      "source": "journal",
+      "module_symbols": [
+        "int_powerdistributor_size8_class5"
+      ],
+      "grades": [
+        null,
+        null,
+        null,
+        null,
+        {
+          "chemicalmanipulators": 1,
+          "exquisitefocuscrystals": 1,
+          "industrialfirmware": 1
+        }
+      ],
+      "effects": [
+        "special_powerdistributor_fast"
+      ],
+      "engineers": {
+        "The Dweller": 5
+      },
+      "observed_effects": {
+        "int_powerdistributor_size8_class5": [
+          "special_powerdistributor_fast"
+        ]
+      },
+      "name": "Ускоренная зарядка распределителя"
+    }
   },
-  "comparisons":{
-    "int_hyperdrive_overcharge_size5_class5":{"blueprint":"FSD_LongRange","from_grade":4,"from_effect":null,"to_grade":5,"to_effect":"special_fsd_heavy","rows":[
-      {"label":"Оптимальная масса","before":1703.75,"after":1894.10,"unit":"т"},
-      {"label":"Масса модуля","before":25,"after":26,"unit":"т"}],"source":"scenario"}
+  "effects": {
+    "special_engine_overloaded": {
+      "name": "Drag Drives",
+      "ingredients": {
+        "iron": 5,
+        "hybridcapacitors": 3,
+        "securityfirmware": 1
+      },
+      "display_name": "Увеличение тяги"
+    },
+    "special_fsd_heavy": {
+      "name": "Mass Manager",
+      "ingredients": {
+        "disruptedwakeechoes": 5,
+        "galvanisingalloys": 3,
+        "hyperspacetrajectories": 1
+      },
+      "display_name": "Увеличение оптимальной массы"
+    },
+    "special_powerplant_highcharge": {
+      "name": "Monstered",
+      "ingredients": {
+        "gridresistors": 5,
+        "polymercapacitors": 1,
+        "vanadium": 3
+      },
+      "display_name": "Дополнительная мощность"
+    },
+    "special_incendiary_rounds": {
+      "name": "Incendiary rounds",
+      "ingredients": {
+        "heatconductionwiring": 5,
+        "phasealloys": 3,
+        "phosphorus": 5,
+        "sulphur": 5
+      },
+      "display_name": "Зажигательные снаряды"
+    },
+    "special_weapon_damage": {
+      "name": "Oversized",
+      "ingredients": {
+        "mechanicalcomponents": 3,
+        "mechanicalscrap": 5,
+        "ruthenium": 1
+      },
+      "display_name": "Повышенный урон"
+    },
+    "special_shieldbooster_chunky": {
+      "name": "Super Capacitors",
+      "ingredients": {
+        "cadmium": 2,
+        "compactcomposites": 5,
+        "shielddensityreports": 3
+      },
+      "display_name": "Увеличение прочности щита"
+    },
+    "special_corrosive_shell": {
+      "name": "Corrosive shell",
+      "ingredients": {
+        "arsenic": 3,
+        "chemicalstorageunits": 5,
+        "precipitatedalloys": 4
+      },
+      "display_name": "Коррозионные снаряды"
+    },
+    "special_auto_loader": {
+      "name": "Auto loader",
+      "ingredients": {
+        "highdensitycomposites": 3,
+        "mechanicalcomponents": 3,
+        "mechanicalequipment": 4
+      },
+      "display_name": "Автозаряжание"
+    },
+    "special_powerdistributor_fast": {
+      "name": "Super Conduits",
+      "ingredients": {
+        "heatresistantceramics": 3,
+        "phosphorus": 5,
+        "securityfirmware": 1
+      },
+      "display_name": "Ускоренная зарядка"
+    }
   },
-  "material_categories":{
-    "Raw":["chromium","selenium","cadmium","iron","arsenic","phosphorus","manganese"],
-    "Encoded":["legacyfirmware","consumerfirmware","industrialfirmware","securityfirmware","disruptedwakeechoes","hyperspacetrajectories","dataminedwake","wakesolutions"],
-    "Manufactured":["mechanicalequipment","mechanicalcomponents","configurablecomponents","pharmaceuticalisolators","hybridcapacitors","chemicalprocessors","chemicaldistillery","chemicalmanipulators","galvanisingalloys"]
+  "engineers": {
+    "Felicity Farseer": {
+      "system": "Deciat",
+      "base": "Farseer Inc",
+      "unlock": "Ранг разведки Scout, вклад 1 Meta-Alloys",
+      "source": "https://inara.cz/elite/engineer/1/"
+    },
+    "Professor Palin": {
+      "system": "Arque",
+      "base": "Abel Laboratory",
+      "unlock": "Знакомство через Марко Квента, удаление от начала карьеры на 5 000 св. лет, вклад 25 Sensor Fragments",
+      "source": "https://inara.cz/elite/engineer/3/"
+    },
+    "Chloe Sedesi": {
+      "system": "Shenve",
+      "base": "Cinder Dock",
+      "source": "https://inara.cz/elite/engineer/25/"
+    },
+    "Mel Brandon": {
+      "system": "Luchtaine",
+      "base": "The Brig",
+      "source": "https://inara.cz/elite/engineer/22/"
+    },
+    "Marco Qwent": {
+      "source": "Journal · EngineerCraft"
+    },
+    "Tod 'The Blaster' McQuinn": {
+      "source": "Journal · EngineerCraft"
+    },
+    "Broo Tarquin": {
+      "source": "Journal · EngineerCraft"
+    },
+    "Hera Tani": {
+      "source": "Journal · EngineerCraft"
+    },
+    "Liz Ryder": {
+      "source": "Journal · EngineerCraft"
+    },
+    "Didi Vatermann": {
+      "source": "Journal · EngineerCraft"
+    },
+    "Selene Jean": {
+      "source": "Journal · EngineerCraft"
+    },
+    "Lei Cheung": {
+      "source": "Journal · EngineerCraft"
+    },
+    "The Dweller": {
+      "source": "Journal · EngineerCraft"
+    }
+  },
+  "comparisons": {
+    "int_hyperdrive_overcharge_size5_class5": {
+      "blueprint": "FSD_LongRange",
+      "from_grade": 4,
+      "from_effect": null,
+      "to_grade": 5,
+      "to_effect": "special_fsd_heavy",
+      "rows": [
+        {
+          "label": "Оптимальная масса",
+          "before": 1703.75,
+          "after": 1894.1,
+          "unit": "т"
+        },
+        {
+          "label": "Масса модуля",
+          "before": 25,
+          "after": 26,
+          "unit": "т"
+        }
+      ],
+      "source": "scenario"
+    }
+  },
+  "material_categories": {
+    "Raw": [
+      "chromium",
+      "selenium",
+      "cadmium",
+      "iron",
+      "arsenic",
+      "phosphorus",
+      "manganese",
+      "vanadium",
+      "germanium",
+      "sulphur",
+      "zirconium",
+      "ruthenium",
+      "carbon",
+      "tin",
+      "mercury",
+      "niobium",
+      "zinc",
+      "nickel"
+    ],
+    "Encoded": [
+      "legacyfirmware",
+      "consumerfirmware",
+      "industrialfirmware",
+      "securityfirmware",
+      "disruptedwakeechoes",
+      "hyperspacetrajectories",
+      "dataminedwake",
+      "wakesolutions",
+      "embeddedfirmware",
+      "emissiondata",
+      "archivedemissiondata",
+      "scrambledemissiondata",
+      "shieldsoakanalysis",
+      "shielddensityreports",
+      "shieldcyclerecordings"
+    ],
+    "Manufactured": [
+      "mechanicalequipment",
+      "mechanicalcomponents",
+      "configurablecomponents",
+      "pharmaceuticalisolators",
+      "hybridcapacitors",
+      "chemicalprocessors",
+      "chemicaldistillery",
+      "chemicalmanipulators",
+      "galvanisingalloys",
+      "gridresistors",
+      "polymercapacitors",
+      "conductiveceramics",
+      "heatdispersionplate",
+      "mechanicalscrap",
+      "phasealloys",
+      "heatconductionwiring",
+      "fedproprietarycomposites",
+      "militarysupercapacitors",
+      "conductivepolymers",
+      "protoheatradiators",
+      "heatvanes",
+      "heatexchangers",
+      "highdensitycomposites",
+      "shieldemitters",
+      "wornshieldemitters",
+      "salvagedalloys",
+      "refinedfocuscrystals",
+      "electrochemicalarrays",
+      "conductivecomponents",
+      "focuscrystals",
+      "shieldingsensors",
+      "compactcomposites",
+      "chemicalstorageunits",
+      "precipitatedalloys",
+      "heatresistantceramics",
+      "exquisitefocuscrystals"
+    ]
+  },
+  "material_grades": {
+    "arsenic": 2,
+    "cadmium": 3,
+    "carbon": 1,
+    "chromium": 2,
+    "germanium": 2,
+    "iron": 1,
+    "manganese": 2,
+    "mercury": 3,
+    "nickel": 1,
+    "niobium": 3,
+    "phosphorus": 1,
+    "ruthenium": 4,
+    "selenium": 4,
+    "sulphur": 1,
+    "tin": 3,
+    "vanadium": 2,
+    "zinc": 2,
+    "zirconium": 2,
+    "archivedemissiondata": 2,
+    "consumerfirmware": 2,
+    "dataminedwake": 5,
+    "disruptedwakeechoes": 1,
+    "embeddedfirmware": 5,
+    "emissiondata": 3,
+    "hyperspacetrajectories": 4,
+    "industrialfirmware": 3,
+    "legacyfirmware": 1,
+    "scrambledemissiondata": 1,
+    "securityfirmware": 4,
+    "shieldcyclerecordings": 1,
+    "shielddensityreports": 3,
+    "shieldsoakanalysis": 2,
+    "wakesolutions": 3,
+    "chemicaldistillery": 3,
+    "chemicalmanipulators": 4,
+    "chemicalprocessors": 2,
+    "chemicalstorageunits": 1,
+    "compactcomposites": 1,
+    "conductiveceramics": 3,
+    "conductivecomponents": 2,
+    "conductivepolymers": 4,
+    "configurablecomponents": 4,
+    "electrochemicalarrays": 3,
+    "exquisitefocuscrystals": 5,
+    "fedproprietarycomposites": 4,
+    "focuscrystals": 3,
+    "galvanisingalloys": 2,
+    "gridresistors": 1,
+    "heatconductionwiring": 1,
+    "heatdispersionplate": 2,
+    "heatexchangers": 3,
+    "heatresistantceramics": 2,
+    "heatvanes": 4,
+    "highdensitycomposites": 3,
+    "hybridcapacitors": 2,
+    "mechanicalcomponents": 3,
+    "mechanicalequipment": 2,
+    "mechanicalscrap": 1,
+    "militarysupercapacitors": 5,
+    "pharmaceuticalisolators": 5,
+    "phasealloys": 3,
+    "polymercapacitors": 4,
+    "precipitatedalloys": 3,
+    "protoheatradiators": 5,
+    "refinedfocuscrystals": 4,
+    "salvagedalloys": 1,
+    "shieldemitters": 2,
+    "shieldingsensors": 3,
+    "wornshieldemitters": 1
+  },
+  "gathering": {
+    "chromium": "Сбор на поверхности по наблюдаемому составу тела.",
+    "selenium": "Сбор на поверхности по наблюдаемому составу тела.",
+    "cadmium": "Сбор на поверхности по наблюдаемому составу тела.",
+    "iron": "Сбор на поверхности по наблюдаемому составу тела.",
+    "arsenic": "Сбор на поверхности по наблюдаемому составу тела.",
+    "mechanicalcomponents": "Обломки транспортов и сигналы после боя.",
+    "configurablecomponents": "Обломки транспортов и сигналы после боя.",
+    "pharmaceuticalisolators": "Сигналы высокого уровня при вспышке эпидемии и награды миссий.",
+    "hybridcapacitors": "Обломки военных и служебных кораблей, сигналы, награды миссий.",
+    "chemicalmanipulators": "Обломки транспортов, наземные точки интереса и сигналы рассредоточения конвоя.",
+    "galvanisingalloys": "Обломки боевых кораблей, сигналы и награды миссий.",
+    "legacyfirmware": "Сканирование точек данных и награды миссий.",
+    "consumerfirmware": "Сканирование точек данных и награды миссий.",
+    "industrialfirmware": "Сканирование точек данных и награды миссий.",
+    "securityfirmware": "Сканирование точек данных и награды миссий.",
+    "disruptedwakeechoes": "Сканирование высокоэнергетических следов сканером следа РСД.",
+    "hyperspacetrajectories": "Сканирование высокоэнергетических следов сканером следа РСД.",
+    "dataminedwake": "Сканирование высокоэнергетических следов сканером следа РСД."
   }
 }

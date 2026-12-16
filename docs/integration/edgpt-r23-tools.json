@@ -3802,6 +3802,2074 @@
         "openWorldHint": false
       },
       "outputSchemaRef": "GuidanceState"
+    },
+    "edgpt_list_engineering_plans": {
+      "name": "edgpt_list_engineering_plans",
+      "description": "List local plans for the current Live commander/save, highest priority first. Requires edgpt_game. Returns the current HUD focus and its revision. Follow next_cursor with identical filters. Restart on stale_cursor.",
+      "inputSchema": {
+        "properties": {
+          "ship_id": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Ship Id"
+          },
+          "statuses": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "draft",
+                    "active",
+                    "paused",
+                    "blocked",
+                    "revalidating",
+                    "completed",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Statuses"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "edgpt_list_engineering_plansArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$defs": {
+          "Header": {
+            "additionalProperties": false,
+            "properties": {
+              "plan_id": {
+                "title": "Plan Id",
+                "type": "string"
+              },
+              "revision": {
+                "title": "Revision",
+                "type": "integer"
+              },
+              "title": {
+                "title": "Title",
+                "type": "string"
+              },
+              "ship_id": {
+                "title": "Ship Id",
+                "type": "string"
+              },
+              "priority": {
+                "title": "Priority",
+                "type": "integer"
+              },
+              "status": {
+                "enum": [
+                  "draft",
+                  "active",
+                  "paused",
+                  "blocked",
+                  "revalidating",
+                  "completed",
+                  "cancelled"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "catalog_version": {
+                "title": "Catalog Version",
+                "type": "string"
+              },
+              "reserve_held": {
+                "title": "Reserve Held",
+                "type": "boolean"
+              },
+              "selected": {
+                "title": "Selected",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "plan_id",
+              "revision",
+              "title",
+              "ship_id",
+              "priority",
+              "status",
+              "catalog_version",
+              "reserve_held",
+              "selected"
+            ],
+            "title": "Header",
+            "type": "object"
+          },
+          "Metadata": {
+            "properties": {
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "generated_at": {
+                "title": "Generated At",
+                "type": "string"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revision"
+              },
+              "completeness": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "title": "Completeness",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "source_time",
+              "observed_at",
+              "generated_at",
+              "revision",
+              "completeness",
+              "limitations"
+            ],
+            "title": "Metadata",
+            "type": "object"
+          },
+          "PlanList": {
+            "additionalProperties": false,
+            "properties": {
+              "plans": {
+                "items": {
+                  "$ref": "#/$defs/Header"
+                },
+                "title": "Plans",
+                "type": "array"
+              },
+              "focused_plan_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Focused Plan Id"
+              },
+              "focus_revision": {
+                "title": "Focus Revision",
+                "type": "integer"
+              },
+              "next_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Next Cursor"
+              }
+            },
+            "required": [
+              "plans",
+              "focused_plan_id",
+              "focus_revision",
+              "next_cursor"
+            ],
+            "title": "PlanList",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/PlanList"
+          },
+          "meta": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "error": {
+            "default": null,
+            "title": "Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Result[PlanList]",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    "edgpt_get_engineering_options": {
+      "name": "edgpt_get_engineering_options",
+      "description": "Read compatible blueprint IDs, grades, effects and candidate engineer access for an owned ship and Journal slot. Use edgpt_get_ship or edgpt_get_fleet to identify a ship. Pass the module symbol, catalog version and snapshot ID into the target. An empty list has a reason. Requires edgpt_game.",
+      "inputSchema": {
+        "properties": {
+          "ship_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Ship Id",
+            "type": "string"
+          },
+          "slot_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Slot Id",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ship_id",
+          "slot_id"
+        ],
+        "title": "edgpt_get_engineering_optionsArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$defs": {
+          "Engineer": {
+            "additionalProperties": false,
+            "properties": {
+              "system": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "System"
+              },
+              "base": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Base"
+              },
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "unlock": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Unlock"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "max_grade": {
+                "description": "Highest grade verified in this catalog for this specialization. Actual capability may be higher.",
+                "title": "Max Grade",
+                "type": "integer"
+              },
+              "rank": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Rank"
+              },
+              "access": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Access"
+              }
+            },
+            "required": [
+              "source",
+              "name",
+              "max_grade",
+              "rank",
+              "access"
+            ],
+            "title": "Engineer",
+            "type": "object"
+          },
+          "Metadata": {
+            "properties": {
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "generated_at": {
+                "title": "Generated At",
+                "type": "string"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revision"
+              },
+              "completeness": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "title": "Completeness",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "source_time",
+              "observed_at",
+              "generated_at",
+              "revision",
+              "completeness",
+              "limitations"
+            ],
+            "title": "Metadata",
+            "type": "object"
+          },
+          "Option": {
+            "additionalProperties": false,
+            "properties": {
+              "blueprint_id": {
+                "title": "Blueprint Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "grades": {
+                "items": {
+                  "type": "integer"
+                },
+                "title": "Grades",
+                "type": "array"
+              },
+              "effects": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Effects",
+                "type": "array"
+              },
+              "effect_labels": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "title": "Effect Labels",
+                "type": "object"
+              },
+              "engineers": {
+                "items": {
+                  "$ref": "#/$defs/Engineer"
+                },
+                "title": "Engineers",
+                "type": "array"
+              }
+            },
+            "required": [
+              "blueprint_id",
+              "name",
+              "grades",
+              "effects",
+              "effect_labels",
+              "engineers"
+            ],
+            "title": "Option",
+            "type": "object"
+          },
+          "Options": {
+            "additionalProperties": false,
+            "properties": {
+              "ship_id": {
+                "title": "Ship Id",
+                "type": "string"
+              },
+              "slot_id": {
+                "title": "Slot Id",
+                "type": "string"
+              },
+              "module_symbol": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Module Symbol"
+              },
+              "snapshot_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Snapshot Id"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "catalog_version": {
+                "title": "Catalog Version",
+                "type": "string"
+              },
+              "options": {
+                "items": {
+                  "$ref": "#/$defs/Option"
+                },
+                "title": "Options",
+                "type": "array"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reason"
+              },
+              "next_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Next Cursor"
+              }
+            },
+            "required": [
+              "ship_id",
+              "slot_id",
+              "module_symbol",
+              "snapshot_id",
+              "source_time",
+              "catalog_version",
+              "options",
+              "reason",
+              "next_cursor"
+            ],
+            "title": "Options",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/Options"
+          },
+          "meta": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "error": {
+            "default": null,
+            "title": "Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Result[Options]",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    "edgpt_get_engineering_plan": {
+      "name": "edgpt_get_engineering_plan",
+      "description": "Read a plan with configuration, material counts, progress or decision history in the current commander/save. Counts are individual units. Null stock/deficit is unknown. exact=false means needed is a partial sum. Repeat the same query with next_cursor. Requires edgpt_game.",
+      "inputSchema": {
+        "properties": {
+          "plan_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "section": {
+            "default": "configuration",
+            "enum": [
+              "configuration",
+              "materials",
+              "progress",
+              "history"
+            ],
+            "title": "Section",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "description": "Opaque continuation from an identical query. Restart on stale_cursor.",
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 20,
+            "description": "Maximum records or fragments per page, 1–50.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plan_id"
+        ],
+        "title": "edgpt_get_engineering_planArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$defs": {
+          "Comparison": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "before": {
+                "title": "Before",
+                "type": "number"
+              },
+              "after": {
+                "title": "After",
+                "type": "number"
+              },
+              "unit": {
+                "title": "Unit",
+                "type": "string"
+              }
+            },
+            "required": [
+              "label",
+              "before",
+              "after",
+              "unit"
+            ],
+            "title": "Comparison",
+            "type": "object"
+          },
+          "Details": {
+            "additionalProperties": false,
+            "properties": {
+              "plan": {
+                "$ref": "#/$defs/Header"
+              },
+              "section": {
+                "enum": [
+                  "configuration",
+                  "materials",
+                  "progress",
+                  "history"
+                ],
+                "title": "Section",
+                "type": "string"
+              },
+              "targets": {
+                "default": [],
+                "items": {
+                  "$ref": "#/$defs/Target"
+                },
+                "title": "Targets",
+                "type": "array"
+              },
+              "materials": {
+                "default": [],
+                "items": {
+                  "$ref": "#/$defs/Material"
+                },
+                "title": "Materials",
+                "type": "array"
+              },
+              "progress": {
+                "default": [],
+                "items": {
+                  "$ref": "#/$defs/Progress"
+                },
+                "title": "Progress",
+                "type": "array"
+              },
+              "history": {
+                "default": [],
+                "items": {
+                  "$ref": "#/$defs/History"
+                },
+                "title": "History",
+                "type": "array"
+              },
+              "needed": {
+                "title": "Needed",
+                "type": "integer"
+              },
+              "deficit": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Deficit"
+              },
+              "exact": {
+                "title": "Exact",
+                "type": "boolean"
+              },
+              "next_action": {
+                "title": "Next Action",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "next_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Next Cursor"
+              }
+            },
+            "required": [
+              "plan",
+              "section",
+              "needed",
+              "deficit",
+              "exact",
+              "next_action",
+              "source_time",
+              "next_cursor"
+            ],
+            "title": "Details",
+            "type": "object"
+          },
+          "Engineer": {
+            "additionalProperties": false,
+            "properties": {
+              "system": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "System"
+              },
+              "base": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Base"
+              },
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "unlock": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Unlock"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "max_grade": {
+                "description": "Highest grade verified in this catalog for this specialization. Actual capability may be higher.",
+                "title": "Max Grade",
+                "type": "integer"
+              },
+              "rank": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Rank"
+              },
+              "access": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Access"
+              }
+            },
+            "required": [
+              "source",
+              "name",
+              "max_grade",
+              "rank",
+              "access"
+            ],
+            "title": "Engineer",
+            "type": "object"
+          },
+          "Header": {
+            "additionalProperties": false,
+            "properties": {
+              "plan_id": {
+                "title": "Plan Id",
+                "type": "string"
+              },
+              "revision": {
+                "title": "Revision",
+                "type": "integer"
+              },
+              "title": {
+                "title": "Title",
+                "type": "string"
+              },
+              "ship_id": {
+                "title": "Ship Id",
+                "type": "string"
+              },
+              "priority": {
+                "title": "Priority",
+                "type": "integer"
+              },
+              "status": {
+                "enum": [
+                  "draft",
+                  "active",
+                  "paused",
+                  "blocked",
+                  "revalidating",
+                  "completed",
+                  "cancelled"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "catalog_version": {
+                "title": "Catalog Version",
+                "type": "string"
+              },
+              "reserve_held": {
+                "title": "Reserve Held",
+                "type": "boolean"
+              },
+              "selected": {
+                "title": "Selected",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "plan_id",
+              "revision",
+              "title",
+              "ship_id",
+              "priority",
+              "status",
+              "catalog_version",
+              "reserve_held",
+              "selected"
+            ],
+            "title": "Header",
+            "type": "object"
+          },
+          "History": {
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "enum": [
+                  "draft",
+                  "active",
+                  "paused",
+                  "blocked",
+                  "revalidating",
+                  "completed",
+                  "cancelled"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "reserve": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Reserve",
+                "type": "object"
+              },
+              "focus": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Focus"
+              },
+              "revision": {
+                "title": "Revision",
+                "type": "integer"
+              },
+              "op": {
+                "title": "Op",
+                "type": "string"
+              },
+              "time": {
+                "title": "Time",
+                "type": "string"
+              },
+              "catalog_version": {
+                "title": "Catalog Version",
+                "type": "string"
+              },
+              "targets": {
+                "items": {
+                  "$ref": "#/$defs/Target"
+                },
+                "title": "Targets",
+                "type": "array"
+              }
+            },
+            "required": [
+              "status",
+              "reserve",
+              "focus",
+              "revision",
+              "op",
+              "time",
+              "catalog_version",
+              "targets"
+            ],
+            "title": "History",
+            "type": "object"
+          },
+          "Material": {
+            "additionalProperties": false,
+            "properties": {
+              "grade": {
+                "title": "Grade",
+                "type": "integer"
+              },
+              "inventory_limit": {
+                "title": "Inventory Limit",
+                "type": "integer"
+              },
+              "gathering": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Gathering"
+              },
+              "material_id": {
+                "title": "Material Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "category": {
+                "title": "Category",
+                "type": "string"
+              },
+              "needed": {
+                "title": "Needed",
+                "type": "integer"
+              },
+              "stock": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Stock"
+              },
+              "other_reserve": {
+                "title": "Other Reserve",
+                "type": "integer"
+              },
+              "available": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Available"
+              },
+              "deficit": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Deficit"
+              }
+            },
+            "required": [
+              "grade",
+              "inventory_limit",
+              "gathering",
+              "material_id",
+              "name",
+              "category",
+              "needed",
+              "stock",
+              "other_reserve",
+              "available",
+              "deficit"
+            ],
+            "title": "Material",
+            "type": "object"
+          },
+          "Metadata": {
+            "properties": {
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "generated_at": {
+                "title": "Generated At",
+                "type": "string"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revision"
+              },
+              "completeness": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "title": "Completeness",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "source_time",
+              "observed_at",
+              "generated_at",
+              "revision",
+              "completeness",
+              "limitations"
+            ],
+            "title": "Metadata",
+            "type": "object"
+          },
+          "Progress": {
+            "additionalProperties": false,
+            "properties": {
+              "ingredients": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Ingredients",
+                "type": "object"
+              },
+              "comparison": {
+                "items": {
+                  "$ref": "#/$defs/Comparison"
+                },
+                "title": "Comparison",
+                "type": "array"
+              },
+              "slot_id": {
+                "title": "Slot Id",
+                "type": "string"
+              },
+              "engineer": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Engineer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "current_grade": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Current Grade"
+              },
+              "current_effect": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Current Effect"
+              },
+              "reasons": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Reasons",
+                "type": "array"
+              }
+            },
+            "required": [
+              "ingredients",
+              "comparison",
+              "slot_id",
+              "engineer",
+              "current_grade",
+              "current_effect",
+              "reasons"
+            ],
+            "title": "Progress",
+            "type": "object"
+          },
+          "Target": {
+            "additionalProperties": false,
+            "properties": {
+              "slot_id": {
+                "maxLength": 256,
+                "minLength": 1,
+                "title": "Slot Id",
+                "type": "string"
+              },
+              "expected_module_symbol": {
+                "maxLength": 256,
+                "minLength": 1,
+                "title": "Expected Module Symbol",
+                "type": "string"
+              },
+              "blueprint_id": {
+                "maxLength": 256,
+                "minLength": 1,
+                "title": "Blueprint Id",
+                "type": "string"
+              },
+              "grade": {
+                "maximum": 5,
+                "minimum": 1,
+                "title": "Grade",
+                "type": "integer"
+              },
+              "experimental_effect_id": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Omit to retain the observed compatible effect. Null explicitly requests no effect.",
+                "title": "Experimental Effect Id"
+              },
+              "snapshot_id": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Snapshot Id"
+              },
+              "engineer": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Engineer"
+              }
+            },
+            "required": [
+              "slot_id",
+              "expected_module_symbol",
+              "blueprint_id",
+              "grade"
+            ],
+            "title": "Target",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/Details"
+          },
+          "meta": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "error": {
+            "default": null,
+            "title": "Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Result[Details]",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    "edgpt_change_engineering_plan": {
+      "name": "edgpt_change_engineering_plan",
+      "description": "Propose one local change to a Live engineering plan. Requires edgpt_game and edgpt_engineering_plan_write and one local decision. Create defaults to a draft. For immediate activation set activate=true. To select also set select_for_guidance=true and expected_focus_revision from list. edit_targets replaces all targets. Use expected_revision from details. Pause holds reserve, release_reserve releases a paused plan's allocation, resume rechecks it, cancel releases it. Retry identical body and key after lost response. Re-read on conflict. Denial, timeout or revoked permission leaves the plan intact. Never changes the game or navigation.",
+      "inputSchema": {
+        "properties": {
+          "idempotency_key": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "change": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "select_for_guidance": {
+                    "default": false,
+                    "title": "Select For Guidance",
+                    "type": "boolean"
+                  },
+                  "expected_focus_revision": {
+                    "anyOf": [
+                      {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Expected Focus Revision"
+                  },
+                  "catalog_version": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "title": "Catalog Version",
+                    "type": "string"
+                  },
+                  "targets": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "slot_id": {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "title": "Slot Id",
+                          "type": "string"
+                        },
+                        "expected_module_symbol": {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "title": "Expected Module Symbol",
+                          "type": "string"
+                        },
+                        "blueprint_id": {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "title": "Blueprint Id",
+                          "type": "string"
+                        },
+                        "grade": {
+                          "maximum": 5,
+                          "minimum": 1,
+                          "title": "Grade",
+                          "type": "integer"
+                        },
+                        "experimental_effect_id": {
+                          "anyOf": [
+                            {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "description": "Omit to retain the observed compatible effect. Null explicitly requests no effect.",
+                          "title": "Experimental Effect Id"
+                        },
+                        "snapshot_id": {
+                          "anyOf": [
+                            {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "title": "Snapshot Id"
+                        },
+                        "engineer": {
+                          "anyOf": [
+                            {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "title": "Engineer"
+                        }
+                      },
+                      "required": [
+                        "slot_id",
+                        "expected_module_symbol",
+                        "blueprint_id",
+                        "grade"
+                      ],
+                      "title": "Target",
+                      "type": "object"
+                    },
+                    "maxItems": 64,
+                    "minItems": 1,
+                    "title": "Targets",
+                    "type": "array"
+                  },
+                  "op": {
+                    "const": "create",
+                    "title": "Op",
+                    "type": "string"
+                  },
+                  "ship_id": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "title": "Ship Id",
+                    "type": "string"
+                  },
+                  "title": {
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "title": "Title",
+                    "type": "string"
+                  },
+                  "priority": {
+                    "default": 0,
+                    "maximum": 100,
+                    "minimum": 0,
+                    "title": "Priority",
+                    "type": "integer"
+                  },
+                  "activate": {
+                    "default": false,
+                    "title": "Activate",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "catalog_version",
+                  "targets",
+                  "op",
+                  "ship_id",
+                  "title"
+                ],
+                "title": "Create",
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "catalog_version": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "title": "Catalog Version",
+                    "type": "string"
+                  },
+                  "targets": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "slot_id": {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "title": "Slot Id",
+                          "type": "string"
+                        },
+                        "expected_module_symbol": {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "title": "Expected Module Symbol",
+                          "type": "string"
+                        },
+                        "blueprint_id": {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "title": "Blueprint Id",
+                          "type": "string"
+                        },
+                        "grade": {
+                          "maximum": 5,
+                          "minimum": 1,
+                          "title": "Grade",
+                          "type": "integer"
+                        },
+                        "experimental_effect_id": {
+                          "anyOf": [
+                            {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "description": "Omit to retain the observed compatible effect. Null explicitly requests no effect.",
+                          "title": "Experimental Effect Id"
+                        },
+                        "snapshot_id": {
+                          "anyOf": [
+                            {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "title": "Snapshot Id"
+                        },
+                        "engineer": {
+                          "anyOf": [
+                            {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "title": "Engineer"
+                        }
+                      },
+                      "required": [
+                        "slot_id",
+                        "expected_module_symbol",
+                        "blueprint_id",
+                        "grade"
+                      ],
+                      "title": "Target",
+                      "type": "object"
+                    },
+                    "maxItems": 64,
+                    "minItems": 1,
+                    "title": "Targets",
+                    "type": "array"
+                  },
+                  "plan_id": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "title": "Plan Id",
+                    "type": "string"
+                  },
+                  "expected_revision": {
+                    "minimum": 1,
+                    "title": "Expected Revision",
+                    "type": "integer"
+                  },
+                  "op": {
+                    "const": "edit_targets",
+                    "title": "Op",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "catalog_version",
+                  "targets",
+                  "plan_id",
+                  "expected_revision",
+                  "op"
+                ],
+                "title": "Edit",
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "select_for_guidance": {
+                    "default": false,
+                    "title": "Select For Guidance",
+                    "type": "boolean"
+                  },
+                  "expected_focus_revision": {
+                    "anyOf": [
+                      {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Expected Focus Revision"
+                  },
+                  "plan_id": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "title": "Plan Id",
+                    "type": "string"
+                  },
+                  "expected_revision": {
+                    "minimum": 1,
+                    "title": "Expected Revision",
+                    "type": "integer"
+                  },
+                  "op": {
+                    "const": "activate",
+                    "title": "Op",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "plan_id",
+                  "expected_revision",
+                  "op"
+                ],
+                "title": "Activate",
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "plan_id": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "title": "Plan Id",
+                    "type": "string"
+                  },
+                  "expected_revision": {
+                    "minimum": 1,
+                    "title": "Expected Revision",
+                    "type": "integer"
+                  },
+                  "op": {
+                    "const": "select",
+                    "title": "Op",
+                    "type": "string"
+                  },
+                  "expected_focus_revision": {
+                    "minimum": 0,
+                    "title": "Expected Focus Revision",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "plan_id",
+                  "expected_revision",
+                  "op",
+                  "expected_focus_revision"
+                ],
+                "title": "Select",
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "plan_id": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "title": "Plan Id",
+                    "type": "string"
+                  },
+                  "expected_revision": {
+                    "minimum": 1,
+                    "title": "Expected Revision",
+                    "type": "integer"
+                  },
+                  "op": {
+                    "enum": [
+                      "pause",
+                      "resume",
+                      "cancel",
+                      "release_reserve"
+                    ],
+                    "title": "Op",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "plan_id",
+                  "expected_revision",
+                  "op"
+                ],
+                "title": "Transition",
+                "type": "object"
+              }
+            ],
+            "title": "Change"
+          }
+        },
+        "required": [
+          "idempotency_key",
+          "change"
+        ],
+        "title": "edgpt_change_engineering_planArguments",
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$defs": {
+          "Metadata": {
+            "properties": {
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Time"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Observed At"
+              },
+              "generated_at": {
+                "title": "Generated At",
+                "type": "string"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revision"
+              },
+              "completeness": {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "title": "Completeness",
+                "type": "string"
+              },
+              "limitations": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limitations",
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "source_time",
+              "observed_at",
+              "generated_at",
+              "revision",
+              "completeness",
+              "limitations"
+            ],
+            "title": "Metadata",
+            "type": "object"
+          },
+          "Receipt": {
+            "additionalProperties": false,
+            "properties": {
+              "receipt_id": {
+                "title": "Receipt Id",
+                "type": "string"
+              },
+              "plan_id": {
+                "title": "Plan Id",
+                "type": "string"
+              },
+              "revision": {
+                "title": "Revision",
+                "type": "integer"
+              },
+              "status": {
+                "enum": [
+                  "draft",
+                  "active",
+                  "paused",
+                  "blocked",
+                  "revalidating",
+                  "completed",
+                  "cancelled"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "focused_plan_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Focused Plan Id"
+              },
+              "focus_revision": {
+                "title": "Focus Revision",
+                "type": "integer"
+              },
+              "reserve_held": {
+                "title": "Reserve Held",
+                "type": "boolean"
+              },
+              "needed": {
+                "title": "Needed",
+                "type": "integer"
+              },
+              "exact": {
+                "title": "Exact",
+                "type": "boolean"
+              },
+              "deficit": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Deficit"
+              },
+              "next_action": {
+                "title": "Next Action",
+                "type": "string"
+              }
+            },
+            "required": [
+              "receipt_id",
+              "plan_id",
+              "revision",
+              "status",
+              "focused_plan_id",
+              "focus_revision",
+              "reserve_held",
+              "needed",
+              "exact",
+              "deficit",
+              "next_action"
+            ],
+            "title": "Receipt",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "schema_version": {
+            "const": "1",
+            "default": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/Receipt"
+          },
+          "meta": {
+            "$ref": "#/$defs/Metadata"
+          },
+          "error": {
+            "default": null,
+            "title": "Error",
+            "type": "null"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Result[Receipt]",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
     }
   },
   "outputSchemas": {
@@ -5378,6 +7446,39 @@
     },
     "edgpt_cancel_guidance": {
       "target_id": "22222222222222222222222222222222"
+    },
+    "edgpt_list_engineering_plans": {
+      "statuses": [
+        "active",
+        "paused"
+      ]
+    },
+    "edgpt_get_engineering_options": {
+      "ship_id": "42",
+      "slot_id": "FrameShiftDrive"
+    },
+    "edgpt_get_engineering_plan": {
+      "plan_id": "from_list",
+      "section": "materials"
+    },
+    "edgpt_change_engineering_plan": {
+      "idempotency_key": "example-cmd-42",
+      "change": {
+        "op": "create",
+        "title": "Перехватчик",
+        "ship_id": "42",
+        "catalog_version": "live-18.08-r2",
+        "targets": [
+          {
+            "slot_id": "FrameShiftDrive",
+            "expected_module_symbol": "int_hyperdrive_overcharge_size5_class5",
+            "blueprint_id": "FSD_LongRange",
+            "grade": 5,
+            "experimental_effect_id": "special_fsd_heavy",
+            "snapshot_id": "from_options"
+          }
+        ]
+      }
     }
   }
 }
