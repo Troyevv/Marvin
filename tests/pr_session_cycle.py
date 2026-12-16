@@ -102,6 +102,26 @@ def exercise(root, crash):
             time.sleep(.25)
         raise AssertionError('No panel for ' + profile.name)
 
+    def check_gateway(status):
+        import httpx
+
+        assert status["onboarding"]["local_ready"]
+        process = psutil.Process(status["pid"])
+        assert any(c.status == psutil.CONN_LISTEN and c.laddr == ("127.0.0.1", port)
+                   for c in process.net_connections(kind="tcp"))
+        with httpx.Client(trust_env=False, headers={"Accept": "application/json, text/event-stream"}) as client:
+            def request(method, **params):
+                reply = client.post(f"http://127.0.0.1:{port}/mcp", json=dict(
+                    jsonrpc="2.0", method=method, id=1, params=params))
+                reply.raise_for_status()
+                return reply.json()["result"]
+
+            request("initialize", protocolVersion="2025-11-25", capabilities={},
+                    clientInfo=dict(name="handoff-test", version="1"))
+            assert "marvin_get_status" in {tool["name"] for tool in request("tools/list")["tools"]}
+            result = request("tools/call", name="marvin_get_status", arguments={})
+            assert not result.get("isError"), result.get("structuredContent", {}).get("code")
+
     # Simulate the capability shipped in a current Portable archive.
     from marvin.pr_testing import isolation
     import shutil
@@ -121,6 +141,8 @@ def exercise(root, crash):
             return
         profile, = session.ROOT.glob('session-*/profile')
         status = await_status(profile)
+        assert processes[0].wait(timeout=10) == 0
+        check_gateway(status)
         offline = len(seen) == 1
         assert ('без туннеля' in message) == offline
         assert status['settings']['tunnel_id'] == ('' if offline else 'tunnel_fixture')
@@ -145,6 +167,7 @@ def exercise(root, crash):
     try:
         start_product(port)
         original = await_status(tx.PROFILE)
+        check_gateway(original)
         assert original['updates']['channel'] == 'Preview'
         token = (tx.DATA/'test-panel').read_text()
         with (tx.exclusive(session.ROOT/'session.lock'),
@@ -156,6 +179,7 @@ def exercise(root, crash):
                 if not crash or 'заверш' not in str(exc):
                     raise
         restored = await_status(tx.PROFILE)
+        check_gateway(restored)
         assert restored['pid'] != original['pid']
         assert restored['updates']['channel'] == 'Preview'
         assert restored['settings'] == original['settings']

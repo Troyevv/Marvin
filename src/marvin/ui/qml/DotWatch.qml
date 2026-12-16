@@ -105,7 +105,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 title: "Steam"
                 description: Categories.steamState(page.snapshot.steam, Date.now()) +
-                    " · События в брифинге. Инициативные уведомления настраиваются отдельно."
+                    " · Сводка в каждом брифинге. Инициативные уведомления настраиваются отдельно."
                 Switcher {
                     objectName: "dotMonitorSteam"
                     checked: !!page.prefs.steam_briefing

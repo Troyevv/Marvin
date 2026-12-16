@@ -112,6 +112,8 @@ class BootstrapTest(unittest.TestCase):
             self.fail("Runtime did not acknowledge shutdown or exit")
 
     def test_single_instance_ui_loss_and_jobs(self):
+        self.assertEqual(self.status["mcp"], "listening")
+        self.assertTrue(self.status["onboarding"]["local_ready"])
         pid = self.status["pid"]
         ui = self.status["ui_pid"]
         self.assertTrue(ui)

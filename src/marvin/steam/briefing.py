@@ -197,21 +197,24 @@ def overview(db, c, rights, now):
 
 def project(db, c, device, start, end, now, grants, findings, excluded):
     deadlines = [end + sync.DAY]
+    observations = []
 
-    # One read for the whole collection. Apply the same source, region and TTL keys as sync.status.
+    # Use the same profile, region and TTL keys as sync.status. Never date a fact by the UI read.
     current = {
-        (scope, source, app, region): due
-        for scope, source, app, region, due in db.execute(
-            "SELECT scope,source,app,region,due FROM sync WHERE scope=? AND state='fresh' AND due>?",
+        (scope, source, app, region): (due, observed)
+        for scope, source, app, region, due, observed in db.execute(
+            """SELECT scope,source,app,region,due,observed FROM sync
+               WHERE scope=? AND state='fresh' AND due>? AND observed IS NOT NULL""",
             (c.scope, now),
         )
     }
 
     def fresh(source, app=0):
-        due = current.get(sync.key(c, source, app))
-        if not due or not getattr(c.profile, source, True):
+        record = current.get(sync.key(c, source, app))
+        if not record or not getattr(c.profile, source, True):
             return False
-        deadlines.append(due)
+        deadlines.append(record[0])
+        observations.append(record[1])
         return True
 
     def finding(key, right):
@@ -226,8 +229,10 @@ def project(db, c, device, start, end, now, grants, findings, excluded):
             return item
 
     p = c.profile
-    owned = sync.members(db, c, "library") if grants.get(LIBRARY) and fresh("library") else {}
-    wishes = sync.members(db, c, "wishlist") if grants.get(WISHLIST) and fresh("wishlist") else {}
+    library = grants.get(LIBRARY) and fresh("library")
+    wishlist = grants.get(WISHLIST) and fresh("wishlist")
+    owned = sync.members(db, c, "library") if library else {}
+    wishes = sync.members(db, c, "wishlist") if wishlist else {}
     titles = {a: json.loads(r["body"]).get("title") for a, r in owned.items()}
     cards = {}
     if p.store:
@@ -266,81 +271,116 @@ def project(db, c, device, start, end, now, grants, findings, excluded):
             extra = " · Dot — " + short(note["title"]) if note else ""
             releases.append((released, f"{title(app)} — {label}{extra}"))
             covered.add(app)
+        if app not in wishes or not row["price"]:
+            continue
+        price = Price.model_validate_json(row["price"])
         change = meta.get("change")
-        if (
-            app not in wishes
-            or not change
-            or row["baseline"] != c.generation
-            or not row["price"]
+        if change and (
+            row["baseline"] != c.generation
             or not start < change["at"] <= end
             or wishes[app]["since"] > change["at"]
             or change["source_id"] in excluded
         ):
-            continue
-        price = Price.model_validate_json(row["price"])
-        old = change["previous"]
-        delta = price.current.minor - old
-        if not change["discount"] and (not old or abs(delta) * 10 < old):
-            continue
-        label = (
-            f"−{price.discount_pct} %"
-            if change["discount"]
-            else ("Цена снизилась" if delta < 0 else "Цена выросла")
-        )
-        text = f"{title(app)} · {label} · {money(price.current)}"
+            change = None
+        offers.append((price, app, change))
+
+    counts = []
+    if wishlist:
+        counts.append(f"В желаемом · {len(wishes)}")
+        if wishes and p.store:
+            counts.append(f"цены · {len(offers)} из {len(wishes)}")
+            sales = sum(bool(price.discount_pct) for price, _, _ in offers)
+            if sales:
+                counts.append(f"со скидкой · {sales}")
+    if library:
+        counts.append(f"В библиотеке · {len(owned)}")
+    if counts:
+        lines.append("   ".join(counts))
+    lines.extend(text for _, text in sorted(releases, reverse=True)[:2])
+
+    def rank(offer):
+        price, app, change = offer
+        return price.discount_pct or 0, change["at"] if change else 0, -app
+
+    best = []
+    for price, app, change in sorted(offers, key=rank, reverse=True)[:2]:
+        parts = [title(app)]
+        if price.discount_pct:
+            parts.append(f"−{price.discount_pct} %")
+        if change and price.current.minor != change["previous"]:
+            old = price.current.model_copy(update={"minor": change["previous"]})
+            direction = "Цена снизилась" if price.current.minor < old.minor else "Цена выросла"
+            parts.append(f"{direction} с {money(old)} до {money(price.current)}")
+        else:
+            parts.append(money(price.current))
+        text = " · ".join(parts)
         estimate = fx.estimate(price, rate)
         if estimate:
             deadlines.append(rate.quote.valid_until.timestamp())
             text += f" (≈ {money(estimate.amount)})"
-        note = finding(change["source_id"], WISHLIST)
-        if note:
+        if change and (note := finding(change["source_id"], WISHLIST)):
             text += " · Dot — " + short(note["title"])
-        offer = {
+        lines.append(text)
+        best.append({
             "title": title(app),
             "discount": price.discount_pct,
             "original": money(price.reference) if price.reference and price.discount_pct else None,
             "current": money(price.current),
             "estimate": money(estimate.amount) if estimate else None,
             "expires": rate.quote.valid_until.timestamp() if estimate else None,
-        }
-        offers.append((bool(note), price.discount_pct or 0, change["at"], text, offer))
-        covered.add(app)
-    lines.extend(text for _, text in sorted(releases, reverse=True)[:2])
-    best = sorted(offers, key=lambda item:item[:3], reverse=True)[:2]
-    lines.extend(item[3] for item in best)
+        })
+        if change or price.discount_pct:
+            covered.add(app)
 
-    if owned and p.news and grants.get(NEWS):
+    feeds = set()
+    if p.news and grants.get(NEWS):
+        targets = owned.keys() | wishes.keys() | set(p.interests)
+        feeds = {app for app in targets if fresh("news", app)}
+    if feeds:
         seen = set()
+        major, other = [], []
         for row in db.execute(
-            "SELECT app,gid,body FROM news WHERE scope=? AND published>? AND published<=? ORDER BY published DESC",
+            """SELECT app,gid,body FROM news WHERE scope=? AND published>? AND published<=?
+               ORDER BY published DESC,gid,app""",
             (c.scope, start, end),
         ):
             app, gid = row["app"], row["gid"]
-            key = sync.event_id(c, "steam.official_news_published", gid)
-            if app not in owned or gid in seen or key in excluded or not fresh("news", app):
+            if app not in feeds or gid in seen:
                 continue
+            key = sync.event_id(c, "steam.official_news_published", gid)
+            if key in excluded:
+                continue
+            seen.add(gid)
             news = json.loads(row["body"])
             note = finding(key, NEWS)
-            if not important(news, note):
-                continue
-            extra = " · Dot — " + short(note["title"]) if note else ""
-            lines.append(f"{title(app)} · {short(news['title'], 70)}{extra}")
-            seen.add(gid)
-            if len(seen) == 2:
+            group = major if important(news, note) else other
+            if len(group) < 2:
+                extra = " · Dot — " + short(note["title"]) if note else ""
+                group.append(f"{title(app)} · {short(news['title'], 70)}{extra}")
+            if len(major) == 2:
                 break
+        if major or other:
+            lines.extend((major + other)[:2])
+        else:
+            lines.append(f"Проверено новостных лент · {len(feeds)} из {len(targets)}")
 
     if owned and (earned := achievements(db, c, start, end, owned, fresh, title)):
         lines.append(earned)
 
-    if p.activity and grants.get(ACTIVITY) and read.visible(read.source_status(db, c, "activity", now)):
+    # The five-second process heartbeat is not the lifetime of a completed play interval.
+    if p.activity and grants.get(ACTIVITY) and sync.key(c, "activity") in current:
         stats = activity.stats(db, c, device, start, end, None, "day")
         if stats and stats.observed_seconds:
             top = [int(g.game_key[6:]) for g in stats.top_games if g.observed_seconds > 0]
+            observations.append(current[sync.key(c, "activity")][1])
             lines.append(play_summary(stats, top, title))
             if top and top[0] in owned and top[0] in cards and stats.top_games[0].observed_seconds >= 1800:
                 suggestion = recommendation(top[0], cards, wishes.keys() - owned.keys() - covered, title)
                 if suggestion:
                     lines.append(suggestion)
+
+        elif not lines and fresh("activity"):
+            lines.append("Наблюдение за игровой активностью включено.")
 
     if not lines:
         return None
@@ -350,10 +390,10 @@ def project(db, c, device, start, end, now, grants, findings, excluded):
         "severity": "info",
         "availability": "available",
         "text": "\n".join(lines),
-        "observed_at": utc(end).isoformat(),
+        "observed_at": utc(max(observations)).isoformat(),
         "fresh_for_seconds": sync.DAY,
         "source_deadline": min(deadlines),
-        "provenance": "Steam · локальные данные за период с " + utc(start).strftime("%d.%m %H:%M UTC"),
+        "provenance": "Steam · текущее состояние и события с " + utc(start).strftime("%d.%m %H:%M UTC"),
         "links": [],
-        "offers": [item[4] for item in best],
+        "offers": best,
     }

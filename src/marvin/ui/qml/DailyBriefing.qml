@@ -480,8 +480,8 @@ ColumnLayout {
                         stopped:"Проверьте, включены ли модули Dot и Steam.",
                         disconnected:"Подключите профиль Steam для начала наблюдений.",
                         permission_denied:"Разрешите чтение нужных разделов Steam."})[daily.steamStatus.state] ||
-                        (daily.steamEvent ? "События этого выпуска показаны в общей сводке." :
-                        daily.report.briefing_id ? "В этом выпуске нет новых подтверждённых событий Steam." : "Пока нет опубликованного брифинга.")
+                        (daily.steamEvent ? "Карточка Steam находится в общей сводке." :
+                        daily.report.briefing_id ? "Сводка Steam временно недоступна." : "Пока нет опубликованного брифинга.")
                     color: Theme.muted
                 }
                 Repeater {

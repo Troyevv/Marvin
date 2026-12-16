@@ -187,7 +187,7 @@ class TrialTests(unittest.IsolatedAsyncioTestCase):
             save(root, old)
             tunnel = Mock()
             tunnel.status.return_value = {"error": None, "channel": "connected", "process": "running"}
-            host = Management(root, Mock(), Mock(), tunnel, SimpleNamespace(modules={}), None)
+            host = Management(root, Mock(started=True, accepting=True, should_exit=False), Mock(), tunnel, SimpleNamespace(modules={}), None)
             host.requests = Mock()
             checking, release = asyncio.Event(), asyncio.Event()
 

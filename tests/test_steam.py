@@ -295,25 +295,127 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "permission_denied"):
             future.grant_identity(WISHLIST)
 
+    async def test_daily_card_quiet_partial_stale_revoked_and_disabled(self):
+        from marvin.dot.contracts import Report
+        from marvin.dot.service import Service
+
+        dot = Service(self.enterContext(closing(Store(self.root, "dot"))), self.stores["core"])
+        dot.configure({"steam_briefing": True, "allowed": ["system"]})
+        self.assertIsNone(dot.local_snapshot(steam=self.service)["report"])
+        stamp = utc(self.now + 40)
+        dot.publish(Report(
+            version=1, briefing_id="daily", timezone="UTC", generated_at=stamp,
+            valid_until=utc(self.now + 3600),
+            cards=[dict(category="system", title="Обзор", text="Система", provenance="test", observed_at=stamp)],
+        ), lambda: None)
+
+        def card():
+            cards = dot.local_snapshot(steam=self.service)["report"]["cards"]
+            self.assertEqual([x["category"] for x in cards], ["system", "steam"])
+            return cards[-1]
+
+        self.access.configure({WISHLIST})
+        self.apply("store", store_item(507200, 20), 620)
+        current = card()
+        self.assertIn("В желаемом · 1", current["text"])
+        self.assertIn("−20 %", current["text"])
+        self.assertIn("5072,00 KZT", current["text"])
+        self.assertNotIn("Цена снизилась", current["text"])
+        self.assertIn("Нет доступа", current["text"])
+        self.assertNotIn("В библиотеке", current["text"])
+        self.assertEqual(current["observed_at"], utc(self.now).isoformat())
+        self.assertEqual(len(current["offers"]), 1)
+        self.assertEqual(self.db.db.execute("SELECT count(*) FROM observation_outbox").fetchone()[0], 0)
+        self.db.run(sync.record, self.c, "store", 620, self.now - 7300)
+        partial = card()
+        self.assertIn("В желаемом · 1", partial["text"])
+        self.assertIn("Устарели", partial["text"])
+        self.assertNotIn("KZT", str(partial))
+        self.db.run(sync.record, self.c, "wishlist", 0, self.now - 7300)
+        self.assertEqual(card()["availability"], "last_known")
+        self.assertNotIn("В желаемом · 1", card()["text"])
+        self.db.run(sync.record, self.c, "wishlist", 0, self.now)
+        self.db.run(sync.record, self.c, "store", 620, self.now)
+        self.access.configure(set())
+        denied = card()
+        self.assertIn("Нет прав чтения", denied["text"])
+        self.assertIsNone(denied["observed_at"])
+        self.assertEqual(denied["offers"], [])
+        self.assertIsNone(denied["source_deadline"])
+        self.assertNotIn("AppID", str(denied))
+        self.assertNotIn("KZT", str(denied))
+        self.assertNotIn("В желаемом · 1", str(denied))
+        self.access.configure({WISHLIST})
+        self.assertIn("5072,00 KZT", card()["text"])
+        stopped = dot.local_snapshot()["report"]["cards"][-1]
+        self.assertEqual(stopped["category"], "steam")
+        self.assertIn("выключен", stopped["text"])
+        self.assertNotIn("KZT", str(stopped))
+        dot.configure({"steam_briefing": False})
+        self.assertEqual([x["category"] for x in dot.local_snapshot(steam=self.service)["report"]["cards"]], ["system"])
+
+    async def test_briefing_ranks_current_wishlist_deals_without_creating_events(self):
+        apps = (620, 730, 999)
+        self.apply("wishlist", {"response": {"items": [dict(appid=a) for a in apps]}})
+        for app, pct in zip(apps, (10, 50, 25)):
+            item = store_item(6340 * (100 - pct), pct)["620"]
+            item["data"].update(steam_appid=app, name=f"Game {app}")
+            self.apply("store", {str(app): item}, app)
+        text = self.briefing()
+        self.assertIn("В желаемом · 3", text)
+        self.assertIn("со скидкой · 3", text)
+        self.assertLess(text.index("Game 730 · −50 %"), text.index("Game 999 · −25 %"))
+        self.assertNotIn("Game 620", text)
+        self.assertNotIn("Цена снизилась", text)
+        self.assertEqual(self.db.db.execute("SELECT count(*) FROM observation_outbox").fetchone()[0], 0)
+
+    async def test_briefing_news_from_explicit_interests_without_list_access(self):
+        from marvin.steam.descriptor import NEWS
+
+        self.access.configure({NEWS})
+        self.apply("news", {"appnews": dict(appid=620, count=1, newsitems=[news_item("123", self.now)])}, 620)
+        self.assertIn("AppID 620 · Title", self.briefing())
+        self.assertNotIn("A · Title", self.briefing())
+        self.assertIn("Проверено новостных лент · 1", self.briefing(start=1))
+        self.assertNotIn("Title", self.briefing(start=1))
+        self.service.connection = self.c.model_copy(
+            update={"profile": self.c.profile.model_copy(update={"interests": ()})}
+        )
+        self.assertEqual(self.briefing(), "")
+        self.access.set_grant(WISHLIST, True)
+        self.assertIn("Title", self.briefing())
+        self.access.set_grant(NEWS, False)
+        self.assertNotIn("Title", self.briefing())
+
     async def test_briefing_changes_not_first_prices_and_no_remote_refresh(self):
         self.service.connection = self.c = self.c.model_copy(
             update={"profile": self.c.profile.model_copy(update={"fx": fx.Preferences(mode="auto")})}
         )
         self.apply("fx", (self.now, 1, "5"))
         self.apply("store", store_item(), 620)
-        self.assertEqual(self.briefing(), "")
+        self.assertIn("6340,00 KZT", self.briefing())
+        self.assertNotIn("Цена", self.briefing())
         self.apply("store", store_item(602300, 5), 620, 1)
         self.apply("store", store_item(602300, 5), 620, 2)
         text = self.briefing()
         self.assertIn("−5 %", text)
         self.assertIn("6023,00 KZT (≈ 1204,60 RUB)", text)
-        self.assertEqual(self.briefing(start=1), "")
-        self.assertEqual(self.briefing(age=7300), "")
+        self.assertIn("Цена снизилась с 6340,00 KZT до 6023,00 KZT", text)
+        change = json.loads(self.db.db.execute("SELECT body FROM metadata WHERE app=620").fetchone()[0])["change"]
+        shown = self.briefing(excluded=[change["source_id"]])
+        self.assertNotIn("Цена снизилась", shown)
+        self.assertIn("−5 %", shown)
+        self.assertIn("−5 %", self.briefing(start=1))
+        self.assertNotIn("Цена снизилась", self.briefing(start=1))
+        self.assertNotIn("KZT", self.briefing(age=7300))
+        self.assertNotIn("В желаемом", self.briefing(age=7300))
         self.access.set_grant(WISHLIST, False)
-        self.assertEqual(self.briefing(), "")
+        self.assertIn("В библиотеке · 2", self.briefing())
+        self.assertNotIn("KZT", self.briefing())
         self.access.set_grant(WISHLIST, True)
         self.apply("store", store_item(595960, 6), 620, 3)
-        self.assertEqual(self.briefing(), "")
+        self.assertIn("−6 %", self.briefing())
+        self.assertIn("Цена снизилась", self.briefing())
         self.apply("store", store_item(507200, 20), 620, 4)
         self.assertIn("Цена снизилась", self.briefing())
         self.apply("store", store_item(), 620, 5)
@@ -326,7 +428,8 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
             self.now + 6,
             sources.Unavailable("privacy_limited", "private"),
         )
-        self.assertEqual(self.briefing(), "")
+        self.assertIn("В библиотеке · 2", self.briefing())
+        self.assertNotIn("KZT", self.briefing())
 
     async def test_briefing_earned_release_and_significant_news(self):
         items = [news_item("123", self.now)]
@@ -340,7 +443,7 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
             )
 
         publish()
-        self.assertEqual(self.briefing(), "")
+        self.assertIn("A · Title", self.briefing())
         for i, (tag, title) in enumerate(
             [
                 ("update", "Исправление"),
@@ -397,6 +500,8 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         )
         self.access.set_grant(LIBRARY, False)
         self.assertNotIn("достижений", self.briefing())
+        self.assertIn("Расширение", self.briefing())  # Still tracked independently.
+        self.access.set_grant("steam_news_read", False)
         self.assertNotIn("Расширение", self.briefing())
 
     async def test_briefing_activity_window_and_grounded_wish(self):
@@ -419,11 +524,11 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("30 мин · начато сессий 1", text)
         self.assertIn("лидеры по времени — A", text)
         self.assertIn("Новая игра. Общий жанр с A — Action", text)
-        self.assertNotIn("Новая игра", self.briefing(end=60, age=1802))
+        self.assertNotIn("Общий жанр", self.briefing(end=60, age=1802))
         self.access.set_grant(WISHLIST, False)
         self.assertNotIn("Новая игра", self.briefing(end=1801, age=1802))
         self.access.set_grant("steam_activity_read", False)
-        self.assertEqual(self.briefing(end=1801, age=1802), "")
+        self.assertEqual(self.briefing(end=1801, age=1802), "В библиотеке · 2")
 
     async def test_wishlist_uses_authorized_title_and_allows_app_id_before_enrichment(
         self,
