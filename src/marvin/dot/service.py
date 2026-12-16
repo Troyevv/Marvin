@@ -347,7 +347,7 @@ class Service:
 
         return self.store.run(read)
 
-    def context(self, check):
+    def context(self, check, *, include_steam=True):
         def read(db):
             check()
             policy = prefs(db)
@@ -364,15 +364,15 @@ class Service:
             return policy, result
 
         policy, result = self.store.run(read)
-        context = self.steam_context(policy, details=True)
+        context = self.steam_context(policy, details=True) if include_steam else None
         check()
         return Context(categories=result, steam=context)
 
-    def settings(self):
+    def settings(self, *, include_steam=True):
         policy = self.store.run(prefs)
         return RemoteSettings(
             allowed=policy.allowed, monitoring=policy.monitoring,
-            steam_briefing=policy.monitoring and policy.steam_briefing,
+            steam_briefing=(policy.monitoring and policy.steam_briefing) if include_steam else None,
         )
 
     def publish(self, report, check, correlate=None):
@@ -383,7 +383,8 @@ class Service:
             check()
             allowed = prefs(db).allowed
             steam = next((card for card in report.cards if card.category == "steam"), None)
-            revision = self.steam_revision(db)
+            # Older tasks never consult Steam. Only an authored card depends on those grants.
+            revision = self.steam_revision(db) if steam else None
             if steam and steam.source_revision != revision:
                 raise ValueError("permission_denied")
             for card in report.cards:
@@ -398,8 +399,6 @@ class Service:
                     raise ValueError("conflict")
                 received = old["received"]
             else:
-                if revision and not steam:
-                    raise ValueError("invalid_argument")
                 # A concurrent full edition may be archived, but a new head must
                 # not replace a more recent observation with an older one.
                 current = db.execute("SELECT id,generated,report FROM briefings ORDER BY generated DESC,id DESC LIMIT 1").fetchone()
@@ -437,11 +436,12 @@ class Service:
         self.record("briefing.accept", receipt.briefing_id)
         return receipt
 
-    def status(self, check=lambda: None):
+    def status(self, check=lambda: None, *, include_steam=True):
         def read(db):
             check()
             prune(db)
-            row = visible_briefing(db, allowed_categories(db), self.steam_revision(db))
+            scope = self.steam_revision(db) if include_steam else None
+            row = visible_briefing(db, allowed_categories(db), scope)
             if row:
                 report = Report.model_validate_json(row["report"])
                 return BriefingStatus(

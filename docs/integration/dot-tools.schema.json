@@ -1,7 +1,14 @@
 {
   "dot_get_settings": {
     "input": {
-      "properties": {},
+      "properties": {
+        "include_steam": {
+          "default": false,
+          "description": "Set true for Steam-aware daily briefings. Omit for the original seven-category view.",
+          "title": "Include Steam",
+          "type": "boolean"
+        }
+      },
       "title": "dot_get_settingsArguments",
       "type": "object",
       "additionalProperties": false
@@ -10,9 +17,16 @@
       "additionalProperties": false,
       "properties": {
         "steam_briefing": {
-          "default": false,
-          "title": "Steam Briefing",
-          "type": "boolean"
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Steam Briefing"
         },
         "allowed": {
           "items": {
@@ -51,7 +65,14 @@
   },
   "dot_get_context": {
     "input": {
-      "properties": {},
+      "properties": {
+        "include_steam": {
+          "default": false,
+          "description": "Set true for Steam-aware daily briefings. Omit for the original seven-category view.",
+          "title": "Include Steam",
+          "type": "boolean"
+        }
+      },
       "title": "dot_get_contextArguments",
       "type": "object",
       "additionalProperties": false
@@ -770,7 +791,14 @@
   },
   "dot_get_briefing_status": {
     "input": {
-      "properties": {},
+      "properties": {
+        "include_steam": {
+          "default": false,
+          "description": "Set true for Steam-aware daily briefings. Omit for the original seven-category view.",
+          "title": "Include Steam",
+          "type": "boolean"
+        }
+      },
       "title": "dot_get_briefing_statusArguments",
       "type": "object",
       "additionalProperties": false
@@ -3748,7 +3776,14 @@
   },
   "dot_get_latest_briefing": {
     "input": {
-      "properties": {},
+      "properties": {
+        "include_steam": {
+          "default": false,
+          "description": "Set true for Steam-aware daily briefings. Omit for the original seven-category view.",
+          "title": "Include Steam",
+          "type": "boolean"
+        }
+      },
       "title": "dot_get_latest_briefingArguments",
       "type": "object",
       "additionalProperties": false
@@ -5234,6 +5269,12 @@
           "minItems": 1,
           "title": "Cards",
           "type": "array"
+        },
+        "include_steam": {
+          "default": false,
+          "description": "Set true for Steam-aware daily briefings. Omit for the original seven-category view.",
+          "title": "Include Steam",
+          "type": "boolean"
         }
       },
       "required": [

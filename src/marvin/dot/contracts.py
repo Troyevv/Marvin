@@ -212,7 +212,7 @@ class SteamContext(Contract):
 
 
 class Context(Contract):
-    steam: SteamContext | None = None
+    steam: SteamContext | None = Field(None, exclude_if=lambda value: value is None)
     categories: dict[Category, Event | None]
 
 
@@ -235,7 +235,7 @@ class BriefingStatus(Contract):
 
 
 class RemoteSettings(Contract):
-    steam_briefing: bool = False
+    steam_briefing: bool | None = Field(None, exclude_if=lambda value: value is None)
     allowed: list[Category]
     monitoring: bool
     version: Literal[1] = 1
