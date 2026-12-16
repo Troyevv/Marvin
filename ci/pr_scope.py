@@ -43,6 +43,10 @@ DOMAIN_TESTS = {
 # Reviewed documentation inputs used outside the documentation tree.
 # Wheel force-includes are added from both Git trees in changed().
 RUNTIME_DOCS = {"docs/design/media/approved", "docs/design/r1.4/identity/approved", "docs/design/r1.4/Marvin_Control_Center.html"}
+ENGINEERING_COMPARISON_INPUTS = {
+    f"docs/design/edgpt-flight/implementation/engineering-assistant/testing/{theme}-before.png"
+    for theme in ("marvin", "covas")
+}
 DOCUMENT_MEDIA = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".ico", ".svg", ".pdf", ".mp4", ".webm"}
 DESIGN_EXPORTS = {".zip", ".html", ".css", ".json", ".csv", ".txt"}
 UPDATE_UI = {"Main.qml", "SettingsPage.qml", "UpdateCard.qml", "ReleaseHistory.qml"}
@@ -76,6 +80,10 @@ def plan(paths, protected=()):
     shared_ui = cockpit = wire = False
     for name in paths:
         path = PurePosixPath(name)
+        if name in ENGINEERING_COMPARISON_INPUTS:
+            domains.add("edgpt")
+            cockpit = True
+            continue
         if document(name, protected):
             continue
         # Author-owned fragments are validated on Linux for every PR.
