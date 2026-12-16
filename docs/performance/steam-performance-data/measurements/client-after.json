@@ -1,0 +1,8 @@
+{
+  "mode": "production sources.fetch; MockTransport; no DNS/TCP/TLS handshake; no pacing",
+  "calls": 40,
+  "total_seconds": 0.28831270000000586,
+  "client_seconds": 0.04855900000075053,
+  "request_p50": 0.0007407500002045708,
+  "client_p50": 5.2599999889935134e-05
+}

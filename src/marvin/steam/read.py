@@ -120,8 +120,9 @@ def achievements(db, c, app, q, paginate, states, now):
                 ),
             )
         )
-    total = len(definitions) if schema_ev else None
-    count = sum(x["unlocked"] for x in personal.values()) if ev else 0 if total == 0 else None
+    total = len(definitions) if schema_ev and not (personal.keys() - definitions.keys()) else None
+    complete = definitions.keys() == personal.keys()
+    count = sum(x["unlocked"] for x in personal.values()) if ev and complete else 0 if total == 0 else None
     return m.AchievementPage(
         unlocked=fact(count, ev or schema_ev, reason),
         total=fact(total, schema_ev),

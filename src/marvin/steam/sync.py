@@ -357,6 +357,7 @@ def maintain(db, now):
 
 def apply(db, c, source, app, now, raw, grant):
     db.execute("BEGIN IMMEDIATE")
+    partial = None
     if source in ("library", "wishlist"):
         replace_members(db, c, source, sources.membership(source, raw), now)
     elif source == "store":
@@ -401,7 +402,11 @@ def apply(db, c, source, app, now, raw, grant):
                 "SELECT body FROM achievement WHERE scope=? AND app=? AND source='schema'", (c.scope, app)
             ).fetchone()
             if schema and set(json.loads(schema[0])) != items.keys():
-                raise sources.Unavailable("unverified", "partial_progress")
+                # A valid account response can lag a changing catalogue. Keep
+                # confirmed per-ID facts; never infer missing entries as locked.
+                partial = sources.Unavailable("unverified", "partial_progress")
+                if not items:
+                    raise partial
         db.execute(
             "INSERT OR REPLACE INTO achievement VALUES (?,?,?,?,?)",
             (c.scope, app, source, json.dumps(items), now),
@@ -420,4 +425,11 @@ def apply(db, c, source, app, now, raw, grant):
         ).fetchone()
     ):
         period = 2 * HOUR
-    record(db, c, source, app, now, period=period)
+    record(db, c, source, app, now, partial, period=period)
+    if partial:
+        # This is evidence of the received subset, not of complete progress.
+        db.execute(
+            "UPDATE sync SET observed=? WHERE scope=? AND source=? AND app=? AND region=?",
+            (now, *key(c, source, app)),
+        )
+    return partial

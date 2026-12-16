@@ -67,7 +67,12 @@ def installations(folders):
 def scan(profile):
     if active_account() != profile.steam_id:
         raise ValueError("account_unconfirmed")
-    paths = installations(profile.folders)
+    try:
+        paths = installations(profile.folders)
+    except OSError:
+        raise ValueError("library_unavailable") from None
+    except (KeyError, UnicodeError):
+        raise ValueError("invalid_manifest") from None
     live = defaultdict(list)
     boot = round(psutil.boot_time())
     for proc in psutil.process_iter():

@@ -308,6 +308,7 @@ def capture_pages(folder, theme, case):
         panel.request = Mock()
         panel.preference("animations", False)
         panel.preference("assistant", theme)
+        assert panel.prefs.assistant == theme, "Requested theme was not applied"
         panel.snapshot = {
             "pid": 1,
             "modules": [
@@ -458,6 +459,18 @@ def capture_pages(folder, theme, case):
                         )
                         > before
                     )
+                    partial = {"playerstats": {"steamID": case.c.profile.steam_id, "success": True,
+                               "achievements": [dict(apiname="0", achieved=1, unlocktime=case.now - 220)]}}
+                    case.apply("progress", partial, 620)
+                    page.gamePage(False)
+                    settle(panel)
+                    assert page.property("game")["achievements"]["unlocked"]["value"] is None
+                    snap(label + "PartialAchievements")
+                    partial["playerstats"]["achievements"] = [
+                        dict(apiname=str(j), achieved=int(j < 9), unlocktime=case.now - 220)
+                        for j in range(20)
+                    ]
+                    case.apply("progress", partial, 620)
                     page.back()
                 if i == 2:
                     offers = find("steamOffers")
