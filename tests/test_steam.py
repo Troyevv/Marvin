@@ -206,6 +206,89 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
             )
         return card["text"] if card else ""
 
+    async def test_dot_partial_access_reports_the_permitted_source_even_before_first_data(self):
+        from marvin.dot.service import Service
+        from marvin.steam.descriptor import ACTIVITY, NEWS
+
+        dot = Service(self.enterContext(closing(Store(self.root, "dot"))), self.stores["core"])
+        dot.configure({"steam_briefing": True})
+        self.access.configure(set())
+
+        def view():
+            return dot.local_snapshot(steam=self.service)["steam"]
+
+        self.assertEqual(view()["state"], "permission_denied")
+        self.access.set_policy(ACTIVITY, "session")
+        self.assertEqual(view()["state"], "not_observed")
+        self.db.run(sync.record, self.c, "activity", 0, self.now, sources.Unavailable("offline", "network_error"))
+        self.assertEqual(view()["state"], "unavailable")
+        self.access.set_policy(ACTIVITY, "denied")
+        self.access.set_policy(NEWS, "session")
+        self.assertEqual(view()["state"], "not_observed")
+        self.assertFalse(any("count" in row for row in view()["rows"] if row["name"] != "news"))
+
+    async def test_dot_upgrade_preserves_consent_and_revokes_old_steam_event(self):
+        from marvin.core.contract import Catalog
+        from marvin.core.catalog import CATALOG
+        from marvin.dot.sources import GROUPS, PERMISSIONS
+        from marvin.steam.descriptor import NEWS
+
+        old = Catalog(m for m in CATALOG.modules.values() if m.name != "steam")
+        access = LocalAccess(self.root, old)
+        access.module("dot", True)
+        access.set_policy("dot_proactive", "always")
+        receiver_grant = access.grant_identity("dot_proactive")
+        access = LocalAccess(self.root)
+        access.module("dot", True)
+        access.restore_policy()
+        access.module("steam", True)
+        self.registry.access = self.service.access = access
+        self.assertEqual(access.grant_identity("dot_proactive"), receiver_grant)
+        for name in GRANTS:
+            self.assertEqual(access.catalog.bindings[name], "steam/1/read")
+            self.assertIsNone(self.service.grant(name))
+        kinds = {key: k for key, (owner, k) in access.catalog.events.kinds.items() if owner == "steam"}
+        self.assertEqual(set(kinds), set(GROUPS["steam"]))
+        self.assertEqual({k.read_permission for k in kinds.values()}, set(PERMISSIONS["steam"]))
+        for key, kind in kinds.items():
+            self.assertEqual(kind.category, "games")
+            self.assertEqual(kind.read_permission, NEWS if key == "steam.official_news_published" else WISHLIST)
+        access.set_policy(NEWS, "session")
+        access.set_policy(WISHLIST, "always")
+        original = access.grant_identity(WISHLIST)
+        self.apply("store", store_item(soon=True), 620)
+        self.apply("store", store_item(), 620, 1)
+        restarted = LocalAccess(self.root)
+        restarted.module("dot", True)
+        restarted.restore_policy()
+        restarted.module("steam", True)
+        self.registry.access = self.service.access = restarted
+        self.assertIsNone(self.service.grant(NEWS))
+        self.assertEqual(restarted.grant_identity(WISHLIST), original)
+        restarted.set_policy(WISHLIST, "denied")
+        self.assertEqual(self.briefing(), "")
+        restarted.set_policy(WISHLIST, "always")
+        self.assertNotEqual(restarted.grant_identity(WISHLIST), original)
+        self.assertIn("релиз", self.briefing())
+        self.registry.observation_receiver = lambda *_: self.fail("revoked event reached Dot")
+        self.service.drain(self.c)
+        self.assertEqual(self.db.db.execute("SELECT status FROM observation_outbox").fetchone()[0], "expired")
+        self.assertEqual(restarted.grant_identity("dot_proactive"), receiver_grant)
+
+        # A future meaning cannot inherit today's consent by name.
+        from dataclasses import replace
+        steam = CATALOG.modules["steam"]
+        changed = replace(steam, permissions=tuple(
+            replace(g, revision=2) if g.id == WISHLIST else g for g in steam.permissions
+        ))
+        future = LocalAccess(self.root, Catalog(
+            changed if m.name == "steam" else m for m in CATALOG.modules.values()
+        ))
+        future.module("steam", True)
+        future.restore_policy()
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            future.grant_identity(WISHLIST)
+
     async def test_briefing_changes_not_first_prices_and_no_remote_refresh(self):
         self.service.connection = self.c = self.c.model_copy(
             update={"profile": self.c.profile.model_copy(update={"fx": fx.Preferences(mode="auto")})}

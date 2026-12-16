@@ -76,6 +76,10 @@ ColumnLayout {
                     }
                 }
             }
+            DotSteamAccess {
+                Layout.fillWidth: true
+                visible: !page.accessPage && !!page.prefs.steam_briefing
+            }
             Txt {
                 visible: !page.accessPage && !!page.prefs.steam_briefing
                 Layout.fillWidth: true

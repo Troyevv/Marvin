@@ -41,6 +41,7 @@ ColumnLayout {
         const missing = snapshot.blocked?.[key] || []
         if (!picked.includes(key) || !missing.length) return ""
         if (key === "network" && missing.includes("system_network")) return "Доступ к сети закрыт"
+        if (key === "steam" && missing.length === 1) return "Закрыто · " + rights[missing[0]]
         return "Нет доступа · " + missing.map(g => rights[g]).join(", ")
     }
     function hour(key) { return String(changes[key] ?? policy[key] ?? 0).padStart(2,"0") + ":00" }
@@ -103,6 +104,13 @@ ColumnLayout {
                         onClicked: editor.edit("sources", editor.picked.includes(group.key)
                             ? editor.picked.filter(k => k !== group.key) : editor.picked.concat(group.key))
                     }
+                }
+                Loader {
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: active ? 10 : 0
+                    active: group.key === "steam" && editor.picked.includes("steam")
+                    visible: active
+                    sourceComponent: Component { DotSteamAccess { initiative: true } }
                 }
             }
         }
