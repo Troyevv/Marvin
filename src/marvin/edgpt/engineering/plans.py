@@ -6,6 +6,7 @@ from collections import Counter
 from uuid import uuid4
 
 from marvin.core.models import now
+from ..game import GameData
 from ..player_labels import SHIPS
 from ..outfitting import catalogue
 from ..paging import continuation, position, signature
@@ -29,14 +30,14 @@ def header(plan, focus):
 
 
 class Snapshot:
-    def __init__(self, game, db, control):
+    def __init__(self, db, control, scope=None):
         self.db = db
-        self.scope = latest_scope(db, control)
+        self.scope = scope or latest_scope(db, control)
         if not self.scope or json.loads(self.scope)[0] != "live":
             raise ValueError("source_unavailable")
         self.base = (control["active"], self.scope)
         self.rebuilding = control["building"] is not None
-        self.context = game.scope_context(db, control, self.scope)
+        self.context = GameData.scope_context(db, control, self.scope)
         self.plans = {row[0]: json.loads(row[1]) for row in db.execute(
             "SELECT id,content FROM engineering_plans WHERE scope=? ORDER BY id", (self.scope,))}
         focus = db.execute("SELECT plan,revision FROM engineering_focus WHERE scope=?", (self.scope,)).fetchone()
@@ -58,7 +59,9 @@ class Snapshot:
 
     def same_installation(self, ship, target, seq):
         baseline = target.get("snapshot_id")
-        if not baseline or baseline == seq:
+        if not baseline:
+            return False
+        if baseline == seq:
             return True
         if not baseline.isascii() or not baseline.isdecimal() or len(baseline) > 18 or not seq:
             return False
@@ -114,11 +117,22 @@ class Snapshot:
             need.update(cost)
         return need, progress
 
+    def effective_reserve(self, plan):
+        held = plan["reserve"]
+        if not held or plan["status"] != "active" or self.rebuilding or not self.context["epoch_confirmed"]:
+            return held
+        need, progress = self.requirements(plan)
+        if any(row["reasons"] for row in progress):
+            return held
+        # A deposit changes stock, never the existing claim. Only a verified target
+        # can lower the outstanding amount recorded at the last allocation.
+        return {mat: min(qty, need[mat]) for mat, qty in held.items() if qty and need[mat]}
+
     def protected(self, exclude):
         reserved = Counter()
         for other in self.plans.values():
             if other["plan_id"] != exclude and other["reserve_held"]:
-                reserved.update(other["reserve"])
+                reserved.update(self.effective_reserve(other))
         return reserved
 
     def budget(self, plan):
@@ -143,13 +157,38 @@ class Snapshot:
                     deficit=deficit, next_action=action)
 
 
+def reconcile_reserves(db, scopes):
+    """Checkpoint proven decreases in the transaction publishing the projection.
+
+    Decision history retains the original commitment. A later unknown slot or
+    stock refill must never resurrect units already freed for another plan.
+    """
+    # Historical Stores can replay their observations before the plans migration.
+    if not db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='engineering_plans'").fetchone():
+        return
+    control = db.execute("SELECT * FROM projection_control").fetchone()
+    if scopes is None:
+        scopes = [row[0] for row in db.execute(
+            """SELECT DISTINCT p.scope FROM engineering_plans p
+               WHERE EXISTS (SELECT 1 FROM sessions s WHERE s.edition=? AND s.scope=p.scope)""", (control["active"],))]
+    for scope in scopes:
+        if not db.execute("SELECT 1 FROM engineering_plans WHERE scope=? LIMIT 1", (scope,)).fetchone():
+            continue
+        snapshot = Snapshot(db, control, scope)
+        for plan in snapshot.plans.values():
+            remaining = snapshot.effective_reserve(plan)
+            if remaining != plan["reserve"]:
+                db.execute("UPDATE engineering_plans SET content=? WHERE scope=? AND id=?",
+                           (dump({**plan, "reserve": remaining}), scope, plan["plan_id"]))
+
+
 class EngineeringPlans:
     def __init__(self, game):
         self.game = game
 
     def read(self, fn):
         with self.game.read() as (db, c):
-            return fn(Snapshot(self.game, db, c))
+            return fn(Snapshot(db, c))
 
     def ships(self):
         def read(s):
@@ -224,7 +263,7 @@ class EngineeringPlans:
             previous = s.find(cmd.plan_id)
             if previous["revision"] != cmd.expected_revision:
                 raise ValueError("conflict")
-            plan = previous.copy()
+            plan = {**previous, "reserve": s.effective_reserve(previous)}
         if op in ("create", "edit_targets"):
             if cmd.catalog_version != catalog()["version"]:
                 raise ValueError("conflict")
@@ -264,7 +303,8 @@ class EngineeringPlans:
                 if any(r["available"] is None for r in budget["materials"]):
                     raise ValueError("source_unavailable")
                 plan["reserve"] = {r["material_id"]: min(r["needed"], r["available"]) for r in budget["materials"]}
-        if op == "edit_targets" and plan["reserve_held"] and plan["status"] == "paused":
+        if (op == "edit_targets" and plan["reserve_held"] and plan["status"] == "paused"
+                and budget["exact"] and not s.rebuilding and s.context["epoch_confirmed"]):
             plan["reserve"] = {r["material_id"]: min(r["needed"], plan["reserve"].get(r["material_id"], 0))
                                for r in budget["materials"]}
         focus = s.focus
@@ -312,7 +352,7 @@ class EngineeringPlans:
             authorize()
             if time.monotonic() >= deadline:
                 raise ValueError("timeout")
-            s = Snapshot(self.game, db, db.execute("SELECT * FROM projection_control").fetchone())
+            s = Snapshot(db, db.execute("SELECT * FROM projection_control").fetchone())
             if s.scope != intent["scope"]:
                 raise ValueError("conflict")
             if receipt := prior(s):

@@ -800,6 +800,54 @@ class QueryWire(WireHarness):
             self.access.configure({WRITE_GRANT})
             self.assertTrue((await client.call_tool(name,args)).isError)
 
+    async def test_engineering_reserve_matches_command_after_craft(self):
+        from marvin.core.ipc import EngineeringRequest
+        from marvin.edgpt.engineering import command
+        from marvin.edgpt.engineering.tools import WRITE_GRANT
+        from test_edgpt_engineering import competing_ship_events, fsd_craft, scenario
+
+        module = self.registry.modules["edgpt"]
+        folder = self.profile / "game"
+        with patch("test_edgpt_queries.EVENTS", [*scenario(), *competing_ship_events()]):
+            load(module, folder)
+        self.access.module("edgpt", True)
+        self.access.configure({"edgpt_game", WRITE_GRANT})
+        async with self.connect() as client:
+            async def tool(name, args):
+                response = await client.call_tool(name, args)
+                self.assertFalse(response.isError, response.content)
+                return response.structuredContent["data"]
+
+            for ship in ("42", "43"):
+                opts = await tool("edgpt_get_engineering_options", {"ship_id": ship, "slot_id": "FrameShiftDrive"})
+                target = dict(slot_id=opts["slot_id"], expected_module_symbol=opts["module_symbol"],
+                              snapshot_id=opts["snapshot_id"], blueprint_id="FSD_LongRange", grade=5,
+                              experimental_effect_id="special_fsd_heavy")
+                with patch.object(self.window, "call", return_value=True):
+                    receipt = await tool("edgpt_change_engineering_plan", {
+                        "idempotency_key": "wire-reserve-" + ship,
+                        "change": dict(op="create", title=ship, ship_id=ship, targets=[target],
+                                       catalog_version=opts["catalog_version"], activate=True)})
+            args = {"plan_id": receipt["plan_id"], "section": "materials"}
+            async def check(expected):
+                wire = await tool("edgpt_get_engineering_plan", args)
+                req = EngineeringRequest(op="edgpt_engineering", panel_token="0"*64, action="detail", **args)
+                native = command.run(module.engineering, req, lambda: None)
+                self.assertEqual(native["materials"], wire["materials"])
+                self.assertEqual(native["deficit"], wire["deficit"])
+                row = next(r for r in wire["materials"] if r["material_id"]=="hyperspacetrajectories")
+                self.assertEqual(expected, (row["stock"], row["other_reserve"], row["available"], row["deficit"]))
+
+            await check((7, 5, 2, 3))
+            with (folder / "Journal.test.log").open("a", encoding="utf-8") as file:
+                file.write(journal([fsd_craft(4, q) for q in (.25, .5, .75, 1.0)], 40))
+            collector = Collector(module.store, folder)
+            while collector.tick(0):
+                pass
+            while module.store.run(advance):
+                pass
+            await check((3, 1, 2, 3))
+
     async def test_station_search_consent_and_legacy_grant(self):
         import httpx
         from test_edgpt_stations import response

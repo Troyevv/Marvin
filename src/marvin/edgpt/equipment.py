@@ -244,7 +244,7 @@ def engineering(e, d):
                 key=identifier(person.get("EngineerID", person.get("Engineer"))),
             )
     elif e.action in {"EngineerCraft", "EngineerLegacyConvert"}:
-        if d.get("IsPreview") is True:
+        if d.get("IsPreview", False) is not False:
             return
         info = select(
             d,
@@ -337,6 +337,8 @@ def material_delta(e, item, sign):
 
 def inventory(e, d):
     a = e.action
+    if a == "EngineerCraft" and d.get("IsPreview", False) is not False:
+        return
     if a == "Materials" and all(isinstance(d.get(k), list) for k in MATERIALS):
         snapshot(
             e, "materials", [item for group in MATERIALS for item in records(d, group)]
