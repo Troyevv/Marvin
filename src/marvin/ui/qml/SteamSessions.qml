@@ -8,7 +8,7 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         SteamTitle {
-            text: "Игровые сессии"
+            text: "Ваше игровое время"
             size: steam.compact ? 21 : 28
         }
         Choice {

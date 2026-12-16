@@ -7,6 +7,8 @@ import time
 from datetime import UTC, datetime
 from uuid import uuid4
 
+import pysqlite3
+
 from marvin.core.models import now
 from marvin.core.storage import Outbox, audit
 
@@ -49,16 +51,18 @@ def allowed_categories(db):
     return set(settings.allowed)
 
 
-def visible_briefing(db, allowed):
+def visible_briefing(db, allowed, steam_revision=None):
     """Newest edition containing at least one card visible to this MCP reader."""
-    if not allowed:
+    if not allowed and not steam_revision:
         return None
     return db.execute(
         """SELECT * FROM briefings b WHERE EXISTS (
             SELECT 1 FROM json_each(b.report,'$.cards') card
-            WHERE json_extract(card.value,'$.category') IN (SELECT value FROM json_each(?)))
+            WHERE json_extract(card.value,'$.category') IN (SELECT value FROM json_each(?))
+               OR (json_extract(card.value,'$.category')='steam'
+                   AND json_extract(card.value,'$.source_revision')=?))
             ORDER BY generated DESC,id DESC LIMIT 1""",
-        (json.dumps(sorted(allowed)),),
+        (json.dumps(sorted(allowed)), steam_revision),
     ).fetchone()
 
 
@@ -246,9 +250,29 @@ def encode_report(report):
 
 
 class Service:
-    def __init__(self, store, core, source_state=None):
+    def __init__(self, store, core, source_state=None, *, steam_source=None):
         self.store, self.core = store, core
         self.source_state = source_state
+        self.steam_source = steam_source
+
+    def steam_context(self, settings, *, details=False):
+        if self.steam_source and settings.monitoring and settings.steam_briefing:
+            steam = self.steam_source()
+            if steam is not None and steam.state == "running":
+                try:
+                    return steam.briefing_access(details=details)
+                except (OSError, pysqlite3.Error):
+                    # An unreadable optional source cannot authorize stored content
+                    # and must not hide unrelated categories.
+                    return None
+
+    def steam_revision(self, db):
+        context = self.steam_context(prefs(db))
+        return context["revision"] if context else None
+
+    def check_steam(self, revision):
+        if self.store.run(self.steam_revision) != revision:
+            raise ValueError("permission_denied")
 
     def event(self, row):
         event = as_event(row)
@@ -276,7 +300,7 @@ class Service:
                               AND state IN ('waiting','retry')""")
             put(db, "preferences", updated.model_dump())
             restricted = bool(set(old.allowed) - set(updated.allowed)) or (
-                old.monitoring and not updated.monitoring
+                (old.monitoring and not updated.monitoring) or (old.steam_briefing and not updated.steam_briefing)
             )
             if restricted and on_restrict:
                 # Readers take the same store lock. Their next view of the new
@@ -323,7 +347,7 @@ class Service:
 
         return self.store.run(read)
 
-    def context(self, check):
+    def context(self, check, *, include_steam=True):
         def read(db):
             check()
             policy = prefs(db)
@@ -337,15 +361,18 @@ class Service:
                     (category,),
                 ).fetchone()
                 result[category] = self.event(row) if row else None
-            return Context(categories=result)
+            return policy, result
 
-        return self.store.run(read)
+        policy, result = self.store.run(read)
+        context = self.steam_context(policy, details=True) if include_steam else None
+        check()
+        return Context(categories=result, steam=context)
 
-    def settings(self):
-        return self.store.run(
-            lambda db: RemoteSettings(
-                allowed=prefs(db).allowed, monitoring=prefs(db).monitoring
-            )
+    def settings(self, *, include_steam=True):
+        policy = self.store.run(prefs)
+        return RemoteSettings(
+            allowed=policy.allowed, monitoring=policy.monitoring,
+            steam_briefing=(policy.monitoring and policy.steam_briefing) if include_steam else None,
         )
 
     def publish(self, report, check, correlate=None):
@@ -355,8 +382,13 @@ class Service:
             db.execute("BEGIN IMMEDIATE")
             check()
             allowed = prefs(db).allowed
+            steam = next((card for card in report.cards if card.category == "steam"), None)
+            # Older tasks never consult Steam. Only an authored card depends on those grants.
+            revision = self.steam_revision(db) if steam else None
+            if steam and steam.source_revision != revision:
+                raise ValueError("permission_denied")
             for card in report.cards:
-                if card.category not in allowed:
+                if card.category != "steam" and card.category not in allowed:
                     raise ValueError("permission_denied")
             old = db.execute(
                 "SELECT received,report FROM briefings WHERE id=?",
@@ -371,7 +403,10 @@ class Service:
                 # not replace a more recent observation with an older one.
                 current = db.execute("SELECT id,generated,report FROM briefings ORDER BY generated DESC,id DESC LIMIT 1").fetchone()
                 if current and (report.generated_at.timestamp(), report.briefing_id) > (current["generated"], current["id"]):
-                    timestamps = {card.category: card.observed_at for card in Report.model_validate_json(current["report"]).cards}
+                    timestamps = {
+                        card.category: card.observed_at for card in Report.model_validate_json(current["report"]).cards
+                        if card.category != "steam" or card.source_revision == revision
+                    }
                     if any(timestamps.get(card.category) and
                            (card.observed_at is None or card.observed_at < timestamps[card.category])
                            for card in report.cards):
@@ -391,6 +426,8 @@ class Service:
                     ),
                 )
                 prune(db)
+            if steam and self.steam_revision(db) != revision:
+                raise ValueError("permission_denied")
             if correlate:
                 correlate(db, report.briefing_id, bool(old))
             return Published(briefing_id=report.briefing_id, received_at=received)
@@ -399,11 +436,12 @@ class Service:
         self.record("briefing.accept", receipt.briefing_id)
         return receipt
 
-    def status(self, check=lambda: None):
+    def status(self, check=lambda: None, *, include_steam=True):
         def read(db):
             check()
             prune(db)
-            row = visible_briefing(db, allowed_categories(db))
+            scope = self.steam_revision(db) if include_steam else None
+            row = visible_briefing(db, allowed_categories(db), scope)
             if row:
                 report = Report.model_validate_json(row["report"])
                 return BriefingStatus(
@@ -472,11 +510,15 @@ class Service:
                         else:
                             # Early R1.6 previews stored the deadline alone.
                             card["source_deadline"] = saved
+                revision = None
+                if steam is not None and any(c["category"] == "steam" for c in report["cards"]):
+                    revision = self.steam_revision(db)
                 report["cards"] = sorted(
                     (
                         c
                         for c in report["cards"]
                         if c["category"] in settings.categories
+                        or (c["category"] == "steam" and revision and c.get("source_revision") == revision)
                     ),
                     key=lambda c: PRIORITY[c["severity"]],
                 )
@@ -494,7 +536,7 @@ class Service:
 
         result = self.store.run(read)
         settings = result["preferences"]
-        # The source exists independently of a publication. Keep the local view out of Gateway reports.
+        # Never replace an authorized authored card, including a historical one.
         if not settings["monitoring"] or not settings["steam_briefing"]:
             result["steam"] = {"state": "disabled"}
         else:
@@ -502,10 +544,20 @@ class Service:
 
             try:
                 result["steam"] = steam.briefing_status() if steam is not None else {"state": "stopped"}
-            except ValueError:
+            except (ValueError, OSError, pysqlite3.Error):
                 result["steam"] = {"state": "unavailable"}
             if result["report"]:
-                include_steam(self, steam, result)
+                cards = result["report"]["cards"]
+                authored = next((c for c in cards if c["category"] == "steam"), None)
+                if authored:
+                    try:
+                        self.check_steam(authored["source_revision"])
+                    except ValueError:
+                        cards.remove(authored)
+                        result["steam"] = {"state": "unavailable"}
+                        include_steam(self, None, result)
+                else:
+                    include_steam(self, steam, result)
         page = self.request_history()
         result.update(requests=page["items"], requests_next=page["next"])
         result["last_displayed"] = self.core.run(

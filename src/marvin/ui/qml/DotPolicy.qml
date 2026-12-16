@@ -84,7 +84,7 @@ ColumnLayout {
                 visible: !page.accessPage && !!page.prefs.steam_briefing
                 Layout.fillWidth: true
                 color: Theme.muted
-                text: "Marvin добавляет в каждый брифинг сводку Steam по разрешённым данным, даже когда новостей нет. Для цен обновите витрину и желаемое в Steam."
+                text: "Dot готовит карточку Steam по разрешённым данным. Если она недоступна, Marvin показывает локальную сводку. Для цен обновите витрину и желаемое в Steam."
             }
         }
         Card {

@@ -406,6 +406,15 @@ def capture_pages(folder, theme, case):
                 find("steam" + name)
                 if i == 0:
                     assert page.property("connected")
+                    if w == 470:
+                        find("steamStoreSync").forceActiveFocus()
+                        wait(90)
+                        viewport = find("pageScroll")
+                        action = window.activeFocusItem()
+                        y = action.mapToItem(viewport, 0, 0).y()
+                        assert 0 <= y <= viewport.height() - action.height() + 1
+                        snap(label + "OverviewPriceAction")
+                        page.scrollTop(0)
                 if i == 1:
                     query = find("steamSearch")
                     if w == 470:
@@ -430,6 +439,18 @@ def capture_pages(folder, theme, case):
                     QTest.keyClick(window, Qt.Key_Return)
                     settle(panel)
                     assert find("steamGames").property("count") == 7
+                    games = find("steamGames")
+                    assert games.property("cellWidth") * games.property("columns") <= games.width() + 1
+                    games.positionViewAtEnd()
+                    wait(90)
+                    visible_apps = page.visibleApps()
+                    if hasattr(visible_apps, "toVariant"):
+                        visible_apps = visible_apps.toVariant()
+                    assert 626 in visible_apps, visible_apps
+                    if w == 470:
+                        assert 620 not in visible_apps, visible_apps
+                        snap(label + "CollectionEnd")
+                    games.positionViewAtBeginning()
                     page.openGame("steam:620")
                     snap(label + "Game")
                     game = find("steamGame")
@@ -473,6 +494,23 @@ def capture_pages(folder, theme, case):
                         for j in range(20)
                     ]
                     case.apply("progress", partial, 620)
+                    page.back()
+                    original_connection = case.service.connection
+                    case.service.connection = original_connection.model_copy(update={
+                        "profile": original_connection.profile.model_copy(update={"store": False})
+                    })
+                    page.settings()
+                    settle(panel)
+                    page.openGame("steam:620")
+                    settle(panel)
+                    with patch("marvin.ui.steam.QDesktopServices.openUrl", return_value=True) as opening:
+                        press("steamOpenClient")
+                        assert opening.call_args.args[0].toString() == "steam://store/620"
+                    page.tell("", False)
+                    snap(label + "StoreDisabled")
+                    case.service.connection = original_connection
+                    page.settings()
+                    settle(panel)
                     page.back()
                 if i == 2:
                     offers = find("steamOffers")
@@ -525,11 +563,18 @@ def capture_pages(folder, theme, case):
                     page.selectWish("steam:620")
                     settle(panel)
                     estimate = find("steamEstimate")
-                    page.setProperty("clock", time.time() * 1000 + 365 * 86400000)
-                    wait(30)
+                    # Bindings update synchronously. Pumping events with a synthetic
+                    # clock lets SteamPage's five-second refresh restore Date.now().
+                    expired = time.time() * 1000 + 365 * 86400000
+                    page.setProperty("clock", expired)
+                    assert page.property("clock") == expired
                     assert not estimate.isVisible()
+                    assert not estimate.property("text")
                     assert "истёк" in find("steamRateNote").property("text")
                     page.setProperty("clock", time.time() * 1000)
+                    assert estimate.isVisible() and "₽" in estimate.property("text")
+                    wait(30)
+                    assert "₽" in find("steamEstimate").property("text")
                     press("steamWishSync")
                     wait(850)
                     settle(panel)
