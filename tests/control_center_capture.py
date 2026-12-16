@@ -49,7 +49,7 @@ class CaptureMarkers(Markers):
         super().apply(plan, step, digest, authorize)
 
 
-def visual_item(window, name):
+def visual_item(window, name, *, timeout=5):
     def walk(item):
         if item.objectName() == name and item.isVisible():
             return item
@@ -74,7 +74,7 @@ def visual_item(window, name):
                 return None
         return walk(window.contentItem())
 
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + timeout
     item = completed_item()
     while item is None and time.monotonic() < deadline:
         QTest.qWait(10)

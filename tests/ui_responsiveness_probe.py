@@ -100,7 +100,8 @@ def install_probe():
                         self.window.showMinimized()
                     elif state == "hidden":
                         self.window.hide()
-                    log("tail_begin", state=state)
+                    log("tail_begin", state=state, window_state=self.window.windowState().name,
+                        visible=self.window.isVisible())
                 QTimer.singleShot(2000, settle)
                 return
             page, module, tab = steps[position[0]]

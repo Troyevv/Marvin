@@ -495,8 +495,14 @@ def capture(dest):
                 win.resize(1920,1080)
                 QTest.qWait(150)
                 def hidden(name):
+                    # These toggles and the fixture's callbacks are synchronous.
+                    # Establish the page boundary and flush queued bindings before
+                    # checking absence; do not spend a positive-lookup timeout on
+                    # every correctly hidden control. Positive lookups retain 5 s.
+                    visual_item(win, "dotMonitoring")
+                    QTest.qWait(0)
                     try:
-                        visual_item(win,name)
+                        visual_item(win, name, timeout=0)
                     except AssertionError:
                         return True
                     return False

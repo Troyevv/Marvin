@@ -91,6 +91,13 @@ class NavigationTests(unittest.TestCase):
             window.go("modules", "edgpt", 0)
             detail = visual_item(window, "moduleDetail")
             self.assertTrue(value("mainLoader.status === Loader.Ready"))
+            # An absence assertion on a settled fixture must not spend the
+            # positive lookup's five seconds. Existing visible controls must
+            # still be detected, without entering an event-wait loop.
+            with patch("control_center_capture.QTest.qWait", side_effect=AssertionError("unexpected wait")):
+                self.assertIs(visual_item(window, "moduleDetail", timeout=0), detail)
+                with self.assertRaisesRegex(AssertionError, "Не найден элемент absent-fixture-control"):
+                    visual_item(window, "absent-fixture-control", timeout=0)
             detail.setProperty("tab", 7)
             QTest.qWait(50)
             self.assertEqual(detail.property("tab"), 7)

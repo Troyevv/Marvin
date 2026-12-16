@@ -124,14 +124,20 @@ class MediaUI(unittest.TestCase):
                     QTest.qWait(20)
                     self.assertEqual(w.property("page"),route)
                 def media_page():
-                    # Wait for asynchronous creation, not an assumed frame count.
+                    # Wait for publication and the actual entrance animation,
+                    # not an assumed incubation/frame duration. Row coordinates
+                    # must not be sampled while pageOffset is still moving.
                     import time
+                    from control_center_capture import visual_item
+                    from PySide6.QtQml import QQmlExpression, qmlContext
+                    page = visual_item(w,"mediaPage")
+                    settled = QQmlExpression(qmlContext(w), w, "!pageEnter.running")
                     deadline = time.monotonic() + 5
-                    page = w.findChild(QObject, "mediaPage")
-                    while page is None and time.monotonic() < deadline:
+                    while not settled.evaluate()[0] and time.monotonic() < deadline:
                         QTest.qWait(10)
-                        page = w.findChild(QObject, "mediaPage")
-                    self.assertIsNotNone(page)
+                    self.assertFalse(settled.hasError(), settled.error().toString())
+                    self.assertTrue(settled.evaluate()[0])
+                    QTest.qWait(0)
                     return page
                 page = media_page()
                 page.choose(1)
@@ -177,7 +183,6 @@ class MediaUI(unittest.TestCase):
                 w.go("tasks","",0)
                 QTest.qWait(50)
                 w.go("media","",0)
-                QTest.qWait(120)
                 page=media_page()
                 self.assertEqual(page.property("tab"),1)
                 self.assertEqual(page.property("period"),1)
