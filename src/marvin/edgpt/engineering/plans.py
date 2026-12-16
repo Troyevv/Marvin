@@ -155,7 +155,7 @@ class EngineeringPlans:
         def read(s):
             ships = dict((k, v) for k, v, *_ in s.entities("ships"))
             fleet = dict((k, v) for k, v, *_ in s.entities("fleet"))
-            from ..outfitting import display_module
+            from ..outfitting import display_module, engineering_slot_label
             rows = []
             for key in sorted(s.owned - {None}):
                 ship, stored = ships.get(key, {}), fleet.get(key, {})
@@ -163,7 +163,8 @@ class EngineeringPlans:
                 model = SHIPS.get(code, [code or "Неизвестная модель"])[0]
                 rows.append(dict(ship_id=key, model=model, silhouette=code if code in SHIPS else "unknown",
                                  name=ship.get("ShipName") or stored.get("Name") or model,
-                                 current=key == s.context["ship"], slots=[display_module(slot) for slot, _, _ in s.slots(key).values()]))
+                                 current=key == s.context["ship"], slots=[dict(display_module(slot), slot_label=engineering_slot_label(slot["Slot"]))
+                                     for slot, _, _ in s.slots(key).values()]))
             return rows
         return self.read(read)
 

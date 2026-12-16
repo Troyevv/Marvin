@@ -646,50 +646,63 @@
       "system": "Deciat",
       "base": "Farseer Inc",
       "unlock": "Ранг разведки Scout, вклад 1 Meta-Alloys",
-      "source": "https://inara.cz/elite/engineer/1/"
+      "source": "https://inara.cz/elite/engineer/1/",
+      "display_name": "Фелисити Фарсир"
     },
     "Professor Palin": {
       "system": "Arque",
       "base": "Abel Laboratory",
       "unlock": "Знакомство через Марко Квента, удаление от начала карьеры на 5 000 св. лет, вклад 25 Sensor Fragments",
-      "source": "https://inara.cz/elite/engineer/3/"
+      "source": "https://inara.cz/elite/engineer/3/",
+      "display_name": "профессор Пэйлин"
     },
     "Chloe Sedesi": {
       "system": "Shenve",
       "base": "Cinder Dock",
-      "source": "https://inara.cz/elite/engineer/25/"
+      "source": "https://inara.cz/elite/engineer/25/",
+      "display_name": "Хлоя Седеси"
     },
     "Mel Brandon": {
       "system": "Luchtaine",
       "base": "The Brig",
-      "source": "https://inara.cz/elite/engineer/22/"
+      "source": "https://inara.cz/elite/engineer/22/",
+      "display_name": "Мел Брэндон"
     },
     "Marco Qwent": {
-      "source": "Journal · EngineerCraft"
+      "source": "Journal · EngineerCraft",
+      "display_name": "Марко Квент"
     },
     "Tod 'The Blaster' McQuinn": {
-      "source": "Journal · EngineerCraft"
+      "source": "Journal · EngineerCraft",
+      "display_name": "Тодд «Бластер» Маккуин"
     },
     "Broo Tarquin": {
-      "source": "Journal · EngineerCraft"
+      "source": "Journal · EngineerCraft",
+      "display_name": "Бру Таркуин"
     },
     "Hera Tani": {
-      "source": "Journal · EngineerCraft"
+      "source": "Journal · EngineerCraft",
+      "display_name": "Хера Тани"
     },
     "Liz Ryder": {
-      "source": "Journal · EngineerCraft"
+      "source": "Journal · EngineerCraft",
+      "display_name": "Лиз Райдер"
     },
     "Didi Vatermann": {
-      "source": "Journal · EngineerCraft"
+      "source": "Journal · EngineerCraft",
+      "display_name": "Диди Ватерманн"
     },
     "Selene Jean": {
-      "source": "Journal · EngineerCraft"
+      "source": "Journal · EngineerCraft",
+      "display_name": "Селена Джин"
     },
     "Lei Cheung": {
-      "source": "Journal · EngineerCraft"
+      "source": "Journal · EngineerCraft",
+      "display_name": "Лей Чун"
     },
     "The Dweller": {
-      "source": "Journal · EngineerCraft"
+      "source": "Journal · EngineerCraft",
+      "display_name": "Обитатель"
     }
   },
   "comparisons": {

@@ -794,7 +794,7 @@ class QueryWire(WireHarness):
                 receipt = await read(name,args)
                 self.assertEqual(await read(name,args),receipt)
                 consent.assert_called_once()
-                self.assertIn("FrameShiftDrive", consent.call_args.args[2]["details"])
+                self.assertIn("Увеличенная дальность РСД G5", consent.call_args.args[2]["details"])
             detail = await read("edgpt_get_engineering_plan",{"plan_id":receipt["plan_id"],"section":"materials"})
             self.assertEqual(detail["needed"],24)
             self.access.configure({WRITE_GRANT})

@@ -4150,6 +4150,10 @@
           "Engineer": {
             "additionalProperties": false,
             "properties": {
+              "display_name": {
+                "title": "Display Name",
+                "type": "string"
+              },
               "system": {
                 "anyOf": [
                   {
@@ -4223,6 +4227,7 @@
               }
             },
             "required": [
+              "display_name",
               "source",
               "name",
               "max_grade",
@@ -4681,6 +4686,10 @@
           "Engineer": {
             "additionalProperties": false,
             "properties": {
+              "display_name": {
+                "title": "Display Name",
+                "type": "string"
+              },
               "system": {
                 "anyOf": [
                   {
@@ -4754,6 +4763,7 @@
               }
             },
             "required": [
+              "display_name",
               "source",
               "name",
               "max_grade",

@@ -103,6 +103,7 @@ class PlanList(Model):
 
 
 class Engineer(Model):
+    display_name: str
     system: str | None = None
     base: str | None = None
     source: str

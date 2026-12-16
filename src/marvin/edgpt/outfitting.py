@@ -58,3 +58,23 @@ def display_module(row):
         "health": 100 * health if type(health) in (float, int) and 0 <= health <= 1 else None,
         "slot": row.get("Slot"), "symbol": row.get("Item"), "blueprint_id": blueprint, "effect_id": effect,
     }
+
+
+def engineering_slot_label(slot):
+    """Distinguish repeated hardpoints and optional slots in the plan editor."""
+    key = slot.casefold()
+    names = {"mainengines":"Двигательная установка", "frameshiftdrive":"Рамочно-сместительный двигатель",
+             "powerplant":"Силовая установка", "powerdistributor":"Распределитель питания",
+             "armour":"Обшивка", "lifesupport":"Система жизнеобеспечения", "radar":"Сенсоры",
+             "fueltank":"Топливный бак", "cargohatch":"Грузовой люк", "shipcockpit":"Кабина"}
+    if key in names:
+        return names[key]
+    if "hardpoint" in key:
+        size, suffix = key.split("hardpoint", 1)
+        title = {"tiny":"Вспомогательное крепление", "small":"Малая точка подвески",
+                 "medium":"Средняя точка подвески", "large":"Большая точка подвески",
+                 "huge":"Огромная точка подвески"}.get(size,"Точка подвески")
+        return f"{title} {suffix}"
+    if key.startswith("slot"):
+        return "Отсек " + slot[4:].split("_")[0]
+    return slot

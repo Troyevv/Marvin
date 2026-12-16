@@ -5,6 +5,7 @@ import QtQuick.Layouts
 Item {
     id: root
     objectName: "flightEngineering"
+    property var engineersRu: ({})
     property var effectsRu: ({})
     property var blueprintsRu: ({})
     property var ships: []
@@ -84,10 +85,7 @@ Item {
         return blueprintsRu[id] || "Модификация"
     }
     function engineerLabel(name) {
-        return ({"Professor Palin":"профессор Пэйлин","Felicity Farseer":"Фелисити Фарсир",
-            "Chloe Sedesi":"Хлоя Седеси","Mel Brandon":"Мел Брэндон","Broo Tarquin":"Бру Таркуин","Didi Vatermann":"Диди Ватерманн",
-            "Hera Tani":"Хера Тани","Lei Cheung":"Лей Чун","Liz Ryder":"Лиз Райдер","Marco Qwent":"Марко Квент",
-            "Selene Jean":"Селена Джин","The Dweller":"Обитатель","Tod 'The Blaster' McQuinn":"Тодд «Бластер» Маккуин"})[name] || name || "Инженер не выбран"
+        return engineersRu[name] || name || "Инженер не выбран"
     }
     function accessLabel(id) {
         return ({"Unlocked":"Доступ открыт","Invited":"Есть приглашение","Known":"Инженер известен",
@@ -111,7 +109,7 @@ Item {
                 const previous = root.plan.plan_id
                 const shipId = root.ship.ship_id
                 if (root.pilot !== r.pilot) root.resetEditor()
-                root.pilot = r.pilot; root.blueprintsRu = r.blueprints || ({}); root.effectsRu = r.effects || ({})
+                root.pilot = r.pilot; root.engineersRu = r.engineers || ({}); root.blueprintsRu = r.blueprints || ({}); root.effectsRu = r.effects || ({})
                 root.ships = r.ships || []; root.plans = r.plans || []; root.focusRevision = r.focus_revision
                 root.ship = root.ships.find(s=>s.ship_id===shipId) || root.ships.find(s=>s.current) || root.ships[0] || ({})
                 const p = root.plans.find(p=>p.plan_id===previous)
@@ -223,7 +221,7 @@ Item {
                         Heading {text:root.selectedPlan?"Редактирование целей":"Новый план"}
                         TextField {id:titleInput;visible:!root.selectedPlan;Layout.fillWidth:true;maximumLength:100;placeholderText:"Название плана"}
                         RowLayout {visible:!root.selectedPlan;Caption {text:"Приоритет"} SpinBox {id:priority;from:0;to:100}}
-                        Choice {Layout.fillWidth:true;model:(root.ship.slots || []).map(s=>s.title+" "+(s.rating||"")+" · "+s.slot)
+                        Choice {Layout.fillWidth:true;model:(root.ship.slots || []).map(s=>s.title+" "+(s.rating||"")+" · "+s.slot_label)
                             currentIndex:(root.ship.slots || []).findIndex(s=>s.slot===root.slot.slot);onActivated:i=>root.pickSlot(i)}
                         Caption {visible:!!root.options.reason;text:root.options.reason || ""}
                         Choice {id:blueprints;visible:count>0;Layout.fillWidth:true;model:(root.options.options || []).map(o=>o.name)}
@@ -283,7 +281,7 @@ Item {
                 ColumnLayout {
                     visible:root.tab==="Инженеры" && !root.decision;Layout.fillWidth:true
                     Heading {text:"Инженеры модуля"}
-                    Choice {Layout.fillWidth:true;model:(root.ship.slots || []).map(s=>s.title+" "+(s.rating || "")+" · "+s.slot)
+                    Choice {Layout.fillWidth:true;model:(root.ship.slots || []).map(s=>s.title+" "+(s.rating || "")+" · "+s.slot_label)
                         currentIndex:(root.ship.slots || []).findIndex(s=>s.slot===root.slot.slot);onActivated:i=>root.pickSlot(i)}
                     Caption {visible:!root.engineerList.length;text:root.options.reason || "Выберите слот для подбора инженера."}
                     Repeater {

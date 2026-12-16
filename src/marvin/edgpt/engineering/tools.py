@@ -2,6 +2,8 @@
 import asyncio
 
 from marvin.mcp.probe import Key, READ, WRITE, Result, result
+from ..outfitting import catalogue, display_module, engineering_slot_label
+from .budget import catalog
 from ..contracts import Cursor, Limit, Short
 from .contracts import Change, Details, Options, PlanList, Receipt, Section, Status
 
@@ -15,12 +17,24 @@ def confirmation(intent):
     def targets(plan):
         if not plan:
             return "—"
-        return "\n".join(
-            f"{t['slot_id']} · {t['expected_module_symbol']} · {t['blueprint_id']} G{t['grade']} · "
-            + (t.get("experimental_effect_id") or ("без эффекта" if "experimental_effect_id" in t else "сохранить эффект"))
-            + (" · " + t["engineer"] if t.get("engineer") else "") for t in plan["targets"])
+        lines = []
+        data = catalog()
+        for target in plan["targets"]:
+            slot, symbol = target["slot_id"], target["expected_module_symbol"]
+            module = display_module({"Slot":slot, "Item":symbol})
+            name = module["title"] if symbol.lower() in catalogue("outfitting") else symbol
+            blueprint = data["blueprints"].get(target["blueprint_id"],{}).get("name",target["blueprint_id"])
+            effect_id = target.get("experimental_effect_id")
+            effect = (data["effects"].get(effect_id,{}).get("display_name",effect_id) if effect_id
+                      else "Без эффекта" if "experimental_effect_id" in target else "Сохранить эффект")
+            person = data["engineers"].get(target.get("engineer"),{}).get("display_name",target.get("engineer"))
+            lines.append(" · ".join(filter(None,[engineering_slot_label(slot),name,module["rating"],
+                                                f"{blueprint} G{target['grade']}",effect,person])))
+        return "\n".join(lines)
     p, before, budget = intent["after"], intent["before"], intent["budget"]
-    lines = [p["title"], f"Корабль {p['ship_id']} · приоритет {p['priority']} · {p['status']}",
+    status = {"draft":"черновик","active":"активен","paused":"на паузе","cancelled":"отменён",
+              "blocked":"заблокирован","completed":"завершён","revalidating":"повторная сверка"}[p["status"]]
+    lines = [p["title"], f"Корабль {p['ship_id']} · приоритет {p['priority']} · {status}",
              f"План {p['plan_id']} · ревизия {p['revision']} · {p['catalog_version']}",
              "Прежние цели", targets(before), "После подтверждения", targets(p),
              "Фокус HUD: " + (intent["old_focus"] or "—") + " → " + (intent["focus"] or "—"),
@@ -32,7 +46,7 @@ def confirmation(intent):
     shown = {r["material_id"] for r in budget["materials"]}
     for mat, qty in (before or {}).get("reserve", {}).items():
         if mat not in shown and qty:
-            lines.append(f"{mat} · резерв {qty} → {p['reserve'].get(mat, 0)}")
+            lines.append(f"{catalogue('materials').get(mat,mat)} · резерв {qty} → {p['reserve'].get(mat, 0)}")
     return {"title": ACTIONS[intent["op"]], "details": "\n".join(lines)}
 
 

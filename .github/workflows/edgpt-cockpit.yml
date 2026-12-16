@@ -34,6 +34,25 @@ jobs:
           Write-Host "Image=$env:ImageOS version=$env:ImageVersion arch=$env:RUNNER_ARCH"
           uv --version
       - run: uv sync --locked --python 3.12.14
+      - name: Capture the engineering plan in both themes and at 150 percent scale
+        run: |
+          $frames = "$env:RUNNER_TEMP/engineering"
+          foreach ($name in @("marvin","covas")) {
+            uv run --no-sync python tests/engineering_visual.py $name $frames
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            Copy-Item "docs/design/edgpt-flight/implementation/engineering-assistant/testing/$name-before.png" $frames
+            Copy-Item "$frames/$name-engineering-План.png" "$frames/$name-after.png"
+          }
+          $env:QT_SCALE_FACTOR = "1.5"
+          foreach ($name in @("marvin","covas")) {
+            uv run --no-sync python tests/engineering_visual.py $name "$frames/150pct"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Engineering-Command-Windows
+          path: ${{ runner.temp }}/engineering/
+          if-no-files-found: error
       - name: Record windowed and borderless background delivery with Dot and Codex disabled
         run: uv run --no-sync --with pillow==13.0.0 python tests/cockpit_windows.py "$env:RUNNER_TEMP/cockpit"
       - name: Capture route instruments and EDGPT tracker in both profiles
@@ -45,8 +64,6 @@ jobs:
       - name: Capture native QML Command, HUD, reduced motion and minimum geometry
         run: |
           foreach ($name in @("marvin","covas")) {
-            uv run --no-sync python tests/engineering_visual.py $name "$env:RUNNER_TEMP/cockpit"
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
             uv run --no-sync --with pillow==13.0.0 python tests/covas_visual.py $name "$env:RUNNER_TEMP/cockpit"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
