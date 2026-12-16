@@ -33,24 +33,16 @@ class LocalMonitorLifecycle(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch("marvin.dot.monitor.psutil", virtual_memory=memory, Error=OSError))
         self.enterContext(patch("marvin.dot.monitor.SAMPLE_INTERVAL", .05, create=True))
         self.enterContext(patch.object(runtime.Updates, "start"))
-        # Replace only the listener adapters. The real runtime builds and closes
-        # the registry, MCP access, stores, subscribers and background workers.
-        self.enterContext(patch.object(runtime, "socket", wraps=runtime.socket))
-        runtime.socket.socket.return_value = Mock()
+        # Keep the actual listener on an OS-assigned port. Only intercept IPC
+        # to drive the same management dispatcher without a Qt panel.
         ready = asyncio.Event()
-        finished = asyncio.Event()
         bound = []
         loop = asyncio.get_running_loop()
-
-        async def serve(server, **kwargs):
-            server.started = True
-            await finished.wait()
 
         def ipc_boot(server):
             bound.append(server.handler.__self__)
             loop.call_soon_threadsafe(ready.set)
 
-        self.enterContext(patch.object(runtime.uvicorn.Server, "serve", serve))
         self.enterContext(patch.object(ipc.Server, "start", ipc_boot))
         self.enterContext(patch.object(ipc.Server, "close"))
         token = "e" * 64
@@ -86,10 +78,11 @@ class LocalMonitorLifecycle(unittest.IsolatedAsyncioTestCase):
 
         for boot in range(2):
             ready.clear()
-            finished.clear()
             task = asyncio.create_task(runtime.run(profile, headless=True, port=0))
             try:
                 await asyncio.wait_for(ready.wait(), 10)
+                self.assertGreater(bound[boot].tunnel.port, 0)
+                self.assertTrue(bound[boot].gateway_ready())
                 if not boot:
                     await until(lambda: memory.called)
                     ed_source.side_effect = OSError("journal unavailable")
@@ -104,6 +97,7 @@ class LocalMonitorLifecycle(unittest.IsolatedAsyncioTestCase):
                 async with asyncio.timeout(4):
                     while not await alerts():
                         await asyncio.sleep(.035)
+                self.assertTrue(await bound[boot].verify_gateway())
                 before = memory.call_count
                 await until(lambda: memory.call_count > before + 1)
                 self.assertEqual(await alerts(), 1)
@@ -132,5 +126,8 @@ class LocalMonitorLifecycle(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(core.run(lambda db: db.execute(
                         "SELECT count(*) FROM messages WHERE id LIKE 'local:alert-%'").fetchone()[0]), 1)
             finally:
-                finished.set()
+                if len(bound) > boot:
+                    bound[boot].server.should_exit = True
+                elif not task.done():
+                    task.cancel()
                 await task

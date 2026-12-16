@@ -62,7 +62,9 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
     def timing(label):
         trace = p.connection_trace
         assert trace["click"] <= trace["runtime"] <= trace["finished"] <= trace["ui"], trace
+        assert trace["gateway_initialize_count"] == trace["gateway_tools_count"] == 1, trace
         if label == "reuse":
+            assert trace["gateway_begin"] <= trace["gateway_end"] <= trace["reused"], trace
             assert "reused" in trace and "spawned" not in trace and "disconnect_ms" not in trace, trace
         else:
             assert trace["spawned"] <= trace["remote"] <= trace["published"], trace
