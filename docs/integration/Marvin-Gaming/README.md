@@ -15,6 +15,15 @@
 | PR 3 | [Общий адаптер Paradox](PR-03-Paradox.md) | Принятый PR 1, проверка профилей в PR 2. Порядок EU4 → EU5 → CK3 → Stellaris → Victoria 3 → HOI4 |
 | PR 4 | [Захват игрового окна, OCR и анализ](PR-04-Visual.md) | Принятый PR 1, существующий Desktop Capture и доступный маршрут Vision Provider. Плановый порядок поставки после PR 3 |
 
+## Задачи GitHub
+
+Родительский Issue — [Marvin Gaming #267](https://github.com/Troyevv/Marvin/issues/267).
+
+1. [#268 — инфраструктура и X4: Foundations](https://github.com/Troyevv/Marvin/issues/268)
+2. [#269 — RimWorld через декларативный профиль](https://github.com/Troyevv/Marvin/issues/269)
+3. [#270 — общий адаптер Paradox](https://github.com/Troyevv/Marvin/issues/270)
+4. [#271 — визуальный источник, OCR и анализ окна](https://github.com/Troyevv/Marvin/issues/271)
+
 ## Где зафиксированы решения
 
 - Доверенный модуль Gaming регистрируется один раз. Новые декларативные профили загружаются в установленной сборке. Принцип проверяется на RimWorld.
