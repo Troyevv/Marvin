@@ -19,6 +19,7 @@ from unittest.mock import patch
 
 import httpx
 from PySide6.QtCore import QObject, QPointF, Qt
+from PySide6.QtQml import QQmlExpression, qmlContext
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -57,13 +58,27 @@ def visual_item(window, name):
             if result is not None:
                 return result
 
-    # Navigation now incubates pages between frames. Wait for the actual
-    # control, not a fixed sleep or just the shell's already-updated route.
+    # Children can already be visible during incubation, before their parent's
+    # Component.onCompleted initializes fields, routes and layout. Wait for the
+    # page Loader to publish its item, not just the first matching child.
+    ready = (QQmlExpression(qmlContext(window), window,
+                            "mainLoader.status !== Loader.Loading && overviewPage.status !== Loader.Loading")
+             if window.objectName() == "controlCenter" else None)
+
+    def completed_item():
+        if ready is not None:
+            complete, _ = ready.evaluate()
+            if ready.hasError():
+                raise AssertionError(ready.error().toString())
+            if not complete:
+                return None
+        return walk(window.contentItem())
+
     deadline = time.monotonic() + 5
-    item = walk(window.contentItem())
+    item = completed_item()
     while item is None and time.monotonic() < deadline:
         QTest.qWait(10)
-        item = walk(window.contentItem())
+        item = completed_item()
     if item is None:
         raise AssertionError("Не найден элемент " + name)
     return item

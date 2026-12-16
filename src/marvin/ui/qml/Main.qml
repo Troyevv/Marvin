@@ -616,7 +616,8 @@ ApplicationWindow {
                                     id: overviewPage
                                     asynchronous: true
                                     width: parent.width
-                                    active: shell.page === "overview" || shell.page === "briefing"
+                                    // Keep the landing page and its navigation context;
+                                    // hidden controls already suspend their motion.
                                     visible: shell.page === "overview"
                                     source: "Overview.qml"
                                     onLoaded: if (visible) pageView.enter()
@@ -627,7 +628,10 @@ ApplicationWindow {
                                     // of constructing the entire page in the input handler.
                                     asynchronous: true
                                     width: parent.width
-                                    onLoaded: pageView.enter()
+                                    onLoaded: {
+                                        if (shell.page === "media") item.entered();
+                                        pageView.enter();
+                                    }
                                     source: ({
                                         overview: "",
                                         media: "MediaPage.qml",

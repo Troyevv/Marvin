@@ -109,12 +109,14 @@ Item {
         if(saved){
             Window.window.mediaNavigation=null
             for(let key in saved)rootMedia[key]=saved[key]
-            if(tab===1){
-                library=musicSnapshot
-                Qt.callLater(()=>{if(tab===1)scrollTo(musicScroll)})
-            }
+            if(tab===1)library=musicSnapshot
         }
         request()
+    }
+    // Component completion can precede Loader publication during incubation.
+    // Restore only once the shell can size the page from its loaded item.
+    function entered(){
+        if(tab===1)Qt.callLater(()=>{if(tab===1)scrollTo(musicScroll)})
     }
     Connections {
         target:panel.media

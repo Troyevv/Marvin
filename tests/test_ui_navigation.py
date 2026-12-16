@@ -8,11 +8,12 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QObject, QTimer
 from PySide6.QtQml import QQmlExpression, qmlContext
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from control_center_capture import visual_item
 from marvin.mcp.access import LocalAccess
 from marvin.ui.panel import RuntimePanel
 
@@ -48,6 +49,8 @@ class NavigationTests(unittest.TestCase):
             self.assertTrue(value(expression), expression)
 
         wait("overviewPage.item !== null")
+        overview = window.findChild(QObject, "systemOverview")
+        self.assertIsNotNone(overview)
         for theme in ("marvin", "covas"):
             panel.preference("assistant", theme)
             window.go("modules", "system", 0)
@@ -60,6 +63,8 @@ class NavigationTests(unittest.TestCase):
             self.assertTrue(beats)
             self.assertTrue(value('mainLoader.item.objectName === "moduleDetail"'))
             self.assertTrue(value("mainLoader.item.system"))
+            self.assertFalse(overview.isVisible())
+            self.assertIs(window.findChild(QObject, "systemOverview"), overview)
 
             # A new destination cancels unfinished incubation. No obsolete
             # page may surface later or keep requesting data offscreen.
@@ -73,9 +78,24 @@ class NavigationTests(unittest.TestCase):
             self.assertTrue(value('mainLoader.source.toString().endsWith("SteamPage.qml")'))
             self.assertTrue(value("mainLoader.item !== null"))
             window.go("overview", "", 0)
-            self.assertTrue(value("overviewPage.item === null"))
-            wait("overviewPage.item !== null")
+            self.assertTrue(value("overviewPage.item !== null"))
+            self.assertIs(window.findChild(QObject, "systemOverview"), overview)
+            self.assertTrue(overview.isVisible())
             self.assertTrue(value("mainLoader.item === null"))
+
+            # Visible children alone do not establish Component.onCompleted.
+            # Fixture interaction must not race the page's initialization.
+            window.go("modules", "edgpt", 0)
+            detail = visual_item(window, "moduleDetail")
+            self.assertTrue(value("mainLoader.status === Loader.Ready"))
+            detail.setProperty("tab", 7)
+            QTest.qWait(50)
+            self.assertEqual(detail.property("tab"), 7)
+            window.go("settings", "", 0)
+            visual_item(window, "connection-tunnelId")
+            self.assertTrue(value("mainLoader.status === Loader.Ready"))
+            self.assertTrue(value("mainLoader.item !== null"))
+            window.go("overview", "", 0)
 
 
 if __name__ == "__main__":
