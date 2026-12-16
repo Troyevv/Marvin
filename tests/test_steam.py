@@ -807,6 +807,9 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
     async def test_population_queued_partial_failure_and_cancel(self):
         import asyncio
 
+        waiting = False
+        started = asyncio.Event()
+        release = asyncio.Event()
         jobs = self.prepare_population()
         self.apply(
             "wishlist",
@@ -816,6 +819,9 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         async def fetch(source, profile, app, key, now, *, before_start=None):
             if before_start:
                 await before_start()
+            if waiting:
+                started.set()
+                await release.wait()
             if source == "schema":
                 return {"game": {"availableGameStats": {"achievements": []}}}
             if app == 620:
@@ -865,7 +871,12 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
                 ),
                 7,
             )
+            # A warm pass may finish before cancel arrives. Hold an actual stale
+            # request, rather than asserting cancellation of an already finished job.
+            waiting = True
+            self.db.run(lambda db: db.execute("UPDATE sync SET due=0 WHERE source='store' AND app=730"))
             other = await self.service.command(query)
+            await asyncio.wait_for(started.wait(), 5)
             cancel = SteamRequest(
                 op="steam",
                 action="job",
@@ -1228,7 +1239,9 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
             get.assert_not_called()
             get.return_value.__enter__.return_value.status_code = 302
             self.assertTrue(cover_image(valid).isNull())
-            get.assert_called_once_with("GET", valid, timeout=6, follow_redirects=False)
+            get.assert_called_once_with(
+                "GET", valid, timeout=6, follow_redirects=False, verify=sources.tls_context()
+            )
 
     async def test_private_panel_filters_and_tag_identity(self):
         async def view(name, panel):

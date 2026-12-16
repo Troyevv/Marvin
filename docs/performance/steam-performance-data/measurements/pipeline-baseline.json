@@ -1,0 +1,91 @@
+{
+  "mode": "real wall clock and production pacing; real client setup/SQLite; HTTP stream replaced; 25ms fixture response",
+  "rows": [
+    {
+      "scenario": "cold",
+      "games": 12,
+      "seconds": 12.170353499999692,
+      "cpu_seconds": 7.078125,
+      "requests": {
+        "library": 1,
+        "store": 12,
+        "wishlist": 1,
+        "schema": 12,
+        "progress": 12
+      },
+      "max_active": {
+        "web": 1,
+        "store": 1
+      },
+      "first_start": {
+        "library": 0.2774147999998604,
+        "wishlist": 1.2730955999995786,
+        "store": 0.5207998999994743,
+        "schema": 2.2809401999993497,
+        "progress": 3.2822269999996934
+      },
+      "first_apps": {
+        "store": [
+          10011,
+          10010,
+          10000
+        ],
+        "schema": [
+          10011,
+          10010,
+          10000
+        ]
+      },
+      "heartbeat_lag_p95": 0.0010664999992877709,
+      "heartbeat_lag_max": 0.013433399999703397,
+      "report": {
+        "total": 12,
+        "library_ready": true,
+        "processed": 12,
+        "remaining": 0,
+        "failed": 0,
+        "deferred": 0,
+        "issues": {},
+        "reasons": {},
+        "store_remaining": 0,
+        "achievements_remaining": 0
+      }
+    },
+    {
+      "scenario": "warm",
+      "games": 12,
+      "seconds": 0.0007537000001320848,
+      "cpu_seconds": 0.0,
+      "requests": {},
+      "max_active": {
+        "web": 1,
+        "store": 1
+      },
+      "first_start": {
+        "library": null,
+        "wishlist": null,
+        "store": null,
+        "schema": null,
+        "progress": null
+      },
+      "first_apps": {
+        "store": [],
+        "schema": []
+      },
+      "heartbeat_lag_p95": 0,
+      "heartbeat_lag_max": 0,
+      "report": {
+        "total": 12,
+        "library_ready": true,
+        "processed": 12,
+        "remaining": 0,
+        "failed": 0,
+        "deferred": 0,
+        "issues": {},
+        "reasons": {},
+        "store_remaining": 0,
+        "achievements_remaining": 0
+      }
+    }
+  ]
+}

@@ -518,10 +518,12 @@ class Steam(Module):
 
             def commit(db, raw):
                 self.current(c)
-                sync.apply(db, c, source, app, time.time(), raw, self.grant)
+                result = sync.apply(db, c, source, app, time.time(), raw, self.grant)
                 self.current(c)
+                return result
 
             started = time.monotonic()
+            applied = False
             try:
                 try:
                     key = await asyncio.to_thread(c.secret) if source in sync.PRIVATE else None
@@ -554,6 +556,9 @@ class Steam(Module):
                     # Retrieve failures too; stale connection checks roll back the transaction.
                     transaction.result()
                     raise
+                applied = True
+                if partial := transaction.result():
+                    raise partial
                 pace.observe(elapsed)
                 return
             except asyncio.CancelledError:
@@ -567,7 +572,8 @@ class Steam(Module):
                 error = sources.Unavailable("unverified", "invalid_snapshot")
             self.current(c)
             pace.observe(time.monotonic() - started, error)
-            await asyncio.to_thread(self.store.run, sync.record, c, source, app, time.time(), error)
+            if not applied:
+                await asyncio.to_thread(self.store.run, sync.record, c, source, app, time.time(), error)
             if manual:
                 raise ValueError("source_unavailable")
 
@@ -654,9 +660,17 @@ class Steam(Module):
                         except Exception as exc:
                             # The observation already committed. Queue pressure is not a process gap.
                             LOG.warning("Steam achievement submission failed (%s)", type(exc).__name__)
-            except Exception:
+            except Exception as exc:
                 continuous = False
                 self.current(c)
+                # Only expose known diagnostic codes, never exception text/paths.
+                known = {
+                    "account_unconfirmed", "account_changed", "invalid_library",
+                    "library_unavailable", "invalid_manifest", "partial_manifest",
+                    "invalid_directory", "ambiguous_directory", "clock_changed",
+                    "process_unconfirmed",
+                }
+                reason = str(exc) if isinstance(exc, ValueError) and str(exc) in known else "observation_failed"
                 await asyncio.to_thread(
                     self.store.run,
                     sync.record,
@@ -664,7 +678,7 @@ class Steam(Module):
                     "activity",
                     0,
                     time.time(),
-                    sources.Unavailable("unverified", "process_unconfirmed"),
+                    sources.Unavailable("unverified", reason),
                 )
             await asyncio.sleep(
                 max(0, sync.PERIOD["activity"] - (time.monotonic() - start))

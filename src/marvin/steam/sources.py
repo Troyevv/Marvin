@@ -4,8 +4,10 @@ import asyncio
 import json
 import logging
 import re
+import threading
 import time
 from email.utils import parsedate_to_datetime
+from functools import cache
 from html import unescape
 from urllib.parse import urlsplit
 
@@ -54,6 +56,29 @@ def retry_at(value, now):
         return 0
 
 
+_tls_lock = threading.Lock()
+
+
+@cache
+def _cached_tls_context():
+    # Trust configuration is process-wide, not account data. Preserve HTTPX's
+    # certificate/environment policy, but do not reload it for every game.
+    return httpx.create_ssl_context()
+
+
+def tls_context():
+    # Serialize the cold cache lookup as well as construction across worker threads.
+    with _tls_lock:
+        return _cached_tls_context()
+
+
+tls_context.cache_clear = _cached_tls_context.cache_clear
+
+
+def http_client():
+    return httpx.AsyncClient(verify=tls_context(), follow_redirects=False, timeout=10)
+
+
 async def fetch(source, profile, app, secret, now, *, before_start=None):
     if source == "fx":
         # The undated feed can already contain tomorrow's rate in Kazakhstan.
@@ -82,7 +107,7 @@ async def fetch(source, profile, app, secret, now, *, before_start=None):
     # Cancellation closes the response and client before the owner's host slot exits.
     # Each request still has a fresh cookie/credential context; no new shared cache.
     # TLS/certificate discovery can block on Windows. It does not start HTTP I/O.
-    client = await asyncio.to_thread(httpx.AsyncClient, follow_redirects=False, timeout=10)
+    client = await asyncio.to_thread(http_client)
     async with client:
         if before_start is not None:
             await before_start()

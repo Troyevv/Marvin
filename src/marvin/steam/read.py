@@ -101,6 +101,7 @@ def achievements(db, c, app, q, paginate, states, now):
     for key in keys:
         d = definitions.get(key, {})
         u = personal.get(key, {})
+        item_ev = Evidence(source="steam_web", observed_at=utc(u["observed"])) if "observed" in u else ev
         hide = d.get("hidden") and not u.get("unlocked")
         items.append(
             m.Achievement(
@@ -112,16 +113,17 @@ def achievements(db, c, app, q, paginate, states, now):
                     "privacy_limited" if hide else "not_reported",
                 ),
                 hidden=fact(d.get("hidden"), schema_ev),
-                unlocked=fact(u.get("unlocked"), ev, reason),
+                unlocked=fact(u.get("unlocked"), item_ev, reason),
                 unlocked_at=fact(
                     utc(u["at"]) if u.get("unlocked") and u.get("at") else None,
-                    ev,
+                    item_ev,
                     reason if not u else "not_reported",
                 ),
             )
         )
-    total = len(definitions) if schema_ev else None
-    count = sum(x["unlocked"] for x in personal.values()) if ev else 0 if total == 0 else None
+    total = len(definitions) if schema_ev and not (personal.keys() - definitions.keys()) else None
+    complete = definitions.keys() == personal.keys() and not any("observed" in u for u in personal.values())
+    count = sum(x["unlocked"] for x in personal.values()) if ev and complete else 0 if total == 0 else None
     return m.AchievementPage(
         unlocked=fact(count, ev or schema_ev, reason),
         total=fact(total, schema_ev),

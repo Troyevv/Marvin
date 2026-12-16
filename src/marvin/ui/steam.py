@@ -40,13 +40,13 @@ class AssetThrottle(Exception):
 def cover_image(url):
     # The control center can also run without the optional Steam package.
     from marvin.steam.artwork import trusted
-    from marvin.steam.sources import retry_at
+    from marvin.steam.sources import retry_at, tls_context
 
     # No redirect, API key, Steam ID, cookie jar or arbitrary news URL.
     if not trusted(url):
         return QImage()
     body = bytearray()
-    with httpx.stream("GET", url, timeout=6, follow_redirects=False) as response:
+    with httpx.stream("GET", url, timeout=6, follow_redirects=False, verify=tls_context()) as response:
         if response.status_code == 429:
             raise AssetThrottle(retry_at(response.headers.get("Retry-After"), time.time()))
         if response.status_code != 200:

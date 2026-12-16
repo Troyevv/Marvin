@@ -1,0 +1,329 @@
+{
+  "label": "performance-data",
+  "results": [
+    {
+      "games": 100,
+      "mode": "real wall clock; synthetic snapshots; HTTP=0",
+      "cold": {
+        "snapshot_seconds": 0.09311820000039006,
+        "first_snapshot_seconds": 0.0008901000001060311,
+        "snapshots": 100,
+        "synthetic_errors": 0,
+        "http_requests": 0,
+        "eligible_store": 0,
+        "projection_p50": 0.00743620000048395,
+        "projection_p95": 0.007688900000175636,
+        "cpu_seconds": 0.15625,
+        "sql": {
+          "BEGIN": 100,
+          "SELECT": 897,
+          "INSERT": 300,
+          "COMMIT": 100
+        },
+        "sql_seconds": 0.2061011000032522,
+        "lock_wait_p95": 5.000001692678779e-07,
+        "heartbeat_lag_p95": 0,
+        "heartbeat_lag_max": 0.010103399999243265,
+        "peak_rss_bytes": 118857728
+      },
+      "warm": {
+        "snapshot_seconds": 7.999997251317836e-07,
+        "first_snapshot_seconds": null,
+        "snapshots": 0,
+        "synthetic_errors": 0,
+        "http_requests": 0,
+        "eligible_store": 0,
+        "projection_p50": 0.0075581000000966014,
+        "projection_p95": 0.007867199999964214,
+        "cpu_seconds": 0.125,
+        "sql": {
+          "SELECT": 397
+        },
+        "sql_seconds": 0.12584120000246912,
+        "lock_wait_p95": 5.000001692678779e-07,
+        "heartbeat_lag_p95": 0,
+        "heartbeat_lag_max": 0.009492899999931978,
+        "peak_rss_bytes": 118861824
+      },
+      "partial_error": {
+        "snapshot_seconds": 0.0800825000005716,
+        "first_snapshot_seconds": 0.0010458000006110524,
+        "snapshots": 90,
+        "synthetic_errors": 10,
+        "http_requests": 0,
+        "eligible_store": 10,
+        "projection_p50": 0.0075813000003108755,
+        "projection_p95": 0.010121100000105798,
+        "cpu_seconds": 0.171875,
+        "sql": {
+          "SELECT": 857,
+          "BEGIN": 100,
+          "INSERT": 190,
+          "COMMIT": 100,
+          "UPDATE": 90
+        },
+        "sql_seconds": 0.20037809999757883,
+        "lock_wait_p95": 6.000000212225132e-07,
+        "heartbeat_lag_p95": 0,
+        "heartbeat_lag_max": 0.013777200000040466,
+        "peak_rss_bytes": 119513088
+      },
+      "retention_probe": {
+        "observations": 3000,
+        "vm_steps": 13,
+        "seconds": 1.8400000044493936e-05,
+        "plan": [
+          [
+            4,
+            0,
+            187,
+            "SEARCH prices USING INDEX prices_retention (last_seen<?)"
+          ]
+        ]
+      }
+    },
+    {
+      "games": 500,
+      "mode": "real wall clock; synthetic snapshots; HTTP=0",
+      "cold": {
+        "snapshot_seconds": 0.3918034999996962,
+        "first_snapshot_seconds": 0.0008790000001681619,
+        "snapshots": 500,
+        "synthetic_errors": 0,
+        "http_requests": 0,
+        "eligible_store": 0,
+        "projection_p50": 0.03619220000018686,
+        "projection_p95": 0.05596860000059678,
+        "cpu_seconds": 0.859375,
+        "sql": {
+          "BEGIN": 500,
+          "SELECT": 2897,
+          "INSERT": 1500,
+          "COMMIT": 500
+        },
+        "sql_seconds": 0.9288857000074131,
+        "lock_wait_p95": 5.000001692678779e-07,
+        "heartbeat_lag_p95": 0.005677500000492728,
+        "heartbeat_lag_max": 0.02122040000016568,
+        "peak_rss_bytes": 129998848
+      },
+      "warm": {
+        "snapshot_seconds": 6.999998731771484e-07,
+        "first_snapshot_seconds": null,
+        "snapshots": 0,
+        "synthetic_errors": 0,
+        "http_requests": 0,
+        "eligible_store": 0,
+        "projection_p50": 0.035723300000427116,
+        "projection_p95": 0.05459269999937533,
+        "cpu_seconds": 0.59375,
+        "sql": {
+          "SELECT": 397
+        },
+        "sql_seconds": 0.5877695999988646,
+        "lock_wait_p95": 8.000006346264854e-07,
+        "heartbeat_lag_p95": 0.006342800000529678,
+        "heartbeat_lag_max": 0.021717500000013386,
+        "peak_rss_bytes": 129998848
+      },
+      "partial_error": {
+        "snapshot_seconds": 0.395056399999703,
+        "first_snapshot_seconds": 0.000854099999742175,
+        "snapshots": 450,
+        "synthetic_errors": 50,
+        "http_requests": 0,
+        "eligible_store": 50,
+        "projection_p50": 0.03574449999996432,
+        "projection_p95": 0.05642879999959405,
+        "cpu_seconds": 0.828125,
+        "sql": {
+          "SELECT": 2697,
+          "BEGIN": 500,
+          "INSERT": 950,
+          "COMMIT": 500,
+          "UPDATE": 450
+        },
+        "sql_seconds": 0.9422144999953161,
+        "lock_wait_p95": 5.000001692678779e-07,
+        "heartbeat_lag_p95": 0.005699200000199198,
+        "heartbeat_lag_max": 0.019445500000292666,
+        "peak_rss_bytes": 130273280
+      },
+      "retention_probe": {
+        "observations": 15000,
+        "vm_steps": 13,
+        "seconds": 3.670000023703324e-05,
+        "plan": [
+          [
+            4,
+            0,
+            187,
+            "SEARCH prices USING INDEX prices_retention (last_seen<?)"
+          ]
+        ]
+      }
+    },
+    {
+      "games": 1000,
+      "mode": "real wall clock; synthetic snapshots; HTTP=0",
+      "cold": {
+        "snapshot_seconds": 0.799050200000238,
+        "first_snapshot_seconds": 0.0008508000000801985,
+        "snapshots": 1000,
+        "synthetic_errors": 0,
+        "http_requests": 0,
+        "eligible_store": 0,
+        "projection_p50": 0.07316729999911331,
+        "projection_p95": 0.0958096000003934,
+        "cpu_seconds": 1.703125,
+        "sql": {
+          "BEGIN": 1000,
+          "SELECT": 5397,
+          "INSERT": 3000,
+          "COMMIT": 1000
+        },
+        "sql_seconds": 1.876079500011656,
+        "lock_wait_p95": 5.000001692678779e-07,
+        "heartbeat_lag_p95": 0.00571319999948173,
+        "heartbeat_lag_max": 0.023459299999776702,
+        "peak_rss_bytes": 138207232
+      },
+      "warm": {
+        "snapshot_seconds": 1.2999998943996616e-06,
+        "first_snapshot_seconds": null,
+        "snapshots": 0,
+        "synthetic_errors": 0,
+        "http_requests": 0,
+        "eligible_store": 0,
+        "projection_p50": 0.07082840000020951,
+        "projection_p95": 0.09164599999985512,
+        "cpu_seconds": 1.203125,
+        "sql": {
+          "SELECT": 397
+        },
+        "sql_seconds": 1.184902999998485,
+        "lock_wait_p95": 6.000000212225132e-07,
+        "heartbeat_lag_p95": 0.02197030000046652,
+        "heartbeat_lag_max": 0.024849799999392415,
+        "peak_rss_bytes": 138207232
+      },
+      "partial_error": {
+        "snapshot_seconds": 0.7982635000007576,
+        "first_snapshot_seconds": 0.0008460000008199131,
+        "snapshots": 900,
+        "synthetic_errors": 100,
+        "http_requests": 0,
+        "eligible_store": 100,
+        "projection_p50": 0.0716709999996965,
+        "projection_p95": 0.09259709999969346,
+        "cpu_seconds": 1.59375,
+        "sql": {
+          "SELECT": 4997,
+          "BEGIN": 1000,
+          "INSERT": 1900,
+          "COMMIT": 1000,
+          "UPDATE": 900
+        },
+        "sql_seconds": 1.8628170999936629,
+        "lock_wait_p95": 5.000001692678779e-07,
+        "heartbeat_lag_p95": 0.005716100000645383,
+        "heartbeat_lag_max": 0.027136500000087833,
+        "peak_rss_bytes": 138207232
+      },
+      "retention_probe": {
+        "observations": 30000,
+        "vm_steps": 13,
+        "seconds": 4.639999951905338e-05,
+        "plan": [
+          [
+            4,
+            0,
+            187,
+            "SEARCH prices USING INDEX prices_retention (last_seen<?)"
+          ]
+        ]
+      }
+    },
+    {
+      "games": 2000,
+      "mode": "real wall clock; synthetic snapshots; HTTP=0",
+      "cold": {
+        "snapshot_seconds": 1.5417934000006426,
+        "first_snapshot_seconds": 0.000926900000195019,
+        "snapshots": 2000,
+        "synthetic_errors": 0,
+        "http_requests": 0,
+        "eligible_store": 0,
+        "projection_p50": 0.163763999999901,
+        "projection_p95": 0.16878400000041438,
+        "cpu_seconds": 3.25,
+        "sql": {
+          "BEGIN": 2000,
+          "SELECT": 10397,
+          "INSERT": 6000,
+          "COMMIT": 2000
+        },
+        "sql_seconds": 3.7435671000066577,
+        "lock_wait_p95": 5.000001692678779e-07,
+        "heartbeat_lag_p95": 0.0059606999995958174,
+        "heartbeat_lag_max": 0.0280341000000044,
+        "peak_rss_bytes": 155320320
+      },
+      "warm": {
+        "snapshot_seconds": 1.100000190490391e-06,
+        "first_snapshot_seconds": null,
+        "snapshots": 0,
+        "synthetic_errors": 0,
+        "http_requests": 0,
+        "eligible_store": 0,
+        "projection_p50": 0.16413460000057967,
+        "projection_p95": 0.16829539999980625,
+        "cpu_seconds": 2.40625,
+        "sql": {
+          "SELECT": 397
+        },
+        "sql_seconds": 2.4367339999998876,
+        "lock_wait_p95": 6.999998731771484e-07,
+        "heartbeat_lag_p95": 0.014737499999901047,
+        "heartbeat_lag_max": 0.029115200000196635,
+        "peak_rss_bytes": 155320320
+      },
+      "partial_error": {
+        "snapshot_seconds": 1.6413824999999633,
+        "first_snapshot_seconds": 0.0006929999999556458,
+        "snapshots": 1800,
+        "synthetic_errors": 200,
+        "http_requests": 0,
+        "eligible_store": 200,
+        "projection_p50": 0.16356999999970867,
+        "projection_p95": 0.16905810000025667,
+        "cpu_seconds": 3.46875,
+        "sql": {
+          "SELECT": 9597,
+          "BEGIN": 2000,
+          "INSERT": 3800,
+          "COMMIT": 2000,
+          "UPDATE": 1800
+        },
+        "sql_seconds": 3.8332178999889948,
+        "lock_wait_p95": 5.000001692678779e-07,
+        "heartbeat_lag_p95": 0.005963400000146066,
+        "heartbeat_lag_max": 0.027250299999868728,
+        "peak_rss_bytes": 155320320
+      },
+      "retention_probe": {
+        "observations": 60000,
+        "vm_steps": 13,
+        "seconds": 8.679999973537633e-05,
+        "plan": [
+          [
+            4,
+            0,
+            187,
+            "SEARCH prices USING INDEX prices_retention (last_seen<?)"
+          ]
+        ]
+      }
+    }
+  ]
+}

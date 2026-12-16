@@ -8,7 +8,7 @@ from suite import ordinary_analysis_case
 
 class RoutingTests(unittest.TestCase):
     def test_steam_routes_to_dot_and_shared_contracts(self):
-        for path in ("src/marvin/steam/module.py", "tests/test_steam.py", "tests/test_steam_stabilization.py"):
+        for path in ("src/marvin/steam/module.py", "tests/test_steam.py", "tests/test_steam_stabilization.py", "tests/test_steam_performance_data.py"):
             self.assertTrue({"steam", "dot"} <= set(plan([path])["domains"]))
             self.assertEqual(required_plan([path])["package"], path.startswith("src/"))
         self.assertIn("steam", required_plan(["src/marvin/ui/qml/SteamPage.qml"])["visuals"])
