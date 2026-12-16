@@ -7,8 +7,9 @@ ColumnLayout {
     id: library
     readonly property alias list: games
     function visibleApps() {
-        const first = Math.max(0, Math.floor((games.contentY - games.originY) / games.lineSize));
-        return rows.slice(first, first + Math.min(24, Math.ceil(games.height / games.lineSize) + 1)).map(g => g.metadata.app_id);
+        const first = Math.max(0, Math.floor((games.contentY - games.originY) / games.cellHeight)) * games.columns;
+        const count = (Math.ceil(games.height / games.cellHeight) + 1) * games.columns;
+        return rows.slice(first, first + Math.min(24, count)).map(g => g.metadata.app_id);
     }
     objectName: "steamLibrary"
     readonly property var result: steam.dataSet.library
@@ -21,7 +22,7 @@ ColumnLayout {
             spacing: 4
             SteamTitle {
                 visible: !steam.compact
-                text: "Библиотека"
+                text: "Ваша коллекция"
                 size: 28
             }
             SteamNote {
@@ -136,131 +137,97 @@ ColumnLayout {
     SteamNote {
         text: library.result?.status === "partial" && (steam.quick || steam.genre || steam.category) ? "В выборку входят только игры с подтверждёнными полями фильтра." : ""
     }
-    Card {
-        border.width: 0
+    GridView {
+        id: games
+        objectName: "steamGames"
         Layout.fillWidth: true
+        Layout.minimumWidth: 0
         visible: library.rows.length > 0
-        pad: 6
-        spacing: 3
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 12
-            Layout.rightMargin: 43
-            spacing: 15
-            visible: steam.wide
-            SteamNote {
-                text: "Игра"
+        readonly property int columns: steam.compact ? 1 : Math.max(2, Math.floor(width / 280))
+        cellWidth: width / columns
+        cellHeight: steam.compact ? 108 : 300
+        Layout.preferredHeight: Math.min(Math.ceil(count / columns), steam.compact ? 3 : 2) * cellHeight
+        model: library.rows
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: MarvinScrollBar {}
+        Component.onCompleted: Qt.callLater(() => contentY = steam.listY)
+        delegate: AbstractButton {
+            id: gameRow
+            required property var modelData
+            readonly property var meta: modelData.metadata
+            readonly property var count: library.result?.panel?.counts?.[meta.game_key]
+            width: games.cellWidth - (steam.compact ? 0 : 12)
+            height: games.cellHeight - 12
+            hoverEnabled: true
+            Accessible.name: S.title(meta)
+            onClicked: {
+                steam.listY = games.contentY;
+                steam.openGame(meta.game_key);
             }
-            Repeater {
-                model: ["На этом ПК", "Последний запуск", "В Steam", "Достижения"]
-                Txt {
-                    required property string modelData
-                    required property int index
-                    text: modelData
-                    size: 13
-                    color: Theme.muted
-                    Layout.preferredWidth: [119, 141, 103, 118][index]
-                }
+            background: Rectangle {
+                radius: 10
+                color: gameRow.down ? Theme.pressed : gameRow.hovered ? Theme.hover : Theme.surface
+                border.color: gameRow.visualFocus ? Theme.blue : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.motion(gameRow) } }
             }
-        }
-        ListView {
-            id: games
-            objectName: "steamGames"
-            clip: true
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            readonly property int lineSize: steam.width >= 1060 ? 92 : 80
-            readonly property int lines: Math.max(3, Math.floor(((steam.viewport?.height || 720) - (steam.loadingGames ? 455 : 355)) / lineSize))
-            Layout.preferredHeight: Math.min(count, steam.compact ? 3 : lines) * lineSize
-            snapMode: ListView.SnapToItem
-            model: library.rows
-            boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: MarvinScrollBar {}
-            Component.onCompleted: Qt.callLater(() => contentY = steam.listY)
-            delegate: SteamRow {
-                id: gameRow
-                required property var modelData
-                width: games.width
-                height: games.lineSize
-                readonly property var meta: modelData.metadata
-                readonly property var count: library.result?.panel?.counts?.[meta.game_key]
-                readonly property string played: modelData.last_played_at.value ? S.stamp(modelData.last_played_at.value) : modelData.lifetime_minutes.value === 0 ? "Нет запусков" : "Нет данных"
-                Accessible.name: S.title(meta)
-                onClicked: {
-                    steam.listY = games.contentY;
-                    steam.openGame(meta.game_key);
-                }
+            contentItem: GridLayout {
+                anchors.fill: parent
+                anchors.margins: 10
+                columns: steam.compact ? 2 : 1
+                rowSpacing: 8
+                columnSpacing: 12
                 SteamCover {
+                    Layout.fillWidth: !steam.compact
+                    Layout.preferredWidth: steam.compact ? 100 : -1
+                    Layout.preferredHeight: steam.compact ? 66 : 130
+                    Layout.minimumWidth: 0
                     large: steam.artFor(gameRow.meta.game_key, "library")
                     url: gameRow.meta.cover_url.value || ""
-                    implicitWidth: steam.compact ? 62 : steam.width >= 1060 ? 144 : 100
-                    implicitHeight: steam.compact ? 32 : steam.width >= 1060 ? 68 : 47
+                    hero: !steam.compact
+                    shade: false
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 3
+                    Layout.minimumWidth: 0
+                    spacing: 4
                     SteamTitle {
                         text: S.title(gameRow.meta)
                         maximumLineCount: 2
                         elide: Text.ElideRight
-                        ToolTip.visible: truncated && gameRow.hovered
+                        ToolTip.visible: truncated && (gameRow.hovered || gameRow.visualFocus)
                         ToolTip.text: text
-                        size: steam.compact ? 15 : 17
+                        size: steam.compact ? 16 : 18
                     }
                     SteamNote {
-                        text: steam.wide ? S.tags(gameRow.meta.genres.value) : gameRow.played
-                        maximumLineCount: 1
-                        elide: Text.ElideRight
+                        text: S.lifetime(gameRow.modelData.lifetime_minutes.value) + (gameRow.modelData.installed.value ? " · Установлена" : "")
+                        size: 13
                     }
-                }
-                Txt {
-                    visible: steam.wide
-                    Layout.preferredWidth: 119
-                    size: 13
-                    color: gameRow.modelData.installed.value ? Theme.green : Theme.muted
-                    text: gameRow.modelData.installed.value == null ? "Нет данных" : gameRow.modelData.installed.value ? "Установлена" : "Не установлена"
-                }
-                Txt {
-                    visible: steam.wide
-                    Layout.preferredWidth: 141
-                    size: 13
-                    color: Theme.muted
-                    text: gameRow.played
-                }
-                Txt {
-                    Layout.preferredWidth: steam.compact ? 80 : 103
-                    strong: true
-                    size: 14
-                    text: S.lifetime(gameRow.modelData.lifetime_minutes.value)
-                }
-                ColumnLayout {
-                    visible: steam.wide
-                    Layout.preferredWidth: 118
-                    Layout.maximumWidth: 118
-                    spacing: 6
-                    Txt {
-                        size: 14
-                        color: gameRow.count ? Theme.text : Theme.muted
-                        text: gameRow.count?.[1] === 0 ? "Нет достижений" : gameRow.count ? (gameRow.count[0] ?? "—") + " / " + (gameRow.count[1] ?? "—") : "Нет данных"
+                    SteamNote {
+                        visible: !steam.compact
+                        text: gameRow.modelData.last_played_at.value ? "Запуск · " + S.stamp(gameRow.modelData.last_played_at.value) : gameRow.modelData.lifetime_minutes.value === 0 ? "Ещё не запускалась" : "Дата запуска неизвестна"
+                        size: 12
+                    }
+                    SteamNote {
+                        visible: !steam.compact
+                        size: 12
+                        text: gameRow.count?.[1] === 0 ? "В игре нет достижений" : gameRow.count?.[0] != null && gameRow.count?.[1] != null ? "Достижения · " + gameRow.count[0] + " из " + gameRow.count[1] : "Прогресс достижений неизвестен"
                     }
                     SteamProgress {
+                        visible: !steam.compact && known
                         earned: gameRow.count?.[0]
                         total: gameRow.count?.[1]
+                        Accessible.name: gameRow.count ? "Достижения: " + (gameRow.count[0] ?? "неизвестно") + " из " + (gameRow.count[1] ?? "неизвестно") : "Нет данных о достижениях"
                     }
-                }
-                Glyph {
-                    symbol: "caret-right"
-                    implicitWidth: 16
-                    implicitHeight: 16
                 }
             }
         }
-        SteamButton {
-            text: steam.pending.library ? "Загрузка…" : "Ещё игры"
-            variant: "link"
-            enabled: !steam.pending.library
-            visible: !!library.result?.next_cursor || !!library.result?.panel?.has_more
-            onClicked: steam.library(true)
-        }
+    }
+    SteamButton {
+        text: steam.pending.library ? "Загрузка…" : "Ещё игры"
+        variant: "link"
+        enabled: !steam.pending.library
+        visible: !!library.result?.next_cursor || !!library.result?.panel?.has_more
+        onClicked: steam.library(true)
     }
 }

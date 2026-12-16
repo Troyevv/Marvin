@@ -5,14 +5,14 @@ import "Steam.js" as S
 ColumnLayout {
     id: feed
     objectName: "steamNews"
-    spacing: 12
+    spacing: 18
     readonly property var lead: steam.selectedNews
     readonly property string key: lead ? "steam:" + lead.app_ids[0] : ""
     property bool filters: false
     RowLayout {
         Layout.fillWidth: true
         SteamTitle {
-            text: "Новости Steam"
+            text: "Новости ваших игр"
             size: steam.compact ? 22 : 28
         }
         SteamButton {
@@ -59,26 +59,15 @@ ColumnLayout {
         border.width: 0
         visible: !!feed.lead
         Layout.fillWidth: true
-        pad: 14
+        pad: steam.compact ? 14 : 24
         GridLayout {
             columns: steam.wide ? 2 : 1
             Layout.fillWidth: true
             columnSpacing: 16
             rowSpacing: 8
-            SteamCover {
-                hero: true
-                shade: false
-                Layout.fillHeight: true
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                Layout.preferredWidth: 400
-                implicitHeight: steam.compact ? 140 : 280
-                large: steam.artFor(feed.key, "articles")
-                url: steam.label(feed.key, "articles").cover || ""
-            }
             ColumnLayout {
                 Layout.fillWidth: true
-                Layout.preferredWidth: 500
+                Layout.preferredWidth: 720
                 Layout.minimumWidth: 0
                 Layout.margins: 10
                 spacing: 10
@@ -97,7 +86,7 @@ ColumnLayout {
                 }
                 SteamTitle {
                     text: feed.lead?.title || ""
-                    size: steam.compact ? 22 : 30
+                    size: steam.compact ? 24 : 34
                 }
                 SteamNote {
                     text: feed.lead?.excerpt || ""
@@ -131,6 +120,20 @@ ColumnLayout {
                     }
                 }
             }
+            SteamCover {
+                hero: true
+                shade: false
+                Layout.fillHeight: true
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: 420
+                Layout.maximumWidth: 520
+                visible: steam.wide
+                implicitHeight: 240
+                large: steam.artFor(feed.key, "articles")
+                url: steam.label(feed.key, "articles").cover || ""
+            }
+
         }
     }
     Card {

@@ -5,296 +5,163 @@ import "Steam.js" as S
 ColumnLayout {
     id: overview
     objectName: "steamOverview"
-    spacing: 12
-    readonly property var recent: steam.dataSet.library?.data?.[0]?.metadata
-    readonly property var lead: steam.findings.find(f => f.state === "new" && f.source === "steam" && "steam:" + f.app_id === hero)
-    readonly property var firstWish: steam.dataSet.wishes?.data?.[0]?.metadata
-    readonly property var hero: steam.current?.game_key || recent?.game_key || firstWish?.game_key || ""
+    spacing: steam.compact ? 16 : 24
     readonly property var discounts: (steam.dataSet.wishes?.data || []).filter(w => w.price.value?.discount_pct > 0).slice(0, 3)
+    readonly property var offer: discounts[0]
     readonly property var issues: ["library", "activity", "wishlist", "news"].filter(k => steam.profile[k] && steam.status[k]?.some(s => s.state !== "fresh"))
     RowLayout {
         Layout.fillWidth: true
-        SteamTitle {
-            text: steam.compact ? "Steam" : "Обзор Steam"
-            size: steam.compact ? 21 : 28
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            SteamTitle { text: "Сегодня в вашей коллекции"; size: steam.compact ? 23 : 32 }
+            SteamNote { text: "Желаемое, публикации и ваши игры" }
         }
-        Badge {
-            visible: !steam.compact && steam.articles.some(a => !a.read)
-            text: "Непрочитано в ленте · " + steam.articles.filter(a => !a.read).length
-            ink: Theme.blue
+        SteamButton { text: "Обновить"; variant: "link"; glyph: "arrows-clockwise"; onClicked: steam.refresh() }
+    }
+    GridLayout {
+        Layout.fillWidth: true
+        columns: steam.wide ? 2 : 1
+        columnSpacing: 24
+        rowSpacing: 20
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 6
+            Layout.minimumWidth: 0
+            Layout.alignment: Qt.AlignTop
+            spacing: 12
+            RowLayout {
+                Layout.fillWidth: true
+                SteamTitle { text: "Скидки в желаемом"; size: 20 }
+                SteamButton { text: "Все цены"; variant: "link"; onClicked: steam.go(2) }
+            }
+            SteamCover {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                hero: true
+                url: overview.offer?.metadata.cover_url.value || ""
+                large: steam.artFor(overview.offer?.metadata.game_key, "wishes")
+                implicitHeight: offerText.implicitHeight + (steam.compact ? 28 : 40)
+                ColumnLayout {
+                    id: offerText
+                    x: steam.compact ? 14 : 20
+                    y: x
+                    width: parent.width - x * 2
+                    spacing: 10
+                    SteamNote {
+                        text: S.countries[S.regions.indexOf(steam.profile.country)] + " · " + S.currencies[S.regions.indexOf(steam.profile.country)]
+                    }
+                    SteamTitle {
+                        text: overview.offer ? S.title(overview.offer.metadata) : "Предложения из вашего списка"
+                        size: steam.compact ? 24 : 32
+                    }
+                    SteamPriceBlock {
+                        visible: !!overview.offer
+                        entry: overview.offer
+                        projection: steam.dataSet.wishes?.panel?.prices?.[overview.offer?.metadata.game_key]
+                    }
+                    SteamNote {
+                        visible: !overview.offer
+                        text: !steam.profile.wishlist ? "Включите список желаемого в настройках Steam." : !steam.profile.store ? "Для цен включите витрину Steam." : !steam.dataSet.wishes?.data ? "Список ещё не получен. Сохранённые предложения появятся после разрешённой проверки." : !steam.coverage?.prices ? "Подтверждённых цен пока нет." : "В полученных ценах скидок нет. Остальные игры доступны в желаемом."
+                    }
+                    SteamButton {
+                        text: overview.offer ? "История этой цены" : "Открыть желаемое"
+                        variant: "link"
+                        onClicked: {
+                            steam.go(2);
+                            if (overview.offer) steam.selectWish(overview.offer.metadata.game_key);
+                        }
+                    }
+                }
+            }
+            Repeater {
+                model: overview.discounts.slice(1)
+                SteamRow {
+                    required property var modelData
+                    Accessible.name: S.title(modelData.metadata)
+                    onClicked: { steam.go(2); steam.selectWish(modelData.metadata.game_key); }
+                    SteamCover { url: modelData.metadata.cover_url.value || ""; implicitWidth: steam.compact ? 56 : 96; implicitHeight: steam.compact ? 28 : 45 }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        SteamTitle { text: S.title(modelData.metadata); size: 16 }
+                        SteamNote { text: S.priceFreshness(modelData, steam.dataSet.wishes?.panel?.prices?.[modelData.metadata.game_key], true) }
+                    }
+                    ColumnLayout {
+                        Txt { text: "−" + modelData.price.value.discount_pct + " %"; color: Theme.green; size: 13; Layout.alignment: Qt.AlignRight }
+                        Txt { text: S.priceLabel(modelData); strong: true; Layout.alignment: Qt.AlignRight }
+                    }
+                }
+            }
         }
-        SteamButton {
-            text: "Обновить"
-            variant: "link"
-            glyph: "arrows-clockwise"
-            onClicked: steam.refresh()
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 5
+            Layout.minimumWidth: 0
+            Layout.alignment: Qt.AlignTop
+            spacing: 12
+            RowLayout {
+                Layout.fillWidth: true
+                SteamTitle { text: "Новости ваших игр"; size: 20 }
+                SteamButton { text: "Вся лента"; variant: "link"; onClicked: steam.go(4) }
+            }
+            Repeater {
+                model: steam.articles.slice(0, 3)
+                SteamRow {
+                    required property var modelData
+                    readonly property string key: "steam:" + modelData.app_ids[0]
+                    Accessible.name: modelData.title
+                    onClicked: { steam.newsKey = modelData.news_id; steam.go(4); }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 7
+                        SteamNote { text: steam.caption(key, "articles") + " · " + (S.news[modelData.type] || "Публикация"); color: Theme.blue }
+                        SteamTitle { text: modelData.title; size: steam.compact ? 18 : 22 }
+                        SteamNote { text: modelData.excerpt || ""; maximumLineCount: 2; elide: Text.ElideRight }
+                        SteamNote { text: (modelData.publisher || "Steam") + " · " + S.stamp(modelData.published_at.value) + (modelData.read ? "" : " · Не прочитано"); size: 13 }
+                    }
+                    Glyph { symbol: "caret-right"; implicitWidth: 16; implicitHeight: 16 }
+                }
+            }
+            SteamNote { text: steam.articles.length ? "" : !steam.profile.news ? "Новости отключены. Источники можно выбрать в настройках." : S.status(steam.status.news) }
         }
     }
     SteamNote {
-        text: overview.issues.length ? overview.issues.map(k => ({
-                    library: "Библиотека",
-                    activity: "Сессии",
-                    wishlist: "Желаемое",
-                    news: "Новости"
-                })[k] + " · " + S.source(steam.status[k])).join(steam.compact ? "\n" : "    ·    ") : ""
+        text: overview.issues.map(k => ({library:"Библиотека",activity:"Сессии",wishlist:"Желаемое",news:"Новости"})[k] + " · " + S.source(steam.status[k])).join("\n")
         color: Theme.amber
     }
-    GridLayout {
+    RowLayout {
         Layout.fillWidth: true
-        columns: steam.wide ? 2 : 1
-        columnSpacing: 12
-        rowSpacing: 10
-        SteamCover {
-            hero: true
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.minimumWidth: 0
-            Layout.preferredWidth: 6
-            implicitHeight: Math.max(!url ? 142 : steam.compact ? 214 : 320, heroContent.implicitHeight + 44)
-            large: steam.artFor(overview.hero, steam.current ? "sessions" : overview.recent ? "library" : "wishes")
-            url: steam.current ? steam.label(overview.hero).cover || "" : (overview.recent || overview.firstWish)?.cover_url?.value || ""
+        SteamTitle { text: steam.current ? "Сейчас в игре" : "Ваша коллекция"; size: 22 }
+        SteamButton { text: "Библиотека"; variant: "link"; onClicked: steam.go(1) }
+    }
+    SteamRow {
+        visible: !!steam.current
+        Accessible.name: steam.current ? steam.caption(steam.current.game_key) : ""
+        onClicked: steam.openGame(steam.current.game_key)
+        Glyph { symbol: "play"; color: Theme.green }
+        SteamTitle { text: steam.current ? steam.caption(steam.current.game_key) : ""; size: 19 }
+        Txt { text: steam.activeTime; strong: true; color: Theme.green }
+    }
+    Repeater {
+        model: (steam.dataSet.library?.data || []).slice(0, 3)
+        SteamRow {
+            required property var modelData
+            Accessible.name: S.title(modelData.metadata)
+            onClicked: steam.openGame(modelData.metadata.game_key)
+            SteamCover { url: modelData.metadata.cover_url.value || ""; implicitWidth: steam.compact ? 64 : 112; implicitHeight: steam.compact ? 32 : 53 }
             ColumnLayout {
-                id: heroContent
-                anchors.left: parent.left
-                width: steam.compact ? parent.width - 26 : Math.max(310, parent.width * .51)
-                anchors.bottom: parent.bottom
-                anchors.margins: steam.compact ? 13 : 28
-                spacing: 10
-                Badge {
-                    text: steam.current ? "●  Сейчас в игре" : overview.recent ? "Из библиотеки" : overview.hero ? "В желаемом" : "Начало работы"
-                    ink: steam.current ? Theme.green : Theme.blue
-                }
-                SteamTitle {
-                    size: steam.compact ? 25 : 39
-                    text: steam.current ? steam.caption(overview.hero) : overview.recent ? S.title(overview.recent) : overview.hero ? S.title(overview.firstWish) : "Ваши игры в Steam"
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    visible: !!overview.lead
-                    DotMark {
-                        Layout.preferredWidth: 28
-                        Layout.preferredHeight: 28
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 3
-                        SteamTitle {
-                            size: 15
-                            text: overview.lead?.title || ""
-                        }
-                        SteamNote {
-                            text: overview.lead?.summary || ""
-                            maximumLineCount: 3
-                            elide: Text.ElideRight
-                        }
-                    }
-                }
-                SteamNote {
-                    visible: !overview.lead
-                    text: steam.current ? "С начала сессии · " + S.time(steam.current.observed_seconds) : overview.recent ? S.tags(overview.recent.genres.value) : "Выберите источники, чтобы получать сведения об играх."
-                }
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: 6
-                    SteamButton {
-                        visible: !!overview.lead
-                        variant: "primary"
-                        text: "К находке"
-                        onClicked: steam.go(5)
-                    }
-                    SteamButton {
-                        text: overview.hero ? "Карточка игры" : "К настройкам"
-                        variant: overview.lead ? "normal" : "primary"
-                        glyph: "caret-right"
-                        onClicked: overview.hero ? steam.openGame(overview.hero) : steam.go(6)
-                    }
-                }
-            }
-        }
-        Card {
-            border.width: 0
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.preferredWidth: 4
-            Layout.minimumWidth: 0
-            pad: 12
-            spacing: 6
-            RowLayout {
                 Layout.fillWidth: true
-                SteamTitle {
-                    text: "Скидки на желаемое"
-                }
-                SteamButton {
-                    variant: "link"
-                    text: "Все цены"
-                    onClicked: steam.go(2)
-                }
+                SteamTitle { text: S.title(modelData.metadata); size: 17 }
+                SteamNote { text: modelData.last_played_at.value ? "Последний запуск · " + S.stamp(modelData.last_played_at.value) : "Нет подтверждённой даты запуска" }
             }
-            SteamNote {
-                text: S.countries[S.regions.indexOf(steam.profile.country)] + " · " + S.currencies[S.regions.indexOf(steam.profile.country)]
-            }
-            Repeater {
-                model: overview.discounts
-                SteamRow {
-                    required property var modelData
-                    readonly property var entry: modelData
-                    Accessible.name: S.title(entry.metadata)
-                    onClicked: {
-                        steam.wishKey = entry.metadata.game_key;
-                        steam.go(2);
-                    }
-                    SteamCover {
-                        implicitWidth: steam.compact ? 60 : 100
-                        implicitHeight: steam.compact ? 30 : 47
-                        large: steam.artFor(entry.metadata.game_key, "wishes")
-                        url: entry.metadata.cover_url.value || ""
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        SteamTitle {
-                            text: S.title(entry.metadata)
-                            size: steam.compact ? 14 : 16
-                        }
-                        Badge {
-                            text: "−" + entry.price.value.discount_pct + " %"
-                            ink: Theme.green
-                        }
-                    }
-                    ColumnLayout {
-                        Txt {
-                            Layout.alignment: Qt.AlignRight
-                            visible: !!entry.price.value.reference
-                            text: S.money(entry.price.value.reference)
-                            font.strikeout: true
-                            size: 13
-                            color: Theme.muted
-                        }
-                        Txt {
-                            color: Theme.green
-                            text: S.priceLabel(entry)
-                            strong: true
-                            size: steam.compact ? 14 : 16
-                            Layout.alignment: Qt.AlignRight
-                        }
-                        SteamNote {
-                            text: S.estimate(entry, steam.fx, steam.clock)
-                            color: Theme.muted
-                            horizontalAlignment: Text.AlignRight
-                        }
-                    }
-                }
-            }
-            SteamNote {
-                visible: !overview.discounts.length
-                text: !steam.profile.wishlist ? "Список желаемого отключён" : !steam.profile.store ? "Витрина отключена" : !steam.dataSet.wishes?.data ? "Список ещё не получен" : !steam.coverage?.prices ? "Нет подтверждённых цен в желаемом." : "По доступным ценам скидок не найдено."
-            }
-            Item {
-                Layout.fillHeight: true
-            }
-            SteamButton {
-                text: "Курс и оценка"
-                variant: "link"
-                glyph: "caret-down"
-                onClicked: rate.visible = !rate.visible
-            }
-            SteamNote {
-                text: !rate.visible ? steam.rateIssue : ""
-            }
-            SteamFx {
-                id: rate
-                visible: false
-            }
+            Txt { text: S.lifetime(modelData.lifetime_minutes.value); color: Theme.muted }
         }
     }
-    GridLayout {
+    RowLayout {
         Layout.fillWidth: true
-        columns: steam.compact ? 1 : 3
-        columnSpacing: 10
-        rowSpacing: 10
-        SteamMetric {
-            heading: "Игр в библиотеке"
-            icon: "stack"
-            value: steam.dataSet.library?.panel?.total != null ? String(steam.dataSet.library.panel.total) : "Нет данных"
-            note: S.status(steam.status.library)
-        }
-        SteamMetric {
-            heading: "За последние " + steam.days + " дн."
-            value: S.time(steam.stats?.observed_seconds)
-            note: "Подтверждённое время"
-        }
-        SteamMetric {
-            heading: "Текущая сессия"
-            icon: "play"
-            value: steam.activeTime
-            note: steam.current ? steam.caption(steam.current.game_key) : ""
-        }
+        SteamTitle { text: "Игровая активность"; size: 22 }
+        SteamButton { text: "Все сессии"; variant: "link"; onClicked: steam.go(3) }
     }
-    GridLayout {
-        Layout.fillWidth: true
-        columns: steam.wide ? 2 : 1
-        columnSpacing: 12
-        rowSpacing: 10
-        SteamDays {
-            overview: true
-            Layout.preferredWidth: 1
-            Layout.minimumWidth: 0
-        }
-        Card {
-            border.width: 0
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.preferredWidth: 1
-            Layout.minimumWidth: 0
-            pad: 14
-            RowLayout {
-                Layout.fillWidth: true
-                SteamTitle {
-                    text: "Значимые обновления"
-                }
-                SteamButton {
-                    text: "Все новости"
-                    variant: "link"
-                    onClicked: steam.go(4)
-                }
-            }
-            SteamRow {
-                id: updateRow
-                visible: !!steam.articles.length
-                readonly property string articleKey: "steam:" + steam.articles[0]?.app_ids[0]
-                onClicked: {
-                    steam.newsKey = steam.articles[0].news_id;
-                    steam.go(4);
-                }
-                SteamCover {
-                    large: steam.artFor(updateRow.articleKey, "articles")
-                    url: steam.label(updateRow.articleKey, "articles").cover || ""
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    SteamNote {
-                        text: steam.articles.length ? steam.caption(updateRow.articleKey, "articles") : ""
-                        color: Theme.blue
-                    }
-                    SteamTitle {
-                        text: steam.articles[0]?.title || ""
-                        size: 17
-                    }
-                    SteamNote {
-                        text: steam.articles[0]?.excerpt || ""
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                    }
-                }
-                Glyph {
-                    symbol: "caret-right"
-                }
-            }
-            SteamNote {
-                text: steam.articles.length ? "" : S.status(steam.status.news)
-            }
-            SteamNote {
-                text: steam.articles.length ? S.stamp(steam.articles[0].published_at.value) : ""
-            }
-        }
-    }
+    SteamDays { overview: true }
+    SteamButton { text: "Находки Dot"; variant: "link"; onClicked: steam.go(5) }
 }
