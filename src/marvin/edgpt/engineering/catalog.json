@@ -40,7 +40,9 @@
     "fsd": "https://inara.cz/elite/blueprint/2/",
     "recipe_crosscheck": "https://github.com/EDCD/coriolis-data/tree/0db9234b5b9ce8c939ea84133d7ce336eea88e27/modifications",
     "journal": "Обезличенные игровые факты EDGPT Live, ноябрь–декабрь 2026 г. См. provenance.json.",
-    "material_index": "https://github.com/EDCD/FDevIDs/blob/87e3d7922bf335ac20006fa4c30717937a359033/material.csv"
+    "material_index": "https://github.com/EDCD/FDevIDs/blob/87e3d7922bf335ac20006fa4c30717937a359033/material.csv",
+    "ru_blueprints": "https://github.com/EDCD/EDDI/blob/b0781bc9c6d1a17afade68185851dcda357f645e/DataDefinitions/Properties/Modifications.ru.resx",
+    "ru_effects": "https://github.com/jixxed/ed-odyssey-materials-helper/blob/b43987984af59ce24954b8a4a34afa7de535a2c8/application/src/main/resources/locale/blueprint/horizons/type.names.csv"
   },
   "blueprints": {
     "Engine_Dirty": {
@@ -158,7 +160,7 @@
           "special_powerplant_highcharge"
         ]
       },
-      "name": "Повышенная мощность силовой установки"
+      "name": "Усиленная силовая установка"
     },
     "Sensor_Expanded": {
       "source": "journal",
@@ -185,7 +187,7 @@
       "engineers": {
         "Felicity Farseer": 3
       },
-      "name": "Увеличенная область сканирования"
+      "name": "Зонды с расширенным диапазоном сканирования"
     },
     "Weapon_HighCapacity": {
       "source": "journal",
@@ -220,7 +222,7 @@
           "special_corrosive_shell"
         ]
       },
-      "name": "Увеличенный боезапас"
+      "name": "Вместительный магазин"
     },
     "Weapon_Overcharged": {
       "source": "journal",
@@ -266,7 +268,7 @@
           "special_auto_loader"
         ]
       },
-      "name": "Повышенная мощность оружия"
+      "name": "Усиленное орудие"
     },
     "Weapon_Efficient": {
       "source": "journal",
@@ -313,7 +315,7 @@
           "special_weapon_damage"
         ]
       },
-      "name": "Энергоэффективное оружие"
+      "name": "Эффективное орудие"
     },
     "PowerPlant_Armoured": {
       "source": "journal",
@@ -380,7 +382,7 @@
       "engineers": {
         "Liz Ryder": 3
       },
-      "name": "Облегчённое оружие"
+      "name": "Легкое крепление"
     },
     "ShieldBooster_Resistive": {
       "source": "journal",
@@ -420,7 +422,7 @@
           "special_shieldbooster_chunky"
         ]
       },
-      "name": "Повышенное сопротивление щитов"
+      "name": "Усилитель щита с универсальной защитой"
     },
     "ShieldBooster_HeavyDuty": {
       "source": "journal",
@@ -459,7 +461,7 @@
           "special_shieldbooster_chunky"
         ]
       },
-      "name": "Усиленный щитовой усилитель"
+      "name": "Надежный усилитель щита"
     },
     "Armour_HeavyDuty": {
       "source": "journal",
@@ -490,7 +492,7 @@
       "engineers": {
         "Selene Jean": 4
       },
-      "name": "Усиленная броня"
+      "name": "Толстая броня"
     },
     "ShieldGenerator_Thermic": {
       "source": "journal",
@@ -525,7 +527,7 @@
       "engineers": {
         "Lei Cheung": 5
       },
-      "name": "Термостойкий щит"
+      "name": "Термостойкие щиты"
     },
     "PowerDistributor_HighFrequency": {
       "source": "journal",
@@ -554,7 +556,7 @@
           "special_powerdistributor_fast"
         ]
       },
-      "name": "Ускоренная зарядка распределителя"
+      "name": "Быстрозаряжающийся распределитель питания"
     }
   },
   "effects": {
@@ -565,7 +567,7 @@
         "hybridcapacitors": 3,
         "securityfirmware": 1
       },
-      "display_name": "Увеличение тяги"
+      "display_name": "Ускорители"
     },
     "special_fsd_heavy": {
       "name": "Mass Manager",
@@ -574,7 +576,7 @@
         "galvanisingalloys": 3,
         "hyperspacetrajectories": 1
       },
-      "display_name": "Увеличение оптимальной массы"
+      "display_name": "Распределитель гравитации"
     },
     "special_powerplant_highcharge": {
       "name": "Monstered",
@@ -583,7 +585,7 @@
         "polymercapacitors": 1,
         "vanadium": 3
       },
-      "display_name": "Дополнительная мощность"
+      "display_name": "Монстрация"
     },
     "special_incendiary_rounds": {
       "name": "Incendiary rounds",
@@ -593,7 +595,7 @@
         "phosphorus": 5,
         "sulphur": 5
       },
-      "display_name": "Зажигательные снаряды"
+      "display_name": "Зажигательные припасы"
     },
     "special_weapon_damage": {
       "name": "Oversized",
@@ -602,7 +604,7 @@
         "mechanicalscrap": 5,
         "ruthenium": 1
       },
-      "display_name": "Повышенный урон"
+      "display_name": "Сверхразмер"
     },
     "special_shieldbooster_chunky": {
       "name": "Super Capacitors",
@@ -611,7 +613,7 @@
         "compactcomposites": 5,
         "shielddensityreports": 3
       },
-      "display_name": "Увеличение прочности щита"
+      "display_name": "Суперконденсаторы"
     },
     "special_corrosive_shell": {
       "name": "Corrosive shell",
@@ -620,7 +622,7 @@
         "chemicalstorageunits": 5,
         "precipitatedalloys": 4
       },
-      "display_name": "Коррозионные снаряды"
+      "display_name": "Разъедающие снаряды"
     },
     "special_auto_loader": {
       "name": "Auto loader",
@@ -629,7 +631,7 @@
         "mechanicalcomponents": 3,
         "mechanicalequipment": 4
       },
-      "display_name": "Автозаряжание"
+      "display_name": "Автоматическая система заряжения"
     },
     "special_powerdistributor_fast": {
       "name": "Super Conduits",
@@ -638,7 +640,7 @@
         "phosphorus": 5,
         "securityfirmware": 1
       },
-      "display_name": "Ускоренная зарядка"
+      "display_name": "Сверхпроводники"
     }
   },
   "engineers": {

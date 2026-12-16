@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "data_version": "live-18.08-r2",
-  "sha256": "ad1f4d276cacd107783742f149887b80b1fb8c5404d7f3ab2cd332f8526b43eb",
+  "sha256": "5404937ef060e5fd4e24b17b1a20c43a23b81088faa7a3d0d711b0e2605da6ec",
   "rules_version": "Frontier Live 18.08",
   "source": "EDGPT · наблюдавшиеся EngineerCraft, сверка ингредиентов с указанной версией Coriolis. Исходные поля командира и профиля исключены.",
   "client_build": null,

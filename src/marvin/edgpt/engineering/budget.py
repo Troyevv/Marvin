@@ -88,7 +88,7 @@ def evaluate(target, slot, engineers):
     if wanted and wanted != effect:
         cost.update(data["effects"][wanted]["ingredients"])
     if same and quality != 1:
-        blocked.append("Для неполного или неизвестного Quality точный остаток не подтверждён")
+        blocked.append("Степень улучшения текущего уровня неполная или неизвестна. Точный остаток материалов требует сверки.")
     if grade > level:
         if engineer["rank"] != 5:
             blocked.append("Норма попыток для текущего ранга не подтверждена")
