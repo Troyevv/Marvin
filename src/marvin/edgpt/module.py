@@ -30,6 +30,8 @@ class EDGPT(Module):
         self.store, self.bus, self.source = store, bus, Path(source) / "Status.json"
         self.game = GameData(store, lambda: {"state": self.state, "game_running": self.game_running,
                                            "source_available": self.available, "error": self.error})
+        from .engineering.plans import EngineeringPlans
+        self.engineering = EngineeringPlans(self.game)
         self.queries = Queries(self.game)
         from .galaxy import GalaxySearch
         self.galaxy = GalaxySearch(self)

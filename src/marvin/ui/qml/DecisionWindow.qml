@@ -17,7 +17,7 @@ Window {
     readonly property string hive: plan.elevation ? "HKLM" : "HKCU"
     readonly property string heading: ({
                                            plan: "Подтверждение операции",
-                                           capture: d.archive ? "Архивировать запись справочника?" : "Разрешить передачу данных?",
+                                           capture: d.engineering ? "Подтвердить изменение инженерного плана?" : d.archive ? "Архивировать запись справочника?" : "Разрешить передачу данных?",
                                            result: ["approved", "running"].includes(d.state) ? "Выполнение операции" :
                                                                                                "Результат операции",
                                            message: "Ответ ChatGPT",
@@ -102,7 +102,7 @@ Window {
                 }
                 Txt {
                     text: dialog.operation ? "Система · локальное решение" : dialog.kind === "capture"
-                                             ? (dialog.d.archive ? "EDGPT · личный справочник" : dialog.d.file ? "Однократный запрос · System" : "Однократный запрос · Desktop") : "Локальная история"
+                                             ? (dialog.d.engineering ? "EDGPT · Инженерия" : dialog.d.archive ? "EDGPT · личный справочник" : dialog.d.file ? "Однократный запрос · System" : "Однократный запрос · Desktop") : "Локальная история"
                     color: Theme.muted
                 }
             }
@@ -132,8 +132,14 @@ Window {
                 id: contents
                 width: scroll.width - 8
                 spacing: 14
+                ColumnLayout {
+                    visible: !!dialog.d.engineering
+                    Layout.fillWidth: true
+                    Txt { Layout.fillWidth:true; strong:true; textFormat:Text.PlainText; text:dialog.d.engineering?.title || "" }
+                    Txt { Layout.fillWidth:true; textFormat:Text.PlainText; wrapMode:Text.WrapAnywhere; text:dialog.d.engineering?.details || "" }
+                }
                 Fact {
-                    visible: !!dialog.d.archive
+                    visible: !!dialog.d.engineering && !dialog.d.archive
                     Layout.fillWidth: true
                     label: "Запись · " + (dialog.d.archive?.entry_id || "") + " · ревизия " + (dialog.d.archive?.revision || "")
                     value: dialog.d.archive?.title || ""
@@ -236,7 +242,7 @@ Window {
                     }
                 }
                 ColumnLayout {
-                    visible: dialog.kind === "capture" && !dialog.d.target && !dialog.d.file && !dialog.d.archive
+                    visible: dialog.kind === "capture" && !dialog.d.target && !dialog.d.file && !dialog.d.engineering && !dialog.d.archive
                     Layout.fillWidth: true
                     spacing: 13
                     Notice {

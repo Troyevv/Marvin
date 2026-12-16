@@ -1,0 +1,288 @@
+"""Engineering goals in the existing commander Store, outside replaceable projections."""
+
+import json
+import time
+from collections import Counter
+from uuid import uuid4
+
+from marvin.core.models import now
+from ..outfitting import catalogue
+from ..paging import continuation, position, signature
+from ..queries import latest_scope
+from ..values import dump
+from .budget import candidates, catalog, evaluate
+
+MIGRATION = (
+    """CREATE TABLE engineering_plans (
+       scope TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL,
+       content TEXT NOT NULL, PRIMARY KEY(scope,id))""",
+    """CREATE TABLE engineering_focus (
+       scope TEXT PRIMARY KEY, plan TEXT, revision INTEGER NOT NULL)""",
+    """CREATE TABLE engineering_history (
+       scope TEXT NOT NULL, plan TEXT NOT NULL, revision INTEGER NOT NULL, content TEXT NOT NULL,
+       PRIMARY KEY(scope,plan,revision))""",
+    """CREATE TABLE engineering_receipts (
+       scope TEXT NOT NULL, key TEXT NOT NULL, digest TEXT NOT NULL, response TEXT NOT NULL,
+       PRIMARY KEY(scope,key))""",
+)
+
+
+def page(items, binding, cursor, limit):
+    key = signature([binding, items])
+    offset, part = position(cursor, key)
+    if part or offset > len(items):
+        raise ValueError("invalid_argument")
+    end = offset + limit
+    return items[offset:end], continuation(key, end) if end < len(items) else None
+
+
+def header(plan, focus):
+    fields = ("plan_id", "title", "ship_id", "priority", "revision", "status", "catalog_version", "reserve_held")
+    return {**{k: plan[k] for k in fields}, "selected": plan["plan_id"] == focus}
+
+
+class Snapshot:
+    def __init__(self, game, db, control):
+        self.db = db
+        self.scope = latest_scope(db, control)
+        if not self.scope or json.loads(self.scope)[0] != "live":
+            raise ValueError("source_unavailable")
+        self.base = (control["active"], self.scope)
+        self.context = game.scope_context(db, control, self.scope)
+        self.plans = {row[0]: json.loads(row[1]) for row in db.execute(
+            "SELECT id,content FROM engineering_plans WHERE scope=? ORDER BY id", (self.scope,))}
+        focus = db.execute("SELECT plan,revision FROM engineering_focus WHERE scope=?", (self.scope,)).fetchone()
+        self.focus, self.focus_revision = tuple(focus) if focus else (None, 0)
+        self.engineers = {v["Engineer"]: v for _, v, *_ in self.entities("engineers") if v.get("Engineer")}
+        self.stock = dict(db.execute("SELECT item,count FROM stock WHERE edition=? AND scope=? AND container='materials'", self.base))
+        self.stock_known = any(k == "materials" for k, *_ in self.entities("stock_snapshot"))
+        self.owned = {self.context["ship"], *(k for k, *_ in self.entities("fleet"))}
+
+    def entities(self, section, owner=""):
+        rows = self.db.execute("""SELECT object,data,seq,quality FROM entities
+            WHERE edition=? AND scope=? AND section=? AND owner=?""", (*self.base, section, owner))
+        return [(key, json.loads(data), seq, quality) for key, data, seq, quality in rows]
+
+    def slots(self, ship):
+        if ship not in self.owned:
+            return {}
+        return {key: (data, str(seq), quality) for key, data, seq, quality in self.entities("modules", ship)}
+
+    def find(self, plan_id):
+        if plan_id not in self.plans:
+            raise ValueError("not_found")
+        return self.plans[plan_id]
+
+    def requirements(self, plan):
+        slots = self.slots(plan["ship_id"])
+        need, progress = Counter(), []
+        for target in plan["targets"]:
+            slot, seq, quality = slots.get(target["slot_id"], ({}, None, None))
+            cost, reasons, engineer = evaluate(target, slot, self.engineers)
+            if quality != "known" or (target.get("snapshot_id") and target["snapshot_id"] != seq):
+                reasons.append("Снимок слота требует повторной сверки")
+            if plan["catalog_version"] != catalog()["version"]:
+                reasons.append("Версия каталога изменилась")
+            current = slot.get("Engineering") or {}
+            progress.append(dict(slot_id=target["slot_id"], current_grade=current.get("Level"),
+                                 current_effect=current.get("ExperimentalEffect"), reasons=reasons, engineer=engineer))
+            need.update(cost)
+        return need, progress
+
+    def protected(self, exclude):
+        reserved = Counter()
+        for other in self.plans.values():
+            if other["plan_id"] != exclude and other["reserve_held"]:
+                reserved.update(other["reserve"])
+        return reserved
+
+    def budget(self, plan):
+        need, progress = self.requirements(plan)
+        others = self.protected(plan["plan_id"])
+        rows = []
+        for mat, qty in sorted(need.items()):
+            stock = self.stock.get(mat, 0 if self.stock_known else None)
+            available = None if stock is None else max(0, stock - others[mat])
+            rows.append(dict(material_id=mat, name=catalogue("materials")[mat],
+                             category=catalog()["categories"][mat], needed=qty, stock=stock,
+                             other_reserve=others[mat], available=available,
+                             deficit=None if available is None else max(0, qty-available)))
+        reasons = [reason for p in progress for reason in p["reasons"]]
+        deficit = None if reasons or any(r["deficit"] is None for r in rows) else sum(r["deficit"] for r in rows)
+        action = (reasons[0] if reasons else "Дождаться снимка материалов" if deficit is None
+                  else "Пополнить материалы" if deficit else "Посетить выбранного инженера" if need
+                  else "Целевое оснащение подтверждено")
+        return dict(materials=rows, progress=progress, exact=not reasons, needed=sum(need.values()),
+                    deficit=deficit, next_action=action)
+
+
+class EngineeringPlans:
+    def __init__(self, game):
+        self.game = game
+
+    def read(self, fn):
+        with self.game.read() as (db, c):
+            return fn(Snapshot(self.game, db, c))
+
+    def ships(self):
+        def read(s):
+            ships = dict((k, v) for k, v, *_ in s.entities("ships"))
+            fleet = dict((k, v) for k, v, *_ in s.entities("fleet"))
+            from ..outfitting import display_module
+            return [dict(ship_id=k, name=(ships.get(k, {}).get("ShipName") or fleet.get(k, {}).get("Name") or k),
+                         model=ships.get(k, {}).get("Ship") or fleet.get(k, {}).get("ShipType"),
+                         current=k == s.context["ship"], slots=[display_module(slot) for slot, _, _ in s.slots(k).values()])
+                    for k in sorted(s.owned - {None})]
+        return self.read(read)
+
+    def options(self, ship_id, slot_id, cursor=None, limit=50):
+        def read(s):
+            slot, seq, quality = s.slots(ship_id).get(slot_id, ({}, None, None))
+            item = slot.get("Item")
+            choices = []
+            for key, bp in catalog()["blueprints"].items():
+                if item and item.lower() in bp["module_symbols"]:
+                    choices.append(dict(blueprint_id=key, name=catalogue("engineering")[key.replace("_", "").lower()],
+                                        grades=list(range(1, len(bp["grades"])+1)), effects=bp["effects"],
+                                        engineers=candidates(bp, s.engineers)))
+            rows, following = page(choices, [s.scope, ship_id, slot_id, seq], cursor, limit)
+            stamp = self.game.provenance(s.db, int(seq)) if seq else {}
+            return dict(ship_id=ship_id, slot_id=slot_id, module_symbol=item, snapshot_id=seq,
+                        source_time=stamp.get("source_time"), catalog_version=catalog()["version"], options=rows,
+                        reason=("Слот не наблюдался" if not item else "Оснащение подтверждено частично" if quality != "known"
+                                else None if choices else "Нет проверенных вариантов для этого модуля"), next_cursor=following)
+        return self.read(read)
+
+    def listing(self, ship_id=None, statuses=None, cursor=None, limit=50):
+        def read(s):
+            items = [header(p, s.focus) for p in sorted(s.plans.values(), key=lambda p: (-p["priority"], p["plan_id"]))
+                     if (not ship_id or p["ship_id"] == ship_id) and (not statuses or p["status"] in statuses)]
+            rows, following = page(items, [s.scope, ship_id, statuses, s.focus_revision], cursor, limit)
+            return dict(plans=rows, focused_plan_id=s.focus, focus_revision=s.focus_revision, next_cursor=following)
+        return self.read(read)
+
+    def detail(self, plan_id, section="configuration", cursor=None, limit=50):
+        def read(s):
+            plan = s.find(plan_id)
+            budget = s.budget(plan)
+            materials, progress = budget.pop("materials"), budget.pop("progress")
+            if section == "history":
+                items = [json.loads(row[0]) for row in s.db.execute(
+                    "SELECT content FROM engineering_history WHERE scope=? AND plan=? ORDER BY revision DESC", (s.scope, plan_id))]
+            else:
+                items = {"configuration": plan["targets"], "materials": materials, "progress": progress}[section]
+            rows, following = page(items, [s.scope, plan_id, plan["revision"], section], cursor, limit)
+            return dict(plan=header(plan, s.focus), section=section, **budget,
+                        **{("targets" if section == "configuration" else section): rows},
+                        source_time=s.context["source_time"], next_cursor=following)
+        return self.read(read)
+
+    def intent(self, s, cmd, plan_id):
+        op = cmd.op
+        if op == "create":
+            if cmd.ship_id not in s.owned:
+                raise ValueError("not_found")
+            previous = None
+            plan = dict(plan_id=plan_id, revision=0, title=cmd.title, ship_id=cmd.ship_id,
+                        priority=cmd.priority, status="draft", reserve_held=False, reserve={})
+        else:
+            previous = s.find(cmd.plan_id)
+            if previous["revision"] != cmd.expected_revision:
+                raise ValueError("conflict")
+            plan = previous.copy()
+        if op in ("create", "edit_targets"):
+            if cmd.catalog_version != catalog()["version"]:
+                raise ValueError("conflict")
+            plan.update(catalog_version=cmd.catalog_version,
+                        targets=[t.model_dump(exclude_unset=True) for t in cmd.targets])
+        allowed = {"activate": {"draft"}, "resume": {"paused","blocked"}, "pause": {"active","blocked"},
+                   "select": {"active"}, "release_reserve": {"paused"}, "edit_targets": {"draft","paused","active","blocked"},
+                   "cancel": {"draft","active","paused","blocked"}}
+        if op in allowed and plan["status"] not in allowed[op]:
+            raise ValueError("conflict")
+        activate = op in ("resume", "activate") or (op == "create" and cmd.activate)
+        if activate:
+            plan.update(status="active", reserve_held=True)
+        if op == "pause":
+            plan["status"] = "paused"
+        if op == "cancel":
+            plan["status"] = "cancelled"
+        if op in ("release_reserve","cancel"):
+            plan.update(reserve_held=False, reserve={})
+        budget = s.budget(plan)
+        if plan["status"] == "active" and op != "cancel":
+            if not budget["exact"]:
+                raise ValueError("source_unavailable")
+            if op != "select":
+                if any(r["available"] is None for r in budget["materials"]):
+                    raise ValueError("source_unavailable")
+                plan["reserve"] = {r["material_id"]: min(r["needed"], r["available"]) for r in budget["materials"]}
+        if op == "edit_targets" and plan["reserve_held"] and plan["status"] == "paused":
+            plan["reserve"] = {r["material_id"]: min(r["needed"], plan["reserve"].get(r["material_id"], 0))
+                               for r in budget["materials"]}
+        focus = s.focus
+        if op == "select" or getattr(cmd, "select_for_guidance", False):
+            if cmd.expected_focus_revision != s.focus_revision or s.context["ship"] != plan["ship_id"]:
+                raise ValueError("conflict")
+            focus = plan_id
+        elif focus == plan_id and plan["status"] != "active":
+            focus = None
+        plan["revision"] += 1
+        return dict(scope=s.scope, op=op, before=previous, after=plan, old_focus=s.focus, focus=focus,
+                    focus_revision=s.focus_revision, budget=budget, slots=[
+                        s.slots(plan["ship_id"]).get(t["slot_id"]) for t in plan["targets"]])
+
+    def change(self, key, cmd, authorize, consent):
+        digest = signature(cmd.model_dump(exclude_unset=True))
+        plan_id = cmd.plan_id if cmd.op != "create" else uuid4().hex
+
+        def prior(s):
+            row = s.db.execute("SELECT digest,response FROM engineering_receipts WHERE scope=? AND key=?",
+                               (s.scope, key)).fetchone()
+            if row and row[0] != digest:
+                raise ValueError("conflict")
+            return json.loads(row[1]) if row else None
+
+        def prepare(s):
+            authorize()
+            receipt = prior(s)
+            return receipt, None if receipt else self.intent(s, cmd, plan_id)
+
+        receipt, intent = self.read(prepare)
+        if receipt:
+            return receipt
+        deadline = time.monotonic() + 30
+        consent(intent)
+
+        def commit(db):
+            db.execute("BEGIN IMMEDIATE")
+            authorize()
+            if time.monotonic() >= deadline:
+                raise ValueError("timeout")
+            s = Snapshot(self.game, db, db.execute("SELECT * FROM projection_control").fetchone())
+            if s.scope != intent["scope"]:
+                raise ValueError("conflict")
+            if receipt := prior(s):
+                return receipt
+            fresh = self.intent(s, cmd, plan_id)
+            if fresh != intent:
+                raise ValueError("conflict")
+            p, focus, b = fresh["after"], fresh["focus"], fresh["budget"]
+            focus_revision = s.focus_revision + int(focus != s.focus)
+            db.execute("""INSERT INTO engineering_plans VALUES(?,?,?,?) ON CONFLICT(scope,id)
+                DO UPDATE SET revision=excluded.revision,content=excluded.content""",
+                       (s.scope, plan_id, p["revision"], dump(p)))
+            db.execute("""INSERT INTO engineering_focus VALUES(?,?,?) ON CONFLICT(scope)
+                DO UPDATE SET plan=excluded.plan,revision=excluded.revision""", (s.scope, focus, focus_revision))
+            log = dict(op=cmd.op, revision=p["revision"], time=now(), catalog_version=p["catalog_version"],
+                       targets=p["targets"], status=p["status"], reserve=p["reserve"], focus=focus)
+            db.execute("INSERT INTO engineering_history VALUES(?,?,?,?)", (s.scope, plan_id, p["revision"], dump(log)))
+            receipt = dict(receipt_id=uuid4().hex, plan_id=plan_id, revision=p["revision"], status=p["status"],
+                           focused_plan_id=focus, focus_revision=focus_revision, reserve_held=p["reserve_held"],
+                           needed=b["needed"], deficit=b["deficit"], exact=b["exact"], next_action=b["next_action"])
+            db.execute("INSERT INTO engineering_receipts VALUES(?,?,?,?)", (s.scope, key, digest, dump(receipt)))
+            authorize()
+            if time.monotonic() >= deadline:
+                raise ValueError("timeout")
+            return receipt
+        return self.game.store.run(commit)

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "version": "live-18.08-r1",
+  "rules": {"minimum_live_update":"18.08","max_rank_full_grade_attempts":[1,2,3,4,5]},
+  "sources": {
+    "rules":"https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5963414363386948326",
+    "scenario":"https://github.com/Troyevv/Marvin/blob/36bac5ad6275cafc5d9649452509bb2261ff2ab3/docs/design/edgpt-flight/implementation/engineering-assistant/SPEC.md",
+    "engine":"https://inara.cz/elite/blueprint/4/",
+    "fsd":"https://inara.cz/elite/blueprint/2/",
+    "recipe_crosscheck":"https://github.com/EDCD/coriolis-data/tree/0db9234b5b9ce8c939ea84133d7ce336eea88e27/modifications"
+  },
+  "blueprints":{
+    "Engine_Dirty":{
+      "source":"engine","module_symbols":["int_engine_size6_class5"],
+      "effects":["special_engine_overloaded"],
+      "engineers":{"Professor Palin":5,"Felicity Farseer":3,"Chloe Sedesi":5,"Mel Brandon":5},
+      "grades":[{"legacyfirmware":1},{"mechanicalequipment":1,"legacyfirmware":1},{"chromium":1,"mechanicalcomponents":1,"legacyfirmware":1},{"selenium":1,"configurablecomponents":1,"consumerfirmware":1},{"cadmium":1,"pharmaceuticalisolators":1,"industrialfirmware":1}]
+    },
+    "FSD_LongRange":{
+      "source":"fsd","module_symbols":["int_hyperdrive_overcharge_size5_class5","int_hyperdrive_size5_class5"],
+      "effects":["special_fsd_heavy"],
+      "engineers":{"Felicity Farseer":5,"Mel Brandon":5},
+      "grades":[{"disruptedwakeechoes":1},{"disruptedwakeechoes":1,"chemicalprocessors":1},{"chemicalprocessors":1,"phosphorus":1,"wakesolutions":1},{"chemicaldistillery":1,"hyperspacetrajectories":1,"manganese":1},{"arsenic":1,"chemicalmanipulators":1,"dataminedwake":1}]
+    }
+  },
+  "effects":{
+    "special_engine_overloaded":{"name":"Drag Drives","ingredients":{"iron":5,"hybridcapacitors":3,"securityfirmware":1}},
+    "special_fsd_heavy":{"name":"Mass Manager","ingredients":{"disruptedwakeechoes":5,"galvanisingalloys":3,"hyperspacetrajectories":1}}
+  },
+  "material_categories":{
+    "Raw":["chromium","selenium","cadmium","iron","arsenic","phosphorus","manganese"],
+    "Encoded":["legacyfirmware","consumerfirmware","industrialfirmware","securityfirmware","disruptedwakeechoes","hyperspacetrajectories","dataminedwake","wakesolutions"],
+    "Manufactured":["mechanicalequipment","mechanicalcomponents","configurablecomponents","pharmaceuticalisolators","hybridcapacitors","chemicalprocessors","chemicaldistillery","chemicalmanipulators","galvanisingalloys"]
+  }
+}

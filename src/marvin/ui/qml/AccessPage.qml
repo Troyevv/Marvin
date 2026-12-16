@@ -136,6 +136,11 @@ ColumnLayout {
             }
             GrantRow {
                 Layout.fillWidth: true
+                grantName: "edgpt_engineering_plan_write"
+                description: "Каждое изменение плана требует чтения игровых данных и разового решения в Marvin."
+            }
+            GrantRow {
+                Layout.fillWidth: true
                 grantName: "edgpt_knowledge"
                 description: "Чтение и ведение заметок. Архивирование подтверждается отдельно."
             }

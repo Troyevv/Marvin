@@ -1544,6 +1544,8 @@ class RuntimePanel(QObject):
         self.access.require(req.grant, req.epoch)
         if (req.payload or {}).get("recipient") == "codex":
             self.access.require("codex", req.epoch)
+        if req.grant == "edgpt_engineering_plan_write":
+            self.access.require("edgpt_game", req.epoch)
         if req.grant == "dot_image":
             self.access.require_module("desktop", req.epoch)
         if req.deadline <= time.monotonic():
@@ -1567,6 +1569,8 @@ class RuntimePanel(QObject):
                     raise ValueError("busy")
                 if req.grant == "edgpt_knowledge":
                     details = dict(archive=req.payload)
+                elif req.grant == "edgpt_engineering_plan_write":
+                    details = dict(engineering=req.payload)
                 elif req.grant == "system_file_read":
                     details = req.payload or {}
                     if not details.get("file") or not details.get("byte_range"):
@@ -1611,7 +1615,7 @@ class RuntimePanel(QObject):
             self.check_consent(req)
             if not allow or self.presented != req.id:
                 raise ValueError("permission_denied")
-            if req.grant in {"edgpt_knowledge", "system_file_read"}:
+            if req.grant in {"edgpt_knowledge", "edgpt_engineering_plan_write", "system_file_read"}:
                 self.reply_capture(req)
                 return
             if req.grant == "desktop_capture":
