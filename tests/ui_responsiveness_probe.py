@@ -8,7 +8,9 @@ without adding a test command, approval bypass or hook to the product.
 import argparse
 import json
 import os
+import math
 from pathlib import Path
+import re
 import socket
 import subprocess
 import sys
@@ -92,6 +94,14 @@ def install_probe():
             if position[0] >= len(steps):
                 log("walk_complete", count=len(steps))
                 self.window.go("overview", "", 0)
+                def settle():
+                    state = os.environ.get("MARVIN_RESPONSIVENESS_TAIL", "visible")
+                    if state == "minimized":
+                        self.window.showMinimized()
+                    elif state == "hidden":
+                        self.window.hide()
+                    log("tail_begin", state=state)
+                QTimer.singleShot(2000, settle)
                 return
             page, module, tab = steps[position[0]]
             position[0] += 1
@@ -146,7 +156,7 @@ if os.environ.get("MARVIN_RESPONSIVENESS_CHILD"):
     install_probe()
 
 
-def run(output, seconds):
+def run(output, seconds, gpu=False, tail_state="visible"):
     import psutil
     from PySide6.QtCore import QCoreApplication
     from marvin.core import ipc
@@ -161,7 +171,8 @@ def run(output, seconds):
             port = sock.getsockname()[1]
         env = dict(os.environ, MARVIN_RESPONSIVENESS_CHILD="1", MARVIN_RESPONSIVENESS_OUTPUT=str(output),
                    MARVIN_RESPONSIVENESS_ROOT=str(ROOT),
-                   MARVIN_RESPONSIVENESS_THEME=theme, MARVIN_QA_PANEL_TRACE=str(output))
+                   MARVIN_RESPONSIVENESS_THEME=theme, MARVIN_QA_PANEL_TRACE=str(output),
+                   MARVIN_RESPONSIVENESS_TAIL=tail_state)
         env.pop("QT_QPA_PLATFORM", None)
         env.pop("QT_QUICK_BACKEND", None)
         started = time.perf_counter()
@@ -169,8 +180,28 @@ def run(output, seconds):
             proc = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--child", "--dev", "--profile", str(profile), "--port", str(port)],
                                     env=env, stdout=logfile, stderr=subprocess.STDOUT)
             records = []
+            gpu_proc = None
+            gpu_log = None
+            gpu_timed_out = False
             try:
                 while time.perf_counter()-started < seconds and proc.poll() is None:
+                    if gpu and gpu_proc is None:
+                        ui_file = output / f"{theme}-ui.jsonl"
+                        runtime_file = output / f"{theme}-runtime.log"
+                        if ui_file.exists():
+                            first = ui_file.read_text(encoding="utf-8").splitlines()
+                            runtime_match = re.search(r"Runtime started pid=(\d+)",
+                                                      runtime_file.read_text(encoding="utf-8", errors="replace"))
+                            if first and runtime_match:
+                                ui_pid = json.loads(first[0])["pid"]
+                                gpu_log = (output / f"{theme}-gpu.log").open("w", encoding="utf-8")
+                                gpu_proc = subprocess.Popen([
+                                    "powershell.exe", "-NoProfile", "-File",
+                                    str(Path(__file__).with_name("ui_responsiveness_gpu.ps1")),
+                                    "-ProcessIds", f"{runtime_match.group(1)},{ui_pid}",
+                                    "-OutputPath", str(output / f"{theme}-gpu.jsonl"),
+                                    "-Seconds", str(max(2, math.ceil(seconds-(time.perf_counter()-started))))],
+                                    stdout=gpu_log, stderr=subprocess.STDOUT)
                     for process in [psutil.Process(proc.pid), *psutil.Process(proc.pid).children(recursive=True)]:
                         try:
                             cpu = process.cpu_times()
@@ -180,6 +211,14 @@ def run(output, seconds):
                             pass
                     time.sleep(.25)
             finally:
+                if gpu_proc is not None:
+                    try:
+                        gpu_proc.wait(timeout=30)
+                    except subprocess.TimeoutExpired:
+                        gpu_timed_out = True
+                        gpu_proc.terminate()
+                        gpu_proc.wait(timeout=10)
+                    gpu_log.close()
                 try:
                     ipc.request(profile, "shutdown")
                     proc.wait(timeout=30)
@@ -188,7 +227,10 @@ def run(output, seconds):
                         process.terminate()
                     proc.terminate()
                     proc.wait(timeout=10)
-                (output / f"{theme}-resources.json").write_text(json.dumps(dict(started=started, exit=proc.returncode, samples=records)))
+                (output / f"{theme}-resources.json").write_text(json.dumps(dict(
+                    started=started, exit=proc.returncode, samples=records, tail_state=tail_state,
+                    gpu_exit=gpu_proc.returncode if gpu_proc is not None else None,
+                    gpu_timed_out=gpu_timed_out)))
         print(theme, "completed", proc.returncode, flush=True)
 
 
@@ -201,5 +243,7 @@ if __name__ == "__main__":
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("--output", type=Path, required=True)
         parser.add_argument("--seconds", type=int, default=100)
+        parser.add_argument("--gpu", action="store_true", help="Sample Windows GPU counters for the audit PIDs")
+        parser.add_argument("--tail-state", choices=("visible", "minimized", "hidden"), default="visible")
         args = parser.parse_args()
-        run(args.output.resolve(), args.seconds)
+        run(args.output.resolve(), args.seconds, args.gpu, args.tail_state)

@@ -1,5 +1,6 @@
 """Summarize native probe evidence without publishing local profiles or machine data."""
 import argparse
+from datetime import datetime
 import json
 import math
 from pathlib import Path
@@ -33,12 +34,33 @@ def summarize(directory):
                 output["pages"].setdefault(row["screen"], {}).setdefault(row["kind"], []).append(round(row["ms"], 3))
         resources = json.loads((directory / f"{theme}-resources.json").read_text())
         samples = resources["samples"]
+        # Includes process bootstrap, UI construction and the real opening path.
+        # The ready marker is observed at 200 ms polling granularity; it is not
+        # a hardware-input latency or a cold OS-cache measurement.
+        for marker, label in (("constructed", "process_to_panel_ms"),
+                              ("walk_begin", "process_to_initial_status_ready_ms")):
+            event = next((row for row in rows if row["kind"] == marker and "at" in row), None)
+            output[label] = (round((event["at"] - resources["started"]) * 1000, 3)
+                             if event is not None and "started" in resources else None)
         ui_pid = next(row["pid"] for row in rows if row["kind"] == "constructed")
         # Windows venv python.exe is a small redirector process, not runtime.
         # Use the production bootstrap's PID rather than the Popen wrapper PID.
         runtime_log = (directory / f"{theme}-runtime.log").read_text(encoding="utf-8", errors="replace")
         runtime_pid = int(re.search(r"Runtime started pid=(\d+)", runtime_log).group(1))
         output["exit"] = resources["exit"]
+        output["tail_state"] = resources.get("tail_state", "visible")
+        output["tail_begin"] = [row["state"] for row in rows if row["kind"] == "tail_begin"]
+        gpu_file = directory / f"{theme}-gpu.jsonl"
+        gpu_rows = ([json.loads(line) for line in gpu_file.read_text(encoding="utf-8").splitlines()]
+                    if gpu_file.exists() else [])
+        output["gpu_exit"] = resources.get("gpu_exit")
+        output["gpu_errors"] = [row["error"] for row in gpu_rows if "error" in row]
+        output["gpu_counter_warning_count"] = sum(row.get("counter_warning_count", 0) for row in gpu_rows)
+        output["gpu_timed_out"] = resources.get("gpu_timed_out", False)
+        output["gpu_collection"] = ("not_collected" if output["gpu_exit"] is None else
+                                    "complete" if output["gpu_exit"] == 0 and not output["gpu_errors"]
+                                    and not output["gpu_timed_out"]
+                                    and any(row.get("completed") for row in gpu_rows) else "incomplete")
         # Per-process counters are cumulative. Normalize against all logical
         # processors only when a CPU count is explicitly supplied by the caller.
         output["processes"] = {}
@@ -53,6 +75,17 @@ def summarize(directory):
                 "tail_30s_rss_end_mib": round(tail[-1]["rss"] / 2**20, 3),
                 "threads_max": max(sample["threads"] for sample in own),
             }
+            gpu_own = [row for row in gpu_rows if row.get("pid") == pid]
+            if gpu_own:
+                end = datetime.fromisoformat(gpu_own[-1]["timestamp"]).timestamp()
+                gpu_tail = [row for row in gpu_own
+                            if datetime.fromisoformat(row["timestamp"]).timestamp() >= end - 30]
+                for label, group in (("gpu", gpu_own), ("tail_30s_gpu", gpu_tail)):
+                    output["processes"][name][label] = {
+                        key.replace("_bytes", "_mib"): distribution(
+                            [row[key] / scale for row in group if row.get(key) is not None])
+                        for key, scale in (("engine_sum_percent", 1), ("engine_max_percent", 1),
+                                           ("dedicated_bytes", 2**20), ("shared_bytes", 2**20))}
         result[theme] = output
     return result
 
