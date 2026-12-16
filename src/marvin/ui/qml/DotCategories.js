@@ -3,7 +3,9 @@ var labels = {
     calendar: "Календарь", system: "Система", projects: "Проекты",
     edgpt: "Elite Dangerous", news: "Новости и интересы", tasks: "Задачи", recommendations: "Рекомендации"
 }
-var icons = {calendar:"dot-calendar",system:"cpu",projects:"folder",edgpt:"planet",news:"book-open",tasks:"list-checks",recommendations:"lightning"}
+// Steam is local to the briefing. It is not a new Gateway access category.
+function label(category) { return category === "steam" ? "Steam" : labels[category] }
+var icons = {steam:"media-games",calendar:"dot-calendar",system:"cpu",projects:"folder",edgpt:"planet",news:"book-open",tasks:"list-checks",recommendations:"lightning"}
 var levels = {info:"Сведения",warning:"Важно",critical:"Критично"}
 function stamp(value) {
     return value ? new Date(value).toLocaleString(Qt.locale("ru_RU"), "dd MMM yyyy, HH:mm:ss") : "Время неизвестно"
@@ -68,4 +70,11 @@ var registration = {
     "subscription.refreshed":"Подписка продлена", "unsubscribe.complete":"Отписка обработана",
     "subscription.storage_error":"Не удалось сохранить подписку на устройстве",
     "rpc.error":"Регистрация завершилась ошибкой"
+}
+
+function steamState(source, now) {
+    if (source?.deadline && now >= source.deadline * 1000 && source.state === "fresh") return "Пора обновить"
+    return ({disabled:"Выключено в Dot",stopped:"Модуль выключен",disconnected:"Нет подключения",
+        not_observed:"Ожидаем данные",unavailable:"Источник недоступен",permission_denied:"Нет прав чтения",
+        partial:"Часть данных",fresh:"Данные актуальны",stale:"Данные устарели"})[source?.state] || "Нет наблюдений"
 }

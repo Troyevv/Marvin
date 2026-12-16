@@ -1,15 +1,17 @@
 """Bounded GETs and normalizers. No Windows, UI or Store dependencies."""
 
+import asyncio
 import json
 import logging
 import re
+import time
 from email.utils import parsedate_to_datetime
 from html import unescape
 from urllib.parse import urlsplit
 
 import httpx
 
-from . import fx
+from . import artwork, fx
 from .models import CURRENCIES, Evidence, Money, News, Tag, fact, utc
 
 
@@ -36,8 +38,9 @@ API = {
 
 
 class Unavailable(Exception):
-    def __init__(self, state, reason, retry=0):
+    def __init__(self, state, reason, retry=0, *, scope=None):
         self.state, self.reason, self.retry = state, reason, retry
+        self.scope = scope or ("host" if state in ("offline", "rate_limited") else "source")
 
 
 def retry_at(value, now):
@@ -51,9 +54,11 @@ def retry_at(value, now):
         return 0
 
 
-def fetch(source, profile, app, secret, now):
+async def fetch(source, profile, app, secret, now, *, before_start=None):
     if source == "fx":
-        url, params = fx.RSS, {}
+        # The undated feed can already contain tomorrow's rate in Kazakhstan.
+        day = fx.local_day(now)
+        url, params = fx.RSS, {"fdate": day.strftime("%d.%m.%Y")}
     elif source == "store":
         url, params = STORE, dict(appids=app, cc=profile.country.lower(), l=profile.language)
     else:
@@ -74,22 +79,32 @@ def fetch(source, profile, app, secret, now):
         if not secret:
             raise Unavailable("invalid_credentials", "missing_key")
         headers["x-webapi-key"] = secret
-    # A fresh client carries neither cookies nor credentials across origins.
-    with httpx.stream("GET", url, params=params, headers=headers, follow_redirects=False, timeout=10) as r:
-        if r.status_code == 429:
-            raise Unavailable("rate_limited", "http_429", retry_at(r.headers.get("Retry-After"), now))
-        if r.status_code in (401, 403):
-            if headers:
-                raise Unavailable("invalid_credentials", "key_rejected")
-            raise Unavailable("privacy_limited" if source == "wishlist" else "unverified", "access_denied")
-        if r.status_code != 200:
-            raise Unavailable("offline", "http_error", retry_at(r.headers.get("Retry-After"), now))
-        body = bytearray()
-        for chunk in r.iter_bytes(65536):
-            if len(body) + len(chunk) > (256 * 1024 if source == "fx" else 8 * 1024**2):
-                raise Unavailable("unverified", "too_large")
-            body.extend(chunk)
-    return fx.parse_nbk(bytes(body)) if source == "fx" else json.loads(body)
+    # Cancellation closes the response and client before the owner's host slot exits.
+    # Each request still has a fresh cookie/credential context; no new shared cache.
+    # TLS/certificate discovery can block on Windows. It does not start HTTP I/O.
+    client = await asyncio.to_thread(httpx.AsyncClient, follow_redirects=False, timeout=10)
+    async with client:
+        if before_start is not None:
+            await before_start()
+        async with client.stream("GET", url, params=params, headers=headers) as r:
+            if r.status_code == 429:
+                raise Unavailable("rate_limited", "http_429", retry_at(r.headers.get("Retry-After"), time.time()))
+            if r.status_code in (401, 403):
+                if headers:
+                    raise Unavailable("invalid_credentials", "key_rejected", scope="account")
+                raise Unavailable("privacy_limited" if source == "wishlist" else "unverified", "access_denied")
+            if 400 <= r.status_code < 500:
+                raise Unavailable("unverified", "resource_unavailable", scope="resource" if app else "source")
+            if r.status_code != 200:
+                raise Unavailable("offline", "http_error", retry_at(r.headers.get("Retry-After"), time.time()))
+            body = bytearray()
+            async for chunk in r.aiter_bytes(65536):
+                if len(body) + len(chunk) > (256 * 1024 if source == "fx" else 8 * 1024**2):
+                    raise Unavailable("unverified", "too_large")
+                body.extend(chunk)
+    if source == "fx":
+        return await asyncio.to_thread(fx.parse_nbk, bytes(body), day)
+    return await asyncio.to_thread(json.loads, body)
 
 
 def number(value, low=0, high=4294967295):
@@ -160,10 +175,7 @@ def store_item(raw, app, country):
         state = "coming_soon"
     elif soon is False and d.get("type") == "game" and genres is not None:
         state = "early_access" if any(t["id"] == 70 for t in genres) else "released"
-    cover = d.get("header_image", "")
-    u = urlsplit(cover)
-    if not (u.scheme == "https" and u.netloc.endswith(".steamstatic.com") and f"/apps/{app}/" in u.path):
-        cover = None
+    cover, large = artwork.assets(d)
     price = d.get("price_overview")
     availability = "coming_soon" if soon is True else "released_unknown_price" if soon is False else None
     offer = None
@@ -184,14 +196,17 @@ def store_item(raw, app, country):
 
         offer = dict(
             current=money("final"),
-            reference=money("initial"),
-            discount_pct=number(price["discount_percent"], 0, 100),
+            reference=money("initial") if price.get("initial") is not None else None,
+            discount_pct=number(price["discount_percent"], 0, 100)
+            if price.get("discount_percent") is not None
+            else None,
         )
         if soon is not True:
             availability = "paid"
     return dict(
         title=clean(d["name"]),
         cover=cover,
+        artwork=large,
         genres=genres,
         categories=tags("categories"),
         availability=availability,

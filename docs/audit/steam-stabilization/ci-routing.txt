@@ -1,0 +1,14 @@
+test_analysis_uses_system_runtime_and_packaged_acceptance (test_pr_scope.RoutingTests.test_analysis_uses_system_runtime_and_packaged_acceptance) ... ok
+test_media_is_local_and_has_visual_coverage (test_pr_scope.RoutingTests.test_media_is_local_and_has_visual_coverage) ... ok
+test_missing_failed_cancelled_or_unexpected_results_block (test_pr_scope.RoutingTests.test_missing_failed_cancelled_or_unexpected_results_block) ... ok
+test_module_consumers_and_risk_expansion (test_pr_scope.RoutingTests.test_module_consumers_and_risk_expansion) ... ok
+test_only_text_can_skip_windows (test_pr_scope.RoutingTests.test_only_text_can_skip_windows) ... ok
+test_server_wheel_routes_and_gate (test_pr_scope.RoutingTests.test_server_wheel_routes_and_gate) ... ok
+test_shipped_changes_share_release_coverage (test_pr_scope.RoutingTests.test_shipped_changes_share_release_coverage) ... ok
+test_steam_routes_to_dot_and_shared_contracts (test_pr_scope.RoutingTests.test_steam_routes_to_dot_and_shared_contracts) ... ok
+test_system_changes_include_snapshot_security_and_migration (test_pr_scope.RoutingTests.test_system_changes_include_snapshot_security_and_migration) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.003s
+
+OK

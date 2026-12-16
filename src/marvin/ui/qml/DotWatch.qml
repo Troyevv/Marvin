@@ -101,6 +101,18 @@ ColumnLayout {
                     }
                 }
             }
+            SettingRow {
+                Layout.fillWidth: true
+                title: "Steam"
+                description: Categories.steamState(page.snapshot.steam, Date.now()) +
+                    " · События в брифинге. Инициативные уведомления настраиваются отдельно."
+                Switcher {
+                    objectName: "dotMonitorSteam"
+                    checked: !!page.prefs.steam_briefing
+                    label: "Steam в брифинге"
+                    onClicked: page.controller.save("steam_briefing", !page.prefs.steam_briefing)
+                }
+            }
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: 1

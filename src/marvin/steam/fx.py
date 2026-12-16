@@ -9,7 +9,7 @@ from pydantic import AwareDatetime, Field, model_validator
 
 from .models import DisplayFx, Estimate, Model, Money, Quote
 
-RSS = "https://nationalbank.kz/rss/rates_all.xml"
+RSS = "https://nationalbank.kz/rss/get_rates.cfm"
 TABLE = "https://nationalbank.kz/ru/exchangerates/ezhednevnye-oficialnye-rynochnye-kursy-valyut"
 KZ = timezone(timedelta(hours=5))  # Kazakhstan nationwide since March 2024, including Windows without tzdata
 
@@ -28,13 +28,19 @@ class Preferences(Model):
         return self
 
 
-def parse_nbk(content):
+def local_day(now):
+    return datetime.fromtimestamp(now, KZ).date()
+
+
+def parse_nbk(content, expected=None):
     if b"<!DOCTYPE" in content.upper():
         raise ValueError("invalid_quote")
-    (row,) = [
-        r for r in ElementTree.fromstring(content).findall("./channel/item") if r.findtext("title") == "RUB"
-    ]
-    day = datetime.strptime(row.findtext("pubDate"), "%d.%m.%Y").replace(tzinfo=KZ)
+    root = ElementTree.fromstring(content)
+    rows = root.findall("./item" if root.tag == "rates" else "./channel/item")
+    (row,) = [r for r in rows if r.findtext("title") == "RUB"]
+    day = datetime.strptime(root.findtext("date") or row.findtext("pubDate"), "%d.%m.%Y").replace(tzinfo=KZ)
+    if expected is not None and day.date() != expected:
+        raise ValueError("invalid_quote_date")
     nominal = int(row.findtext("quant"))
     value = Decimal(row.findtext("description"))
     if not value.is_finite() or not 0 < value <= 1000000 or not 0 < nominal <= 100000:

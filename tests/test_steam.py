@@ -1,5 +1,6 @@
 """Synthetic Steam responses. No Steam account, key or live HTTP required."""
 
+import asyncio
 import base64
 import json
 import os
@@ -10,6 +11,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from marvin.core.ipc import SteamRequest
 from marvin.core.modules import EventBus, Registry
 from marvin.core.storage import Store
 from marvin.mcp.access import LocalAccess
@@ -197,6 +199,157 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
             sources.store_item(store_item(140000, currency="JPY"), 620, "JP")[1]["current"].minor, 1400
         )
 
+    def briefing(self, *, start=-1, end=45, age=50, excluded=()):
+        with patch.object(sources, "fetch", side_effect=AssertionError("network in briefing")):
+            card = self.service.briefing(
+                self.now + start, self.now + end, self.now + age, {}, set(excluded)
+            )
+        return card["text"] if card else ""
+
+    async def test_briefing_changes_not_first_prices_and_no_remote_refresh(self):
+        self.service.connection = self.c = self.c.model_copy(
+            update={"profile": self.c.profile.model_copy(update={"fx": fx.Preferences(mode="auto")})}
+        )
+        self.apply("fx", (self.now, 1, "5"))
+        self.apply("store", store_item(), 620)
+        self.assertEqual(self.briefing(), "")
+        self.apply("store", store_item(602300, 5), 620, 1)
+        self.apply("store", store_item(602300, 5), 620, 2)
+        text = self.briefing()
+        self.assertIn("−5 %", text)
+        self.assertIn("6023,00 KZT (≈ 1204,60 RUB)", text)
+        self.assertEqual(self.briefing(start=1), "")
+        self.assertEqual(self.briefing(age=7300), "")
+        self.access.set_grant(WISHLIST, False)
+        self.assertEqual(self.briefing(), "")
+        self.access.set_grant(WISHLIST, True)
+        self.apply("store", store_item(595960, 6), 620, 3)
+        self.assertEqual(self.briefing(), "")
+        self.apply("store", store_item(507200, 20), 620, 4)
+        self.assertIn("Цена снизилась", self.briefing())
+        self.apply("store", store_item(), 620, 5)
+        self.assertIn("Цена выросла", self.briefing())
+        self.db.run(
+            sync.record,
+            self.c,
+            "wishlist",
+            0,
+            self.now + 6,
+            sources.Unavailable("privacy_limited", "private"),
+        )
+        self.assertEqual(self.briefing(), "")
+
+    async def test_briefing_earned_release_and_significant_news(self):
+        items = [news_item("123", self.now)]
+
+        def publish():
+            self.apply(
+                "news",
+                {"appnews": dict(appid=620, count=len(items), newsitems=items)},
+                620,
+                len(items),
+            )
+
+        publish()
+        self.assertEqual(self.briefing(), "")
+        for i, (tag, title) in enumerate(
+            [
+                ("update", "Исправление"),
+                ("dlc", "Расширение"),
+                ("announcement", "Крупное обновление"),
+            ],
+            1,
+        ):
+            items.append(dict(news_item(str(i), self.now + i), tags=[tag], title=title))
+        publish()
+        early = store_item()
+        early["620"]["data"]["genres"].append(dict(id="70", description="Early Access"))
+        self.apply("store", early, 620)
+        self.apply("store", store_item(), 620, 1)
+        self.apply("store", store_item(), 620, 2)
+        self.apply(
+            "schema",
+            {
+                "game": {
+                    "availableGameStats": {
+                        "achievements": [
+                            dict(name="A", displayName="Первый шаг"),
+                            dict(name="B"),
+                        ]
+                    }
+                }
+            },
+            620,
+        )
+        progress = [
+            dict(apiname=key, achieved=1, unlocktime=self.now + delta)
+            for key, delta in [("A", 2), ("B", -2)]
+        ]
+        self.apply(
+            "progress",
+            {"playerstats": dict(success=True, steamID=self.c.profile.steam_id, achievements=progress)},
+            620,
+            4,
+        )
+        text = self.briefing()
+        for part in [
+            "вышла из раннего доступа",
+            "Получено достижений · 1",
+            "Первый шаг",
+            "Расширение",
+            "Крупное обновление",
+        ]:
+            self.assertIn(part, text)
+        self.assertNotIn("Исправление", text)
+        self.assertNotIn("Title", text)
+        self.assertNotIn(
+            "Расширение",
+            self.briefing(excluded=[sync.event_id(self.c, "steam.official_news_published", "2")]),
+        )
+        self.access.set_grant(LIBRARY, False)
+        self.assertNotIn("достижений", self.briefing())
+        self.assertNotIn("Расширение", self.briefing())
+
+    async def test_briefing_activity_window_and_grounded_wish(self):
+        self.apply("wishlist", {"response": {"items": [dict(appid=999)]}})
+        self.apply("store", store_item(), 620)
+        item = store_item()["620"]
+        item["data"].update(steam_appid=999, name="Новая игра")
+        self.apply("store", {"999": item}, 999)
+        for offset in range(0, 1801, 10):
+            self.db.run(
+                activity.sample,
+                self.c,
+                self.service.device,
+                self.now + offset,
+                {620},
+                {620: ["a"]},
+                True,
+            )
+        text = self.briefing(end=1801, age=1802)
+        self.assertIn("30 мин · начато сессий 1", text)
+        self.assertIn("лидеры по времени — A", text)
+        self.assertIn("Новая игра. Общий жанр с A — Action", text)
+        self.assertNotIn("Новая игра", self.briefing(end=60, age=1802))
+        self.access.set_grant(WISHLIST, False)
+        self.assertNotIn("Новая игра", self.briefing(end=1801, age=1802))
+        self.access.set_grant("steam_activity_read", False)
+        self.assertEqual(self.briefing(end=1801, age=1802), "")
+
+    async def test_wishlist_uses_authorized_title_and_allows_app_id_before_enrichment(
+        self,
+    ):
+        result = await self.call("list_wishlist")
+        self.assertEqual(result["data"][0]["metadata"]["title"]["value"], "A")
+        self.access.set_grant(LIBRARY, False)
+        result = await self.call("list_wishlist")
+        self.assertIsNone(result["data"][0]["metadata"]["title"]["value"])
+        self.apply("wishlist", {"response": {"items": [dict(appid=999)]}}, delta=1)
+        page = self.service.read(
+            "steam_list_wishlist", tools.Wishlist(), local=True, panel={"search": "999"}
+        )
+        self.assertEqual(page.data[0].metadata.app_id, 999)
+
     async def test_fx_ttl_and_opt_in(self):
         self.apply("store", store_item(507200, 20), 620)
         xml = b"<rss><channel><item><title>RUB</title><pubDate>15.12.2026</pubDate><quant>22</quant><description>125</description></item></channel></rss>"
@@ -316,7 +469,7 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(items[0]["type"], "patch")
 
     async def test_inflight_profile_change_discards_response(self):
-        def change(*args):
+        def change(*args, **kwargs):
             self.service.connection = self.c.model_copy(update={"scope": "other"})
             return {"response": {"game_count": 0}}
 
@@ -337,6 +490,70 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone((await self.call("list_library"))["data"])
         self.assertIsNone((await self.call("list_wishlist"))["data"])
 
+    async def test_nbk_today_in_kazakhstan_and_future_cache_recovery(self):
+        from datetime import date
+        import httpx
+
+        xml = b"<rates><date>15.12.2026</date><item><title>RUB</title><quant>1</quant><description>5.66</description></item></rates>"
+        day = date(2026, 12, 15)
+        start = 1797274800
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def response(*args, **kwargs):
+            yield httpx.Response(200, content=xml)
+
+        with patch.object(httpx.AsyncClient, "stream", side_effect=response) as stream:
+            rate = await sources.fetch("fx", self.c.profile, 0, None, start + sync.DAY - 1)
+            self.assertEqual(stream.call_args.kwargs["params"], {"fdate": "15.12.2026"})
+        self.assertEqual(rate, (start, 1, "5.66"))
+        self.assertEqual(fx.local_day(start), day)
+        with self.assertRaises(ValueError):
+            fx.parse_nbk(xml, fx.local_day(start + sync.DAY))
+        p = self.c.profile.model_copy(update={"news": False, "fx": fx.Preferences(mode="auto")})
+        self.c = self.service.connection = self.c.model_copy(update={"profile": p})
+        self.apply("fx", (self.now + 1800, 1, "5.65"))
+        self.assertEqual(self.db.run(self.service.due, self.c), [("fx", 0)])
+        with patch.object(sources, "fetch", return_value=(self.now - 200, 1, "5.66")) as fetch:
+            await self.service.request(self.c, "fx", 0)
+            await self.service.request(self.c, "fx", 0)
+            self.assertEqual(fetch.call_count, 1)
+        self.assertEqual(self.db.run(self.service.due, self.c), [])
+        self.apply("store", store_item(76000, 90), 620)
+        for target in ("list_wishlist", "get_game"):
+            options = dict(include_display_estimate=True, panel={})
+            if target == "get_game":
+                options.update(game_key="steam:620", include_price=True)
+            out = await self.service.command(SteamRequest(op="steam", action="view", target="steam_"+target, options=options))
+            self.assertEqual(out["panel"]["rate"]["state"], "fresh")
+            row = out["data"] if target == "get_game" else out["data"][0]
+            self.assertEqual(row["display_estimate"]["amount"]["minor"], 13428)
+            self.assertEqual(row["price"]["value"]["current"]["minor"], 76000)
+
+    async def test_panel_history_only_real_checks_and_unchanged_mcp(self):
+        for delta in (0, 20):
+            self.apply("store", store_item(), 620, delta)
+        options = dict(self.window, app_id=620)
+        cmd = SteamRequest(op="steam", action="view", target="steam_get_price_history",
+                           options=dict(options, panel={}))
+        points = (await self.service.command(cmd))["data"]["points"]
+        self.assertEqual([x["observed_at"] for x in points],
+                         [utc(self.now + i).isoformat().replace("+00:00", "Z") for i in (0, 20)])
+        self.assertEqual(len((await self.call("get_price_history", options))["data"]["points"]), 1)
+
+    async def test_adaptive_budget_is_bounded_and_host_specific(self):
+        web, store = self.service.pace["web"], self.service.pace["store"]
+        for _ in range(30):
+            web.observe(0.1)
+        self.assertEqual(web.interval, 0.25)
+        self.assertEqual(store.interval, 1)
+        web.observe(1)
+        self.assertEqual(web.interval, 0.5)
+        web.observe(0.1, sources.Unavailable("rate_limited", "http_429", time.time() + 180))
+        self.assertGreaterEqual(web.interval, 1)
+        self.assertEqual(sources.retry_at("180", self.now), self.now + 180)
+        self.assertEqual(sources.retry_at("Tue, 15 Dec 2026 19:00:00 GMT", self.now), 1797361200)
+
     async def test_minimum_inside_a_compressed_price_run(self):
         for delta in (0, 10, 20):
             self.apply("store", store_item(), 620, delta)
@@ -355,6 +572,457 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         self.service.drain(self.service.connection)
         self.assertEqual(self.stores["core"].db.execute("SELECT count(*) FROM messages").fetchone()[0], 0)
 
+    def prepare_population(self):
+        from marvin.core.jobs import Jobs
+
+        jobs = Jobs(self.stores, self.root)
+        self.service.jobs = jobs
+        jobs.register_handler(
+            "steam_sync",
+            self.service.run_job,
+            inspect=self.service.check_job,
+            admit=self.service.admit,
+        )
+        self.c = self.service.connection = self.c.model_copy(update={"sealed": "test"})
+        self.enterContext(patch.object(Connection, "secret", return_value="test"))
+        return jobs
+
+    async def test_population_large_clean_profile_and_reuse(self):
+        jobs = self.prepare_population()
+        self.db.run(lambda db: db.execute("DELETE FROM membership"))
+        self.db.run(lambda db: db.execute("DELETE FROM sync"))
+        seen = set()
+        first = []
+
+        async def fetch(source, profile, app, key, now, *, before_start=None):
+            if before_start:
+                await before_start()
+            if (source, app) in seen:
+                raise AssertionError("duplicate request")
+            seen.add((source, app))
+            if source == "library":
+                return {
+                    "response": {
+                        "game_count": 244,
+                        "games": [
+                            dict(appid=i, name=f"Title {i}", rtime_last_played=i)
+                            for i in range(1, 245)
+                        ],
+                    }
+                }
+            if source == "wishlist":
+                return {"response": {"items": [dict(appid=i) for i in range(244, 368)]}}
+            if source == "store":
+                assert key is None
+                first.append(app)
+                body = store_item()["620"]
+                body["data"].update(
+                    steam_appid=app,
+                    name=f"Title {app}",
+                    header_image=f"https://shared.steamstatic.com/store_item_assets/steam/apps/{app}/header.jpg",
+                )
+                return {str(app): body}
+            if source == "schema":
+                return {
+                    "game": {"availableGameStats": {"achievements": [{"name": "one"}]}}
+                }
+            assert source == "progress" and app <= 244 and key == "test"
+            return {
+                "playerstats": dict(
+                    steamID=profile.steam_id,
+                    success=True,
+                    achievements=[dict(apiname="one", achieved=1, unlocktime=self.now)],
+                )
+            }
+
+        query = SteamRequest(op="steam", action="sync", target="populate")
+        status = SteamRequest(
+            op="steam", action="view", target="steam_status", options={"panel": {}}
+        )
+        self.assertIsNone(
+            (await self.service.command(status))["panel"]["coverage"]["total"]
+        )
+        job = await self.service.command(query)
+        self.assertEqual(job, await self.service.command(query))
+        self.assertEqual(
+            (await self.service.command(SteamRequest(op="steam", action="settings")))[
+                "population"
+            ],
+            job["job_id"],
+        )
+        with (
+            patch.object(sources, "fetch", side_effect=fetch),
+            patch.object(sync, "INTERVAL", 0),
+        ):
+            # Execute the same provider slices without wall-clock sleeps for 857 HTTP calls.
+            from marvin.core.jobs import ProviderDeferred
+            from unittest.mock import AsyncMock
+
+            async def execute(identifier):
+                plan = jobs.provider_request("steam_sync", identifier)["plan"]
+                for _ in range(100):
+                    try:
+                        return await self.service.run_job(identifier, plan, AsyncMock())
+                    except ProviderDeferred:
+                        state = self.service.job_status(self.c, identifier)[
+                            "population"
+                        ]
+                        self.assertEqual(state["processed"] + state["remaining"], 367)
+                self.fail("population did not finish")
+
+            result = await execute(job["job_id"])
+            self.assertEqual(first[:4], [244, 243, 242, 241])
+            self.assertEqual(len(seen), 857)
+            self.assertEqual(
+                (result["processed"], result["failed"], result["deferred"]), (367, 0, 0)
+            )
+            self.assertNotIn(self.c.profile.steam_id, json.dumps(result))
+            self.assertEqual(
+                (await self.service.command(status))["panel"]["coverage"],
+                dict(
+                    total=367,
+                    cards=367,
+                    owned=244,
+                    wishes=124,
+                    prices=124,
+                    progress=244,
+                ),
+            )
+            for section in ("library", "wishlist"):
+                response = await self.service.command(
+                    SteamRequest(
+                        op="steam",
+                        action="view",
+                        target="steam_list_" + section,
+                        options={"panel": {}, "limit": 14},
+                    )
+                )
+                self.assertTrue(response["next_cursor"])
+                self.assertTrue(
+                    all(g["metadata"]["cover_url"]["value"] for g in response["data"])
+                )
+                if section == "library":
+                    self.assertEqual(len(response["panel"]["counts"]), 14)
+                else:
+                    self.assertTrue(
+                        all(
+                            g["price"]["value"]["current"]["currency"] == "KZT"
+                            for g in response["data"]
+                        )
+                    )
+            jobs.cancel(job["job_id"])
+            other = await self.service.command(query)
+            self.assertEqual(await execute(other["job_id"]), result)
+            self.assertEqual(len(first), 367)
+
+    async def test_population_queued_partial_failure_and_cancel(self):
+        import asyncio
+
+        jobs = self.prepare_population()
+        self.apply(
+            "wishlist",
+            {"response": {"items": [dict(appid=i) for i in range(620, 627)]}},
+        )
+
+        async def fetch(source, profile, app, key, now, *, before_start=None):
+            if before_start:
+                await before_start()
+            if source == "schema":
+                return {"game": {"availableGameStats": {"achievements": []}}}
+            if app == 620:
+                raise sources.Unavailable("unverified", "store_unavailable")
+            body = store_item()["620"]
+            body["data"]["steam_appid"] = app
+            return {str(app): body}
+
+        query = SteamRequest(op="steam", action="sync", target="populate")
+        job = await self.service.command(query)
+        get = SteamRequest(op="steam", action="job", target=job["job_id"])
+        self.assertEqual((await self.service.command(get))["state"], "queued")
+        with (
+            patch.object(sources, "fetch", side_effect=fetch),
+            patch.object(sync, "INTERVAL", 0),
+        ):
+            await jobs.start()
+            self.addAsyncCleanup(jobs.stop)
+            async with asyncio.timeout(10):
+                while (state := await self.service.command(get))["state"] in (
+                    "queued",
+                    "running",
+                ):
+                    await asyncio.sleep(0.04)
+            self.assertEqual(state["state"], "succeeded")
+            reason = state["population"]["reasons"]["store"]
+            self.assertEqual(reason["reason"], "store_unavailable")
+            self.assertIsNotNone(reason["retry_at"])
+            self.assertEqual(
+                state["population"],
+                dict(
+                    reasons={"store":reason},
+                    library_ready=True,
+                    store_remaining=0,
+                    achievements_remaining=0,
+                    total=8,
+                    processed=8,
+                    remaining=0,
+                    failed=1,
+                    deferred=0,
+                    issues={"store": 1},
+                ),
+            )
+            self.assertEqual(
+                self.db.run(
+                    lambda db: db.execute("SELECT count(*) FROM metadata").fetchone()[0]
+                ),
+                7,
+            )
+            other = await self.service.command(query)
+            cancel = SteamRequest(
+                op="steam",
+                action="job",
+                target=other["job_id"],
+                options={"cancel": True},
+            )
+            await self.service.command(cancel)
+            async with asyncio.timeout(5):
+                while (state := await self.service.command(cancel))["state"] in (
+                    "queued",
+                    "running",
+                ):
+                    await asyncio.sleep(0.05)
+            self.assertEqual(state["state"], "cancelled")
+
+    async def test_population_respects_privacy_permissions_and_host_budget(self):
+        from unittest.mock import AsyncMock
+
+        self.prepare_population()
+        self.apply(
+            "wishlist",
+            {"response": {"items": [dict(appid=i) for i in range(620, 623)]}},
+        )
+        self.db.run(
+            sync.record,
+            self.c,
+            "library",
+            0,
+            time.time(),
+            sources.Unavailable("privacy_limited", "library_not_visible"),
+        )
+        plan = self.service.population_plan(self.c)
+        with patch.object(
+            sources,
+            "fetch",
+            side_effect=sources.Unavailable(
+                "rate_limited", "http_429", time.time() + 180
+            ),
+        ) as fetch:
+            result = await self.service.run_job("test", plan, AsyncMock())
+            self.assertEqual(fetch.call_count, 1)
+            self.assertEqual(fetch.call_args.args[0], "store")
+            self.assertEqual(
+                (result["total"], result["failed"], result["deferred"]), (3, 1, 2)
+            )
+            self.assertEqual(result["issues"], {"library": 1, "store": 1})
+            self.assertIsNone(self.db.run(sync.status, self.c, "store", 730))
+            self.c = self.service.connection = self.c.model_copy(
+                update={"profile": self.c.profile.model_copy(update={"store": False})}
+            )
+            result = await self.service.run_job("other", plan, AsyncMock())
+            self.assertEqual(result["total"], 0)
+            self.assertEqual(fetch.call_count, 1)
+        self.service.connection = self.c.model_copy(update={"generation": "changed"})
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.service.check_job(plan)
+
+    async def test_population_resume_queued_crashed_cancelled_and_expired(self):
+        import asyncio
+        from marvin.steam.populate import games
+
+        jobs = self.prepare_population()
+        command = SteamRequest(op="steam", action="sync", target="populate")
+
+        async def submit():
+            return (await self.service.command(command))["job_id"]
+
+        async def reopen():
+            with (
+                patch("marvin.steam.module.profile.load", return_value=self.c),
+                patch.object(self.service, "launch"),
+            ):
+                await self.registry.change("steam", True)
+            self.assertEqual(self.service.state, "running")
+
+        def job():
+            return jobs.provider_request("steam_sync", identifier)
+
+        self.assertEqual(self.db.run(games, self.c)[0][0], 730)
+        self.db.run(sync.replace_members, self.c, "installed", {620: {}}, time.time())
+        self.db.run(sync.record, self.c, "activity", 0, time.time())
+        self.assertEqual(self.db.run(games, self.c)[0][0], 620)
+        identifier = await submit()
+        self.apply("store", store_item(), 620)
+        self.assertEqual(jobs.core.run(jobs.claim)[0], identifier)
+        await self.service.stop()
+        jobs.recover_queue()
+        self.assertEqual(job()["state"], "interrupted")
+        await reopen()
+        self.assertEqual(job()["state"], "queued")
+        self.assertEqual(identifier, await submit())
+        with patch.object(sources, "fetch") as fetch:
+            with self.assertRaisesRegex(ValueError, "permission_denied"):
+                self.service.check_job([[self.c.generation, "populate", "legacy-run"]])
+            fetch.assert_not_called()
+        await self.service.stop()
+        await reopen()
+        self.assertEqual(job()["state"], "queued")
+        jobs.cancel(identifier)
+        await self.service.stop()
+        await reopen()
+        self.assertEqual(job()["state"], "cancelled")
+        identifier = await submit()
+        await self.service.stop()
+        jobs.core.run(
+            lambda db: db.execute(
+                "UPDATE jobs SET created=? WHERE id=?",
+                (utc(time.time() - 3 * 3600).isoformat(), identifier),
+            )
+        )
+        await reopen()
+        self.assertEqual(job()["state"], "cancelled")
+
+        identifier = await submit()
+        seen = []
+
+        async def fetch(source, profile, app, secret, now, *, before_start=None):
+            if before_start:
+                await before_start()
+            seen.append((source, app))
+            if source == "store":
+                data = store_item()["620"]
+                data["data"]["steam_appid"] = app
+                return {str(app): data}
+            return {"game": {"availableGameStats": {"achievements": []}}}
+
+        with patch.object(sources, "fetch", fetch), patch.object(sync, "INTERVAL", 0):
+            await jobs.start()
+            self.addAsyncCleanup(jobs.stop)
+            async with asyncio.timeout(6):
+                while job()["state"] in ("running", "queued"):
+                    await asyncio.sleep(0.04)
+            self.assertEqual(job()["state"], "succeeded")
+            self.assertCountEqual(seen, [("schema", 620), ("schema", 730), ("store", 730)])
+            await self.service.stop()
+            await reopen()
+            self.assertEqual(job()["state"], "succeeded")
+
+    async def test_population_inflight_shutdown_reopens_same_job_and_only_missing_apps(self):
+        import asyncio
+        import threading
+        from marvin.core.jobs import Jobs
+
+        jobs = self.prepare_population()
+        self.c = self.service.connection = self.c.model_copy(
+            update={"profile": self.c.profile.model_copy(update={"library": False})}
+        )
+        self.apply("wishlist", {"response": {"items": [dict(appid=a) for a in range(620, 625)]}}, delta=2)
+        identifier = await self.service.submit(self.c, "populate", 0)
+        second = threading.Event()
+        release = threading.Event()
+        seen = []
+
+        async def fetch(source, profile, app, secret, now, *, before_start=None):
+            if before_start:
+                await before_start()
+            seen.append(app)
+            if len(seen) == 2:
+                second.set()
+                await asyncio.to_thread(release.wait, 5)
+            data = store_item()["620"]
+            data["data"]["steam_appid"] = app
+            return {str(app): data}
+
+        with patch.object(sources, "fetch", fetch), patch.object(sync, "INTERVAL", 0.1):
+            await jobs.start()
+            try:
+                self.assertTrue(await asyncio.to_thread(second.wait, 4))
+                async with asyncio.timeout(3):
+                    while not self.db.run(sync.status, self.c, "store", 620):
+                        await asyncio.sleep(0.01)
+                await self.service.stop()
+                await jobs.stop()
+            finally:
+                release.set()
+            self.assertEqual(jobs.provider_request("steam_sync", identifier)["state"], "queued")
+            fresh = Jobs(self.stores, self.root)
+            self.service.jobs = fresh
+            fresh.register_handler(
+                "steam_sync", self.service.run_job, inspect=self.service.check_job, admit=self.service.admit
+            )
+            await fresh.start()
+            self.addAsyncCleanup(fresh.stop)
+            with (
+                patch("marvin.steam.module.profile.load", return_value=self.c),
+                patch.object(self.service, "launch"),
+            ):
+                await self.registry.change("steam", True)
+            async with asyncio.timeout(6):
+                while (job := fresh.provider_request("steam_sync", identifier))["state"] in (
+                    "running",
+                    "queued",
+                ):
+                    await asyncio.sleep(0.04)
+            self.assertEqual(job["state"], "succeeded")
+            self.assertEqual(job["result"]["processed"], 5)
+            self.assertEqual(seen.count(620), 1)
+            self.assertEqual(set(seen), set(range(620, 625)))
+
+    async def test_slow_requests_observe_fifo_host_budget_and_coalesce(self):
+        import asyncio
+        import threading
+
+        self.prepare_population()
+        times = []
+        active = peak = 0
+        mutex = threading.Lock()
+
+        async def fetch(source, profile, app, secret, now, *, before_start=None):
+            if before_start:
+                await before_start()
+            nonlocal active, peak
+            with mutex:
+                times.append((time.monotonic(), app))
+                active += 1
+                peak = max(active, peak)
+            await asyncio.sleep(0.16)
+            with mutex:
+                active -= 1
+            data = store_item()["620"]
+            data["data"]["steam_appid"] = app
+            return {str(app): data}
+
+        # Durable admission can precede the real HTTP start by a slow WAL commit.
+        reserve = sync.reserve
+        delayed = False
+
+        def delayed_commit(*args):
+            nonlocal delayed
+            due = reserve(*args)
+            if not delayed and not due:
+                delayed = True
+                time.sleep(0.06)
+            return due
+
+        apps = [620, 620, 730, 731, 732]
+        with (
+            patch.object(sources, "fetch", fetch),
+            patch.object(sync, "INTERVAL", 0.09),
+            patch.object(sync, "reserve", delayed_commit),
+        ):
+            await asyncio.gather(*(self.service.request(self.c, "store", a, manual=True) for a in apps))
+        self.assertEqual(peak, 2)
+        self.assertCountEqual([a for _, a in times], [620, 730, 731, 732])
+        self.assertTrue(all(b[0] - a[0] >= 0.075 for a, b in zip(times, times[1:])), times)
+
     async def test_manual_web_jobs_early_timer(self):
         from unittest.mock import AsyncMock
 
@@ -366,7 +1034,9 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
             # A Windows event loop may fire a timer just before the wall clock deadline.
             now += seconds - 0.008
 
-        def fetch(source, *_):
+        async def fetch(source, *_, before_start=None):
+            if before_start:
+                await before_start()
             return {
                 "wishlist": {"response": {"items": [{"appid": 730}]}},
                 "schema": {"game": {"availableGameStats": {"achievements": [{"name": "A"}]}}},
@@ -452,6 +1122,52 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             article("текст", ["mod_reviewed"], "What about a patch or DLC?").type, "announcement"
         )
+
+    def test_panel_artwork_and_external_links_are_bounded(self):
+        from marvin.ui.steam import LINK, cover_image
+        from marvin.steam.artwork import trusted
+
+        valid = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/header.jpg"
+        self.assertTrue(trusted(valid + "?t=1234567890"))
+        self.assertTrue(LINK.fullmatch(news_item("1234", self.now)["url"]))
+        with patch("marvin.ui.steam.httpx.stream") as get:
+            for invalid in ("file:///tmp/image.jpg", valid + "?steamid=1", valid + "#key",
+                            valid.replace("steamstatic.com", "steamstatic.com.invalid"),
+                            valid.replace("shared.akamai", "user@shared")):
+                self.assertTrue(cover_image(invalid).isNull())
+                self.assertFalse(LINK.fullmatch(invalid))
+            get.assert_not_called()
+            get.return_value.__enter__.return_value.status_code = 302
+            self.assertTrue(cover_image(valid).isNull())
+            get.assert_called_once_with("GET", valid, timeout=6, follow_redirects=False)
+
+    async def test_private_panel_filters_and_tag_identity(self):
+        async def view(name, panel):
+            return await self.service.command(
+                SteamRequest(op="steam", action="view", target="steam_list_" + name, options={"panel": panel})
+            )
+
+        for app, tag in ((620, 55), (730, 56)):
+            data = store_item()["620"]
+            data["data"].update(steam_appid=app, name="Орбита " + str(app),
+                                categories=[dict(id=tag, description="Облако"),
+                                            dict(id=57, description="#category_untranslated")])
+            self.apply("store", {str(app): data}, app)
+        both = await view("library", {"category_label": "Облако"})
+        self.assertEqual(both["panel"]["total"], 2)
+        self.assertEqual(set(both["panel"]["categories"]), {55, 56})
+        self.assertEqual(len(both["data"][0]["metadata"]["categories"]["value"]), 2)
+        self.assertEqual((await view("library", {"recent": "recent"}))["panel"]["total"], 1)
+        self.assertEqual((await view("library", {"recent": "old"}))["panel"]["total"], 0)
+        self.assertEqual((await view("wishlist", {"search": "орби"}))["panel"]["total"], 1)
+        self.assertEqual((await view("wishlist", {"search": "730"}))["panel"]["total"], 0)
+        with self.assertRaises(ValueError):
+            await view("library", {"recent": "invalid"})
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.service.read("steam_list_library", tools.Library(), panel={})
+        public = await self.call("list_library", {"category": 55})
+        self.assertNotIn("panel", public)
+        self.assertEqual([g["metadata"]["app_id"] for g in public["data"]], [620])
 
     async def test_library_metadata_only_once_in_detail(self):
         listing = (await self.call("list_library"))["data"]
@@ -602,3 +1318,202 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(StopAsyncIteration):
                 await self.service.observe()
             record.assert_not_called()
+
+    def test_asset_paths_are_opaque_but_origins_and_content_are_verified(self):
+        import time
+        import httpx
+        from contextlib import contextmanager
+        from PySide6.QtCore import QBuffer, QIODevice, QObject
+        from PySide6.QtGui import QImage
+        from marvin.steam.artwork import trusted
+        from marvin.ui.steam import cover_image, SteamPanel
+
+        origin = "https://shared.akamai.steamstatic.com/"
+        for path in [
+            "unknown/asset%20name",
+            "steam/apps/582660/header_alt_assets_27.jpg?t=1",
+            "other/v10/file.X",
+            "store_item_assets/steam/apps/252950/hash/header_alt_assets_18.jpg",
+        ]:
+            self.assertTrue(trusted(origin + path))
+        for url in [
+            "http://shared.steamstatic.com/i",
+            "https://shared.steamstatic.com:8080/a",
+            "https://other.steamstatic.com/i",
+            "https://a@shared.steamstatic.com/i",
+            "https://[",
+            origin + "path?key=private",
+        ]:
+            self.assertFalse(trusted(url))
+        image = QImage(1920, 1080, QImage.Format_RGB32)
+        image.fill(42)
+        buf = QBuffer()
+        buf.open(QIODevice.WriteOnly)
+        self.assertTrue(image.save(buf, "PNG"))
+        ok = bytes(buf.data())
+        requests = []
+
+        @contextmanager
+        def get(_, url, **options):
+            requests.append(url)
+            self.assertFalse(options["follow_redirects"])
+            content = {"broken": b"<html>", "huge": b"a" * 5_000_001}.get(url.split("/")[-1], ok)
+            status = 302 if url.endswith("/redirect") else 429 if url.endswith("/pause") else 200
+            yield httpx.Response(
+                status,
+                headers={
+                    "location": origin + "alternate",
+                    "Retry-After": "120",
+                    "content-type": "image/jpeg",
+                },
+                stream=httpx.ByteStream(content),
+            )
+
+        class Host(QObject):
+            def schedule(self, key, work, done, **kw):
+                done(work())
+
+        panel = SteamPanel(Host())
+        urls = [origin + "broken", origin + "any/no-extension"]
+        with patch("marvin.ui.steam.httpx.stream", get):
+            self.assertEqual(panel.artwork(urls), {})
+            self.assertFalse(requests)
+            panel.store_enabled = True
+            panel.artwork(urls)
+            panel.artwork(urls)
+            self.assertEqual(panel.artwork(urls)["width"], 1920)
+            self.assertEqual(requests, urls)
+            self.assertTrue(cover_image(origin + "huge").isNull())
+            self.assertTrue(cover_image(origin + "redirect").isNull())
+            panel.artwork([origin + "pause"])
+            panel.artwork([origin + "another"])
+            self.assertEqual(requests[-1], origin + "pause")
+            self.assertGreater(panel.retry_after, time.time() + 115)
+            panel.leave()
+            self.assertFalse(panel.covers.images)
+
+    async def test_store_art_fallback_and_unknown_reference(self):
+        row = store_item(507200, 20)
+        data = row["620"]["data"]
+        data["header_image"] = "https://other.invalid/img"
+        fallback = "https://shared.fastly.steamstatic.com/new-location/cover"
+        data["screenshots"] = [{"path_full": fallback}]
+        del data["price_overview"]["initial"]
+        self.apply("store", row, 620)
+        remote = await self.call("list_wishlist")
+        self.assertNotIn("panel", remote)
+        first = remote["data"][0]
+        self.assertEqual(first["metadata"]["cover_url"]["value"], fallback)
+        self.assertIsNone(first["price"]["value"]["reference"])
+        self.assertEqual(first["price"]["value"]["current"]["minor"], 507200)
+        result = await self.service.command(
+            SteamRequest(op="steam", action="view", target="steam_list_wishlist", options={"panel": {}})
+        )
+        self.assertEqual(result["panel"]["artwork"]["steam:620"], [fallback])
+        del data["price_overview"]["discount_percent"]
+        self.apply("store", row, 620, delta=1)
+        self.assertIsNone((await self.call("list_wishlist"))["data"][0]["price"]["value"]["discount_pct"])
+
+    async def test_cold_store_starts_before_slow_wishlist_and_does_not_duplicate(self):
+        import threading
+        from unittest.mock import AsyncMock
+
+        self.prepare_population()
+        self.db.run(lambda db: db.execute("DELETE FROM sync WHERE source='wishlist'"))
+        loaded = threading.Event()
+        seen = []
+
+        async def fetch(source, profile, app, secret, now, *, before_start=None):
+            if before_start:
+                await before_start()
+            seen.append((source, app))
+            if source == "wishlist":
+                if not await asyncio.to_thread(loaded.wait, 3):
+                    raise AssertionError("Store blocked by wishlist")
+                return {"response": {"items": [{"appid": 730}]}}
+            if source == "schema":
+                return {"game": {"availableGameStats": {"achievements": []}}}
+            loaded.set()
+            item = store_item()["620"]
+            item["data"]["steam_appid"] = app
+            return {str(app): item}
+
+        with patch.object(sources, "fetch", fetch), patch.object(sync, "INTERVAL", 0):
+            report = await self.service.run_job("cold", self.service.population_plan(self.c), AsyncMock())
+        self.assertFalse(report["issues"])
+        self.assertEqual(len(seen), len(set(seen)))
+        self.assertEqual(report["processed"], 2)
+
+    async def test_panel_refresh_only_visible_and_next_page_during_collection(self):
+        async def panel(**opts):
+            return await self.service.command(SteamRequest(
+                op="steam", action="view", target="steam_list_library", options={"limit": 1, "panel": opts}
+            ))
+
+        first = await panel()
+        app = first["data"][0]["metadata"]["app_id"]
+        other = 730 if app == 620 else 620
+        self.apply("store", store_item(), 620)
+        more = await panel(shown=[app])
+        self.assertEqual(more["data"][0]["metadata"]["app_id"], other)
+        refreshed = await panel(focus=[app, 999])
+        self.assertEqual(len(refreshed["data"]), 1)
+        self.assertEqual(refreshed["data"][0]["metadata"]["app_id"], app)
+        self.assertEqual(refreshed["panel"]["total"], 2)
+
+    async def test_population_parallel_origins_and_visible_priority(self):
+        import threading
+        from unittest.mock import AsyncMock
+
+        self.prepare_population()
+        self.c = self.service.connection = self.c.model_copy(update={"sealed": "test"})
+        self.service.visible_apps = (999, 730)
+        first = threading.Barrier(2, timeout=3)
+        seen = []
+
+        async def fetch(source, profile, app, secret, now, *, before_start=None):
+            if before_start:
+                await before_start()
+            seen.append((source, app))
+            if app == 730:
+                await asyncio.to_thread(first.wait)
+            if source == "schema":
+                return {"game": {"availableGameStats": {"achievements": []}}}
+            item = store_item()["620"]
+            item["data"]["steam_appid"] = app
+            return {str(app): item}
+
+        # Nonzero pacing keeps this a two-origin overlap test, not a race between
+        # executor key preparation and an unlimited number of zero-interval starts.
+        with patch.object(sources, "fetch", fetch), patch.object(sync, "INTERVAL", 0.05):
+            result = await self.service.run_job("abc", self.service.population_plan(self.c), AsyncMock())
+            self.assertEqual(result["processed"], 2)
+            self.assertEqual(result["failed"], 0)
+            self.assertCountEqual(seen[:2], [("store", 730), ("schema", 730)])
+            self.assertEqual(len(seen), 4)
+            self.assertNotIn(999, [app for source, app in seen])
+            other = await self.service.run_job("another", self.service.population_plan(self.c), AsyncMock())
+            self.assertEqual(other, result)
+            self.assertEqual(len(seen), 4)
+
+    async def test_dot_steam_health_without_edition_does_not_fetch_or_leak_after_revoke(self):
+        from marvin.dot.service import Service
+
+        dot = Service(self.enterContext(closing(Store(self.root, "dot"))), self.stores["core"])
+        with patch.object(sources, "fetch", side_effect=AssertionError("network")):
+            snapshot = lambda: dot.local_snapshot(steam=self.service)
+            self.assertEqual(snapshot()["steam"], {"state": "disabled"})
+            dot.configure({"steam_briefing": True})
+            self.assertIsNone(snapshot()["report"])
+            view = snapshot()["steam"]
+            self.assertEqual(view["state"], "partial")
+            self.assertEqual(next(x for x in view["rows"] if x["name"] == "library")["count"], 2)
+            with patch("marvin.steam.module.time") as clock:
+                clock.time.return_value = self.now + sync.DAY * 10
+                self.assertEqual(snapshot()["steam"]["state"], "stale")
+            self.access.configure(set())
+            view = snapshot()["steam"]
+            self.assertEqual(view["state"], "permission_denied")
+            self.assertNotIn("count", str(view))
+            dot.configure({"monitoring": False})
+            self.assertEqual(snapshot()["steam"], {"state": "disabled"})

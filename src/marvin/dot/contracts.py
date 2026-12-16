@@ -53,6 +53,7 @@ class Preferences(Contract):
         default_factory=lambda: list(CATEGORIES), max_length=7
     )
     briefing: bool = True
+    steam_briefing: bool = Field(False, strict=True)
     frequency: Literal["daily", "always", "new"] = "daily"
     generation_timeout: int = Field(180, ge=30, le=900)
     generation_retries: int = Field(2, ge=0, le=2)

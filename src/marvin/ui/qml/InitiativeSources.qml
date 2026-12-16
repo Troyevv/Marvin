@@ -16,12 +16,14 @@ ColumnLayout {
         ["resources","Ресурсы и процессы","stack"],
         ["storage","Хранилище и файлы","folder"],
         ["network","Сеть","initiative-network"],
+        ["steam","Steam","media-games"],
         ["edgpt","EDGPT","chat-text"],
         ["core","Ядро и обновления","download-simple"],
         ["desktop","Рабочий стол","desktop"],
         ["codex","Результаты Codex","cube"]
     ]
     readonly property var rights: ({
+        steam_wishlist_read:"цены и желаемое", steam_news_read:"новости Steam",
         system_inventory:"диагностика Windows", system_app_inventory:"процессы",
         system_event_metadata:"журнал Windows", system_file_metadata:"метаданные файлов",
         system_network:"сеть", edgpt_game:"игровые данные", edgpt_read:"статус источника", read:"состояние ядра",

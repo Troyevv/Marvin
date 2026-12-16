@@ -130,3 +130,82 @@ def update_for_event(engine, correlation, base_revision, cards, check):
     receipt = service.store.run(save)
     service.record("briefing.event", receipt.briefing_id)
     return receipt
+
+
+def include_steam(service, steam, snapshot):
+    """Add a local section to the current edition without altering the signed report or MCP."""
+    from .service import prefs
+
+    report = snapshot["report"]
+    end = datetime.fromisoformat(report["generated_at"]).timestamp()
+    now = datetime.now(UTC).timestamp()
+    if datetime.fromisoformat(report["valid_until"]).timestamp() <= now or steam.state != "running":
+        return
+
+    def inputs(db):
+        previous = db.execute(
+            """SELECT max(generated) FROM briefings WHERE displayed_at IS NOT NULL
+               AND (generated,id)<(?,?)""",
+            (end, report["briefing_id"]),
+        ).fetchone()[0]
+        start = max(end - 86400, previous or 0)
+        rows = db.execute(
+            """SELECT e.observed,e.source_id,e.grant_id,e.source_grant,e.message_id,e.briefing_id,e.expires,
+                      d.kind,d.state,json_extract(d.body,'$.title') AS title
+               FROM significant_events e LEFT JOIN discovery_queue d ON d.id=e.id AND d.source='steam'
+               WHERE e.provider='steam' AND e.observed>?
+               AND (e.message_id IS NOT NULL OR e.briefing_id IS NOT NULL)""",
+            (start,),
+        ).fetchall()
+        return start, rows
+
+    start, rows = service.store.run(inputs)
+    # No nested Store locks. Core keeps delivery receipts even after history cleanup.
+    messages = [row["message_id"] for row in rows if row["message_id"]]
+    shown = service.core.run(
+        lambda db: {
+            r[0]
+            for r in db.execute(
+                """WITH reports AS (SELECT value FROM json_each(?))
+               SELECT id FROM messages WHERE delivery='displayed' AND
+                 (id GLOB 'local:steam:*' OR id IN reports)
+               UNION SELECT id FROM expired_messages WHERE delivery='displayed' AND
+                 (id GLOB 'local:steam:*' OR id IN reports)""",
+                (json.dumps(messages),),
+            )
+        }
+    )
+    excluded = {mid.removeprefix("local:steam:") for mid in shown if mid.startswith("local:steam:")}
+    findings = {}
+    for row in rows:
+        if (
+            row["briefing_id"]
+            or row["message_id"] in shown
+            or row["state"] in ("deferred", "archived", "rejected")
+        ):
+            excluded.add(row["source_id"])
+        elif row["state"] == "new" and row["observed"] <= end and row["expires"] > now:
+            findings[row["source_id"]] = row
+
+    try:
+        card = steam.briefing(start, end, now, findings, excluded)
+    except ValueError:
+        # A concurrent profile or permission change must not hide the rest of the briefing.
+        return
+
+    def current(db):
+        settings = prefs(db)
+        latest = head(db)
+        return (
+            settings.steam_briefing
+            and settings.monitoring
+            and latest
+            and latest["id"] == report["briefing_id"]
+        )
+
+    if card and service.store.run(current):
+        card["source_deadline"] = min(
+            card["source_deadline"],
+            datetime.fromisoformat(report["valid_until"]).timestamp(),
+        )
+        report["cards"].append(card)

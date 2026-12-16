@@ -1,0 +1,108 @@
+test_archive_corruption (test_candidate.Handoff.test_archive_corruption) ... ok
+test_earlier_attempt_same_run_and_artifact_only (test_candidate.Handoff.test_earlier_attempt_same_run_and_artifact_only) ... ok
+test_inner_metadata_even_with_valid_sums (test_candidate.Handoff.test_inner_metadata_even_with_valid_sums) ... ok
+test_missing_external_revision (test_candidate.Handoff.test_missing_external_revision) ... ok
+test_mixed_files_and_changed_manifest (test_candidate.Handoff.test_mixed_files_and_changed_manifest) ... ok
+test_installed_sdk_is_selected_even_on_newer_runners (test_candidate.WindowsToolchain.test_installed_sdk_is_selected_even_on_newer_runners) ... ok
+test_windows_bootstrap_matches_packaging (test_candidate.WindowsToolchain.test_windows_bootstrap_matches_packaging) ... ok
+test_gate_rejects_moved_base_or_merge_tree (test_pr_base.TestedTree.test_gate_rejects_moved_base_or_merge_tree) ... base=4157d303d31bc3b0e9dea573c2425134d772f2ec merge=2c6c3ab8d461c9c05f820d00224b54a0d49f2b44 tree=21f7f2a498a7f285bec2f3e1ca02a5cc24c1d172
+base=4157d303d31bc3b0e9dea573c2425134d772f2ec merge=2c6c3ab8d461c9c05f820d00224b54a0d49f2b44 tree=21f7f2a498a7f285bec2f3e1ca02a5cc24c1d172
+base=4157d303d31bc3b0e9dea573c2425134d772f2ec merge=2c6c3ab8d461c9c05f820d00224b54a0d49f2b44 tree=21f7f2a498a7f285bec2f3e1ca02a5cc24c1d172
+base=4157d303d31bc3b0e9dea573c2425134d772f2ec merge=2c6c3ab8d461c9c05f820d00224b54a0d49f2b44 tree=21f7f2a498a7f285bec2f3e1ca02a5cc24c1d172
+ok
+test_neighbor_merged_while_pr_open (test_pr_base.TestedTree.test_neighbor_merged_while_pr_open) ... From C:/Users/user/AppData/Local/Temp/tmpbbw25tkd/origin
+ * branch            main       -> FETCH_HEAD
+ok
+test_wrong_base_branch_or_divergent_event_fails (test_pr_base.TestedTree.test_wrong_base_branch_or_divergent_event_fails) ... From C:/Users/user/AppData/Local/Temp/tmp4nvf4s2g/origin
+ * branch            main       -> FETCH_HEAD
+From C:/Users/user/AppData/Local/Temp/tmp4nvf4s2g/origin
+ * branch            unrelated  -> FETCH_HEAD
+ok
+test_wrong_checkout_head_parent_count_or_missing_sha_fails (test_pr_base.TestedTree.test_wrong_checkout_head_parent_count_or_missing_sha_fails) ... ok
+test_analysis_uses_system_runtime_and_packaged_acceptance (test_pr_scope.RoutingTests.test_analysis_uses_system_runtime_and_packaged_acceptance) ... ok
+test_media_is_local_and_has_visual_coverage (test_pr_scope.RoutingTests.test_media_is_local_and_has_visual_coverage) ... ok
+test_missing_failed_cancelled_or_unexpected_results_block (test_pr_scope.RoutingTests.test_missing_failed_cancelled_or_unexpected_results_block) ... ok
+test_module_consumers_and_risk_expansion (test_pr_scope.RoutingTests.test_module_consumers_and_risk_expansion) ... ok
+test_only_text_can_skip_windows (test_pr_scope.RoutingTests.test_only_text_can_skip_windows) ... ok
+test_server_wheel_routes_and_gate (test_pr_scope.RoutingTests.test_server_wheel_routes_and_gate) ... ok
+test_shipped_changes_share_release_coverage (test_pr_scope.RoutingTests.test_shipped_changes_share_release_coverage) ... ok
+test_steam_routes_to_dot_and_shared_contracts (test_pr_scope.RoutingTests.test_steam_routes_to_dot_and_shared_contracts) ... ok
+test_system_changes_include_snapshot_security_and_migration (test_pr_scope.RoutingTests.test_system_changes_include_snapshot_security_and_migration) ... ok
+test_advanced_base_changes_tree (test_release_gate.ReleaseGate.test_advanced_base_changes_tree) ... ok
+test_equal_tree_with_distinct_merge_squash_and_rebase_commits (test_release_gate.ReleaseGate.test_equal_tree_with_distinct_merge_squash_and_rebase_commits) ... ok
+test_gate_controls_cannot_attest_themselves (test_release_gate.ReleaseGate.test_gate_controls_cannot_attest_themselves) ... ok
+test_gate_requires_full_matrix_and_both_clients (test_release_gate.ReleaseGate.test_gate_requires_full_matrix_and_both_clients) ... ok
+test_untrusted_or_incomplete_evidence (test_release_gate.ReleaseGate.test_untrusted_or_incomplete_evidence) ... ok
+test_critical_path_not_sum_and_retries (test_shadow.EvidenceTests.test_critical_path_not_sum_and_retries) ... ok
+test_missing_cancelled_or_skipped_is_not_evidence (test_shadow.EvidenceTests.test_missing_cancelled_or_skipped_is_not_evidence) ... ok
+test_report_detects_wrong_revision_and_preserves_api_failure (test_shadow.EvidenceTests.test_report_detects_wrong_revision_and_preserves_api_failure) ... ok
+test_cli_same_outputs_and_stale_event_base (test_shadow.ShadowTests.test_cli_same_outputs_and_stale_event_base) ... Python ERROR
+test_hud_and_visual_test_preserve_windows_acceptance (test_shadow.ShadowTests.test_hud_and_visual_test_preserve_windows_acceptance) ... ok
+test_mixed_modules_and_shared_changes (test_shadow.ShadowTests.test_mixed_modules_and_shared_changes) ... ok
+test_protected_wheel_path_and_unreadable_metadata (test_shadow.ShadowTests.test_protected_wheel_path_and_unreadable_metadata) ... ok
+test_rename_between_reviewed_paths_and_delete (test_shadow.ShadowTests.test_rename_between_reviewed_paths_and_delete) ... ok
+test_server_build_metadata_or_unreviewed_dependency (test_shadow.ShadowTests.test_server_build_metadata_or_unreviewed_dependency) ... ok
+test_server_http_change_is_a_hypothesis_only (test_shadow.ShadowTests.test_server_http_change_is_a_hypothesis_only) ... ok
+test_test_fixture_ddl_is_not_a_product_migration (test_shadow.ShadowTests.test_test_fixture_ddl_is_not_a_product_migration) ... ok
+test_unknown_inside_known_module_expands_only_shadow (test_shadow.ShadowTests.test_unknown_inside_known_module_expands_only_shadow) ... ok
+test_ordinary_and_main_failures_both_reach_the_final_exit_and_summary (test_suite.SuiteBoundaryTests.test_ordinary_and_main_failures_both_reach_the_final_exit_and_summary) ... ok
+test_ordinary_preflight_loads_the_selected_image_and_reports_both_abis (test_suite.SuiteBoundaryTests.test_ordinary_preflight_loads_the_selected_image_and_reports_both_abis) ... ok
+test_pr_completes_the_selected_ordinary_cases_before_the_main_suite (test_suite.SuiteBoundaryTests.test_pr_completes_the_selected_ordinary_cases_before_the_main_suite) ... ok
+test_release_runs_the_main_suite_even_if_the_ordinary_account_fails (test_suite.SuiteBoundaryTests.test_release_runs_the_main_suite_even_if_the_ordinary_account_fails) ... ok
+test_selected_cases_stop_before_tests_when_native_image_was_not_built (test_suite.SuiteBoundaryTests.test_selected_cases_stop_before_tests_when_native_image_was_not_built) ... ok
+test_selected_cases_stop_on_unloadable_or_incompatible_native_runtime (test_suite.SuiteBoundaryTests.test_selected_cases_stop_on_unloadable_or_incompatible_native_runtime) ... ok
+test_partial_rerun_does_not_change_rate (test_timing.FirstAttemptTests.test_partial_rerun_does_not_change_rate) ... ok
+test_historical_full_runs_exceed_the_budget_even_without_reattempts (test_timing.TimingSeriesTests.test_historical_full_runs_exceed_the_budget_even_without_reattempts) ... ok
+test_thresholds_and_unverified_start (test_timing.TimingSeriesTests.test_thresholds_and_unverified_start) ... ok
+test_partial_rerun_counts_only_the_jobs_that_executed (test_timing.TimingTests.test_partial_rerun_counts_only_the_jobs_that_executed) ... ok
+
+======================================================================
+ERROR: test_cli_same_outputs_and_stale_event_base (test_shadow.ShadowTests.test_cli_same_outputs_and_stale_event_base)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<isolated>\repo\ci\test_shadow.py", line 114, in test_cli_same_outputs_and_stale_event_base
+    official = execute("plain", "")
+               ^^^^^^^^^^^^^^^^^^^^
+  File "<isolated>\repo\ci\test_shadow.py", line 111, in execute
+    subprocess.run(cmd, check=True, stdout=subprocess.PIPE,
+  File "<user-profile>\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['python3', 'C:\\ClaudeTest\\marvin-steam-stabilization-20261215\\repo\\ci\\pr_scope.py']' returned non-zero exit status 9009.
+
+----------------------------------------------------------------------
+Ran 47 tests in 17.846s
+
+FAILED (errors=1)
+PR merge=8c053fe564b4227cb59716691b5f12b17767f750 base=e563a39117abce51033246bcb78eb974f82ef96a head=f7ce65f2a42842542679cb75657e9851b8069302 event_base=e563a39117abce51033246bcb78eb974f82ef96a
+PR merge=8c053fe564b4227cb59716691b5f12b17767f750 base=e563a39117abce51033246bcb78eb974f82ef96a head=f7ce65f2a42842542679cb75657e9851b8069302 event_base=d2b64a0c8de713c44e5a33a999be01e503c3d060
+Release mode=full: ValueError different Git tree
+Release mode=package: PR #23 run 42/2 merge=f69d685549a6ba45ad631942724242a50ea473c7 tree=ef735f87aaefa4f38c66af832d1ba3d280b5918f
+Release mode=package: PR #23 run 42/2 merge=f69d685549a6ba45ad631942724242a50ea473c7 tree=ef735f87aaefa4f38c66af832d1ba3d280b5918f
+Release mode=package: PR #23 run 42/2 merge=f69d685549a6ba45ad631942724242a50ea473c7 tree=ef735f87aaefa4f38c66af832d1ba3d280b5918f
+Release mode=full: manual or historical release
+Release mode=full: ValueError PR changes gate controls
+Release mode=full: ValueError PR changes gate controls
+Release mode=full: ValueError PR changes gate controls
+Release mode=full: ValueError PR changes gate controls
+Release mode=full: ValueError gate controls differ from trusted main
+Release mode=full: ValueError untrusted or unsuccessful PR run
+Release mode=full: ValueError untrusted or unsuccessful PR run
+Release mode=full: ValueError untrusted or unsuccessful PR run
+Release mode=full: ValueError untrusted or unsuccessful PR run
+Release mode=full: ValueError untrusted or unsuccessful PR run
+Release mode=full: ValueError different PR association
+Release mode=full: ValueError untrusted or unsuccessful PR run
+Release mode=full: ValueError expected one PR gate, found 0
+Release mode=full: ValueError failed or unrelated gate
+Release mode=full: ValueError failed or unrelated gate
+Release mode=full: ValueError failed or unrelated gate
+Release mode=full: ValueError expected one full profile step, found 0
+Release mode=full: ValueError expected one PR gate, found 2
+Release mode=full: ValueError expected one full profile step, found 2
+Release mode=full: ValueError invalid or skipped full profile step
+Release mode=full: ValueError invalid or skipped full profile step
+Release mode=full: ValueError invalid or skipped full profile step
+Release mode=full: ValueError different Git tree
+Release mode=full: ValueError unconfirmed merge parents
+Release mode=full: ValueError unconfirmed pre-merge gate
+Release mode=full: RuntimeError API unavailable

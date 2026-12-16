@@ -628,7 +628,7 @@ ApplicationWindow {
                                         overview: "",
                                         media: "MediaPage.qml",
                                         briefing: "DailyBriefing.qml",
-                                        modules: shell.moduleId === "dot" ? "DotMonitor.qml" : shell.moduleId ? "ModuleDetail.qml" : "Catalog.qml",
+                                        modules: shell.moduleId === "dot" ? "DotMonitor.qml" : shell.moduleId === "steam" ? "SteamPage.qml" : shell.moduleId ? "ModuleDetail.qml" : "Catalog.qml",
                                         tasks: "Tasks.qml",
                                         history: "History.qml",
                                         onboarding: "OnboardingPage.qml",
