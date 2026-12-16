@@ -560,7 +560,16 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         await publish("edition", 10)
         self.assertEqual(section(), [])
         self.service.configure({"steam_briefing": True})
-        self.assertEqual(section(), ["A — состоялся релиз · Dot — Ожидание окончено"])
+        (text,) = section()
+        self.assertIn("A — состоялся релиз · Dot — Ожидание окончено", text)
+
+        def quiet():
+            (text,) = section()
+            self.assertIn("В желаемом · 1", text)
+            self.assertIn("6340,00 KZT", text)
+            self.assertNotIn("релиз", text)
+            self.assertNotIn("Ожидание окончено", text)
+
         remote = await self.server.call_tool("dot_get_latest_briefing", {})
         self.assertFalse(getattr(remote, "isError", False))
         self.assertNotIn("Ожидание окончено", str(remote))
@@ -570,14 +579,14 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         if disposition == "shown":
             (item,) = self.engine.discoveries.findings("steam")["items"]
             Outbox(self.core).acknowledge(item["report_message_id"])
-            self.assertEqual(section(), [])
+            quiet()
         elif disposition == "archive":
             self.engine.discoveries.decide(correlation.event_id, "archive", steam=True)
-            self.assertEqual(section(), [])
+            quiet()
         else:
             self.service.briefing_displayed("edition")
         await publish("tomorrow", 15)
-        self.assertEqual(section(), [])
+        quiet()
 
     async def test_steam_to_finding_to_local_briefing(self):
         await self.steam_to_briefing("edition")

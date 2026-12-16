@@ -132,16 +132,87 @@ def update_for_event(engine, correlation, base_revision, cards, check):
     return receipt
 
 
+def steam_limits(status):
+    """Only public labels, never counts, timestamps or raw error details from restricted sources."""
+    state = status["state"]
+    message = {
+        "stopped": "Модуль Steam выключен.",
+        "disconnected": "Подключите профиль Steam для начала наблюдений.",
+        "permission_denied": "Нет прав чтения. Выберите разделы Steam в настройках брифинга.",
+    }.get(state)
+    if message:
+        return message
+    names = {
+        "library": "библиотека", "wishlist": "желаемое", "activity": "активность",
+        "store": "витрина", "achievements": "достижения", "news": "новости",
+    }
+    reasons = {
+        "permission_denied": "Нет доступа", "stale": "Устарели данные",
+        "not_observed": "Ожидаем данные", "partial": "Неполные данные",
+        "privacy_limited": "Ограничения профиля Steam", "invalid_credentials": "Проверьте ключ Steam",
+        "offline": "Нет связи", "rate_limited": "Лимит запросов",
+    }
+    groups = {}
+    for row in status.get("rows", ()):
+        if row["state"] != "fresh":
+            reason = reasons.get(row["state"], "Нет подтверждения")
+            groups.setdefault(reason, []).append(names[row["name"]])
+    return "  ".join(f"{reason} · {', '.join(parts)}." for reason, parts in groups.items())
+
+
 def include_steam(service, steam, snapshot):
-    """Add a local section to the current edition without altering the signed report or MCP."""
+    """Compose on read. Never persist local facts or substitute today's data in history."""
     from .service import prefs
 
     report = snapshot["report"]
     end = datetime.fromisoformat(report["generated_at"]).timestamp()
     now = datetime.now(UTC).timestamp()
-    if datetime.fromisoformat(report["valid_until"]).timestamp() <= now or steam.state != "running":
-        return
+    until = datetime.fromisoformat(report["valid_until"]).timestamp()
+    status = snapshot["steam"]
+    archive = report["briefing_id"] != snapshot["history"][0]["id"] or until <= now
+    limits = "Текущие данные Steam доступны в свежем выпуске." if archive else steam_limits(status)
+    card = None
+    if not archive and status["state"] in ("fresh", "partial"):
+        try:
+            card = steam_content(service, steam, report, end, now)
+        except ValueError:
+            # Profile or permission changed during projection.
+            snapshot["steam"] = {"state": "unavailable"}
+            limits = ""
 
+    def current(db):
+        settings = prefs(db)
+        latest = head(db)
+        return (
+            settings.steam_briefing
+            and settings.monitoring
+            and latest
+            and latest["id"] == report["briefing_id"]
+        )
+
+    if card:
+        if not service.store.run(current):
+            return
+        card["source_deadline"] = min(card["source_deadline"], until)
+        if limits:
+            card["text"] += "\n" + limits
+    else:
+        card = {
+            "category": "steam",
+            "title": "Сводка Steam",
+            "severity": "info",
+            "availability": "last_known" if not archive and status["state"] == "stale" else "unavailable",
+            "text": limits or "Нет подтверждённых данных. Проверьте источники в Steam.",
+            "observed_at": None,
+            "source_deadline": None,
+            "provenance": "Steam · локальные данные",
+            "links": [],
+            "offers": [],
+        }
+    report["cards"].append(card)
+
+
+def steam_content(service, steam, report, end, now):
     def inputs(db):
         previous = db.execute(
             """SELECT max(generated) FROM briefings WHERE displayed_at IS NOT NULL
@@ -187,25 +258,4 @@ def include_steam(service, steam, snapshot):
         elif row["state"] == "new" and row["observed"] <= end and row["expires"] > now:
             findings[row["source_id"]] = row
 
-    try:
-        card = steam.briefing(start, end, now, findings, excluded)
-    except ValueError:
-        # A concurrent profile or permission change must not hide the rest of the briefing.
-        return
-
-    def current(db):
-        settings = prefs(db)
-        latest = head(db)
-        return (
-            settings.steam_briefing
-            and settings.monitoring
-            and latest
-            and latest["id"] == report["briefing_id"]
-        )
-
-    if card and service.store.run(current):
-        card["source_deadline"] = min(
-            card["source_deadline"],
-            datetime.fromisoformat(report["valid_until"]).timestamp(),
-        )
-        report["cards"].append(card)
+    return steam.briefing(start, end, now, findings, excluded)

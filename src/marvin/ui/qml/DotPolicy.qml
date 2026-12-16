@@ -84,7 +84,7 @@ ColumnLayout {
                 visible: !page.accessPage && !!page.prefs.steam_briefing
                 Layout.fillWidth: true
                 color: Theme.muted
-                text: "Steam добавляет в свежий брифинг только значимые события за последние сутки с учётом прав чтения. Для цен обновите витрину и желаемое в Steam."
+                text: "Marvin добавляет в каждый брифинг сводку Steam по разрешённым данным, даже когда новостей нет. Для цен обновите витрину и желаемое в Steam."
             }
         }
         Card {
