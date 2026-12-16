@@ -129,6 +129,22 @@ def capture(profile, output):
                 window.setProperty("availableHeight",600)
                 QTest.qWait(180)
                 assert window.grabWindow().save(str(output/f"{profile}-engineering-914x600.png"))
+                scroll = item(window, "engineeringScroll")
+                scroll.flick(0, -1800)
+                QTest.qWait(240)
+                assert scroll.property("contentY") > 0
+                scroll.cancelFlick()
+                scroll.setProperty("contentY", scroll.property("contentHeight") - scroll.height())
+                QTest.qWait(80)
+                edit = item(window, "editEngineeringTargets")
+                center = edit.mapToItem(scroll, edit.boundingRect().center())
+                assert scroll.boundingRect().contains(center), center
+                window.setProperty("availableWidth",1651)
+                window.setProperty("availableHeight",886)
+                scroll.setProperty("contentY", 0)
+                QTest.qWait(180)
+                assert window.grabWindow().save(str(output/f"{profile}-engineering-1651x886.png"))
+                window.setProperty("availableWidth",1140)
                 window.setProperty("availableHeight",820)
                 verify_shared_balance(window, page, panel.plans, collector, store, path)
                 assert not [m for m in messages if "ReferenceError" in m or "TypeError" in m or "Binding loop" in m],messages

@@ -34,7 +34,7 @@ jobs:
           Write-Host "Image=$env:ImageOS version=$env:ImageVersion arch=$env:RUNNER_ARCH"
           uv --version
       - run: uv sync --locked --python 3.12.14
-      - name: Capture the engineering plan in both themes and at 150 percent scale
+      - name: Verify engineering plans in both themes at 100, 125, 150 and 200 percent
         run: |
           $frames = "$env:RUNNER_TEMP/engineering"
           foreach ($name in @("marvin","covas")) {
@@ -43,10 +43,12 @@ jobs:
             Copy-Item "docs/design/edgpt-flight/implementation/engineering-assistant/testing/$name-before.png" $frames
             Copy-Item "$frames/$name-engineering-План.png" "$frames/$name-after.png"
           }
-          $env:QT_SCALE_FACTOR = "1.5"
-          foreach ($name in @("marvin","covas")) {
-            uv run --no-sync python tests/engineering_visual.py $name "$frames/150pct"
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($pct in @(125, 150, 200)) {
+            $env:QT_SCALE_FACTOR = ($pct / 100).ToString([cultureinfo]::InvariantCulture)
+            foreach ($name in @("marvin","covas")) {
+              uv run --no-sync python tests/engineering_visual.py $name "$frames/${pct}pct"
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            }
           }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

@@ -158,6 +158,7 @@ Item {
             FlightButton {text:"Обновить";glyph:"arrows-clockwise";enabled:!root.pending;onClicked:root.overview()}
         }
         Flickable {
+            objectName:"engineeringScroll"
             Layout.fillWidth:true; Layout.fillHeight:true; clip:true; contentWidth:width
             contentHeight:body.implicitHeight+12; boundsBehavior:Flickable.StopAtBounds
             ScrollBar.vertical:MarvinScrollBar {}
@@ -238,7 +239,7 @@ Item {
                     Flow {
                         Layout.fillWidth:true;Layout.preferredHeight:childrenRect.height;spacing:6
                         FlightButton {visible:root.editing;text:"Проверить изменения";enabled:!!root.targets.length && (root.selectedPlan || !!titleInput.text.trim());onClicked:root.save()}
-                        FlightButton {visible:!root.editing && root.selectedPlan && root.plan.status!=="cancelled";text:"Изменить цели";onClicked:{root.editing=true;root.pickSlot(0)}}
+                        FlightButton {objectName:"editEngineeringTargets";visible:!root.editing && root.selectedPlan && root.plan.status!=="cancelled";text:"Изменить цели";onClicked:{root.editing=true;root.pickSlot(0)}}
                         Repeater {
                             model:root.editing?[]:({"draft":[["activate","Активировать"],["cancel","Отменить план"]],
                                 "active":[["select","Выбрать для HUD"],["pause","Пауза"],["cancel","Отменить план"]],
