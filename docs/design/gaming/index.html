@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Marvin Gaming · MARVIN и COVAS</title>
+  <style>body{margin:0;background:#0c121a}#mg-prototype .mg-window{border-radius:0}</style>
+</head>
+<body>
+<style>
+#mg-prototype {--mg-bg:#0c121a;--mg-frame:#0e141d;--mg-panel:#151e29;--mg-raised:#222e3e;--mg-border:#304154;--mg-ink:#e9ecf2;--mg-muted:#b4bfce;--mg-accent:#a6d4ff;--mg-green:#8dceb1;--mg-amber:#dfbb83;--mg-danger:#eea0ab;--mg-selected:#263343;display:block;width:100%;font:14px/1.42 "Segoe UI","Liberation Sans",Arial,sans-serif;color:var(--mg-ink);color-scheme:dark;container-type:inline-size}
+#mg-prototype[data-theme="covas"] {--mg-bg:#15120f;--mg-frame:#16130f;--mg-panel:#201c18;--mg-raised:#332b22;--mg-border:#443a30;--mg-accent:#ffb55e;--mg-selected:#3b2e20}
+#mg-prototype *{box-sizing:border-box}
+#mg-prototype [hidden]{display:none!important}
+#mg-prototype button,#mg-prototype input,#mg-prototype select{font:inherit}
+#mg-prototype button,#mg-prototype select,#mg-prototype input{color:inherit;border:1px solid var(--mg-border);border-radius:6px;background:var(--mg-raised);min-height:34px;padding:6px 10px}
+#mg-prototype button:disabled{opacity:.52}
+#mg-prototype button:not(:disabled):hover{background:color-mix(in srgb,var(--mg-raised),var(--mg-accent) 9%)}
+#mg-prototype button[aria-pressed=true]{color:var(--mg-accent);background:var(--mg-selected);border-color:var(--mg-accent)}
+#mg-prototype :focus-visible{outline:2px solid var(--mg-accent);outline-offset:2px}
+#mg-prototype input{background:#12171f;width:100%;min-width:0}
+#mg-prototype input::placeholder{color:var(--mg-muted)}
+#mg-prototype h1,#mg-prototype h2,#mg-prototype h3,#mg-prototype p{margin:0}
+#mg-prototype h1{font-size:25px;line-height:1.15;letter-spacing:-.02em}
+#mg-prototype h2{font-size:20px;line-height:1.2}
+#mg-prototype h3{font-size:15px}
+#mg-prototype .mg-window{border:1px solid var(--mg-border);border-radius:10px;overflow:hidden;background:var(--mg-frame)}
+#mg-prototype .mg-designbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px 12px;border-bottom:1px solid var(--mg-border);background:var(--mg-bg)}
+#mg-prototype .mg-designbar label{display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:var(--mg-muted);font-size:12px}
+#mg-prototype .mg-themes{display:flex;gap:5px}
+#mg-prototype .mg-themes button{font-size:12px;min-height:30px}
+#mg-prototype .mg-scenario{max-width:100%;min-height:30px;font-size:12px}
+#mg-prototype .mg-titlebar{display:grid;grid-template-columns:1fr 1fr 1fr;align-items:center;min-height:46px;padding:0 15px;background:var(--mg-frame);border-bottom:1px solid var(--mg-border)}
+#mg-prototype .mg-brand{width:105px;height:21px;object-fit:contain;object-position:left center;display:block}
+#mg-prototype .mg-brandline{display:flex;align-items:center;gap:6px;min-width:0} #mg-prototype .mg-brandmark{width:22px;height:22px;object-fit:contain;flex:0 0 22px}
+#mg-prototype .mg-topcaption{text-align:center;white-space:nowrap;color:var(--mg-muted);font-size:11px}
+#mg-prototype .mg-windowicons{justify-self:end;display:flex;gap:15px;color:var(--mg-muted)}
+#mg-prototype .mg-workspace{display:grid;grid-template-columns:140px minmax(0,1fr)}
+#mg-prototype .mg-sidebar{display:flex;flex-direction:column;justify-content:space-between;gap:15px;border-right:1px solid var(--mg-border);background:var(--mg-panel);padding:13px 8px}
+#mg-prototype .mg-sideitems{display:grid;gap:5px}
+#mg-prototype .mg-nav{display:flex;gap:9px;align-items:center;min-height:36px;border-radius:6px;padding:7px 9px;color:var(--mg-muted);position:relative;white-space:nowrap}
+#mg-prototype .mg-nav.active{background:var(--mg-selected);color:var(--mg-accent);font-weight:600}
+#mg-prototype .mg-nav.active::before{content:"";position:absolute;left:0;top:7px;bottom:7px;width:3px;border-radius:2px;background:var(--mg-accent)}
+#mg-prototype .mg-icon{width:17px;height:17px;flex:0 0 17px;display:inline-grid;place-items:center}
+#mg-prototype .mg-icon svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#mg-prototype .mg-sidebarfoot{padding:7px 9px;color:var(--mg-muted);font-size:11px}
+#mg-prototype .mg-main{padding:17px 19px 18px;min-width:0}
+#mg-prototype .mg-path{font-size:12px;color:var(--mg-muted);display:flex;gap:9px;margin-bottom:12px}
+#mg-prototype .mg-path span:first-child{color:var(--mg-accent)}
+#mg-prototype .mg-title,#mg-prototype .mg-line,#mg-prototype .mg-between{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+#mg-prototype .mg-between{justify-content:space-between}
+#mg-prototype .mg-module-icon{display:inline-grid;place-items:center;width:34px;height:34px;color:var(--mg-accent);border-radius:9px;background:var(--mg-panel)}
+#mg-prototype .mg-tabs{display:flex;gap:5px;border-bottom:1px solid var(--mg-border);margin:13px 0 15px}
+#mg-prototype .mg-tabs button{border:0;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;background:transparent;padding:7px 12px}
+#mg-prototype .mg-tabs button[aria-selected=true]{border-bottom-color:var(--mg-accent);background:var(--mg-selected);color:var(--mg-accent)}
+#mg-prototype .mg-subtle{color:var(--mg-muted);font-size:12px;overflow-wrap:anywhere}
+#mg-prototype .mg-em{color:var(--mg-accent)}
+#mg-prototype .mg-gameheader{margin-bottom:7px}
+#mg-prototype .mg-gamelist{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-bottom:13px}
+#mg-prototype .mg-game{display:flex;align-items:center;gap:8px;text-align:left;background:var(--mg-panel);padding:7px;min-width:0;min-height:56px}
+#mg-prototype .mg-game img{width:52px;height:31px;border-radius:4px;object-fit:cover;flex-shrink:0}
+#mg-prototype .mg-game strong{display:block;font-size:13px;overflow-wrap:anywhere}
+#mg-prototype .mg-game small{display:block;color:var(--mg-muted);font-size:11px}
+#mg-prototype .mg-game small.active-game{color:var(--mg-green)}
+#mg-prototype .mg-box{background:var(--mg-panel);border-radius:9px;padding:12px 13px;min-width:0}
+#mg-prototype .mg-source{margin-bottom:12px}
+#mg-prototype .mg-source .mg-source-label{color:var(--mg-muted);font-size:11px;margin-bottom:2px}
+#mg-prototype .mg-source-name{font-weight:600;font-size:14px}
+#mg-prototype .mg-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+#mg-prototype .mg-primary{color:var(--mg-accent);border-color:color-mix(in srgb,var(--mg-border),var(--mg-accent) 40%);background:var(--mg-selected)}
+#mg-prototype .mg-state{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--mg-green)}
+#mg-prototype .mg-state::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0}
+#mg-prototype .mg-state.warn{color:var(--mg-amber)}
+#mg-prototype .mg-state.error{color:var(--mg-danger)}
+#mg-prototype .mg-state.neutral{color:var(--mg-muted)}
+#mg-prototype .mg-sourcefooter{display:flex;gap:6px 14px;align-items:center;flex-wrap:wrap;margin-top:8px}
+#mg-prototype .mg-import{margin-top:8px}
+#mg-prototype progress{display:block;width:100%;height:6px;appearance:none;border:0;background:var(--mg-raised);border-radius:10px;overflow:hidden;margin-top:6px}
+#mg-prototype progress::-webkit-progress-bar{background:var(--mg-raised)}
+#mg-prototype progress::-webkit-progress-value{background:var(--mg-accent)}
+#mg-prototype progress::-moz-progress-bar{background:var(--mg-accent)}
+#mg-prototype .mg-sectiontitle{margin-bottom:9px}
+#mg-prototype .mg-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-bottom:10px}
+#mg-prototype .mg-metric{border:1px solid var(--mg-border);padding:9px 10px}
+#mg-prototype .mg-number{font-variant-numeric:tabular-nums;font-size:clamp(16px,2.1cqw,26px);font-weight:650;line-height:1.3;letter-spacing:-.025em;white-space:nowrap}
+#mg-prototype .mg-unit{font-size:11px;color:var(--mg-muted);font-weight:400;letter-spacing:0}
+#mg-prototype .mg-panels{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:8px}
+#mg-prototype .mg-panels .mg-box h3{margin-bottom:7px}
+#mg-prototype .mg-factrow{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--mg-border);font-size:12px}
+#mg-prototype .mg-factrow:first-child{border-top:none}
+#mg-prototype .mg-statusbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-height:34px;background:var(--mg-frame);border-top:1px solid var(--mg-border);padding:7px 13px;color:var(--mg-muted);font-size:11px}
+#mg-prototype .mg-statusbar span:last-child{margin-left:auto}
+#mg-prototype .mg-on{color:var(--mg-green);margin-right:5px}
+#mg-prototype .mg-viewcontrols{display:grid;grid-template-columns:minmax(140px,.8fr) minmax(130px,1.2fr) minmax(95px,.55fr);gap:6px;margin:9px 0 10px}
+#mg-prototype .mg-viewcontrols select{min-width:0}
+#mg-prototype .mg-tablewrap{overflow-x:auto;width:100%}
+#mg-prototype table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}
+#mg-prototype th{color:var(--mg-muted);font-size:11px;text-align:left;font-weight:500;white-space:nowrap}
+#mg-prototype td,#mg-prototype th{padding:8px 7px;border-bottom:1px solid var(--mg-border)}
+#mg-prototype td:last-child,#mg-prototype th:last-child{text-align:right;font-variant-numeric:tabular-nums}
+#mg-prototype .mg-data-footer{display:flex;gap:6px;align-items:center;justify-content:space-between;margin-top:9px;flex-wrap:wrap}
+#mg-prototype .mg-record{border:0;padding:0;min-height:auto;text-align:left;background:transparent;color:var(--mg-accent);width:100%;overflow-wrap:anywhere}
+#mg-prototype .mg-record:not(:disabled):hover{background:transparent;text-decoration:underline}
+#mg-prototype .mg-detail{margin-top:9px;border:1px solid var(--mg-border)}
+#mg-prototype .mg-sourceitems{display:grid;gap:6px;margin-top:9px;margin-bottom:8px}
+#mg-prototype .mg-sourceitem{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:8px 0;border-bottom:1px solid var(--mg-border);flex-wrap:wrap}
+#mg-prototype .mg-empty{padding:16px}
+#mg-prototype .mg-empty p{margin:5px 0 9px}
+@container (max-width: 760px){
+ #mg-prototype .mg-workspace{grid-template-columns:minmax(0,1fr)}
+ #mg-prototype .mg-sidebar{border-right:0;border-bottom:1px solid var(--mg-border);padding:3px 8px}
+ #mg-prototype .mg-sideitems{grid-template-columns:repeat(6,1fr)}
+ #mg-prototype .mg-nav{justify-content:center;padding:5px;min-width:0}
+ #mg-prototype .mg-nav span:not(.mg-icon),#mg-prototype .mg-sidebarfoot{display:none}
+ #mg-prototype .mg-nav.active::before{inset:auto 4px 0;width:auto;height:2px}
+ #mg-prototype .mg-main{padding:12px}
+}
+@container (max-width: 530px){
+ #mg-prototype .mg-topcaption{display:none}
+ #mg-prototype .mg-titlebar{grid-template-columns:1fr 1fr}
+ #mg-prototype .mg-gamelist{grid-template-columns:minmax(0,1fr);gap:4px}
+ #mg-prototype .mg-game{min-height:42px}
+ #mg-prototype .mg-game>span{display:flex;justify-content:space-between;gap:7px;align-items:center;width:100%;flex-wrap:wrap}
+ #mg-prototype .mg-panels{grid-template-columns:minmax(0,1fr)}
+ #mg-prototype .mg-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #mg-prototype .mg-viewcontrols{grid-template-columns:1fr 1fr}
+ #mg-prototype .mg-viewcontrols input{grid-column:1/-1}
+ #mg-prototype .mg-statusbar span:last-child{margin-left:0}
+}
+@media (pointer:coarse){#mg-prototype button,#mg-prototype input,#mg-prototype select{min-height:44px}}
+
+#mg-prototype .mg-game img{background:var(--mg-selected)}
+#mg-prototype .mg-game img[data-unavailable="true"]{visibility:hidden}
+#mg-prototype .mg-budgets{margin-top:11px;border-top:1px solid var(--mg-border);padding-top:10px}
+#mg-prototype .mg-budgets summary{color:var(--mg-accent);font-weight:600}
+#mg-prototype .mg-budgetform{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0}
+#mg-prototype .mg-budgetform input{display:block;margin:3px 0}
+#mg-prototype .mg-budgetform .mg-actions{grid-column:1/-1}
+#mg-prototype .mg-budget-notice{margin:8px 0}
+@container(max-width:530px){#mg-prototype .mg-budgetform{grid-template-columns:minmax(0,1fr)}}
+</style>
+
+<div id="mg-prototype" data-theme="marvin">
+  <div class="mg-window">
+    <div class="mg-designbar">
+      <div class="mg-themes" aria-label="Тема макета">
+        <button type="button" class="cursor-interaction" data-theme-choice="marvin" aria-pressed="true">MARVIN</button>
+        <button type="button" class="cursor-interaction" data-theme-choice="covas" aria-pressed="false">COVAS</button>
+      </div>
+      <label>Сценарий макета
+        <select class="mg-scenario cursor-interaction" data-scenario>
+          <option value="">Выбрать сценарий</option>
+          <option value="writing">Сейв ещё записывается</option>
+          <option value="saved">Завершён новый автосейв</option>
+          <option value="same">Файл не изменился</option>
+          <option value="error">Ошибка разбора новой версии</option>
+          <option value="revoke">Доступ к каталогу отозван</option>
+          <option value="reset">Исходное состояние</option>
+        </select>
+      </label>
+    </div>
+    <div class="mg-titlebar">
+      <div class="mg-brandline"><img class="mg-brandmark" data-brandmark src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNhNmQ0ZmYiIHN0cm9rZS13aWR0aD0iMy41IiBzdHJva2UtbGluZWpvaW49ImJldmVsIj48cGF0aCBkPSJNNTAgMTJMODUgNDJMNjUgODNMMjAgNzJMMTUgMzFaIi8+PHBhdGggZD0iTTUwIDEyTDQzIDU1TDg1IDQyIi8+PHBhdGggZD0iTTQzIDU1TDY1IDgzTTQzIDU1TDIwIDcyIi8+PC9nPjwvc3ZnPg==" alt=""><img class="mg-brand" data-brand src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzNDAgNzAiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2E2ZDRmZiIgc3Ryb2tlLXdpZHRoPSI2IiBzdHJva2UtbGluZWpvaW49ImJldmVsIj48cGF0aCBkPSJNOCA1OFYxMkgxNEwzNSA0MEw1NiAxMkg2MlY1OCIvPjxwYXRoIGQ9Ik03NyA1OEw5NiAxMkgxMDVMMTI0IDU4TTg0IDQySDExNyIvPjxwYXRoIGQ9Ik0xMzkgNThWMTJIMTcyTDE4MSAyMVYzMkwxNzIgNDBIMTM5TTE2MiA0MEwxODMgNTgiLz48cGF0aCBkPSJNMTk2IDEyTDIxNyA1OEgyMjVMMjQ2IDEyIi8+PHBhdGggZD0iTTI2MSAxMlY1OCIvPjxwYXRoIGQ9Ik0yNzkgNThWMTJIMjg1TDMyNiA1OEgzMzJWMTIiLz48cGF0aCBkPSJNOCA2NUg2Mk0xMzkgNjVIMTgzTTI3OSA2NUgzMzIiIHN0cm9rZS13aWR0aD0iMS41IiBvcGFjaXR5PSIuNDUiLz48L2c+PC9zdmc+" alt="MARVIN"></div>
+      <span class="mg-topcaption">Центр управления</span>
+      <span class="mg-windowicons" aria-hidden="true">− <span>⤢</span> ×</span>
+    </div>
+    <div class="mg-workspace">
+      <aside class="mg-sidebar" aria-label="Разделы Marvin">
+        <div class="mg-sideitems">
+          <div class="mg-nav" aria-label="Обзор"><span class="mg-icon" data-icon="overview" aria-hidden="true"></span><span>Обзор</span></div>
+          <div class="mg-nav active" aria-current="page" aria-label="Модули"><span class="mg-icon" data-icon="modules" aria-hidden="true"></span><span>Модули</span></div>
+          <div class="mg-nav" aria-label="Задачи"><span class="mg-icon" data-icon="tasks" aria-hidden="true"></span><span>Задачи</span></div>
+          <div class="mg-nav" aria-label="История"><span class="mg-icon" data-icon="history" aria-hidden="true"></span><span>История</span></div>
+          <div class="mg-nav" aria-label="Настройки"><span class="mg-icon" data-icon="settings" aria-hidden="true"></span><span>Настройки</span></div>
+          <div class="mg-nav" aria-label="Медиа"><span class="mg-icon" data-icon="media" aria-hidden="true"></span><span>Медиа</span></div>
+        </div>
+        <div class="mg-sidebarfoot">Локальный профиль</div>
+      </aside>
+
+      <main class="mg-main">
+        <div class="mg-path"><span>‹ Модули</span><span>/</span><span>Gaming</span></div>
+        <div class="mg-between">
+          <div class="mg-title"><span class="mg-module-icon"><span class="mg-icon" data-icon="gaming" aria-hidden="true"></span></span><h1>Marvin Gaming</h1></div>
+          <span class="mg-subtle" data-live-game></span>
+        </div>
+        <nav class="mg-tabs" role="tablist" aria-label="Gaming">
+          <button type="button" class="cursor-interaction" id="mg-tab-overview" role="tab" data-tab="overview" aria-controls="mg-panel" aria-selected="true">Обзор</button>
+          <button type="button" class="cursor-interaction" id="mg-tab-data" role="tab" data-tab="data" aria-controls="mg-panel" aria-selected="false">Данные</button>
+          <button type="button" class="cursor-interaction" id="mg-tab-sources" role="tab" data-tab="sources" aria-controls="mg-panel" aria-selected="false">Источники</button>
+        </nav>
+
+        <div class="mg-between mg-gameheader"><h3>Обнаруженные игры</h3></div>
+        <div class="mg-gamelist" aria-label="Выбор игры" data-games></div>
+
+        <div class="mg-box mg-source" data-source aria-live="polite"></div>
+
+        <div id="mg-panel" role="tabpanel" aria-labelledby="mg-tab-overview">
+          <div data-content></div>
+        </div>
+      </main>
+    </div>
+    <div class="mg-statusbar">
+      <span><span class="mg-on" aria-hidden="true">●</span> Сервис работает</span>
+      <span>Демонстрационные данные</span>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const root = document.getElementById("mg-prototype");
+  const brandAssets = {marvin:"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzNDAgNzAiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2E2ZDRmZiIgc3Ryb2tlLXdpZHRoPSI2IiBzdHJva2UtbGluZWpvaW49ImJldmVsIj48cGF0aCBkPSJNOCA1OFYxMkgxNEwzNSA0MEw1NiAxMkg2MlY1OCIvPjxwYXRoIGQ9Ik03NyA1OEw5NiAxMkgxMDVMMTI0IDU4TTg0IDQySDExNyIvPjxwYXRoIGQ9Ik0xMzkgNThWMTJIMTcyTDE4MSAyMVYzMkwxNzIgNDBIMTM5TTE2MiA0MEwxODMgNTgiLz48cGF0aCBkPSJNMTk2IDEyTDIxNyA1OEgyMjVMMjQ2IDEyIi8+PHBhdGggZD0iTTI2MSAxMlY1OCIvPjxwYXRoIGQ9Ik0yNzkgNThWMTJIMjg1TDMyNiA1OEgzMzJWMTIiLz48cGF0aCBkPSJNOCA2NUg2Mk0xMzkgNjVIMTgzTTI3OSA2NUgzMzIiIHN0cm9rZS13aWR0aD0iMS41IiBvcGFjaXR5PSIuNDUiLz48L2c+PC9zdmc+",covas:"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzNDAgNzAiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmYjU1ZSIgc3Ryb2tlLXdpZHRoPSI0IiBzdHJva2UtbGluZWpvaW49ImJldmVsIj48cGF0aCBkPSJNNjEgMTJIMjFMOCAyNVY0NUwyMSA1OEg2MSIvPjxwYXRoIGQ9Ik04NiAxMkgxMTVMMTI4IDI1VjQ1TDExNSA1OEg4Nkw3MyA0NVYyNVoiLz48cGF0aCBkPSJNMTQxIDEyTDE2NCA1OEgxNzRMMTk3IDEyIi8+PHBhdGggZD0iTTIwNyA1OEwyMjggMTJIMjM3TDI1OCA1OE0yMTYgNDBIMjQ5Ii8+PHBhdGggZD0iTTMzMCAxMkgyODRMMjcyIDI0VjMxTDI4NCAzNUgzMThMMzMwIDQzVjQ3TDMxOCA1OEgyNzIiLz48cGF0aCBkPSJNOCA2NkgzMzAiIHN0cm9rZS13aWR0aD0iMSIgb3BhY2l0eT0iLjMiLz48L2c+PC9zdmc+"};
+  const brandMarks = {marvin:"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNhNmQ0ZmYiIHN0cm9rZS13aWR0aD0iMy41IiBzdHJva2UtbGluZWpvaW49ImJldmVsIj48cGF0aCBkPSJNNTAgMTJMODUgNDJMNjUgODNMMjAgNzJMMTUgMzFaIi8+PHBhdGggZD0iTTUwIDEyTDQzIDU1TDg1IDQyIi8+PHBhdGggZD0iTTQzIDU1TDY1IDgzTTQzIDU1TDIwIDcyIi8+PC9nPjwvc3ZnPg==",covas:"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmI1NWUiIHN0cm9rZS13aWR0aD0iNSIgc3Ryb2tlLWxpbmVqb2luPSJiZXZlbCI+PHBhdGggZD0iTTE1IDIzTDUwIDQwTDg1IDIzTDcyIDYyTDUwIDgyTDI4IDYyWiIvPjwvZz48L3N2Zz4="};
+  const iconPaths = {
+    overview:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+    modules:'<path d="M12 2.8 21 7.7v8.6l-9 4.9-9-4.9V7.7z M21 7.7l-9 4.9-9-4.9 M12 12.6v8.6"/>',
+    tasks:'<path d="M3 9 12 4l9 5-9 5z M3 13l9 5 9-5 M3 17l9 5 9-5"/>',
+    history:'<path d="M4.6 9a8 8 0 1 1 .6 7.3 M3 5v5h5 M12 7v5l3 2"/>',
+    settings:'<circle cx="12" cy="12" r="3"/><path d="m9 3-.8 2.8-2.7.5L4 9l2 2v2l-2 2 1.5 2.7 2.7.5L9 21h6l.8-2.8 2.7-.5L20 15l-2-2v-2l2-2-1.5-2.7-2.7-.5L15 3z"/>',
+    media:'<path d="M8 16V5l12-2v11 M8 16a3 2 0 1 1-3-2h3 M20 14a3 2 0 1 1-3-2h3"/>',
+    gaming:'<path d="M3 14.5 8 5h8l5 9.5-4 4.5-3-3h-4l-3 3z M9 9v4 M7 11h4 M15 10h.1 M17 12h.1"/>'
+  };
+  root.querySelectorAll("[data-icon]").forEach(node => {
+    node.innerHTML = '<svg viewBox="0 0 24 24">' + iconPaths[node.dataset.icon] + '</svg>';
+  });
+
+  const games = {
+    x4:{name:"X4: Foundations",art:"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/392160/header.jpg",running:true,profile:true,source:"Сохранения X4",folder:"Documents › Egosoft › X4 › save",version:"X4 9.00 · сборка 611726",startTime:"16 дек., 23:42",oldTime:"16 дек., 23:42",
+      metrics:[["Корабли","245",""],["Станции","14",""],["Флоты","7",""],["Кошелёк","222 705 637","кр."]],
+      focusTitle:"Отслеживаемое задание",focus:"Xenon Crisis: Profit Center Alpha",focusNote:"Цель · Profit Center Alpha",
+      views:{
+        fleets:{name:"Флоты",columns:["Флот","Командир","Подчинённые"],allLabel:"Все роли",groups:[["Флот","Флот с подчинёнными"],["Командир","Только командир"]],details:"Подчинённые по всей цепочке, без командира.",
+          rows:[["Fleet 01","JFS-320",70,"Флот"],["Fleet 1","AXT-958",0,"Командир"],["Fleet 1","ONT-445",0,"Командир"],["Fleet 1","FHT-430",5,"Флот"],["Fleet 3","FSU-105",25,"Флот"],["Fleet 00","NHY-636",5,"Флот"],["Fleet 1","ISG-763",0,"Командир"]]},
+        ships:{name:"Корабли",columns:["Корабль","Код","Класс"],allLabel:"Все классы",groups:[["S","S"],["M","M"],["L","L"],["XL","XL"]],details:"Избранные строки из проекции имущества игрока.",
+          rows:[["Грузовой корабль","ZBJ-277","S","S"],["Жидкостный добытчик","JFQ-345","M","M"],["Транспорт","QWQ-272","M","M"],["Твёрдотельный добытчик","GRY-854","L","L"],["Эсминец","UCX-954","L","L"],["Авианосец","JFS-320","XL","XL"]]},
+        stations:{name:"Станции",columns:["Станция","Код","Счёт, кр."],allLabel:"Все станции",groups:[],details:"Записанный баланс собственного счёта станции.",
+          rows:[["Factory Big 02","IMI-685",48833552,""],["Factory Support 03","NDW-081",6109170,""],["Производственный комплекс","XWV-300",12670898,""],["Станция снабжения","DXP-764",6398762,""]]},
+        cargo:{name:"Ресурсы",columns:["Товар","Хранилище","Ед."],allLabel:"Все хранилища",groups:[["IMI-685","IMI-685"],["NDW-081","NDW-081"]],details:"Количество, записанное в физическом грузовом хранилище.",
+          rows:[["Энергоячейки","IMI-685",71431,"IMI-685"],["Руда","IMI-685",40860,"IMI-685"],["Водород","IMI-685",73649,"IMI-685"],["Метан","IMI-685",55555,"IMI-685"],["Энергоячейки","NDW-081",101842,"NDW-081"],["Вода","NDW-081",16132,"NDW-081"]]},
+        missions:{name:"Задания",columns:["Задание","Текущая цель","Статус"],allLabel:"Все задания",groups:[["Активное","Отслеживается"],["Принято","Принято"]],details:"Задания из сохранения, без предложений.",
+          rows:[["Xenon Crisis: Profit Center Alpha","Profit Center Alpha","Отслеживается","Активное"],["Paranid Dignitary","Missing Envoy","Принято","Принято"],["Riptide Waters","Deliver Water","Принято","Принято"]]}
+      }},
+    rim:{name:"RimWorld",art:"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/294100/header.jpg",running:false,profile:true,source:"Сохранения RimWorld",folder:"LocalLow › Ludeon Studios › RimWorld › Saves",version:"RimWorld · профиль XML",startTime:"16 дек., 23:14",oldTime:"16 дек., 23:14",
+      metrics:[["Колонисты","8",""],["Карты","1",""],["Моды","79",""],["Игровой день","67",""]],
+      focusTitle:"Карта колонии",focus:"Поселение у перевала",focusNote:"8 колонистов · 1 активная карта",
+      views:{maps:{name:"Карты",columns:["Карта","Местность","Колонисты"],groups:[],allLabel:"Все карты",details:"Данные выбранной карты колонии.",rows:[["Поселение у перевала","Умеренный лес",8,""]]},mods:{name:"Моды",columns:["Мод","Идентификатор","Статус"],groups:[],allLabel:"Все моды",details:"Перечень модов, записанный в снимке.",rows:[["Harmony","brrainz.harmony","Активен",""],["Core","ludeon.rimworld","Активен",""],["Royalty","ludeon.rimworld.royalty","Активен",""],["Biotech","ludeon.rimworld.biotech","Активен",""]]}}},
+    eu4:{name:"Europa Universalis IV",art:"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/236850/header.jpg",running:false,profile:false,source:"Каталог сохранений EU4",folder:"Documents › Paradox Interactive › Europa Universalis IV › save games"}
+  };
+
+  const budgetFields=[
+    ["compressed","Вход GZIP",256,64,512,"МиБ"],
+    ["expanded","Распакованный поток",1536,256,3072,"МиБ"],
+    ["memory","Память исполнителя",256,128,512,"МиБ"],
+    ["timeout","Время разбора",60,15,180,"с"]
+  ];
+  const standardBudget=()=>Object.fromEntries(budgetFields.map(([key,label,value])=>[key,value]));
+  const defaultSources = () => ({x4:{allowed:true,auto:true,stage:"ready",snapshot:1},rim:{allowed:false,auto:true,stage:"no_access",snapshot:0},eu4:{allowed:false,auto:false,stage:"unsupported",snapshot:0}});
+  const state = {game:"x4",tab:"overview",sources:defaultSources(),view:"fleets",search:"",filter:"",page:1,record:-1,progress:0,timer:null,lastStatus:""};
+  const size = 4;
+  const nf = new Intl.NumberFormat("ru-RU");
+  const esc = value => String(value ?? "—").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  const display = value => typeof value==="number" ? nf.format(value) : value;
+  const btn = (label,action,options={}) => '<button class="cursor-interaction'+(options.primary?' mg-primary':'')+'" type="button" data-action="'+action+'"'+(options.disabled?' disabled':'')+'>'+label+'</button>';
+
+  function sourceState(game,source) {
+    if (!game.profile) return ["Профиль не подключён","neutral"];
+    if (!source.allowed) return [source.stage==="revoked"?"Доступ отозван":"Нужно разрешение","warn"];
+    if (source.stage==="new_save") return ["Доступен новый сейв","warn"];
+    if (source.stage==="writing") return ["Сохранение записывается","warn"];
+    if (source.stage==="indexing") return ["Разбор сохранения","warn"];
+    if (source.stage==="error") return ["Ошибка импорта","error"];
+    if (source.stage==="cancelled") return ["Импорт отменён","warn"];
+    return [source.snapshot?"Снимок готов":"Ожидание снимка",source.snapshot?"":"neutral"];
+  }
+
+  function renderSource(game,source) {
+    const [label,tone]=sourceState(game,source);
+    const previous=source.snapshot>0&&["writing","indexing","error","cancelled","new_save"].includes(source.stage);
+    const time=source.snapshot>1?"16 дек., 23:49":game.oldTime;
+    const timeText=source.allowed&&source.snapshot?'Сохранено '+time+' · '+(previous?"доступен предыдущий снимок":"последний доступный сейв"):"";
+    let action="";
+    if (game.profile) {
+      if (!source.allowed) action=btn("Разрешить доступ","grant",{primary:true});
+      else if (source.stage==="indexing") action=btn("Отменить","cancel");
+      else action=btn("Проверить обновление","refresh",{disabled:source.stage==="writing"});
+    }
+    const progress=source.stage==="indexing"?'<div class="mg-import"><span class="mg-subtle" data-progress-caption>'+state.progress+'% · Потоковый разбор</span><progress aria-label="Разбор сохранения" value="'+state.progress+'" max="100"></progress></div>':"";
+    root.querySelector("[data-source]").innerHTML='<div class="mg-between"><div><div class="mg-source-label">Источник данных</div><div class="mg-source-name">'+esc(game.source)+'</div></div><div class="mg-actions">'+action+'</div></div><div class="mg-sourcefooter"><span class="mg-state '+tone+'">'+label+'</span>'+(timeText?'<span class="mg-subtle">'+timeText+'</span>':'')+(state.lastStatus?'<span class="mg-subtle">'+esc(state.lastStatus)+'</span>':'')+'</div>'+progress;
+  }
+
+  function renderOverview(game,source) {
+    if (!game.profile||!source.allowed||!source.snapshot) {
+      const text=!game.profile?"Установка обнаружена. Для чтения сохранений нужен профиль с поддерживаемым декодером.":!source.allowed?"Разрешите каталог сохранений один раз, чтобы Marvin мог обновлять снимок автоматически.":"После первого импорта здесь появятся показатели игры.";
+      return '<div class="mg-box mg-empty"><h2>Игровое состояние</h2><p class="mg-subtle">'+esc(text)+'</p></div>'+capabilities(game,source);
+    }
+    const metrics=game.metrics.map(([label,value,unit],index)=>{
+      const next=state.game==="x4"&&source.snapshot>1&&index===0?"246":value;
+      return '<div class="mg-box mg-metric"><div class="mg-subtle">'+esc(label)+'</div><div class="mg-number">'+esc(next)+' <span class="mg-unit">'+esc(unit)+'</span></div></div>';
+    }).join("");
+    return '<div class="mg-between mg-sectiontitle"><h2>Игровое состояние</h2><span class="mg-subtle">'+esc(game.version)+'</span></div><div class="mg-metrics">'+metrics+'</div><div class="mg-panels"><section class="mg-box"><h3>'+esc(game.focusTitle)+'</h3><div>'+esc(game.focus)+'</div><p class="mg-subtle">'+esc(game.focusNote)+'</p></section>'+capabilities(game,source)+'</div>';
+  }
+
+  function capabilities(game,source) {
+    const snapshots=game.profile?(source.allowed?"Доступно":"Нужно разрешение"):"Профиль недоступен";
+    return '<section class="mg-box" aria-label="Возможности"><h3>Возможности</h3><div class="mg-factrow"><span>Снимки</span><span class="mg-em">'+snapshots+'</span></div><div class="mg-factrow"><span>Живая телеметрия</span><span class="mg-subtle">Недоступна</span></div><div class="mg-factrow"><span>Игровые команды</span><span class="mg-subtle">Недоступны</span></div></section>';
+  }
+
+  function renderBudgets(source) {
+    if(!source.allowed)return "";
+    const values=source.budget||standardBudget();
+    const effective=source.activeBudget||values;
+    const fields=budgetFields.map(([key,label,standard,min,max,unit])=>
+      '<label>'+label+', '+unit+'<input type="number" step="1" name="'+key+
+      '" min="'+min+'" max="'+max+'" required value="'+values[key]+'"><small class="mg-subtle">По умолчанию '+standard+
+      ' · действует '+effective[key]+' · пределы '+min+'–'+max+'</small></label>').join("");
+    return '<details class="mg-budgets" '+(source.budgetOpen?'open':'')+'><summary class="cursor-interaction">Бюджет обработки</summary>'+
+      '<form class="mg-budgetform" data-budget-form>'+fields+'<div class="mg-actions">'+
+      '<button class="cursor-interaction mg-primary" type="submit">Сохранить бюджет</button>'+
+      btn("По умолчанию","budget-reset")+'</div></form>'+
+      '<p class="mg-subtle mg-budget-notice" aria-live="polite">'+esc(source.budgetNotice||"Изменения применятся к следующему импорту.")+
+      '</p></details>';
+  }
+
+  function renderSources(game,source) {
+    return '<section class="mg-box"><h2>Источники</h2><div class="mg-sourceitems"><div class="mg-sourceitem"><div><strong>Обнаружение игры</strong><div class="mg-subtle">Локальная библиотека Steam</div></div><span class="mg-state">'+(game.running?'Запущена':'Установлена')+'</span></div><div class="mg-sourceitem"><div><strong>Каталог сохранений</strong><div class="mg-subtle">'+esc(game.folder)+'</div></div><span class="mg-subtle">'+(source.allowed?'Разрешён':game.profile?'Ожидает разрешения':'Профиль отсутствует')+'</span></div><div class="mg-sourceitem"><div><strong>Автоматическое обновление</strong><div class="mg-subtle">Разбор после завершения записи</div></div>'+(source.allowed?'<label><input style="width:auto;min-height:0" type="checkbox" data-auto '+(source.auto?'checked':'')+'> Автообновление</label>':'<span class="mg-subtle">Ожидает разрешения</span>')+'</div></div>'+(source.allowed?btn("Отозвать доступ","revoke"):"")+renderBudgets(source)+'</section>';
+  }
+
+  function renderData(game,source) {
+    if (!game.profile||!source.allowed||!source.snapshot) return '<div class="mg-box mg-empty"><h2>Данные</h2><p class="mg-subtle">Представления появятся после первого успешно разобранного снимка.</p></div>';
+    const view=game.views[state.view];
+    const options=Object.entries(game.views).map(([id,item])=>'<option value="'+id+'" '+(state.view===id?'selected':'')+'>'+esc(item.name)+'</option>').join("");
+    const filters = '<option value="">'+esc(view.allLabel)+'</option>'+view.groups.map(([value,label])=>'<option value="'+esc(value)+'" '+(state.filter===value?'selected':'')+'>'+esc(label)+'</option>').join("");
+    const query=state.search.trim().toLocaleLowerCase("ru");
+    const rows=view.rows.filter(row=>(!state.filter||state.filter===row[3])&&(!query||row.slice(0,3).join(" ").toLocaleLowerCase("ru").includes(query)));
+    const pages=Math.max(1,Math.ceil(rows.length/size));
+    state.page=Math.min(pages,state.page);
+    const first=(state.page-1)*size;
+    const body=rows.slice(first,first+size).map((row,idx)=>'<tr><td class="mg-name"><button class="mg-record cursor-interaction" type="button" data-record="'+(first+idx)+'">'+esc(row[0])+'</button></td><td>'+esc(row[1])+'</td><td>'+esc(display(row[2]))+'</td></tr>').join("");
+    const selected=rows[state.record];
+    const selectedDetails=selected?'<div class="mg-box mg-detail"><div class="mg-between"><h3>'+esc(selected[0])+'</h3>'+btn("Закрыть","close-record")+'</div><span class="mg-subtle">'+esc(view.details)+'</span><div class="mg-line">'+esc(selected[1])+' · '+esc(display(selected[2]))+'</div></div>':"";
+    return '<section class="mg-box"><div class="mg-between"><h2>Данные снимка</h2><span class="mg-subtle">Снимок '+String(source.snapshot).padStart(2,"0")+'</span></div><div class="mg-viewcontrols"><select class="cursor-interaction" aria-label="Представление" data-view>'+options+'</select><input aria-label="Найти запись" placeholder="Поиск по названию или коду" value="'+esc(state.search)+'" data-search><select class="cursor-interaction" aria-label="Фильтр" data-filter '+(view.groups.length?'':'disabled')+'>'+filters+'</select></div><div class="mg-tablewrap"><table><thead><tr>'+view.columns.map(c=>'<th scope="col">'+esc(c)+'</th>').join("")+'</tr></thead><tbody>'+(body||'<tr><td colspan="3" style="text-align:left">По фильтру ничего не найдено</td></tr>')+'</tbody></table></div><div class="mg-data-footer"><span class="mg-subtle">'+(rows.length?(first+1)+'–'+Math.min(first+size,rows.length)+' из '+rows.length:'0 записей')+'</span><div class="mg-actions">'+btn("Назад","prev",{disabled:state.page===1})+btn("Далее","next",{disabled:state.page>=pages})+'</div></div></section>'+selectedDetails;
+  }
+
+  function render() {
+    const game=games[state.game], source=state.sources[state.game];
+    root.querySelector("[data-live-game]").textContent="Активная игра · X4: Foundations";
+    root.querySelector("[data-games]").innerHTML=Object.entries(games).map(([id,item])=>{
+      const note=item.running?"Запущена":item.profile?"Установлена":"Обнаружена · без профиля";
+      return '<button class="mg-game cursor-interaction" type="button" data-game="'+id+'" aria-pressed="'+(state.game===id)+'"><img alt="" src="'+item.art+'"><span><strong>'+esc(item.name)+'</strong><small class="'+(item.running?'active-game':'')+'">'+note+'</small></span></button>';
+    }).join("");
+    root.querySelectorAll("[data-tab]").forEach(tab=>tab.setAttribute("aria-selected",String(tab.dataset.tab===state.tab)));
+    root.querySelector("#mg-panel").setAttribute("aria-labelledby","mg-tab-"+state.tab);
+    renderSource(game,source);
+    root.querySelector("[data-content]").innerHTML=state.tab==="overview"?renderOverview(game,source):state.tab==="data"?renderData(game,source):renderSources(game,source);
+  }
+
+  function background(id) {
+    const source=state.sources[id];
+    if (!source.allowed||source.stage==="indexing") return;
+    if (state.timer!==null) {
+      const old=state.sources[state.timer.id];
+      clearInterval(state.timer.token);
+      old.stage="cancelled";
+      delete old.activeBudget;
+    }
+    source.stage="indexing";
+    source.activeBudget={...(source.budget||standardBudget())};
+    state.progress=8;
+    state.lastStatus="";
+    render();
+    const token=setInterval(()=>{
+      state.progress+=18;
+      if (state.progress>=100) {
+        clearInterval(token);
+        state.timer=null;
+        if (!source.allowed) return;
+        source.stage="ready";
+        delete source.activeBudget;
+        source.snapshot++;
+        if (state.game===id) state.lastStatus="Опубликован новый снимок";
+        render();
+        return;
+      }
+      if (state.game===id) {
+        const bar=root.querySelector("progress");
+        const caption=root.querySelector("[data-progress-caption]");
+        if(bar)bar.value=state.progress;
+        if(caption)caption.textContent=state.progress+"% · Потоковый разбор";
+      }
+    },320);
+    state.timer={id,token};
+  }
+
+  function cancel(id,stage) {
+    if(state.timer?.id===id) {
+      clearInterval(state.timer.token);
+      state.timer=null;
+    }
+    state.sources[id].stage=stage;
+    delete state.sources[id].activeBudget;
+  }
+
+  function resetView() {
+    state.search=""; state.filter=""; state.page=1; state.record=-1;
+  }
+
+  root.addEventListener("click",event=>{
+    const trigger=event.target.closest("button");
+    if(!trigger||trigger.disabled) return;
+    const {themeChoice,game,tab,action,record}=trigger.dataset;
+    const source=state.sources[state.game];
+    if(themeChoice) {
+      root.dataset.theme=themeChoice;
+      const brand=root.querySelector("[data-brand]");
+      brand.src=brandAssets[themeChoice];brand.alt=themeChoice.toUpperCase();root.querySelector("[data-brandmark]").src=brandMarks[themeChoice];
+      root.querySelectorAll("[data-theme-choice]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.themeChoice===themeChoice)));
+      return;
+    }
+    if(game) {
+      state.game=game;state.view=Object.keys(games[game].views||{})[0];state.lastStatus="";
+      resetView();render();root.querySelector('[data-game="'+game+'"]').focus();return;
+    }
+    if(tab) {state.tab=tab;state.record=-1;render();return;}
+    if(record!==undefined) {state.record=Number(record);render();root.querySelector('[data-action="close-record"]')?.focus();return;}
+    if(action==="budget-reset"&&source.allowed) {
+      source.budget=standardBudget();source.budgetOpen=true;source.budgetNotice="Восстановлены стандартные значения.";
+      render();root.querySelector('[data-action="budget-reset"]')?.focus();return;
+    }
+    if(action==="grant") {source.allowed=true;source.stage="ready";background(state.game);return;}
+    if(action==="refresh"){
+      if(!source.snapshot||source.stage==="error"||source.stage==="cancelled"||source.stage==="new_save") {background(state.game);return;}
+      source.stage="ready";state.lastStatus="Изменений файлов нет";render();return;
+    }
+    if(action==="cancel") {cancel(state.game,"cancelled");state.lastStatus="";render();return;}
+    if(action==="revoke") {cancel(state.game,"revoked");source.allowed=false;state.lastStatus="";render();return;}
+    if(action==="prev")state.page--;
+    if(action==="next")state.page++;
+    if(action==="close-record"||action==="prev"||action==="next") {state.record=-1;render();root.querySelector('[data-action="'+action+'"]:not(:disabled)')?.focus();return;}
+  });
+
+  root.addEventListener("error",event=>{
+    if(event.target.matches?.(".mg-game img"))event.target.dataset.unavailable="true";
+  },true);
+
+  root.addEventListener("toggle",event=>{
+    if(event.target.matches?.(".mg-budgets"))state.sources[state.game].budgetOpen=event.target.open;
+  },true);
+
+  root.addEventListener("submit",event=>{
+    if(!event.target.matches("[data-budget-form]"))return;
+    event.preventDefault();
+    const source=state.sources[state.game];
+    if(!source.allowed||!event.target.reportValidity())return;
+    const values=new FormData(event.target);
+    const entries=budgetFields.map(([key])=>[key,Number(values.get(key))]);
+    if(entries.some(([key,value],i)=>!Number.isInteger(value)||value<budgetFields[i][3]||value>budgetFields[i][4]))return;
+    source.budget=Object.fromEntries(entries);source.budgetOpen=true;
+    source.budgetNotice=source.stage==="indexing"?"Бюджет сохранён. Активный импорт выполняется с прежними пределами.":"Бюджет сохранён для следующего импорта.";
+    render();root.querySelector('[data-budget-form] button[type="submit"]')?.focus();
+  });
+
+  root.addEventListener("input",event=>{
+    if(!event.target.matches("[data-search]"))return;
+    const cursor=event.target.selectionStart;
+    state.search=event.target.value;state.page=1;state.record=-1;render();
+    const next=root.querySelector("[data-search]");
+    next.focus();next.setSelectionRange(cursor,cursor);
+  });
+
+  root.addEventListener("keydown",event=>{
+    if(!event.target.matches("[data-tab]")||!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
+    const tabs=[...root.querySelectorAll("[data-tab]")];
+    const index=tabs.indexOf(event.target);
+    let next=event.key==="Home"?0:event.key==="End"?tabs.length-1:(index+(event.key==="ArrowRight"?1:-1)+tabs.length)%tabs.length;
+    event.preventDefault();tabs[next].click();tabs[next].focus();
+  });
+
+  root.addEventListener("change",event=>{
+    const el=event.target, source=state.sources[state.game];
+    if(el.matches("[data-view]")) {state.view=el.value;resetView();render();root.querySelector("[data-view]").focus();}
+    if(el.matches("[data-filter]")) {state.filter=el.value;state.page=1;state.record=-1;render();root.querySelector("[data-filter]").focus();}
+    if(el.matches("[data-auto]")) {source.auto=el.checked;state.lastStatus=el.checked?"Автообновление включено":"Автообновление приостановлено";render();root.querySelector("[data-auto]").focus();}
+    if(!el.matches("[data-scenario]"))return;
+    const scenario=el.value;
+    el.value="";
+    if(scenario==="reset"){
+      if(state.timer)cancel(state.timer.id,"ready");
+      state.sources=defaultSources();state.game="x4";state.tab="overview";state.view="fleets";state.lastStatus="";resetView();render();return;
+    }
+    if(!games[state.game].profile||!source.allowed)return;
+    if(scenario==="saved"){
+      if(source.auto){background(state.game);return;}
+      source.stage="new_save";state.lastStatus="Обнаружен новый сейв · автообновление выключено";
+    }
+    if(scenario==="writing"){cancel(state.game,"writing");state.lastStatus="Разбор начнётся после завершения записи";}
+    if(scenario==="same"){cancel(state.game,"ready");state.lastStatus="Изменений файлов нет · повторного разбора нет";}
+    if(scenario==="error"){cancel(state.game,"error");state.lastStatus="Формат нового сейва не поддержан";}
+    if(scenario==="revoke"){cancel(state.game,"revoked");source.allowed=false;state.lastStatus="";}
+    render();
+  });
+  render();
+})();
+</script>
+</body>
+</html>
