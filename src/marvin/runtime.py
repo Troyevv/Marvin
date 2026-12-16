@@ -901,7 +901,7 @@ class Management:
                         pass
                 history = History(self.jobs.core)
                 message = await asyncio.to_thread(history.message, cmd.watch_id, cmd.revision if cmd.watch_id else None,
-                                                  cmd.state, cmd.resume, categories)
+                                                  cmd.state, cmd.resume, categories, cmd.pending_receipts)
                 reference = message
                 if not reference and cmd.watch_id and cmd.watch_id.startswith("notify:"):
                     reference = await asyncio.to_thread(history.initiative_reference, cmd.watch_id)
