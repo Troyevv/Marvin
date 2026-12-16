@@ -1,0 +1,19 @@
+v0.1.131 source enabled, DB v1, no Steam grants
+MIGRATED DB v2, persisted source enabled
+ready
+HTTP MCP init, stale tag forbidden, events/list
+SUBSCRIBED · local decision · HTTPS signed challenge complete
+VALVE 227300 1851729137134699 Legacy Paint Jobs Pack DLC Release 2026-12-15T18:10:07Z
+RECEIVED 202 marvin.context.significant_event steam.official_news_published games event digest 061a53b30dea8605
+INVESTIGATED Legacy Paint Jobs Pack DLC Release
+PAINTED marvin
+PAINTED covas
+LIBRARY REVOKED · live projection removed · restored by consent
+RICH RESPONSE displayed
+REVOKED · regrant · old correlation denied · fresh read OK · replay 0
+SYNTHETIC TRANSITION · 202 · investigated wishlist_released 6f79d968b7e209c2
+SYNTHETIC TRANSITION · 202 · investigated discount_started 40f10c965bdcff73
+SYNTHETIC TRANSITION · 202 · investigated price_dropped 5dd78e5ba03dc7e9
+ALL FOUR RECEIVED ONCE
+SOURCE ON · denied · both missing · gateway denied
+GRANTED in QML · only library & news

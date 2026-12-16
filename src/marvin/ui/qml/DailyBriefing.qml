@@ -479,7 +479,7 @@ ColumnLayout {
                     text: ({disabled:"Включите мониторинг и источник Steam в настройках Dot.",
                         stopped:"Проверьте, включены ли модули Dot и Steam.",
                         disconnected:"Подключите профиль Steam для начала наблюдений.",
-                        permission_denied:"Проверьте разрешения источников в настройках Steam."})[daily.steamStatus.state] ||
+                        permission_denied:"Разрешите чтение нужных разделов Steam."})[daily.steamStatus.state] ||
                         (daily.steamEvent ? "События этого выпуска показаны в общей сводке." :
                         daily.report.briefing_id ? "В этом выпуске нет новых подтверждённых событий Steam." : "Пока нет опубликованного брифинга.")
                     color: Theme.muted
@@ -499,6 +499,10 @@ ColumnLayout {
                                       Games.reasons[modelData.reason], modelData.observed_at ? Games.stamp(modelData.observed_at) : "",
                                       modelData.retry_at ? "Повтор после " + Games.stamp(modelData.retry_at) : ""].filter(Boolean).join(" · ")
                     }
+                }
+                DotSteamAccess {
+                    Layout.fillWidth: true
+                    visible: daily.steamStatus.rows?.some(row => row.state === "permission_denied") ?? false
                 }
                 Repeater {
                     model: daily.steamEvent?.offers || []

@@ -87,7 +87,7 @@ def exercise():
         tempfile.TemporaryDirectory() as tmp,
         patch.object(RuntimePanel, "tick", lambda self: None),
     ):
-        panel = RuntimePanel(Mock(), LocalAccess(), Path(tmp), Mock(), Mock(), "")
+        panel = RuntimePanel(Mock(), LocalAccess(Path(tmp)), Path(tmp), Mock(), Mock(), "")
         window = panel.window
         try:
             # Keep actual QML slots and signals; replace only the management IPC.
@@ -201,6 +201,24 @@ def exercise():
                     QTest.qWait(35)
                 assert panel.dot_data["preferences"]["steam_briefing"]
                 assert "steam" not in panel.dot_data["preferences"]["categories"]
+                panel.access.module("steam", True)
+                panel.sync_grants()
+                assert not any(v["enabled"] for v in panel.grants if v["owner"] == "steam")
+
+                def choose(grant, index):
+                    name = "grant-" + grant
+                    click(window, name)
+                    QTest.qWait(60)
+                    click(window, name + "-option-" + str(index))
+                    QTest.qWait(60)
+                    assert visual_item(window, name).property("currentIndex") == index
+
+                choose("steam_library_read", 2)
+                saved = LocalAccess(Path(tmp))
+                saved.restore_policy()
+                saved.module("steam", True)
+                assert saved.grant_identity("steam_library_read") == panel.access.grant_identity("steam_library_read")
+                choose("steam_library_read", 0)
                 item = visual_item(window, "dotCategory-steam")
                 item.forceActiveFocus()
                 QTest.keyClick(window, Qt.Key.Key_Space)
@@ -237,6 +255,23 @@ def exercise():
                     assert card.property("stage") == stage, (state,card.property("stage"))
                     if stage == "isolated":
                         assert "PR Testing" in card.property("copyText").toVariant()[stage]
+                panel.dot_data["initiative"]["policy"] = dict(level="active", sources=["steam"], categories=["games"])
+                panel.dot_data["initiative"]["blocked"] = {"steam": ["steam_wishlist_read", "steam_news_read"]}
+                panel.dotChanged.emit()
+                window.setProperty("initiativeSection", 2)
+                QTest.qWait(80)
+                assert visual_item(window, "initiative-source-steam").property("checked")
+                choose("steam_news_read", 1)
+                assert panel.access.require("steam_news_read")
+                assert not panel.access.live["steam_wishlist_read"].value
+                choose("steam_news_read", 0)
+                assert not panel.access.live["steam_news_read"].value
+                choose("steam_wishlist_read", 2)
+                assert panel.access.require("steam_wishlist_read")
+                assert not panel.access.live["steam_news_read"].value
+                choose("steam_wishlist_read", 0)
+                assert not panel.access.live["steam_wishlist_read"].value
+                window.setProperty("initiativeSection", 0)
                 panel.dot_data.pop("initiative")
                 panel.dot_data.pop("subscribed")
                 panel.dotChanged.emit()

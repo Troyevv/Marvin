@@ -401,12 +401,24 @@ def apply(db, c, source, app, now, raw, grant):
             schema = db.execute(
                 "SELECT body FROM achievement WHERE scope=? AND app=? AND source='schema'", (c.scope, app)
             ).fetchone()
-            if schema and set(json.loads(schema[0])) != items.keys():
+            expected = set(json.loads(schema[0])) if schema else None
+            if expected is not None and expected != items.keys():
                 # A valid account response can lag a changing catalogue. Keep
                 # confirmed per-ID facts; never infer missing entries as locked.
                 partial = sources.Unavailable("unverified", "partial_progress")
                 if not items:
                     raise partial
+                # Preserve earlier evidence for omitted IDs still in this catalogue.
+                previous = db.execute(
+                    "SELECT body,observed FROM achievement WHERE scope=? AND app=? AND source='progress'",
+                    (c.scope, app),
+                ).fetchone()
+                prior = status(db, c, source, app)
+                if previous and prior and prior["state"] not in ("privacy_limited", "invalid_credentials"):
+                    for name, fact in json.loads(previous[0]).items():
+                        if name in expected and name not in items:
+                            fact.setdefault("observed", previous[1])
+                            items[name] = fact
         db.execute(
             "INSERT OR REPLACE INTO achievement VALUES (?,?,?,?,?)",
             (c.scope, app, source, json.dumps(items), now),
