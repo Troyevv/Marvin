@@ -160,6 +160,49 @@ class Steam(Module):
         except (ValueError, OSError):
             return None
 
+    def briefing_access(self, *, details=False):
+        """Bind free-form cards to the complete set of sources Dot could combine."""
+        c = self.connection
+        if not c or self.state != "running":
+            return None
+        self.current(c)
+        grants = {grant.removeprefix("steam_").removesuffix("_read"): grant for grant in GRANTS}
+        rights = {name: self.grant(grant) for name, grant in grants.items() if getattr(c.profile, name)}
+        rights = {name: token for name, token in rights.items() if token}
+        if not rights:
+            return None
+        facts = {}
+        now = time.time()
+        # Dot may hold its publication transaction. Never take the Steam writer lock.
+        with self.store.reader() as db:
+            db.row_factory = self.store.db.row_factory
+            db.execute("BEGIN")
+            for name in ("library", "wishlist"):
+                if name not in rights:
+                    continue
+                status = read.source_status(db, c, name, now)
+                if not read.visible(status):
+                    if status.state in ("privacy_limited", "invalid_credentials") or status.reason == "ambiguous_empty_response":
+                        del rights[name]
+                    continue
+                if details:
+                    facts[name + "_count"] = db.execute(
+                        "SELECT count(*) FROM membership WHERE scope=? AND source=?", (c.scope, name)
+                    ).fetchone()[0]
+                    facts[name + "_observed_at"] = status.observed_at
+            if details and rights:
+                from .briefing import evidence
+
+                visible = {grants[name]: token for name, token in rights.items()}
+                facts.update(evidence(db, c, self.device, visible, self.secret, now))
+        self.current(c)
+        if any(self.grant(grants[name]) != token for name, token in rights.items()):
+            raise ValueError("permission_denied")
+        if not rights:
+            return None
+        identity = json.dumps([c.generation, rights], sort_keys=True).encode()
+        return dict(revision=hashlib.sha256(identity).hexdigest(), sources=list(rights), **facts)
+
     def briefing_status(self):
         from .briefing import overview
 

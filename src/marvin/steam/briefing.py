@@ -1,4 +1,4 @@
-"""Private, read-only projection of an existing Dot edition. Never contacts Steam."""
+"""Read-only briefing evidence and local fallback. Never contacts Steam."""
 
 import json
 import re
@@ -7,6 +7,50 @@ from decimal import Decimal
 from . import activity, fx, read, sync
 from .descriptor import ACTIVITY, LIBRARY, NEWS, WISHLIST
 from .models import Price, utc
+
+
+def evidence(db, c, device, rights, secret, now):
+    """Bound the first context page. Reuse the public MCP projections and their filters."""
+    from . import tools
+
+    def query(name, args):
+        return read.project(db, c, device, name, args, rights, now, secret, False).data
+
+    def amount(value):
+        return format(Decimal(value.minor).scaleb(-value.scale), "f") if value else None
+
+    facts = {}
+    if WISHLIST in rights:
+        games = query("steam_list_wishlist", tools.Wishlist(limit=5, sort="discount"))
+        if games is not None:
+            rows = []
+            for game in games:
+                app = game.metadata.app_id
+                price = game.price.value
+                status = read.source_status(db, c, "store", now, app)
+                rows.append(dict(
+                    app_id=app, title=game.metadata.title.value, release=game.release_state.value,
+                    current=amount(price.current) if price else None,
+                    previous=amount(price.previous_observed) if price else None,
+                    currency=price.currency if price else None,
+                    discount_pct=price.discount_pct if price else None,
+                    observed_at=price.observed_at if price else None, state=status.state,
+                ))
+            facts["wishlist"] = rows
+    if NEWS in rights:
+        items = query("steam_list_news", tools.News(limit=5))
+        if items is not None:
+            facts["news"] = [
+                dict(title=item.title, app_ids=item.app_ids, published_at=item.published_at.value,
+                     observed_at=item.evidence.observed_at, url=item.url, kind=item.type)
+                for item in items
+            ]
+    if ACTIVITY in rights:
+        stats = query("steam_get_activity_stats", tools.Stats(**{"from": utc(now - sync.DAY), "to": utc(now)}))
+        if stats is not None:
+            facts["observed_seconds_24h"] = stats.observed_seconds
+            facts["activity_observed_at"] = read.source_status(db, c, "activity", now).observed_at
+    return facts
 
 
 def money(amount):

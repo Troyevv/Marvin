@@ -34,7 +34,7 @@ REQUEST["payloadSchema"]["properties"]["parent_event_id"] = {
 BRIEFING = "marvin.briefing.requested"
 BRIEFING_EVENT = {
     "name": BRIEFING,
-    "description": "Marvin requests a new Daily Briefing. Publish it with the supplied correlation.",
+    "description": "Marvin requests a new Daily Briefing. Read dot_get_settings and dot_get_context. If steam is present, analyze permitted steam_* data and author one Steam RichResponse card. Publish with the supplied correlation.",
     "delivery": ["webhook"],
     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     "payloadSchema": {

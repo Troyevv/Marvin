@@ -78,7 +78,7 @@ class BriefingRequests(EventSubscription):
                 ):
                     return None
                 # A fresh edition visible only to other categories cannot satisfy this request.
-                current = visible_briefing(db, settings.allowed)
+                current = visible_briefing(db, settings.allowed, self.service.steam_revision(db))
                 if current and datetime.fromisoformat(json.loads(current["report"])["valid_until"]).timestamp() > now:
                     return None
             rid = uuid4().hex

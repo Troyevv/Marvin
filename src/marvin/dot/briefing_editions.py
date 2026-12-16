@@ -30,11 +30,15 @@ def latest(service, check):
         check()
         allowed = allowed_categories(db)
         prune(db)
-        row = visible_briefing(db, allowed)
+        scope = service.steam_revision(db)
+        row = visible_briefing(db, allowed, scope)
         report = None
         if row:
             data = json.loads(row["report"])
-            data["cards"] = [card for card in data["cards"] if card["category"] in allowed]
+            data["cards"] = [
+                card for card in data["cards"] if card["category"] in allowed
+                or (card["category"] == "steam" and scope and card.get("source_revision") == scope)
+            ]
             report = Report.model_validate(data)
         check()
         return LatestBriefing(revision=revision(row), report=report)
@@ -69,7 +73,7 @@ def update_for_event(engine, correlation, base_revision, cards, check):
             return Published(briefing_id=event["briefing_id"], received_at=event["briefing_received"])
 
         prune(db)
-        visible = visible_briefing(db, allowed)
+        visible = visible_briefing(db, allowed, service.steam_revision(db))
         if revision(visible) != base_revision:
             raise ValueError("briefing_changed")
         # A newer entirely hidden publication cannot supply the reader's revision.
@@ -161,7 +165,7 @@ def steam_limits(status):
 
 
 def include_steam(service, steam, snapshot):
-    """Compose on read. Never persist local facts or substitute today's data in history."""
+    """Fallback only when no authorized Dot card exists. Never persist local facts."""
     from .service import prefs
 
     report = snapshot["report"]
@@ -205,10 +209,10 @@ def include_steam(service, steam, snapshot):
             "text": limits or "Нет подтверждённых данных. Проверьте источники в Steam.",
             "observed_at": None,
             "source_deadline": None,
-            "provenance": "Steam · локальные данные",
             "links": [],
             "offers": [],
         }
+    card["provenance"] = "Marvin · локальный резерв Steam"
     report["cards"].append(card)
 
 
