@@ -271,6 +271,8 @@ def capture_pages(folder, theme, case):
         if cmd.action in ("connect", "disconnect", "sync", "key", "clear", "fx"):
             mutations.append(cmd.action)
         if cmd.action == "sync":
+            if cmd.options.get("foreground") is True:
+                return {"state": "succeeded"}
             if cmd.target == "populate":
                 batch_checks.clear()
                 return {"job_id": "populate"}

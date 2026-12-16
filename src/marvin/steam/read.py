@@ -486,6 +486,8 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
             raise ValueError("not_found")
         if panel is not None and app in store:
             panel["artwork"] = {q.game_key: json.loads(store[app]["body"]).get("artwork", [])}
+        if panel is not None and q.include_price:
+            panel["prices"] = {q.game_key: indexed("store", app).model_dump(mode="json")}
         library = game(app, True) if app in owned else None
         if library:
             state("library")
@@ -626,6 +628,11 @@ def project(db, c, device, name, q, rights, now, secret, local, panel=None):
         panel["has_more"] = has_more if has_more is not None else bool(cursor)
         panel["total"] = len(known) + len(missing)
     if panel is not None and p.store:
+        if not library:
+            panel["prices"] = {
+                item.metadata.game_key: indexed("store", item.metadata.app_id).model_dump(mode="json")
+                for item in data
+            }
         panel["artwork"] = {
             item.metadata.game_key: json.loads(store[item.metadata.app_id]["body"]).get("artwork", [])
             for item in data

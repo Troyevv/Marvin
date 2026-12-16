@@ -91,6 +91,14 @@ function priceLabel(g) {
     if(g?.price?.value) return money(g.price.value.current)
     return ({free:"Бесплатно",coming_soon:"Ожидается",unavailable:"Недоступно"})[g?.metadata?.availability?.value] || "Нет цены"
 }
+function priceFreshness(g, source, compact) {
+    const saved = !!g?.price?.value
+    const label = !saved ? "Цена недоступна" : source?.state === "fresh" ? "Свежая цена" : "Сохранённая цена · устарела"
+    if (compact) return label
+    const observed = source?.observed_at || g?.price?.value?.observed_at
+    const issue = source && !["fresh", "stale", "not_observed"].includes(source.state) ? (reasons[source.reason] || states[source.state] || "Проверка недоступна") : ""
+    return label + (observed ? " · проверена " + stamp(observed) : " · успешных проверок нет") + (issue ? " · " + issue : "")
+}
 function period(days) {
     let now=new Date()
     let start=new Date(now)
@@ -99,7 +107,7 @@ function period(days) {
     return {from:start.toISOString(),to:now.toISOString()}
 }
 function coverageText(c, p) {
-    if (!c || c.total == null) return p.wishlist ? "Желаемое загружается по вашей команде." : "Ожидаем библиотеку Steam."
+    if (!c || c.total == null) return p.wishlist ? "Желаемое обновляется в фоне при разрешённом доступе." : "Ожидаем библиотеку Steam."
     const parts = []
     if (p.store) {
         parts.push("Карточки · " + c.cards + " из " + c.total)

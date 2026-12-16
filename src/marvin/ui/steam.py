@@ -8,7 +8,7 @@ import re
 from uuid import uuid4
 
 import httpx
-from PySide6.QtCore import QBuffer, QIODevice, QObject, QUrl, Signal, Slot
+from PySide6.QtCore import QBuffer, QIODevice, QObject, QThreadPool, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QImage, QImageReader
 
 from marvin.core import ipc
@@ -80,6 +80,17 @@ class SteamPanel(QObject):
         self.generation = 0
         self.failures = OrderedDict()
         self.retry_after = 0
+        # A bounded primary HTTP reply must not occupy the panel's serial local
+        # projection queue (otherwise even cached navigation waits for Steam).
+        self.primary_pool = QThreadPool(self)
+        self.primary_pool.setMaxThreadCount(1)
+
+    @Slot(str, bool, result=bool)
+    def openGame(self, app_id, browser):
+        if not re.fullmatch(r"[1-9][0-9]{0,9}", app_id) or int(app_id) > 4294967295:
+            return False
+        url = f"https://store.steampowered.com/app/{app_id}/" if browser else f"steam://store/{app_id}"
+        return QDesktopServices.openUrl(QUrl(url))
 
     @Slot(str, result=bool)
     def openLink(self, url):
@@ -184,5 +195,10 @@ class SteamPanel(QObject):
                 self.store_enabled = bool((data.get("profile") or {}).get("store"))
             self.finished.emit(ticket, data)
 
-        self.host.schedule("steam-panel-" + ticket, call, done)
+        if action == "sync" and fields.get("options", {}).get("foreground") is True:
+            key = "steam-primary-" + ticket
+            self.host.pending[key] = done
+            self.primary_pool.start(lambda: self.host.run_ipc(key, call))
+        else:
+            self.host.schedule("steam-panel-" + ticket, call, done)
         return ticket

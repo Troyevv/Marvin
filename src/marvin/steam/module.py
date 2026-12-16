@@ -21,7 +21,7 @@ from marvin.mcp.dependencies import before_publication
 from marvin.pr_testing.isolation import is_test_profile
 
 from . import activity, profile, read, sources, sync, tools
-from .descriptor import DESCRIPTOR, GRANTS, KINDS, NEWS, WISHLIST
+from .descriptor import DESCRIPTOR, GRANTS, KINDS, LIBRARY, NEWS, WISHLIST
 from .populate import Population, eligible
 
 LOG = logging.getLogger(__name__)
@@ -91,7 +91,12 @@ class Steam(Module):
 
     def launch(self):
         if self.connection:
-            self.workers = [asyncio.create_task(self.collect()), asyncio.create_task(self.observe())]
+            # Each existing collector owns one source: a slow response cannot hold
+            # the next price or Wishlist check behind unrelated HTTP.
+            self.workers = [
+                asyncio.create_task(self.collect(source))
+                for source in ("wishlist", "store", "news", "library", "fx")
+            ] + [asyncio.create_task(self.observe())]
 
     async def suspend(self):
         # Pausing locally ends pending delivery authority. Process shutdown instead preserves replay.
@@ -354,6 +359,20 @@ class Steam(Module):
                 return await asyncio.to_thread(self.job_status, c, cmd.target)
             return job
         if cmd.action == "sync":
+            if options.get("foreground") is True:
+                # One explicitly requested primary read, not a second durable queue.
+                # Keep the reply within the panel's 12s IPC deadline; closing the
+                # panel never stops the independent background collectors.
+                if cmd.target not in ("store", "wishlist"):
+                    raise ValueError("invalid_argument")
+                self.check_job([[c.generation, cmd.target, cmd.app_id]])
+                try:
+                    async with asyncio.timeout(10):
+                        await self.request(c, cmd.target, cmd.app_id, manual=True)
+                except TimeoutError:
+                    self.current(c)
+                    return {"state": "timeout"}
+                return {"state": "succeeded"}
             return {"job_id": await self.submit(c, cmd.target, cmd.app_id)}
         raise ValueError("invalid_argument")
 
@@ -458,15 +477,24 @@ class Steam(Module):
             await progress(i + 1)
         return {"processed": len(plan)}
 
-    async def request(self, c, source, app, manual=False, populate=False):
+    async def request(self, c, source, app, manual=False, populate=False, background=False):
         task = asyncio.current_task()
         self.requests.add(task)
         try:
-            return await self._request(c, source, app, manual, populate)
+            return await self._request(c, source, app, manual, populate, background)
         finally:
             self.requests.discard(task)
 
-    async def _request(self, c, source, app, manual=False, populate=False):
+    async def _request(self, c, source, app, manual=False, populate=False, background=False):
+        grant = {"library": LIBRARY, "wishlist": WISHLIST, "store": WISHLIST, "news": NEWS}.get(source)
+        token = self.grant(grant) if background and grant else None
+
+        def authorized():
+            self.current(c)
+            if background and grant and (not token or self.grant(grant) != token):
+                raise ValueError("permission_denied")
+
+        authorized()
         # Identical requests share a result. Different apps may overlap only when a response
         # outlives the adaptive host reservation. Never hold the database across HTTP.
         same = self.pending_requests.setdefault((c.generation, source, app), asyncio.Lock())
@@ -477,7 +505,7 @@ class Steam(Module):
         async with same, gate:
 
             def admit(db):
-                self.current(c)
+                authorized()
                 now = time.time()
                 row = sync.status(db, c, source, app)
                 if populate and not eligible(db, c, source, app):
@@ -509,7 +537,7 @@ class Steam(Module):
                     if wait > until - time.monotonic():
 
                         def deferred(db):
-                            self.current(c)
+                            authorized()
                             sync.defer(db, c, source, app, due)
 
                         await asyncio.to_thread(self.store.run, deferred)
@@ -517,9 +545,9 @@ class Steam(Module):
                     await asyncio.sleep(max(0.02, wait))
 
             def commit(db, raw):
-                self.current(c)
+                authorized()
                 result = sync.apply(db, c, source, app, time.time(), raw, self.grant)
-                self.current(c)
+                authorized()
                 return result
 
             started = time.monotonic()
@@ -536,7 +564,7 @@ class Steam(Module):
                     async with self.dispatch[host]:
                         while (gap := self.next_start.get(host, 0) - time.monotonic()) > 0:
                             await asyncio.sleep(gap)
-                        self.current(c)
+                        authorized()
                         started = time.monotonic()
                         self.next_start[host] = started + pace.interval
 
@@ -570,7 +598,7 @@ class Steam(Module):
             except Exception as exc:
                 LOG.info("Steam %s snapshot rejected (%s)", source, type(exc).__name__)
                 error = sources.Unavailable("unverified", "invalid_snapshot")
-            self.current(c)
+            authorized()
             pace.observe(time.monotonic() - started, error)
             if not applied:
                 await asyncio.to_thread(self.store.run, sync.record, c, source, app, time.time(), error)
@@ -583,59 +611,82 @@ class Steam(Module):
             "SELECT 1 FROM fx WHERE effective<=? AND effective>?", (now, now - sync.DAY)
         ).fetchone()
 
-    def due(self, db, c):
+    def due(self, db, c, source=None):
         self.current(c)
-        sync.maintain(db, time.time())
+        now = time.time()
+        sync.maintain(db, now)
         p = c.profile
-        # Store and wishlist require an explicit local command, including whole-collection passes.
         items = []
-        if p.library and c.sealed:
+        rights = {name: self.grant(name) for name in (LIBRARY, WISHLIST, NEWS)}
+        if p.wishlist and rights[WISHLIST]:
+            items.append(("wishlist", 0))
+
+        def members(name, field):
+            if not getattr(p, name) or not read.visible(read.source_status(db, c, name, now)):
+                return []
+            rows = sync.members(db, c, name)
+            return sorted(rows, key=lambda a: (-(json.loads(rows[a]["body"]).get(field) or 0), a))
+
+        wishes = members("wishlist", "added") if rights[WISHLIST] else []
+        recent = members("library", "last")[:4] if rights[LIBRARY] else []
+        # Prices already observed on sale go first inside Wishlist, but viewport
+        # and selected games remain first. No automatic whole-library enrichment.
+        discounts = {}
+        if p.store:
+            discounts = {
+                app: json.loads(price).get("discount_pct", 0)
+                for app, price in db.execute(
+                    "SELECT app,price FROM metadata WHERE scope=? AND region=? AND price IS NOT NULL",
+                    (c.scope, p.region),
+                )
+            }
+        wishes.sort(key=lambda a: -discounts.get(a, 0))
+        if p.store and rights[WISHLIST]:
+            apps = dict.fromkeys([*self.visible_apps, *wishes, *p.interests, *recent])
+            items.extend(("store", a) for a in apps)
+        if p.news and rights[NEWS]:
+            apps = dict.fromkeys([*wishes, *p.interests, *recent])
+            items.extend(("news", a) for a in apps)
+        if p.library and c.sealed and rights[LIBRARY]:
             items.append(("library", 0))
         if p.country == "KZ" and p.fx.mode == "auto":
             items.append(("fx", 0))
-        if p.news:
-            apps = set(p.interests)
-            for k in ("library", "wishlist"):
-                if getattr(p, k) and read.visible(read.source_status(db, c, k, time.time())):
-                    apps.update(sync.members(db, c, k))
-            items.extend(("news", a) for a in sorted(apps))
+        if source:
+            items = [item for item in items if item[0] == source]
         deadlines = {
             (s, a): due
             for s, a, due in db.execute(
-                "SELECT source,app,due FROM sync WHERE scope=? AND region=''", (c.scope,)
+                "SELECT source,app,due FROM sync WHERE scope=? AND region IN ('',?)", (c.scope, p.region)
             )
         }
-        # A previous build may have cached only tomorrow's RSS and marked the source fresh.
-        if ("fx", 0) in items and self.missing_rate(db, time.time()):
+        if ("fx", 0) in items and self.missing_rate(db, now):
             previous = sync.status(db, c, "fx")
             if previous and previous["state"] == "fresh":
                 deadlines.pop(("fx", 0), None)
         budget = dict(db.execute("SELECT host,due FROM budget"))
-
-        def deadline(item):
-            return max(deadlines.get(item, 0), budget.get(sync.HOST.get(item[0], "web"), 0))
-
         ready = {}
-        now = time.time()
         for item in items:
             host = sync.HOST.get(item[0], "web")
-            if deadline(item) <= now and (host not in ready or deadline(item) < deadline(ready[host])):
-                ready[host] = item
+            deadline = max(deadlines.get(item, 0), budget.get(host, 0))
+            # Preserve product priority among due sources, not the oldest epoch.
+            if deadline <= now and item[0] not in ready:
+                ready[item[0]] = item
         return list(ready.values())
 
-    async def collect(self):
+    async def collect(self, source=None):
         c = self.connection
         while self.connection is c:
             items = []
             try:
-                items = await asyncio.to_thread(self.store.run, self.due, c)
+                items = await asyncio.to_thread(self.store.run, self.due, c, source)
                 async with asyncio.TaskGroup() as group:
                     for item in items:
-                        group.create_task(self.request(c, *item))
+                        group.create_task(self.request(c, *item, background=True))
                 await asyncio.to_thread(self.drain, c)
             except Exception as exc:
                 LOG.warning("Steam sync deferred (%s)", type(exc).__name__)
-            await asyncio.sleep(self.pace["web"].interval if items else 5)
+            host = sync.HOST.get(source, "web")
+            await asyncio.sleep(self.pace[host].interval if items else 5)
 
     async def observe(self):
         c = self.connection

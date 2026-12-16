@@ -137,7 +137,7 @@ ColumnLayout {
                 objectName: "steamWishSync"
                 text: "Только список"
                 glyph: "arrows-clockwise"
-                enabled: !steam.busy
+                enabled: !steam.primaryBusy && !steam.pending.save
                 onClicked: steam.sync("wishlist")
             }
             SteamButton {
@@ -145,7 +145,7 @@ ColumnLayout {
                 objectName: "steamStoreSync"
                 text: "Обновить цену"
                 variant: "primary"
-                enabled: !steam.busy
+                enabled: !steam.primaryBusy && !steam.pending.save
                 onClicked: steam.sync("store", steam.wish.metadata.app_id)
             }
             SteamButton {
@@ -166,6 +166,11 @@ ColumnLayout {
             objectName: "steamRateNote"
             text: (!wishlist.rate && steam.rateIssue) || (!!steam.wish && steam.profile.country === "KZ" && steam.fx.state === "available" && Date.parse(steam.fx.quote.valid_until) > steam.clock ? "≈ ₽ — оценка для бюджета. Сумма списания может отличаться." : "")
         }
+    }
+    SteamNote {
+        objectName: "steamWishPriceFreshness"
+        visible: !!steam.wish && !!steam.profile.store
+        text: S.priceFreshness(steam.wish, wishlist.result?.panel?.prices?.[steam.wishKey], false)
     }
     SteamFx {
         visible: wishlist.rate
@@ -269,6 +274,14 @@ ColumnLayout {
                     }
                     Txt {
                         Layout.alignment: Qt.AlignRight
+                        Layout.maximumWidth: steam.compact ? 110 : 180
+                        text: S.priceFreshness(row.modelData, wishlist.result?.panel?.prices?.[row.modelData.metadata.game_key], true)
+                        color: Theme.muted
+                        size: 11
+                        elide: Text.ElideRight
+                    }
+                    Txt {
+                        Layout.alignment: Qt.AlignRight
                         objectName: "steamEstimate"
                         text: S.estimate(row.modelData, steam.fx, steam.clock)
                         visible: !!text
@@ -281,7 +294,7 @@ ColumnLayout {
                     text: steam.wide ? "В Steam" : ""
                     variant: "ghost"
                     hint: "Открыть в Steam"
-                    onClicked: steam.open(row.modelData.metadata.store_url)
+                    onClicked: steam.openSteam(row.modelData.metadata.app_id)
                 }
             }
         }
