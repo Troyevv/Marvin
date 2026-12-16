@@ -497,17 +497,15 @@ class Service:
         # The source exists independently of a publication. Keep the local view out of Gateway reports.
         if not settings["monitoring"] or not settings["steam_briefing"]:
             result["steam"] = {"state": "disabled"}
-        elif steam is None:
-            result["steam"] = {"state": "stopped"}
         else:
             from .briefing_editions import include_steam
 
             try:
-                result["steam"] = steam.briefing_status()
-                if result["report"] and result["report"]["briefing_id"] == result["history"][0]["id"]:
-                    include_steam(self, steam, result)
+                result["steam"] = steam.briefing_status() if steam is not None else {"state": "stopped"}
             except ValueError:
                 result["steam"] = {"state": "unavailable"}
+            if result["report"]:
+                include_steam(self, steam, result)
         page = self.request_history()
         result.update(requests=page["items"], requests_next=page["next"])
         result["last_displayed"] = self.core.run(
