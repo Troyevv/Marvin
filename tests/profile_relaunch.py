@@ -184,6 +184,10 @@ def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, m
                 timeout=35,
             )
             assert not p.snapshot["tunnel"].get("last_remote_request")
+        # Loader readiness is not data readiness: ServerConnection keeps the
+        # route controls disabled until its real catalogue request completes.
+        # Wait for the existing enablement boundary, not a fixed layout delay.
+        wait(lambda: visual_item(w, "connection-route-socks5").isEnabled())
         # The original handler covered only the inner layout, leaving its margins inert.
         before = p.snapshot["tunnel"].get("pid")
         for mode, x, y in [("socks5", 0.03, 0.5), ("direct", 0.5, 0.75), ("http", 0.5, 0.3)]:

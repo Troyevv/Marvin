@@ -19,6 +19,7 @@ from unittest.mock import patch
 
 import httpx
 from PySide6.QtCore import QObject, QPointF, Qt
+from PySide6.QtQml import QQmlExpression, qmlContext
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -48,7 +49,7 @@ class CaptureMarkers(Markers):
         super().apply(plan, step, digest, authorize)
 
 
-def visual_item(window, name):
+def visual_item(window, name, *, timeout=5):
     def walk(item):
         if item.objectName() == name and item.isVisible():
             return item
@@ -57,7 +58,27 @@ def visual_item(window, name):
             if result is not None:
                 return result
 
-    item = walk(window.contentItem())
+    # Children can already be visible during incubation, before their parent's
+    # Component.onCompleted initializes fields, routes and layout. Wait for the
+    # page Loader to publish its item, not just the first matching child.
+    ready = (QQmlExpression(qmlContext(window), window,
+                            "mainLoader.status !== Loader.Loading && overviewPage.status !== Loader.Loading")
+             if window.objectName() == "controlCenter" else None)
+
+    def completed_item():
+        if ready is not None:
+            complete, _ = ready.evaluate()
+            if ready.hasError():
+                raise AssertionError(ready.error().toString())
+            if not complete:
+                return None
+        return walk(window.contentItem())
+
+    deadline = time.monotonic() + timeout
+    item = completed_item()
+    while item is None and time.monotonic() < deadline:
+        QTest.qWait(10)
+        item = completed_item()
     if item is None:
         raise AssertionError("Не найден элемент " + name)
     return item
@@ -67,6 +88,10 @@ def click(window, name, *, item=None, x=0.5, y=0.5):
     if item is None:
         item = visual_item(window, name)
     assert item.isEnabled(), name
+    # Loader.Ready publishes the item before the outer ColumnLayout's queued
+    # polish. Drain that turn before reading scroll extents or click geometry.
+    # qWait(0) processes pending events; it adds no fixed layout delay.
+    QTest.qWait(0)
     point_in_item = QPointF(item.width() * x, item.height() * y)
     parent = item.parentItem()
     while parent is not None:

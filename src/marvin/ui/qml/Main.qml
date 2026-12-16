@@ -614,16 +614,29 @@ ApplicationWindow {
                                 }
                                 Loader {
                                     id: overviewPage
+                                    asynchronous: true
                                     width: parent.width
-                                    active: shell.page === "overview" || shell.page === "briefing"
-                                    visible: shell.page === "overview"
+                                    // Keep the landing page and its navigation context;
+                                    // hidden controls already suspend their motion.
+                                    // Incubate offscreen; only the complete tree participates
+                                    // in the first rendered page layout.
+                                    visible: shell.page === "overview" && status === Loader.Ready
                                     source: "Overview.qml"
                                     onLoaded: if (visible) pageView.enter()
                                 }
                                 Loader {
                                     id: mainLoader
+                                    // Compile off-thread and incubate between frames instead
+                                    // of constructing the entire page in the input handler.
+                                    asynchronous: true
+                                    // Loader parents visual children before publishing item.
+                                    // Do not render those partially incubated cards.
+                                    visible: status === Loader.Ready
                                     width: parent.width
-                                    onLoaded: pageView.enter()
+                                    onLoaded: {
+                                        if (shell.page === "media") item.entered();
+                                        pageView.enter();
+                                    }
                                     source: ({
                                         overview: "",
                                         media: "MediaPage.qml",

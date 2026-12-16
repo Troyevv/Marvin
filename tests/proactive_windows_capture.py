@@ -99,6 +99,10 @@ def capture(dest):
     with (
         tempfile.TemporaryDirectory() as directory,
         patch.object(RuntimePanel, "tick", lambda self: None),
+        # Display fixtures must neither register a desktop-wide hotkey nor inherit
+        # a conflict from another application. Native hotkeys have their own suite.
+        patch("marvin.ui.panel.EmergencyKey.install", return_value=""),
+        patch("marvin.ui.media.Shortcut.set", side_effect=lambda value: value),
     ):
         access = LocalAccess()
         access.module("dot", True)
@@ -373,7 +377,10 @@ def capture(dest):
                 win.go("overview","",0)
                 QTest.qWait(240)
                 subtitle = visual_item(win,"assistantTaskDescription")
-                assert subtitle.property("visible") and subtitle.property("text") == "Анализ накопителей  ·  ещё 1"
+                assert subtitle.property("visible") and subtitle.property("text") == "Анализ накопителей  ·  ещё 1", (
+                    subtitle.property("visible"), subtitle.property("text"),
+                    visual_item(win, "assistantSurface").property("stateKey"), panel.state.get("counts"),
+                    panel.problem, panel.state.get("pending_operation"))
                 for key, value in (("cpu",18), ("ram",46), ("gpu",None)):
                     meter = visual_item(win, "resource-" + key)
                     if value is None:
@@ -488,8 +495,14 @@ def capture(dest):
                 win.resize(1920,1080)
                 QTest.qWait(150)
                 def hidden(name):
+                    # These toggles and the fixture's callbacks are synchronous.
+                    # Establish the page boundary and flush queued bindings before
+                    # checking absence; do not spend a positive-lookup timeout on
+                    # every correctly hidden control. Positive lookups retain 5 s.
+                    visual_item(win, "dotMonitoring")
+                    QTest.qWait(0)
                     try:
-                        visual_item(win,name)
+                        visual_item(win, name, timeout=0)
                     except AssertionError:
                         return True
                     return False

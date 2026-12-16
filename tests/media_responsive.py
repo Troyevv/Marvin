@@ -9,17 +9,10 @@ from unittest.mock import Mock, patch
 from PySide6.QtCore import Qt, QSize
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
+from control_center_capture import visual_item
 from marvin.mcp.access import LocalAccess
 from marvin.pr_testing.isolation import MARKER
 from marvin.ui.panel import RuntimePanel
-
-
-def find(root, name):
-    if root.objectName() == name and root.isVisible():
-        return root
-    for child in root.childItems():
-        if result := find(child, name):
-            return result
 
 
 def exercise(panel, output):
@@ -34,12 +27,10 @@ def exercise(panel, output):
     w.resize(1268,924)
     w.go("media","",0)
     wait = QTest.qWait
-    wait(230)
 
     def item(name):
-        found = find(w.contentItem(),name)
-        assert found, name
-        return found
+        # Incubation is frame-driven, not a fixed 230 ms layout delay.
+        return visual_item(w, name)
 
     def inside(name):
         obj = item(name)
@@ -54,6 +45,9 @@ def exercise(panel, output):
 
     def bottom(name):
         scroll=item(name)
+        # Repeater/Column geometry is finalized by queued polish, not by
+        # receiving the profiles signal. Drain events before deriving the end.
+        wait(0)
         scroll.setProperty("contentY",max(0,scroll.property("contentHeight")-scroll.height()))
         wait(65)
 
@@ -94,7 +88,13 @@ def exercise(panel, output):
             panel.media.results.emit(dict(history=recent))
             wait(430)
             assert not item("mediaTrackTitle").property("truncated")
-            assert item("mediaRecent").property("columns")<=2
+            recent_grid = item("mediaRecent")
+            # The long-title layout supports up to three columns on a wide
+            # desktop; validate its width breakpoint, not a 1920px host limit.
+            assert recent_grid.property("longer")
+            room = item("mediaSurface").property("room")
+            expected_columns = max(1, min(len(recent), 3, int((room + recent_grid.property("spacing")) / 420)))
+            assert recent_grid.property("columns") == expected_columns, (room, expected_columns)
             shot("title")
             bottom("pageScroll")
             shot("recent")
@@ -284,7 +284,11 @@ if __name__=="__main__":
     app=QApplication([])
     folder=Path(sys.argv[1])
     folder.mkdir(exist_ok=True,parents=True)
-    with tempfile.TemporaryDirectory() as tmp, patch.object(RuntimePanel,"request"):
+    with (tempfile.TemporaryDirectory() as tmp, patch.object(RuntimePanel,"request"),
+          # Layout fixtures must not register desktop-wide hotkeys or inherit
+          # another application's warning banner. Native hotkeys have a suite.
+          patch("marvin.ui.panel.EmergencyKey.install", return_value=""),
+          patch("marvin.ui.media.Shortcut.set", side_effect=lambda value: value)):
         version=os.environ.get("GITHUB_RUN_NUMBER","773")
         (Path(tmp)/MARKER).write_text('{"pr":225,"version":"acceptance.'+version+'"}')
         panel=RuntimePanel(Mock(),LocalAccess(),Path(tmp),Mock(),Mock(),"a"*64)
