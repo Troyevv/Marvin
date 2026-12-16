@@ -3,6 +3,7 @@ import argparse
 import json
 import math
 from pathlib import Path
+import re
 import statistics
 
 
@@ -33,7 +34,10 @@ def summarize(directory):
         resources = json.loads((directory / f"{theme}-resources.json").read_text())
         samples = resources["samples"]
         ui_pid = next(row["pid"] for row in rows if row["kind"] == "constructed")
-        runtime_pid = samples[0]["pid"]
+        # Windows venv python.exe is a small redirector process, not runtime.
+        # Use the production bootstrap's PID rather than the Popen wrapper PID.
+        runtime_log = (directory / f"{theme}-runtime.log").read_text(encoding="utf-8", errors="replace")
+        runtime_pid = int(re.search(r"Runtime started pid=(\d+)", runtime_log).group(1))
         output["exit"] = resources["exit"]
         # Per-process counters are cumulative. Normalize against all logical
         # processors only when a CPU count is explicitly supplied by the caller.
