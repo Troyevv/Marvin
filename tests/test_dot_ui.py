@@ -266,6 +266,11 @@ def exercise():
                 assert not panel.access.live["steam_wishlist_read"].value
                 choose("steam_news_read", 0)
                 assert not panel.access.live["steam_news_read"].value
+                choose("steam_wishlist_read", 2)
+                assert panel.access.require("steam_wishlist_read")
+                assert not panel.access.live["steam_news_read"].value
+                choose("steam_wishlist_read", 0)
+                assert not panel.access.live["steam_wishlist_read"].value
                 window.setProperty("initiativeSection", 0)
                 panel.dot_data.pop("initiative")
                 panel.dot_data.pop("subscribed")

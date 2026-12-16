@@ -226,6 +226,12 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         self.access.set_policy(NEWS, "session")
         self.assertEqual(view()["state"], "not_observed")
         self.assertFalse(any("count" in row for row in view()["rows"] if row["name"] != "news"))
+        # No explicit interests and no right to derive targets from private lists.
+        self.service.connection = self.c.model_copy(
+            update={"profile": self.c.profile.model_copy(update={"interests": ()})}
+        )
+        self.assertEqual(view()["state"], "not_observed")
+        self.assertIn({"name": "news", "state": "not_observed"}, view()["rows"])
 
     async def test_dot_upgrade_preserves_consent_and_revokes_old_steam_event(self):
         from marvin.core.contract import Catalog
