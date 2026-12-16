@@ -38,11 +38,19 @@ from .core.storage import SCHEMAS, Outbox, PermissionJournal, Store
 from .core.tunnel import Tunnel
 from .mcp.access import LocalAccess
 from .mcp.fixture import Fixture
+from .mcp.listener import GatewayServer
 from .mcp.probe import Probe, create_server
 from .mcp.window import ProbeWindow
 from .ui.panel import run_panel
 
 logger = logging.getLogger(__name__)
+
+
+class RuntimeFormatter(logging.Formatter):
+    def format(self, record):
+        # HTTPX renders the full redirect target. HTTPStatusError repeats it
+        # in tracebacks, so sanitize the final text for both output handlers.
+        return re.sub(r"(?i)(https?://[^\s?<>]+)\?[^\s<>]*", r"\1?[redacted]", super().format(record))
 
 
 class PanelHost:
@@ -121,6 +129,8 @@ class Management:
         self.cancel = threading.Event()
         self.wake_monitor = asyncio.Event()
         self.observed = None
+        self.gateway_check = None
+        self.gateway_lock = asyncio.Lock()
 
     def connect(self, *, verified=False):
         if self.settings.connect_at_start and not self.catalogue.connected_mode:
@@ -142,9 +152,14 @@ class Management:
         self.windows.access.invalidate_tickets()
         if getattr(self, "requests", None):
             self.requests.server_mode(connected)
+        # A standalone catalogue can switch routes without hosting HTTP.
+        if self.server is not None:
+            self.setup.local_ready = False
         if connected:
             await self.disconnect()
         else:
+            if self.server is not None:
+                await self.refresh_gateway()
             self.connect()
 
     async def supervise(self, verified=False):
@@ -225,6 +240,10 @@ class Management:
                 state = await asyncio.to_thread(self.tunnel.status, cmd.settings)
                 if (self.tunnel.child is child and state["channel"] == "connected" and not state["error"]
                         and state["client_readiness"] != "not_ready" and not self.trial_cancel.is_set()):
+                    if (not await self.refresh_gateway() or self.trial_cancel.is_set()
+                            or self.tunnel.child is not child or child.poll() is not None):
+                        self.trial_status = {"state": "error", "message": "Проверка локального MCP Gateway не пройдена."}
+                        return
                     self.observed = state
                     mark("reused")
                     self.trial_status = {"state": "succeeded"}
@@ -251,21 +270,18 @@ class Management:
                 if probe is None:
                     # Local list_tools does not depend on the long poll. Tool calls
                     # remain blocked until both checks and publication succeed.
-                    self.setup.local_ready = False
                     probe = asyncio.create_task(Management.verify_gateway(self))
                 if state["channel"] == "connected":
                     mark("remote")
                     if "first_poll_ms" in state:
                         self.connection_timing["first_poll_ms"] = state["first_poll_ms"]
                     self.trial_status["stage"] = "Проверяем инструменты локального MCP Gateway…"
-                    self.setup.local_ready = await probe
-                    if not self.setup.local_ready:
+                    if not await probe or not self.gateway_ready():
                         raise ValueError("Проверка инструментов Marvin не прошла.")
                     break
                 if probe.done():
                     if not probe.result():
                         raise ValueError("Проверка инструментов Marvin не прошла.")
-                    self.setup.local_ready = True
                 if time.monotonic() >= until:
                     if state.get("control_plane") == "unknown/starting":
                         raise ValueError(state.get("stage") or "Клиент не начал опрос OpenAI.")
@@ -327,12 +343,46 @@ class Management:
     async def verify_gateway(self):
         mark("gateway_begin")
         try:
-            async with asyncio.timeout(5):
-                return await self.setup.probe(self.tunnel.port)
+            async with asyncio.timeout(5), self.gateway_lock:
+                # A failed accept may coincide with the connection wizard.
+                # Serialize publication so an older failure cannot undo recovery.
+                self.setup.local_ready = await self.setup.probe(self.tunnel.port)
+                return self.setup.local_ready
         except Exception as exc:
+            self.setup.local_ready = False
+            cause = exc
+            while isinstance(cause, BaseExceptionGroup):
+                cause = cause.exceptions[0]
+            if isinstance(cause.__cause__, OSError):
+                cause = cause.__cause__
+            logger.warning("Gateway probe failed port=%s error=%s code=%s", self.tunnel.port,
+                           type(cause).__name__, getattr(cause, "winerror", None))
             raise ValueError("Локальный MCP Gateway не ответил на проверку инструментов.") from exc
         finally:
             mark("gateway_end")
+
+    async def refresh_gateway(self):
+        try:
+            return await self.verify_gateway()
+        except ValueError:
+            return False
+
+    def recover_gateway(self):
+        self.setup.local_ready = False
+        if self.closing or self.maintenance or self.catalogue.connected_mode:
+            return
+        if not self.gateway_check or self.gateway_check.done():
+            self.gateway_check = asyncio.create_task(self.check_recovery())
+
+    async def check_recovery(self):
+        ready = await self.refresh_gateway()
+        logger.info("Gateway recovery pid=%d port=%d failures=%d ready=%s",
+                    os.getpid(), self.tunnel.port, self.server.failures, self.gateway_ready())
+        return ready
+
+    def gateway_ready(self):
+        return (self.server.started and self.server.accepting and not self.server.should_exit
+                and not self.maintenance and not self.catalogue.connected_mode and self.setup.local_ready)
 
     def connection_view(self):
         # A save must not wait for the operations centre, history or module snapshots.
@@ -340,7 +390,10 @@ class Management:
         if self.tunnel.testing or (self.connecting and not self.observed):
             stage = self.trial_status.get("stage") or self.tunnel.stage or "Запускаем tunnel-client…"
             tunnel.update(channel="connecting", phase="connecting", stage=stage, retry_seconds=None)
-        return {"tunnel": tunnel, "connection_check": dict(self.trial_status), "onboarding": self.setup.view(),
+        elif tunnel["channel"] == "connected" and not self.gateway_ready():
+            tunnel.update(channel="degraded", phase="degraded", error="Локальный MCP Gateway недоступен.")
+        onboarding = dict(self.setup.view(), local_ready=self.gateway_ready())
+        return {"tunnel": tunnel, "connection_check": dict(self.trial_status), "onboarding": onboarding,
                 "settings": self.settings.model_dump(), "connection_timing": dict(self.connection_timing)}
 
     async def configure(self, settings):
@@ -685,14 +738,14 @@ class Management:
                 last_diagnostic = getattr(self.registry.modules.get("system"), "dashboard_snapshot", None)
                 modules = [self.module_status(m) for m in self.registry.modules.values()]
                 ui_pid = self.windows.current.process.pid if self.windows.is_alive() else None
-                listening = self.server.started and not self.server.should_exit
+                listening = self.gateway_ready()
                 retention = await asyncio.to_thread(history.settings)
                 view = self.connection_view()
                 if self.observed is None and not self.tunnel.testing and not self.connecting:
                     view["tunnel"] = await asyncio.to_thread(self.tunnel.status, self.settings)
                 tunnel = view["tunnel"]
                 return {
-                    "updates": self.updates.snapshot(listening, bool(ui_pid), modules, tunnel),
+                    "updates": self.updates.snapshot(listening or self.catalogue.connected_mode, bool(ui_pid), modules, tunnel),
                     "retention": retention,
                     "storage": sizes,
                     **view,
@@ -983,18 +1036,13 @@ class Management:
                 if cmd.action == "restart":
                     await asyncio.to_thread(self.setup.restart)
                 if cmd.action in {"probe", "local"}:
-                    self.setup.local_ready = False
-                    try:
-                        async with asyncio.timeout(5):
-                            self.setup.local_ready = await self.setup.probe(self.tunnel.port)
-                    except Exception:
-                        pass
-                    if not self.setup.local_ready:
+                    if not await self.refresh_gateway():
                         raise ValueError("Сервер Marvin не ответил. Повторите проверку.")
                 if cmd.action == "confirm":
                     if self.tunnel.check_result != "succeeded":
                         raise ValueError("Сначала получите ответ Marvin в чате.")
-                    self.setup.local_ready = True
+                    if not self.gateway_ready():
+                        raise ValueError("Локальный MCP Gateway недоступен.")
                     await asyncio.to_thread(self.setup.save, "ready", "connected")
                 elif cmd.action == "local":
                     self.trial_cancel.set()
@@ -1063,11 +1111,12 @@ async def run(profile, headless, port):
         else:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind(("127.0.0.1", port))
-        listener.listen()
+        port = listener.getsockname()[1]
         if not os.environ.get("MARVIN_UPDATE_PROBE"):
             await asyncio.to_thread(recover_connection, profile)
         installed = user_profile(profile)
-        if installed:
+        from .pr_testing.isolation import is_test_profile
+        if installed or is_test_profile(profile):
             os.environ.pop("CONTROL_PLANE_API_KEY", None)
         setup = Onboarding(profile, first_open=installed and not os.environ.get("MARVIN_UPDATE_PROBE"))
         from .system.file_analytics_migration import preflight_legacy_index, retire_legacy_index, cleanup_retired_index
@@ -1154,10 +1203,10 @@ async def run(profile, headless, port):
             finally:
                 management.active_requests -= 1
 
-        server = uvicorn.Server(
+        server = GatewayServer(
             uvicorn.Config(
                 protected_app, log_level="warning", access_log=False, timeout_graceful_shutdown=4
-            )
+            ), listener
         )
         saved = await asyncio.to_thread(registry.settings)
         async def start_modules():
@@ -1192,7 +1241,7 @@ async def run(profile, headless, port):
         management.components.explicit_install = installed and setup.progress.mode != "existing"
         stack.push_async_callback(management.cancel_trial)
         ipc_server = ipc.Server(profile, management.handle)
-        serving = asyncio.create_task(server.serve(sockets=[listener]))
+        serving = asyncio.create_task(server.serve_gateway(management.recover_gateway))
         try:
             while not server.started and not serving.done():
                 await asyncio.sleep(0.02)
@@ -1210,6 +1259,8 @@ async def run(profile, headless, port):
                 await start_modules()
                 management.probe_nonce = None
                 management.maintenance = False
+            if not management.catalogue.connected_mode:
+                await management.refresh_gateway()
             # A trial runtime starts before commit and can still see the result
             # of an earlier rollback. Read the coordinator's durable result now.
             if "media" in stores:
@@ -1240,12 +1291,16 @@ async def run(profile, headless, port):
                 requests.proactive.signal()
             if not headless:
                 management.components.start()
-            logger.info("Runtime ready; SQLite %s", pysqlite3.sqlite_version)
+            logger.info("Runtime started pid=%d port=%d gateway_ready=%s SQLite %s",
+                        os.getpid(), port, management.gateway_ready(), pysqlite3.sqlite_version)
             await serving
         finally:
             access.configure(set())
             management.closing = True
             server.should_exit = True
+            if management.gateway_check:
+                management.gateway_check.cancel()
+                await asyncio.gather(management.gateway_check, return_exceptions=True)
             await serving
             # A caller timeout must not tear down storage while its native operation is in flight.
             async with management.active:
@@ -1457,11 +1512,12 @@ def main():
         handler = RotatingFileHandler(
             profile / "runtime.log", maxBytes=512000, backupCount=3, encoding="utf8"
         )
-        logging.basicConfig(
-            level=logging.INFO,
-            handlers=[handler, logging.StreamHandler()],
-            format="%(asctime)s %(levelname)s %(message)s",
-        )
+        formatter = RuntimeFormatter("%(asctime)s %(levelname)s %(message)s")
+        console = logging.StreamHandler()
+        for output in (handler, console):
+            output.setFormatter(formatter)
+        logging.basicConfig(level=logging.INFO, handlers=[handler, console])
+        logging.getLogger("httpx").setLevel(logging.WARNING)
         if args.restore:
             name, backup = args.restore
             if name not in SCHEMAS or not re.fullmatch(
