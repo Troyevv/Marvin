@@ -6,7 +6,7 @@ GridLayout {
     id: historyBox
     objectName: "steamHistory"
     Layout.fillWidth: true
-    columns: steam.wide && (!!price || points.length > 0) ? 2 : 1
+    columns: width >= 880 && (!!price || points.length > 0) ? 2 : 1
     columnSpacing: 12
     rowSpacing: 12
     readonly property var info: steam.dataSet.history?.data

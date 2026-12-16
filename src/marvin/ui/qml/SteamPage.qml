@@ -87,7 +87,7 @@ ColumnLayout {
         let owner = item;
         const areas = [];
         while (owner && owner !== steam) {
-            if (owner instanceof ListView)
+            if (owner instanceof ListView || owner instanceof GridView)
                 areas.push(owner);
             owner = owner.parent;
         }
@@ -624,36 +624,30 @@ ColumnLayout {
             variant: "link"
             onClicked: shell.go("modules", steam.fromDot ? "dot" : "")
         }
-        SteamNote {
-            text: steam.compact ? "" : " /  Steam"
+        Tile {
+            visible: !steam.compact
+            glyph: "media-games"
+            implicitWidth: 30
+            implicitHeight: 30
         }
-        Item {
-            Layout.fillWidth: true
+        SteamTitle {
+            visible: !steam.compact || !steam.connected
+            text: "Marvin Steam"
+            size: 22
         }
         Choice {
             visible: steam.compact && steam.connected
-            Layout.preferredWidth: Math.min(188, steam.width * .57)
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
             model: S.tabs
             currentIndex: steam.tab
             enabled: steam.detail !== "setup"
             onActivated: i => steam.go(i)
         }
-    }
-    RowLayout {
-        visible: !steam.compact || !steam.connected
-        Layout.fillWidth: true
-        Tile {
-            glyph: "media-games"
-            implicitWidth: 38
-            implicitHeight: 38
-        }
-        SteamTitle {
-            text: "Marvin Steam"
-            size: steam.compact ? 19 : 26
-        }
         Badge {
-            text: steam.mod.paused ? "Пауза" : !steam.running ? "Выключен" : steam.connected ? "Профиль настроен" : "Подключение"
-            ink: steam.connected ? Theme.green : Theme.muted
+            visible: !steam.compact || !steam.connected
+            text: steam.mod.paused ? "Пауза" : !steam.running ? "Выключен" : steam.connected ? "Подключён" : "Подключение"
+            ink: steam.connected && steam.running ? Theme.green : Theme.muted
         }
     }
     Tabs {
@@ -698,7 +692,7 @@ ColumnLayout {
         }
     }
     SteamPopulation {
-        visible: steam.connected && steam.running && (steam.loadingGames || (!steam.detail && [0, 1, 2, 6].includes(steam.tab) && !!(steam.profile.library || steam.profile.wishlist)))
+        visible: steam.connected && steam.running && (steam.loadingGames || steam.confirmLoad)
     }
     Card {
         border.width: 0
@@ -749,4 +743,8 @@ ColumnLayout {
             duration: Theme.motion(body, true)
         }
     }
+    SteamPopulation {
+        visible: steam.connected && steam.running && !steam.loadingGames && !steam.confirmLoad && !steam.detail && [0, 1, 2, 6].includes(steam.tab) && !!(steam.profile.library || steam.profile.wishlist)
+    }
+
 }

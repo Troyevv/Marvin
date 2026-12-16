@@ -5,7 +5,7 @@ import "Steam.js" as S
 ColumnLayout {
     id: detailPage
     objectName: "steamGame"
-    spacing: 12
+    spacing: 20
     readonly property var meta: steam.game.metadata
     readonly property var lib: steam.game.library
     readonly property var ach: steam.game.achievements
@@ -13,42 +13,76 @@ ColumnLayout {
     readonly property double appId: Number(steam.gameKey.slice(6))
     readonly property var categories: S.labels(meta?.categories.value)
     property bool allCategories: false
-    SteamCover {
+    GridLayout {
         Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        hero: true
-        implicitHeight: Math.max(!url ? 124 : steam.compact ? 180 : steam.showAchievements ? 198 : 248, titleBox.implicitHeight + 40)
-        large: steam.artFor(steam.gameKey, "game")
-        url: detailPage.meta?.cover_url.value || ""
-        ColumnLayout {
-            id: titleBox
-            anchors.left: parent.left
-            width: steam.compact ? parent.width - 36 : parent.width * .52
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.margins: steam.compact ? 18 : 30
-            spacing: 7
-            SteamButton {
-                text: "К разделу «" + S.tabs[steam.tab] + "»"
-                variant: "link"
-                glyph: "caret-left"
-                onClicked: steam.back()
-            }
-            SteamNote {
-                text: detailPage.lib ? "В библиотеке" + (detailPage.lib.installed.value == null ? "" : detailPage.lib.installed.value ? " · Установлена" : " · Не установлена") : ""
-            }
-            SteamTitle {
-                text: detailPage.meta ? S.title(detailPage.meta) : "Игра Steam · " + detailPage.appId
-                size: steam.compact ? 25 : 40
-            }
-            SteamNote {
-                text: S.tags(detailPage.meta?.genres.value)
-            }
-            Badge {
-                visible: !!steam.current
-                text: "●  Сейчас в игре"
-                ink: Theme.green
+        columns: steam.wide ? 2 : 1
+        columnSpacing: 20
+        rowSpacing: 14
+        SteamCover {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            hero: true
+            Layout.preferredWidth: 900
+            Layout.fillHeight: true
+            implicitHeight: Math.max(steam.compact ? 164 : 240, titleBox.implicitHeight + 40)
+            large: steam.artFor(steam.gameKey, "game")
+            url: detailPage.meta?.cover_url.value || ""
+            ColumnLayout {
+                id: titleBox
+                anchors.left: parent.left
+                width: parent.width - (steam.compact ? 36 : 48)
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.margins: steam.compact ? 18 : 24
+                spacing: 7
+                SteamButton {
+                    text: "К разделу «" + S.tabs[steam.tab] + "»"
+                    variant: "link"
+                    glyph: "caret-left"
+                    onClicked: steam.back()
+                }
+                SteamNote {
+                    text: detailPage.lib ? "В библиотеке" + (detailPage.lib.installed.value == null ? "" : detailPage.lib.installed.value ? " · Установлена" : " · Не установлена") : ""
+                }
+                SteamTitle {
+                    text: detailPage.meta ? S.title(detailPage.meta) : "Игра Steam · " + detailPage.appId
+                    size: steam.compact ? 25 : 40
+                }
+                SteamNote {
+                    text: S.tags(detailPage.meta?.genres.value)
+                }
+                Badge {
+                    visible: !!steam.current
+                    text: "●  Сейчас в игре"
+                    ink: Theme.green
+                }
             }
         }
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 520
+            Layout.minimumWidth: 0
+            spacing: 10
+            SteamNote { text: "ВИТРИНА · " + S.countries[S.regions.indexOf(steam.profile.country)]; font.letterSpacing: 1; size: 12 }
+            SteamPriceBlock {
+                entry: steam.game
+                projection: steam.dataSet.game?.panel?.prices?.[steam.gameKey]
+                fx: steam.dataSet.game?.display_fx || ({})
+                estimateName: "steamGameEstimate"
+                freshnessName: "steamGamePriceFreshness"
+            }
+            SteamNote { text: steam.game.price?.value ? steam.rateIssue : "" }
+            SteamNote { text: !steam.profile.store ? "Витрина отключена" : steam.game.metadata?.availability?.value === "released_unknown_price" ? "Steam не указал цену для выбранного региона." : "" }
+            SteamButton {
+                visible: !!steam.profile.store && !!steam.game.price?.value
+                text: "История цены"
+                variant: "link"
+                onClicked: steam.selectWish(steam.gameKey)
+            }
+        }
+    }
+    SteamHistory {
+        id: history
+        visible: steam.gameKey === steam.wishKey && !!steam.profile.store
     }
     SteamNote {
         text: steam.pending.game ? "Читаем карточку…" : steam.dataSet.game?.error || ""
@@ -294,79 +328,7 @@ ColumnLayout {
                     text: !steam.profile.store ? "Витрина отключена" : S.status(steam.dataSet.game?.sources?.slice(detailPage.lib ? 1 : 0).filter(s => s.source === "steam_store"))
                 }
             }
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                Layout.preferredWidth: 430
-                spacing: 12
-                Flow {
-                    visible: !!steam.profile.store
-                    Layout.fillWidth: true
-                    spacing: 12
-                    Txt {
-                        visible: !!steam.game.price?.value?.discount_pct && !!steam.game.price?.value?.reference
-                        font.strikeout: true
-                        text: S.money(steam.game.price?.value?.reference)
-                        color: Theme.muted
-                        size: 17
-                    }
-                    Txt {
-                        size: 22
-                        color: steam.game.price?.value?.discount_pct ? Theme.green : Theme.text
-                        strong: true
-                        text: S.priceLabel(steam.game)
-                    }
-                    Badge {
-                        visible: !!steam.game.price?.value?.discount_pct
-                        text: "−" + (steam.game.price?.value?.discount_pct || 0) + " %"
-                        ink: Theme.green
-                    }
-                    Txt {
-                        objectName: "steamGameEstimate"
-                        text: S.estimate(steam.game, steam.dataSet.game?.display_fx, steam.clock)
-                        color: Theme.muted
-                    }
-                }
-                SteamNote {
-                    objectName: "steamGamePriceFreshness"
-                    visible: !!steam.profile.store
-                    text: S.priceFreshness(steam.game, steam.dataSet.game?.panel?.prices?.[steam.gameKey], false)
-                }
-                SteamNote {
-                    text: steam.game.price?.value ? steam.rateIssue : ""
-                }
-                SteamNote {
-                    text: steam.profile.store && steam.game.metadata?.availability?.value === "released_unknown_price" ? "Steam не указал цену для выбранного региона." : ""
-                }
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: 7
-                    SteamButton {
-                        text: "В Steam"
-                        variant: "primary"
-                        glyph: "arrow-square-out"
-                        onClicked: steam.openSteam(detailPage.appId)
-                    }
-                    SteamButton {
-                        visible: !!steam.profile.store
-                        text: steam.primaryBusy ? "Проверяем цену…" : "Обновить цену"
-                        enabled: !steam.primaryBusy && !steam.pending.save
-                        onClicked: steam.sync("store", detailPage.appId)
-                    }
-                    SteamButton {
-                        visible: !!steam.profile.store && !!steam.game.price?.value
-                        text: "История цены"
-                        variant: "link"
-                        onClicked: {
-                            steam.selectWish(steam.gameKey);
-                        }
-                    }
-                }
-            }
+
         }
-    }
-    SteamHistory {
-        id: history
-        visible: steam.gameKey === steam.wishKey && !!steam.profile.store
     }
 }
