@@ -14,6 +14,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from control_center_capture import visual_item
+from marvin.core.config import Route, Settings
 from marvin.mcp.access import LocalAccess
 from marvin.ui.panel import RuntimePanel
 
@@ -31,6 +32,8 @@ class NavigationTests(unittest.TestCase):
         panel = RuntimePanel(Mock(), LocalAccess(), profile, Mock(), Mock(), "a" * 64)
         self.addCleanup(panel.close)
         panel.timer.stop()
+        # Keep the proxy disclosure visible for the data-readiness assertion.
+        panel.snapshot["settings"] = Settings(route=Route(mode="socks5", host="127.0.0.1", port=1)).model_dump()
         window = panel.window
         window.setProperty("firstExposure", False)
         window.setProperty("booting", False)
@@ -95,6 +98,18 @@ class NavigationTests(unittest.TestCase):
             visual_item(window, "connection-tunnelId")
             self.assertTrue(value("mainLoader.status === Loader.Ready"))
             self.assertTrue(value("mainLoader.item !== null"))
+            # A fully incubated page may still await real data. Preserve the
+            # product's disabled boundary; do not make visual_item imply enabled.
+            route = visual_item(window, "connection-route-socks5")
+            self.assertFalse(route.isEnabled())
+            request = next(call for call in reversed(panel.request.call_args_list)
+                           if call.args[0] == "server_refresh")
+            callback = request.args[2]
+            QTimer.singleShot(30, lambda: callback({"connected_mode": False, "generation": 0, "page": 0}))
+            deadline = time.monotonic() + 2
+            while not route.isEnabled() and time.monotonic() < deadline:
+                QTest.qWait(10)
+            self.assertTrue(route.isEnabled())
             window.go("overview", "", 0)
 
 
