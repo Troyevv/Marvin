@@ -57,7 +57,13 @@ def visual_item(window, name):
             if result is not None:
                 return result
 
+    # Navigation now incubates pages between frames. Wait for the actual
+    # control, not a fixed sleep or just the shell's already-updated route.
+    deadline = time.monotonic() + 5
     item = walk(window.contentItem())
+    while item is None and time.monotonic() < deadline:
+        QTest.qWait(10)
+        item = walk(window.contentItem())
     if item is None:
         raise AssertionError("Не найден элемент " + name)
     return item

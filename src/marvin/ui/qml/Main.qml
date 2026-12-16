@@ -614,6 +614,7 @@ ApplicationWindow {
                                 }
                                 Loader {
                                     id: overviewPage
+                                    asynchronous: true
                                     width: parent.width
                                     active: shell.page === "overview" || shell.page === "briefing"
                                     visible: shell.page === "overview"
@@ -622,6 +623,9 @@ ApplicationWindow {
                                 }
                                 Loader {
                                     id: mainLoader
+                                    // Compile off-thread and incubate between frames instead
+                                    // of constructing the entire page in the input handler.
+                                    asynchronous: true
                                     width: parent.width
                                     onLoaded: pageView.enter()
                                     source: ({
