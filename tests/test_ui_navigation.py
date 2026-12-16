@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QObject, QTimer
-from PySide6.QtQml import QQmlExpression, qmlContext
+from PySide6.QtQml import QQmlExpression, QQmlIncubationController, qmlContext
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -20,6 +20,67 @@ from marvin.ui.panel import RuntimePanel
 
 
 class NavigationTests(unittest.TestCase):
+    def test_incubating_pages_are_not_published(self):
+        if __name__ != "__main__":
+            subprocess.run([sys.executable, __file__, self.id().split(".", 1)[1]],
+                           check=True, env=dict(os.environ, QT_QPA_PLATFORM="offscreen",
+                                                QT_QUICK_BACKEND="software"))
+            return
+        app = QApplication.instance() or QApplication([])
+        profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(RuntimePanel, "request"))
+        panel = RuntimePanel(Mock(), LocalAccess(), profile, Mock(), Mock(), "a" * 64)
+        self.addCleanup(panel.close)
+        panel.timer.stop()
+        window = panel.window
+        window.setProperty("firstExposure", False)
+        window.setProperty("booting", False)
+        window.show()
+
+        def value(expression):
+            query = QQmlExpression(qmlContext(window), window, expression)
+            result, undefined = query.evaluate()
+            self.assertFalse(query.hasError(), query.error().toString())
+            self.assertFalse(undefined, expression)
+            return result
+
+        # Own the incubation budget so partial object construction is observable
+        # independently of machine speed. Never force synchronous completion.
+        previous = panel.engine.incubationController()
+        controller = QQmlIncubationController()
+        panel.engine.setIncubationController(controller)
+        try:
+            if value("overviewPage.status === Loader.Loading"):
+                self.assertFalse(value("overviewPage.visible"))
+            for theme in ("marvin", "covas"):
+                panel.preference("assistant", theme)
+                for animations in (True, False):
+                    panel.preference("animations", animations)
+                    window.go("overview", "", 0)
+                    QTest.qWait(0)
+                    window.go("modules", "system", 0)
+                    self.assertTrue(value("mainLoader.asynchronous"))
+                    deadline = time.monotonic() + 5
+                    partial = False
+                    while value("mainLoader.status !== Loader.Ready") and time.monotonic() < deadline:
+                        controller.incubateFor(0)
+                        if value("mainLoader.status === Loader.Loading && mainLoader.children.length > 0"):
+                            partial = True
+                            self.assertFalse(value("mainLoader.visible"), (theme, animations))
+                        QTest.qWait(0)
+                    self.assertTrue(partial, "did not exercise partial incubation")
+                    self.assertTrue(value("mainLoader.status === Loader.Ready"))
+                    self.assertTrue(value("mainLoader.visible"))
+                    self.assertTrue(value('mainLoader.item.objectName === "moduleDetail"'))
+                    # Return to the retained Overview without incubating it again.
+                    window.go("overview", "", 0)
+                    while value("overviewPage.status !== Loader.Ready") and time.monotonic() < deadline:
+                        controller.incubateFor(0)
+                        QTest.qWait(0)
+                    self.assertTrue(value("overviewPage.visible"))
+        finally:
+            panel.engine.setIncubationController(previous)
+
     def test_navigation_yields_and_discards_obsolete_pages(self):
         if __name__ != "__main__":
             subprocess.run([sys.executable, __file__, self.id().split(".", 1)[1]],

@@ -618,7 +618,9 @@ ApplicationWindow {
                                     width: parent.width
                                     // Keep the landing page and its navigation context;
                                     // hidden controls already suspend their motion.
-                                    visible: shell.page === "overview"
+                                    // Incubate offscreen; only the complete tree participates
+                                    // in the first rendered page layout.
+                                    visible: shell.page === "overview" && status === Loader.Ready
                                     source: "Overview.qml"
                                     onLoaded: if (visible) pageView.enter()
                                 }
@@ -627,6 +629,9 @@ ApplicationWindow {
                                     // Compile off-thread and incubate between frames instead
                                     // of constructing the entire page in the input handler.
                                     asynchronous: true
+                                    // Loader parents visual children before publishing item.
+                                    // Do not render those partially incubated cards.
+                                    visible: status === Loader.Ready
                                     width: parent.width
                                     onLoaded: {
                                         if (shell.page === "media") item.entered();
