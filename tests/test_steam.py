@@ -296,6 +296,173 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "permission_denied"):
             future.grant_identity(WISHLIST)
 
+    async def test_dot_steam_context_is_evidence_not_a_local_card(self):
+        from marvin.dot.service import Service
+        from marvin.steam.descriptor import NEWS
+
+        dot = Service(self.enterContext(closing(Store(self.root, "dot"))), self.stores["core"],
+                      steam_source=lambda: self.service)
+        dot.configure({"steam_briefing": True})
+        self.apply("news", {"appnews": {"appid": 620, "count": 1, "newsitems": [news_item("71", self.now)]}}, 620)
+        for offset in (0, 10, 20):
+            self.db.run(activity.sample, self.c, self.service.device, self.now + offset,
+                        {620}, {620: ["a"]}, True)
+        self.apply("store", store_item(), 620)
+        self.apply("store", store_item(507200, 20), 620, 1)
+        self.db.run(sync.record, self.c, "store", 620, self.now - 7300)
+
+        def context():
+            return dot.context(lambda: None).steam
+
+        with patch.object(sources, "fetch", side_effect=AssertionError("network in context")):
+            facts = context()
+            self.assertEqual(facts.library_count, 2)
+            self.assertEqual(facts.wishlist[0].previous, "6340.00")
+            self.assertEqual(facts.wishlist[0].state, "stale")
+            self.assertEqual(facts.observed_seconds_24h, 20)
+            self.assertEqual(facts.news[0].title, "Title")
+            self.assertNotIn("rich_response", facts.model_dump())
+            self.access.configure({NEWS})
+            news_only = context()
+            self.assertNotEqual(facts.revision, news_only.revision)
+            self.assertEqual(news_only.news, facts.news)
+            self.assertIsNone(news_only.wishlist)
+            self.assertIsNone(news_only.observed_seconds_24h)
+            self.assertIsNone(news_only.library_count)
+            dot.configure({"monitoring": False})
+            with self.assertRaisesRegex(ValueError, "permission_denied"):
+                context()
+
+    async def test_daily_dot_authorship_and_steam_revocation(self):
+        from marvin.dot.service import Service
+        from marvin.dot.events import Requests
+        from marvin.core.storage import Outbox
+
+        dot = Service(self.enterContext(closing(Store(self.root, "dot"))), self.stores["core"])
+        dot.steam_source = lambda: self.service
+        self.access.module("dot", True)
+        rights = {"dot_read", "dot_publish", "dot_briefing_read"}
+        self.access.configure(rights | {WISHLIST})
+        dot.configure({"allowed": ["system"], "steam_briefing": True})
+        self.apply("store", store_item(507200, 20), 620)
+        probe = Probe(None, Mock(), self.access, Outbox(self.stores["core"]))
+        requests = Requests(dot, probe.check, authority=self.access.grant_identity, generation=self.access.generation)
+        self.addAsyncCleanup(requests.close)
+        server = create_server(probe, dot=dot, requests=requests)
+        self.service.register_tools(server)
+
+        async def call(name, **params):
+            result = await server.call_tool(name, params)
+            return result[1] if isinstance(result, tuple) else result.structuredContent
+
+        catalog = {tool.name: tool for tool in await server.list_tools()}
+        schemas = json.loads((Path(__file__).resolve().parents[1] / "docs/integration/dot-tools.schema.json").read_bytes())
+        for name in ("dot_get_settings", "dot_get_context", "dot_publish_briefing", "dot_get_latest_briefing",
+                     "dot_get_briefing_status", "dot_update_briefing_for_event"):
+            self.assertEqual(schemas[name], dict(input=catalog[name].inputSchema, output=catalog[name].outputSchema))
+        stamp = utc(self.now + 40).isoformat()
+        system = dict(category="system", title="Обзор", text="Система", provenance="test", observed_at=stamp)
+        report = dict(version=1, briefing_id="dotday", timezone="UTC", generated_at=stamp,
+                      valid_until=utc(self.now+3600).isoformat(), cards=[system])
+        async def publish():
+            return await call("dot_publish_briefing", report=report)
+        # A previous catalog can still send exactly the v1 envelope with no Steam card.
+        old = dict(report, briefing_id="legacy", cards=[system])
+        self.access.configure({"dot_publish", WISHLIST})
+        legacy = await call("dot_publish_briefing", report=old)
+        self.assertEqual(legacy.get("briefing_id"), "legacy", legacy)
+        self.assertEqual(await call("dot_publish_briefing", report=old), legacy)
+        self.access.configure(rights | {WISHLIST})
+        settings = await call("dot_get_settings", include_steam=True)
+        self.assertTrue(settings.get("steam_briefing"), settings)
+        ctx = (await call("dot_get_context", include_steam=True))["steam"]
+        self.assertEqual(ctx["sources"], ["wishlist"])
+        self.assertEqual(ctx["wishlist_count"], 1)
+        self.assertEqual(ctx["wishlist"][0]["current"], "5072.00")
+        self.assertEqual(ctx["wishlist"][0]["discount_pct"], 20)
+        self.assertIsNone(ctx["news"])
+        self.assertIsNone(ctx["library_count"])
+        entry = (await call("steam_list_wishlist"))["data"][0]
+        self.assertEqual(entry["price"]["value"]["discount_pct"], 20)
+        self.assertEqual(set(await call("dot_get_settings")), {"version", "allowed", "monitoring"})
+        self.assertEqual(set(await call("dot_get_context")), {"categories"})
+        for _ in range(2):
+            rows = dot.local_snapshot(steam=self.service)["report"]["cards"]
+            self.assertEqual([x["category"] for x in rows], ["system", "steam"])
+            self.assertEqual(rows[1]["provenance"], "Marvin · локальный резерв Steam")
+            self.assertIn("5072,00 KZT", rows[1]["text"])
+        self.assertEqual(len((await call("dot_get_latest_briefing"))["report"]["cards"]), 1)
+        self.assertEqual(len((await call("dot_get_latest_briefing", include_steam=True))["report"]["cards"]), 1)
+        # Context was refreshed first. A cached publication schema still permits only v1 cards.
+        partial = dict(old, briefing_id="partial", generated_at=utc(self.now + 41).isoformat())
+        self.assertEqual((await call("dot_publish_briefing", report=partial))["briefing_id"], "partial")
+        report["generated_at"] = utc(self.now + 42).isoformat()
+        card = dict(system, category="steam", title="Мой выбор", text="Скидка 20 %", provenance="Dot · Steam",
+                    source_revision=ctx["revision"])
+        report["cards"].append(card)
+        self.assertEqual((await publish())["code"], "invalid_argument")
+        card["rich_response"] = dict(version=1, blocks=[dict(type="heading", text="Игра недели", level=2)])
+        self.assertEqual((await call("dot_publish_briefing", report=dict(report, cards=[system, card, card])))["code"],
+                         "invalid_argument")
+        receipt = await publish()
+        self.assertEqual(receipt.get("briefing_id"), "dotday", receipt)
+        self.assertEqual(await publish(), receipt)
+        remote = (await call("dot_get_latest_briefing", include_steam=True))["report"]["cards"]
+        self.assertEqual([x["category"] for x in remote], ["system", "steam"])
+        legacy_view = (await call("dot_get_latest_briefing"))["report"]
+        self.assertEqual([c["category"] for c in legacy_view["cards"]], ["system"])
+        self.assertNotIn("source_revision", legacy_view["cards"][0])
+        self.assertEqual(await call("dot_publish_briefing", report=old), legacy)
+        self.assertEqual((await call("dot_publish_briefing", report=dict(report, briefing_id="legacy")))["code"],
+                         "conflict")
+        older = dict(card, observed_at=utc(self.now + 20).isoformat())
+        stale = dict(report, briefing_id="late", generated_at=utc(self.now + 43).isoformat(), cards=[system, older])
+        self.assertEqual((await call("dot_publish_briefing", report=stale))["code"], "stale_observation")
+        def local():
+            return dot.local_snapshot("dotday", steam=self.service)["report"]["cards"]
+        with patch.object(self.service, "briefing", side_effect=AssertionError("local replacement")):
+            saved = local()
+            self.assertEqual(len(saved), 2)
+            for key in ("text", "title", "provenance", "rich_response"):
+                self.assertEqual(saved[1][key], card[key])
+                self.assertEqual(remote[1][key], card[key])
+        from marvin.dot.contracts import CATEGORIES
+
+        # A complete eight-card edition keeps the first one readable as authored.
+        dot.configure({"allowed": list(CATEGORIES)})
+        report.update(briefing_id="all", generated_at=utc(self.now + 44).isoformat(),
+                      cards=[dict(system, category=name) for name in CATEGORIES] + [card])
+        self.assertEqual((await publish())["briefing_id"], "all")
+        latest = (await call("dot_get_latest_briefing", include_steam=True))["report"]
+        self.assertEqual([c["category"] for c in latest["cards"]], [*CATEGORIES, "steam"])
+        self.assertEqual(local()[1]["rich_response"], card["rich_response"])
+        old_view = (await call("dot_get_latest_briefing"))["report"]["cards"]
+        self.assertEqual([c["category"] for c in old_view], list(CATEGORIES))
+        steam_only = dict(report, briefing_id="only", generated_at=utc(self.now + 45).isoformat(), cards=[card])
+        self.assertEqual((await call("dot_publish_briefing", report=steam_only))["briefing_id"], "only")
+        for options, key in (({}, "all"), ({"include_steam": True}, "only")):
+            self.assertEqual((await call("dot_get_latest_briefing", **options))["report"]["briefing_id"], key)
+            self.assertEqual((await call("dot_get_briefing_status", **options))["latest"]["briefing_id"], key)
+        with patch.object(self.service, "briefing_access", side_effect=OSError("offline")):
+            self.assertNotIn("Игра недели", str(local()))
+            self.assertEqual(local()[0]["text"], "Система")
+        self.service.connection = self.c.model_copy(update={"generation": "other-profile"})
+        self.assertNotIn("Игра недели", str(local()))
+        self.assertNotIn("Игра недели", str(await call("dot_get_latest_briefing", include_steam=True)))
+        self.service.connection = self.c
+        self.access.configure(rights)
+        self.assertNotIn("Игра недели", str(local()))
+        self.assertNotIn("Игра недели", str(await call("dot_get_latest_briefing", include_steam=True)))
+        self.assertIsNone((await call("dot_get_context", include_steam=True)).get("steam"))
+        self.access.configure(rights | {WISHLIST})
+        self.assertEqual((await publish())["code"], "permission_denied")
+        self.assertNotIn("Игра недели", str(local()))
+        self.assertIn("Marvin", local()[1]["provenance"])
+        dot.configure({"steam_briefing": False})
+        self.assertEqual(len(local()), 1)
+        self.assertIsNone((await call("dot_get_context", include_steam=True)).get("steam"))
+        self.assertEqual((await publish())["code"], "permission_denied")
+
     async def test_daily_card_quiet_partial_stale_revoked_and_disabled(self):
         from marvin.dot.contracts import Report
         from marvin.dot.service import Service

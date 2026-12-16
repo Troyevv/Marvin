@@ -87,7 +87,8 @@ def build(context):
     module.registry = context.registry
     module.service = None
     if module.store and context.probe:
-        module.service = Service(module.store, context.stores["core"], source_state)
+        module.service = Service(module.store, context.stores["core"], source_state,
+                                 steam_source=lambda: context.registry.modules.get("steam"))
         from marvin.core.link import profile_device
         from marvin.pr_testing.isolation import is_test_profile
         from .service import get, put

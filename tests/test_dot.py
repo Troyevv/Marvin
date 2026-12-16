@@ -614,6 +614,57 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         await pending
         return events, params
 
+    async def test_existing_receiver_publishes_during_steam_catalog_upgrade(self):
+        self.authorize()
+        events, _ = await self.register_briefing()
+        channel = self.requests.briefings
+        receiver = channel.sub.id
+        # The same recipient has already received a request under the old catalog.
+        channel.request(True)
+        await channel.tick()
+        data = events[-1]["data"]
+        auth = {k: data[k] for k in ("request_id", "device_id", "reply_token")}
+        self.assertEqual((await self.call("dot_acknowledge_briefing", correlation=auth))["state"], "running")
+        steam = Mock(state="running")
+        steam.briefing_access.return_value = {"revision": "a" * 64, "sources": ["news"]}
+        self.dot.steam_source = lambda: steam
+        self.dot.configure({"steam_briefing": True})
+        now = datetime.now(UTC)
+        system = dict(category="system", title="Состояние", text="Контрольный результат",
+                      observed_at=now.isoformat(), provenance="local_test")
+        report = dict(version=1, briefing_id="legacy", generated_at=now.isoformat(), timezone="UTC",
+                      valid_until=(now + timedelta(hours=1)).isoformat(), cards=[system])
+        async def send(payload, token):
+            return await self.call("dot_publish_briefing", report=payload, correlation=token)
+        bad = await send(report, dict(auth, reply_token="0" * 64))
+        self.assertEqual(bad["code"], "permission_denied")
+        self.assertIsNone(self.dot.status(include_steam=False).latest)
+        accepted = await send(report, auth)
+        self.assertEqual(accepted.get("briefing_id"), "legacy", accepted)
+        self.assertEqual(await send(report, auth), accepted)
+        self.assertEqual(channel.snapshot()["state"], "published")
+        steam.briefing_access.assert_not_called()
+        catalog = {tool.name: tool for tool in await self.mcp.list_tools()}
+        self.assertIn("include_steam", catalog["dot_get_context"].inputSchema["properties"])
+        self.assertIn("steam", catalog["dot_publish_briefing"].inputSchema["properties"]["report"]
+                      ["properties"]["cards"]["items"]["properties"]["category"]["enum"])
+        channel.request(True)
+        await channel.tick()
+        self.assertEqual(len(events), 2)
+        self.assertEqual(channel.sub.id, receiver)
+        token = {k: events[-1]["data"][k] for k in auth}
+        self.assertEqual((await self.call("dot_acknowledge_briefing", correlation=token))["state"], "running")
+        ctx = (await self.call("dot_get_context", include_steam=True))["steam"]
+        card = dict(system, category="steam", source_revision=ctx["revision"],
+                    rich_response={"version": 1, "blocks": [{"type": "heading", "level": 2, "text": "Игры"}]})
+        updated = dict(report, briefing_id="upgraded", generated_at=datetime.now(UTC).isoformat(), cards=[system, card])
+        self.assertEqual((await send(updated, auth))["code"], "conflict")
+        result = await send(updated, token)
+        self.assertEqual(result.get("briefing_id"), "upgraded", result)
+        self.assertEqual(await send(updated, token), result)
+        self.assertEqual(channel.snapshot()["state"], "published")
+        self.assertEqual(channel.sub.id, receiver)
+
     async def test_generation_registration_delivery_restart_and_atomic_publication(
         self,
     ):

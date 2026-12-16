@@ -3,7 +3,7 @@ var labels = {
     calendar: "Календарь", system: "Система", projects: "Проекты",
     edgpt: "Elite Dangerous", news: "Новости и интересы", tasks: "Задачи", recommendations: "Рекомендации"
 }
-// Steam is local to the briefing. It is not a new Gateway access category.
+// Steam belongs to editions, not the shared event and notification category list.
 function label(category) { return category === "steam" ? "Steam" : labels[category] }
 var icons = {steam:"media-games",calendar:"dot-calendar",system:"cpu",projects:"folder",edgpt:"planet",news:"book-open",tasks:"list-checks",recommendations:"lightning"}
 var levels = {info:"Сведения",warning:"Важно",critical:"Критично"}

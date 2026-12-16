@@ -472,6 +472,7 @@ ColumnLayout {
                 Txt {
                     Layout.fillWidth: true
                     color: Theme.blue
+                    objectName: "dotSteamCoverage"
                     text: Categories.steamState(daily.steamStatus, daily.clock.getTime())
                 }
                 Txt {

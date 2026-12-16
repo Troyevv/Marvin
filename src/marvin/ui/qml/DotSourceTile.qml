@@ -20,7 +20,17 @@ Rectangle {
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     property date clock
     readonly property color ink: category === "steam" ? (Theme.warm ? "#f5b477" : "#79c9ec") : Categories.colors[category] || Theme.blue
-    readonly property string stateLabel: category === "steam" ? Categories.steamState(steamStatus, clock.getTime()) : Categories.observations[Categories.observation(entry, clock.getTime())]
+    readonly property string stateLabel: {
+        const now = clock.getTime();
+        // Source coverage belongs in the detail view. Here describe the selected edition.
+        if (category === "steam") {
+            if (["disabled", "stopped", "disconnected", "permission_denied", "unavailable"].includes(steamStatus?.state))
+                return Categories.steamState(steamStatus, now);
+            if (!entry)
+                return steamStatus?.state === "partial" ? "Сводки пока нет" : Categories.steamState(steamStatus, now);
+        }
+        return Categories.observations[Categories.observation(entry, now)];
+    }
     implicitWidth: 165
     implicitHeight: Math.max(100, contents.implicitHeight + 28)
     radius: 9
