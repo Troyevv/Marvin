@@ -172,7 +172,11 @@ def overview(db, c, rights, now):
         group("achievements", [("schema" if a in empty else "progress", a) for a in owned])
     if c.profile.news:
         if rights[NEWS]:
-            group("news", [("news", a) for a in apps.union(c.profile.interests)])
+            targets = apps.union(c.profile.interests)
+            if targets:
+                group("news", [("news", a) for a in targets])
+            else:
+                rows.append(dict(name="news", state="not_observed"))
         else:
             rows.append(dict(name="news", state="permission_denied"))
     states = {row["state"] for row in rows}
@@ -182,9 +186,9 @@ def overview(db, c, rights, now):
         state = "partial"
     elif "stale" in states:
         state = "stale"
-    elif "permission_denied" in states:
+    elif states == {"permission_denied"}:
         state = "permission_denied"
-    elif states - {"not_observed"}:
+    elif states - {"not_observed", "permission_denied"}:
         state = "unavailable"
     else:
         state = "not_observed"
