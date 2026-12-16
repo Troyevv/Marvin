@@ -328,6 +328,11 @@ ColumnLayout {
                     }
                 }
                 SteamNote {
+                    objectName: "steamGamePriceFreshness"
+                    visible: !!steam.profile.store
+                    text: S.priceFreshness(steam.game, steam.dataSet.game?.panel?.prices?.[steam.gameKey], false)
+                }
+                SteamNote {
                     text: steam.game.price?.value ? steam.rateIssue : ""
                 }
                 SteamNote {
@@ -340,12 +345,12 @@ ColumnLayout {
                         text: "В Steam"
                         variant: "primary"
                         glyph: "arrow-square-out"
-                        onClicked: steam.open("https://store.steampowered.com/app/" + detailPage.appId + "/")
+                        onClicked: steam.openSteam(detailPage.appId)
                     }
                     SteamButton {
                         visible: !!steam.profile.store
-                        text: "Обновить витрину"
-                        enabled: !steam.busy
+                        text: steam.primaryBusy ? "Проверяем цену…" : "Обновить цену"
+                        enabled: !steam.primaryBusy && !steam.pending.save
                         onClicked: steam.sync("store", detailPage.appId)
                     }
                     SteamButton {

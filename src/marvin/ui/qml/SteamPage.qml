@@ -36,6 +36,8 @@ ColumnLayout {
     property string newsKey: ""
     property string notice: ""
     property bool warning: false
+    property string browserApp: ""
+    readonly property bool primaryBusy: !!pending.primary
     property int days: 7
     property int priceDays: 14
     property int quick: 0
@@ -71,7 +73,7 @@ ColumnLayout {
     readonly property var selectedNews: articles.find(x => x.news_id === newsKey) || articles[0]
     readonly property var findings: dataSet.findings?.items || []
     readonly property var viewport: shell.briefingScroll
-    readonly property bool busy: !!pending.save || !!pending.sync || !!pending.job || !!tasks.id
+    readonly property bool busy: !!pending.save || primaryBusy || !!pending.sync || !!pending.job || !!tasks.id
     function scrollTop(y) {
         if (viewport)
             viewport.contentY = Math.min(y || 0, Math.max(0, viewport.contentHeight - viewport.height));
@@ -117,6 +119,16 @@ ColumnLayout {
         }
         return true;
     }
+    function openSteam(app) {
+        const id = String(app);
+        browserApp = id;
+        if (!panel.steam.openGame(id, false)) {
+            tell("Не удалось передать карточку клиенту Steam. Проверьте установку Steam или откройте страницу в браузере.", true);
+            return false;
+        }
+        tell("Карточка передана клиенту Steam. Если она не открылась, доступна страница в браузере.");
+        return true;
+    }
     function artFor(key, page) {
         return dataSet[page]?.panel?.artwork?.[key] || [];
     }
@@ -151,6 +163,7 @@ ColumnLayout {
     }
     function view(key, name, options, more) {
         let opts = Object.assign({}, options);
+        opts.visible = visibleApps().slice(0, 24);
         if (key === "library" || key === "wishes") {
             const rows = dataSet[key]?.data || [];
             if (more === "refresh") {
@@ -339,6 +352,13 @@ ColumnLayout {
             wishes();
     }
     function sync(target, app) {
+        if (target === "store" || target === "wishlist") {
+            if (primaryBusy || pending.save || !running || !connected)
+                return;
+            tell(target === "store" ? "Обновляем выбранную цену…" : "Обновляем список желаемого…");
+            ask("primary", "sync", {target: target, app_id: app || 0, options: {foreground: true}});
+            return;
+        }
         if (busy)
             return;
         tell("");
@@ -415,6 +435,11 @@ ColumnLayout {
             } else
                 tell("Настройки сохранены.");
             settings();
+        } else if (key === "primary") {
+            tell(result.state === "succeeded" ? (request.target === "store" ? "Цена проверена." : "Состав желаемого проверен.") : "Steam не ответил вовремя. Сохранённые данные доступны; автоматические проверки идут независимо по правилам источника.", result.state !== "succeeded");
+            refresh();
+            if (detail === "game" || tab === 2 || tab === 0)
+                wishes("refresh");
         } else if (key === "sync") {
             tasks = {
                 id: result.job_id,
@@ -468,7 +493,7 @@ ColumnLayout {
                 const rows = new Map(previous.data.map(g => [g.metadata.app_id, g]));
                 for (const game of result.data) rows.set(game.metadata.app_id, game);
                 result.data = result.panel.order.map(id => rows.get(id)).filter(g => !!g);
-                for (const field of ["counts", "artwork"])
+                for (const field of ["counts", "artwork", "prices"])
                     result.panel[field] = Object.assign({}, previous.panel?.[field], result.panel[field]);
             } else if (request.append && previous && (key === "findings" || result.data)) {
                 if (key === "game")
@@ -480,7 +505,7 @@ ColumnLayout {
                 else {
                     result.data = previous.data.concat(result.data || []);
                     if (result.panel) {
-                        for (const field of ["labels", "counts", "artwork"])
+                        for (const field of ["labels", "counts", "artwork", "prices"])
                             result.panel[field] = Object.assign({}, previous.panel?.[field], result.panel[field]);
                     }
                 }
@@ -553,6 +578,14 @@ ColumnLayout {
                 else if (!steam.detail && [0, 2, 6].includes(steam.tab) && !steam.pending.wishes)
                     steam.wishes("refresh");
             }
+            // Re-read persisted primary projections even while a secondary job
+            // is active. This timer does not perform network requests.
+            if (steam.detail === "game" && !steam.pending.game && !steam.showAchievements)
+                steam.gamePage();
+            if (!steam.detail && [0, 2].includes(steam.tab) && !steam.pending.wishes)
+                steam.wishes("refresh");
+            if (!steam.detail && [0, 4].includes(steam.tab) && !steam.pending.articles)
+                steam.articlesPage();
             if (steam.busy) return;
             if (steam.profile.activity && !steam.pending.sessions && (steam.detail === "game" || steam.tab === 0 || steam.tab === 3) && steam.sessions.length <= 20)
                 steam.activity();
@@ -642,9 +675,19 @@ ColumnLayout {
             implicitHeight: 18
         }
         SteamNote {
-            text: steam.busy ? "Проверяем данные…" : steam.notice
-            color: steam.busy ? Theme.blue : steam.warning ? Theme.amber : Theme.green
+            text: steam.notice || (steam.busy ? "Проверяем данные…" : "")
+            color: steam.notice ? (steam.warning ? Theme.amber : Theme.green) : Theme.blue
             strong: true
+        }
+        SteamButton {
+            objectName: "steamBrowserFallback"
+            visible: !!steam.browserApp
+            text: "В браузере"
+            variant: "link"
+            onClicked: {
+                if (!panel.steam.openGame(steam.browserApp, true))
+                    steam.tell("Не удалось открыть браузер.", true);
+            }
         }
         SteamButton {
             visible: !steam.busy

@@ -271,6 +271,8 @@ def capture_pages(folder, theme, case):
         if cmd.action in ("connect", "disconnect", "sync", "key", "clear", "fx"):
             mutations.append(cmd.action)
         if cmd.action == "sync":
+            if cmd.options.get("foreground") is True:
+                return {"state": "succeeded"}
             if cmd.target == "populate":
                 batch_checks.clear()
                 return {"job_id": "populate"}
@@ -492,6 +494,28 @@ def capture_pages(folder, theme, case):
                     estimate = find("steamEstimate")
                     assert "₽" in estimate.property("text")
                     assert "₽" in find("steamHistoryEstimate").property("text")
+                    assert "Свежая цена" in find("steamWishPriceFreshness").property("text")
+                    case.db.run(lambda db: db.execute("UPDATE sync SET due=0 WHERE source='store' AND app=620"))
+                    page.wishes("refresh")
+                    settle(panel)
+                    assert "устарела" in find("steamWishPriceFreshness").property("text")
+                    snap(label + "StalePrice")
+                    case.db.run(sync.record, case.c, "store", 620, time.time(), sources.Unavailable("offline", "network_error"))
+                    page.wishes("refresh")
+                    settle(panel)
+                    assert "устарела" in find("steamWishPriceFreshness").property("text")
+                    snap(label + "OfflinePrice")
+                    case.db.run(lambda db: db.execute("UPDATE sync SET state='fresh',due=? WHERE source='store' AND app=620", (time.time() + 7200,)))
+                    with patch("marvin.ui.steam.QDesktopServices.openUrl", return_value=False) as opening:
+                        page.openSteam(620)
+                        wait(30)
+                        assert opening.call_args.args[0].toString() == "steam://store/620"
+                        assert page.property("warning") and "Не удалось передать" in page.property("notice")
+                        press("steamBrowserFallback")
+                        assert opening.call_args.args[0].toString() == "https://store.steampowered.com/app/620/"
+                    with patch("marvin.ui.steam.QDesktopServices.openUrl", return_value=True):
+                        page.openSteam(620)
+                        snap(label + "SteamHandoff")
                     page.selectWish("steam:624")
                     settle(panel)
                     assert not plot.isVisible()
@@ -516,6 +540,10 @@ def capture_pages(folder, theme, case):
                     assert page.property("confirmLoad") and len(mutations) == before
                     press("steamPopulate")
                     settle(panel)
+                    assert page.property("loadingGames")
+                    press("steamStoreSync")
+                    settle(panel)
+                    assert "Цена проверена" in page.property("notice")
                     assert page.property("loadingGames")
                     for _ in range(60):
                         wait(100)

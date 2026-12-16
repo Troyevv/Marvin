@@ -2499,6 +2499,7 @@ class RuntimePanel(QObject):
         self.hotkey.close()
         self.export_worker.shutdown(wait=True)
         self.ipc_pool.waitForDone()
+        self.steam_host.close()
         self.channel.close()
         if self.native_frame:
             self.app.removeNativeEventFilter(self.native_frame)

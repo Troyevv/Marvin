@@ -707,12 +707,12 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         p = self.c.profile.model_copy(update={"news": False, "fx": fx.Preferences(mode="auto")})
         self.c = self.service.connection = self.c.model_copy(update={"profile": p})
         self.apply("fx", (self.now + 1800, 1, "5.65"))
-        self.assertEqual(self.db.run(self.service.due, self.c), [("fx", 0)])
+        self.assertEqual(self.db.run(self.service.due, self.c, "fx"), [("fx", 0)])
         with patch.object(sources, "fetch", return_value=(self.now - 200, 1, "5.66")) as fetch:
             await self.service.request(self.c, "fx", 0)
             await self.service.request(self.c, "fx", 0)
             self.assertEqual(fetch.call_count, 1)
-        self.assertEqual(self.db.run(self.service.due, self.c), [])
+        self.assertEqual(self.db.run(self.service.due, self.c, "fx"), [])
         self.apply("store", store_item(76000, 90), 620)
         for target in ("list_wishlist", "get_game"):
             options = dict(include_display_estimate=True, panel={})
