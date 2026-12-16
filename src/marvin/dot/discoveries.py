@@ -458,6 +458,8 @@ class Discoveries:
         rows = self.store.run(lambda db: db.execute(
             """SELECT rowid AS seq,id,source,kind,category,coalesce(subject_ref,repo) AS subject_ref,
                       state,created,updated,coalesce(observed_at,created) AS observed_at,report_message_id,
+                      (SELECT coalesce(json_extract(e.body,'$.facts.app_id'),json_extract(e.body,'$.facts.app_ids[0]'))
+                       FROM significant_events e WHERE e.id=discovery_queue.id AND e.provider='steam') AS app_id,
                       coalesce(json_extract(body,'$.title'),repo) AS title,
                       coalesce(json_extract(body,'$.summary'),json_extract(body,'$.hypothesis')) AS summary
                FROM discovery_queue WHERE state!='rejected' AND (? IS NULL OR source=?)
@@ -507,16 +509,19 @@ class Discoveries:
 
         return self.store.run(read)
 
-    def decide(self, did, action):
+    def decide(self, did, action, *, steam=False):
         def apply(db):
             row = db.execute(
                 "SELECT * FROM discovery_queue WHERE id=?", (did,)
             ).fetchone()
             if not row or row["state"] == "rejected":
                 raise ValueError("source_unavailable")
+            if (steam or action == "archive") and row["source"] != "steam":
+                raise ValueError("permission_denied")
             if row["state"] in {"analyzing", "fixing", "pr_created"}:
                 raise ValueError("conflict")
             state = {
+                "archive": "archived",
                 "defer": "deferred",
                 "delete": "rejected",
                 "send": "awaiting_consent",

@@ -1,0 +1,19 @@
+{
+  "mode": "production cover_image, fresh HTTPX client, synthetic PNG and mocked transport; no DNS/TCP/TLS handshake/CDN",
+  "rows": [
+    {
+      "scenario": "baseline_default_verify",
+      "calls": 20,
+      "seconds": 3.7545521000001827,
+      "cpu_seconds": 3.6875,
+      "p50": 0.18382990000009158
+    },
+    {
+      "scenario": "cached_context",
+      "calls": 20,
+      "seconds": 0.19676500000059605,
+      "cpu_seconds": 0.203125,
+      "p50": 0.00021554999966610922
+    }
+  ]
+}

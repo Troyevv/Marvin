@@ -47,10 +47,13 @@ def page(items, q, c, revision, now, secret):
 
 
 def source_status(db, c, source, now, app=0):
-    if source == "library" and c.profile.library and not c.sealed and not sync.status(db, c, source):
+    return describe(c, source, now, sync.status(db, c, source, app))
+
+
+def describe(c, source, now, row):
+    if source == "library" and c.profile.library and not c.sealed and not row:
         return m.Status(source="steam_web", state="invalid_credentials", reason="missing_key")
     enabled = getattr(c.profile, source, True)
-    row = sync.status(db, c, source, app)
     name = SOURCES[source]
     if not enabled or not row:
         return m.Status(source=name, state="not_observed" if enabled else "disabled")
@@ -98,6 +101,7 @@ def achievements(db, c, app, q, paginate, states, now):
     for key in keys:
         d = definitions.get(key, {})
         u = personal.get(key, {})
+        item_ev = Evidence(source="steam_web", observed_at=utc(u["observed"])) if "observed" in u else ev
         hide = d.get("hidden") and not u.get("unlocked")
         items.append(
             m.Achievement(
@@ -109,16 +113,17 @@ def achievements(db, c, app, q, paginate, states, now):
                     "privacy_limited" if hide else "not_reported",
                 ),
                 hidden=fact(d.get("hidden"), schema_ev),
-                unlocked=fact(u.get("unlocked"), ev, reason),
+                unlocked=fact(u.get("unlocked"), item_ev, reason),
                 unlocked_at=fact(
                     utc(u["at"]) if u.get("unlocked") and u.get("at") else None,
-                    ev,
+                    item_ev,
                     reason if not u else "not_reported",
                 ),
             )
         )
-    total = len(definitions) if schema_ev else None
-    count = sum(x["unlocked"] for x in personal.values()) if ev else 0 if total == 0 else None
+    total = len(definitions) if schema_ev and not (personal.keys() - definitions.keys()) else None
+    complete = definitions.keys() == personal.keys() and not any("observed" in u for u in personal.values())
+    count = sum(x["unlocked"] for x in personal.values()) if ev and complete else 0 if total == 0 else None
     return m.AchievementPage(
         unlocked=fact(count, ev or schema_ev, reason),
         total=fact(total, schema_ev),
@@ -127,7 +132,7 @@ def achievements(db, c, app, q, paginate, states, now):
     )
 
 
-def history(db, c, q, start, end, paginate):
+def history(db, c, q, start, end, paginate, *, expand=False):
     country = q.country or c.profile.country
     currency = m.CURRENCIES[country]
     if q.currency and q.currency != currency:
@@ -149,7 +154,9 @@ def history(db, c, q, start, end, paginate):
         checks = [t for t in json.loads(row["checks"]) if start <= t < end]
         if checks:
             spans.extend((stamp, stamp + 2 * sync.HOUR) for stamp in checks)
-            points.append(price.model_copy(update={"observed_at": utc(checks[0])}))
+            # Panel charts plot the real checks, including identical prices. Keep MCP runs compressed.
+            for stamp in checks if expand else checks[:1]:
+                points.append(price.model_copy(update={"observed_at": utc(stamp)}))
     low = min(points, key=lambda x: x.current.minor, default=None)
     minimum = (
         m.Minimum(amount=low.current, observed_at=low.observed_at, **{"from": q.start}, to=q.to)
@@ -167,7 +174,28 @@ def history(db, c, q, start, end, paginate):
     ), cursor
 
 
-def project(db, c, device, name, q, rights, now, secret, local):
+def panel_options(options):
+    if not isinstance(options, dict) or options.keys() - {"search", "recent", "category_label", "shown", "focus"}:
+        raise ValueError("invalid_argument")
+    search, recent = options.get("search", ""), options.get("recent", "")
+    if not isinstance(search, str) or len(search) > 120 or recent not in ("", "recent", "old"):
+        raise ValueError("invalid_argument")
+    label = options.get("category_label", "")
+    if not isinstance(label, str) or len(label) > 512:
+        raise ValueError("invalid_argument")
+    result = {"search": search, "recent": recent, "category_label": label}
+    for key in ("shown", "focus"):
+        ids = options.get(key, [])
+        if not isinstance(ids, list) or any(type(a) is not int or not 0 < a <= 4294967295 for a in ids):
+            raise ValueError("invalid_argument")
+        if ids:
+            result[key] = ids
+    return result
+
+
+def project(db, c, device, name, q, rights, now, secret, local, panel=None):
+    if panel is not None and not local:
+        raise ValueError("permission_denied")
     p = c.profile
     states = []
     cursor = None
@@ -177,6 +205,8 @@ def project(db, c, device, name, q, rights, now, secret, local):
     if getattr(q, "include_display_estimate", False):
         display = fx.display(db, p.country, p.fx, c.configured, now, local)
         out["display_fx"] = display
+        if panel is not None and p.fx.mode == "auto" and p.country == "KZ":
+            panel["rate"] = source_status(db, c, "fx", now).model_dump(mode="json")
 
     def result(data):
         status = (
@@ -200,6 +230,20 @@ def project(db, c, device, name, q, rights, now, secret, local):
         if grant not in rights:
             raise ValueError("permission_denied")
 
+    # Build each source index at most once per projection. Never reuse observations across snapshots.
+    grouped = {}
+
+    def indexed(source, app):
+        if source not in grouped:
+            grouped[source] = {
+                row["app"]: row
+                for row in db.execute(
+                    "SELECT * FROM sync WHERE scope=? AND source=? AND region=?",
+                    (c.scope, source, sync.key(c, source)[-1]),
+                )
+            }
+        return describe(c, source, now, grouped[source].get(app))
+
     def state(source, app=0):
         s = source_status(db, c, source, now, app)
         states.append(s)
@@ -210,7 +254,7 @@ def project(db, c, device, name, q, rights, now, secret, local):
         # without leaking the size or the AppIDs of an inaccessible collection.
         groups = {}
         for app_id in sorted(apps):
-            status = source_status(db, c, source, now, app_id)
+            status = indexed(source, app_id)
             key = (status.state, status.reason)
             prior = groups.get(key)
             if prior is None or (
@@ -223,8 +267,11 @@ def project(db, c, device, name, q, rights, now, secret, local):
         states.extend(entries)
         return entries
 
+    library_status = source_status(db, c, "library", now)
+    wishlist_status = source_status(db, c, "wishlist", now)
+
     def allowed(source, grant):
-        if grant not in rights or not visible(source_status(db, c, source, now)):
+        if grant not in rights or not visible(library_status if source == "library" else wishlist_status):
             return {}
         return sync.members(db, c, source)
 
@@ -232,9 +279,26 @@ def project(db, c, device, name, q, rights, now, secret, local):
     wished = allowed("wishlist", WISHLIST)
 
     def paginate(items):
+        if panel is not None:
+            panel["total"] = len(items)
         # Bind to the actual query projections, not the last activity heartbeat.
         revision = [device, rights, display, states, hashlib.sha256(str(items).encode()).hexdigest()]
         return page(items, q, c, revision, now, secret)
+
+    def labels(apps):
+        if panel is None:
+            return
+        summaries = {}
+        for a in apps:
+            member = json.loads(owned[a]["body"]) if a in owned else {}
+            row = p.store and db.execute(
+                "SELECT body FROM metadata WHERE scope=? AND app=? AND region=?", (c.scope, a, p.region)
+            ).fetchone()
+            meta = json.loads(row[0]) if row else {}
+            if meta.get("artwork"):
+                panel.setdefault("artwork", {})[f"steam:{a}"] = meta["artwork"]
+            summaries[f"steam:{a}"] = {"title": meta.get("title") or member.get("title"), "cover": meta.get("cover")}
+        panel["labels"] = summaries
 
     app = int(q.game_key[6:]) if getattr(q, "game_key", None) else None
     if app and app > 4294967295:
@@ -250,12 +314,31 @@ def project(db, c, device, name, q, rights, now, secret, local):
             raise ValueError("invalid_argument")
         start, end = (q.start.timestamp(), q.to.timestamp()) if q.start else (0, now + 1)
     if type(q) is tools.Empty:
+        if panel is not None:
+            # Whole visible collections, independent of the page, search and sale filter.
+            apps = owned.keys() | wished.keys()
+            cards = prices = 0
+            if p.store:
+                for a, has_price in db.execute(
+                    "SELECT app,price IS NOT NULL FROM metadata WHERE scope=? AND region=?",
+                    (c.scope, p.region),
+                ):
+                    cards += a in apps
+                    prices += a in wished and has_price
+            panel["coverage"] = {
+                "total": len(apps) if visible(library_status) or visible(wishlist_status) else None,
+                "cards": cards,
+                "prices": prices,
+                "wishes": len(wished) if visible(wishlist_status) else None,
+                "owned": len(owned) if visible(library_status) else None,
+                "progress": sum(bool(visible(indexed("progress", a))) for a in owned),
+            }
         return result(
             m.Readiness(
                 library=[state("library")] if LIBRARY in rights else None,
                 activity=[state("activity")] if ACTIVITY in rights else None,
                 wishlist=[state("wishlist")] if WISHLIST in rights else None,
-                store=summary("store", wished) if WISHLIST in rights else None,
+                store=summary("store", apps if panel is not None else wished) if WISHLIST in rights else None,
                 news=summary("news", set(owned) | set(wished) | set(p.interests)) if NEWS in rights else None,
                 country=p.country if WISHLIST in rights else None,
                 language=p.language if WISHLIST in rights else None,
@@ -268,6 +351,8 @@ def project(db, c, device, name, q, rights, now, secret, local):
         if isinstance(q, tools.Stats):
             data = activity.stats(db, c, device, start, end, app, q.bucket)
             partial = bool(data and data.coverage_gaps)
+            if data and data.top_games:
+                labels([int(data.top_games[0].game_key[6:])])
         else:
             rows = activity.sessions(db, c, device, start, end, app, q.status)
             if (
@@ -280,6 +365,7 @@ def project(db, c, device, name, q, rights, now, secret, local):
                 return result(None)
             items, cursor = paginate([(dict(row), spans) for row, spans in rows])
             data = [activity.session(*item) for item in items]
+            labels({row["app"] for row, _ in items})
         return result(data)
     if isinstance(q, tools.News):
         require(NEWS)
@@ -316,20 +402,24 @@ def project(db, c, device, name, q, rights, now, secret, local):
                 update={"app_ids": ids + item.app_ids, "read": bool(row["seen"])}
             )
         data, cursor = paginate(list(items.values()))
+        labels({item.app_ids[0] for item in data})
         return result(data)
     if isinstance(q, tools.History):
         require(WISHLIST)
         if not p.store:
             return result(None)
         state("store", q.app_id)
-        data, cursor = history(db, c, q, start, end, paginate)
+        data, cursor = history(db, c, q, start, end, paginate, expand=panel is not None)
         partial = bool(data.gaps)
         return result(data if data.retained_from else None)
 
     store = (
         {
             r["app"]: r
-            for r in db.execute("SELECT * FROM metadata WHERE scope=? AND region=?", (c.scope, p.region))
+            for r in db.execute(
+                "SELECT * FROM metadata WHERE scope=? AND region=?" + (" AND app=?" if app else ""),
+                (c.scope, p.region, app) if app else (c.scope, p.region),
+            )
         }
         if p.store
         else {}
@@ -342,16 +432,16 @@ def project(db, c, device, name, q, rights, now, secret, local):
         d = json.loads(row["body"]) if row else {}
         url = f"https://store.steampowered.com/app/{a}/"
         ev = Evidence(source="steam_store", observed_at=utc(row["observed"]), url=url) if row else None
-        member = json.loads(owned[a]["body"]) if library else {}
+        member = json.loads(owned[a]["body"]) if a in owned else {}
         web = (
-            Evidence(source="steam_web", observed_at=source_status(db, c, "library", now).observed_at)
-            if library
+            Evidence(source="steam_web", observed_at=library_status.observed_at)
+            if member
             else None
         )
         meta = m.Metadata(
             app_id=a,
             game_key=f"steam:{a}",
-            title=fact(d.get("title") or member.get("title"), ev or web),
+            title=fact(d.get("title") or member.get("title"), ev if d.get("title") else web),
             genres=fact(d.get("genres"), ev),
             categories=fact(d.get("categories"), ev),
             store_url=url,
@@ -376,7 +466,7 @@ def project(db, c, device, name, q, rights, now, secret, local):
         if a in wished:
             added = json.loads(wished[a]["body"]).get("added")
             wish = Evidence(
-                source="steam_wishlist", observed_at=source_status(db, c, "wishlist", now).observed_at
+                source="steam_wishlist", observed_at=wishlist_status.observed_at
             )
         extra = {"display_estimate": fx.estimate(price, display)} if display else {}
         return m.WishlistGame(
@@ -395,6 +485,8 @@ def project(db, c, device, name, q, rights, now, secret, local):
             require(WISHLIST)
         if app not in owned and app not in wished and not (WISHLIST in rights and app in store):
             raise ValueError("not_found")
+        if panel is not None and app in store:
+            panel["artwork"] = {q.game_key: json.loads(store[app]["body"]).get("artwork", [])}
         library = game(app, True) if app in owned else None
         if library:
             state("library")
@@ -426,10 +518,32 @@ def project(db, c, device, name, q, rights, now, secret, local):
     if apps:
         summary("store", apps)
     known, missing = [], []
+    facets = {"genres": {}, "categories": {}}
     for a in sorted(apps):
         item = game(a, library)
         if library:
             meta = item.metadata
+            if panel is not None:
+                for key in facets:
+                    for tag in getattr(meta, key).value or []:
+                        if tag.label and not tag.label.startswith("#"):
+                            facets[key][tag.id] = tag.label
+                if panel["category_label"]:
+                    if meta.categories.value is None:
+                        partial = True
+                        continue
+                    if not any(t.label == panel["category_label"] for t in meta.categories.value):
+                        continue
+                if panel["recent"]:
+                    last = item.last_played_at.value
+                    if not last:
+                        partial = True
+                        continue
+                    age = now - last.timestamp()
+                    if (panel["recent"] == "old" and age < 90 * sync.DAY) or (
+                        panel["recent"] == "recent" and age > 14 * sync.DAY
+                    ):
+                        continue
             minutes = item.lifetime_minutes.value
             if (
                 q.query
@@ -463,6 +577,13 @@ def project(db, c, device, name, q, rights, now, secret, local):
                 "playtime": minutes,
             }[q.sort]
         else:
+            if panel is not None and panel["search"] and panel["search"] != str(a):
+                title = item.metadata.title.value
+                if not title:
+                    partial = True
+                    continue
+                if panel["search"].casefold() not in title.casefold():
+                    continue
             price = item.price.value
             if q.on_sale is not None:
                 if not price or price.discount_pct is None:
@@ -484,5 +605,40 @@ def project(db, c, device, name, q, rights, now, secret, local):
         key=lambda pair: pair[0],
         reverse=q.direction == "desc" if library else q.sort in ("discount", "added"),
     )
-    data, cursor = paginate([x[1] for x in known] + missing)
+    ordered = [x[1] for x in known] + missing
+    has_more = None
+    if panel is not None:
+        # Refresh payloads remain bounded. IDs/order are authoritative for all loaded rows,
+        # including offscreen rows that no longer match the filter.
+        shown = set(panel.pop("shown", ()))
+        focus = set(panel.pop("focus", ()))
+        if focus:
+            panel["refresh"] = True
+            loaded = shown | focus
+            panel["order"] = [item.metadata.app_id for item in ordered if item.metadata.app_id in loaded]
+            has_more = any(item.metadata.app_id not in loaded for item in ordered)
+            ordered = [item for item in ordered if item.metadata.app_id in focus]
+        elif shown:
+            ordered = [item for item in ordered if item.metadata.app_id not in shown]
+    data, cursor = paginate(ordered)
+    if panel is not None:
+        if panel.get("refresh"):
+            cursor = None
+        panel["has_more"] = has_more if has_more is not None else bool(cursor)
+        panel["total"] = len(known) + len(missing)
+    if panel is not None and p.store:
+        panel["artwork"] = {
+            item.metadata.game_key: json.loads(store[item.metadata.app_id]["body"]).get("artwork", [])
+            for item in data
+            if item.metadata.app_id in store
+        }
+    if panel is not None and library:
+        panel.update(facets)
+        counts = {}
+        for item in data:
+            a = item.metadata.app_id
+            if visible(source_status(db, c, "schema", now, a)):
+                count = achievements(db, c, a, q, lambda keys: ([], None), [], now)
+                counts[item.metadata.game_key] = [count.unlocked.value, count.total.value]
+        panel["counts"] = counts
     return result(data)

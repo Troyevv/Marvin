@@ -473,6 +473,9 @@ class Management:
             briefings.wake.set()
             engine.signal()
             return {}
+        if cmd.action == "discovery_archive" or (cmd.action == "discovery_defer" and cmd.changes.get("source") == "steam"):
+            await asyncio.to_thread(engine.discoveries.decide, cmd.key, cmd.action.removeprefix("discovery_"), steam=True)
+            return {}
         if cmd.action == "findings":
             return await asyncio.to_thread(engine.discoveries.findings, cmd.changes.get("source"), int(cmd.key or 0))
         if cmd.action == "github_projects":
@@ -547,10 +550,12 @@ class Management:
         elif cmd.action == "forget_briefing":
             briefings.reset()
         data = await asyncio.to_thread(
-            self.dot.local_snapshot, cmd.key if cmd.action == "read" else None
+            self.dot.local_snapshot, cmd.key if cmd.action == "read" else None,
+            steam=self.registry.modules.get("steam") if self.registry.modules["dot"].state == "running" else None,
         )
         ed = self.registry.modules.get("edgpt")
         data["sources"] = {
+            "steam": data["steam"]["state"],
             "system": self.registry.modules["system"].state,
             "edgpt": "unavailable" if ed is None else ed.state
             if ed.state != "running"

@@ -6,20 +6,21 @@ Rectangle {
     id: tile
     required property string category
     required property var entry
+    property var steamStatus
     property bool selected: false
     signal activated()
     objectName: "category-" + category
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
-    Accessible.name: Categories.labels[category] + " · " + stateLabel
+    Accessible.name: Categories.label(category) + " · " + stateLabel
     Accessible.onPressAction: activated()
     Keys.onSpacePressed: activated()
     Keys.onReturnPressed: activated()
     TapHandler { onTapped: tile.activated() }
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     property date clock
-    readonly property color ink: Categories.colors[category] || Theme.blue
-    readonly property string stateLabel: Categories.observations[Categories.observation(entry, clock.getTime())]
+    readonly property color ink: category === "steam" ? (Theme.warm ? "#f5b477" : "#79c9ec") : Categories.colors[category] || Theme.blue
+    readonly property string stateLabel: category === "steam" ? Categories.steamState(steamStatus, clock.getTime()) : Categories.observations[Categories.observation(entry, clock.getTime())]
     implicitWidth: 165
     implicitHeight: Math.max(100, contents.implicitHeight + 28)
     radius: 9
@@ -56,7 +57,7 @@ Rectangle {
         spacing: 7
         Txt {
             Layout.fillWidth: true
-            text: Categories.labels[tile.category]
+            text: Categories.label(tile.category)
             size: 17
             strong: true
         }

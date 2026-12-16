@@ -52,7 +52,10 @@ def installations(folders):
             fields = {k.lower(): v for k, v in fields.items()}
             if fields["appid"] != match[1] or not text.rstrip().endswith("}"):
                 raise ValueError("partial_manifest")
-            if int(fields["stateflags"]) & 4:
+            flags = fields.get("stateflags", "")
+            if not re.fullmatch(r"[0-9]{1,10}", flags) or int(flags) > 0xFFFFFFFF:
+                raise ValueError("invalid_manifest")
+            if int(flags) & 4:
                 base = apps / "common"
                 folder = fields["installdir"]
                 if Path(folder).name != folder or folder in {".", ".."}:
@@ -67,7 +70,12 @@ def installations(folders):
 def scan(profile):
     if active_account() != profile.steam_id:
         raise ValueError("account_unconfirmed")
-    paths = installations(profile.folders)
+    try:
+        paths = installations(profile.folders)
+    except OSError:
+        raise ValueError("library_unavailable") from None
+    except (KeyError, UnicodeError):
+        raise ValueError("invalid_manifest") from None
     live = defaultdict(list)
     boot = round(psutil.boot_time())
     for proc in psutil.process_iter():

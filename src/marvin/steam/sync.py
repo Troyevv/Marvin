@@ -11,6 +11,7 @@ from . import sources
 from .descriptor import KINDS
 from .models import CURRENCIES, Evidence, Price, utc
 
+INTERVAL = 1.0
 HOUR = 3600
 DAY = 24 * HOUR
 PERIOD = {
@@ -37,7 +38,34 @@ def status(db, c, source, app=0):
     ).fetchone()
 
 
-def reserve(db, source, now):
+class Pace:
+    """Per-origin local safety policy. A fast response is not a quota guarantee."""
+
+    def __init__(self, host):
+        self.floor = {"web": 0.25, "store": 0.5, "nbk": 1.0}[host]
+        self.factor = 1.0
+        self.fast = 0
+
+    @property
+    def interval(self):
+        return INTERVAL * self.factor
+
+    def observe(self, seconds, error=None):
+        if error or seconds > 2 * self.interval:
+            self.fast = 0
+            if not error or error.scope == "host":
+                self.factor = min(1.75, self.factor * 2)
+        elif seconds <= self.interval:
+            self.fast += 1
+            if self.fast >= 3:
+                self.factor = max(self.floor, self.factor * 0.75)
+                self.fast = 0
+        else:
+            self.fast = 0
+
+
+def reserve(db, source, now, interval=None):
+    interval = INTERVAL if interval is None else interval
     host = HOST.get(source, "web")
     row = db.execute("SELECT * FROM budget WHERE host=?", (host,)).fetchone()
     day = int(now // DAY)
@@ -46,7 +74,7 @@ def reserve(db, source, now):
         return row["due"]
     if count >= 3000:
         return (day + 1) * DAY
-    db.execute("INSERT OR REPLACE INTO budget VALUES (?,?,?,?)", (host, day, count + 1, now + 1))
+    db.execute("INSERT OR REPLACE INTO budget VALUES (?,?,?,?)", (host, day, count + 1, now + interval))
     return None
 
 
@@ -80,7 +108,7 @@ def record(db, c, source, app, now, error=None, period=None):
         elif failures > 3:
             delay = max(delay, period or PERIOD[source])
         due = max(now + delay, error.retry)
-        if state in ("offline", "rate_limited") or error.retry:
+        if error.scope == "host":
             db.execute("UPDATE budget SET due=max(due,?) WHERE host=?", (due, HOST.get(source, "web")))
     else:
         observed = now
@@ -99,10 +127,14 @@ def record(db, c, source, app, now, error=None, period=None):
     )
 
 
+def event_id(c, kind, identity):
+    return hashlib.sha256(f"{c.scope}:{kind}:{identity}".encode()).hexdigest()
+
+
 def emit(db, c, kind, subject, identity, now, grant, **facts):
     spec = next(k for k in KINDS if k.name == kind)
     subject = c.generation + "." + subject
-    source_id = hashlib.sha256(f"{c.scope}:{kind}:{identity}".encode()).hexdigest()
+    source_id = event_id(c, kind, identity)
     position = db.execute(
         "INSERT OR IGNORE INTO event_scope(scope,source_id,grant_id) VALUES (?,?,?) RETURNING position",
         (c.scope, source_id, grant(spec.read_permission)),
@@ -163,7 +195,8 @@ def save_store(db, c, app, now, raw, grant):
     tracked = (
         p.wishlist
         and db.execute(
-            "SELECT 1 FROM membership WHERE scope=? AND app=? AND source='wishlist'", (c.scope, app)
+            "SELECT 1 FROM membership WHERE scope=? AND app=? AND source='wishlist'",
+            (c.scope, app),
         ).fetchone()
     )
     if tracked:
@@ -176,9 +209,22 @@ def save_store(db, c, app, now, raw, grant):
             raise sources.Unavailable("unverified", "wishlist_not_visible")
     baseline = tracked and old and old["baseline"] == c.generation
     ev = Evidence(
-        source="steam_store", observed_at=utc(now), url=f"https://store.steampowered.com/app/{app}/"
+        source="steam_store",
+        observed_at=utc(now),
+        url=f"https://store.steampowered.com/app/{app}/",
     )
-    if baseline and json.loads(old["body"])["release"] == "coming_soon" and meta["release"] == "released":
+    previous = json.loads(old["body"]) if old else {}
+    # Preserve the last confirmed transition across identical refreshes. The
+    # local briefing reads this snapshot, never a second notification queue.
+    released = meta["release"] == "released" and previous.get("release") in (
+        "coming_soon",
+        "early_access",
+    )
+    if previous.get("release") == meta["release"] and "released_at" in previous:
+        meta.update(released_at=previous["released_at"], prior_state=previous["prior_state"])
+    elif released:
+        meta.update(released_at=now, prior_state=previous["release"])
+    if baseline and released:
         emit(
             db,
             c,
@@ -188,7 +234,7 @@ def save_store(db, c, app, now, raw, grant):
             now,
             grant,
             app_id=app,
-            prior_state="coming_soon",
+            prior_state=previous["release"],
             new_state="released",
             evidence=ev,
         )
@@ -215,6 +261,8 @@ def save_store(db, c, app, now, raw, grant):
             if prior
             else None,
         )
+        if baseline and same and prior.discount_pct == price.discount_pct and "change" in previous:
+            meta["change"] = previous["change"]
         if (
             same
             and prior.reference == price.reference
@@ -228,7 +276,12 @@ def save_store(db, c, app, now, raw, grant):
                 (now, now, *series, row["at"]),
             )
         else:
-            start = prior and prior.discount_pct == 0 and price.discount_pct > 0
+            start = (
+                prior
+                and prior.discount_pct == 0
+                and price.discount_pct is not None
+                and price.discount_pct > 0
+            )
             episode = uuid4().hex if start or not prior else row["episode"]
             db.execute(
                 "INSERT INTO prices VALUES (?,?,?,?,?,?,?,?,json_array(?))",
@@ -237,10 +290,36 @@ def save_store(db, c, app, now, raw, grant):
             if prior and baseline:
                 subject = f"{app}.{p.country}.{currency}"
                 common = dict(
-                    app_id=app, country=p.country, currency=currency, evidence=ev, episode_id=episode
+                    app_id=app,
+                    country=p.country,
+                    currency=currency,
+                    evidence=ev,
+                    episode_id=episode,
                 )
+                if start or not same:
+                    source_id = None
+                    if start:
+                        source_id = event_id(c, "steam.discount_started", episode)
+                    elif price.current.minor < prior.current.minor:
+                        source_id = event_id(c, "steam.price_dropped", f"{subject}.{now}")
+                    meta["change"] = dict(
+                        at=now,
+                        source_id=source_id,
+                        discount=start,
+                        previous=prior.current.minor,
+                    )
                 if start:
-                    emit(db, c, "steam.discount_started", subject, episode, now, grant, price=price, **common)
+                    emit(
+                        db,
+                        c,
+                        "steam.discount_started",
+                        subject,
+                        episode,
+                        now,
+                        grant,
+                        price=price,
+                        **common,
+                    )
                 elif prior.current.minor > price.current.minor:
                     emit(
                         db,
@@ -265,11 +344,20 @@ def save_store(db, c, app, now, raw, grant):
             now,
         ),
     )
+
+
+def maintain(db, now):
+    """Global retention at most daily, outside per-app snapshot transactions."""
+    row = db.execute("SELECT due FROM maintenance WHERE name='prices'").fetchone()
+    if row and row[0] > now:
+        return
     db.execute("DELETE FROM prices WHERE last_seen<?", (now - 365 * DAY,))
+    db.execute("INSERT OR REPLACE INTO maintenance VALUES ('prices',?)", (now + DAY,))
 
 
 def apply(db, c, source, app, now, raw, grant):
     db.execute("BEGIN IMMEDIATE")
+    partial = None
     if source in ("library", "wishlist"):
         replace_members(db, c, source, sources.membership(source, raw), now)
     elif source == "store":
@@ -313,8 +401,24 @@ def apply(db, c, source, app, now, raw, grant):
             schema = db.execute(
                 "SELECT body FROM achievement WHERE scope=? AND app=? AND source='schema'", (c.scope, app)
             ).fetchone()
-            if schema and set(json.loads(schema[0])) != items.keys():
-                raise sources.Unavailable("unverified", "partial_progress")
+            expected = set(json.loads(schema[0])) if schema else None
+            if expected is not None and expected != items.keys():
+                # A valid account response can lag a changing catalogue. Keep
+                # confirmed per-ID facts; never infer missing entries as locked.
+                partial = sources.Unavailable("unverified", "partial_progress")
+                if not items:
+                    raise partial
+                # Preserve earlier evidence for omitted IDs still in this catalogue.
+                previous = db.execute(
+                    "SELECT body,observed FROM achievement WHERE scope=? AND app=? AND source='progress'",
+                    (c.scope, app),
+                ).fetchone()
+                prior = status(db, c, source, app)
+                if previous and prior and prior["state"] not in ("privacy_limited", "invalid_credentials"):
+                    for name, fact in json.loads(previous[0]).items():
+                        if name in expected and name not in items:
+                            fact.setdefault("observed", previous[1])
+                            items[name] = fact
         db.execute(
             "INSERT OR REPLACE INTO achievement VALUES (?,?,?,?,?)",
             (c.scope, app, source, json.dumps(items), now),
@@ -323,7 +427,8 @@ def apply(db, c, source, app, now, raw, grant):
         db.execute("INSERT OR REPLACE INTO fx VALUES (?,?,?,?)", (*raw, now))
     else:
         raise ValueError("invalid_source")
-    period = None
+    # The next official date starts at midnight in Kazakhstan, independent of host timezone.
+    period = max(1, raw[0] + DAY - now) if source == "fx" else None
     if source == "news" and (
         app in c.profile.interests
         or c.profile.wishlist
@@ -332,4 +437,11 @@ def apply(db, c, source, app, now, raw, grant):
         ).fetchone()
     ):
         period = 2 * HOUR
-    record(db, c, source, app, now, period=period)
+    record(db, c, source, app, now, partial, period=period)
+    if partial:
+        # This is evidence of the received subset, not of complete progress.
+        db.execute(
+            "UPDATE sync SET observed=? WHERE scope=? AND source=? AND app=? AND region=?",
+            (now, *key(c, source, app)),
+        )
+    return partial

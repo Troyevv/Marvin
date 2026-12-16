@@ -77,6 +77,10 @@ SCHEMA = (
             OUTBOX_SCHEMA,
             "CREATE TABLE event_scope(position INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT,source_id TEXT UNIQUE,grant_id TEXT)",
         ),
+        (
+            "CREATE INDEX prices_retention ON prices(last_seen)",
+            "CREATE TABLE maintenance(name TEXT PRIMARY KEY,due REAL NOT NULL)",
+        ),
     ),
 )
 
@@ -100,5 +104,5 @@ DESCRIPTOR = Manifest(
             ),
         )
     ),
-    ui=("Steam", "Steam", "Библиотека, желаемое, активность и новости", "STEAM", "desktop-focus"),
+    ui=("Steam", "Steam", "Библиотека, желаемое, активность и новости", "STEAM", "media-games"),
 )

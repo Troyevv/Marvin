@@ -6,10 +6,13 @@ import json
 import logging
 import os
 import time
+from datetime import UTC, datetime
 from uuid import uuid4
+from weakref import WeakValueDictionary
 
 import httpx
 
+from marvin.core.jobs import ProviderDeferred
 from marvin.core.link import profile_device
 from marvin.core.modules import Module
 from marvin.core.observations import drain_outbox
@@ -19,6 +22,7 @@ from marvin.pr_testing.isolation import is_test_profile
 
 from . import activity, profile, read, sources, sync, tools
 from .descriptor import DESCRIPTOR, GRANTS, KINDS, NEWS, WISHLIST
+from .populate import Population, eligible
 
 LOG = logging.getLogger(__name__)
 
@@ -38,9 +42,28 @@ class Steam(Module):
         self.connection = None
         self.workers = []
         self.secret = os.urandom(32)
-        self.network = asyncio.Lock()
+        self.pending_requests = WeakValueDictionary()
+        self.network = {host: asyncio.Semaphore(2) for host in ("web", *sync.HOST.values())}
+        self.admission = {host: asyncio.Lock() for host in self.network}
+        self.dispatch = {host: asyncio.Lock() for host in self.network}
+        self.requests = set()
+        self.next_start = {}
+        self.pace = {host: sync.Pace(host) for host in self.network}
+        self.visible_apps = ()
+        self.population = None
+        self.pausing = None
         if self.jobs:
-            self.jobs.register_handler("steam_sync", self.run_job, inspect=self.check_job)
+            self.jobs.register_handler("steam_sync", self.run_job, inspect=self.check_job, admit=self.admit)
+
+    def admit(self, identifier, plan):
+        if self.state != "running":
+            return False
+        batch = self.population
+        return not batch or batch.identifier != identifier or time.monotonic() >= batch.resume_at
+
+    def population_plan(self, c):
+        # Legacy per-process nonces never match the resumable consent shown in the panel.
+        return [[c.generation, "populate", "one-pass-v1"]]
 
     def register_tools(self, gateway):
         tools.register(gateway, self)
@@ -54,8 +77,17 @@ class Steam(Module):
         self.device = await asyncio.to_thread(profile_device, self.core, isolated=is_test_profile(root))
         self.connection = await asyncio.to_thread(profile.load, root)
         self.secret = os.urandom(32)
+        self.pausing = None
+        if self.jobs and self.connection:
+            # One approval covers only the original freshness window, never a periodic refresh.
+            since = datetime.fromtimestamp(time.time() - sync.PERIOD["store"], UTC).isoformat()
+            await asyncio.to_thread(
+                self.jobs.resume_provider, "steam_sync", self.population_plan(self.connection), since
+            )
         await super().start()
         self.launch()
+        if self.jobs:
+            self.jobs.wake.set()
 
     def launch(self):
         if self.connection:
@@ -64,7 +96,7 @@ class Steam(Module):
     async def suspend(self):
         # Pausing locally ends pending delivery authority. Process shutdown instead preserves replay.
         c = self.connection
-        await self.stop()
+        await self.stop(preserve=False)
         if c:
             await asyncio.to_thread(
                 profile.save, self.store.path.parent, c.model_copy(update={"generation": uuid4().hex})
@@ -77,18 +109,21 @@ class Steam(Module):
                           WHERE delivery='queued' AND id LIKE 'local:steam:%'""")
         )
 
-    async def stop(self):
+    async def stop(self, preserve=True):
+        self.pausing = self.population_plan(self.connection) if preserve and self.connection else None
         self.connection = None
         await super().stop()
         await self.halt()
 
     async def halt(self):
-        for task in self.workers:
+        for task in (*self.workers, *self.requests):
             task.cancel()
-        await asyncio.gather(*self.workers, return_exceptions=True)
+        await asyncio.gather(*self.workers, *self.requests, return_exceptions=True)
         self.workers = []
+        self.population = None
+        self.visible_apps = ()
         if self.jobs:
-            await asyncio.to_thread(self.jobs.cancel_provider, "steam_sync")
+            await asyncio.to_thread(self.jobs.cancel_provider, "steam_sync", preserve=self.pausing)
 
     def current(self, c):
         if not c or self.state != "running" or self.connection is not c or not self.access.enabled("steam"):
@@ -120,7 +155,36 @@ class Steam(Module):
         except (ValueError, OSError):
             return None
 
-    def read(self, name, query, local=False):
+    def briefing_status(self):
+        from .briefing import overview
+
+        c = self.connection
+        if self.state != "running":
+            return {"state": "stopped"}
+        if not c:
+            return {"state": "disconnected"}
+        self.current(c)
+        rights = {name: self.grant(name) for name in GRANTS}
+        result = self.store.run(overview, c, rights, time.time())
+        self.current(c)
+        if any(self.grant(name) != token for name, token in rights.items()):
+            return {"state": "permission_denied"}
+        return result
+
+    def briefing(self, start, end, now, findings, excluded):
+        from .briefing import project
+
+        c = self.connection
+        self.current(c)
+        grants = {name: self.grant(name) for name in (*GRANTS, "dot_proactive")}
+        if not any(grants[name] for name in GRANTS):
+            return None
+        card = self.store.run(project, c, self.device, start, end, now, grants, findings, excluded)
+        self.current(c)
+        if all(not token or self.grant(name) == token for name, token in grants.items()):
+            return card
+
+    def read(self, name, query, local=False, panel=None):
         c = self.connection
         if not c:
             raise ValueError("unavailable")
@@ -137,7 +201,7 @@ class Steam(Module):
                 raise ValueError("permission_denied")
             before_publication(lambda: self.current(c))
         data = self.store.run(
-            read.project, c, self.device, name, query, rights, time.time(), self.secret, local
+            read.project, c, self.device, name, query, rights, time.time(), self.secret, local, panel
         )
         self.current(c)
         return data
@@ -205,7 +269,7 @@ class Steam(Module):
                 profile=p,
                 configured=time.time(),
                 scope=scope,
-                sealed=cmd.sealed or (c.sealed if same else None),
+                sealed=(cmd.sealed or (c.sealed if same else None)) if p.library else None,
             )
             if new.sealed:
                 await asyncio.to_thread(new.secret)
@@ -217,7 +281,14 @@ class Steam(Module):
             await self.configure(None, cmd.action == "clear")
             return {"connected": False}
         if cmd.action == "settings":
+            active = None
+            if c and self.jobs:
+                active = await asyncio.to_thread(
+                    self.jobs.provider_status, "steam_sync", self.population_plan(c)
+                )
+                self.current(c)
             return {
+                "population": active["job"] if active else None,
                 "connected": bool(c),
                 "has_key": bool(c and c.sealed),
                 "profile": c.profile.model_dump(mode="json") if c else None,
@@ -246,8 +317,16 @@ class Steam(Module):
             if cmd.target not in tools.TOOLS:
                 raise ValueError("invalid_argument")
             model = tools.TOOLS[cmd.target][0]
-            result = await asyncio.to_thread(self.read, cmd.target, model.model_validate(options), True)
-            return result.model_dump(mode="json", by_alias=True)
+            # The panel needs list totals and page labels, never exposed in MCP responses.
+            options = dict(options)
+            panel = options.pop("panel", None)
+            if panel is not None:
+                panel = read.panel_options(panel)
+            result = await asyncio.to_thread(self.read, cmd.target, model.model_validate(options), True, panel)
+            payload = result.model_dump(mode="json", by_alias=True)
+            if panel is not None:
+                payload["panel"] = panel
+            return payload
         if cmd.action == "seen":
             await asyncio.to_thread(
                 self.store.run,
@@ -257,8 +336,23 @@ class Steam(Module):
                 ),
             )
             return {"ok": True}
+        if cmd.action in {"job", "sync"} and "visible" in options:
+            visible = options["visible"]
+            if (
+                not isinstance(visible, list)
+                or len(visible) > 24
+                or any(
+                    type(a) not in (int, float) or not 1 <= a <= 4294967295 or a != int(a) for a in visible
+                )
+            ):
+                raise ValueError("invalid_argument")
+            self.visible_apps = tuple(map(int, visible))
         if cmd.action == "job":
-            return await asyncio.to_thread(self.job_status, c, cmd.target)
+            job = await asyncio.to_thread(self.job_status, c, cmd.target)
+            if options.get("cancel") is True and "population" in job:
+                await asyncio.to_thread(self.jobs.cancel, cmd.target, authorize=lambda: self.current(c))
+                return await asyncio.to_thread(self.job_status, c, cmd.target)
+            return job
         if cmd.action == "sync":
             return {"job_id": await self.submit(c, cmd.target, cmd.app_id)}
         raise ValueError("invalid_argument")
@@ -269,6 +363,12 @@ class Steam(Module):
         job = self.jobs.provider_request("steam_sync", identifier)
         plan = job["plan"]
         self.check_job(plan)
+
+        if plan == self.population_plan(c):
+            batch = self.population
+            summary = job["result"] or (batch.report() if batch and batch.identifier == identifier else {})
+            self.current(c)
+            return dict(job_id=identifier, state=job["state"], error=job["error"], population=summary)
 
         def statuses(db):
             now = time.time()
@@ -289,11 +389,13 @@ class Steam(Module):
     async def submit(self, c, source, app):
         if not self.jobs:
             raise ValueError("unavailable")
-        if source == "achievements":
-            plan = [(k, app) for k in ("schema", "progress")]
+        if source == "populate":
+            if app:
+                raise ValueError("invalid_argument")
+            request = self.population_plan(c)
         else:
-            plan = [(source, app)]
-        request = [[c.generation, k, a] for k, a in plan]
+            targets = ("schema", "progress") if source == "achievements" else (source,)
+            request = [[c.generation, name, app] for name in targets]
         self.check_job(request)
         job = await asyncio.to_thread(
             self.jobs.submit_provider,
@@ -309,6 +411,8 @@ class Steam(Module):
     def check_job(self, plan):
         c = self.connection
         self.current(c)
+        if plan == self.population_plan(c) and (c.profile.library or c.profile.wishlist):
+            return
         for generation, source, app in plan:
             if generation != c.generation or source not in sources.API.keys() | {"store", "fx"}:
                 raise ValueError("permission_denied")
@@ -323,18 +427,26 @@ class Steam(Module):
                 raise ValueError("invalid_argument")
 
     async def run_job(self, job_id, plan, progress):
+        if plan == self.pausing:
+            raise ProviderDeferred()
         self.check_job(plan)
         c = self.connection
+        if plan == self.population_plan(c):
+            if not self.population or self.population.identifier != job_id:
+                self.population = Population(job_id)
+            try:
+                report = await self.population.run(self, c)
+            except (asyncio.CancelledError, ValueError):
+                if plan == self.pausing:
+                    raise ProviderDeferred() from None
+                raise
+            await progress(1)
+            return report
         for i, (_, source, app) in enumerate(plan):
-            if source in ("schema", "progress"):
-
-                def eligible(db):
-                    return read.visible(
-                        read.source_status(db, c, "library", time.time())
-                    ) and app in sync.members(db, c, "library")
-
-                if not await asyncio.to_thread(self.store.run, eligible):
-                    raise ValueError("permission_denied")
+            if source in ("schema", "progress") and not await asyncio.to_thread(
+                self.store.run, eligible, c, source, app
+            ):
+                raise ValueError("permission_denied")
             if source == "schema" and len(plan) > 1:
                 status = await asyncio.to_thread(
                     self.store.run, read.source_status, c, source, time.time(), app
@@ -346,53 +458,111 @@ class Steam(Module):
             await progress(i + 1)
         return {"processed": len(plan)}
 
-    async def request(self, c, source, app, manual=False):
-        async with self.network:
-            self.current(c)
-            now = time.time()
-            row = await asyncio.to_thread(self.store.run, sync.status, c, source, app)
-            if row and row["due"] > now and (not manual or row["failures"]):
-                if manual:
-                    raise ValueError("source_unavailable")
-                return
-            # Windows timers may wake before the wall-clock reservation. Recheck
-            # admission under the same lock. No HTTP call is retried here.
-            until = time.monotonic() + 2
-            while True:
+    async def request(self, c, source, app, manual=False, populate=False):
+        task = asyncio.current_task()
+        self.requests.add(task)
+        try:
+            return await self._request(c, source, app, manual, populate)
+        finally:
+            self.requests.discard(task)
+
+    async def _request(self, c, source, app, manual=False, populate=False):
+        # Identical requests share a result. Different apps may overlap only when a response
+        # outlives the adaptive host reservation. Never hold the database across HTTP.
+        same = self.pending_requests.setdefault((c.generation, source, app), asyncio.Lock())
+        waiting_since = time.time() if same.locked() else None
+        host = sync.HOST.get(source, "web")
+        gate = self.network[host]
+        pace = self.pace[host]
+        async with same, gate:
+
+            def admit(db):
                 self.current(c)
-                due = await asyncio.to_thread(self.store.run, sync.reserve, source, time.time())
-                if not due:
-                    break
-                if not manual:
-                    return
-                wait = max(0, due - time.time())
-                if wait > until - time.monotonic():
-
-                    def deferred(db):
-                        self.current(c)
-                        sync.defer(db, c, source, app, due)
-
-                    await asyncio.to_thread(self.store.run, deferred)
+                now = time.time()
+                row = sync.status(db, c, source, app)
+                if populate and not eligible(db, c, source, app):
                     raise ValueError("source_unavailable")
-                await asyncio.sleep(max(0.02, wait))
+                if row and row["state"] == "fresh":
+                    if populate and row["due"] > now:
+                        return None
+                    if waiting_since is not None and row["observed"] and row["observed"] >= waiting_since:
+                        return None
+                if (row and row["due"] > now and (not manual or row["failures"])
+                        and not (source == "fx" and row["state"] == "fresh" and self.missing_rate(db, now))):
+                    if manual:
+                        raise ValueError("source_unavailable")
+                    return None
+                return sync.reserve(db, source, now, pace.interval) or 0
 
-            def collect():
-                try:
-                    key = c.secret() if source in sync.PRIVATE else None
-                except Exception:
-                    raise sources.Unavailable("invalid_credentials", "protected_key_unavailable") from None
-                self.current(c)
-                return sources.fetch(source, c.profile, app, key, time.time())
+            # FIFO admission prevents two waiters from competing for the same deadline.
+            async with self.admission[host]:
+                until = time.monotonic() + 2
+                while True:
+                    due = await asyncio.to_thread(self.store.run, admit)
+                    if due is None:
+                        return
+                    if not due:
+                        break
+                    if not manual:
+                        return
+                    wait = max(0, due - time.time())
+                    if wait > until - time.monotonic():
+
+                        def deferred(db):
+                            self.current(c)
+                            sync.defer(db, c, source, app, due)
+
+                        await asyncio.to_thread(self.store.run, deferred)
+                        raise ValueError("source_unavailable")
+                    await asyncio.sleep(max(0.02, wait))
 
             def commit(db, raw):
                 self.current(c)
-                sync.apply(db, c, source, app, time.time(), raw, self.grant)
+                result = sync.apply(db, c, source, app, time.time(), raw, self.grant)
                 self.current(c)
+                return result
 
+            started = time.monotonic()
+            applied = False
             try:
-                raw = await asyncio.to_thread(collect)
-                await asyncio.to_thread(self.store.run, commit, raw)
+                try:
+                    key = await asyncio.to_thread(c.secret) if source in sync.PRIVATE else None
+                except Exception:
+                    raise sources.Unavailable("invalid_credentials", "protected_key_unavailable") from None
+                # Reservation and transport start can be separated by key decryption or WAL I/O.
+                # Serialize starts, not responses, and keep the host slot through HTTP teardown.
+                async def before_start():
+                    nonlocal started
+                    async with self.dispatch[host]:
+                        while (gap := self.next_start.get(host, 0) - time.monotonic()) > 0:
+                            await asyncio.sleep(gap)
+                        self.current(c)
+                        started = time.monotonic()
+                        self.next_start[host] = started + pace.interval
+
+                raw = await sources.fetch(source, c.profile, app, key, time.time(), before_start=before_start)
+                elapsed = time.monotonic() - started
+                # SQLite transactions cannot be cancelled once their worker starts. Join
+                # that bounded transaction before releasing ownership or closing the Store.
+                transaction = asyncio.create_task(asyncio.to_thread(self.store.run, commit, raw))
+                try:
+                    await asyncio.shield(transaction)
+                except asyncio.CancelledError:
+                    while not transaction.done():
+                        try:
+                            await asyncio.shield(transaction)
+                        except asyncio.CancelledError:
+                            continue
+                    # Retrieve failures too; stale connection checks roll back the transaction.
+                    transaction.result()
+                    raise
+                applied = True
+                if partial := transaction.result():
+                    raise partial
+                pace.observe(elapsed)
                 return
+            except asyncio.CancelledError:
+                raise
             except sources.Unavailable as exc:
                 error = exc
             except (httpx.HTTPError, OSError):
@@ -401,13 +571,23 @@ class Steam(Module):
                 LOG.info("Steam %s snapshot rejected (%s)", source, type(exc).__name__)
                 error = sources.Unavailable("unverified", "invalid_snapshot")
             self.current(c)
-            await asyncio.to_thread(self.store.run, sync.record, c, source, app, time.time(), error)
+            pace.observe(time.monotonic() - started, error)
+            if not applied:
+                await asyncio.to_thread(self.store.run, sync.record, c, source, app, time.time(), error)
             if manual:
                 raise ValueError("source_unavailable")
 
+    @staticmethod
+    def missing_rate(db, now):
+        return not db.execute(
+            "SELECT 1 FROM fx WHERE effective<=? AND effective>?", (now, now - sync.DAY)
+        ).fetchone()
+
     def due(self, db, c):
+        self.current(c)
+        sync.maintain(db, time.time())
         p = c.profile
-        # Store/Wishlist are single owner-initiated diagnostics until background access is confirmed.
+        # Store and wishlist require an explicit local command, including whole-collection passes.
         items = []
         if p.library and c.sealed:
             items.append(("library", 0))
@@ -425,25 +605,37 @@ class Steam(Module):
                 "SELECT source,app,due FROM sync WHERE scope=? AND region=''", (c.scope,)
             )
         }
+        # A previous build may have cached only tomorrow's RSS and marked the source fresh.
+        if ("fx", 0) in items and self.missing_rate(db, time.time()):
+            previous = sync.status(db, c, "fx")
+            if previous and previous["state"] == "fresh":
+                deadlines.pop(("fx", 0), None)
         budget = dict(db.execute("SELECT host,due FROM budget"))
 
         def deadline(item):
             return max(deadlines.get(item, 0), budget.get(sync.HOST.get(item[0], "web"), 0))
 
-        return min((item for item in items if deadline(item) <= time.time()), key=deadline, default=None)
+        ready = {}
+        now = time.time()
+        for item in items:
+            host = sync.HOST.get(item[0], "web")
+            if deadline(item) <= now and (host not in ready or deadline(item) < deadline(ready[host])):
+                ready[host] = item
+        return list(ready.values())
 
     async def collect(self):
         c = self.connection
         while self.connection is c:
-            item = None
+            items = []
             try:
-                item = await asyncio.to_thread(self.store.run, self.due, c)
-                if item:
-                    await self.request(c, *item)
+                items = await asyncio.to_thread(self.store.run, self.due, c)
+                async with asyncio.TaskGroup() as group:
+                    for item in items:
+                        group.create_task(self.request(c, *item))
                 await asyncio.to_thread(self.drain, c)
             except Exception as exc:
                 LOG.warning("Steam sync deferred (%s)", type(exc).__name__)
-            await asyncio.sleep(1 if item else 5)
+            await asyncio.sleep(self.pace["web"].interval if items else 5)
 
     async def observe(self):
         c = self.connection
@@ -468,9 +660,17 @@ class Steam(Module):
                         except Exception as exc:
                             # The observation already committed. Queue pressure is not a process gap.
                             LOG.warning("Steam achievement submission failed (%s)", type(exc).__name__)
-            except Exception:
+            except Exception as exc:
                 continuous = False
                 self.current(c)
+                # Only expose known diagnostic codes, never exception text/paths.
+                known = {
+                    "account_unconfirmed", "account_changed", "invalid_library",
+                    "library_unavailable", "invalid_manifest", "partial_manifest",
+                    "invalid_directory", "ambiguous_directory", "clock_changed",
+                    "process_unconfirmed",
+                }
+                reason = str(exc) if isinstance(exc, ValueError) and str(exc) in known else "observation_failed"
                 await asyncio.to_thread(
                     self.store.run,
                     sync.record,
@@ -478,7 +678,7 @@ class Steam(Module):
                     "activity",
                     0,
                     time.time(),
-                    sources.Unavailable("unverified", "process_unconfirmed"),
+                    sources.Unavailable("unverified", reason),
                 )
             await asyncio.sleep(
                 max(0, sync.PERIOD["activity"] - (time.monotonic() - start))

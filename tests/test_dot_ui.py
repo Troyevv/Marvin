@@ -87,7 +87,7 @@ def exercise():
         tempfile.TemporaryDirectory() as tmp,
         patch.object(RuntimePanel, "tick", lambda self: None),
     ):
-        panel = RuntimePanel(Mock(), LocalAccess(), Path(tmp), Mock(), Mock(), "")
+        panel = RuntimePanel(Mock(), LocalAccess(Path(tmp)), Path(tmp), Mock(), Mock(), "")
         window = panel.window
         try:
             # Keep actual QML slots and signals; replace only the management IPC.
@@ -184,6 +184,46 @@ def exercise():
                     QTest.qWait(25)
                 # Keyboard toggles use the real grant/category UI. The categories
                 # shown locally and those granted to MCP remain independent.
+                page.setProperty("tab", 0)
+                QTest.qWait(35)
+                toggle = visual_item(window, "dotMonitorSteam")
+                for expected in (True, False):
+                    toggle.forceActiveFocus()
+                    QTest.keyClick(window, Qt.Key.Key_Space)
+                    QTest.qWait(35)
+                    assert panel.dot_data["preferences"]["steam_briefing"] == expected
+                page.setProperty("tab", 1)
+                QTest.qWait(35)
+                for category in ("steam", "system", "system"):
+                    item = visual_item(window, "dotCategory-" + category)
+                    item.forceActiveFocus()
+                    QTest.keyClick(window, Qt.Key.Key_Space)
+                    QTest.qWait(35)
+                assert panel.dot_data["preferences"]["steam_briefing"]
+                assert "steam" not in panel.dot_data["preferences"]["categories"]
+                panel.access.module("steam", True)
+                panel.sync_grants()
+                assert not any(v["enabled"] for v in panel.grants if v["owner"] == "steam")
+
+                def choose(grant, index):
+                    name = "grant-" + grant
+                    click(window, name)
+                    QTest.qWait(60)
+                    click(window, name + "-option-" + str(index))
+                    QTest.qWait(60)
+                    assert visual_item(window, name).property("currentIndex") == index
+
+                choose("steam_library_read", 2)
+                saved = LocalAccess(Path(tmp))
+                saved.restore_policy()
+                saved.module("steam", True)
+                assert saved.grant_identity("steam_library_read") == panel.access.grant_identity("steam_library_read")
+                choose("steam_library_read", 0)
+                item = visual_item(window, "dotCategory-steam")
+                item.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key.Key_Space)
+                QTest.qWait(35)
+                assert not panel.dot_data["preferences"]["steam_briefing"]
                 page.setProperty("tab", 2)
                 QTest.qWait(35)
                 item = visual_item(window, "dotCategory-system")
@@ -215,6 +255,23 @@ def exercise():
                     assert card.property("stage") == stage, (state,card.property("stage"))
                     if stage == "isolated":
                         assert "PR Testing" in card.property("copyText").toVariant()[stage]
+                panel.dot_data["initiative"]["policy"] = dict(level="active", sources=["steam"], categories=["games"])
+                panel.dot_data["initiative"]["blocked"] = {"steam": ["steam_wishlist_read", "steam_news_read"]}
+                panel.dotChanged.emit()
+                window.setProperty("initiativeSection", 2)
+                QTest.qWait(80)
+                assert visual_item(window, "initiative-source-steam").property("checked")
+                choose("steam_news_read", 1)
+                assert panel.access.require("steam_news_read")
+                assert not panel.access.live["steam_wishlist_read"].value
+                choose("steam_news_read", 0)
+                assert not panel.access.live["steam_news_read"].value
+                choose("steam_wishlist_read", 2)
+                assert panel.access.require("steam_wishlist_read")
+                assert not panel.access.live["steam_news_read"].value
+                choose("steam_wishlist_read", 0)
+                assert not panel.access.live["steam_wishlist_read"].value
+                window.setProperty("initiativeSection", 0)
                 panel.dot_data.pop("initiative")
                 panel.dot_data.pop("subscribed")
                 panel.dotChanged.emit()
@@ -270,6 +327,24 @@ def exercise():
 
                 window.go("overview", "", 0)
                 assert not window.property("waitingBriefing")
+            # No published edition and no pre-seeded Steam story. The tile must still open real source details.
+            for profile in ("marvin", "covas"):
+                panel.preference("assistant", profile)
+                panel.dot_data["steam"] = {
+                    "state": "partial",
+                    "rows": [{"name": "library", "state": "fresh", "count": 244}],
+                }
+                panel.dotChanged.emit()
+                window.go("briefing", "", 0)
+                QTest.qWait(80)
+                tile = visual_item(window, "category-steam")
+                assert tile and tile.property("stateLabel") == "Часть данных"
+                tile.forceActiveFocus()
+                QTest.keyClick(window, Qt.Key.Key_Return)
+                QTest.qWait(60)
+                assert visual_item(window, "dotSteamDetail")
+                window.go("overview", "", 0)
+            panel.dot_data.pop("steam")
             panel.dot_data["preferences"]["frequency"] = "new"
             window.afterStartup()
             assert window.property("page") == "overview"
@@ -288,7 +363,15 @@ def exercise():
                         "observed_at": t.isoformat(),
                         "provenance": "test",
                         "severity": "warning",
-                    }
+                    },
+                    {
+                        "category": "steam",
+                        "title": "Steam",
+                        "text": "Игра · −20 % · 1000 KZT (≈ 175 RUB)",
+                        "observed_at": t.isoformat(),
+                        "provenance": "test",
+                        "severity": "info",
+                    },
                 ],
             }
             panel.dot_data["history"] = [{"id": "fresh", "received": t.isoformat()}]
@@ -366,6 +449,7 @@ def exercise():
                         QTest.qWait(20)
                     assert active.property("submittedEdition") == edition
                     assert not panel.confirmBriefingFrame("another-edition")
+                    assert visual_item(window, "category-steam")
                     assert painted_briefings.count(edition) == 1, (profile, visit, edition, painted_briefings)
                 assert painted_briefings[initial:] == editions
                 assert not queued_swaps
