@@ -14,6 +14,7 @@ import socket
 import sys
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
@@ -78,6 +79,14 @@ def file_decision_view(value):
     if type(value) is int and abs(value) >= 2**53:
         return str(value)
     return value
+
+
+@dataclass
+class PendingReceipt:
+    state: str = "displayed"
+    target: str = "displayed"
+    retry_at: float = 0
+    delay: int = 1
 
 
 class RuntimePanel(QObject):
@@ -233,6 +242,7 @@ class RuntimePanel(QObject):
             self.painted, Qt.ConnectionType.QueuedConnection
         )
         self.acked = None
+        self.receipts = {}
         self.screens_connected = set()
         self.popup_area = None
         self.active_display = ""
@@ -545,6 +555,9 @@ class RuntimePanel(QObject):
             self.dotChanged.emit()
         if self.closed:
             return
+        if key.startswith("receipt-"):
+            self.finish_receipt(key.removeprefix("receipt-"), future)
+            return
         if key == "module":
             self.module_transition = {}
         if key == self.busy:
@@ -620,12 +633,8 @@ class RuntimePanel(QObject):
                 self.desktopChanged.emit()
             elif key == "appearance":
                 self.error("Не удалось сохранить appearance.json в профиле Marvin.")
-            elif not key.startswith("paint-"):
+            else:
                 self.error(str(exc))
-            if key.startswith("paint-"):
-                self.acked = None
-                if self.overlay.isVisible():
-                    self.overlay.update()
             if key == "decision":
                 self.submitted = None
         else:
@@ -690,10 +699,21 @@ class RuntimePanel(QObject):
         stream = self.message.get("stream", {})
         if t - self.last_events >= (0.22 if stream.get("state") == "open" else 0.8):
             self.last_events = t
+            self.retry_receipts(t)
             watch = self.message.get("id", "")
             self.request(
-                "panel_events", dict(media_mixer=self.media_host.player.isVisible() or
-                    (self.window.isExposed() and self.window.property("page") == "media"), watch_id=watch, review_id=self.review_id, revision=stream.get("revision", 0), state=stream.get("state", ""), resume=self.resume_stream and not self.prefs.dnd), callback=self.events, key="events", trusted=True
+                "panel_events",
+                dict(
+                    pending_receipts=list(self.receipts),
+                    media_mixer=self.media_host.player.isVisible() or
+                        (self.window.isExposed() and self.window.property("page") == "media"),
+                    watch_id=watch,
+                    review_id=self.review_id,
+                    revision=stream.get("revision", 0),
+                    state=stream.get("state", ""),
+                    resume=self.resume_stream and not self.prefs.dnd,
+                ),
+                callback=self.events, key="events", trusted=True,
             )
         if self.window.isVisible() and t - self.last_recent >= 6:
             self.last_recent = t
@@ -1386,7 +1406,9 @@ class RuntimePanel(QObject):
             and not self.message
             and (not msg.get("expires_at") or msg["expires_at"] > time.time())
             and (not self.prefs.dnd or msg.get("origin") == "local_rule")
-            and "paint-" + msg["id"] not in self.pending
+            and msg["id"] != self.acked
+            and msg["id"] not in self.receipts
+            and len(self.receipts) < ipc.MAX_PENDING_RECEIPTS
         ):
             self.show_message(msg)
 
@@ -2313,12 +2335,35 @@ class RuntimePanel(QObject):
         mid = self.message.get("id")
         if mid and self.acked != mid and self.overlay.isExposed():
             self.acked = mid
-            self.request(
-                "message_state",
-                dict(id=mid, state="displayed"),
-                key="paint-" + mid,
-                trusted=True,
-            )
+            self.receipts[mid] = PendingReceipt()
+            self.send_receipt(mid)
+
+    def send_receipt(self, mid):
+        self.request("message_state", dict(id=mid, state=self.receipts[mid].state),
+                     key="receipt-" + mid, trusted=True)
+
+    def finish_receipt(self, mid, future):
+        # A lost reply can follow a successful commit. Replay only the idempotent
+        # transition, never request another frame or reopen the window.
+        receipt = self.receipts[mid]
+        if future.exception() is not None:
+            receipt.retry_at = time.monotonic() + receipt.delay
+            receipt.delay = min(60, receipt.delay * 2)
+            return
+        if receipt.state == receipt.target:
+            del self.receipts[mid]
+        else:
+            # Close arrived before the paint acknowledgement.
+            self.receipts[mid] = PendingReceipt(receipt.target, receipt.target)
+            self.send_receipt(mid)
+
+    def retry_receipts(self, now):
+        # Use the normal event poll. At most one delayed write per turn.
+        for mid, receipt in self.receipts.items():
+            if receipt.retry_at and now >= receipt.retry_at:
+                receipt.retry_at = 0
+                self.send_receipt(mid)
+                break
 
     previewContent = Property(
         "QVariantMap",
@@ -2431,12 +2476,12 @@ class RuntimePanel(QObject):
     def closeAnswer(self, reason):
         mid = self.message.get("id")
         if mid and self.acked == mid:
-            self.request(
-                "message_state",
-                dict(id=mid, state="expired" if reason == "expired" else "dismissed"),
-                key="close-" + mid,
-                trusted=True,
-            )
+            target = "expired" if reason == "expired" else "dismissed"
+            if mid in self.receipts:
+                self.receipts[mid].target = target
+            else:
+                self.receipts[mid] = PendingReceipt(target, target)
+                self.send_receipt(mid)
         self.overlay.hide()
         self.message = {}
         self.messageChanged.emit()

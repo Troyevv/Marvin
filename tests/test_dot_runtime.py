@@ -1,10 +1,12 @@
 """Normal launcher -> real HTTP Gateway -> native QML paint receipt in a disposable profile."""
 
+import json
 import os
 import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -16,7 +18,7 @@ from PySide6.QtCore import QCoreApplication
 from test_bootstrap import eventually
 
 from marvin.core import ipc
-from marvin.core.storage import Store
+from marvin.core.storage import Outbox, Store
 from marvin.dot.service import Service
 from marvin.mcp.access import LocalAccess
 
@@ -25,8 +27,8 @@ class DotRuntimeTest(unittest.TestCase):
     def setUp(self):
         self.application = QCoreApplication.instance() or QCoreApplication([])
 
-    def launch(self, profile, platform="offscreen"):
-        (profile / "appearance.json").write_text('{"animations":false}')
+    def launch(self, profile, platform="offscreen", **preferences):
+        (profile / "appearance.json").write_text(json.dumps(dict(animations=False, **preferences)))
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
@@ -188,6 +190,35 @@ class DotRuntimeTest(unittest.TestCase):
             "system_prepare_probe_markers",
             [t["name"] for t in rpc("tools/list", {})["tools"]],
         )
+
+    def test_steam_failed_paint_write_does_not_repeat_or_block_following_alert(self):
+        profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        steam = "local:steam:" + "a" * 64
+        following = "local:alert-" + "b" * 32
+        with closing(Store(profile, "core")) as core:
+            for mid in (steam, following):
+                Outbox(core).accept(mid, json.dumps(dict(
+                    origin="local_rule", source="Steam" if mid == steam else "System",
+                    title="Уведомление", content_markdown="Проверка", priority="info",
+                    expires_at=time.time() + 600,
+                )), lambda: None)
+            # Fail only the first notification's durable paint. The second must
+            # reach the real Qt window while the first is still queued in SQLite.
+            core.run(lambda db: db.execute("""
+                CREATE TRIGGER hold_receipt BEFORE UPDATE OF delivery ON messages
+                WHEN OLD.id GLOB 'local:steam:*' AND NEW.delivery='displayed'
+                BEGIN SELECT RAISE(ABORT, 'receipt unavailable'); END
+            """))
+        self.launch(profile, duration=3, typingEnabled=False)
+        with closing(Store(profile, "core")) as core:
+            box = Outbox(core)
+            eventually(lambda: box.status(following).delivery in ("displayed", "expired"), 20)
+            self.assertEqual(box.status(steam).delivery, "queued")
+            core.run(lambda db: db.execute("DROP TRIGGER hold_receipt"))
+            eventually(lambda: box.status(steam).delivery == "expired", 20)
+            self.assertEqual(dict(core.db.execute(
+                "SELECT object_id,count(*) FROM audit WHERE event='dot.displayed' GROUP BY object_id"
+            )), {steam: 1, following: 1})
 
     def test_disabled_dot_still_displays_one_local_memory_alert(self):
         profile = Path(self.enterContext(tempfile.TemporaryDirectory()))

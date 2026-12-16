@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 import os
+import re
 import tempfile
 import time
 import unittest
@@ -644,6 +645,131 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         await self.call(
             "get_activity_stats", {"from": self.window["to"], "to": self.window["from"]}, "invalid_argument"
         )
+
+    async def test_local_news_receipt_replay_history_and_restart(self):
+        from marvin.core import ipc
+        from marvin.core.history import History
+        from marvin.core.storage import Outbox
+        from marvin.dot.service import Service
+
+        def batch(*items):
+            return {"appnews": dict(appid=620, count=len(items), newsitems=list(items))}
+
+        self.service.connection = self.c = self.c.model_copy(
+            update={"profile": self.c.profile.model_copy(update={"notify_news": ("patch",)})}
+        )
+        dot = self.registry.modules["dot"]
+        dot.store = self.enterContext(closing(Store(self.root, "dot")))
+        dot.service = Service(dot.store, self.stores["core"])
+        dot.service.configure({"quiet_start": 0, "quiet_end": 0})
+        old, item = news_item("101", self.now), news_item("102", self.now + 1)
+        self.apply("news", batch(old), 620)
+        self.service.drain(self.c)
+        core = self.stores["core"]
+        self.assertFalse(History(core).message())
+        self.apply("news", batch(old, item), 620, 1)
+        self.service.drain(self.c)
+        mid = "local:steam:" + sync.event_id(self.c, "steam.official_news_published", "102")
+        self.assertEqual(History(core).message()["id"], mid)
+        self.assertEqual(len(mid), 76)
+
+        def command(op, state):
+            req = ipc.Request(version=1, nonce="1" * 32, id="2" * 32, proof="3" * 64,
+                              command=dict(op=op, panel_token="4" * 64, id=mid, state=state))
+            return ipc.Request.model_validate_json(req.model_dump_json()).command
+
+        # A previous installation already committed the row. Preserve the same key.
+        with closing(Store(self.root, "core")) as reopened:
+            history = History(reopened)
+            self.assertEqual(history.message()["id"], mid)
+            for state in ("displayed", "displayed", "dismissed", "displayed"):
+                cmd = command("message_state", state)
+                history.delivery(cmd.id, cmd.state)
+                self.assertFalse(history.message())
+            self.assertEqual(history.message(command("message_get", "displayed").id)["delivery"], "dismissed")
+
+        self.apply("news", batch(old, dict(item, title="Corrected headline")), 620, 2)
+        self.service.drain(self.c)
+        with closing(Store(self.root, "core")) as restarted:
+            self.assertFalse(History(restarted).message())
+            self.assertEqual(Outbox(restarted).status(mid).delivery, "dismissed")
+            self.assertEqual(restarted.db.execute("SELECT count(*) FROM messages").fetchone()[0], 1)
+            self.assertEqual(dict(restarted.db.execute(
+                "SELECT event,count(*) FROM audit WHERE object_id=? GROUP BY event", (mid,)
+            )), {"message.accept": 1, "dot.displayed": 1})
+
+    async def test_closed_local_news_does_not_return_as_a_new_briefing_item(self):
+        from marvin.core.history import History
+        from marvin.core.storage import Outbox
+        from marvin.dot.contracts import Report
+        from marvin.dot.service import Service
+
+        core = self.stores["core"]
+        dot = Service(self.enterContext(closing(Store(self.root, "dot"))), core)
+        dot.configure({"steam_briefing": True, "allowed": ["system"]})
+        stamp = utc(self.now + 10)
+        dot.publish(Report(
+            version=1, briefing_id="daily", timezone="UTC", generated_at=stamp, valid_until=utc(self.now+3600),
+            cards=[dict(category="system", title="Обзор", text="Система", provenance="test", observed_at=stamp)],
+        ), lambda: None)
+        item = dict(news_item("123", self.now), tags=["dlc"])
+        self.apply("news", {"appnews": dict(appid=620, count=1, newsitems=[item])}, 620)
+        mid = "local:steam:" + sync.event_id(self.c, "steam.official_news_published", "123")
+        Outbox(core).accept(mid, "{}", lambda: None)
+
+        def news():
+            cards = dot.local_snapshot(steam=self.service)["report"]["cards"]
+            return "\n".join(c["text"] for c in cards if c["category"] == "steam")
+
+        self.assertIn("Title", news())
+        History(core).delivery(mid, "displayed")
+        self.assertNotIn("Title", news())
+        History(core).delivery(mid, "expired")
+        self.assertNotIn("Title", news())
+
+    async def test_pending_paint_survives_deadline_without_reviving_old_alerts(self):
+        from marvin.core.history import History
+        from marvin.core.storage import Outbox
+
+        history = History(self.stores["core"])
+        box = Outbox(self.stores["core"])
+        painted, unseen = ("local:steam:" + char * 64 for char in "ab")
+        payload = json.dumps(dict(origin="local_rule", expires_at=self.now))
+        for mid in (painted, unseen):
+            box.accept(mid, payload, lambda: None)
+        self.assertFalse(history.message(pending_receipts=[painted]))
+        self.assertEqual(box.status(painted).delivery, "queued")
+        self.assertEqual(box.status(unseen).delivery, "expired")
+        for mid in (painted, unseen):
+            history.delivery(mid, "displayed")
+            history.delivery(mid, "dismissed")
+        self.assertEqual(box.status(painted).delivery, "dismissed")
+        self.assertEqual(box.status(unseen).delivery, "expired")
+        self.assertFalse(history.message())
+        self.assertEqual(len(history.page(kind="message")["items"]), 2)
+
+    async def test_panel_only_steam_identifiers_are_exact(self):
+        from marvin.core.ipc import MessageRequest
+        from pydantic import ValidationError
+
+        for op in ("message_get", "message_state"):
+            for prefix, size in (("local:steam:", 64), ("local:alert-", 32), ("notify:", 64), ("dot:", 32)):
+                mid = prefix + "a" * size
+                self.assertEqual(MessageRequest(op=op, panel_token="0" * 64, id=mid).id, mid)
+                for bad in (mid[:-1], mid + "0", mid[:-1] + "A", mid + "\n", "local:other:" + "a" * size):
+                    with self.assertRaises(ValidationError):
+                        MessageRequest(op=op, panel_token="0" * 64, id=bad)
+        mid = "local:steam:" + "a" * 64
+        with self.assertRaises(ValidationError):
+            MessageRequest(op="message_state", id=mid)
+        tools = {t.name: t for t in await self.server.list_tools()}
+        pattern = tools["marvin_get_message_status"].inputSchema["properties"]["message_id"]["pattern"]
+        self.assertIsNone(re.fullmatch(pattern, mid))
+        self.assertIsNotNone(re.fullmatch(pattern, "notify:" + "a" * 64))
+        self.access.set_grant("message", True)
+        rejected = await self.server.call_tool("marvin_get_message_status", {"message_id": mid})
+        self.assertTrue(rejected.isError)
+        self.assertEqual(rejected.structuredContent["code"], "invalid_argument")
 
     async def test_official_news_dedup_and_rollback(self):
         def batch(*items):

@@ -364,11 +364,21 @@ class Retention(RetryComponent):
     days: Literal[7, 14, 30, 90, 180, 365]
 
 
+# Panel-only receipt keys. Local Steam alerts retain the producer's full SHA-256
+# (including rows queued by older builds). These are never public MCP message IDs.
+PanelMessageId = Annotated[str, Field(
+    max_length=80,
+    pattern=r"^(?:[a-zA-Z0-9_-]{1,80}|notify:[a-f0-9]{64}|dot:[a-f0-9]{32}|local:alert-[a-f0-9]{32}|local:steam:[a-f0-9]{64})$",
+)]
+MAX_PENDING_RECEIPTS = 32
+
+
 class PanelRead(RetryComponent):
     media_mixer: bool = False
     op: Literal["panel_events"]
     review_id: Id | None = None
     watch_id: Annotated[str, Field(max_length=80)] = ""
+    pending_receipts: list[PanelMessageId] = Field(default_factory=list, max_length=MAX_PENDING_RECEIPTS)
     revision: Annotated[int, Field(ge=0, le=256)] = 0
     state: Literal["", "open", "complete", "error", "cancelled", "timeout"] = ""
     resume: bool = False
@@ -408,7 +418,7 @@ class HistoryPage(RetryComponent):
 
 class MessageRequest(RetryComponent):
     op: Literal["message_get", "message_state"]
-    id: Annotated[str, Field(max_length=80,pattern=r"^(?:[a-zA-Z0-9_-]{1,80}|notify:[a-f0-9]{64}|dot:[a-f0-9]{32}|local:alert-[a-f0-9]{32})$")]
+    id: PanelMessageId
     state: Literal["displayed", "dismissed", "expired"] = "displayed"
 
 
