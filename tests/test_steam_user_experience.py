@@ -1,6 +1,7 @@
 """Primary Steam scenarios with synthetic accounts and no live HTTP."""
 
 import asyncio
+import json
 import time
 import unittest
 from unittest.mock import patch
@@ -62,6 +63,30 @@ class ExperienceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.db.run(self.service.due, self.c, "store"), [("store", 621)])
         self.service.visible_apps = (730,)
         self.assertEqual(self.db.run(self.service.due, self.c, "store"), [("store", 730)])
+
+    async def test_unknown_discount_keeps_collectors_running_and_real_sale_first(self):
+        self.apply("wishlist", {"response": {"items": [dict(appid=620), dict(appid=621)]}}, delta=1)
+        unknown = fixtures.store_item(currency="KZT")
+        del unknown["620"]["data"]["price_overview"]["discount_percent"]
+        self.apply("store", unknown, 620)
+        sale = fixtures.store_item(317000, 50)["620"]
+        sale["data"]["steam_appid"] = 621
+        self.apply("store", {"621": sale}, 621)
+        self.db.run(lambda db: db.execute("UPDATE sync SET due=0"))
+
+        for source, app in (("store", 621), ("wishlist", 0), ("news", 621)):
+            with self.subTest(source=source):
+                self.assertEqual(self.db.run(self.service.due, self.c, source), [(source, app)])
+
+        saved = self.db.run(lambda db: db.execute("SELECT price FROM metadata WHERE app=620").fetchone()[0])
+        self.assertIsNone(json.loads(saved)["discount_pct"])
+        panel = await self.service.command(SteamRequest(
+            op="steam", action="view", target="steam_list_wishlist", options={"panel": {}}
+        ))
+        for view in (await self.call("list_wishlist"), panel):
+            price = next(row["price"]["value"] for row in view["data"] if row["metadata"]["app_id"] == 620)
+            self.assertEqual(price["current"]["currency"], "KZT")
+            self.assertIsNone(price["discount_pct"])
 
     async def test_cached_primary_views_need_no_network_after_connection_reload(self):
         self.apply("store", fixtures.store_item(507200, 20), 620)

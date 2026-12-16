@@ -643,7 +643,7 @@ class Steam(Module):
                     (c.scope, p.region),
                 )
             }
-        wishes.sort(key=lambda a: -discounts.get(a, 0))
+        wishes.sort(key=lambda a: -(discounts.get(a) or 0))
         if p.store and rights[WISHLIST]:
             apps = dict.fromkeys([*self.visible_apps, *wishes, *p.interests, *recent])
             items.extend(("store", a) for a in apps)
