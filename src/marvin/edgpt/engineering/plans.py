@@ -78,7 +78,7 @@ class Snapshot:
                     and current.get("Level") == model["from_grade"] and current.get("ExperimentalEffect") == model["from_effect"]
                     and target["grade"] == model["to_grade"] and target.get("experimental_effect_id") == model["to_effect"]):
                 compare = model["rows"]
-            progress.append(dict(comparison=compare, slot_id=target["slot_id"], current_grade=current.get("Level"),
+            progress.append(dict(ingredients=dict(cost), comparison=compare, slot_id=target["slot_id"], current_grade=current.get("Level"),
                                  current_effect=current.get("ExperimentalEffect"), reasons=reasons, engineer=engineer))
             need.update(cost)
         return need, progress

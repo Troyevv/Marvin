@@ -77,8 +77,19 @@ Item {
         else prepare({op:"create", title:titleInput.text.trim(), priority:priority.value, ship_id:ship.ship_id,
             catalog_version:options.catalog_version, targets:targets})
     }
+    function blueprintLabel(id) {
+        return ({"Engine_Dirty":"«Грязная» донастройка", "FSD_LongRange":"Увеличенная дальность РСД"})[id] || "Модификация"
+    }
+    function engineerLabel(name) {
+        return ({"Professor Palin":"профессор Пэйлин","Felicity Farseer":"Фелисити Фарсир",
+            "Chloe Sedesi":"Хлоя Седеси","Mel Brandon":"Мел Брэндон"})[name] || name || "Инженер не выбран"
+    }
+    function accessLabel(id) {
+        return ({"Unlocked":"Доступ открыт","Invited":"Есть приглашение","Known":"Инженер известен",
+                 "Unknown":"Доступ неизвестен"})[id] || "Доступ неизвестен"
+    }
     function effectLabel(id) {
-        return ({"special_engine_overloaded":"Drag Drives", "special_fsd_heavy":"Mass Manager"})[id] || id || "Без эффекта"
+        return ({"special_engine_overloaded":"Увеличение тяги", "special_fsd_heavy":"Увеличение оптимальной массы"})[id] || id || "Без эффекта"
     }
     function statusLabel(status) {
         return ({"draft":"Черновик","active":"Активен","paused":"На паузе","cancelled":"Отменён",
@@ -128,16 +139,20 @@ Item {
     }
     ColumnLayout {
         anchors.fill:parent; spacing:8
-        Flow {
-            Layout.fillWidth:true; Layout.preferredHeight:childrenRect.height; spacing:5
-            Repeater {
-                model:["Обзор","План","Материалы","Инженеры"]
-                FlightButton {
-                    required property string modelData
-                    text:modelData; selected:root.tab===modelData
-                    onClicked:root.tab=modelData
+        RowLayout {
+            Layout.fillWidth:true
+            Flow {
+                Layout.fillWidth:true; Layout.preferredHeight:childrenRect.height; spacing:5
+                Repeater {
+                    model:["Обзор","План","Материалы","Инженеры"]
+                    FlightButton {
+                        required property string modelData
+                        text:modelData; selected:root.tab===modelData
+                        onClicked:root.tab=modelData
+                    }
                 }
             }
+            FlightButton {text:"Обновить";glyph:"arrows-clockwise";enabled:!root.pending;onClicked:root.overview()}
         }
         Flickable {
             Layout.fillWidth:true; Layout.fillHeight:true; clip:true; contentWidth:width
@@ -145,10 +160,6 @@ Item {
             ScrollBar.vertical:MarvinScrollBar {}
             ColumnLayout {
                 id:body; width:parent.width-12; spacing:10
-                RowLayout {
-                    Heading {text:root.plan.title || "Инженерия корабля"; size:26}
-                    FlightButton {text:"Обновить";enabled:!root.pending;onClicked:root.overview()}
-                }
                 Caption {visible:!!root.error;text:root.error;color:FlightTheme.caution}
                 Caption {visible:!!root.pending;text:"Сверка с EDGPT…"}
                 Sheet {
@@ -201,7 +212,7 @@ Item {
                 ColumnLayout {
                     visible:root.tab==="План" && !root.decision
                     Layout.fillWidth:true
-                    Caption {text:(root.ship.name || "")+(root.plan.status?" · "+root.statusLabel(root.plan.status):"")}
+                    Caption {visible:!root.selectedPlan && !root.editing;text:"Выберите план на вкладке «Обзор» или создайте новый."}
                     Sheet {
                         visible:root.editing
                         Heading {text:root.selectedPlan?"Редактирование целей":"Новый план"}
@@ -217,57 +228,10 @@ Item {
                             Choice {id:effect;Layout.fillWidth:true;model:["Сохранить эффект","Без эффекта"].concat(root.effects.map(root.effectLabel))}
                         }
                         Choice {id:engineer;visible:!!root.choice.blueprint_id;Layout.fillWidth:true
-                            model:["Подобрать инженера"].concat(root.engineerList.map(e=>e.name+" · до G"+e.max_grade))}
+                            model:["Подобрать инженера"].concat(root.engineerList.map(e=>root.engineerLabel(e.name)+" · до G"+e.max_grade))}
                         FlightButton {text:"Добавить цель слота";enabled:!!root.choice.blueprint_id && !root.pending;onClicked:root.addTarget()}
                     }
-                    GridLayout {
-                        Layout.fillWidth:true;columns:root.narrow?1:2;columnSpacing:12;rowSpacing:8
-                        ColumnLayout {
-                            Layout.fillWidth:true;Layout.alignment:Qt.AlignTop
-                            Repeater {
-                                model:root.targets
-                                Sheet {
-                                    required property var modelData
-                                    readonly property var mod:(root.ship.slots || []).find(s=>s.slot===modelData.slot_id) || ({})
-                                    readonly property var state:root.progress.find(p=>p.slot_id===modelData.slot_id) || ({})
-                                    Heading {text:(mod.title || modelData.slot_id)+" "+(mod.rating || "")}
-                                    Caption {text:(state.engineer?.name || modelData.engineer || "Подбор инженера")+" · "+modelData.blueprint_id}
-                                    RowLayout {
-                                        Layout.fillWidth:true
-                                        Repeater {
-                                            model:5
-                                            Rectangle {
-                                                required property int index
-                                                readonly property int g:index+1
-                                                readonly property bool targetGrade:g===modelData.grade
-                                                Layout.fillWidth:true;implicitHeight:32;radius:4
-                                                color:targetGrade?Theme.selected:FlightTheme.surface
-                                                border.color:targetGrade?FlightTheme.ink:g<=(mod.level || 0)?FlightTheme.good:FlightTheme.edge
-                                                Txt {anchors.centerIn:parent;size:13;strong:true;text:"G"+parent.g+
-                                                    (parent.targetGrade?" ◆":parent.g===mod.level?" ●":parent.g<(mod.level || 0)?" ✓":"")}
-                                            }
-                                        }
-                                    }
-                                    Caption {text:root.effectLabel(mod.effect_id)+"   →   "+
-                                        root.effectLabel("experimental_effect_id" in modelData?modelData.experimental_effect_id:mod.effect_id)}
-                                    Caption {visible:!!state.reasons?.length;text:(state.reasons || []).join(" · ");color:FlightTheme.caution}
-                                    FlightButton {visible:root.editing;text:"Убрать цель";onClicked:root.targets=root.targets.filter(t=>t.slot_id!==modelData.slot_id)}
-                                }
-                            }
-                        }
-                        Sheet {
-                            visible:root.selectedPlan;Layout.alignment:Qt.AlignTop
-                            Heading {text:"Сравнение характеристик"}
-                            Repeater {
-                                model:root.progress.reduce((rows,p)=>rows.concat(p.comparison || []),[])
-                                Caption {required property var modelData;text:modelData.label+" · "+FlightTheme.number(modelData.before," "+modelData.unit)+"  →  "+FlightTheme.number(modelData.after," "+modelData.unit)}
-                            }
-                            Caption {visible:!root.progress.some(p=>p.comparison?.length);text:"Для выбранной конфигурации прогноз ещё не подтверждён."}
-                            Heading {text:root.detail.deficit==null?"Дефицит неизвестен":"Не хватает "+root.detail.deficit+" ед."}
-                            Caption {text:root.detail.next_action || ""}
-                            FlightButton {text:"Проверить материалы";onClicked:root.tab="Материалы"}
-                        }
-                    }
+                    EngineeringPlanView {Layout.fillWidth:true;editor:root;visible:root.selectedPlan || root.targets.length>0}
                     Flow {
                         Layout.fillWidth:true;Layout.preferredHeight:childrenRect.height;spacing:6
                         FlightButton {visible:root.editing;text:"Проверить изменения";enabled:!!root.targets.length && (root.selectedPlan || !!titleInput.text.trim());onClicked:root.save()}
@@ -317,8 +281,8 @@ Item {
                         model:root.engineerList
                         Sheet {
                             required property var modelData
-                            Heading {text:modelData.name+" · G"+modelData.max_grade}
-                            Caption {text:modelData.system+" · "+modelData.base+" · "+(modelData.access || "Доступ неизвестен")}
+                            Heading {text:root.engineerLabel(modelData.name)+" · G"+modelData.max_grade}
+                            Caption {text:modelData.system+" · "+modelData.base+" · "+root.accessLabel(modelData.access)}
                             Caption {text:modelData.unlock || "Условия открытия требуют сверки."}
                         }
                     }

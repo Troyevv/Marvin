@@ -86,6 +86,11 @@ def capture(profile, output):
                     image=window.grabWindow()
                     assert not image.isNull()
                     assert image.save(str(output/f"{profile}-engineering-{tab}.png"))
+                page.setProperty("tab","План")
+                window.setProperty("availableWidth",914)
+                window.setProperty("availableHeight",600)
+                QTest.qWait(180)
+                assert window.grabWindow().save(str(output/f"{profile}-engineering-914x600.png"))
                 assert not [m for m in messages if "ReferenceError" in m or "TypeError" in m or "Binding loop" in m],messages
             finally:
                 qInstallMessageHandler(old)

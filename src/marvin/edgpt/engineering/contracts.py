@@ -152,6 +152,7 @@ class Comparison(Model):
 
 
 class Progress(Model):
+    ingredients: dict[str, int]
     comparison: list[Comparison]
     slot_id: str
     engineer: Engineer | None
