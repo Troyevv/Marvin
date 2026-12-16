@@ -466,9 +466,11 @@ class Jobs:
                 else {"databases": databases, "backup_id": job}
             )
             result = json.dumps(summary)
+        elif self.stopping:
+            state = "interrupted"
         db.execute(
-            "UPDATE jobs SET state=?,checkpoint=?,result=?,updated=? WHERE id=?",
-            (state, step, result, now(), job),
+            "UPDATE jobs SET state=?,checkpoint=?,result=?,error=?,updated=? WHERE id=?",
+            (state, step, result, "runtime_stopped" if state == "interrupted" else None, now(), job),
         )
         if state != "running":
             audit(db, "job." + state, job)
@@ -485,6 +487,7 @@ class Jobs:
                 (step, now(), job_id)))
 
         state, error, result = "failed", None, None
+        task = None
         try:
             task = asyncio.create_task(self.handlers[kind](job_id, json.loads(params), progress))
             while not task.done():
@@ -504,6 +507,11 @@ class Jobs:
                 "snapshot_visibility_unavailable", "ordinary_token_required",
             } else "source_unavailable"
         finally:
+            # asyncio.wait does not propagate cancellation to the handler. Join
+            # it before publishing a terminal state or releasing its writer lane.
+            if task is not None and not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
             def finish(db):
                 final = "cancelled" if cancelled(db) else state
                 db.execute("UPDATE jobs SET state=?,error=?,result=?,updated=? WHERE id=?",
@@ -546,7 +554,10 @@ class Jobs:
                 databases = json.loads(params)
                 if not isinstance(databases, list) or not all(isinstance(n, str) for n in databases):
                     raise ValueError("invalid_storage_plan")
-                while not self.stopping:
+                # Persist the completed step even when stop arrived during the
+                # native read/backup. checkpoint decides success vs interruption
+                # before another step can start.
+                while True:
                     state = await asyncio.to_thread(
                         self.core.run, self.checkpoint, job_id, kind, step, databases
                     )

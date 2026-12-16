@@ -59,6 +59,10 @@ def invalidate_restored_jobs(db):
     db.execute("UPDATE jobs SET state='interrupted',error='restored_needs_review' WHERE state IN ('queued','running')")
 
 
+class WalUnavailable(RuntimeError):
+    """This store cannot enable WAL; not a global SQLite compatibility failure."""
+
+
 class Store:
     def __init__(self, profile: Path, name: str, *, migration_backup=True, schemas=None, lock=None):
         if sql.sqlite_version_info < (3, 51, 3):
@@ -87,7 +91,7 @@ class Store:
             if (foreign and not migrate_id) or version > len(migrations):
                 raise ValueError(f"Несовместимая схема {name}; исходная БД сохранена")
             if self.db.execute("pragma journal_mode=WAL").fetchone()[0] != "wal":
-                raise RuntimeError("Для профиля требуется поддержка SQLite WAL")
+                raise WalUnavailable("Для профиля требуется поддержка SQLite WAL")
             self.db.execute("pragma synchronous=FULL")
             if name == "edgpt":
                 self.db.execute("pragma foreign_keys=ON")
