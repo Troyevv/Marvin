@@ -231,7 +231,8 @@ def steam_content(service, steam, report, end, now):
         return start, rows
 
     start, rows = service.store.run(inputs)
-    # No nested Store locks. Core keeps delivery receipts even after history cleanup.
+    # No nested Store locks. Closing replaces "displayed" with "dismissed" or
+    # "expired". Only a paint receipt distinguishes timeout from unseen expiry.
     messages = [row["message_id"] for row in rows if row["message_id"]]
     shown = service.core.run(
         lambda db: {
@@ -241,7 +242,9 @@ def steam_content(service, steam, report, end, now):
                SELECT id FROM messages WHERE delivery='displayed' AND
                  (id GLOB 'local:steam:*' OR id IN reports)
                UNION SELECT id FROM expired_messages WHERE delivery='displayed' AND
-                 (id GLOB 'local:steam:*' OR id IN reports)""",
+                 (id GLOB 'local:steam:*' OR id IN reports)
+               UNION SELECT object_id FROM audit WHERE event='dot.displayed' AND
+                 (object_id GLOB 'local:steam:*' OR object_id IN reports)""",
                 (json.dumps(messages),),
             )
         }

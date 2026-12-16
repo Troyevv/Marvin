@@ -81,20 +81,26 @@ class History:
 
         return self.store.run(read)
 
-    def message(self, mid=None, revision=None, state=None, resume=False, notification_categories=None):
+    def message(self, mid=None, revision=None, state=None, resume=False,
+                notification_categories=None, pending_receipts=()):
         def read(db):
             if mid:
                 row = db.execute("SELECT * FROM messages WHERE id=?", (mid,)).fetchone()
             else:
+                # A paint may already have happened while its receipt is retrying.
+                # Neither expire nor select those rows ahead of the ordered write.
+                pending = json.dumps(pending_receipts)
                 db.execute(
                     """UPDATE messages SET delivery='expired' WHERE delivery='queued'
-                              AND json_extract(payload,'$.expires_at')<=?""",
-                    (time.time(),),
+                              AND json_extract(payload,'$.expires_at')<=?
+                              AND id NOT IN (SELECT value FROM json_each(?))""",
+                    (time.time(), pending),
                 )
                 row = db.execute(
                     """SELECT * FROM messages WHERE
                        (delivery='queued' OR (? AND delivery='displayed' AND json_extract(payload,'$.stream.state')='open'
                                              AND json_extract(payload,'$.stream.deadline')>?))
+                       AND id NOT IN (SELECT value FROM json_each(?))
                        AND (? IS NULL OR json_extract(payload,'$.origin') IS NOT 'remote_notification'
                             OR json_extract(payload,'$.category') IN (SELECT value FROM json_each(?)))
                        ORDER BY delivery='displayed' DESC, CASE json_extract(payload,'$.priority')
@@ -102,6 +108,7 @@ class History:
                     (
                         resume,
                         time.time(),
+                        pending,
                         None if notification_categories is None else 1,
                         json.dumps(notification_categories),
                     ),
