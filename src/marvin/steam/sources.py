@@ -1,5 +1,6 @@
 """Bounded GETs and normalizers. No Windows, UI or Store dependencies."""
 
+import asyncio
 import json
 import logging
 import re
@@ -37,8 +38,9 @@ API = {
 
 
 class Unavailable(Exception):
-    def __init__(self, state, reason, retry=0):
+    def __init__(self, state, reason, retry=0, *, scope=None):
         self.state, self.reason, self.retry = state, reason, retry
+        self.scope = scope or ("host" if state in ("offline", "rate_limited") else "source")
 
 
 def retry_at(value, now):
@@ -52,7 +54,7 @@ def retry_at(value, now):
         return 0
 
 
-def fetch(source, profile, app, secret, now):
+async def fetch(source, profile, app, secret, now, *, before_start=None):
     if source == "fx":
         # The undated feed can already contain tomorrow's rate in Kazakhstan.
         day = fx.local_day(now)
@@ -77,22 +79,32 @@ def fetch(source, profile, app, secret, now):
         if not secret:
             raise Unavailable("invalid_credentials", "missing_key")
         headers["x-webapi-key"] = secret
-    # A fresh client carries neither cookies nor credentials across origins.
-    with httpx.stream("GET", url, params=params, headers=headers, follow_redirects=False, timeout=10) as r:
-        if r.status_code == 429:
-            raise Unavailable("rate_limited", "http_429", retry_at(r.headers.get("Retry-After"), time.time()))
-        if r.status_code in (401, 403):
-            if headers:
-                raise Unavailable("invalid_credentials", "key_rejected")
-            raise Unavailable("privacy_limited" if source == "wishlist" else "unverified", "access_denied")
-        if r.status_code != 200:
-            raise Unavailable("offline", "http_error", retry_at(r.headers.get("Retry-After"), time.time()))
-        body = bytearray()
-        for chunk in r.iter_bytes(65536):
-            if len(body) + len(chunk) > (256 * 1024 if source == "fx" else 8 * 1024**2):
-                raise Unavailable("unverified", "too_large")
-            body.extend(chunk)
-    return fx.parse_nbk(bytes(body), day) if source == "fx" else json.loads(body)
+    # Cancellation closes the response and client before the owner's host slot exits.
+    # Each request still has a fresh cookie/credential context; no new shared cache.
+    # TLS/certificate discovery can block on Windows. It does not start HTTP I/O.
+    client = await asyncio.to_thread(httpx.AsyncClient, follow_redirects=False, timeout=10)
+    async with client:
+        if before_start is not None:
+            await before_start()
+        async with client.stream("GET", url, params=params, headers=headers) as r:
+            if r.status_code == 429:
+                raise Unavailable("rate_limited", "http_429", retry_at(r.headers.get("Retry-After"), time.time()))
+            if r.status_code in (401, 403):
+                if headers:
+                    raise Unavailable("invalid_credentials", "key_rejected", scope="account")
+                raise Unavailable("privacy_limited" if source == "wishlist" else "unverified", "access_denied")
+            if 400 <= r.status_code < 500:
+                raise Unavailable("unverified", "resource_unavailable", scope="resource" if app else "source")
+            if r.status_code != 200:
+                raise Unavailable("offline", "http_error", retry_at(r.headers.get("Retry-After"), time.time()))
+            body = bytearray()
+            async for chunk in r.aiter_bytes(65536):
+                if len(body) + len(chunk) > (256 * 1024 if source == "fx" else 8 * 1024**2):
+                    raise Unavailable("unverified", "too_large")
+                body.extend(chunk)
+    if source == "fx":
+        return await asyncio.to_thread(fx.parse_nbk, bytes(body), day)
+    return await asyncio.to_thread(json.loads, body)
 
 
 def number(value, low=0, high=4294967295):

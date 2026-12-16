@@ -1,5 +1,6 @@
 """Synthetic Steam responses. No Steam account, key or live HTTP required."""
 
+import asyncio
 import base64
 import json
 import os
@@ -468,7 +469,7 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(items[0]["type"], "patch")
 
     async def test_inflight_profile_change_discards_response(self):
-        def change(*args):
+        def change(*args, **kwargs):
             self.service.connection = self.c.model_copy(update={"scope": "other"})
             return {"response": {"game_count": 0}}
 
@@ -496,10 +497,14 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         xml = b"<rates><date>15.12.2026</date><item><title>RUB</title><quant>1</quant><description>5.66</description></item></rates>"
         day = date(2026, 12, 15)
         start = 1797274800
-        with patch.object(httpx, "stream") as stream:
-            from contextlib import nullcontext
-            stream.return_value = nullcontext(httpx.Response(200, content=xml))
-            rate = sources.fetch("fx", self.c.profile, 0, None, start + sync.DAY - 1)
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def response(*args, **kwargs):
+            yield httpx.Response(200, content=xml)
+
+        with patch.object(httpx.AsyncClient, "stream", side_effect=response) as stream:
+            rate = await sources.fetch("fx", self.c.profile, 0, None, start + sync.DAY - 1)
             self.assertEqual(stream.call_args.kwargs["params"], {"fdate": "15.12.2026"})
         self.assertEqual(rate, (start, 1, "5.66"))
         self.assertEqual(fx.local_day(start), day)
@@ -589,7 +594,9 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         seen = set()
         first = []
 
-        def fetch(source, profile, app, key, now):
+        async def fetch(source, profile, app, key, now, *, before_start=None):
+            if before_start:
+                await before_start()
             if (source, app) in seen:
                 raise AssertionError("duplicate request")
             seen.add((source, app))
@@ -717,7 +724,9 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
             {"response": {"items": [dict(appid=i) for i in range(620, 627)]}},
         )
 
-        def fetch(source, profile, app, key, now):
+        async def fetch(source, profile, app, key, now, *, before_start=None):
+            if before_start:
+                await before_start()
             if source == "schema":
                 return {"game": {"availableGameStats": {"achievements": []}}}
             if app == 620:
@@ -884,7 +893,9 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         identifier = await submit()
         seen = []
 
-        def fetch(source, profile, app, secret, now):
+        async def fetch(source, profile, app, secret, now, *, before_start=None):
+            if before_start:
+                await before_start()
             seen.append((source, app))
             if source == "store":
                 data = store_item()["620"]
@@ -919,11 +930,13 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         release = threading.Event()
         seen = []
 
-        def fetch(source, profile, app, secret, now):
+        async def fetch(source, profile, app, secret, now, *, before_start=None):
+            if before_start:
+                await before_start()
             seen.append(app)
             if len(seen) == 2:
                 second.set()
-                release.wait(5)
+                await asyncio.to_thread(release.wait, 5)
             data = store_item()["620"]
             data["data"]["steam_appid"] = app
             return {str(app): data}
@@ -972,13 +985,15 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         active = peak = 0
         mutex = threading.Lock()
 
-        def fetch(source, profile, app, secret, now):
+        async def fetch(source, profile, app, secret, now, *, before_start=None):
+            if before_start:
+                await before_start()
             nonlocal active, peak
             with mutex:
                 times.append((time.monotonic(), app))
                 active += 1
                 peak = max(active, peak)
-            time.sleep(0.16)
+            await asyncio.sleep(0.16)
             with mutex:
                 active -= 1
             data = store_item()["620"]
@@ -1019,7 +1034,9 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
             # A Windows event loop may fire a timer just before the wall clock deadline.
             now += seconds - 0.008
 
-        def fetch(source, *_):
+        async def fetch(source, *_, before_start=None):
+            if before_start:
+                await before_start()
             return {
                 "wishlist": {"response": {"items": [{"appid": 730}]}},
                 "schema": {"game": {"availableGameStats": {"achievements": [{"name": "A"}]}}},
@@ -1406,10 +1423,12 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         loaded = threading.Event()
         seen = []
 
-        def fetch(source, profile, app, secret, now):
+        async def fetch(source, profile, app, secret, now, *, before_start=None):
+            if before_start:
+                await before_start()
             seen.append((source, app))
             if source == "wishlist":
-                if not loaded.wait(3):
+                if not await asyncio.to_thread(loaded.wait, 3):
                     raise AssertionError("Store blocked by wishlist")
                 return {"response": {"items": [{"appid": 730}]}}
             if source == "schema":
@@ -1452,17 +1471,21 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
         first = threading.Barrier(2, timeout=3)
         seen = []
 
-        def fetch(source, profile, app, secret, now):
+        async def fetch(source, profile, app, secret, now, *, before_start=None):
+            if before_start:
+                await before_start()
             seen.append((source, app))
             if app == 730:
-                first.wait()
+                await asyncio.to_thread(first.wait)
             if source == "schema":
                 return {"game": {"availableGameStats": {"achievements": []}}}
             item = store_item()["620"]
             item["data"]["steam_appid"] = app
             return {str(app): item}
 
-        with patch.object(sources, "fetch", fetch), patch.object(sync, "INTERVAL", 0):
+        # Nonzero pacing keeps this a two-origin overlap test, not a race between
+        # executor key preparation and an unlimited number of zero-interval starts.
+        with patch.object(sources, "fetch", fetch), patch.object(sync, "INTERVAL", 0.05):
             result = await self.service.run_job("abc", self.service.population_plan(self.c), AsyncMock())
             self.assertEqual(result["processed"], 2)
             self.assertEqual(result["failed"], 0)

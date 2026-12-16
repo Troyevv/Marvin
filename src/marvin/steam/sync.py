@@ -53,10 +53,8 @@ class Pace:
     def observe(self, seconds, error=None):
         if error or seconds > 2 * self.interval:
             self.fast = 0
-            if not error or error.state in ("offline", "rate_limited") or error.retry:
+            if not error or error.scope == "host":
                 self.factor = min(1.75, self.factor * 2)
-            else:
-                self.factor = max(1.0, self.factor)
         elif seconds <= self.interval:
             self.fast += 1
             if self.fast >= 3:
@@ -110,7 +108,7 @@ def record(db, c, source, app, now, error=None, period=None):
         elif failures > 3:
             delay = max(delay, period or PERIOD[source])
         due = max(now + delay, error.retry)
-        if state in ("offline", "rate_limited") or error.retry:
+        if error.scope == "host":
             db.execute("UPDATE budget SET due=max(due,?) WHERE host=?", (due, HOST.get(source, "web")))
     else:
         observed = now
@@ -346,7 +344,15 @@ def save_store(db, c, app, now, raw, grant):
             now,
         ),
     )
+
+
+def maintain(db, now):
+    """Global retention at most daily, outside per-app snapshot transactions."""
+    row = db.execute("SELECT due FROM maintenance WHERE name='prices'").fetchone()
+    if row and row[0] > now:
+        return
     db.execute("DELETE FROM prices WHERE last_seen<?", (now - 365 * DAY,))
+    db.execute("INSERT OR REPLACE INTO maintenance VALUES ('prices',?)", (now + DAY,))
 
 
 def apply(db, c, source, app, now, raw, grant):
