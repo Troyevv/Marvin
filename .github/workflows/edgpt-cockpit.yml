@@ -14,7 +14,7 @@ permissions:
 jobs:
   flight:
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     env:
       PYTHONUTF8: '1'
       QT_QPA_PLATFORM: windows
