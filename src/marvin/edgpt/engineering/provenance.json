@@ -1,0 +1,48 @@
+{
+  "schema_version": 2,
+  "data_version": "live-18.08-r3",
+  "rules_version": "Frontier Live 18.08",
+  "sources": {
+    "rules": "https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/5963414363386948326",
+    "scenario": "https://github.com/Troyevv/Marvin/blob/36bac5ad6275cafc5d9649452509bb2261ff2ab3/docs/design/edgpt-flight/implementation/engineering-assistant/SPEC.md",
+    "engine": "https://inara.cz/elite/blueprint/4/",
+    "fsd": "https://inara.cz/elite/blueprint/2/",
+    "recipe_crosscheck": "https://github.com/EDCD/coriolis-data/tree/0db9234b5b9ce8c939ea84133d7ce336eea88e27/modifications",
+    "journal": "Обезличенные игровые факты EDGPT Live, ноябрь–декабрь 2026 г. См. provenance.json.",
+    "material_index": "https://github.com/EDCD/FDevIDs/blob/87e3d7922bf335ac20006fa4c30717937a359033/material.csv",
+    "ru_blueprints": "https://github.com/EDCD/EDDI/blob/b0781bc9c6d1a17afade68185851dcda357f645e/DataDefinitions/Properties/Modifications.ru.resx",
+    "ru_effects": "https://github.com/jixxed/ed-odyssey-materials-helper/tree/ccad49c4d9e365131ddb2ff023c40ac47f742879/application/src/main/resources/locale",
+    "recipes": "https://github.com/jixxed/ed-odyssey-materials-helper/tree/ccad49c4d9e365131ddb2ff023c40ac47f742879/application/src/main/java/nl/jixxed/eliteodysseymaterials/constants/horizons",
+    "rank_cost": "https://github.com/jixxed/ed-odyssey-materials-helper/blob/ccad49c4d9e365131ddb2ff023c40ac47f742879/application/src/main/java/nl/jixxed/eliteodysseymaterials/enums/HorizonsBlueprintGrade.java",
+    "modules": "https://github.com/EDCD/EDDI/blob/b0781bc9c6d1a17afade68185851dcda357f645e/DataDefinitions/ModuleDefinitions.cs",
+    "effects_crosscheck": "https://inara.cz/elite/experimentaleffects/",
+    "guardian_recipe": "https://inara.cz/elite/blueprint/182/",
+    "dweller_pulse": "https://inara.cz/elite/blueprint/172/",
+    "engineer_index": "https://inara.cz/elite/engineers/",
+    "family_index": "https://inara.cz/elite/blueprints/",
+    "recipe_crosscheck_edsy": "https://github.com/taleden/EDSY/blob/9b93daf98cd4aadd5b595ecf55e283e7d9fdbf4b/eddb.js",
+    "trade": "https://github.com/jixxed/ed-odyssey-materials-helper/blob/ccad49c4d9e365131ddb2ff023c40ac47f742879/application/src/main/java/nl/jixxed/eliteodysseymaterials/domain/HorizonsTradeSuggestion.java",
+    "nanite_pylon": "https://inara.cz/elite/blueprint/191/",
+    "caustic_crystal": "https://inara.cz/elite/component/216/",
+    "hardened_fragments": "https://inara.cz/elite/component/219/"
+  },
+  "coverage": {
+    "grade_recipes": 837,
+    "family_effects": 162,
+    "families": 50,
+    "family_blueprints": 179,
+    "blueprint_ids": 60,
+    "effect_ids": 85,
+    "engineers": 25,
+    "materials": 110,
+    "equipment": 1260,
+    "journal_observations": 87
+  },
+  "source_revisions": {
+    "omh": "ccad49c4d9e365131ddb2ff023c40ac47f742879",
+    "coriolis": "0db9234b5b9ce8c939ea84133d7ce336eea88e27",
+    "edsy": "9b93daf98cd4aadd5b595ecf55e283e7d9fdbf4b",
+    "eddi": "b0781bc9c6d1a17afade68185851dcda357f645e"
+  },
+  "sha256": "922ae59c83d020f34044dea0a815eac38a4dfeead461fe4f6026f1a44b7cc8d4"
+}

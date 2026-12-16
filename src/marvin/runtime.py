@@ -774,6 +774,14 @@ class Management:
                 await asyncio.to_thread(
                     History(self.jobs.core).set_days, cmd.category, cmd.days
                 )
+            case "edgpt_engineering":
+                module = self.registry.modules.get("edgpt")
+                def available():
+                    if not module or module.state != "running":
+                        raise ValueError("source_unavailable")
+                available()
+                from .edgpt.engineering.command import run
+                return await asyncio.to_thread(run, module.engineering, cmd, available)
             case "edgpt_station_search":
                 module = self.registry.modules.get("edgpt")
                 if not module or module.state != "running":

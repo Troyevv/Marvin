@@ -1,0 +1,1297 @@
+{
+  "ARMOUR": {
+    "Armour_Advanced": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Armour_Explosive": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Armour_HeavyDuty": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Armour_Kinetic": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Armour_Thermic": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "AUTO_FIELD_MAINTENANCE_UNIT": {
+    "Misc_Shielded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "BEAM_LASER": {
+    "Weapon_Efficient": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_LongRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Overcharged": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_ShortRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Sturdy": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "BURST_LASER": {
+    "Weapon_Efficient": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Focused": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_LongRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Overcharged": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_RapidFire": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_ShortRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Sturdy": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "CANNON": {
+    "Weapon_Efficient": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_HighCapacity": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_LongRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Overcharged": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_RapidFire": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_ShortRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Sturdy": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "CAUSTIC_SINK_LAUNCHER": {
+    "Misc_HeatSinkCapacity": [
+      1
+    ],
+    "Misc_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Reinforced": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Shielded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "CHAFF_LAUNCHER": {
+    "Misc_ChaffCapacity": [
+      1
+    ],
+    "Misc_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Reinforced": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Shielded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "COLLECTOR_LIMPET_CONTROLLER": {
+    "Misc_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Reinforced": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Shielded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "DETAILED_SURFACE_SCANNER": {
+    "Sensor_Expanded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "DUMBFIRE_MISSILE_RACK": {
+    "Weapon_HighCapacity": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_RapidFire": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Sturdy": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "ELECTRONIC_COUNTERMEASURE": {
+    "Misc_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Reinforced": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Shielded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "FRAGMENT_CANNON": {
+    "Weapon_DoubleShot": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Efficient": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_HighCapacity": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Overcharged": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_RapidFire": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Sturdy": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "FRAME_SHIFT_DRIVE": {
+    "FSD_FastBoot": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "FSD_LongRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "FSD_Shielded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "FRAME_SHIFT_DRIVE_BOOSTER": {
+    "GuardianModule_Sturdy": [
+      1
+    ]
+  },
+  "FRAME_SHIFT_DRIVE_INTERDICTOR": {
+    "FSDinterdictor_Expanded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "FSDinterdictor_LongRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "FRAME_SHIFT_WAKE_SCANNER": {
+    "Misc_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Reinforced": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Shielded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Sensor_FastScan": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Sensor_LongRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Sensor_WideAngle": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "FUEL_SCOOP": {
+    "Misc_Shielded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "FUEL_TRANSFER_LIMPET_CONTROLLER": {
+    "Misc_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Reinforced": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Shielded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "GUARDIAN_GAUSS_CANNON": {
+    "GuardianModule_Sturdy": [
+      1
+    ]
+  },
+  "GUARDIAN_HULL_REINFORCEMENT_PACKAGE": {
+    "GuardianModule_Sturdy": [
+      1
+    ]
+  },
+  "GUARDIAN_MODULE_REINFORCEMENT_PACKAGE": {
+    "GuardianModule_Sturdy": [
+      1
+    ]
+  },
+  "GUARDIAN_NANITE_TORPEDO_PYLON": {
+    "GuardianModule_Sturdy": [
+      1
+    ]
+  },
+  "GUARDIAN_PLASMA_CHARGER": {
+    "GuardianModule_Sturdy": [
+      1
+    ]
+  },
+  "GUARDIAN_POWER_DISTRIBUTOR": {
+    "GuardianModule_Sturdy": [
+      1
+    ]
+  },
+  "GUARDIAN_POWER_PLANT": {
+    "GuardianModule_Sturdy": [
+      1
+    ]
+  },
+  "GUARDIAN_SHARD_CANNON": {
+    "GuardianModule_Sturdy": [
+      1
+    ]
+  },
+  "GUARDIAN_SHIELD_REINFORCEMENT_PACKAGE": {
+    "GuardianModule_Sturdy": [
+      1
+    ]
+  },
+  "HATCH_BREAKER_LIMPET_CONTROLLER": {
+    "Misc_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Reinforced": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Shielded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "HEAT_SINK_LAUNCHER": {
+    "Misc_HeatSinkCapacity": [
+      1
+    ],
+    "Misc_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Reinforced": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Shielded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "HULL_REINFORCEMENT_PACKAGE": {
+    "HullReinforcement_Advanced": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "HullReinforcement_Explosive": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "HullReinforcement_HeavyDuty": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "HullReinforcement_Kinetic": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "HullReinforcement_Thermic": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "KILL_WARRANT_SCANNER": {
+    "Misc_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Reinforced": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Shielded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Sensor_FastScan": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Sensor_LongRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Sensor_WideAngle": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "LIFE_SUPPORT": {
+    "Misc_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Reinforced": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Shielded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "MANIFEST_SCANNER": {
+    "Misc_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Reinforced": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Shielded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Sensor_FastScan": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Sensor_LongRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Sensor_WideAngle": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "MINE_LAUNCHER": {
+    "Weapon_HighCapacity": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_RapidFire": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Sturdy": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "MULTI_CANNON": {
+    "Weapon_Efficient": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_HighCapacity": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_LongRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Overcharged": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_RapidFire": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_ShortRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Sturdy": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "PLASMA_ACCELERATOR": {
+    "Weapon_Efficient": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Focused": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_LongRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Overcharged": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_RapidFire": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_ShortRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Sturdy": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "POINT_DEFENCE": {
+    "Misc_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_PointDefenseCapacity": [
+      1
+    ],
+    "Misc_Reinforced": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Shielded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "POWER_DISTRIBUTOR": {
+    "PowerDistributor_HighCapacity": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "PowerDistributor_HighFrequency": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "PowerDistributor_PriorityEngines": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "PowerDistributor_PrioritySystems": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "PowerDistributor_PriorityWeapons": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "PowerDistributor_Shielded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "POWER_PLANT": {
+    "PowerPlant_Armoured": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "PowerPlant_Boosted": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "PowerPlant_Stealth": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "PROSPECTOR_LIMPET_CONTROLLER": {
+    "Misc_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Reinforced": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Misc_Shielded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "PULSE_LASER": {
+    "Weapon_Efficient": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Focused": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_LongRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Overcharged": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_RapidFire": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_ShortRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Sturdy": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "RAIL_GUN": {
+    "Weapon_HighCapacity": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_LongRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_ShortRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Sturdy": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "REFINERY": {
+    "Misc_Shielded": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "SEEKER_MISSILE_RACK": {
+    "Weapon_HighCapacity": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_RapidFire": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Sturdy": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "SENSORS": {
+    "Sensor_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Sensor_LongRange": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Sensor_WideAngle": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "SHIELD_BOOSTER": {
+    "ShieldBooster_Explosive": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "ShieldBooster_HeavyDuty": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "ShieldBooster_Kinetic": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "ShieldBooster_Resistive": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "ShieldBooster_Thermic": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "SHIELD_CELL_BANK": {
+    "ShieldCellBank_Rapid": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "ShieldCellBank_Specialised": [
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "SHIELD_GENERATOR": {
+    "ShieldGenerator_Kinetic": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "ShieldGenerator_Optimised": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "ShieldGenerator_Reinforced": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "ShieldGenerator_Thermic": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "THRUSTERS": {
+    "Engine_Dirty": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Engine_Reinforced": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Engine_Tuned": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "TORPEDO_PYLON": {
+    "Weapon_LightWeight": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "Weapon_Sturdy": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  }
+}

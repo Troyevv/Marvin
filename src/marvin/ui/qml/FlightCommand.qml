@@ -14,6 +14,7 @@ Window {
     property real availableWidth:1360
     property real availableHeight:800
     property real contentScale:1
+    property bool engineeringOpen:false
     property bool sourceExpanded:false
     property var scienceAtlas:null
     property string fromAtlas:""
@@ -159,7 +160,7 @@ Window {
                 Loader {
                     id:page
                     Layout.fillWidth:true;Layout.fillHeight:true
-                    sourceComponent:command.section==="navigation" ? navigationPage : command.section==="encyclopedia" ? stationPage : command.section==="research" ? sciencePage : existingPage
+                    sourceComponent:command.section==="ship" && command.engineeringOpen ? engineeringPage : command.section==="navigation" ? navigationPage : command.section==="encyclopedia" ? stationPage : command.section==="research" ? sciencePage : existingPage
                     active:command.loaded
                 }
                 Rectangle { Layout.fillWidth:true;height:1;color:FlightTheme.edge }
@@ -210,6 +211,10 @@ Window {
         }
     }
     Component {
+        id:engineeringPage
+        FlightEngineering {}
+    }
+    Component {
         id:navigationPage
         FlightNavigation { flight:command.flight;ui:command.ui }
     }
@@ -238,6 +243,7 @@ Window {
                     Txt { text:destination.description || "";size:16;color:FlightTheme.muted;Layout.fillWidth:true }
                     Item { Layout.fillHeight:true }
                     Txt { text:destination.note || "";size:14;color:FlightTheme.muted;Layout.fillWidth:true }
+                    FlightButton {objectName:"openEngineering";visible:command.section==="ship";text:"Инженерия";onClicked:command.engineeringOpen=true}
                     FlightButton { text:destination.action || "Открыть EDGPT";glyph:"arrow-square-out";onClicked:panel.openFlightSectionDetail(command.section) }
                 }
             }

@@ -63,6 +63,16 @@ class RoutingTests(unittest.TestCase):
         self.assertTrue(plan([])["full"])
         self.assertTrue(plan(["src/marvin/system/files.py", "docs/moved.md"])["system"])
 
+    def test_engineering_catalogue_routes_to_edgpt_and_native_cockpit(self):
+        for path in (
+            "src/marvin/edgpt/engineering/catalog.json", "src/marvin/edgpt/engineering/plans.py",
+            "docs/design/edgpt-flight/implementation/engineering-assistant/testing/marvin-before.png",
+            "docs/design/edgpt-flight/implementation/engineering-assistant/testing/covas-before.png",
+        ):
+            route = plan([path])
+            self.assertIn("edgpt", route["domains"])
+            self.assertTrue(route["cockpit"])
+
     def test_system_changes_include_snapshot_security_and_migration(self):
         for suite in ("test_file_analytics", "test_snapshot_visibility", "test_file_analytics_migration", "test_volume_history"):
             self.assertIn(suite, DOMAIN_TESTS["system"])

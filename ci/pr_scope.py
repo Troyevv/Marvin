@@ -25,7 +25,7 @@ DOMAIN_TESTS = {
     "steam": {"test_steam", "test_steam_stabilization", "test_steam_performance_data", "test_steam_user_experience"},
     "media": {"test_media", "test_media_ui"},
     "server": set(),  # Discovered in tests/server against the separate Linux wheel.
-    "edgpt": {"test_edgpt", "test_edgpt_queries", "test_game_projections", "test_edgpt_cockpit",
+    "edgpt": {"test_edgpt", "test_edgpt_queries", "test_edgpt_engineering", "test_game_projections", "test_edgpt_cockpit",
               "test_edgpt_session_events", "test_edgpt_stations", "test_edgpt_atlas", "test_edgpt_library", "test_edgpt_science", "test_edgpt_surface", "test_edgpt_expedition", "test_flight_state", "test_flight_host", "test_flight_input",
               "test_flight_hotkey_settings"},
     "system": {"test_system_commands", "test_system_diagnostics", "test_system_files", "test_system_lifecycle", "test_system_scan_cost",
@@ -43,6 +43,10 @@ DOMAIN_TESTS = {
 # Reviewed documentation inputs used outside the documentation tree.
 # Wheel force-includes are added from both Git trees in changed().
 RUNTIME_DOCS = {"docs/design/media/approved", "docs/design/r1.4/identity/approved", "docs/design/r1.4/Marvin_Control_Center.html"}
+ENGINEERING_COMPARISON_INPUTS = {
+    f"docs/design/edgpt-flight/implementation/engineering-assistant/testing/{theme}-before.png"
+    for theme in ("marvin", "covas")
+}
 DOCUMENT_MEDIA = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".ico", ".svg", ".pdf", ".mp4", ".webm"}
 DESIGN_EXPORTS = {".zip", ".html", ".css", ".json", ".csv", ".txt"}
 UPDATE_UI = {"Main.qml", "SettingsPage.qml", "UpdateCard.qml", "ReleaseHistory.qml"}
@@ -76,6 +80,10 @@ def plan(paths, protected=()):
     shared_ui = cockpit = wire = False
     for name in paths:
         path = PurePosixPath(name)
+        if name in ENGINEERING_COMPARISON_INPUTS:
+            domains.add("edgpt")
+            cockpit = True
+            continue
         if document(name, protected):
             continue
         # Author-owned fragments are validated on Linux for every PR.
@@ -103,7 +111,7 @@ def plan(paths, protected=()):
                 cockpit |= domain == "edgpt" and (
                     path.stem in {"live", "live_cards", "tracking", "player_labels", "page_views", "flight_state",
                                   "galaxy", "guidance", "stations", "spansh"}
-                    or "locales" in path.parts
+                    or "locales" in path.parts or "engineering" in path.parts
                 )
                 if (path.stem in {"contracts", "descriptor", "file_scope", "app_server", "proxy",
                                   "callback_route", "delegation", "subscription", "targets"}

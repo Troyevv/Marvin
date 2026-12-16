@@ -14,7 +14,7 @@ permissions:
 jobs:
   flight:
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     env:
       PYTHONUTF8: '1'
       QT_QPA_PLATFORM: windows
@@ -34,6 +34,34 @@ jobs:
           Write-Host "Image=$env:ImageOS version=$env:ImageVersion arch=$env:RUNNER_ARCH"
           uv --version
       - run: uv sync --locked --python 3.12.14
+      - name: Verify engineering plans in both themes at 100, 125, 150 and 200 percent
+        run: |
+          $frames = "$env:RUNNER_TEMP/engineering"
+          $baseline = "$env:RUNNER_TEMP/engineering-baseline"
+          git fetch --no-tags --depth=1 origin ca60638b320192a07c4d57d6e4681782b29f5933
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git worktree add --detach $baseline ca60638b320192a07c4d57d6e4681782b29f5933
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($name in @("marvin","covas")) {
+            uv run --no-sync python tests/engineering_visual.py $name "$frames/before" --reference "$baseline/src/marvin/ui/qml"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            uv run --no-sync python tests/engineering_visual.py $name $frames --comparison
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            Copy-Item "docs/design/edgpt-flight/implementation/engineering-assistant/testing/$name-before.png" $frames
+            Copy-Item "$frames/$name-engineering-План.png" "$frames/$name-after.png"
+          }
+          foreach ($pct in @(125, 150, 200)) {
+            $env:QT_SCALE_FACTOR = ($pct / 100).ToString([cultureinfo]::InvariantCulture)
+            foreach ($name in @("marvin","covas")) {
+              uv run --no-sync python tests/engineering_visual.py $name "$frames/${pct}pct"
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            }
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Engineering-Command-Windows
+          path: ${{ runner.temp }}/engineering/
+          if-no-files-found: error
       - name: Record windowed and borderless background delivery with Dot and Codex disabled
         run: uv run --no-sync --with pillow==13.0.0 python tests/cockpit_windows.py "$env:RUNNER_TEMP/cockpit"
       - name: Capture route instruments and EDGPT tracker in both profiles

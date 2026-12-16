@@ -10,7 +10,7 @@ from .projection_schema import TABLES
 from .reducers import GameEvent, reduce_event
 from .values import select
 
-VERSION = 5
+VERSION = 7
 MARKERS = {name[:-5]: name for name in SIDECARS}
 MARKERS["Location"] = "Status.json"
 MARKERS["ModuleInfo"] = "ModulesInfo.json"
@@ -172,6 +172,8 @@ def apply(db, edition, row, target):
         event.seq = supplement[0]["seq"]
         data.update(supplement[1])
     reduce_event(event, data)
+    if "modules" in event.changed_sections or "engineers" in event.changed_sections:
+        return event.scope
 
 
 def advance(db, force=False):
@@ -216,6 +218,7 @@ def advance(db, force=False):
             "UPDATE projection_control SET target=?,building=?,cursor=?,processing_version=?",
             (target, edition, cursor, VERSION),
         )
+    equipment_scopes = set()
     size = count = 0
     for row in db.execute(
         """SELECT o.*,j.ordering FROM journal_order j JOIN observations o ON o.seq=j.seq
@@ -224,7 +227,9 @@ def advance(db, force=False):
     ):
         db.execute("SAVEPOINT game_observation")
         try:
-            apply(db, edition, row, target)
+            scope = apply(db, edition, row, target)
+            if scope:
+                equipment_scopes.add(scope)
         except (ValueError, TypeError, OverflowError, RecursionError):
             # A recognized event with an incompatible field type cannot stall the archive.
             db.execute("ROLLBACK TO game_observation")
@@ -251,6 +256,10 @@ def advance(db, force=False):
                   target=NULL,building=NULL,cursor=''""",
         (edition, target, VERSION, edition, target, cursor),
     )
+    if equipment_scopes or edition != c["active"]:
+        from .engineering.plans import reconcile_reserves
+        # A rebuild can have processed equipment on an earlier page.
+        reconcile_reserves(db, None if edition != c["active"] else equipment_scopes)
     return (
         target
         < db.execute("SELECT coalesce(max(seq),0) FROM observations").fetchone()[0]

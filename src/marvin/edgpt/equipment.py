@@ -118,6 +118,8 @@ def ships(e, d):
             )
             e.remove("stock_snapshot", key=container)
         e.save_pilot()
+    if a in {"ShipyardSell", "SellShipOnRebuy"} and (sold := identifier(d.get("SellShipID", d.get("ShipID")))):
+        e.remove("fleet", key=sold)
     if a == "StoredShips" and all(
         isinstance(d.get(k), list) for k in ("ShipsHere", "ShipsRemote")
     ):
@@ -242,6 +244,8 @@ def engineering(e, d):
                 key=identifier(person.get("EngineerID", person.get("Engineer"))),
             )
     elif e.action in {"EngineerCraft", "EngineerLegacyConvert"}:
+        if d.get("IsPreview", False) is not False:
+            return
         info = select(
             d,
             "Engineer EngineerID Slot Module BlueprintID BlueprintName Level Quality Modifiers "
@@ -261,6 +265,10 @@ def engineering(e, d):
                     "partial",
                 )
             else:
+                previous = old.get("Engineering") or {}
+                if (previous.get("BlueprintName") == info.get("BlueprintName")
+                        and "ExperimentalEffect" not in info and previous.get("ExperimentalEffect")):
+                    info = {**info, **select(previous, "ExperimentalEffect ExperimentalEffect_Localised")}
                 e.put("modules", {"Engineering": info}, e.ship, slot, merge=True)
             e.record("configuration", info, e.ship)
 
@@ -329,6 +337,8 @@ def material_delta(e, item, sign):
 
 def inventory(e, d):
     a = e.action
+    if a == "EngineerCraft" and d.get("IsPreview", False) is not False:
+        return
     if a == "Materials" and all(isinstance(d.get(k), list) for k in MATERIALS):
         snapshot(
             e, "materials", [item for group in MATERIALS for item in records(d, group)]

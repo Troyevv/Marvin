@@ -167,7 +167,8 @@ class GameData:
             )
             return {**self.envelope(db, c), "sessions": [dict(r) for r in rows]}
 
-    def scope_context(self, db, c, scope, session=None):
+    @staticmethod
+    def scope_context(db, c, scope, session=None):
         args = (c["active"], scope)
         cond = " AND s.id=?" if session is not None else ""
         row = db.execute(

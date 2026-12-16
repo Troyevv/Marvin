@@ -74,6 +74,8 @@ def interval(start, end):
 
 
 def register(gateway, module):
+    from .engineering.tools import register as register_engineering
+    register_engineering(gateway, module)
     gateway.errors.update(
         edgpt_response_too_large="Ответ прежнего инструмента слишком велик. Используйте постраничный запрос EDGPT.",
         not_found="Запись или игровая сессия не найдена.",
