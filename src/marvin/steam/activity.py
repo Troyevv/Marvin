@@ -52,7 +52,10 @@ def installations(folders):
             fields = {k.lower(): v for k, v in fields.items()}
             if fields["appid"] != match[1] or not text.rstrip().endswith("}"):
                 raise ValueError("partial_manifest")
-            if int(fields["stateflags"]) & 4:
+            flags = fields.get("stateflags", "")
+            if not re.fullmatch(r"[0-9]{1,10}", flags) or int(flags) > 0xFFFFFFFF:
+                raise ValueError("invalid_manifest")
+            if int(flags) & 4:
                 base = apps / "common"
                 folder = fields["installdir"]
                 if Path(folder).name != folder or folder in {".", ".."}:

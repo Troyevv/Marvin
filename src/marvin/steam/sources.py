@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+import threading
 import time
 from email.utils import parsedate_to_datetime
 from functools import cache
@@ -55,11 +56,23 @@ def retry_at(value, now):
         return 0
 
 
+_tls_lock = threading.Lock()
+
+
 @cache
-def tls_context():
+def _cached_tls_context():
     # Trust configuration is process-wide, not account data. Preserve HTTPX's
     # certificate/environment policy, but do not reload it for every game.
     return httpx.create_ssl_context()
+
+
+def tls_context():
+    # Serialize the cold cache lookup as well as construction across worker threads.
+    with _tls_lock:
+        return _cached_tls_context()
+
+
+tls_context.cache_clear = _cached_tls_context.cache_clear
 
 
 def http_client():

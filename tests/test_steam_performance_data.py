@@ -97,3 +97,62 @@ class PerformanceDataTests(unittest.IsolatedAsyncioTestCase):
                 await self.service.request(self.c, 'progress', 620, manual=True)
         self.assertIsNone(self.db.db.execute("SELECT body FROM achievement WHERE source='progress'").fetchone())
         self.assertEqual(self.db.run(sync.status, self.c, 'progress', 620)['reason'], 'account_mismatch')
+
+    async def test_partial_after_complete_keeps_original_evidence(self):
+        self.apply("schema", {"game": {"availableGameStats": {"achievements": [{"name": "A"}, {"name": "B"}]}}}, 620)
+
+        def progress(delta, *keys):
+            items = [dict(apiname=k, achieved=1, unlocktime=self.now - 10) for k in keys]
+            self.apply("progress", {"playerstats": dict(success=True, steamID=self.c.profile.steam_id,
+                                                        achievements=items)}, 620, delta)
+
+        async def page():
+            result = await self.call("get_game", dict(game_key="steam:620", include_achievements=True))
+            return result["data"]["achievements"]
+
+        progress(0, "A", "B")
+        old = (await page())["items"][1]
+        for delta in (1, 2):
+            progress(delta, "A")
+            partial = await page()
+            self.assertEqual(partial["items"][1], old)
+            self.assertIsNone(partial["unlocked"]["value"])
+        progress(3, "A", "B")
+        self.assertEqual((await page())["unlocked"]["value"], 2)
+        self.db.run(sync.record, self.c, "progress", 620, self.now + 4,
+                    sources.Unavailable("privacy_limited", "progress_not_visible"))
+        progress(5, "A")
+        self.assertIsNone((await page())["items"][1]["unlocked"]["value"])
+
+    async def test_parallel_tls_first_use(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        gate = Barrier(4)
+
+        def first_request():
+            gate.wait(timeout=5)
+            return sources.tls_context()
+
+        def create():
+            time.sleep(0.05)
+            return object()
+
+        sources.tls_context.cache_clear()
+        self.addCleanup(sources.tls_context.cache_clear)
+        with patch.object(httpx, "create_ssl_context", side_effect=create) as factory, ThreadPoolExecutor(4) as pool:
+            jobs = [pool.submit(first_request) for _ in range(4)]
+            contexts = [job.result(timeout=5) for job in jobs]
+        self.assertEqual(factory.call_count, 1)
+        self.assertTrue(all(c is contexts[0] for c in contexts))
+
+    async def test_bad_state_flags_report_invalid_manifest(self):
+        apps = self.root / "steamapps"
+        apps.mkdir()
+        manifest = apps / "appmanifest_620.acf"
+        for value in ("broken", "-1", "4_0", "4294967296"):
+            with self.subTest(value=value), patch.object(activity, "active_account", return_value=self.c.profile.steam_id):
+                manifest.write_text('"AppState"\n{\n"appid" "620"\n"StateFlags" "' + value + '"\n}', encoding="utf-8")
+                profile = self.c.profile.model_copy(update={"folders": (str(self.root),)})
+                with self.assertRaisesRegex(ValueError, "^invalid_manifest$"):
+                    activity.scan(profile)
