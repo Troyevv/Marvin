@@ -338,11 +338,16 @@ def exercise():
                 window.go("briefing", "", 0)
                 QTest.qWait(80)
                 tile = visual_item(window, "category-steam")
-                assert tile and tile.property("stateLabel") == "Часть данных"
+                assert tile and tile.property("stateLabel") == "Сводки пока нет"
                 tile.forceActiveFocus()
                 QTest.keyClick(window, Qt.Key.Key_Return)
                 QTest.qWait(60)
                 assert visual_item(window, "dotSteamDetail")
+                assert visual_item(window, "dotSteamCoverage").property("text") == "Часть данных"
+                panel.dot_data["steam"] = {"state": "permission_denied"}
+                panel.dotChanged.emit()
+                QTest.qWait(45)
+                assert visual_item(window, "category-steam").property("stateLabel") == "Нет прав чтения"
                 window.go("overview", "", 0)
             panel.dot_data.pop("steam")
             panel.dot_data["preferences"]["frequency"] = "new"
@@ -435,11 +440,17 @@ def exercise():
                 editions = [profile + "-a", profile + "-b"]
                 queued_swaps.add(editions[0])
                 initial = len(painted_briefings)
+                panel.dot_data["steam"] = {"state": "partial", "rows": [
+                    {"name": "news", "state": "fresh"}, {"name": "wishlist", "state": "permission_denied"}
+                ]}
                 for visit, edition in enumerate((editions[0], editions[0], editions[1], editions[0]), 1):
                     window.go("overview", "", 0)
                     QTest.qWait(20)
                     panel.dot_data["history"] = [{"id": item, "received": t.isoformat()} for item in editions]
-                    panel.dot_data["report"] = dict(template, briefing_id=edition)
+                    availability = ("available", "last_known", "unavailable", "available")[visit - 1]
+                    steam_card = dict(template["cards"][1], availability=availability)
+                    panel.dot_data["report"] = dict(template, briefing_id=edition,
+                                                    cards=[template["cards"][0], steam_card])
                     panel.dotChanged.emit()
                     window.go("briefing", "", 0)
                     active = visual_item(window, "dailyBriefing")
@@ -449,11 +460,15 @@ def exercise():
                         QTest.qWait(20)
                     assert active.property("submittedEdition") == edition
                     assert not panel.confirmBriefingFrame("another-edition")
-                    assert visual_item(window, "category-steam")
+                    tile = visual_item(window, "category-steam")
+                    expected = {"available": "Наблюдение актуально", "last_known": "Наблюдение устарело",
+                                "unavailable": "Источник недоступен"}[availability]
+                    assert tile and tile.property("stateLabel") == expected, (profile, visit, tile.property("stateLabel"))
                     assert painted_briefings.count(edition) == 1, (profile, visit, edition, painted_briefings)
                 assert painted_briefings[initial:] == editions
                 assert not queued_swaps
             window.go("overview", "", 0)
+            panel.dot_data.pop("steam")
             # Simultaneous offers stay available across navigation, hiding and refresh.
             for profile, width in (("marvin", 1180), ("covas", 510)):
                 window.resize(width, 740)
