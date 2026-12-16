@@ -163,6 +163,7 @@ ColumnLayout {
     }
     function view(key, name, options, more) {
         let opts = Object.assign({}, options);
+        opts.visible = visibleApps().slice(0, 24);
         if (key === "library" || key === "wishes") {
             const rows = dataSet[key]?.data || [];
             if (more === "refresh") {
@@ -435,7 +436,7 @@ ColumnLayout {
                 tell("Настройки сохранены.");
             settings();
         } else if (key === "primary") {
-            tell(result.state === "succeeded" ? (request.target === "store" ? "Цена проверена." : "Состав желаемого проверен.") : "Steam не ответил вовремя. Сохранённые данные доступны; фоновая проверка продолжится.", result.state !== "succeeded");
+            tell(result.state === "succeeded" ? (request.target === "store" ? "Цена проверена." : "Состав желаемого проверен.") : "Steam не ответил вовремя. Сохранённые данные доступны; автоматические проверки идут независимо по правилам источника.", result.state !== "succeeded");
             refresh();
             if (detail === "game" || tab === 2 || tab === 0)
                 wishes("refresh");

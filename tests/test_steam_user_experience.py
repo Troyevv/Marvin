@@ -84,6 +84,53 @@ class ExperienceTests(unittest.IsolatedAsyncioTestCase):
                     await self.service.command(SteamRequest(op="steam", action="sync", target=target, app_id=app, options={"foreground": True}))
             fetch.assert_not_called()
 
+    async def test_panel_read_updates_viewport_priority_without_http(self):
+        with patch.object(sources, "fetch", side_effect=AssertionError("local view used HTTP")):
+            await self.service.command(SteamRequest(op="steam", action="view", target="steam_list_wishlist", options={"panel": {}, "visible": [621.0, 620]}))
+        self.assertEqual(self.service.visible_apps, (621, 620))
+        self.assertEqual(self.db.run(self.service.due, self.c, "store"), [("store", 621)])
+        for invalid in ([True], [0], ["620"], [620.5], [620] * 25):
+            with self.assertRaises(ValueError):
+                self.service.set_visible(invalid)
+
+    async def test_cancelled_foreground_releases_request_ownership(self):
+        entered = asyncio.Event()
+        async def fetch(*args, **kwargs):
+            entered.set()
+            await asyncio.Event().wait()
+        with patch.object(sources, "fetch", side_effect=fetch):
+            task = asyncio.create_task(self.service.command(SteamRequest(op="steam", action="sync", target="store", app_id=620, options={"foreground": True})))
+            await entered.wait()
+            lock = self.service.pending_requests[(self.c.generation, "store", 620)]
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertFalse(self.service.requests)
+        self.assertFalse(lock.locked())
+        self.assertIsNone(self.db.run(sync.status, self.c, "store", 620))
+
+    async def test_foreground_timeout_leaves_margin_for_server_ipc_reply(self):
+        timeout = asyncio.timeout
+
+        def deadline(seconds):
+            self.assertLess(seconds, 10, "Runtime IPC handler stops waiting at 10s")
+            return timeout(0.02)
+
+        async def fetch(*args, **kwargs):
+            await asyncio.Event().wait()
+
+        with (
+            patch("marvin.steam.module.asyncio.timeout", side_effect=deadline),
+            patch.object(sources, "fetch", side_effect=fetch),
+        ):
+            out = await self.service.command(SteamRequest(
+                op="steam", action="sync", target="store", app_id=620,
+                options={"foreground": True},
+            ))
+        self.assertEqual(out["state"], "timeout")
+        self.assertFalse(self.service.requests)
+        self.assertFalse(self.service.pending_requests[(self.c.generation, "store", 620)].locked())
+
     async def test_background_store_wishlist_and_news_are_scheduled(self):
         self.db.run(lambda db: db.execute("UPDATE sync SET due=0"))
         ready = self.db.run(self.service.due, self.c)
@@ -129,6 +176,18 @@ class ExperienceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.db.run(sync.status, self.c, "store", 620)["observed"], observed)
         self.assertIsNotNone(out["data"][0]["price"]["value"])
         self.assertNotIn("panel", await self.call("list_wishlist"))
+
+    async def test_source_collectors_have_one_outbox_delivery_owner(self):
+        with (
+            patch.object(self.service, "due", return_value=[]),
+            patch.object(self.service, "drain") as drain,
+            patch("marvin.steam.module.asyncio.sleep", side_effect=asyncio.CancelledError),
+        ):
+            await asyncio.gather(
+                *(self.service.collect(source) for source in ("wishlist", "store", "news", "library", "fx")),
+                return_exceptions=True,
+            )
+        drain.assert_called_once_with(self.c)
 
     async def test_slow_news_does_not_hold_price_collector(self):
         entered, release, price = asyncio.Event(), asyncio.Event(), asyncio.Event()

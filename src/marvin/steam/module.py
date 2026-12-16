@@ -324,6 +324,9 @@ class Steam(Module):
             model = tools.TOOLS[cmd.target][0]
             # The panel needs list totals and page labels, never exposed in MCP responses.
             options = dict(options)
+            visible = options.pop("visible", None)
+            if visible is not None:
+                self.set_visible(visible)
             panel = options.pop("panel", None)
             if panel is not None:
                 panel = read.panel_options(panel)
@@ -342,16 +345,7 @@ class Steam(Module):
             )
             return {"ok": True}
         if cmd.action in {"job", "sync"} and "visible" in options:
-            visible = options["visible"]
-            if (
-                not isinstance(visible, list)
-                or len(visible) > 24
-                or any(
-                    type(a) not in (int, float) or not 1 <= a <= 4294967295 or a != int(a) for a in visible
-                )
-            ):
-                raise ValueError("invalid_argument")
-            self.visible_apps = tuple(map(int, visible))
+            self.set_visible(options["visible"])
         if cmd.action == "job":
             job = await asyncio.to_thread(self.job_status, c, cmd.target)
             if options.get("cancel") is True and "population" in job:
@@ -361,13 +355,13 @@ class Steam(Module):
         if cmd.action == "sync":
             if options.get("foreground") is True:
                 # One explicitly requested primary read, not a second durable queue.
-                # Keep the reply within the panel's 12s IPC deadline; closing the
-                # panel never stops the independent background collectors.
+                # Leave margin before the Runtime IPC server's 10s reply deadline;
+                # closing the panel never stops independent background collectors.
                 if cmd.target not in ("store", "wishlist"):
                     raise ValueError("invalid_argument")
                 self.check_job([[c.generation, cmd.target, cmd.app_id]])
                 try:
-                    async with asyncio.timeout(10):
+                    async with asyncio.timeout(8):
                         await self.request(c, cmd.target, cmd.app_id, manual=True)
                 except TimeoutError:
                     self.current(c)
@@ -404,6 +398,15 @@ class Steam(Module):
             "error": job["error"],
             "current_sources": current,
         }
+
+    def set_visible(self, visible):
+        if (
+            not isinstance(visible, list)
+            or len(visible) > 24
+            or any(type(a) not in (int, float) or not 1 <= a <= 4294967295 or a != int(a) for a in visible)
+        ):
+            raise ValueError("invalid_argument")
+        self.visible_apps = tuple(map(int, visible))
 
     async def submit(self, c, source, app):
         if not self.jobs:
@@ -682,7 +685,10 @@ class Steam(Module):
                 async with asyncio.TaskGroup() as group:
                     for item in items:
                         group.create_task(self.request(c, *item, background=True))
-                await asyncio.to_thread(self.drain, c)
+                # One collector owns outbox delivery; parallel source reads must
+                # not publish the same pending observation concurrently.
+                if source in (None, "store"):
+                    await asyncio.to_thread(self.drain, c)
             except Exception as exc:
                 LOG.warning("Steam sync deferred (%s)", type(exc).__name__)
             host = sync.HOST.get(source, "web")
