@@ -563,11 +563,18 @@ def capture_pages(folder, theme, case):
                     page.selectWish("steam:620")
                     settle(panel)
                     estimate = find("steamEstimate")
-                    page.setProperty("clock", time.time() * 1000 + 365 * 86400000)
-                    wait(30)
+                    # Bindings update synchronously. Pumping events with a synthetic
+                    # clock lets SteamPage's five-second refresh restore Date.now().
+                    expired = time.time() * 1000 + 365 * 86400000
+                    page.setProperty("clock", expired)
+                    assert page.property("clock") == expired
                     assert not estimate.isVisible()
+                    assert not estimate.property("text")
                     assert "истёк" in find("steamRateNote").property("text")
                     page.setProperty("clock", time.time() * 1000)
+                    assert estimate.isVisible() and "₽" in estimate.property("text")
+                    wait(30)
+                    assert "₽" in find("steamEstimate").property("text")
                     press("steamWishSync")
                     wait(850)
                     settle(panel)
