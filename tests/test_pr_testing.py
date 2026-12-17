@@ -319,6 +319,12 @@ class AcceptanceTest(unittest.TestCase):
         stores['dot'].db.execute("INSERT INTO briefing_requests(id,created,expires,state,day,trigger,max_attempts,retry_at,token_hash) "
                                  "VALUES('test',0,9999999999,'retry','day','startup',2,0,'old')")
         stores['dot'].db.commit()
+        from marvin.core.jobs import Jobs
+        jobs = Jobs(stores, source)
+        verification = jobs.submit('verify_storage', 'interrupted-before-copy')
+        stores['core'].run(lambda db: db.execute(
+            "UPDATE jobs SET state='interrupted',error='runtime_stopped',checkpoint=1 WHERE id=?",
+            (verification,)))
         self.assertTrue((source/'dot.sqlite-wal').stat().st_size)
         path = source/'access-policy.json'
         rights = {'dot_events', 'codex', 'read'}
@@ -355,6 +361,12 @@ class AcceptanceTest(unittest.TestCase):
             self.assertEqual(stores['dot'].db.execute("SELECT value FROM settings WHERE name='device'").fetchone()[0], '"owner"')
             self.assertEqual(tuple(dot.db.execute("SELECT state,token_hash FROM briefing_requests").fetchone()), ('cancelled', None))
         self.assertEqual(stores['dot'].db.execute("SELECT state FROM briefing_requests").fetchone()[0], 'retry')
+        with closing(Store(target, 'core')) as core:
+            copied_jobs = Jobs({'core': core}, target)
+            copied_jobs.recover_queue()
+            row = core.db.execute("SELECT state,error,checkpoint FROM jobs WHERE id=?", (verification,)).fetchone()
+            self.assertEqual(tuple(row), ('interrupted', 'restored_needs_review', 1))
+        self.assertEqual(jobs.get(verification)['error'], 'runtime_stopped')
         self.assertEqual(set(tx.database_files(source)), set(tx.database_files(target)))
 
     def test_shortcut_requests_return_or_recovers_abandoned_session(self):

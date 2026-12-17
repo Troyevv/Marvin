@@ -114,6 +114,35 @@ class QueueShutdownTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await restarted.stop()
 
+    async def test_restoring_core_does_not_resume_a_shutdown_verification_checkpoint(self):
+        identifier = self.jobs.submit("verify_storage", "verify-before-restore")
+        first = self.stores[self.jobs.databases[0]]
+        original = first.verify
+
+        def verify_then_stop():
+            original()
+            self.jobs.stopping = True
+
+        with patch.object(first, "verify", side_effect=verify_then_stop):
+            await self.jobs.start()
+            try:
+                await asyncio.wait_for(self.jobs.worker, 5)
+            finally:
+                await self.jobs.stop()
+        before = self.jobs.get(identifier)
+        self.assertEqual((before["state"], before["error"], before["checkpoint"]),
+                         ("interrupted", "runtime_stopped", 1))
+        source = self.profile / "core-before-restore.sqlite"
+        self.stores["core"].backup(source)
+        self.stores["core"].restore(source)
+        restored = Jobs(self.stores, self.profile)
+        restored.recover_queue()
+        job = restored.get(identifier)
+        self.assertEqual(job["state"], "interrupted", job)
+        self.assertEqual(job["error"], "restored_needs_review", job)
+        self.assertEqual(job["checkpoint"], 1)
+        self.assertIsNone(job["result"])
+
     async def test_repeated_supervisor_cancel_does_not_interrupt_handler_cleanup(self):
         entered, cleaning, release, exited = (asyncio.Event() for _ in range(4))
         children = []
