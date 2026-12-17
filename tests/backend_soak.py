@@ -5,7 +5,7 @@ Raw JSONL records distinguish real Windows/SQLite/IPC/MCP from unavailable APIs.
 """
 import argparse
 import asyncio
-from contextlib import suppress
+from contextlib import closing, suppress
 from datetime import datetime, timezone
 import json
 import os
@@ -85,6 +85,54 @@ async def wire(port, stream):
     stream.write(json.dumps(dict(kind="wire_batch", tools=len(tools.tools), ms=(time.monotonic()-begin)*1000)) + "\n")
 
 
+def verify_collector(profile, source, expected):
+    # Reuse the owner's byte/position verifier rather than inventing another
+    # interpretation of archive completeness in this harness.
+    from marvin.edgpt.acceptance import verify
+    files, records, partial = verify(source, profile / "edgpt.sqlite")
+    if records != expected or partial:
+        raise AssertionError(f"collector records={records}, expected={expected}, partial={partial}")
+    return dict(files=files, records=records, partial=partial)
+
+
+def verify_ui(output, pid, started):
+    if not pid or not psutil.pid_exists(pid):
+        raise AssertionError("panel process disappeared")
+    path = output / f"ui-{pid}.jsonl"
+    beats = []
+    if path.exists():
+        with path.open("rb") as stream:
+            stream.seek(max(0, path.stat().st_size - 8192))
+            for line in stream.read().splitlines():
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if item.get("kind") == "heartbeat":
+                    beats.append(item["at"])
+    stamp = time.monotonic()
+    if stamp - max(beats, default=started) > 20:
+        raise AssertionError("panel heartbeat stale for more than 20 seconds")
+
+
+def verify_backups(profile, completed):
+    import pysqlite3 as sql
+    checked = 0
+    for job in completed.values():
+        if job["kind"] != "backup" or job["state"] != "succeeded":
+            continue
+        result = job["result"]
+        if result["backup_id"] != job["id"]:
+            raise AssertionError("backup result identity changed")
+        for name in result["databases"]:
+            path = profile / "backups" / job["id"] / (name + ".sqlite")
+            with closing(sql.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                    raise AssertionError(f"invalid backup: {name}")
+            checked += 1
+    return checked
+
+
 async def run(output, seconds):
     from PySide6.QtCore import QCoreApplication
     from marvin.core import ipc
@@ -141,34 +189,54 @@ async def run(output, seconds):
         records.write(json.dumps(dict(kind="started", at=started, bootstrap_ms=(started-created)*1000,
                                      runtime_pid=status["pid"], ui_pid=status["ui_pid"])) + "\n")
         tick = 0
-        pending = {}
+        expected_events = 0
+        pending, completed = {}, {}
+        ui_pid = status["ui_pid"]
+
+        async def collect_jobs():
+            for identifier, (kind, expected_state) in tuple(pending.items()):
+                job = await request("job_get", id=identifier)
+                if job["state"] not in ("queued", "running"):
+                    records.write(json.dumps({**job, "kind": "job", "task_kind": kind}) + "\n")
+                    if job["state"] != expected_state:
+                        raise AssertionError(job)
+                    completed[identifier] = job
+                    del pending[identifier]
+
         while time.monotonic()-started < seconds:
             stamp = time.monotonic()
             active = int((stamp-started)//60) % 2 == 0
             start = time.monotonic()
             status = await request("status")
-            records.write(json.dumps(dict(kind="ipc", ms=(time.monotonic()-start)*1000, active=active)) + "\n")
+            ipc_ms = (time.monotonic()-start)*1000
+            modules = {item["name"]: item for item in status["modules"]}
+            if modules["edgpt"]["state"] != "running" or modules["edgpt"].get("error"):
+                raise AssertionError(modules["edgpt"])
+            if status.get("ui_pid") != ui_pid:
+                raise AssertionError("panel identity changed during measured loop")
+            verify_ui(output, ui_pid, started)
+            if tick and tick % 12 == 0:
+                proof = await asyncio.to_thread(verify_collector, profile, source, expected_events)
+                records.write(json.dumps(dict(kind="collector", at=stamp, **proof)) + "\n")
+            records.write(json.dumps(dict(kind="ipc", ms=ipc_ms, active=active)) + "\n")
             if active:
                 with (source / "Journal.backend-audit.log").open("a", encoding="utf8") as journal:
                     for index in range(100):
                         journal.write(json.dumps(dict(timestamp=datetime.now(timezone.utc).isoformat(),
                             event="BackendAudit", AuditTick=tick, AuditIndex=index)) + "\n")
+                expected_events += 100
                 await wire(port, records)
                 if tick % 6 == 0:
                     for kind in ("backup", "verify_storage"):
                         receipt = await request("job_start", kind=kind, key=uuid4().hex)
-                        pending[receipt["task_id"]] = kind
+                        pending[receipt["task_id"]] = kind, "succeeded"
                 if tick % 12 == 0:
                     receipt = await request("job_start", kind="verify_storage", key=uuid4().hex)
                     result = await request("job_cancel", id=receipt["task_id"])
-                    records.write(json.dumps(dict(kind="cancel", state=result["state"])) + "\n")
-            for identifier, kind in tuple(pending.items()):
-                job = await request("job_get", id=identifier)
-                if job["state"] not in ("queued", "running"):
-                    records.write(json.dumps({**job, "kind": "job", "task_kind": kind}) + "\n")
-                    if job["state"] != "succeeded":
-                        raise AssertionError(job)
-                    del pending[identifier]
+                    expected_state = "succeeded" if result["state"] == "succeeded" else "cancelled"
+                    pending[receipt["task_id"]] = "verify_storage", expected_state
+                    records.write(json.dumps(dict(kind="cancel", id=receipt["task_id"], state=result["state"])) + "\n")
+            await collect_jobs()
             for proc in [psutil.Process(status["pid"]), *psutil.Process(status["pid"]).children(recursive=True)]:
                 with suppress(psutil.Error):
                     cpu = proc.cpu_times()
@@ -177,18 +245,52 @@ async def run(output, seconds):
                         handles=proc.num_handles() if os.name == "nt" else proc.num_fds())) + "\n")
             tick += 1
             await asyncio.sleep(max(0, 5-(time.monotonic()-stamp)))
+        measured_seconds = time.monotonic()-started
+        async with asyncio.timeout(30):
+            while pending:
+                await collect_jobs()
+                if pending:
+                    await asyncio.sleep(.1)
+        # Allow only the collector's normal ingest delay after the final append.
+        async with asyncio.timeout(15):
+            while True:
+                try:
+                    collector_before = await asyncio.to_thread(verify_collector, profile, source, expected_events)
+                    break
+                except ValueError:
+                    await asyncio.sleep(.1)
+        verify_ui(output, ui_pid, started)
         await request("shutdown")
         await asyncio.to_thread(process.wait, 30)
         if process.returncode != 0:
             raise AssertionError(f"exit {process.returncode}")
-        # Real restart of the same profile and durable result checks.
+        backups_checked = await asyncio.to_thread(verify_backups, profile, completed)
+        # Re-read every durable receipt and the exact raw archive after restart.
         process = launch()
         restarted = await ready()
+        modules = {item["name"]: item for item in restarted["modules"]}
+        if modules["edgpt"]["state"] != "running":
+            raise AssertionError(modules["edgpt"])
         await wire(port, records)
+        for identifier, previous in completed.items():
+            current = await request("job_get", id=identifier)
+            for field in ("id", "kind", "state", "checkpoint", "result", "error"):
+                if current[field] != previous[field]:
+                    raise AssertionError(f"durable receipt changed: {identifier} {field}")
+        collector_after = await asyncio.to_thread(verify_collector, profile, source, expected_events)
+        if collector_after != collector_before:
+            raise AssertionError("collector proof changed after restart")
         await request("shutdown")
         await asyncio.to_thread(process.wait, 30)
-        summary = dict(seconds=time.monotonic()-started, requested_seconds=seconds, ticks=tick,
-                       pending=len(pending), restart_pid=restarted["pid"], exit=process.returncode,
+        if process.returncode != 0:
+            raise AssertionError(f"restart shutdown exit {process.returncode}")
+        if (profile / "instance.json").exists():
+            raise AssertionError("runtime endpoint remains after shutdown")
+        summary = dict(seconds=measured_seconds, total_seconds=time.monotonic()-started,
+                       requested_seconds=seconds, ticks=tick, expected_events=expected_events,
+                       pending=len(pending), durable_receipts_checked=len(completed),
+                       backup_databases_checked=backups_checked, collector=collector_after,
+                       restart_pid=restarted["pid"], exit=process.returncode,
                        external_apis="not configured", sleep_resume="not performed")
         (output / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf8")
         print(json.dumps(summary), flush=True)
