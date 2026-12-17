@@ -418,6 +418,11 @@ class Jobs:
             (now(),),
         )
         db.execute(
+            "UPDATE jobs SET state='queued',error=NULL,updated=? "
+            "WHERE kind='verify_storage' AND state='interrupted' "
+            "AND error='runtime_stopped' AND cancel_requested=0", (now(),)
+        )
+        db.execute(
             "UPDATE jobs SET state='queued',updated=? WHERE state='running' AND kind='verify_storage'",
             (now(),),
         )
@@ -510,7 +515,18 @@ class Jobs:
             # asyncio.wait does not propagate cancellation to the handler. Join
             # it before publishing a terminal state or releasing its writer lane.
             if task is not None and not task.done():
-                task.cancel()
+                if not task.cancelling():
+                    task.cancel()
+                # A handler may already be unwinding native/thread resources after
+                # an earlier cancellation. Shield the join and do not deliver a
+                # second cancellation while that cleanup is in progress.
+                while not task.done():
+                    try:
+                        await asyncio.shield(task)
+                    except asyncio.CancelledError:
+                        continue
+                    except Exception:
+                        break
                 await asyncio.gather(task, return_exceptions=True)
             def finish(db):
                 final = "cancelled" if cancelled(db) else state
