@@ -85,13 +85,20 @@ def visual_item(window, name, *, timeout=5):
 
 
 def click(window, name, *, item=None, x=0.5, y=0.5):
+    deadline = time.monotonic() + 5
     if item is None:
         item = visual_item(window, name)
-    assert item.isEnabled(), name
     # Loader.Ready publishes the item before the outer ColumnLayout's queued
     # polish. Drain that turn before reading scroll extents or click geometry.
     # qWait(0) processes pending events; it adds no fixed layout delay.
     QTest.qWait(0)
+    # A real read may start during that turn and temporarily disable the button.
+    # Wait for actionable state, then dispatch without another event-loop turn
+    # between the readiness check and the input. Never click a disabled control.
+    # Share the existing five-second element-lookup budget; do not extend it.
+    while not item.isEnabled() and time.monotonic() < deadline:
+        QTest.qWait(10)
+    assert item.isEnabled(), name
     point_in_item = QPointF(item.width() * x, item.height() * y)
     parent = item.parentItem()
     while parent is not None:
