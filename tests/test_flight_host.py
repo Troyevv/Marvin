@@ -32,8 +32,8 @@ class FlightHostTests(unittest.TestCase):
                         directory = root / (profile + "-" + scenario)
                         directory.mkdir()
                         process = subprocess.run(
-                            [sys.executable, str(Path(__file__).resolve()), scenario, profile, str(directory)],
-                            cwd=root, capture_output=True, text=True, timeout=35,
+                            [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), scenario, profile, str(directory)],
+                            cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=35,
                             env=os.environ | {
                                 "QT_QPA_PLATFORM": "offscreen:configfile=screens.json",
                                 "QT_QUICK_BACKEND": "software", "QT_SCALE_FACTOR": "1",
@@ -355,6 +355,11 @@ def exercise(scenario, profile, directory):
 
             sample = Stations()
             with asyncio.Runner() as runner:
+                # This IsolatedAsyncioTestCase is reused outside TestCase.run().
+                # Its cleanup dispatcher requires the owning runner even for
+                # synchronous callbacks; otherwise doCleanups records an error
+                # instead of closing the nested Flight store and temp profile.
+                sample._asyncioRunner = runner
                 try:
                     sample.setUp()
                     def request(op, fields, callback=None, **kw):
@@ -592,7 +597,8 @@ def exercise(scenario, profile, directory):
                     feed(dict(value, context="other", scope="other"))
                     assert not panel.stations.filters
                 finally:
-                    sample.doCleanups()
+                    assert sample.doCleanups(), "station fixture cleanup failed"
+                    assert not sample.f.store.path.parent.exists(), "station fixture profile leaked"
 
         elif scenario == "navigation":
             feed(value)
