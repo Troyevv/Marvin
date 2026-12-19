@@ -44,7 +44,7 @@ def sample(panel, seconds, gpu=None, mixed=False):
         nonlocal deadline, last_cpu, previous
         stamp = time.perf_counter()
         heartbeat.append(max(0, stamp-deadline)*1000)
-        deadline += .010 * max(1, round((stamp-deadline)/.010)+1)
+        deadline += .010 * max(1, math.floor((stamp-deadline)/.010)+1)
         if stamp - previous >= 1:
             current = usage()
             cpu.append(round(100*(current-last_cpu)/(stamp-previous), 3))

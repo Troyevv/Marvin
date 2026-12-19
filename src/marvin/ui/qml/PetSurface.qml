@@ -12,47 +12,66 @@ Item {
     readonly property color ink: Theme.warm ? "#332522" : "#132530"
     readonly property real pixels: Screen.devicePixelRatio * shell.zoom
     readonly property real stride: Math.min(91, Math.max(0, width / (2 * ratio) - 65))
-    property var pose: []
+    property var waiting
+    property int position: 0
+    property int stations: 13
     property var props: []
     property var front: first
     property int paintedFrames: 0
     property bool initialized: false
-    readonly property bool ready: pose.length > 0 && !pets.unavailable
+    property bool ready: false
     function snap(value) { return Math.round(value * pixels) / pixels; }
     function select() {
         if (!initialized || !visible) return;
-        pose = [];
-        first.source = "";
-        second.source = "";
+        ready = false;
+        waiting = null;
+        first.page = -1;
+        second.page = -1;
         pets.select(resident, moving);
-        present();
     }
     function pageUrl(page) {
         return Qt.resolvedUrl(assets + resident + "/atlas-" + String(page).padStart(2, "0") + ".png");
     }
     // Keep the displayed page pinned while Qt's image thread decodes its successor.
-    function present() {
-        const f = pets.frame;
-        if (!initialized || !visible || !f.length || pets.unavailable) return;
-        const url = pageUrl(f[0]);
-        const back = front === first ? second : first;
-        if (front.source.toString() !== url.toString()) {
-            if (back.source.toString() !== url.toString()) back.source = url;
-            if (back.status !== Image.Ready) return;
+    function present(page, x, y, w, h, dx, dy, pos, state, next) {
+        if (!initialized || !visible) return;
+        if (front.page !== page) {
+            const back = front === first ? second : first;
+            if (back.page !== page) back.page = page;
+            if (back.status !== Image.Ready) {
+                waiting = [page, x, y, w, h, dx, dy, pos, state, next];
+                return;
+            }
             front = back;
         }
-        if (front.status !== Image.Ready) return;
-        if (!pose.length) props = pets.objects;
-        pose = f;
+        waiting = null;
+        if (!ready) props = pets.objects;
+        front.x = -x;
+        front.y = -y;
+        position = pos;
+        stations = state;
+        sprite.trimX = dx;
+        sprite.y = dy;
+        sprite.width = w;
+        sprite.height = h;
+        ready = true;
         paintedFrames++;
-        if (f[11] >= 0) (front === first ? second : first).source = pageUrl(f[11]);
+        if (next >= 0) (front === first ? second : first).page = next;
     }
     onResidentChanged: select()
     onMovingChanged: select()
     Component.onCompleted: { initialized = true; select(); }
     Connections {
         target: pets
-        function onFrameChanged() { stage.present(); }
+        function onFrameChanged(page, x, y, w, h, dx, dy, pos, state, next) {
+            stage.present(page, x, y, w, h, dx, dy, pos, state, next);
+        }
+        function onStatusChanged() {
+            if (pets.unavailable) {
+                stage.waiting = null;
+                stage.ready = false;
+            }
+        }
     }
     component PixelImage: Image {
         asynchronous: true
@@ -79,7 +98,7 @@ Item {
         y: stage.snap(stage.height - height * stage.ratio)
         scale: stage.ratio
         transformOrigin: Item.TopLeft
-        readonly property real offset: stage.ready ? stage.snap(stage.pose[7] * stage.stride / 91 * stage.ratio) / stage.ratio : 0
+        readonly property real offset: stage.ready ? stage.snap(stage.position * stage.stride / 91 * stage.ratio) / stage.ratio : 0
         PixelImage {
             source: stage.themePath + "terrain.png"
             width: parent.width; height: parent.height
@@ -90,7 +109,7 @@ Item {
             PixelImage {
                 required property string modelData
                 required property int index
-                readonly property int stateCode: stage.ready ? stage.pose[8+index] : 0
+                readonly property int stateCode: Math.floor(stage.stations / Math.pow(3, index)) % 3 - 1
                 x: 176 + (index-1)*stage.stride + (index === 0 ? -38 : 38)
                 y: 89
                 visible: stateCode >= 0
@@ -99,7 +118,7 @@ Item {
             }
         }
         Rectangle {
-            visible: stage.ready && stage.pose[8] === 1
+            visible: stage.ready && stage.stations % 3 === 2
             color: Theme.warm ? "#b28354" : "#60908d"
             x: 175-stage.stride; y: 120; width: 6; height: 1
         }
@@ -109,16 +128,15 @@ Item {
             id: sprite
             objectName: "petSprite"
             clip: true
-            x: stage.ready ? 96 + world.offset + stage.pose[5] : 0
-            y: stage.ready ? stage.pose[6] : 0
-            width: stage.ready ? stage.pose[3] : 0
-            height: stage.ready ? stage.pose[4] : 0
+            property int trimX: 0
+            x: 96 + world.offset + trimX
             component Page: PixelImage {
+                property int page: -1
+                source: page < 0 ? "" : stage.pageUrl(page)
                 visible: stage.front === this
-                x: stage.ready ? -stage.pose[1] : 0
-                y: stage.ready ? -stage.pose[2] : 0
                 onStatusChanged: {
-                    if (status === Image.Ready) stage.present();
+                    if (status === Image.Ready && stage.waiting && stage.waiting[0] === page)
+                        stage.present(...stage.waiting);
                     if (status === Image.Error && stage.visible) pets.resourceError();
                 }
             }
