@@ -578,6 +578,36 @@ class TerminalPages(unittest.TestCase):
         self.assertIsNone(send.call_args.args[0])
         self.assertIsNone(f.module.last_field)
 
+    def test_bullaris_late_sample_and_unattributed_cargo_on_replay(self):
+        from test_edgpt_expedition import SALE, scan
+
+        f = self.f
+        taxon = dict(Genus=BACT, Species="$Codex_Ent_Bacterial_10_Name;",
+                     Species_Localised="Bacterium Bullaris", Variant="$Codex_Ent_Bacterial_10_A_Name;")
+        fix(f, 0, "Log", taxon=taxon)
+        self.assertEqual(f.page()["flight"]["exobiology"]["threshold_m"], 500)
+        fix(f, 612, "Sample", taxon=taxon)
+        f.append(event("Analyse", **taxon))
+        f.append(event("Sample", **taxon))
+        self.assertIsNone(f.page()["flight"].get("exobiology"))
+        ledger = self.read("sets")["expedition_summary"]
+        public = Queries(f.module.game).page("exploration", "", None, 50, view="expedition")
+        summary = next(r["value"] for r in public["rows"] if r["kind"] == "expedition_summary")
+        self.assertEqual((ledger["aboard_base_cr"], ledger["unfinished_sets"]), (1152500, 0))
+        self.assertEqual((summary["base_cr"], summary["maximum_cr"]), (ledger["aboard"], 5762500))
+
+        f.append(scan(body=3), scan(body=4))
+        f.append(("SellOrganicData", dict(MarketID=11, BioData=[SALE])))
+        ledger = self.read("sales")["expedition_summary"]
+        self.assertEqual((ledger["sold"], ledger["aboard"], ledger["aboard_unknown"]), (12077500, 1152500, 2))
+        self.assertIsNone(ledger["aboard_base_cr"])
+        f.append(("Died", {}))
+        ledger = self.read("sets")["expedition_summary"]
+        self.assertEqual((ledger["sold"], ledger["aboard"], ledger["aboard_unknown"]), (12077500, None, 3))
+        rebuild(f.store)
+        f.module.game = GameData(f.store)
+        self.assertEqual(self.read("sets")["expedition_summary"], ledger)
+
     def test_receipt_with_no_lines_does_not_confirm_zero(self):
         self.f.append(("SellOrganicData", dict(MarketID=11, BioData=[])))
         page = self.read("sales")
