@@ -1,4 +1,5 @@
 """Small, JSON-compatible projections shared by trusted adapters and XML profiles."""
+
 from datetime import datetime
 from decimal import Decimal
 import re
@@ -65,5 +66,11 @@ class Projection:
         self.sections.append(dict(view=view.model_dump(), rows=rows[:10], total=len(rows)))
 
     def export(self):
-        return dict(views=[v.model_dump() for v in self.views.values()], rows=self.rows,
-                    sections=self.sections, saved=self.saved, elapsed=self.elapsed, version=self.version)
+        return dict(
+            views=[v.model_dump() for v in self.views.values()],
+            rows=self.rows,
+            sections=self.sections,
+            saved=self.saved,
+            elapsed=self.elapsed,
+            version=self.version,
+        )

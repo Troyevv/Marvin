@@ -1,4 +1,5 @@
 """X4 9.00 projection. References are connection IDs, not names or instance codes."""
+
 from collections import defaultdict
 from datetime import UTC, datetime
 
@@ -18,16 +19,44 @@ def descriptors():
     code = field("station_code", "Станция")
     account = field("account_id", "Счёт")
     return [
-        table("fleets", "Флоты", name, field("commander_id", "Командир"),
-              field("total", "Подчинённые по всей цепочке", "integer"),
-              field("direct", "Прямые подчинённые", "integer"), field("fleet_id", "Код флота")),
-        table("ships", "Корабли", name, field("ship_code", "Код"), field("class", "Класс"),
-              field("model", "Модель"), field("commander_id", "Командир"), code),
+        table(
+            "fleets",
+            "Флоты",
+            name,
+            field("commander_id", "Командир"),
+            field("total", "Подчинённые по всей цепочке", "integer"),
+            field("direct", "Прямые подчинённые", "integer"),
+            field("fleet_id", "Код флота"),
+        ),
+        table(
+            "ships",
+            "Корабли",
+            name,
+            field("ship_code", "Код"),
+            field("class", "Класс"),
+            field("model", "Модель"),
+            field("commander_id", "Командир"),
+            code,
+        ),
         table("stations", "Станции", name, code, credits("balance", "Баланс"), field("type", "Тип"), account),
         table("finances", "Финансы", field("owner", "Владелец"), account, credits("balance", "Баланс"), code),
-        table("cargo", "Ресурсы", field("ware", "Товар"), field("location", "Хранилище"),
-              field("amount", "Количество", "integer", "ед."), name, code, field("ship_code", "Корабль")),
-        table("missions", "Задания", name, field("objective", "Цель"), field("tracked", "Отслеживается", "boolean")),
+        table(
+            "cargo",
+            "Ресурсы",
+            field("ware", "Товар"),
+            field("location", "Хранилище"),
+            field("amount", "Количество", "integer", "ед."),
+            name,
+            code,
+            field("ship_code", "Корабль"),
+        ),
+        table(
+            "missions",
+            "Задания",
+            name,
+            field("objective", "Цель"),
+            field("tracked", "Отслеживается", "boolean"),
+        ),
     ]
 
 
@@ -79,7 +108,7 @@ class Adapter(Projection):
                 asset["balance"] = amount(a.get("amount"))
             elif tag == "connection" and a.get("connection") in ("commander", "subordinates"):
                 asset["link"] = (a["connection"], a.get("id"), len(path))
-            elif tag == "connected" and "link" in asset and asset["link"][2] == len(path)-1:
+            elif tag == "connected" and "link" in asset and asset["link"][2] == len(path) - 1:
                 role, link, _ = asset["link"]
                 if link and link not in self.links:
                     self.links[link] = (asset, role, a.get("connection"))
@@ -87,8 +116,15 @@ class Adapter(Projection):
                     self.partial("fleets", "ambiguous_connection")
             elif tag == "ware" and path[-2] == "cargo":
                 station = asset["kind"] == "station"
-                self.add("cargo", a.get("ware"), asset["code"], amount(a.get("amount")), a.get("name"),
-                         asset["code"] if station else None, None if station else asset["code"])
+                self.add(
+                    "cargo",
+                    a.get("ware"),
+                    asset["code"],
+                    amount(a.get("amount")),
+                    a.get("name"),
+                    asset["code"] if station else None,
+                    None if station else asset["code"],
+                )
         elif tag == "mission" and path == ["savegame", "missions", "mission"]:
             if a.get("id") in self.missions:
                 self.partial("missions", "duplicate_mission")
@@ -133,7 +169,9 @@ class Adapter(Projection):
                     if a["balance"] is None:
                         self.partial("finances", "balance_missing")
                 continue
-            self.add("ships", name, code, a["kind"][5:].upper(), a["model"], a.get("commander"), a.get("station"))
+            self.add(
+                "ships", name, code, a["kind"][5:].upper(), a["model"], a.get("commander"), a.get("station")
+            )
             if "fleet" in a:
                 seen = {code}
                 todo = list(children[code])
@@ -144,14 +182,24 @@ class Adapter(Projection):
                         continue
                     seen.add(child)
                     todo.extend(children[child])
-                self.add("fleets", a["fleet"], code, len(seen)-1, len(children[code]), "fleet." + code)
+                self.add("fleets", a["fleet"], code, len(seen) - 1, len(children[code]), "fleet." + code)
         counts = ["ships", "stations", "fleets"]
-        self.section(table("metrics", "Игровое состояние",
-                           *(field(k, self.views[k].title, "integer") for k in counts), credits("wallet", "Кошелёк")),
-                     [[*(len(self.rows[k]) for k in counts), self.wallet]])
-        self.section(table("focus", "Отслеживаемое задание", *self.views["missions"].fields[:2]),
-                     [r[:2] for r in self.rows["missions"] if r[2]])
+        self.section(
+            table(
+                "metrics",
+                "Игровое состояние",
+                *(field(k, self.views[k].title, "integer") for k in counts),
+                credits("wallet", "Кошелёк"),
+            ),
+            [[*(len(self.rows[k]) for k in counts), self.wallet]],
+        )
+        self.section(
+            table("focus", "Отслеживаемое задание", *self.views["missions"].fields[:2]),
+            [r[:2] for r in self.rows["missions"] if r[2]],
+        )
         for key in ("stations", "cargo"):
-            self.section(table(key, self.views[key].title, *self.views[key].fields[:3]),
-                         [row[:3] for row in self.rows[key]])
+            self.section(
+                table(key, self.views[key].title, *self.views[key].fields[:3]),
+                [row[:3] for row in self.rows[key]],
+            )
         return self.export()

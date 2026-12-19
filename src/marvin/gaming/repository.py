@@ -1,4 +1,5 @@
 """Gaming owns the grants, decisions and immutable snapshot pointers in its Store."""
+
 import json
 from pathlib import Path
 from uuid import uuid4
@@ -8,6 +9,19 @@ from marvin.system.file_scope import FileScope
 
 from .imports import Budget, Source
 from .models import SnapshotRef
+
+
+def restore_authorized(current, stage):
+    """Retain history only for an identical scope still approved in this profile."""
+    stage.execute("DELETE FROM decisions")
+    stage.execute("DELETE FROM installations")
+    match = "SELECT id,game,profile,root,identity FROM sources"
+    authorized = {tuple(row) for row in current.execute(match)}
+    for row in stage.execute(match).fetchall():
+        if tuple(row) not in authorized:
+            Repository.delete(stage, row[0])
+    stage.execute("DELETE FROM snapshots WHERE source NOT IN (SELECT id FROM sources)")
+    stage.execute("UPDATE sources SET automatic=0,remote=0,remote_epoch=remote_epoch+1")
 
 
 class Repository:
@@ -33,13 +47,34 @@ class Repository:
             budget = None
             for key in ("budget", "backup"):
                 try:
-                    budget = Budget.model_validate_json(row[key])
+                    raw = json.loads(row[key])
+                    if not isinstance(raw, dict) or set(raw) != set(Budget.model_fields):
+                        continue
+                    budget = Budget.model_validate(raw)
                     break
                 except ValueError:
                     pass
-            sources[token] = Source(token, profile, scope, token, root, budget, bool(row["automatic"]),
-                                    bool(row["remote"]), json.loads(row["metadata"]) if row["metadata"] else None,
-                                    row["stamp"], row["rejected"], row["failure"] if budget else "budget_invalid")
+            sources[token] = Source(
+                token,
+                profile,
+                scope,
+                token,
+                root,
+                budget,
+                bool(row["automatic"]),
+                bool(row["remote"]),
+                json.loads(row["metadata"]) if row["metadata"] else None,
+                row["stamp"],
+                row["rejected"],
+                row["failure"] if budget else "budget_invalid",
+            )
+            sources[token].remote_epoch = row["remote_epoch"]
+            if row["limited"]:
+                try:
+                    sources[token].limited = Budget.model_validate_json(row["limited"])
+                except ValueError:
+                    sources[token].budget = None
+                    sources[token].failure = "budget_invalid"
         return sources
 
     def allow(self, profile, path):
@@ -49,14 +84,28 @@ class Repository:
         with scope.pinned(".", token, directory=True):
             identity = json.dumps(scope.identity_for(token))
         budget = Budget()
+
         def save(db):
-            old = db.execute("SELECT id FROM sources WHERE game=? AND root=?", (profile.game_id, str(root))).fetchone()
+            old = db.execute(
+                "SELECT id FROM sources WHERE game=? AND root=?", (profile.game_id, str(root))
+            ).fetchone()
             if old:
                 self.delete(db, old[0])
-            db.execute("""INSERT INTO sources(id,game,root,identity,profile,budget,backup)
-                          VALUES(?,?,?,?,?,?,?)""", (token, profile.game_id, str(root), identity,
-                          profile.fingerprint, budget.model_dump_json(), budget.model_dump_json()))
+            db.execute(
+                """INSERT INTO sources(id,game,root,identity,profile,budget,backup)
+                          VALUES(?,?,?,?,?,?,?)""",
+                (
+                    token,
+                    profile.game_id,
+                    str(root),
+                    identity,
+                    profile.fingerprint,
+                    budget.model_dump_json(),
+                    budget.model_dump_json(),
+                ),
+            )
             return old
+
         old = self.store.run(save)
         return Source(token, profile, scope, token, root, budget), old[0] if old else None
 
@@ -68,8 +117,9 @@ class Repository:
 
     def projection(self, source_id, snapshot_id, cursor=False):
         with self.store.reader() as db:
-            row = db.execute("SELECT metadata,projection FROM snapshots WHERE source=? AND id=?",
-                             (source_id, snapshot_id)).fetchone()
+            row = db.execute(
+                "SELECT metadata,projection FROM snapshots WHERE source=? AND id=?", (source_id, snapshot_id)
+            ).fetchone()
         if not row:
             raise ValueError("cursor_expired" if cursor else "snapshot_unavailable")
         return json.loads(row[0]), json.loads(row[1])
@@ -78,33 +128,47 @@ class Repository:
         def commit(db):
             check()
             if body is None:
-                saved = db.execute("SELECT metadata FROM snapshots WHERE source=? AND digest=?",
-                                   (source.id, digest)).fetchone()
+                saved = db.execute(
+                    "SELECT metadata FROM snapshots WHERE source=? AND digest=?", (source.id, digest)
+                ).fetchone()
                 if not saved:
                     raise ValueError("snapshot_unavailable")
                 ref = json.loads(saved[0])
             else:
                 projection = json.loads(body)
                 limits = sorted({item for view in projection["views"] for item in view["limitations"]})
-                ref = SnapshotRef(source_id=source.id, snapshot_id=uuid4().hex,
-                                  saved_at=projection["saved"], observed_at=source.observed or now(),
-                                  game_elapsed_seconds=projection["elapsed"], game_version=projection["version"],
-                                  profile_version=source.profile.version, limitations=limits,
-                                  completeness="partial" if limits else "complete").model_dump()
-                db.execute("INSERT INTO snapshots VALUES(?,?,?,?,?)",
-                           (ref["snapshot_id"], source.id, digest, json.dumps(ref), body))
-            db.execute("UPDATE sources SET latest=?,stamp=?,rejected=NULL,failure=NULL WHERE id=?",
-                       (ref["snapshot_id"], stamp, source.id))
-            db.execute("""DELETE FROM snapshots WHERE source=? AND id<>? AND rowid NOT IN
+                ref = SnapshotRef(
+                    source_id=source.id,
+                    snapshot_id=uuid4().hex,
+                    saved_at=projection["saved"],
+                    observed_at=source.observed or now(),
+                    game_elapsed_seconds=projection["elapsed"],
+                    game_version=projection["version"],
+                    profile_version=source.profile.version,
+                    limitations=limits,
+                    completeness="partial" if limits else "complete",
+                ).model_dump()
+                db.execute(
+                    "INSERT INTO snapshots VALUES(?,?,?,?,?)",
+                    (ref["snapshot_id"], source.id, digest, json.dumps(ref), body),
+                )
+            db.execute(
+                "UPDATE sources SET latest=?,stamp=?,rejected=NULL,failure=NULL,limited=NULL WHERE id=?",
+                (ref["snapshot_id"], stamp, source.id),
+            )
+            db.execute(
+                """DELETE FROM snapshots WHERE source=? AND id<>? AND rowid NOT IN
                        (SELECT rowid FROM snapshots WHERE source=? AND id<>? ORDER BY rowid DESC LIMIT 2)""",
-                       (source.id, ref["snapshot_id"], source.id, ref["snapshot_id"]))
-            if db.execute("SELECT sum(length(projection)) FROM snapshots").fetchone()[0] > 128*1024**2:
+                (source.id, ref["snapshot_id"], source.id, ref["snapshot_id"]),
+            )
+            if db.execute("SELECT sum(length(projection)) FROM snapshots").fetchone()[0] > 128 * 1024**2:
                 raise ValueError("resource_limit")
             check()
             return ref
+
         source.latest = self.store.run(commit)
         source.stamp = stamp
-        source.failure = source.rejected = None
-        source.pending = False
+        source.failure = source.rejected = source.limited = source.detail = None
+        source.pending = source.verified = False
         if body is not None:
             source.counts["publish"] += 1

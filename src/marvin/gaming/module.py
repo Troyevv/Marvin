@@ -1,7 +1,9 @@
 """One Runtime provider. Jobs serializes heavy work across all save sources."""
+
 import asyncio
 import json
 import os
+import re
 from pathlib import Path
 import tempfile
 import threading
@@ -13,11 +15,11 @@ import pysqlite3
 from marvin.core.models import now
 from marvin.core.modules import Module
 from marvin.system.directory_watch import DirectoryWatch
-from marvin.system.file_scope import FileScope, filesystem_errors
+from marvin.system.file_scope import filesystem_errors
 
 from . import discovery, profiles
 from .descriptor import DESCRIPTOR, JOB, READ
-from .imports import Budget, copy_input, effective, run_decoder
+from .imports import copy_input, effective, run_decoder
 from .repository import Repository
 
 
@@ -43,6 +45,7 @@ class Gaming(Module):
 
     def register_tools(self, gateway):
         from .tools import register
+
         register(gateway, self)
 
     def initialize(self):
@@ -50,17 +53,18 @@ class Gaming(Module):
         root = self.repo.directory
         self.profiles, self.errors = profiles.load(root / "gaming-profiles")
         self.sources = self.repo.restore(self.profiles)
-        self.manual = {k:Path(v) for k,v in self.repo.execute("SELECT game,root FROM installations")}
+        self.games, self.live = {}, set()
+        self.manual = {k: Path(v) for k, v in self.repo.execute("SELECT game,root FROM installations")}
         self.proposals = {}
         self.cursors.clear()
         if self.jobs:
             self.jobs.cancel_provider(JOB)
         # Only private staging folders from a previous interrupted worker.
         for path in root.glob("gaming-stage-*"):
+            if not re.fullmatch("gaming-stage-[a-z0-9_]{8}", path.name):
+                continue
             if path.is_dir() and not path.is_symlink() and not path.is_junction():
-                for temp in path.glob("tmp*"):
-                    if temp.is_file():
-                        temp.unlink(missing_ok=True)
+                (path / "input.bin").unlink(missing_ok=True)
                 if not any(path.iterdir()):
                     path.rmdir()
 
@@ -80,6 +84,7 @@ class Gaming(Module):
             self.observer.cancel()
             await asyncio.gather(self.observer, return_exceptions=True)
             self.observer = None
+
         def close():
             with self.lock:
                 for source in self.sources.values():
@@ -88,6 +93,7 @@ class Gaming(Module):
                 self.cursors.clear()
                 if self.jobs:
                     self.jobs.cancel_provider(JOB)
+
         await asyncio.to_thread(close)
 
     def authorize(self, source=None, generation=None, remote=False):
@@ -107,18 +113,20 @@ class Gaming(Module):
         return source
 
     def inspect(self, plan):
-        sid, generation, fingerprint, remote, *_ = plan
+        sid, generation, fingerprint, remote, _, _, remote_epoch = plan
         source = self.get(sid)
         self.authorize(source, generation, remote)
-        if source.profile.fingerprint != fingerprint:
+        if source.profile.fingerprint != fingerprint or remote and source.remote_epoch != remote_epoch:
             raise ValueError("permission_denied")
         return source
 
     def discover(self):
-        games, live = discovery.discover(self.profiles, self.manual.copy())
-        suggestions = {k:discovery.roots(p) for k,p in self.profiles.items()}
+        profiles, manual = self.profiles, self.manual.copy()
+        games, live = discovery.discover(profiles, manual)
+        suggestions = {k: discovery.roots(p) for k, p in self.profiles.items()}
         with self.lock:
-            self.games, self.live, self.proposals = games, live, suggestions
+            if self.state == "running" and self.profiles is profiles and self.manual == manual:
+                self.games, self.live, self.proposals = games, live, suggestions
 
     async def observe(self):
         previous = scan = 0
@@ -132,7 +140,7 @@ class Gaming(Module):
             except (OSError, ValueError, pysqlite3.Error):
                 pass
             previous = current
-            await asyncio.sleep(.4)
+            await asyncio.sleep(0.4)
 
     def tick(self, resumed=False):
         with self.lock:
@@ -146,6 +154,8 @@ class Gaming(Module):
                     source.generation = 0
                     continue
                 try:
+                    if source.retry_at > time.monotonic() and not resumed:
+                        continue
                     with filesystem_errors():
                         if source.generation != generation or resumed:
                             source.dirty = True
@@ -165,20 +175,24 @@ class Gaming(Module):
                             source.task = source.active = source.progress = None
                             if row["state"] == "cancelled":
                                 source.failure = "cancelled"
+                                source.rejected = row["plan"][4]
                         if source.dirty and source.budget:
                             source.dirty = False
                             self.refresh(source, automatic=True)
                 except (OSError, ValueError, pysqlite3.Error):
                     source.close()
                     source.failure = "source_unavailable"
+                    source.retry_at = time.monotonic() + 5
 
     def refresh(self, source, key=None, *, automatic=False):
         with self.lock:
             remote = key is not None
             generation = self.authorize(source, remote=remote)
             if remote:
-                grant = self.access.grant_identity(READ)
-                old = self.repo.execute("SELECT source,decision FROM decisions WHERE grant_id=? AND key=?", grant, key)
+                grant = f"{self.access.grant_identity(READ)}:{source.remote_epoch}"
+                old = self.repo.execute(
+                    "SELECT source,decision FROM decisions WHERE grant_id=? AND key=?", grant, key
+                )
                 if old:
                     if old[0][0] != source.id:
                         raise ValueError("invalid_argument")
@@ -192,6 +206,7 @@ class Gaming(Module):
                 candidate = source.candidate()
                 source.observed = now()
                 stamp = candidate[1].model_dump_json() if candidate else None
+                source.verified = False
                 if not stamp:
                     source.failure = "waiting_for_save"
                     disposition = "waiting_for_save"
@@ -199,20 +214,39 @@ class Gaming(Module):
                     source.pending = False
                     source.failure = None
                     disposition = "unchanged"
-                elif source.rejected == stamp and (automatic or remote or source.failure == "resource_limit" and
-                        getattr(source, "limited", None) == source.budget):
-                    disposition, reason = "deferred", source.failure
+                elif source.rejected == stamp and (
+                    automatic
+                    or remote
+                    or source.failure == "resource_limit"
+                    and source.limited == effective(source.budget, self.repo.directory)
+                ):
+                    disposition, reason = (
+                        ("waiting_for_save" if source.failure == "incomplete" else "deferred"),
+                        source.failure,
+                    )
                 elif automatic and not source.automatic:
                     source.pending = True
                     disposition, reason = "deferred", "paused"
                 else:
                     try:
                         budget = effective(source.budget, self.repo.directory)
-                        plan = [source.id, generation, source.profile.fingerprint, remote, stamp, budget.model_dump()]
+                        plan = [
+                            source.id,
+                            generation,
+                            source.profile.fingerprint,
+                            remote,
+                            stamp,
+                            budget.model_dump(),
+                            source.remote_epoch,
+                        ]
                         source.task = self.jobs.submit_provider(
-                            JOB, ("mcp-" if remote else "") + "gaming-" + uuid4().hex,
-                            plan, lambda: self.inspect(plan))
+                            JOB,
+                            ("mcp-" if remote else "") + "gaming-" + uuid4().hex,
+                            plan,
+                            lambda: self.inspect(plan),
+                        )
                         source.active = budget
+                        source.detail = None
                         source.pending = True
                         source.failure = None
                         self.loop.call_soon_threadsafe(self.jobs.wake.set)
@@ -223,11 +257,18 @@ class Gaming(Module):
                         disposition, reason = "deferred", str(exc)
                         source.failure = reason
                         source.dirty = reason == "queue_full"
-            decision = dict(source_id=source.id, disposition=disposition, reason=reason,
-                            task_id=source.task, latest_snapshot_id=(source.latest or {}).get("snapshot_id"))
+            decision = dict(
+                source_id=source.id,
+                disposition=disposition,
+                reason=reason,
+                task_id=source.task,
+                latest_snapshot_id=(source.latest or {}).get("snapshot_id"),
+            )
             if remote:
                 self.authorize(source, generation, True)
-                self.repo.execute("INSERT INTO decisions VALUES(?,?,?,?)", grant, key, source.id, json.dumps(decision))
+                self.repo.execute(
+                    "INSERT INTO decisions VALUES(?,?,?,?)", grant, key, source.id, json.dumps(decision)
+                )
             return decision
 
     async def run(self, identifier, plan, progress):
@@ -259,35 +300,56 @@ class Gaming(Module):
 
         try:
             check()
+            if source.active is None or source.active.model_dump() != plan[5]:
+                raise ValueError("permission_denied")
             candidate = source.candidate()
-            if not candidate or candidate[1].model_dump_json() != stamp or cancelled.wait(.35):
+            if not candidate or candidate[1].model_dump_json() != stamp or cancelled.wait(0.35):
                 raise ValueError("waiting_for_save")
             final()
             with tempfile.TemporaryDirectory(dir=self.repo.directory, prefix="gaming-stage-") as directory:
                 path, digest = copy_input(source, candidate, directory, check)
-                prior = self.repo.execute("SELECT id FROM snapshots WHERE source=? AND digest=?", source.id, digest)
+                prior = self.repo.execute(
+                    "SELECT id FROM snapshots WHERE source=? AND digest=?", source.id, digest
+                )
                 body = None if prior else run_decoder(source, path, check)
                 with self.lock:
+                    final()
+                    source.verified = True
                     self.repo.publish(source, stamp, digest, body, final)
             return {"published": True}
         except (OSError, ValueError, pysqlite3.Error) as exc:
             code = str(exc)
             if isinstance(exc, OSError) and getattr(exc, "winerror", None) in (32, 33):
                 code = "waiting_for_save"
-            if code not in {"cancelled", "permission_denied", "resource_limit", "incomplete",
-                            "unsupported_version", "waiting_for_save"}:
+            if code not in {
+                "cancelled",
+                "permission_denied",
+                "resource_limit",
+                "incomplete",
+                "unsupported_version",
+                "waiting_for_save",
+            }:
                 code = "source_unavailable"
             with self.lock:
                 source.failure = code
+                source.verified = False
                 if code == "waiting_for_save":
                     source.dirty = True
+                    source.retry_at = time.monotonic() + 1
                 elif code in ("resource_limit", "unsupported_version", "incomplete"):
                     source.rejected = stamp
                     source.limited = source.active
-                    self.repo.execute("UPDATE sources SET rejected=?,failure=? WHERE id=?", stamp, code, source.id)
+                    self.repo.execute(
+                        "UPDATE sources SET rejected=?,failure=?,limited=? WHERE id=?",
+                        stamp,
+                        code,
+                        source.active.model_dump_json(),
+                        source.id,
+                    )
             raise ValueError(code) from None
 
     def command(self, cmd):
         from .panel import command
+
         with self.lock:
             return command(self, cmd)

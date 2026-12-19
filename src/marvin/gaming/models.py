@@ -1,14 +1,15 @@
 """Public v1 types. Source paths and local configuration have no representation here."""
+
 from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, model_validator, StrictBool, StrictInt
 
 from marvin.core.config import Model
 
 Id = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_.:-]{1,128}$")]
 Key = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
 Text = Annotated[str, Field(max_length=256)]
-Number = Annotated[int, Field(ge=-(2**53-1), le=2**53-1)]
+Number = Annotated[int, Field(ge=-(2**53 - 1), le=2**53 - 1)]
 Value = Text | Number | bool | None
 Timestamp = Annotated[str, Field(pattern=r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|\+00:00)$")]
 Operator = Literal["eq", "in", "contains", "gte", "lte"]
@@ -27,13 +28,13 @@ class Filter(Model):
 
 
 class Page(Model):
-    limit: int = Field(20, ge=1, le=50)
+    limit: StrictInt = Field(20, ge=1, le=50)
     cursor: str | None = Field(None, min_length=1, max_length=128)
 
 
 class Games(Page):
     game_id: Id | None = None
-    running_only: bool = False
+    running_only: StrictBool = False
 
 
 class Source(Model):

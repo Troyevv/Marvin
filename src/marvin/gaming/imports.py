@@ -1,13 +1,11 @@
 """One private compressed input at a time. Never hold a game file during parsing."""
+
 from collections import Counter
 from dataclasses import dataclass, field
 import hashlib
-import json
 import multiprocessing as mp
-import os
 from pathlib import Path
 import shutil
-import tempfile
 import time
 
 import psutil
@@ -28,12 +26,13 @@ class Budget(Model, frozen=True):
 
 
 def effective(budget, directory):
-    memory = psutil.virtual_memory().available // (4*MIB)
+    memory = psutil.virtual_memory().available // (4 * MIB)
     disk = (shutil.disk_usage(directory).free // MIB) - 256
     if memory < 128 or disk < 64:
         raise ValueError("resource_limit")
-    return budget.model_copy(update={"memory": min(memory, budget.memory),
-                                     "compressed": min(disk, budget.compressed)})
+    return budget.model_copy(
+        update={"memory": min(memory, budget.memory), "compressed": min(disk, budget.compressed)}
+    )
 
 
 @dataclass
@@ -54,11 +53,16 @@ class Source:
     active: Budget | None = None
     observed: str | None = None
     progress: int | None = None
+    verified: bool = False
     dirty: bool = True
     pending: bool = False
     watch: object = None
     counts: Counter = field(default_factory=Counter)
     generation: int = 0
+    limited: Budget | None = None
+    remote_epoch: int = 0
+    detail: str | None = None
+    retry_at: float = 0
 
     @property
     def state(self):
@@ -99,8 +103,15 @@ class Source:
 
 def copy_input(source, candidate, directory, check):
     name, expected = candidate
-    limit = (source.active.expanded if source.profile.compression == "plain" else source.active.compressed) * MIB
-    if expected.size > min(limit, 512*MIB) or shutil.disk_usage(directory).free < expected.size + 256*MIB:
+    limit = (
+        source.active.expanded if source.profile.compression == "plain" else source.active.compressed
+    ) * MIB
+    if expected.size > min(limit, 512 * MIB) or shutil.disk_usage(directory).free < expected.size + 256 * MIB:
+        source.detail = (
+            ("expanded" if source.profile.compression == "plain" else "compressed")
+            if expected.size > limit
+            else "disk"
+        )
         raise ValueError("resource_limit")
     digest = hashlib.sha256((source.profile.fingerprint + VERSION).encode())
     check()
@@ -108,7 +119,7 @@ def copy_input(source, candidate, directory, check):
         source.counts["open"] += 1
         if stream_identity(stream) != expected:
             raise ValueError("waiting_for_save")
-        with tempfile.NamedTemporaryFile(dir=directory, delete=False) as output:
+        with (Path(directory) / "input.bin").open("xb") as output:
             total = 0
             while chunk := stream.read(MIB):
                 check()
@@ -139,15 +150,24 @@ def run_decoder(source, path, check):
         while True:
             check()
             if time.monotonic() - start > budget.timeout:
+                source.detail = "timeout"
                 raise ValueError("resource_limit")
-            if reader.poll(.075):
+            if reader.poll(0.075):
                 result = reader.recv_bytes(MAX_OUTPUT)
                 if result.startswith(b"{"):
                     return result
-                raise ValueError(result.decode("ascii"))
+                code = result.decode("ascii")
+                if code in {"expanded", "memory", "projection"}:
+                    source.detail = code
+                    raise ValueError("resource_limit")
+                raise ValueError(code)
             if not child.is_alive():
                 raise ValueError("source_unavailable")
-            if process.memory_info().rss > budget.memory*MIB or psutil.virtual_memory().available < 64*MIB:
+            if (
+                process.memory_info().rss > budget.memory * MIB
+                or psutil.virtual_memory().available < 64 * MIB
+            ):
+                source.detail = "memory"
                 raise ValueError("resource_limit")
             source.progress = percent.value
     except (EOFError, psutil.Error):

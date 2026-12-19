@@ -175,6 +175,11 @@ class Store:
                 if self.name == "core":
                     with stage:
                         invalidate_restored_jobs(stage)
+                if self.name == "gaming":
+                    from marvin.gaming.repository import restore_authorized
+
+                    with stage:
+                        restore_authorized(self.db, stage)
                 if self.name == "steam":
                     with stage:
                         # Restore historical facts without replaying delivery authority or

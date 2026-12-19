@@ -6,6 +6,7 @@ import "."
 
 ColumnLayout {
     id: page
+    readonly property alias navigation: tabs
     objectName: "gamingPage"
     spacing: 11
     readonly property bool narrow: width < 530
@@ -200,6 +201,7 @@ ColumnLayout {
     }
     Tabs {
         id: tabs
+        objectName: "gamingTabs"
         visible: page.allowed
         Layout.fillWidth: true
         labels: ["Обзор","Данные","Источники"]
@@ -254,8 +256,7 @@ ColumnLayout {
                     Rectangle {
                         Layout.preferredWidth: 52; Layout.preferredHeight: 31
                         radius: 4; color: Theme.raised
-                        Glyph { anchors.centerIn: parent; symbol: "gaming"; color: Theme.blue }
-                        Image { anchors.fill: parent; asynchronous: true; source: gameButton.modelData.cover || ""; fillMode: Image.PreserveAspectCrop; clip: true }
+                        SteamCover { anchors.fill: parent; url: gameButton.modelData.cover || "" }
                     }
                     ColumnLayout {
                         id: gameInfo
@@ -302,8 +303,14 @@ ColumnLayout {
             }
             Note {
                 text: page.hasData ? "Сохранено " + Theme.observationTime(page.dataSet.ref.saved_at) +
-                    (page.stale ? " · предыдущий снимок" : " · последний доступный сейв") : ""
+                    (page.dataSet.freshness === "newer_available" ? " · доступен новый сейв" : page.stale ? " · предыдущий снимок" : " · последний доступный сейв") : ""
             }
+        }
+        Note {
+            visible: page.job.reason === "resource_limit" && !!page.dataSet.limit_reason
+            text: "Достигнут предел · " + (({memory:"память", disk:"свободное место", timeout:"время разбора",
+                expanded:"распакованный поток", compressed:"размер входа", projection:"размер представления"})[page.dataSet.limit_reason] || "")
+            color: Theme.amber
         }
         Note { visible: page.activeJob; text: page.job.progress_percent == null ? "Подготовка входа…" : page.job.progress_percent + "% · Потоковый разбор" }
         Rectangle {
@@ -314,6 +321,7 @@ ColumnLayout {
         Note { visible: page.dataSet.ref?.completeness === "partial"; text: "Снимок неполный. Для части полей нет подтверждённых данных."; color:Theme.amber }
     }
     ColumnLayout {
+        objectName: "gamingOverview"
         visible: !!page.game.game_id && page.tab === 0
         Layout.fillWidth: true; spacing: 9
         RowLayout {
@@ -360,16 +368,16 @@ ColumnLayout {
                 Layout.preferredWidth: 200
                 Title { text: "Возможности" }
                 Repeater {
-                    model: ["Снимки","Живая телеметрия","Игровые команды"]
+                    model: page.game.capabilities || []
                     ColumnLayout {
-                        required property int index; required property string modelData
+                        required property var modelData
                         Layout.fillWidth: true
                         Rule {}
                         RowLayout {
                             Layout.fillWidth: true
-                            Note { text: modelData; color: Theme.text }
-                            Note { text: index ? "Недоступны" : !page.supported ? "Профиль недоступен" : page.connected ? "Доступно" : "Нужно разрешение"
-                                color: index ? Theme.muted : Theme.blue; horizontalAlignment: Text.AlignRight }
+                            Note { text: ({snapshots:"Снимки", live_telemetry:"Живая телеметрия",commands:"Игровые команды"})[modelData.kind] || modelData.kind; color: Theme.text }
+                            Note { text: modelData.state === "available" ? "Доступно" : modelData.reason === "needs_access" ? "Нужно разрешение" : "Недоступно"
+                                color: modelData.state === "available" ? Theme.blue : Theme.muted; horizontalAlignment: Text.AlignRight }
                         }
                     }
                 }

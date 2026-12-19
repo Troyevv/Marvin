@@ -1,5 +1,4 @@
 """Authenticated local panel. Writes are never registered with the Gateway."""
-from pathlib import Path
 
 from marvin.system.file_scope import FileScope
 from . import models as m
@@ -18,7 +17,9 @@ def configure(service, cmd):
             path = scope.current(token)[0]
             if not any((path / name).is_file() for name in profile.binaries):
                 raise ValueError("invalid_argument")
-            service.repo.execute("INSERT OR REPLACE INTO installations VALUES(?,?)", profile.game_id, str(path))
+            service.repo.execute(
+                "INSERT OR REPLACE INTO installations VALUES(?,?)", profile.game_id, str(path)
+            )
             service.manual[profile.game_id] = path
             service.discover()
             return {}
@@ -39,8 +40,12 @@ def configure(service, cmd):
         service.repo.store.run(service.repo.delete, source.id)
     elif cmd.action == "budget":
         budget = Budget.model_validate(cmd.budget)
-        service.repo.execute("UPDATE sources SET budget=?,backup=? WHERE id=?",
-                             budget.model_dump_json(), budget.model_dump_json(), source.id)
+        service.repo.execute(
+            "UPDATE sources SET budget=?,backup=? WHERE id=?",
+            budget.model_dump_json(),
+            budget.model_dump_json(),
+            source.id,
+        )
         source.budget = budget
         if source.failure == "budget_invalid":
             source.failure = None
@@ -50,7 +55,15 @@ def configure(service, cmd):
     elif cmd.action == "refresh":
         return service.refresh(source)
     elif cmd.action in ("automatic", "remote") and cmd.enabled is not None:
-        service.repo.execute(f"UPDATE sources SET {cmd.action}=? WHERE id=?", int(cmd.enabled), source.id)
+        if cmd.action == "remote" and cmd.enabled != source.remote:
+            service.repo.execute(
+                "UPDATE sources SET remote=?,remote_epoch=remote_epoch+1 WHERE id=?",
+                int(cmd.enabled),
+                source.id,
+            )
+            source.remote_epoch += 1
+        elif cmd.action == "automatic":
+            service.repo.execute("UPDATE sources SET automatic=? WHERE id=?", int(cmd.enabled), source.id)
         setattr(source, cmd.action, cmd.enabled)
         if cmd.action == "automatic" and cmd.enabled:
             source.dirty = True
@@ -65,13 +78,24 @@ def command(service, cmd):
         return configure(service, cmd)
     catalogue = games(service)
     offset = cmd.group * 3
-    items = catalogue[offset:offset+3]
+    items = catalogue[offset : offset + 3]
+    for item in items:
+        key = item["game_id"]
+        app = service.profiles[key].app_id if key in service.profiles else key.removeprefix("steam:")
+        if item["installed"] and str(app).isdigit():
+            item["cover"] = (
+                f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app}/header.jpg"
+            )
     game = next((g for g in catalogue if g["game_id"] == cmd.game_id), None)
     if not game and items:
         game = items[0]
-    reply = dict(items=items, total=len(catalogue), game=game,
-                 running=[g["title"] for g in catalogue if g["running"]][:5],
-                 invalid_profiles=len(service.errors))
+    reply = dict(
+        items=items,
+        total=len(catalogue),
+        game=game,
+        running=[g["title"] for g in catalogue if g["running"]][:5],
+        invalid_profiles=len(service.errors),
+    )
     if not game:
         return reply
     key = game["game_id"]
@@ -85,9 +109,15 @@ def command(service, cmd):
         limits = source.active or effective(source.budget or Budget(), service.repo.directory)
     except ValueError:
         limits = None
-    reply.update(status(source), folder=str(source.root), automatic=source.automatic,
-                 remote=source.remote, budget=(source.budget or Budget()).model_dump(),
-                 effective=limits.model_dump() if limits else None)
+    reply.update(
+        status(source),
+        folder=str(source.root),
+        automatic=source.automatic,
+        limit_reason=source.detail,
+        remote=source.remote,
+        budget=(source.budget or Budget()).model_dump(),
+        effective=limits.model_dump() if limits else None,
+    )
     if not source.latest:
         return reply
     try:
@@ -99,7 +129,7 @@ def command(service, cmd):
     snapshot = cmd.snapshot_id or source.latest["snapshot_id"]
     ref, projection = service.repo.projection(source.id, snapshot)
     reply["ref"] = ref
-    reply["sections"] = [dict(**s, ) for s in projection["sections"][:2]]
+    reply["sections"] = projection["sections"][:2]
     if cmd.tab == 1:
         views = projection["views"]
         view = next((v for v in views if v["view_id"] == cmd.view_id), views[0])
@@ -114,7 +144,12 @@ def command(service, cmd):
             distinct = dict.fromkeys(r[i] for r in values if r[i] is not None)
             if 1 <= len(distinct) <= 32:
                 choices += [dict(field=f["field_id"], label=f["label"], value=v) for v in distinct]
-        reply.update(views=[dict(id=v["view_id"], title=v["title"]) for v in views], view=view,
-                     rows=[r for _,r in selected[cmd.page*4:cmd.page*4+4]], matches=len(selected), choices=choices[:64])
+        reply.update(
+            views=[dict(id=v["view_id"], title=v["title"]) for v in views],
+            view=view,
+            rows=[r for _, r in selected[cmd.page * 4 : cmd.page * 4 + 4]],
+            matches=len(selected),
+            choices=choices[:64],
+        )
     service.authorize(source, generation)
     return reply

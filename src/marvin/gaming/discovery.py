@@ -1,4 +1,5 @@
 """Catalog local installations before looking for a matching profile."""
+
 import ctypes
 import os
 from pathlib import Path
@@ -13,8 +14,12 @@ from marvin.system.file_scope import local_path, is_link, directories
 def known_folder(name):
     if os.name != "nt":
         return Path.home() / name
-    guid = UUID({"Documents": "fdd39ad0-238f-46af-adb4-6c85480369c7",
-                 "LocalLow": "a520a1a4-1780-4ff6-bd18-167343c5af16"}[name])
+    guid = UUID(
+        {
+            "Documents": "fdd39ad0-238f-46af-adb4-6c85480369c7",
+            "LocalLow": "a520a1a4-1780-4ff6-bd18-167343c5af16",
+        }[name]
+    )
     path = ctypes.c_wchar_p()
     if ctypes.windll.shell32.SHGetKnownFolderPath(
         ctypes.create_string_buffer(guid.bytes_le), 0, None, ctypes.byref(path)
@@ -35,7 +40,7 @@ def roots(profile):
             base = base.joinpath(*parts[:split])
             if not base.is_dir() or any(is_link(p.lstat()) for p in directories(base)):
                 return []
-            suffix = parts[split+1:]
+            suffix = parts[split + 1 :]
             candidates = [base.joinpath(*suffix)]
             for index, folder in enumerate(base.iterdir()):
                 if index >= 128:
@@ -44,7 +49,9 @@ def roots(profile):
                     candidates.append(folder.joinpath(*suffix))
         else:
             candidates = [base.joinpath(*parts)]
-        return [str(p) for p in candidates if p.is_dir() and not any(is_link(d.lstat()) for d in directories(p))]
+        return [
+            str(p) for p in candidates if p.is_dir() and not any(is_link(d.lstat()) for d in directories(p))
+        ]
     except (OSError, ValueError):
         return []
 
@@ -53,6 +60,7 @@ def libraries():
     if os.name != "nt":
         return []
     import winreg
+
     folders = []
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
@@ -75,7 +83,7 @@ def discover(profiles, manual, folders=None, processes=None):
     except ImportError:
         installations = None
     apps = {p.app_id: p.game_id for p in profiles.values()}
-    games = {k: dict(game_id=k, title=p.title, installed=False, running=False) for k,p in profiles.items()}
+    games = {k: dict(game_id=k, title=p.title, installed=False, running=False) for k, p in profiles.items()}
     for root in libraries() if folders is None else folders:
         if not installations:
             break
@@ -83,20 +91,33 @@ def discover(profiles, manual, folders=None, processes=None):
             for path, app in installations([root]).items():
                 key = apps.get(app, f"steam:{app}")
                 installed[path] = key
-                games[key] = dict(game_id=key, title=profiles[key].title if key in profiles else path.name[:120],
-                                  installed=True, running=False)
+                games[key] = dict(
+                    game_id=key,
+                    title=profiles[key].title if key in profiles else path.name[:120],
+                    installed=True,
+                    running=False,
+                )
         except (KeyError, ValueError, OSError):
             continue
     for key, path in manual.items():
-        if key in profiles and path.is_dir() and any((path / name).is_file() for name in profiles[key].binaries):
+        if (
+            key in profiles
+            and path.is_dir()
+            and any((path / name).is_file() for name in profiles[key].binaries)
+        ):
             installed[path] = key
             games[key]["installed"] = True
     live = set()
     for proc in (psutil.process_iter() if processes is None else processes) if installed else ():
         try:
             name = proc.name().lower()
-            if "launcher" in name or name in {"steam.exe", "gameoverlayui.exe", "steamwebhelper.exe",
-                                              "unitycrashhandler64.exe", "crashreporter.exe"}:
+            if "launcher" in name or name in {
+                "steam.exe",
+                "gameoverlayui.exe",
+                "steamwebhelper.exe",
+                "unitycrashhandler64.exe",
+                "crashreporter.exe",
+            }:
                 continue
             exe = proc.exe()
             if not exe:

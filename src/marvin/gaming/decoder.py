@@ -1,4 +1,5 @@
 """One bounded stream, including gzip trailer and XML EOF. No DOM or extraction."""
+
 import gzip
 import json
 import os
@@ -8,7 +9,7 @@ from xml.parsers import expat
 import psutil
 
 from .projection import MAX_OUTPUT, Projection, field, table
-from .x4 import Adapter
+from .adapters import BUILTINS
 
 MIB = 1024**2
 VERSION = "xml-v1.1"
@@ -67,13 +68,20 @@ class Records(Projection):
             if key not in self.present:
                 self.partial(key, "section_missing")
             counts.append(len(self.rows[key]) if key in self.present else None)
-        self.section(table("metrics", "Игровое состояние",
-                           *(field(k, v.title, "integer") for k, v in self.views.items())), [counts])
+        self.section(
+            table(
+                "metrics", "Игровое состояние", *(field(k, v.title, "integer") for k, v in self.views.items())
+            ),
+            [counts],
+        )
         return self.export()
 
 
 def decode(stream, profile, expanded, progress=lambda: None):
-    adapter = {"records": Records, "x4": Adapter}[profile.projection](profile)
+    constructor = Records if profile.projection == "records" else BUILTINS.get(profile.projection)
+    if constructor is None:
+        reject()
+    adapter = constructor(profile)
     path = []
     meta = profile.metadata.split("/")
     version = profile.version_path.split("/")
@@ -126,7 +134,7 @@ def decode(stream, profile, expanded, progress=lambda: None):
     while block := xml.read(min(131072, remaining + 1)):
         remaining -= len(block)
         if remaining < 0:
-            raise ValueError("resource_limit")
+            raise ValueError("resource_limit:expanded")
         parser.Parse(block, False)
         progress()
     parser.Parse(b"", True)
@@ -141,18 +149,26 @@ def worker(path, profile, budget, percent, output):
         process.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 10)
         with open(path, "rb") as stream:
             size = max(1, os.fstat(stream.fileno()).st_size)
+
             def progress():
                 percent.value = min(99, stream.tell() * 100 // size)
+
             result = decode(stream, profile, budget.expanded, progress)
         message = json.dumps(result, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
         if len(message) > MAX_OUTPUT:
-            raise MemoryError
+            raise ValueError("resource_limit")
     except (MemoryError, OverflowError):
-        message = b"resource_limit"
-    except (EOFError, gzip.BadGzipFile, expat.ExpatError, zlib.error):
+        message = b"memory"
+    except EOFError:
         message = b"incomplete"
+    except expat.ExpatError as exc:
+        message = b"incomplete" if exc.code in (3, 5, 6) else b"unsupported_version"
+    except (gzip.BadGzipFile, zlib.error):
+        message = b"unsupported_version"
     except ValueError as exc:
-        message = b"resource_limit" if str(exc) == "resource_limit" else b"unsupported_version"
+        message = {"resource_limit": b"projection", "resource_limit:expanded": b"expanded"}.get(
+            str(exc), b"unsupported_version"
+        )
     except (KeyError, TypeError, OSError, psutil.Error):
         message = b"unsupported_version"
     output.send_bytes(message)
