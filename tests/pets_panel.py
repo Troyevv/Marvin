@@ -76,6 +76,59 @@ def matrix(panel, theme):
     return rows
 
 
+def series(panel):
+    """Measure visible swaps and resource release on the native scene graph."""
+    import psutil
+    from pets_measure import sample, stats
+    process = psutil.Process()
+    w = panel.window
+    w.resize(900, 760)
+    stage = visual_item(w, "petSurface")
+    swapped = []
+
+    def frame():
+        if stage.property("ready"):
+            swapped.append(time.perf_counter())
+
+    w.frameSwapped.connect(frame, Qt.QueuedConnection)
+    cycles = []
+    try:
+        for cycle in range(2):
+            elapsed = []
+            for index in range(100):
+                name = NAMES[(cycle*100 + index) % len(NAMES)]
+                start = time.perf_counter()
+                panel.preference("petCharacter", name)
+                wait_for(lambda: stage.property("ready") and panel.pets.selected == name)
+                # The ready flag means decoded. Wait for a subsequent actual swap.
+                swapped.clear()
+                w.update()
+                wait_for(lambda: swapped)
+                elapsed.append((swapped[0]-start)*1000)
+            QTest.qWait(500)
+            cycles.append(dict(first_frame_ms=stats(elapsed),
+                               private_mib=round(process.memory_full_info().uss / 2**20, 3)))
+    finally:
+        w.frameSwapped.disconnect(frame)
+    results = dict(cycles=cycles, mixed=[], hidden=[])
+    for trial in range(3):
+        for mode in ("off", "pet", "waveform"):
+            w.go("overview", "", 0)
+            panel.preference("petPresentation", mode)
+            QTest.qWait(400)
+            results["mixed"].append(dict(mode=mode, trial=trial+1, **sample(panel, 5, mixed=True)))
+    w.go("overview", "", 0)
+    panel.preference("petPresentation", "pet")
+    wait_for(lambda: panel.pets.timer.isActive())
+    w.hide()
+    for mode in ("pet", "off"):
+        panel.preference("petPresentation", mode)
+        QTest.qWait(800)
+        assert not panel.pets.timer.isActive() and not panel.pets.selected
+        results["hidden"].append(dict(mode=mode, **sample(panel, 12)))
+    return results
+
+
 def lifecycle(p):
     w = p.window
     c = p.pets
@@ -150,3 +203,4 @@ if __name__ == "__main__":
             lifecycle(p)
         finally:
             p.close()
+            p.preference_worker.shutdown(wait=True)

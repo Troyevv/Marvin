@@ -130,9 +130,17 @@ def measure(destination, checkpoint):
                     from pets_panel import matrix
                     checkpoint(name, "pets")
                     report[name]["pets"] = matrix(p, name)
+                    if name == "marvin" and destination.name == "landing.json":
+                        from pets_panel import series
+                        checkpoint(name, "pet_series")
+                        report[name]["series"] = series(p)
             finally:
                 checkpoint(name, "close_panel", sys.exception())
                 p.close()
+                # The real panel shuts down asynchronously. This fixture owns
+                # (and immediately removes) the whole profile, including any
+                # temporary file still open during the last atomic replace.
+                p.preference_worker.shutdown(wait=True)
     destination.write_text(json.dumps(report,indent=2))
 
 

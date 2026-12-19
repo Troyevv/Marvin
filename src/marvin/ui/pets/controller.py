@@ -54,6 +54,11 @@ def prepare(name, path):
     return load_pack(name), read_state(path) if path else None
 
 
+_EXPOSURE = frozenset((QEvent.Expose, QEvent.Hide, QEvent.Show, QEvent.WindowStateChange))
+_PRESENCE = frozenset((QEvent.KeyPress, QEvent.MouseButtonPress, QEvent.Wheel,
+                       QEvent.TouchBegin, QEvent.WindowActivate))
+
+
 class PetController(QObject):
     exposureChanged = Signal()
     frameChanged = Signal(int, int, int, int, int, int, int, int, int, int)
@@ -107,10 +112,9 @@ class PetController(QObject):
 
     def eventFilter(self, watched, event):
         kind = event.type()
-        if kind in (QEvent.Expose, QEvent.Hide, QEvent.Show, QEvent.WindowStateChange):
+        if kind in _EXPOSURE:
             self.exposure()
-        elif self.events and kind in (QEvent.KeyPress, QEvent.MouseButtonPress, QEvent.Wheel,
-                                      QEvent.TouchBegin, QEvent.WindowActivate):
+        elif kind in _PRESENCE and self.events:
             self.interact("presence", False)
         return False
 
@@ -195,7 +199,7 @@ class PetController(QObject):
         if not self.life:
             return
         stamp = now()
-        if not force and (not self.life.dirty or stamp - self.last_save < 15000):
+        if not force and stamp - self.last_save < 15000:
             return
         self.stamps[self.selected] = self.last_save = stamp
         self.states[self.selected] = dict(self.life.snapshot(), savedAtUtcMs=utc())
@@ -236,17 +240,18 @@ class PetController(QObject):
     def publish(self):
         life = self.life
         frames = life.pack["frames"]
-        page = frames[life.frame][0]
+        rect = frames[life.frame]
         upcoming = -1
         for i in range(life.index + 1, len(life.track)):
             other = frames[life.track[i][0]][0]
-            if other != page:
+            if other != rect[0]:
                 upcoming = other
                 break
-        self.present(frames[life.frame], life.x, life.station_state(), upcoming)
-        if self.life:
+        self.present(rect, life.x, life.station_state(), upcoming)
+        if self.life is life:
             self.timer.start(max(1, math.ceil(life.hold)))
-            self.checkpoint()
+            if life.dirty:
+                self.checkpoint()
 
     def advance(self):
         stamp = now()
