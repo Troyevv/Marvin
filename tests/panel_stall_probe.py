@@ -185,7 +185,7 @@ def run(profile, theme, baseline):
             begin = clock()
             panel.hideCenter()
             clicks.append((clock()-begin)*1000)
-            hidden = lambda: not window.isVisible() or window.isMinimized()
+            hidden = lambda: not window.isVisible() or window.visibility() == window.Visibility.Minimized
             if not baseline:
                 panel.hideCenter()
                 assert not hidden()
