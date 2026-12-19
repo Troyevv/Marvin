@@ -404,6 +404,7 @@ class AcceptanceTest(unittest.TestCase):
 
         with (patch.multiple(session, ROOT=self.root, RETURN=self.root/"return"),
               patch.object(tx, "installed", return_value=True),
+              patch.object(tx, "WORK", self.root),
               patch.object(window, "QApplication") as app,
               patch.object(window, "QTimer"), patch.object(window, "QQmlApplicationEngine") as engine,
               patch.object(window.sys, "stdin", buffer=io.BytesIO(b"0"*64)),
@@ -473,12 +474,29 @@ class AcceptanceTest(unittest.TestCase):
                     session.cleanup(path)
                     self.assertTrue((path / "1").exists())
 
+    def test_minimized_supervisor_releases_lock_after_return(self):
+        import subprocess
+        import sys
+
+        root = self.root / "Marvin/pr-testing"
+        root.mkdir(parents=True)
+        (root.parent / "updates").mkdir()
+        script = Path(__file__).with_name("pr_session_cycle.py")
+        result = subprocess.run([sys.executable, str(script), "marvin"], input=b"0"*64,
+                                env=dict(os.environ, LOCALAPPDATA=str(self.root), TEST_PR_RETURN="1",
+                                         QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software"),
+                                capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), b"ready")
+        self.assertFalse((root / "session.lock").exists())
+
     def test_real_pr_window_survives_stale_session_and_reopens(self):
         import subprocess
         import sys
 
         root = self.root / "Marvin/pr-testing"
         root.mkdir(parents=True)
+        (root.parent / "updates").mkdir()
         old = root / "session-ya0qzn47"
         (old / "2/python").mkdir(parents=True)
         binary = old / "2/Marvin.exe"

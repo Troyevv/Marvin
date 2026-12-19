@@ -17,7 +17,8 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from marvin.core.storage import SCHEMAS, Store
-from marvin.updates import feed, service
+from marvin.updates import feed, service, transaction as tx
+from marvin.pr_testing import session
 from marvin.updates.transaction import duplicate_profile, migrate
 
 
@@ -255,7 +256,9 @@ class UpdateSchedule(unittest.IsolatedAsyncioTestCase):
     async def test_staged_package_needs_a_separate_restart_and_idle_host(self):
         from types import SimpleNamespace
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.multiple(session, ROOT=root, ACTIVE=root/"active.json"))
         host = SimpleNamespace(maintenance=False, closing=False, update_blocker=Mock(return_value="активная задача"),
+                               windows=SimpleNamespace(is_alive=lambda: False),
                                jobs=SimpleNamespace(stores={}), registry=SimpleNamespace(modules={}),
                                server=SimpleNamespace(should_exit=False))
         with patch.object(service.tx, "installed", return_value=False):
@@ -280,6 +283,14 @@ class UpdateSchedule(unittest.IsolatedAsyncioTestCase):
             self.assertIn("активная задача",updater.view["message"])
             begin.assert_not_called()
             host.update_blocker.return_value = ""
+            with tx.exclusive(root / "session.lock"):
+                updater.action("restart", release.sha256)
+                await updater.task
+                self.assertIn("приёмка PR", updater.view["message"])
+                self.assertFalse(host.maintenance or host.closing)
+                self.assertEqual(updater.view["consent"], release.sha256)
+                self.assertEqual(updater.view["phase"], "ready")
+                begin.assert_not_called()
             updater.action("restart",release.sha256)
             await updater.task
             begin.assert_called_once_with(root,state)

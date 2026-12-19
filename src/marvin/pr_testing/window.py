@@ -27,6 +27,7 @@ class Acceptance(QObject):
     progress = Signal(float, float)
     message = Signal(str)
     finished = Signal(object)
+    closeRequested = Signal()
     failed = Signal(object)
 
     def __init__(self, token, theme, workspace):
@@ -55,6 +56,7 @@ class Acceptance(QObject):
         self.message.connect(self.display)
         self.failed.connect(self.failure)
         self.finished.connect(self.finish)
+        self.review.saving.connect(self.close_if_saved)
 
     reviews = Property(QObject, lambda s: s.review, constant=True)
     preferences = Property("QVariantMap", lambda s: s.theme, constant=True)
@@ -334,6 +336,13 @@ class Acceptance(QObject):
                 text = "Откройте штатный ярлык Marvin и повторите проверку."
                 self.explain("Возврат к рабочей версии", text, "Откройте штатный ярлык и проверьте возврат.")
         self.display(text)
+        self.close_if_saved()
+
+    @Slot()
+    def close_if_saved(self):
+        # A failed write stays pending until the existing retry succeeds.
+        if self.ended and not self.return_failed and not self.review.pendingSave:
+            self.closeRequested.emit()
 
     @Slot()
     def retryReturn(self):
@@ -370,7 +379,7 @@ def main():
     if not tx.installed():
         raise SystemExit("Требуется установленный Marvin")
     token = sys.stdin.buffer.read(64).decode("ascii")
-    with tx.exclusive(session.ROOT / "session.lock"):
+    with session.window_admission():
         session.RETURN.unlink(missing_ok=True)
         with session.workspace() as temp:
             panel = Acceptance(token, sys.argv[1], Path(temp))
@@ -379,6 +388,7 @@ def main():
             engine.load(QUrl.fromLocalFile(str(Path(__file__).resolve().parents[1] / "ui/qml/PrTesting.qml")))
             if not engine.rootObjects():
                 raise RuntimeError("Не удалось открыть окно приёмки")
+            panel.closeRequested.connect(engine.rootObjects()[0].close)
             # Release the installed interpreter when its panel closes for an
             # ordinary update. During handoff the supervisor must outlive it.
             parent = psutil.Process(os.getppid())

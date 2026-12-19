@@ -213,9 +213,14 @@ def window_probe():
 
     def observe(panel, text):
         display(panel, text)
-        if not panel.loading:
+        if not panel.loading and not panel.ended:
             tx.write(tx.DATA / "probe.json", dict(note=text))
-            QCoreApplication.quit()
+            if os.environ.get("TEST_PR_RETURN"):
+                window.QApplication.topLevelWindows()[0].showMinimized()
+                panel.running = True
+                panel.finish(("Рабочий Marvin запущен.", True, False))
+            else:
+                QCoreApplication.quit()
 
     window.Acceptance.display = observe
     window.main()

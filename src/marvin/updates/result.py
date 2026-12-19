@@ -20,6 +20,24 @@ def version(value):
     return value if isinstance(value, str) and len(value) <= 48 and VERSION.fullmatch(value) else "—"
 
 
+def safe_blockers(items):
+    result = []
+    for item in items[:8] if isinstance(items, list) else ():
+        if not isinstance(item, dict) or item.get("reason") != "current_busy":
+            continue
+        pid, started = item.get("pid"), item.get("started")
+        if type(pid) is not int or not 0 < pid <= 0xffffffff:
+            continue
+        if type(started) not in (int, float) or not 0 < started < 32503680000:
+            started = None
+        role = item.get("role")
+        image = item.get("exe")
+        result.append(dict(reason="current_busy", pid=pid, started=started, expired=item.get("expired") is True,
+                           role=role if role in ("runtime", "launcher", "panel") else "unknown",
+                           exe=image if image in ("Marvin.exe", "python/python.exe", "python/pythonw.exe") else "*.exe"))
+    return result
+
+
 def diagnostic(op, action, rows=()):
     # Only allowlisted facts. Neither exception text nor raw module/connection payloads cross this boundary.
     phase = str(op.get("phase"))
@@ -35,6 +53,10 @@ def diagnostic(op, action, rows=()):
         lines.append("Операция: " + op["id"])
     if re.fullmatch(r"(?:WinError|errno|HTTP) [0-9]{1,6}|InvalidSignature", str(op.get("code"))):
         lines.append("Код: " + op["code"])
+    for item in safe_blockers(op.get("blockers")):
+        timeout = "истёк" if item["expired"] else "не истёк"
+        lines.append(f"current_busy · {item['role']} · PID {item['pid']} · {item['exe']} · "
+                     f"создан (Unix UTC) {item['started'] or '—'} · срок {timeout}")
     lines.extend(row["name"] + ": " + row["label"] for row in rows)
     return "\n".join([*lines, "Дальше: " + action])
 

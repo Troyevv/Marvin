@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from uuid import uuid4
 
 import psutil
@@ -181,10 +181,24 @@ def _launch_environment():
     return env
 
 
+@contextmanager
+def window_admission():
+    # The supervisor needs entry.lock again on return. Never wait for its
+    # session.lock under entry.lock, including on the updater side.
+    with ExitStack() as lifetime:
+        with tx.exclusive(tx.WORK / "entry.lock", 5000):
+            if tx.JOURNAL.exists():
+                raise tx.UpdateError("Идёт обновление Marvin")
+            lifetime.enter_context(tx.exclusive(ROOT / "session.lock"))
+        yield
+
+
 def open_window(theme, token):
     if not tx.installed():
         raise ValueError("Режим доступен в установленной версии Marvin")
     try:
+        if tx.JOURNAL.exists():
+            raise ValueError("Дождитесь завершения обновления Marvin.")
         prepare_profile(ROOT)
         if reopen():
             return
