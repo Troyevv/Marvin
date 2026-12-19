@@ -137,6 +137,8 @@ def exercise(scenario, profile, directory):
         return item.property("text")
 
     def stored():
+        if not panel.flush_preferences():
+            panel.preference_write.result(timeout=3)
         assert panel.flush_preferences()
         return json.loads((directory / "appearance.json").read_text())
 

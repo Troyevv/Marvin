@@ -158,9 +158,7 @@ class SteamPanel(QObject):
 
     def close(self):
         self.leave()
-        # Match RuntimePanel's IPC shutdown: no worker may emit into a destroyed
-        # host. Leaving/hiding the page does not cancel Runtime collection.
-        self.primary_pool.waitForDone()
+        self.primary_pool.clear()
 
     @Slot(str, "QVariantMap", str, result=str)
     def send(self, action, fields, secret):

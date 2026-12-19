@@ -21,15 +21,17 @@ jobs:
         with:
           version: '0.13.9'
       - run: uv sync --locked --python 3.12.14
+      - run: uv run --no-sync python tests/panel_stall_probe.py
+      - run: uv run --no-sync python tests/panel_stall_probe.py --theme covas
       - shell: pwsh
         run: |
-          ./ci/analysis-test-account.ps1 -Python (Resolve-Path .venv/Scripts/python.exe) -Arguments @("tests/ui_responsiveness_probe.py","--output","$pwd/audit/walk") -Writable @("$pwd/audit")
+          ./ci/analysis-test-account.ps1 -Python (Resolve-Path .venv/Scripts/python.exe) -Arguments @("tests/backend_soak.py","--output","$pwd/audit/smoke","--seconds","80") -Writable @("$pwd/audit")
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: panel-walk
+          name: panel-smoke
           path: |
-            audit/walk/*.png
-            audit/walk/*-ui.jsonl
-            audit/walk/*-resources.json
+            audit/smoke/summary.json
+            audit/smoke/ui-*.jsonl
+            audit/smoke/samples.jsonl
           retention-days: 7
