@@ -11,11 +11,11 @@ from PySide6.QtCore import QCoreApplication
 root = Path(__file__).resolve().parents[1]
 script = str(Path(__file__).resolve())
 output = root / 'audit/result'
-rev = "88c509613c268859044c05772dae786abfcbf16e"
-sha = "9d674956f36026d24ff479304d59a75e7768be94ff6144d53e2307710cb4b4ca"
-build = artifacts.Build(pr=284,title='EDGPT 277',head='409af28dce1992590bd45236dfc827d8aea75a7a',
-    merge=rev,revision=rev,run=50529995680,artifact=17326902083,checksum='sha256:'+sha,
-    size=361304465,name='Marvin-v0.1.0-acceptance.1000-Windows-x64-attempt-1',date='2026-12-19')
+rev = "735b55e3de374328801b1e75a8586c9924b050c4"
+sha = "6154092bcdbe46f22ad730306c76c0b997b180c3c6fa9e15b388a6700195bcd6"
+build = artifacts.Build(pr=284,title='EDGPT 277',head='cb8eb6125f29420193f92906ef4696d94edd62b7',
+    merge=rev,revision=rev,run=50537909584,artifact=17329569161,checksum='sha256:'+sha,
+    size=361305100,name='Marvin-v0.1.0-acceptance.1003-Windows-x64-attempt-1',date='2026-12-19')
 def panel(*args):
     # Test-only UI driver. Send the same one-time capability as open_window
     # to the isolated installed coordinator via its private stdin.
