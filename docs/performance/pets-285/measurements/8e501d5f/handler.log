@@ -1,0 +1,44 @@
+pause breath 0 0.5264 0.5288
+setup life_console_setup 0 0.5393 0.5413
+activity life_console_beat2 177 0.5973 0.2135
+review var_console_accent3 314 3.4327 3.4362
+review var_console_accent4 277 4.2472 4.3193
+activity life_console_beat2 180 0.7329 0.7345
+activity life_console_beat2 183 0.8739 0.876
+activity life_console_beat1 121 0.9029 0.9289
+activity life_console_beat2 178 1.0983 1.1003
+activity life_console_beat1 176 4.9584 5.004
+review var_console_accent1 300 0.5208 0.5245
+review var_console_accent1 303 0.527 0.5291
+finish life_console_finish0 116 0.6363 0.6381
+finish life_console_finish0 123 1.3713 1.3729
+rest hold 0 1.0397 1.0414
+pause blink 12 1.5959 1.5991
+rise riseLeft 497 0.75 0.7519
+travel walkLeft 491 1.0406 1.044
+travel walkLeft 491 8.6934 8.745
+setup life_book_setup 0 0.8214 0.824
+activity var_book_small0 339 0.6429 0.6449
+activity life_book_beat1 139 0.7352 0.7371
+activity var_book_small0 337 0.5512 0.5551
+activity life_book_beat1 139 0.5237 0.5263
+activity life_book_beat0 231 1.1534 1.1561
+review var_book_accent1 342 0.5007 0.5034
+activity life_book_beat1 486 0.6153 0.6173
+activity life_book_beat0 139 0.58 0.5821
+activity life_book_beat1 139 0.6827 0.6857
+activity var_book_small0 341 0.9266 0.9312
+review var_book_accent0 343 0.8937 0.8959
+review var_book_accent0 347 0.5201 0.5234
+activity life_book_beat1 139 1.281 1.284
+activity life_book_beat1 485 1.681 1.6837
+checkpoint {'n': 552, 'over250': 0, 'over1000': 0, 'p50': 0.0024, 'p95': 0.0042, 'p99': 0.0509, 'max': 0.3986}
+checkpoint-cpu {'n': 552, 'over250': 0, 'over1000': 0, 'p50': 0.0034, 'p95': 0.0062, 'p99': 0.0527, 'max': 0.3998}
+present {'n': 551, 'over250': 0, 'over1000': 0, 'p50': 0.0967, 'p95': 0.3291, 'p99': 1.0457, 'max': 3.2336}
+present-cpu {'n': 551, 'over250': 0, 'over1000': 0, 'p50': 0.0979, 'p95': 0.3279, 'p99': 1.0517, 'max': 3.2399}
+publish {'n': 551, 'over250': 0, 'over1000': 0, 'p50': 0.1384, 'p95': 0.4363, 'p99': 1.2038, 'max': 3.3778}
+publish-cpu {'n': 551, 'over250': 0, 'over1000': 0, 'p50': 0.1391, 'p95': 0.4265, 'p99': 1.2049, 'max': 3.3804}
+advance {'n': 550, 'over250': 0, 'over1000': 0, 'p50': 0.0268, 'p95': 0.0963, 'p99': 0.2621, 'max': 1.729}
+advance-cpu {'n': 550, 'over250': 0, 'over1000': 0, 'p50': 0.031, 'p95': 0.1069, 'p99': 0.2764, 'max': 1.7533}
+tick {'n': 550, 'over250': 0, 'over1000': 0, 'p50': 0.1876, 'p95': 0.5393, 'p99': 1.5959, 'max': 8.6934}
+tick-cpu {'n': 550, 'over250': 0, 'over1000': 0, 'p50': 0.1909, 'p95': 0.5291, 'p99': 1.5991, 'max': 8.745}

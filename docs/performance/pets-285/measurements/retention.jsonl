@@ -1,0 +1,9 @@
+{"step": "start", "life_count": 1, "Rss": 206.46, "Pss": 145.41, "Shared_Clean": 81.68, "Shared_Dirty": 0.0, "Private_Clean": 2.2, "Private_Dirty": 122.59, "Anonymous": 122.58}
+{"step": "cycle1", "life_count": 1, "Rss": 220.63, "Pss": 159.46, "Shared_Clean": 81.84, "Shared_Dirty": 0.0, "Private_Clean": 2.21, "Private_Dirty": 136.57, "Anonymous": 136.57}
+{"step": "cycle2", "life_count": 1, "Rss": 222.72, "Pss": 161.54, "Shared_Clean": 81.85, "Shared_Dirty": 0.0, "Private_Clean": 2.21, "Private_Dirty": 138.66, "Anonymous": 138.65}
+{"step": "cycle3", "life_count": 1, "Rss": 222.79, "Pss": 161.61, "Shared_Clean": 81.85, "Shared_Dirty": 0.0, "Private_Clean": 2.21, "Private_Dirty": 138.72, "Anonymous": 138.71}
+{"step": "cycle4", "life_count": 1, "Rss": 222.81, "Pss": 161.63, "Shared_Clean": 81.85, "Shared_Dirty": 0.0, "Private_Clean": 2.21, "Private_Dirty": 138.75, "Anonymous": 138.74}
+{"step": "cycle5", "life_count": 1, "Rss": 222.88, "Pss": 161.7, "Shared_Clean": 81.85, "Shared_Dirty": 0.0, "Private_Clean": 2.21, "Private_Dirty": 138.82, "Anonymous": 138.81}
+{"step": "off", "life_count": 0, "Rss": 222.89, "Pss": 161.71, "Shared_Clean": 81.85, "Shared_Dirty": 0.0, "Private_Clean": 2.21, "Private_Dirty": 138.82, "Anonymous": 138.82}
+{"step": "gc", "life_count": 0, "Rss": 222.89, "Pss": 161.71, "Shared_Clean": 81.85, "Shared_Dirty": 0.0, "Private_Clean": 2.21, "Private_Dirty": 138.82, "Anonymous": 138.82}
+{"step": "trim", "life_count": 0, "Rss": 221.31, "Pss": 160.14, "Shared_Clean": 81.85, "Shared_Dirty": 0.0, "Private_Clean": 2.23, "Private_Dirty": 137.24, "Anonymous": 137.23}

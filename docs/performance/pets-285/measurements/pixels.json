@@ -1,0 +1,58 @@
+{
+  "iva": {
+    "captured": 400,
+    "duration": 19.951,
+    "opaque_pixels": 1935358,
+    "unequal": [],
+    "max_delta": 0
+  },
+  "mira": {
+    "captured": 400,
+    "duration": 19.951,
+    "opaque_pixels": 2455437,
+    "unequal": [],
+    "max_delta": 0
+  },
+  "nimi": {
+    "captured": 400,
+    "duration": 19.954,
+    "opaque_pixels": 2070100,
+    "unequal": [],
+    "max_delta": 0
+  },
+  "sei": {
+    "captured": 400,
+    "duration": 19.953,
+    "opaque_pixels": 2195003,
+    "unequal": [],
+    "max_delta": 0
+  },
+  "koda": {
+    "captured": 400,
+    "duration": 19.951,
+    "opaque_pixels": 2107882,
+    "unequal": [],
+    "max_delta": 0
+  },
+  "orbi": {
+    "captured": 400,
+    "duration": 19.95,
+    "opaque_pixels": 2321290,
+    "unequal": [],
+    "max_delta": 0
+  },
+  "rin": {
+    "captured": 400,
+    "duration": 19.952,
+    "opaque_pixels": 2106681,
+    "unequal": [],
+    "max_delta": 0
+  },
+  "sol": {
+    "captured": 400,
+    "duration": 19.952,
+    "opaque_pixels": 2031327,
+    "unequal": [],
+    "max_delta": 0
+  }
+}

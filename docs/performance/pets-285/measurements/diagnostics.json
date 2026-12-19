@@ -1,0 +1,26 @@
+[
+  {
+    "theme": "marvin",
+    "diagnostics": "on",
+    "ui": 2.8561,
+    "runtime": 1.3481
+  },
+  {
+    "theme": "covas",
+    "diagnostics": "on",
+    "ui": 3.5971,
+    "runtime": 1.6267
+  },
+  {
+    "theme": "marvin",
+    "diagnostics": "off",
+    "ui": 2.8527,
+    "runtime": 1.4606
+  },
+  {
+    "theme": "covas",
+    "diagnostics": "off",
+    "ui": 3.3947,
+    "runtime": 1.5138
+  }
+]
