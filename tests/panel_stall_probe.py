@@ -17,7 +17,7 @@ from PySide6.QtCore import QCoreApplication, QEventLoop, QTimer, Qt
 from marvin.core import ipc
 from marvin.mcp.access import LocalAccess
 
-clock = time.monotonic
+clock = time.perf_counter
 
 
 def summary(values):
@@ -200,6 +200,106 @@ def run(profile, theme, baseline):
             owner.join(5)
             assert owner.exitcode == 0
         assert summary(clicks)["p95"] > 1000 if baseline else summary(clicks)["p95"] <= 50
+
+        if not baseline:
+            from marvin.mcp.window import PanelRequest, PanelReply
+            import threading
+            # A pending local consent must not survive the first click. A reveal
+            # invalidates the delayed hide, but still requires the revocation.
+            access.set_policy("system_file_read", "session")
+            access.set_policy("desktop_capture", "session")
+            old = access.require("desktop_capture")
+            req = PanelRequest(version=1, id="c"*32, deadline=time.monotonic()+30,
+                               grant="system_file_read", epoch=access.require("system_file_read"),
+                               payload={"file": "synthetic.txt", "byte_range": "0 + 16"})
+            local.send_bytes(req.model_dump_json().encode())
+            panel.dispatch_capture()
+            assert panel.capture_request is not None
+            first, second = ctx.Pipe()
+            owner = ctx.Process(target=hold, args=(access, second), daemon=True)
+            owner.start()
+            spin(first.poll)
+            panel.hideCenter()
+            panel.reveal()
+            assert not panel.capture_request and local.poll()
+            assert PanelReply.model_validate_json(local.recv_bytes()).error == "permission_denied"
+            assert access.blocked("desktop_capture")
+            spin(lambda: not panel.access_pending)
+            owner.join(5)
+            assert owner.exitcode == 0 and not hidden()
+            assert access.require("desktop_capture") > old
+            try:
+                access.require("desktop_capture", old)
+                raise AssertionError("stale epoch accepted")
+            except ValueError:
+                pass
+            with patch.object(access, "invalidate_capture", side_effect=OSError):
+                panel.hideCenter()
+                spin(lambda: not panel.access_pending)
+                assert not hidden() and access.blocked("desktop_capture") and panel.problem
+            panel.hideCenter()
+            spin(hidden)
+            panel.reveal()
+            assert not access.blocked("desktop_capture")
+            with patch.object(access, "write_policy", side_effect=OSError):
+                panel.grantPolicy("desktop_capture", "denied")
+                spin(lambda: not panel.access_pending)
+                try:
+                    access.require("desktop_capture")
+                    raise AssertionError("disk failure restored permission")
+                except ValueError:
+                    pass
+
+            # Do not let an old read remove a newer request with the same key.
+            replied, gate, started = [], threading.Event(), threading.Event()
+            def obsolete():
+                started.set()
+                assert gate.wait(5)
+                return "old"
+            panel.schedule("tasks-0-all", obsolete, replied.append, operation="task_list")
+            spin(started.is_set)
+            panel.pageChanged("overview")
+            panel.schedule("tasks-0-all", lambda: "fresh", replied.append, operation="task_list")
+            spin(lambda: bool(replied))
+            gate.set()
+            spin(lambda: not panel.running)
+            assert replied == ["fresh"]
+
+            writes, continued = [], []
+            started.clear()
+            gate.clear()
+            def disk(path, contents):
+                started.set()
+                assert gate.wait(5)
+                writes.append(contents)
+            with patch("marvin.ui.panel.atomic_write", disk):
+                panel.persist_preferences()
+                spin(started.is_set)
+                for _ in range(80):
+                    panel.persist_preferences()
+                resume = lambda: continued.append(True)
+                assert not panel.flush_preferences(resume)
+                assert not panel.flush_preferences(resume)
+                gate.set()
+                spin(lambda: bool(continued))
+                assert continued == [True] and len(writes) == 2
+
+            # Shutdown with an admitted call and a full backlog. No queued
+            # mutation can be replayed and the late result cannot touch QML.
+            panel.request("audit", {"cursor": 800}, replied.append)
+            spin(control.poll)
+            control.recv()
+            for n in range(100):
+                panel.schedule("mutation-"+str(n), lambda: replied.append("unwanted"))
+            assert len(panel.pending) == 64
+            keyboard.stop()
+            stamp = clock()
+            panel.close()
+            close_ms = (clock()-stamp)*1000
+            spin(lambda: not panel.ipc_pool.activeThreadCount())
+            assert replied == ["fresh"] and not panel.pending and not panel.queue
+            assert access.blocked("system_file_read")
+            print(json.dumps(dict(close_ms=close_ms, lifetime="passed")), flush=True)
     finally:
         timer.stop()
         keyboard.stop()

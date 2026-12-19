@@ -63,3 +63,75 @@ jobs:
             audit/soak/ui-*.jsonl
             audit/soak/samples.jsonl
           retention-days: 7
+  paired:
+    if: contains(github.event.head_commit.message, '[panel-pair]')
+    runs-on: windows-2022
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      QT_QUICK_BACKEND: software
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          version: '0.13.9'
+      - run: uv sync --locked --python 3.12.14
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 27ee43d1212c5a0ed4961a7c871cc09bb580dd29
+          path: reference
+          persist-credentials: false
+      - shell: pwsh
+        run: |
+          $python = (Resolve-Path .venv/Scripts/python.exe)
+          foreach ($sample in @("reference","candidate")) {
+            $root = if ($sample -eq "reference") {"$pwd/reference"} else {"$pwd"}
+            $env:PYTHONPATH = "$root/src"
+            $control = if ($sample -eq "reference") { @("--baseline") } else { @() }
+            foreach ($theme in @("marvin","covas")) {
+              & $python tests/panel_stall_probe.py --theme $theme @control
+              if ($LASTEXITCODE) {throw "Controlled case failed"}
+            }
+            ./ci/analysis-test-account.ps1 -Python $python -Arguments @("tests/ui_responsiveness_probe.py","--output","$pwd/audit/$sample") -Writable @("$pwd/audit") -Environment @{MARVIN_RESPONSIVENESS_ROOT=$root}
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: panel-comparison
+          path: |
+            audit/*/*.png
+            audit/*/*-ui.jsonl
+            audit/*/*-resources.json
+          retention-days: 7
+  idle:
+    if: contains(github.event.head_commit.message, '[panel-idle]')
+    runs-on: windows-2022
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      QT_QUICK_BACKEND: software
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          version: '0.13.9'
+      - run: uv sync --locked --python 3.12.14
+      - shell: pwsh
+        run: |
+          foreach ($mode in @("off","on")) {
+            ./ci/analysis-test-account.ps1 -Python (Resolve-Path .venv/Scripts/python.exe) -Arguments @("tests/ui_responsiveness_probe.py","--output","$pwd/audit/$mode","--idle",$mode) -Writable @("$pwd/audit")
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: panel-idle
+          path: |
+            audit/*/*-ui.jsonl
+            audit/*/*-resources.json
+          retention-days: 7
