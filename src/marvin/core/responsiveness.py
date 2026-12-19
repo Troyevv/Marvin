@@ -64,7 +64,7 @@ class Block:
         now = ms() if now is None else now
         a = self.values
         a[0] += 1
-        if a[2] and now - a[2] > 350:
+        if a[2] and a[5] != STATES.index("building") and state != "closing" and now - a[2] > 350:
             a[7] += 1
             a[8] = a[2]
             a[9] = now
@@ -100,6 +100,16 @@ def block():
     return _block
 
 
+def awake_ms():
+    # QPC continues through sleep on Windows. Do not infer suspend merely
+    # because a VM or both Python processes missed several deadlines.
+    if os.name == "nt":
+        ticks = ctypes.c_ulonglong()
+        if ctypes.windll.kernel32.QueryUnbiasedInterruptTime(ctypes.byref(ticks)):
+            return ticks.value // 10000
+    return None
+
+
 def native_probe(pid, tid, hwnd):
     if os.name != "nt" or not hwnd:
         return 0
@@ -131,7 +141,7 @@ def export(profile):
                 continue
             item = json.loads(raw)
             clean = {}
-            for name, width, count in (("episode", 15, 1), ("panel", 8, CAPACITY),
+            for name, width, count in (("episode", 16, 1), ("panel", 8, CAPACITY),
                                        ("runtime", 8, CAPACITY), ("resources", 7, 24)):
                 rows = item[name]
                 if (type(rows) is not list or len(rows) > count or
@@ -139,6 +149,14 @@ def export(profile):
                                 all(type(v) is int and -1 <= v < 2**63 for v in row) for row in rows)):
                     raise ValueError
                 clean[name] = rows
+            episode, = clean["episode"]
+            if (not 0 <= episode[5] < len(STATES) or not 0 <= episode[6] < len(PAGES)
+                    or not 0 <= episode[11] < len(NATIVE)):
+                continue
+            if any(not (0 <= row[3] < len(OPERATIONS) and 0 <= row[4] < len(STAGES)
+                        and 0 <= row[6] <= 255 and 0 <= row[7] <= 23)
+                   for row in clean["panel"] + clean["runtime"]):
+                continue
             reports.append(dict(clean, cause="unknown"))
         except (ValueError, KeyError, TypeError, RecursionError, OSError):
             continue
@@ -154,6 +172,7 @@ class Observer:
         self.samples = deque(maxlen=24)
         self.last = self.seen = self.start = self.last_write = self.suppressed = 0
         self.native = 0
+        self.awake = self.previous = None
 
     def run(self):
         global _enabled
@@ -176,6 +195,8 @@ class Observer:
                     self.resources(now)
                     next_sample = now + 5000
                 self.poll(now)
+            if self.start and not self.stop.is_set():
+                self.record(self.previous, self.start, ms(), recovered=False)
         finally:
             storage.store_observer = None
             _enabled = False
@@ -199,10 +220,13 @@ class Observer:
             return
         a, _ = snapshot
         _, generation, beat, tid, hwnd, state, page, count, previous, recovered = a[:10]
+        awake = awake_ms()
         if self.last and now-self.last > 350:
-            self.native = NATIVE.index("suspend" if now-self.last > 5000 else "observer_gap")
+            suspended = (awake is not None and self.awake is not None and
+                         now-self.last-(awake-self.awake) > 250)
+            self.native = NATIVE.index("suspend" if suspended else "observer_gap")
             mark(NATIVE[self.native], self.last)
-        self.last = now
+        self.last, self.awake, self.previous = now, awake, a
         if state in (STATES.index("building"), STATES.index("closing")):
             self.seen = count
             self.start = self.native = 0
@@ -219,19 +243,19 @@ class Observer:
         elif now-beat <= 350:
             self.native = 0
 
-    def record(self, a, start, end):
+    def record(self, a, start, end, *, recovered=True):
         if self.last_write and end-self.last_write < 60000:
             self.suppressed += 1
             return
         snap = self.block.snapshot(details=True)
-        if not snap:
-            self.suppressed += 1
-            return
+        # A dead writer can leave an odd sequence. Retain the last complete
+        # header, never any partially published event rows.
+        rows = snap[1] if snap else []
         # The last observed beat and the first recovered one bound the episode.
         # Neither an overlapped operation nor a missed sample establishes cause.
         episode = [int(time.time()), os.getpid(), self.process.pid, a[1], a[3], a[5], a[6],
-                   start, end, end-start, end-start-100, self.native, a[7], self.suppressed, self.last]
-        raw = json.dumps(dict(episode=[episode], panel=snap[1], runtime=list(_events),
+                   start, end, end-start, end-start-100, self.native, a[7], self.suppressed, self.last, int(recovered)]
+        raw = json.dumps(dict(episode=[episode], panel=rows, runtime=list(_events),
                               resources=list(self.samples)), separators=(",", ":")).encode()
         self.last_write = end
         try:

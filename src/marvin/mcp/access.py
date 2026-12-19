@@ -40,6 +40,7 @@ class LocalAccess:
         self.lock = ctx.RLock()
         # Single panel writer. These one-byte interlocks can only deny access.
         # Clearing them never substitutes for the locked grant and epoch checks.
+        self.panel_closing = ctx.RawValue("b", False)
         self.stopping = ctx.RawValue("b", False)
         self.capture_blocked = ctx.RawValue("b", False)
         self.revoking = {key: ctx.RawValue("b", False) for key in catalog.owners}
@@ -212,7 +213,8 @@ class LocalAccess:
             return ticket
 
     def blocked(self, grant):
-        return (self.stopping.value or (grant == "desktop_capture" and self.capture_blocked.value)
+        return (self.panel_closing.value or self.stopping.value
+                or (grant == "desktop_capture" and self.capture_blocked.value)
                 or grant not in self.revoking or self.revoking[grant].value)
 
     def require(self, grant: Grant, epoch: int | None = None) -> int:

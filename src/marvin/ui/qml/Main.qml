@@ -281,6 +281,8 @@ ApplicationWindow {
         firstExposure = false;
         booting = false;
         if (dest !== "modules" || module !== "dot") initiativePendingOnly = false;
+        if (dest !== page || (module || "") !== moduleId)
+            panel.pageChanged(dest);
         listFilter = (dest === "tasks" || dest === "modules") ? tab || 0 : 0;
         moduleId = module || "";
         if (dest === "settings")
@@ -290,7 +292,6 @@ ApplicationWindow {
             if (dest === page) return;
             mediaNavigation = mainLoader.item.navigation();
         }
-        panel.pageChanged(dest);
         page = dest;
         categoryScroll.stop();
         briefingTail = 0;

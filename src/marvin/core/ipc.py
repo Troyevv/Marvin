@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 from uuid import uuid4
 
 from pydantic import Field
-from PySide6.QtCore import QEventLoop, QObject, Qt, Signal, QTimer, Slot
+from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QObject, Qt, Signal, QTimer, Slot
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from shiboken6 import delete
 
@@ -983,6 +983,7 @@ class Server:
                 # Process completions, timeouts and deferred deletion even when
                 # new clients arrive faster than the listener can accept them.
                 idle.processEvents()
+                QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
             for peer in tuple(listener.peers):
                 peer.close()
             self.outstanding = tuple(listener.pending)

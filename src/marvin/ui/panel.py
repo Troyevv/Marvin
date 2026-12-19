@@ -209,6 +209,7 @@ class RuntimePanel(QObject):
             max_workers=1, thread_name_prefix="appearance"
         )
         self.preference_write = None
+        self.preference_dirty = False
         self.after_write = {}
         self.preference_timer = QTimer(self)
         self.preference_timer.setSingleShot(True)
@@ -623,6 +624,7 @@ class RuntimePanel(QObject):
                 self.calls.pop(key).cancel()
                 self.pending.pop(key, None)
         self.queue = [row for row in self.queue if not row[-1].cancelled]
+        self.dispatch_queue()
 
     @Slot(str, str, "QVariantMap")
     def serverRequest(self, ticket, operation, fields):
@@ -661,11 +663,15 @@ class RuntimePanel(QObject):
             if token is not self.calls.get(key):
                 return
             self.calls.pop(key)
-        if key == "appearance" and future is self.preference_write:
+        if key == "appearance":
+            if future is not self.preference_write:
+                return
+            if self.preference_dirty or self.preference_timer.isActive():
+                self.preference_timer.stop()
+                self.persist_preferences()
+                return
             callbacks, self.after_write = self.after_write, {}
-            if future.exception():
-                self.preference_timer.start()
-            else:
+            if not future.exception():
                 for continue_after_write in callbacks:
                     continue_after_write()
         callback = self.pending.pop(key, None)
@@ -1056,7 +1062,7 @@ class RuntimePanel(QObject):
 
     @Slot(str, bool)
     def grant(self, name, value):
-        if name not in self.access.live or self.closed or self.access.stopping.value:
+        if name not in self.access.live or self.closed or self.access.stopping.value or self.access.panel_closing.value:
             return
         # Session-only toggle has no I/O. Use the fast path only if uncontended
         # and no previous edit for this grant could still be applied.
@@ -1078,7 +1084,7 @@ class RuntimePanel(QObject):
         self.edit_grant(name, scope != "denied", lambda: self.access.set_policy(name, scope))
 
     def edit_grant(self, name, enabling, work):
-        if self.closed or self.access.stopping.value:
+        if self.closed or self.access.stopping.value or self.access.panel_closing.value:
             return
         deny = self.access.revoking[name]
         if enabling and (deny.value or name in self.access_pending):
@@ -1195,7 +1201,7 @@ class RuntimePanel(QObject):
                 "Tunnel ID — в сохранённом профиле нет идентификатора. Введите Tunnel ID."
             )
             return
-        if self.access.stopping.value:
+        if self.access.stopping.value or self.access.panel_closing.value:
             self.error("Дождитесь отключения доступа.")
             return
         if self.start_action("connect"):
@@ -2314,7 +2320,13 @@ class RuntimePanel(QObject):
         self.last_events = 0
         return True
 
-    def persist_preferences(self):
+    def persist_preferences(self, *, final=False):
+        # Keep one pending snapshot, even if the filesystem stops responding.
+        # At teardown no GUI callback will run to submit the final value.
+        if not final and self.preference_write is not None and not self.preference_write.done():
+            self.preference_dirty = True
+            return
+        self.preference_dirty = False
         snapshot = self.prefs.model_dump_json(indent=2).encode()
         self.preference_write = self.preference_worker.submit(
             atomic_write, self.prefs_path, snapshot
@@ -2323,22 +2335,20 @@ class RuntimePanel(QObject):
             lambda future: self.completed.emit("appearance", future, None)
         )
 
-    def flush_preferences(self, continuation=None):
-        if self.preference_timer.isActive():
+    def flush_preferences(self, continuation=None, *, final=False):
+        failed = (self.preference_write is not None and self.preference_write.done()
+                  and self.preference_write.exception() is not None)
+        if self.preference_timer.isActive() or self.preference_dirty or failed:
             self.preference_timer.stop()
-            self.persist_preferences()
-        if self.preference_write is not None:
-            if not self.preference_write.done():
-                if continuation:
-                    self.after_write[continuation] = True
-                return False
-            try:
-                self.preference_write.result()
-            except OSError:
-                # A later quit can retry the current snapshot after a transient lock.
-                self.preference_timer.start()
-                self.error("Не удалось сохранить appearance.json в профиле Marvin.")
-                return False
+            self.persist_preferences(final=final)
+        if self.preference_write is not None and not self.preference_write.done():
+            if continuation:
+                self.after_write[continuation] = True
+            return False
+        self.after_write.pop(continuation, None)
+        if self.preference_write is not None and self.preference_write.exception():
+            self.error("Не удалось сохранить appearance.json в профиле Marvin.")
+            return False
         return True
 
     @Slot(float, int, result=str)
@@ -2783,6 +2793,7 @@ class RuntimePanel(QObject):
     @Slot()
     def quitRuntime(self):
         if self.flush_preferences(self.quitRuntime):
+            self.access.panel_closing.value = True
             self.access_work("quit", lambda: self.access.configure(set()),
                              lambda error: self.error("Не удалось отключить доступ.") if error
                              else self.request("shutdown"))
@@ -2790,6 +2801,7 @@ class RuntimePanel(QObject):
     def close(self):
         if self.closed:
             return
+        self.access.panel_closing.value = True
         if self.heartbeat:
             self.pulse.stop()
             self.heartbeat.publish("closing", self.section, self.hwnd)
@@ -2798,7 +2810,7 @@ class RuntimePanel(QObject):
         self.cancelFlightHotkeyCapture()
         if self.flight_host:
             self.flight_host.close()
-        self.flush_preferences()
+        self.flush_preferences(final=True)
         self.preference_worker.shutdown(wait=False)
         self.closed = True
         self.timer.stop()
@@ -2807,7 +2819,6 @@ class RuntimePanel(QObject):
         self.calls.clear()
         self.pending.clear()
         self.queue.clear()
-        self.access.capture_blocked.value = True
         self.access_worker.submit(self.access.configure, set())
         self.access_worker.shutdown(wait=False)
         self.app.removeNativeEventFilter(self.hotkey)

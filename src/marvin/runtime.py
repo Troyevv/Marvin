@@ -79,7 +79,11 @@ class PanelHost:
             self.focus = context.Event()
             self.shutdown = context.Event()
             self.panel_token = secrets.token_hex(32)
+            # close() joined the prior panel and disarmed its generation.
+            # Do not clear any pending policy revocation on a relaunch.
             self.access.restore_policy()
+            self.access.capture_blocked.value = False
+            self.access.panel_closing.value = False
             block = ui_trace.Block(context)
             args = (self.profile, self.focus, self.shutdown, self.panel_token, self.opened, self.media_dirty)
             self.current = ProbeWindow(self.access, ui_trace.panel_entry, (block, run_panel, args))
@@ -97,6 +101,7 @@ class PanelHost:
         return self.current.call(*args)
 
     def close(self):
+        self.access.panel_closing.value = True
         self.access.configure(set())
         if self.observer:
             self.observer.stop.set()
@@ -641,6 +646,14 @@ class Management:
         if self.closing or self.maintenance and cmd.op not in {"status", "update_action"}:
             raise ValueError("runtime_stopping")
         queued = ui_trace.ms()
+        async def dispatch():
+            ui_trace.mark("admit", queued, depth=len(self.readers))
+            admitted = ui_trace.ms()
+            try:
+                return await self.dispatch(cmd)
+            finally:
+                ui_trace.mark("dispatch", admitted)
+
         # FIFO admission. A writer keeps the gate while draining previous
         # reads. Concurrent status builders could both prune, so serialize them.
         async with self.active:
@@ -651,7 +664,7 @@ class Management:
                     await asyncio.wait(self.readers)
                 if self.closing or self.maintenance and cmd.op != "update_action":
                     raise ValueError("runtime_stopping")
-                return await Management.measured_dispatch(self, cmd, queued)
+                return await dispatch()
             done = asyncio.get_running_loop().create_future()
             self.readers.add(done)
         try:
@@ -659,19 +672,11 @@ class Management:
                 async with self.status_lock:
                     if self.closing:
                         raise ValueError("runtime_stopping")
-                    return await Management.measured_dispatch(self, cmd, queued)
-            return await Management.measured_dispatch(self, cmd, queued)
+                    return await dispatch()
+            return await dispatch()
         finally:
             self.readers.remove(done)
             done.set_result(None)
-
-    async def measured_dispatch(self, cmd, queued):
-        ui_trace.mark("admit", queued, depth=len(self.readers))
-        admitted = ui_trace.ms()
-        try:
-            return await self.dispatch(cmd)
-        finally:
-            ui_trace.mark("dispatch", admitted)
 
     def update_blocker(self, *, owns_request=False):
         if (self.active.locked() and not owns_request) or getattr(self, "readers", None) or self.transitions or self.active_requests:
