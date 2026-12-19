@@ -138,6 +138,74 @@ class ListenerTests(unittest.IsolatedAsyncioTestCase):
             ipc.panel_call.reset(marker)
             await self.stop()
 
+    async def test_abandoned_work_stays_bounded_and_drains_during_shutdown(self):
+        admitted = asyncio.Queue()
+        release = asyncio.Event()
+        effects = []
+
+        async def handler(command):
+            admitted.put_nowait(command.op)
+            await release.wait()
+            effects.append(command.op)
+            return {}
+
+        self.server.handler = handler
+        self.server.start()
+        try:
+            for _ in range(12):
+                cancel = ipc.Cancellation()
+                marker = ipc.panel_call.set(cancel)
+                try:
+                    task = asyncio.create_task(asyncio.to_thread(ipc.request, self.profile, "disconnect"))
+                finally:
+                    ipc.panel_call.reset(marker)
+                self.assertEqual(await asyncio.wait_for(admitted.get(), 3), "disconnect")
+                cancel.cancel()
+                with self.assertRaisesRegex(ConnectionError, "ipc_cancelled"):
+                    await asyncio.wait_for(task, 1)
+            # A disconnected client cannot free capacity for another delayed effect.
+            async with asyncio.timeout(3):
+                while True:
+                    try:
+                        await self.client()
+                    except ConnectionError:
+                        await asyncio.sleep(.01)
+                    except ValueError as exc:
+                        self.assertEqual(str(exc), "runtime_busy")
+                        break
+                    else:
+                        self.fail("overload accepted")
+            self.assertTrue(admitted.empty())
+            shutdown = asyncio.create_task(self.stop())
+            await self.pump(lambda: not self.server.thread.is_alive())
+            self.assertFalse(shutdown.done())
+        finally:
+            release.set()
+            if self.server.thread.is_alive():
+                await self.stop()
+        await asyncio.wait_for(shutdown, 2)
+        self.assertEqual(effects, ["disconnect"] * 12)
+
+    async def test_hello_deadline_without_a_single_byte(self):
+        endpoint = self.server.endpoint
+        (self.profile / "instance.json").write_bytes(endpoint.model_dump_json().encode())
+        server = QLocalServer()
+        server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+        self.assertTrue(server.listen(endpoint.name))
+        self.addCleanup(server.close)
+        loop = asyncio.get_running_loop()
+        start = loop.time()
+        task = asyncio.create_task(self.client())
+        await self.pump(server.hasPendingConnections)
+        sock = server.nextPendingConnection()
+        try:
+            with self.assertRaisesRegex(ConnectionError, "ipc_timeout"):
+                await asyncio.wait_for(task, 5)
+            self.assertGreaterEqual(loop.time()-start, 2.95)
+        finally:
+            sock.abort()
+            sock.deleteLater()
+
     async def test_silent_clients_cannot_block_accept_or_survive_close(self):
         self.server.start()
         silent = QLocalSocket()

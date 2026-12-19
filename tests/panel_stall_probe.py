@@ -49,6 +49,9 @@ def peer(profile, control):
     writer = sql.connect(str(store.path))
 
     async def dispatch(cmd):
+        if cmd.op == "dot_panel":
+            assert cmd.panel_token == "a"*64 and cmd.action == "read"
+            return {"data": "x"*dot_body()}
         if cmd.op == "audit":
             control.send(clock())
             if cmd.cursor == 1:
@@ -80,6 +83,82 @@ def peer(profile, control):
             store.verify()
             store.close()
     asyncio.run(run())
+
+
+def dot_body():
+    empty = ipc.Reply(version=1, id="a"*32, result={"data": ""})
+    return ipc.DOT_REPLY_LIMIT + 4 - len(ipc.encode(empty))
+
+
+def transport(profile):
+    """Alternate only the reader in identical Qt workers, on one disposable peer."""
+    from concurrent.futures import Future
+    from PySide6.QtCore import QThreadPool
+    from marvin.core import responsiveness as ui
+
+    ctx = mp.get_context("spawn")
+    app = QCoreApplication([])
+    pool = QThreadPool()
+    pool.setMaxThreadCount(1)
+    control, remote = ctx.Pipe()
+    child = ctx.Process(target=peer, args=(profile, remote), daemon=True)
+    child.start()
+    assert control.poll(30) and control.recv()
+    ui._enabled = True
+    samples = []
+    timer = QTimer()
+    timer.setTimerType(Qt.TimerType.PreciseTimer)
+    timer.timeout.connect(lambda: samples.append(clock()))
+    timer.start(10)
+    try:
+        for mode in ["blocking", "event"] * 3 + ["dot"]:
+            ui._events.clear()
+            result = Future()
+            token = ipc.Cancellation()
+            loop = QEventLoop()
+            start = clock()
+            samples[:] = [start]
+
+            def read():
+                context = ipc.panel_call.set(None if mode == "blocking" else token)
+                try:
+                    if mode == "dot":
+                        reply = ipc.request(profile, "dot_panel", action="read", panel_token="a"*64)
+                        assert len(reply["data"]) == dot_body()
+                    else:
+                        assert ipc.request(profile, "audit", cursor=2300) == {"op": "audit"}
+                    result.set_result(clock())
+                except Exception as exc:
+                    result.set_exception(exc)
+                finally:
+                    ipc.panel_call.reset(context)
+
+            def done():
+                if result.done() and samples[-1] > start:
+                    loop.quit()
+
+            poll = QTimer()
+            poll.timeout.connect(done)
+            poll.start(10)
+            pool.start(read)
+            QTimer.singleShot(15000, loop, loop.quit)
+            loop.exec()
+            poll.stop()
+            end = result.result(timeout=0)
+            if mode != "dot":
+                assert control.poll(1)
+                control.recv()
+            samples.append(clock())
+            heartbeat = summary([(b-a)*1000 for a,b in zip(samples, samples[1:])])
+            phases = {ui.STAGES[row[4]]:row[5] for row in ui._events}
+            print(json.dumps(dict(mode=mode, start=start, utc=time.time(), ms=(end-start)*1000,
+                                  heartbeat=heartbeat, phases=phases)), flush=True)
+            assert heartbeat["over1000"] if mode == "blocking" else not heartbeat["over250"]
+    finally:
+        timer.stop()
+        control.send(True)
+        child.join(10)
+        assert child.exitcode == 0
 
 
 def run(profile, theme, baseline):
@@ -314,6 +393,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--baseline", action="store_true")
     parser.add_argument("--theme", default="marvin")
+    parser.add_argument("--transport", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        run(Path(tmp), args.theme, args.baseline)
+        if args.transport:
+            transport(Path(tmp))
+        else:
+            run(Path(tmp), args.theme, args.baseline)
