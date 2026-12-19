@@ -90,7 +90,8 @@ jobs:
           foreach ($sample in @("reference","candidate")) {
             $root = if ($sample -eq "reference") {"$pwd/reference"} else {"$pwd"}
             $env:PYTHONPATH = "$root/src"
-            $control = if ($sample -eq "reference") { @("--baseline") } else { @() }
+            $control = @()
+            if ($sample -eq "reference") { $control += "--baseline" }
             foreach ($theme in @("marvin","covas")) {
               & $python tests/panel_stall_probe.py --theme $theme @control
               if ($LASTEXITCODE) {throw "Controlled case failed"}

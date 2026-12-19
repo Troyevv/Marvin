@@ -33,16 +33,22 @@ def instrument_panel(output):
         samples = []
         previous = [None]
 
+        def flush():
+            if samples:
+                stream.write(json.dumps(dict(kind="heartbeat", at=time.monotonic(), max_ms=max(samples),
+                                             intervals_us=[round(v*1000) for v in samples],
+                                             mean_ms=sum(samples)/len(samples), pid=os.getpid())) + "\n")
+                samples.clear()
+
+        self.app.aboutToQuit.connect(flush)
+
         def beat():
             nonlocal last, last_page
             stamp = time.perf_counter()
             samples.append((stamp-last)*1000)
             last = stamp
             if len(samples) >= 500:
-                stream.write(json.dumps(dict(kind="heartbeat", at=time.monotonic(), max_ms=max(samples),
-                                             intervals_us=[round(v*1000) for v in samples],
-                                             mean_ms=sum(samples)/len(samples), pid=os.getpid())) + "\n")
-                samples.clear()
+                flush()
             slot = int((stamp-start)//15)
             phase = (slot // 8) % 3
             if phase == 0 and slot != last_page and not self.window.property("booting"):
@@ -65,8 +71,10 @@ def instrument_panel(output):
                     self.window.showMinimized()
                 else:
                     self.hideCenter()
-                stream.write(json.dumps(dict(kind="window", at=stamp, phase=phase,
-                    visible=self.window.isVisible(), state=self.window.windowState().name)) + "\n")
+                def settled():
+                    stream.write(json.dumps(dict(kind="window", at=time.perf_counter(), phase=phase,
+                        visible=self.window.isVisible(), state=self.window.windowState().name)) + "\n")
+                QTimer.singleShot(2000, self, settled)
         timer = QTimer(self)
         timer.setTimerType(Qt.TimerType.PreciseTimer)
         timer.setInterval(10)
@@ -220,9 +228,9 @@ async def run(output, seconds):
         while time.monotonic()-started < seconds:
             stamp = time.monotonic()
             active = int((stamp-started)//60) % 2 == 0
-            start = time.monotonic()
+            start = time.perf_counter()
             status = await request("status")
-            ipc_ms = (time.monotonic()-start)*1000
+            ipc_ms = (time.perf_counter()-start)*1000
             modules = {item["name"]: item for item in status["modules"]}
             if modules["edgpt"]["state"] != "running" or modules["edgpt"].get("error"):
                 raise AssertionError(modules["edgpt"])
@@ -300,7 +308,9 @@ async def run(output, seconds):
             raise AssertionError(f"restart shutdown exit {process.returncode}")
         if (profile / "instance.json").exists():
             raise AssertionError("runtime endpoint remains after shutdown")
-        summary = dict(seconds=measured_seconds, total_seconds=time.monotonic()-started,
+        from marvin.core import responsiveness
+        episodes = [item["episode"][0] for item in responsiveness.export(profile)["reports"]]
+        summary = dict(seconds=measured_seconds, episodes=episodes, total_seconds=time.monotonic()-started,
                        requested_seconds=seconds, ticks=tick, expected_events=expected_events,
                        pending=len(pending), durable_receipts_checked=len(completed),
                        backup_databases_checked=backups_checked, collector=collector_after,
@@ -329,6 +339,8 @@ async def run(output, seconds):
                 frame = re.search(r'([\w.]+\.py)", line (\d+), in ([\w<>]+)', line)
                 if frame:
                     print(*frame.groups())
+                elif re.fullmatch(r"PanelExit -?[0-9]+", line):
+                    print(line)
                 elif re.match(r"^(Fatal Python error|Windows fatal exception|[a-zA-Z.]+Error|Traceback|Thread )", line):
                     print(line.split(":")[0][:60])
 
@@ -336,7 +348,15 @@ async def run(output, seconds):
 if __name__ == "__main__":
     if "--child" in sys.argv:
         sys.argv.remove("--child")
-        from marvin.runtime import main
+        from marvin.runtime import main, PanelHost
+        original_alive = PanelHost.is_alive
+
+        def alive(host):
+            ok = original_alive(host)
+            if not ok and host.current:
+                print("PanelExit", host.current.process.exitcode, file=sys.stderr, flush=True)
+            return ok
+        PanelHost.is_alive = alive
         main()
     else:
         parser = argparse.ArgumentParser(description=__doc__)
