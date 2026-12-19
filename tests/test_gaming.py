@@ -275,6 +275,8 @@ class GamingWire(WireHarness):
     async def test_second_profile_same_core_multiple_scopes(self):
         from marvin.gaming.read import read
 
+        self.assertEqual(self.g.errors, [])
+        self.assertIn("synthetic", self.g.profiles)
         a = await self.allow("synthetic")
         b = await self.allow("synthetic", "other")
         (a.root / "file.garden").write_text(
