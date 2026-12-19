@@ -324,6 +324,9 @@ class Media:
                 status = None
                 info[session.id] = None
             if status == "PLAYING":
+                # A paused player may not have had a render stream when selected.
+                if session.id not in self.playing and session.device is None:
+                    session.checked = 0
                 playing.add(session.id)
             elif status in (None, "CHANGING") and session.id in self.playing:
                 # A transient read failure must not look like a new start

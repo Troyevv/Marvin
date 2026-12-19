@@ -402,6 +402,21 @@ class Library(unittest.TestCase):
         self.enterContext(patch("marvin.media.service.artwork",side_effect=artwork))
         return service, live, sample, send, apps, levels
 
+    def test_hidden_mixer_recovers_when_playback_starts(self):
+        media, live, sample, _, apps, levels = self.three_players()
+        for source in live:
+            source.get_playback_info.return_value.playback_status.name = "PAUSED"
+        with patch.object(audio, "mixer", return_value=None) as muted:
+            sample(0)
+            sample(1)
+            muted.assert_called_once()
+        self.assertIsNone(media.view["volume"])
+        live[0].get_playback_info.return_value.playback_status.name = "PLAYING"
+        sample(2)
+        self.assertEqual(media.view["volume"], levels[apps[0]])
+        sample(3)
+        audio.mixer.assert_called_once()
+
     def test_automatic_playback_edges_pin_and_background_history(self):
         service, live, sample, send, apps, levels = self.three_players()
         desktop, browser, local = live
