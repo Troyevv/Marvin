@@ -59,7 +59,7 @@ def anchor(db, sample, body, revision):
     stamp = moment(sample["source_time"])
     if not stamp or stamp.year in (1, 9999):
         return
-    candidates = []
+    best = point = None
     for row in db.execute(
             """SELECT seq,raw,source_time FROM observations
         WHERE source=? AND event='Status' AND source_time BETWEEN ? AND ? AND kind='snapshot'
@@ -74,15 +74,15 @@ def anchor(db, sample, body, revision):
         t = moment(row["source_time"])
         if not t or (delta := abs((t - stamp).total_seconds())) > 2:
             continue
-        if not candidates or delta < candidates[0][0]:
-            candidates = [(delta, row)]
-        elif delta == candidates[0][0] and len(candidates) <= 16:
-            candidates.append((delta, row))
-    if not candidates or len(candidates) > 16:
-        return
-    points = {position(db, r, sample, body, foot=True) for _, r in candidates}
-    if len(points) == 1:
-        return points.pop()
+        # Elite uses whole seconds. Prefer the earlier fix at equal
+        # distance in game time. Within one second use observation order.
+        after = t > stamp or (t == stamp and row["seq"] > sample["seq"])
+        key = delta, after, row["seq"] if after else -row["seq"]
+        if best is None or key < best:
+            candidate = position(db, row, sample, body, foot=True)
+            if candidate is not None:
+                best, point = key, candidate
+    return point
 
 
 def distance(point, other):
