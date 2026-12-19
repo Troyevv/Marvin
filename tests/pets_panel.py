@@ -151,10 +151,21 @@ def lifecycle(p):
     click(w, "pet-sei")
     click(w, "pet-size-144")
     assert (p.prefs.petCharacter, p.prefs.petSize) == ("sei", 144)
-    button = visual_item(w, "pet-iva")
-    button.forceActiveFocus(Qt.TabFocusReason)
-    QTest.keyClick(w, Qt.Key_Space)
-    assert p.prefs.petCharacter == "iva"
+    w.resize(470, 350)
+    QTest.qWait(50)
+    view = visual_item(w, "pageScroll")
+    visual_item(w, "profile-covas").forceActiveFocus(Qt.TabFocusReason)
+    for name in ("presentation-pet", "presentation-waveform", "presentation-off",
+                 *("pet-" + item for item in NAMES), "pet-size-96", "pet-size-144", "pet-size-192"):
+        QTest.keyClick(w, Qt.Key_Tab)
+        button = visual_item(w, name)
+        assert button.hasActiveFocus() and rect(view).contains(rect(button)), (name, rect(button), rect(view))
+        if name == "pet-iva":
+            QTest.keyClick(w, Qt.Key_Space)
+            assert p.prefs.petCharacter == "iva"
+    QTest.keyClick(w, Qt.Key_Backtab, Qt.ShiftModifier)
+    assert visual_item(w, "pet-size-144").hasActiveFocus()
+    w.resize(900, 500)
     w.go("overview", "", 0)
     wait_for(lambda: c.life is not None)
     for name in NAMES:
