@@ -199,7 +199,7 @@ class Acceptance(QObject):
         if self.loading or self.ended or not 0 <= index < len(self.rows):
             return
         row = self.rows[index]
-        if not row.get("canLaunch"):
+        if not row.get("canLaunch") or not row.get("ready"):
             return
         if self.pending:
             return
@@ -213,8 +213,7 @@ class Acceptance(QObject):
         self.display("Проверка выбранной ревизии")
         def stage():
             try:
-                if row["ready"]:
-                    artifacts.recheck(build)
+                artifacts.recheck(build)
                 transfer.check()
                 payload = artifacts.prepare(build, session.ROOT, directory, self.message.emit,
                                             cached_only=not row["ready"], transfer=transfer)
@@ -222,6 +221,8 @@ class Acceptance(QObject):
                 self.message.emit("Проверка изоляции и совместимости хранилищ")
                 offline = session.local_only(directory)
                 warning = session.check_profile(build, directory, active=active)
+                if offline or warning:
+                    raise session.StorageError(warning or "Не подтверждена изоляция тестовой копии.")
                 transfer.check()
                 self.prepared.emit((build, directory, offline, row["ready"], warning, payload, row.get("checklist")))
             except Exception:
@@ -266,7 +267,6 @@ class Acceptance(QObject):
         self.loading = True
         self.display("Повторная сверка ревизии и хранилищ")
         def validate():
-            plan = artifacts.recheck(build) if online else self.plan
             cached = session.ROOT / "cache" / build.revision / (build.checksum[7:] + ".zip")
             if (cached.stat().st_size != build.size or "sha256:" + artifacts.digest(cached) != build.checksum
                     or (directory / "REVISION.txt").read_text(encoding="ascii").strip() != build.revision):
@@ -274,6 +274,9 @@ class Acceptance(QObject):
             if (session.local_only(directory) != offline
                     or session.check_profile(build, directory, active=active) != warning):
                 raise session.StorageError("Условия запуска изменились. Подготовьте сборку заново.")
+            if self.payload and artifacts.payload_digest(directory) != self.payload:
+                raise artifacts.SelectionChanged("Файлы Portable изменились. Подготовьте сборку заново.")
+            plan = artifacts.recheck(build)
             self.validated.emit((build, directory, offline, plan))
         self.background(validate)
 

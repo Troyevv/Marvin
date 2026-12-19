@@ -54,7 +54,8 @@ DENSE = [
 
 
 def build(root, version, revision):
-    versions = VERSIONS + ["v0.1.143", "v0.1.146"]
+    import json
+    versions = json.loads((root / "versions.json").read_bytes()) if (root / "versions.json").exists() else VERSIONS
     index = versions.index(version)
     history, previous = {}, None
     for earlier in versions[:index]:

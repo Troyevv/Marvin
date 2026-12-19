@@ -36,7 +36,10 @@ def identity(revision, version, public_key, installable):
     if installable:
         expect("Ed25519 key length", len(key), 32)
     channel = "Acceptance" if "-acceptance." in version else "Preview" if "-preview." in version else "Stable"
-    return dict(schema=1, repo=os.environ["GITHUB_REPOSITORY"], run=os.environ["GITHUB_RUN_ID"],
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+    pr = event.get("pull_request")
+    return dict(pr=pr["number"] if pr else None, head=pr["head"]["sha"] if pr else None,
+                schema=1, repo=os.environ["GITHUB_REPOSITORY"], run=os.environ["GITHUB_RUN_ID"],
                 workflow=os.environ["GITHUB_WORKFLOW_REF"], workflow_sha=os.environ["GITHUB_WORKFLOW_SHA"],
                 event=os.environ["GITHUB_EVENT_NAME"], revision=revision, tree=git("rev-parse", revision+"^{tree}"),
                 recipe=git("rev-parse", revision+":packaging"), version=version, channel=channel,

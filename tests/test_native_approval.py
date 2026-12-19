@@ -305,6 +305,10 @@ class NativeApprovalTest(unittest.TestCase):
         backend = MarkerRegistry()
         self.assertIsNone(backend.read("user", "B"))
         profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        # This fixture exercises HKCU and file consent. An unrelated automatic
+        # MSI install can still own the staged package at interpreter shutdown.
+        from marvin.core.component import MSI_SHA256
+        (profile / "helper-install-declined").write_text(MSI_SHA256, encoding="ascii")
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]

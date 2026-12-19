@@ -56,8 +56,8 @@ def measure(repo, run_id, push=None):
         ready = j["created_at"]
         if j["name"] != "scope" and "scope" in earlier:
             ready = max(ready, earlier["scope"])
-        if j["name"] == "portable / windows11" and "portable / package" in earlier:
-            ready = max(ready, earlier["portable / package"])
+        if j["name"].startswith("portable /") and "package / package" in earlier:
+            ready = max(ready, earlier["package / package"])
         if j["name"] == gate_name and earlier:
             ready = max(ready, max(earlier.values()))
         result.append(dict(job=j["name"], attempt=attempt, result=j["conclusion"],

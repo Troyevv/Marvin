@@ -126,7 +126,7 @@ class LaunchEnvironment(unittest.TestCase):
         high = ("owner", 1, 2, True, 12288)
         restricted = ("owner", 1, 2, True, 8192)
         with (patch.object(session, "_launch_identity", return_value=restricted),
-              patch.object(session, "local_only"), patch.object(session, "check_profile"),
+              patch.object(session, "local_only", return_value=False), patch.object(session, "check_profile", return_value=""),
               patch.object(session.ipc, "request", return_value={"pid": 30, "ui_pid": 31}) as ipc,
               patch.object(session, "launch_product") as launch):
             with self.assertRaises(session.LaunchError):
