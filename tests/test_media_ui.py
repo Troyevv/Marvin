@@ -19,6 +19,14 @@ from marvin.ui.panel import RuntimePanel
 from marvin.ui.preferences import Preferences
 
 
+def close_panel(panel):
+    # Runtime closes without waiting on disk. A temporary profile cannot be
+    # removed until the final atomic appearance.json replacement has finished.
+    panel.close()
+    if panel.preference_write is not None:
+        panel.preference_write.result(timeout=5)
+
+
 class MediaUI(unittest.TestCase):
     def test_settings_upgrade(self):
         prefs = Preferences.model_validate({"version":1,"assistant":"covas","screen":"Second"})
@@ -40,7 +48,7 @@ class MediaUI(unittest.TestCase):
         profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(RuntimePanel,"request"))
         panel = RuntimePanel(Mock(),LocalAccess(),profile,Mock(),Mock(),"a"*64)
-        self.addCleanup(panel.close)
+        self.addCleanup(close_panel, panel)
         panel.timer.stop()
         host = panel.media
         shown = []
@@ -105,7 +113,7 @@ class MediaUI(unittest.TestCase):
         profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
         request = self.enterContext(patch.object(RuntimePanel, "request"))
         panel = RuntimePanel(Mock(), LocalAccess(), profile, Mock(), Mock(), "a"*64)
-        self.addCleanup(panel.close)
+        self.addCleanup(close_panel, panel)
         panel.timer.stop()
         panel.window.hide()
         host = panel.media
@@ -162,11 +170,10 @@ class MediaUI(unittest.TestCase):
         self.assertEqual(press("mediaNext"), [dict(target, action="next")])
         host.assign("mediaPrevious", "")
         self.assertNotIn("mediaPrevious", host.key.active)
-        panel.close()
+        close_panel(panel)
         self.assertFalse(host.key.active)
-        panel.preference_write.result(timeout=5)
         restarted = RuntimePanel(Mock(), LocalAccess(), profile, Mock(), Mock(), "c"*64)
-        self.addCleanup(restarted.close)
+        self.addCleanup(close_panel, restarted)
         self.assertFalse(restarted.media.errors)
         self.assertEqual(restarted.media.key.active["mediaNext"][1], "Ctrl+Alt+Z")
         self.assertNotIn("mediaPrevious", restarted.media.key.active)
@@ -386,7 +393,7 @@ class MediaUI(unittest.TestCase):
                 self.assertFalse(any(c.args and c.args[0]=="media" and c.args[1]["action"] in
                                      {"collect","play","volume","delete"} for c in request.call_args_list))
             finally:
-                panel.close()
+                close_panel(panel)
                 app.processEvents()
 
 
