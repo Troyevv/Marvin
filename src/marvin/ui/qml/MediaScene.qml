@@ -57,8 +57,7 @@ Item {
         } else c.roundedRect(2,2,w-4,h-4,w*.046,w*.046)
         c.closePath()
     }
-    component Field: Canvas {
-        anchors.fill:parent
+    component Field: MediaCanvas {
         property var colors:null
         onColorsChanged:requestPaint()
         onPaint:{
@@ -140,8 +139,7 @@ Item {
     }
     Field { id:lower }
     Field { id:upper;opacity:0 }
-    Canvas {
-        anchors.fill:parent
+    MediaCanvas {
         // Original seeded grain, precomputed by tests/media_grain.py.
         // Resizing changes the clip, never the texture request.
         readonly property string texture:Qt.resolvedUrl("media/grain-"+(scene.compact?"toast":scene.player?"player":"page")+".png").toString()
