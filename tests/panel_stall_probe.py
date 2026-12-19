@@ -27,6 +27,13 @@ def summary(values):
                 over250=sum(x > 250 for x in values), over1000=sum(x > 1000 for x in values))
 
 
+def slow_client(profile, pipe):
+    app = QCoreApplication([])
+    for _ in range(3):
+        pipe.recv()
+        pipe.send(ipc.request(profile, "audit", cursor=1500))
+
+
 def hold(access, pipe):
     with access.lock:
         pipe.send(True)
@@ -146,18 +153,23 @@ def run(profile, theme, baseline):
             if not baseline:
                 assert not row["heartbeat"]["over250"] and not row["input"]["over250"]
 
+        commands, source = ctx.Pipe()
+        slow = ctx.Process(target=slow_client, args=(profile, source), daemon=True)
+        slow.start()
         latencies = []
         for _ in range(3):
             values = []
-            panel.request("audit", {"cursor": 1500}, values.append)
+            commands.send(True)
             spin(control.poll)
             control.recv()
             begin = clock()
             panel.request("status", callback=values.append)
             spin(lambda: {"op": "status"} in values)
             latencies.append((clock()-begin)*1000)
-            spin(lambda: len(values) == 2)
-            assert {"op": "audit"} in values
+            spin(commands.poll)
+            assert commands.recv() == {"op": "audit"} and len(values) == 1
+        slow.join(5)
+        assert slow.exitcode == 0
         print(json.dumps(dict(status=summary(latencies))), flush=True)
         assert summary(latencies)["p95"] > 1000 if baseline else summary(latencies)["p95"] <= 300
 
