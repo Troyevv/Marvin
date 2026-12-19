@@ -148,6 +148,10 @@ def first_consent(directory, unavailable):
         assert panel.window.findChild(QQuickWindow, "decisionWindow") is None, "idle startup created a consent window"
 
         def request(letter, grant, payload):
+            until = time.monotonic() + 3
+            while panel.access_pending and time.monotonic() < until:
+                QTest.qWait(5)
+            assert not panel.access_pending
             req = PanelRequest(version=1, id=letter * 32, grant=grant,
                                deadline=time.monotonic() + 15, epoch=access.require(grant), payload=payload)
             runtime.send_bytes(req.model_dump_json().encode())

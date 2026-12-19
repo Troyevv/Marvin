@@ -48,7 +48,7 @@ from PySide6.QtQuick import QQuickWindow
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QSystemTrayIcon
 
-from marvin.core import ipc
+from marvin.core import ipc, responsiveness as ui_trace
 from marvin.core.models import now
 from marvin.mcp.window import PanelRequest, PanelReply, MAX_PNG
 from marvin.version import application_version
@@ -127,6 +127,7 @@ class RuntimePanel(QObject):
     recentChanged = Signal()
     navigate = Signal(str)
     completed = Signal(str, object, object)
+    accessDone = Signal(str, object, object)
     selectedFile = Signal(str)
     connectionChecking = Signal()
     connectionSaved = Signal()
@@ -138,12 +139,17 @@ class RuntimePanel(QObject):
     def __init__(self, channel, access, profile, focus, shutdown, panel_token, opened=None, media_dirty=None, flight_feed=None):
         super().__init__()
         self.channel, self.access, self.profile = channel, access, profile
+        self.heartbeat = ui_trace.block()
+        self.section = "overview"
+        self.waiting_frame = False
+        if self.heartbeat:
+            self.heartbeat.publish("building", self.section, 0)
         self.focus_event, self.shutdown_event, self.token = focus, shutdown, panel_token
         self.app = QApplication.instance()
         self.app.setQuitOnLastWindowClosed(False)
         # QLocalSocket needs a Qt-owned worker thread, including on UI relaunch.
         self.ipc_pool = QThreadPool(self)
-        self.ipc_pool.setMaxThreadCount(1)
+        self.ipc_pool.setMaxThreadCount(3)
         self.ipc_pool.setExpiryTimeout(-1)
         self.export_worker = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="panel-export"
@@ -154,7 +160,12 @@ class RuntimePanel(QObject):
         self.desktop_inventory_state = "unloaded"
         self.desktop_observed_at = ""
         self.desktop_filter = ""
+        self.access_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="panel-access")
+        self.access_pending = set()
+        self.accessDone.connect(self.access_finished, Qt.ConnectionType.QueuedConnection)
+        self.hide_pending = False
         self.pending = {}
+        self.calls, self.queue, self.running = {}, [], {}
         self.completed.connect(self.finish, Qt.ConnectionType.QueuedConnection)
         self.dot_data = {}
         self.dot_proposals = {}
@@ -198,6 +209,8 @@ class RuntimePanel(QObject):
             max_workers=1, thread_name_prefix="appearance"
         )
         self.preference_write = None
+        self.preference_dirty = False
+        self.after_write = {}
         self.preference_timer = QTimer(self)
         self.preference_timer.setSingleShot(True)
         self.preference_timer.setInterval(160)
@@ -205,7 +218,7 @@ class RuntimePanel(QObject):
         self.hotkey = EmergencyKey(self.stopAccess)
         self.key_error = self.hotkey.install(self.prefs.hotkey)
         self.app.installNativeEventFilter(self.hotkey)
-        self.flags = self.read_grants()
+        self.flags = self.read_grants() or []
         self.placement = {}
         self.display_keys = {}
         startup_trace.mark("qml.engine.begin")
@@ -233,6 +246,12 @@ class RuntimePanel(QObject):
             startup_trace.mark("native_frame.begin")
             self.native_frame = WindowsFrame(self.app, self.window)
             startup_trace.mark("native_frame.end")
+        if self.heartbeat:
+            self.hwnd = int(self.window.winId())
+            self.pulse = QTimer(self)
+            self.pulse.setTimerType(Qt.TimerType.PreciseTimer)
+            self.pulse.timeout.connect(self.publish_heartbeat)
+            self.pulse.start(100)
         self.opened = opened
         if opened is not None and opened.is_set():
             self.window.setProperty("firstExposure", False)
@@ -473,7 +492,7 @@ class RuntimePanel(QObject):
         if "pr-window" in self.pending:
             self.error("Окно приёмки PR уже запускается.")
             return
-        if not self.flush_preferences():
+        if not self.flush_preferences(self.openPrTesting):
             return
         theme, token = self.prefs.assistant, self.token
 
@@ -520,23 +539,96 @@ class RuntimePanel(QObject):
     def clearError(self):
         self.error("")
 
-    def schedule(self, key, fn, callback=None, *, priority=0):
+    def schedule(self, key, fn, callback=None, *, priority=0, operation=None, action=None, primary=False):
         if key in self.pending or self.closed:
             return
         self.pending[key] = callback
-        if key != "export" and not key.startswith("steam-cover-"):
-            self.ipc_pool.start(lambda: self.run_ipc(key, fn), priority)
+        # Reserve space for termination even under a storm of unique page tickets.
+        if len(self.pending) > 64 and key not in {"shutdown", "disconnect"}:
+            result = Future()
+            result.set_exception(ValueError("Очередь запросов заполнена. Повторите действие."))
+            self.finish(key, result, None)
             return
-        job = self.export_worker.submit(fn)
-        job.add_done_callback(lambda done: self.completed.emit(key, done, None))
+        token = ipc.Cancellation()
+        token.context = (token.context[0], ui_trace.code(ui_trace.OPERATIONS, operation))
+        ui_trace.mark("queue", depth=len(self.pending), context=token.context)
+        token.page_read = (key.startswith(("notebook-", "tasks-")) or key == "history-page"
+                           or (key.startswith("inspect-") and operation in {"game_projection", "system_monitor"}))
+        self.calls[key] = token
+        if key == "export" or key.startswith("steam-cover-"):
+            self.export_worker.submit(self.run_ipc, key, fn, token)
+        elif primary:
+            self.steam_host.primary_pool.start(lambda: self.run_ipc(key, fn, token))
+        else:
+            lane = operation if ipc.read_only(operation, action) else None
+            self.queue.append((key, fn, lane, priority, token))
+            self.dispatch_queue()
 
-    def run_ipc(self, key, fn):
+    def dispatch_queue(self):
+        # Only a contiguous read prefix may overlap. Never start a later read
+        # across a queued mutation, even when a status slot is free.
+        while self.queue and not self.closed:
+            if None in self.running.values() or len(self.running) >= 3:
+                break
+            for index, (key, fn, op, priority, token) in enumerate(self.queue):
+                if op is None:
+                    if self.running:
+                        return
+                    break
+                if op == "status" or sum(x != "status" for x in self.running.values()) < 2:
+                    break
+            else:
+                return
+            del self.queue[index]
+            self.running[token] = op
+            self.ipc_pool.start(lambda k=key, f=fn, t=token: self.run_ipc(k, f, t), priority)
+
+    def run_ipc(self, key, fn, token):
         result = Future()
+        recorded = ui_trace.trace.set(token.context)
+        ui_trace.mark("worker", token.queued)
+        context = ipc.panel_call.set(token)
         try:
-            result.set_result(fn())
+            if token.cancelled:
+                result.cancel()
+            else:
+                result.set_result(fn())
         except Exception as exc:
             result.set_exception(exc)
-        self.completed.emit(key, result, None)
+        finally:
+            ipc.panel_call.reset(context)
+            ui_trace.trace.reset(recorded)
+        self.completed.emit(key, result, token)
+
+    def publish_heartbeat(self):
+        state = ("hidden" if not self.window.isVisible() else
+                 "minimized" if self.window.visibility() == QQuickWindow.Visibility.Minimized else "visible")
+        self.heartbeat.publish(state, self.section, self.hwnd)
+
+    @Slot()
+    def loaderReady(self):
+        if self.heartbeat:
+            ui_trace.mark("loader")
+            if not self.waiting_frame:
+                self.waiting_frame = True
+                self.window.frameSwapped.connect(self.ready_frame, Qt.ConnectionType.QueuedConnection)
+
+    @Slot()
+    def ready_frame(self):
+        if self.waiting_frame:
+            self.waiting_frame = False
+            self.window.frameSwapped.disconnect(self.ready_frame)
+            ui_trace.mark("frame")
+
+    @Slot(str)
+    def pageChanged(self, page):
+        self.section = page if page in ui_trace.PAGES else "unknown"
+        for key in list(self.calls):
+            if self.calls[key].page_read:
+                self.calls.pop(key).cancel()
+                self.pending.pop(key, None)
+        self.queue = [row for row in self.queue if not row[-1].cancelled]
+        self.dispatch_queue()
 
     @Slot(str, str, "QVariantMap")
     def serverRequest(self, ticket, operation, fields):
@@ -560,11 +652,32 @@ class RuntimePanel(QObject):
         if trusted:
             args["panel_token"] = self.token
         self.schedule(
-            key or op, lambda: ipc.request(self.profile, op, **args), callback
+            key or op, lambda: ipc.request(self.profile, op, **args), callback, operation=op, action=args.get("action")
         )
 
     @Slot(str, object, object)
-    def finish(self, key, future, unused):
+    def finish(self, key, future, token):
+        if self.closed:
+            return
+        if token is not None:
+            ui_trace.mark("cancel" if token.cancelled else "error" if future.exception() else "finish",
+                          token.queued, context=token.context)
+            self.running.pop(token, None)
+            self.dispatch_queue()
+            if token is not self.calls.get(key):
+                return
+            self.calls.pop(key)
+        if key == "appearance":
+            if future is not self.preference_write:
+                return
+            if self.preference_dirty or self.preference_timer.isActive():
+                self.preference_timer.stop()
+                self.persist_preferences()
+                return
+            callbacks, self.after_write = self.after_write, {}
+            if not future.exception():
+                for continue_after_write in callbacks:
+                    continue_after_write()
         callback = self.pending.pop(key, None)
         if key in {"dot-request","dot-connect_initiative"}:
             self.dot_sending = False
@@ -670,7 +783,10 @@ class RuntimePanel(QObject):
                 self.submitted = None
         else:
             if callback:
+                started = ui_trace.ms()
                 callback(value)
+                if token:
+                    ui_trace.mark("data", started, context=token.context)
         if key in {
             "decision",
             "update-restart", "update-install", "update-cancel", "update-later", "update-check", "update-channel",
@@ -904,7 +1020,7 @@ class RuntimePanel(QObject):
             self.recent = rows
             self.recentChanged.emit()
 
-    def read_grants(self, *, blocking=True):
+    def read_grants(self, *, blocking=False):
         lock = self.access.lock
         if not lock.acquire(blocking):
             return None
@@ -927,7 +1043,7 @@ class RuntimePanel(QObject):
         finally:
             lock.release()
 
-    def sync_grants(self, *, blocking=True):
+    def sync_grants(self, *, blocking=False):
         flags = self.read_grants(blocking=blocking)
         # Qt signals are synchronous. Never hold shared authority while updating bindings.
         if flags is not None and self.flags != flags:
@@ -935,44 +1051,90 @@ class RuntimePanel(QObject):
             self.accessChanged.emit()
             self.check_pending_consent()
 
+    def access_work(self, key, work, finished):
+        if self.closed or key in self.access_pending:
+            return
+        self.access_pending.add(key)
+        future = self.access_worker.submit(work)
+        future.add_done_callback(lambda done: self.accessDone.emit(key, done, finished))
+
+    @Slot(str, object, object)
+    def access_finished(self, key, future, finished):
+        self.access_pending.discard(key)
+        if not self.closed:
+            finished(future.exception())
+            self.sync_grants()
+            self.check_pending_consent()
+            self.last_events = self.last_recent = 0
+
     @Slot(str, bool)
     def grant(self, name, value):
-        if name in self.access.live:
-            self.access.set_grant(name, value)
+        if name not in self.access.live or self.closed or self.access.stopping.value or self.access.panel_closing.value:
+            return
+        # Session-only toggle has no I/O. Use the fast path only if uncontended
+        # and no previous edit for this grant could still be applied.
+        if not self.access_pending and self.access.lock.acquire(False):
+            try:
+                self.access.set_grant(name, value)
+            finally:
+                self.access.lock.release()
             self.sync_grants()
             self.last_events = self.last_recent = 0
+            return
+        self.edit_grant(name, value, lambda: self.access.set_grant(name, value))
 
     @Slot(str, str)
     def grantPolicy(self, name, scope):
-        try:
-            self.access.set_policy(name, scope)
-        except (OSError, ValueError):
-            self.error(
-                "Не удалось сохранить правило доступа. Проверьте доступ к профилю и повторите действие."
-            )
-        if name in {"dot_events", "dot_proactive"}:
-            # Authority is already updated in process-shared LocalAccess. Wake the
-            # owner so outstanding deliveries also get an immediate terminal receipt.
-            self.request("dot_panel", {"action": "permission_changed", "key": name},
-                         key="dot-policy-" + uuid4().hex, trusted=True)
-        self.sync_grants()
-        self.accessChanged.emit()
-        self.last_events = self.last_recent = 0
+        if name not in self.access.live or scope not in {"session", "always", "denied"}:
+            self.error("Неизвестное правило доступа.")
+            return
+        self.edit_grant(name, scope != "denied", lambda: self.access.set_policy(name, scope))
+
+    def edit_grant(self, name, enabling, work):
+        if self.closed or self.access.stopping.value or self.access.panel_closing.value:
+            return
+        deny = self.access.revoking[name]
+        if enabling and (deny.value or name in self.access_pending):
+            self.error("Дождитесь сохранения текущего правила доступа.")
+            return
+        if not enabling:
+            deny.value = True
+            self.check_pending_consent()
+
+        def finished(error):
+            if not enabling and (not error or isinstance(error, (OSError, ValueError))):
+                # LocalAccess disarms in memory before persisting a denial.
+                deny.value = False
+            if error:
+                self.error("Не удалось сохранить правило доступа. Проверьте доступ к профилю и повторите действие.")
+            if name in {"dot_events", "dot_proactive"}:
+                self.request("dot_panel", {"action": "permission_changed", "key": name},
+                             key="dot-policy-" + uuid4().hex, trusted=True)
+            self.accessChanged.emit()
+
+        self.access_work(name if enabling else "deny-" + name, work, finished)
 
     @Slot()
     def stopAccess(self):
-        try:
-            self.access.revoke_policy()
-        except (OSError, ValueError):
-            self.error(
-                "Доступ остановлен в этом сеансе. Не удалось записать отзыв в профиль."
-            )
-        else:
-            self.info.emit("Удалённый доступ отключён")
-        self.sync_grants()
+        if self.closed or "stop" in self.access_pending:
+            return
+        # The shared deny bit takes effect even while a live peer holds the lock.
+        self.access.stopping.value = True
         self.current_plan = None
+        if self.capture_request:
+            self.resolveCapture(False)
         self.set_dialog({})
-        self.request("disconnect", key="disconnect")
+
+        def stopped(error):
+            if error:
+                self.error("Доступ остановлен в этом сеансе. Не удалось записать отзыв в профиль.")
+            else:
+                self.info.emit("Удалённый доступ отключён")
+            if not error or isinstance(error, (OSError, ValueError)):
+                self.access.stopping.value = False
+            self.request("disconnect", key="disconnect")
+
+        self.access_work("stop", self.access.revoke_policy, stopped)
 
     def start_action(self, key):
         if self.busy:
@@ -1046,12 +1208,14 @@ class RuntimePanel(QObject):
                 "Tunnel ID — в сохранённом профиле нет идентификатора. Введите Tunnel ID."
             )
             return
+        if self.access.stopping.value or self.access.panel_closing.value:
+            self.error("Дождитесь отключения доступа.")
+            return
         if self.start_action("connect"):
             if previous_id is None and settings.model_dump() == self.snapshot.get("settings"):
                 previous_id = settings.tunnel_id
             if previous_id is None:
-                self.access.configure(set())
-                self.sync_grants()
+                self.access.stopping.value = True
 
             def connect():
                 if previous_id is not None:
@@ -1082,7 +1246,19 @@ class RuntimePanel(QObject):
                 else:
                     self.connectionSaved.emit()
 
-            self.schedule("connect", connect, accepted)
+            if previous_id is None:
+                def cleared(error):
+                    if "stop" not in self.access_pending:
+                        self.access.stopping.value = False
+                    if error or "stop" in self.access_pending:
+                        self.busy = ""
+                        self.busyChanged.emit()
+                        self.error("Не удалось переключить подключение.")
+                    else:
+                        self.schedule("connect", connect, accepted)
+                self.access_work("configure", lambda: self.access.configure(set()), cleared)
+            else:
+                self.schedule("connect", connect, accepted)
 
     @Slot(str, str)
     def setupStep(self, step, action):
@@ -1406,7 +1582,7 @@ class RuntimePanel(QObject):
             self.set_dialog({})
         if op and op["digest"] != self.submitted and not self.capture_request:
             try:
-                self.access.require("operations")
+                self.try_require("operations")
             except ValueError:
                 return
             if (
@@ -1575,7 +1751,25 @@ class RuntimePanel(QObject):
         reply = PanelReply(version=1, id=req.id, **fields)
         self.channel.send_bytes(reply.model_dump_json().encode())
 
+    def try_require(self, grant, epoch=None):
+        if not self.access.lock.acquire(False):
+            raise ValueError("permission_denied")
+        try:
+            self.access.require(grant, epoch)
+        finally:
+            self.access.lock.release()
+
     def check_consent(self, req):
+        if not self.access.lock.acquire(False):
+            raise ValueError("permission_denied")
+        try:
+            self.check_locked(req)
+        finally:
+            self.access.lock.release()
+
+    def check_locked(self, req):
+        if self.access.capture_blocked.value and req.grant in {"image", "desktop_capture", "dot_image"}:
+            raise ValueError("permission_denied")
         self.access.require(req.grant, req.epoch)
         if (req.payload or {}).get("recipient") == "codex":
             self.access.require("codex", req.epoch)
@@ -1587,11 +1781,21 @@ class RuntimePanel(QObject):
             raise ValueError("timeout")
 
     def check_pending_consent(self):
-        if self.capture_request:
-            try:
-                self.check_consent(self.capture_request)
-            except ValueError:
+        req = self.capture_request
+        if req:
+            if self.access.blocked(req.grant) or req.deadline <= time.monotonic():
                 self.resolveCapture(False)
+            elif self.access.lock.acquire(False):
+                try:
+                    self.check_locked(req)
+                except ValueError:
+                    revoke = True
+                else:
+                    revoke = False
+                finally:
+                    self.access.lock.release()
+                if revoke:
+                    self.resolveCapture(False)
 
     def dispatch_capture(self):
         try:
@@ -1804,7 +2008,8 @@ class RuntimePanel(QObject):
         self.schedule(
             "report",
             lambda: atomic_write(
-                Path(dest), json.dumps(report, ensure_ascii=False, indent=2).encode()
+                Path(dest), json.dumps(dict(report, responsiveness=ui_trace.export(self.profile)),
+                                       ensure_ascii=False, indent=2).encode()
             ),
             lambda _: self.info.emit("Отчёт сохранён"),
         )
@@ -2128,7 +2333,13 @@ class RuntimePanel(QObject):
         self.last_events = 0
         return True
 
-    def persist_preferences(self):
+    def persist_preferences(self, *, final=False):
+        # Keep one pending snapshot, even if the filesystem stops responding.
+        # At teardown no GUI callback will run to submit the final value.
+        if not final and self.preference_write is not None and not self.preference_write.done():
+            self.preference_dirty = True
+            return
+        self.preference_dirty = False
         snapshot = self.prefs.model_dump_json(indent=2).encode()
         self.preference_write = self.preference_worker.submit(
             atomic_write, self.prefs_path, snapshot
@@ -2137,18 +2348,20 @@ class RuntimePanel(QObject):
             lambda future: self.completed.emit("appearance", future, None)
         )
 
-    def flush_preferences(self):
-        if self.preference_timer.isActive():
+    def flush_preferences(self, continuation=None, *, final=False):
+        failed = (self.preference_write is not None and self.preference_write.done()
+                  and self.preference_write.exception() is not None)
+        if self.preference_timer.isActive() or self.preference_dirty or failed:
             self.preference_timer.stop()
-            self.persist_preferences()
-        if self.preference_write is not None:
-            try:
-                self.preference_write.result()
-            except OSError:
-                # A later quit can retry the current snapshot after a transient lock.
-                self.preference_timer.start()
-                self.error("Не удалось сохранить appearance.json в профиле Marvin.")
-                return False
+            self.persist_preferences(final=final)
+        if self.preference_write is not None and not self.preference_write.done():
+            if continuation:
+                self.after_write[continuation] = True
+            return False
+        self.after_write.pop(continuation, None)
+        if self.preference_write is not None and self.preference_write.exception():
+            self.error("Не удалось сохранить appearance.json в профиле Marvin.")
+            return False
         return True
 
     @Slot(float, int, result=str)
@@ -2201,7 +2414,7 @@ class RuntimePanel(QObject):
     def screen_changed(self, *_):
         if self.closed:
             return
-        self.access.invalidate_capture()
+        self.invalidate_capture()
         self.display_keys = display_keys(self.app)
         self.screens_connected.intersection_update(self.app.screens())
         for screen in self.app.screens():
@@ -2223,7 +2436,7 @@ class RuntimePanel(QObject):
         QTimer.singleShot(0, self, self.place_overlay)
 
     def invalidateDesktopGeometry(self, *_):
-        self.access.invalidate_capture()
+        self.invalidate_capture()
 
     def request_dialog_fit(self, *_):
         if self._consent is not None and self._consent.isVisible():
@@ -2438,7 +2651,7 @@ class RuntimePanel(QObject):
             return
         self.desktop_filter = source_id
         # Invalidates requests approved under the previous local restriction.
-        self.access.invalidate_capture()
+        self.invalidate_capture()
         self.desktopChanged.emit()
 
     @Slot()
@@ -2538,6 +2751,7 @@ class RuntimePanel(QObject):
 
     @Slot()
     def reveal(self):
+        self.hide_pending = False
         reopening = not self.window.isVisible() or self.window.visibility() == QQuickWindow.Visibility.Minimized
         if self.window.visibility() == QQuickWindow.Visibility.Minimized:
             if self.native_frame:
@@ -2557,39 +2771,74 @@ class RuntimePanel(QObject):
         if reason == QSystemTrayIcon.ActivationReason.DoubleClick:
             self.reveal()
 
+    def invalidate_capture(self, *, hide=False):
+        if self.closed:
+            return
+        self.access.capture_blocked.value = True
+        if self.capture_request and (hide or self.capture_request.grant == "desktop_capture"):
+            self.resolveCapture(False)
+        if "capture" in self.access_pending:
+            return
+
+        started = ui_trace.ms()
+        def revoked(error):
+            ui_trace.mark("revoke", started)
+            hide, self.hide_pending = self.hide_pending, False
+            if error:
+                self.error("Не удалось подтвердить отзыв захвата. Захват заблокирован. Повторите закрытие.")
+                return
+            self.access.capture_blocked.value = False
+            if hide:
+                ui_trace.mark("hidden", started)
+                if self.tray:
+                    self.window.hide()
+                else:
+                    self.window.showMinimized()
+
+        self.access_work("capture", self.access.invalidate_capture, revoked)
+
     @Slot()
     def hideCenter(self):
-        self.access.invalidate_capture()
-        if self.capture_request:
-            self.resolveCapture(False)
-        if self.tray:
-            self.window.hide()
-        else:
-            self.window.showMinimized()
+        if not self.hide_pending:
+            self.hide_pending = True
+            self.invalidate_capture(hide=True)
 
     @Slot()
     def quitRuntime(self):
-        if not self.flush_preferences():
-            return
-        self.access.configure(set())
-        self.request("shutdown")
+        if self.flush_preferences(self.quitRuntime):
+            self.access.panel_closing.value = True
+            self.access_work("quit", lambda: self.access.configure(set()),
+                             lambda error: self.error("Не удалось отключить доступ.") if error
+                             else self.request("shutdown"))
 
     def close(self):
+        if self.closed:
+            return
+        self.access.panel_closing.value = True
+        if self.heartbeat:
+            self.pulse.stop()
+            self.heartbeat.publish("closing", self.section, self.hwnd)
         self.steam_host.leave()
         self.media_host.close()
         self.cancelFlightHotkeyCapture()
         if self.flight_host:
             self.flight_host.close()
-        self.flush_preferences()
-        self.preference_worker.shutdown(wait=True)
         self.terminal.stop.set()
+        self.flush_preferences(final=True)
+        self.preference_worker.shutdown(wait=False)
         self.closed = True
         self.timer.stop()
-        self.access.configure(set())
+        for token in self.calls.values():
+            token.cancel()
+        self.calls.clear()
+        self.pending.clear()
+        self.queue.clear()
+        self.access_worker.submit(self.access.configure, set())
+        self.access_worker.shutdown(wait=False)
         self.app.removeNativeEventFilter(self.hotkey)
         self.hotkey.close()
-        self.export_worker.shutdown(wait=True)
-        self.ipc_pool.waitForDone()
+        self.export_worker.shutdown(wait=False, cancel_futures=True)
+        self.ipc_pool.clear()
         self.steam_host.close()
         self.channel.close()
         if self.native_frame:

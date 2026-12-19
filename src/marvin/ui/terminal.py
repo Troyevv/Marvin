@@ -270,6 +270,8 @@ class Terminal(QObject):
     @Slot(object)
     def finish_save(self, future):
         changes, self.settings_pending = self.settings_pending, None
+        if self.panel.closed:
+            return
         if future.exception():
             self.notify("Настройки HUD не сохранены. Повторите попытку.")
         else:
@@ -342,7 +344,8 @@ class Terminal(QObject):
         self.fetch(fields, accept)
 
     def fetch(self, fields, accept):
-        self.panel.schedule("terminal-page", lambda:request_page(self.panel, fields), accept)
+        self.panel.schedule("terminal-page", lambda:request_page(self.panel, fields), accept,
+                            operation="edgpt_cockpit")
 
     @Slot()
     def refresh(self):

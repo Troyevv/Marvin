@@ -1,7 +1,7 @@
 """One inherited, one-way slot for the panel spawned by this Runtime.
 
-The management socket is sequential and can spend seconds servicing a different
-request. Never queue positions behind it. The shared block contains only a
+Management requests may wait behind a mutation or a slow page read.
+Never queue positions behind them. The shared block contains only a
 display reading (no coordinates, raw data, paths, or credentials).
 """
 

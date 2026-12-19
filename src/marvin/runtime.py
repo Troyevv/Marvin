@@ -23,7 +23,7 @@ from PySide6.QtCore import QCoreApplication, QLockFile
 
 from .updates import transaction as update_tx
 from .updates.service import Updates
-from .core import ipc
+from .core import ipc, responsiveness as ui_trace
 from .core.onboarding import ConnectionCommit, Onboarding, project_preview, recover_connection, user_profile
 from .core.component import Components
 from .core.connection_timing import clock_ms, mark, measure, recording
@@ -63,7 +63,7 @@ class PanelHost:
         self.media_dirty = multiprocessing.get_context("spawn").Event()
         from .core.flight_feed import FlightFeed
         self.flight_feed = FlightFeed(multiprocessing.get_context("spawn"))
-        self.current = None
+        self.current = self.observer = None
 
     @property
     def process(self):
@@ -81,12 +81,17 @@ class PanelHost:
             self.focus = context.Event()
             self.shutdown = context.Event()
             self.panel_token = secrets.token_hex(32)
+            # close() joined the prior panel and disarmed its generation.
+            # Do not clear any pending policy revocation on a relaunch.
             self.access.restore_policy()
-            self.current = ProbeWindow(
-                self.access,
-                run_panel,
-                (self.profile, self.focus, self.shutdown, self.panel_token, self.opened, self.media_dirty, self.flight_feed),
-            )
+            self.access.capture_blocked.value = False
+            self.access.panel_closing.value = False
+            block = ui_trace.Block(context)
+            args = (self.profile, self.focus, self.shutdown, self.panel_token, self.opened, self.media_dirty, self.flight_feed)
+            self.current = ProbeWindow(self.access, ui_trace.panel_entry, (block, run_panel, args))
+            if block is not None:
+                self.observer = ui_trace.Observer(self.profile, block, self.current.process)
+                self.observer.thread.start()
 
     def call(self, *args):
         if not self.is_alive():
@@ -98,7 +103,12 @@ class PanelHost:
         return self.current.call(*args)
 
     def close(self):
+        self.access.panel_closing.value = True
         self.access.configure(set())
+        if self.observer:
+            self.observer.stop.set()
+            self.observer.thread.join()
+            self.observer = None
         if self.current:
             self.shutdown.set()
             self.current.close(grace=12)
@@ -123,6 +133,8 @@ class Management:
         self.pr_exit = None
         self.update_exit = None
         self.active = asyncio.Lock()
+        self.readers = set()
+        self.status_lock = asyncio.Lock()
         self.transitions = {}
         self.trial = None
         self.trial_cancel = threading.Event()
@@ -635,13 +647,41 @@ class Management:
             raise ValueError("runtime_busy")
         if self.closing or self.maintenance and cmd.op not in {"status", "update_action"}:
             raise ValueError("runtime_stopping")
+        queued = ui_trace.ms()
+        async def dispatch():
+            ui_trace.mark("admit", queued, depth=len(self.readers))
+            admitted = ui_trace.ms()
+            try:
+                return await self.dispatch(cmd)
+            finally:
+                ui_trace.mark("dispatch", admitted)
+
+        # FIFO admission. A writer keeps the gate while draining previous
+        # reads. Concurrent status builders could both prune, so serialize them.
         async with self.active:
             if self.closing or self.maintenance and cmd.op not in {"status", "update_action"}:
                 raise ValueError("runtime_stopping")
-            return await self.dispatch(cmd)
+            if not ipc.read_only(cmd.op, getattr(cmd, "action", None)):
+                if self.readers:
+                    await asyncio.wait(self.readers)
+                if self.closing or self.maintenance and cmd.op != "update_action":
+                    raise ValueError("runtime_stopping")
+                return await dispatch()
+            done = asyncio.get_running_loop().create_future()
+            self.readers.add(done)
+        try:
+            if cmd.op == "status":
+                async with self.status_lock:
+                    if self.closing:
+                        raise ValueError("runtime_stopping")
+                    return await dispatch()
+            return await dispatch()
+        finally:
+            self.readers.remove(done)
+            done.set_result(None)
 
     def update_blocker(self, *, owns_request=False):
-        if (self.active.locked() and not owns_request) or self.transitions or self.active_requests:
+        if (self.active.locked() and not owns_request) or getattr(self, "readers", None) or self.transitions or self.active_requests:
             return "активный запрос Marvin"
         if self.trial and not self.trial.done():
             return "проверка подключения Marvin"
@@ -1337,6 +1377,8 @@ async def run(profile, headless, port):
             await serving
             # A caller timeout must not tear down storage while its native operation is in flight.
             async with management.active:
+                if management.readers:
+                    await asyncio.wait(management.readers)
                 await asyncio.gather(*(task for _, _, task in management.transitions.values()))
 
     # AsyncExitStack has completed all provider stops, worker joins and Store.close.
