@@ -102,6 +102,9 @@ class EDGPT(Module):
         if self.collector is None:
             from marvin.edgpt.collector import Collector
             self.collector = Collector(self.store, self.source.parent)
+            if self.flight_feed is not None:
+                from .terminal import position_observed
+                self.collector.on_status = lambda db, seq: position_observed(self, db, seq)
             self.next_scan = 0
         c = self.collector
         watch_since = c.watch_since

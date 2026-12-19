@@ -16,7 +16,7 @@ def wait(ms):
     timer.start(ms)
     loop.exec()
 
-from marvin.edgpt.terminal import publish
+from marvin.edgpt.terminal import position_observed, publish
 from test_edgpt_surface import cockpit, example, fix
 
 
@@ -35,6 +35,7 @@ def stream(panel, feed):
     module.flight_feed = terminal.feed
     module.collector = sample.collector
     module.last_field = None
+    module.collector.on_status = lambda db, seq: position_observed(module, db, seq)
     stamps, beats = [], []
 
     def advance(i, **fields):

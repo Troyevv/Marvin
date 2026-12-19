@@ -102,15 +102,16 @@ def plan(summary, bodies, covered=False):
                 inconsistent=inconsistent), planets
 
 
-def live(game, db, control, session, context, now):
+def live(game, db, control, session, context, now, status_seq=None):
     summary, bodies, _, active = game.system_facts(db, control, session["scope"], session["id"])
     if not active:
         return None
     body = next((b for b in bodies if b["body_id"] == active[0]), None)
     if not body:
         return None
-    measurement = measure(db, body, active[1], control["revision"], now)
-    return instrument(body, active[1], control["revision"], context, measurement)
+    limit = status_seq or control["revision"]
+    measurement = measure(db, body, active[1], limit, now)
+    return instrument(body, active[1], limit, context, measurement)
 
 
 def instrument(body, samples, revision, context, measurement):
@@ -253,28 +254,58 @@ def page(module, db, control, session, context, cmd):
     return wire(dict(result, rows=data, cursor=end if end<len(rows) else None))
 
 
-def publish(module, *, reset=False):
-    """Called on the serialized collector worker just after the projection commit."""
+def current_reading(module, db, control, status_seq=None):
     from datetime import UTC, datetime
     from .live import current_session
 
+    directory, session = current_session(module, db, control)
+    if not session or session["closed"] or control["target"] is not None:
+        return None
+    scope = session["scope"]
+    ctx = module.game.scope_context(db, control, scope, session["id"])
+    if not module.game.session_live(ctx, {"game_running": True}):
+        return None
+    context = digest([directory, scope, session["id"]])
+    return live(module.game, db, control, session, context, datetime.now(UTC), status_seq)
+
+
+def position_observed(module, db, seq):
+    """Update an already committed sampler from the validated Status bytes.
+
+    The status has an observation ID but its WAL flush may still be pending.
+    This transient measurement cannot open a cycle or advance the Journal.
+    A busy slot falls back to publish(). A failed commit resets the instrument
+    in the collector's error path.
+    """
+    before = module.last_field
+    if not before or module.game_running is not True:
+        return
+    c = db.execute("SELECT * FROM projection_control").fetchone()
+    if seq != c["revision"] + 1 or c["target"] is not None or c["building"] is not None:
+        return
+    packet = current_reading(module, db, c, seq)
+    if (packet and packet["observation_seq"] == str(seq)
+            and packet["scope_key"] == before["scope_key"] and packet["cycle_id"] == before["cycle_id"]):
+        deliver(module, packet, wait=False)
+
+
+def publish(module, *, reset=False):
+    """Commit-time authority for structural changes, recovery and resets."""
     if module.flight_feed is None:
         return
     packet = None
     if not reset and module.game_running is True:
         with module.game.read() as (db, c):
-            directory, session = current_session(module, db, c)
-            if session and not session["closed"] and c["target"] is None:
-                scope = session["scope"]
-                ctx = module.game.scope_context(db, c, scope, session["id"])
-                if module.game.session_live(ctx, {"game_running": True}):
-                    context = digest([directory, scope, session["id"]])
-                    packet = live(module.game, db, c, session, context, datetime.now(UTC))
+            packet = current_reading(module, db, c)
+    deliver(module, packet)
+
+
+def deliver(module, packet, *, wait=True):
     before = module.last_field
     if before and packet and (before["scope_key"], before["cycle_id"]) == (packet["scope_key"], packet["cycle_id"]):
         packet["last_known"] = before["last_known"]
     if packet and packet["quality"] in ("fresh", "unknown_threshold"):
         packet["last_known"] = dict(value=packet["nearest_m"], utc=packet["source_time"])
     if packet != before:
-        if module.flight_feed.send(packet, module.collector.received_ns if module.collector else 0):
+        if module.flight_feed.send(packet, module.collector.received_ns if module.collector else 0, wait=wait):
             module.last_field = packet

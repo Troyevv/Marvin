@@ -16,14 +16,14 @@ class FlightFeed:
         self.changed = context.Event()
         self.sequence = 0
 
-    def send(self, packet, received_ns):
+    def send(self, packet, received_ns, *, wait=True):
         self.sequence += 1
         value = dict(packet=packet, serial=str(self.sequence), received_ns=str(received_ns),
                      enqueue_ns=str(time.monotonic_ns()))
         raw = json.dumps(value, separators=(",", ":")).encode()
         if len(raw) >= len(self.data):
             raise ValueError("flight_packet_size")
-        if not self.lock.acquire(timeout=.02):
+        if not self.lock.acquire(timeout=.02 if wait else 0):
             return False
         try:
             self.data.value = raw
