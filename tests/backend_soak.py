@@ -50,6 +50,23 @@ def instrument_panel(output):
         def frame():
             swaps[0] += 1
         host.field.frameSwapped.connect(frame)
+        from marvin.core import responsiveness as trace
+        original_mark=trace.mark
+        navigation={}
+        opening=[]
+        def mark(stage,*args,**kwargs):
+            original_mark(stage,*args,**kwargs)
+            if stage in ("loader","frame") and navigation:
+                navigation[stage]=round((time.perf_counter()-navigation["started"])*1000,3)
+                if stage=="frame" and "loader" in navigation:
+                    stream.write(json.dumps(dict(kind="loaded",**navigation))+"\n")
+                    navigation.clear()
+        trace.mark=mark
+        def opened():
+            if opening and host.command.isVisible():
+                stream.write(json.dumps(dict(kind="opening",theme=self.prefs.assistant,
+                    ms=round((time.perf_counter()-opening.pop())*1000,3)))+"\n")
+        host.command.frameSwapped.connect(opened)
         def exercise(now):
             if now == step[0] or self.window.property("booting"):
                 return
@@ -68,6 +85,7 @@ def instrument_panel(output):
                 swaps[0] = 0
             action = now % 60
             if action == 10:
+                opening[:]=[time.perf_counter()]
                 host.open(section="research")
             elif action == 13:
                 t.resume()
@@ -106,6 +124,11 @@ def instrument_panel(output):
         def beat():
             nonlocal last, last_page
             stamp = time.perf_counter()
+            if stamp-last>.25:
+                recent=trace._events.copy()
+                stream.write(json.dumps(dict(kind="delay",second=round(stamp-start,3),ms=round((stamp-last)*1000,3),
+                         queue=len(self.pending),active=len(self.running),page=self.section,
+                         marks=[(trace.STAGES[r[4]],r[5],r[6]) for r in recent if r[0]>=last*1000][-32:]))+"\n")
             samples.append((stamp-last)*1000)
             last = stamp
             if len(samples) >= 500:
@@ -121,6 +144,8 @@ def instrument_panel(output):
                 page, module = (("overview", ""), ("modules", "system"), ("modules", "edgpt"),
                                 ("modules", "steam"), ("modules", "dot"), ("tasks", ""),
                                 ("history", ""), ("settings", ""))[slot % 8]
+                navigation.clear()
+                navigation.update(started=time.perf_counter(),page=page,module=module,theme=theme)
                 self.window.go(page, module, 0)
                 stream.write(json.dumps(dict(kind="navigation", theme=theme, page=page, module=module,
                                              pending=len(self.pending), active=len(self.running))) + "\n")

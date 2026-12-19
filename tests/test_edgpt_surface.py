@@ -501,6 +501,16 @@ class TerminalPages(unittest.TestCase):
         self.assertIsNone(f.page()["flight"].get("exobiology"))
         self.assertEqual(self.read("sets")["expedition_summary"]["aboard"],1804100)
 
+    def test_receipt_with_no_lines_does_not_confirm_zero(self):
+        self.f.append(("SellOrganicData", dict(MarketID=11, BioData=[])))
+        page = self.read("sales")
+        summary = page["expedition_summary"]
+        self.assertEqual(summary["sold_unknown"], 1)
+        self.assertIsNone(summary["sold"])
+        self.assertIsNone(summary["earned_cr"])
+        self.assertIsNone(summary["bonus"])
+        self.assertFalse(page["rows"])
+
     def test_receipt_identity_partial_bonus_and_gap(self):
         from test_edgpt_expedition import SALE
         receipt = ("SellOrganicData",dict(MarketID=11, BioData=[SALE]))

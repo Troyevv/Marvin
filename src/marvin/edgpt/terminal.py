@@ -134,6 +134,8 @@ def accounts(book):
     for found in findings:
         analysed[found["address"], found["body_id"]] += 1
     events = []
+    sale_ids = {s["seq"] for s in sales}
+    missing_receipts = 0
     for stop in stops:
         for b in stop["bodies"]:
             for f in b["organisms"]:
@@ -156,6 +158,10 @@ def accounts(book):
                         counts[target] = e["bio"]
             if action not in LABELS:
                 continue
+            if action == "SellOrganicData" and e["seq"] not in sale_ids:
+                # The event exists but there are no lines from which to
+                # reconstruct its payout. Keep the gap without inventing a row.
+                missing_receipts += 1
             label = e.get("name") or LABELS[action]
             if action == "Touchdown" and not e.get("controlled"):
                 label = "Касание без подтверждения управления"
@@ -175,7 +181,7 @@ def accounts(book):
                      value=s["value_cr"], utc=s["time"]) for s in sales]
     paid = [s["paid_cr"] for s in sales if s["paid_cr"] is not None]
     prices = [f["base_cr"] for f in aboard if f["base_cr"] is not None]
-    missing = len(sales)-len(paid)
+    missing = missing_receipts + len(sales)-len(paid)
     unknown = len(aboard)-len(prices) + uncertain
     known = book["summary"]["baseline_known"] and not "incomplete_journal" in book["summary"]["limitations"]
     observed = sum(n for n in counts.values() if n is not None)

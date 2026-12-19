@@ -277,12 +277,6 @@ def read(db, control, scope, bounds=None):
             if isinstance(genera, list):
                 event["genera"] = [s for v in genera[:4] if isinstance(v, dict)
                                    and (s := text(v.get("Genus_Localised")))]
-        elif action == "FSSBodySignals":
-            signals = data.get("Signals")
-            if isinstance(signals, list):
-                event["bio"] = next((v.get("Count") for v in signals if isinstance(v, dict)
-                    and v.get("Type") == "$SAA_SignalType_Biological;"
-                    and type(v.get("Count")) is int and v["Count"] >= 0), None)
         current["events"].append(event)
     if "incomplete_journal" in issues:
         for found in findings.values():

@@ -376,7 +376,8 @@ class Terminal(QObject):
         visible = [b for b in rows if self.all or b["signal_evidence"] and not b["skipped"]]
         visible = visible or rows
         body = next((b for b in rows if b["id"] == self.bid), {})
-        candidates = [b for b in rows if b["forecast"]["upper"] and not b["skipped"]]
+        # Skipping changes the action list, never the system-wide scale.
+        candidates = [b for b in rows if b["forecast"]["upper"]]
         leader = min(candidates, key=price, default={})
         if visible != self.tiles:
             self.tiles = visible
