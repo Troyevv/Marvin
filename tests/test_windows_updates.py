@@ -38,6 +38,20 @@ class InstalledCycleHarness(unittest.TestCase):
         self.assertEqual([(r["phase"], r["ok"]) for r in rows], [("copy_runner", True), ("prepare", False)])
         self.assertTrue(all(r["seconds"] >= 0 and r["end"] > 0 for r in rows))
 
+    def test_installed_receipt_requires_ready_report_even_after_a_busy_read(self):
+        import runpy
+        cycle = runpy.run_path(str(Path(__file__).resolve().parents[1] / "packaging/update-cycle.py"))
+        ready = {"product_ready": True, "builds": [{"artifact": 5}]}
+        busy = PermissionError(13, "busy")
+        def observe():
+            return cycle["ready_receipt"](session.REPORT)
+        with patch.object(tx, "read", side_effect=[busy, {"product_ready": False}, ready]) as read:
+            self.assertIs(cycle["poll"]("receipt", observe, 30), ready)
+            self.assertEqual(read.call_count, 3)
+        with patch.object(tx, "read", side_effect=busy), patch.object(time, "monotonic", side_effect=[0, 1, 31]):
+            with self.assertRaisesRegex(RuntimeError, "Timeout: receipt .*Acceptance receipt busy"):
+                cycle["poll"]("receipt", observe, 30)
+
     def test_installed_offer_waits_for_its_signed_release_and_fails_closed(self):
         import runpy
         cycle = runpy.run_path(str(Path(__file__).resolve().parents[1] / "packaging/update-cycle.py"))

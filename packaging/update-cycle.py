@@ -309,6 +309,16 @@ def witness(role, pid):
     return proc
 
 
+def ready_receipt(path):
+    # The supervisor publishes by replacing the file after the UI returns.
+    # Retry a busy read within the existing deadline, and use this exact report.
+    try:
+        report = tx.read(path)
+    except PermissionError as error:
+        raise RuntimeError(f"Acceptance receipt busy: {error}") from error
+    return report if report.get("product_ready") is True else None
+
+
 def acceptance(lab, mode, status):
     from marvin.pr_testing import session
     from marvin.pr_testing.reviews import Archive
@@ -332,8 +342,7 @@ def acceptance(lab, mode, status):
         receipt.unlink()
         wait("exit of candidate tree", lambda: not any(p.is_running() for p in processes), 60)
     wait("returned product", lambda: status()["pid"] != previous and status()["ui_pid"], 120)
-    wait("receipt", lambda: tx.read(session.REPORT).get("product_ready"), 30)
-    report = tx.read(session.REPORT)
+    report = wait("receipt", lambda: ready_receipt(session.REPORT), 30)
     if mode == "retry":
         assert tx.read(lab / "retry.json") == dict(pid=supervisor.pid, available=True)
         assert [b["artifact"] for b in report["builds"]] == [5]

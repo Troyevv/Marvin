@@ -20,12 +20,10 @@ Item {
         else previous=""
     }
     onCoverChanged:swap()
-    component Picture: Canvas {
-        anchors.fill:parent
+    component Picture: MediaCanvas {
         id:picture
         objectName:"mediaPicture"
         property string paintedKey:""
-        onAvailableChanged:if(available)requestPaint()
         property string key:""
         property string url:M.art(key).toString()
         property string loaded:""
