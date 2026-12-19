@@ -121,7 +121,7 @@ class WireHarness(unittest.IsolatedAsyncioTestCase):
             for store in stores.values():
                 self.addCleanup(store.close)
             jobs = Jobs(stores, self.profile)
-            self.registry = Registry(stores, EventBus(), self.access)
+            self.registry = Registry(stores, EventBus(), self.access, jobs)
             await self.registry.change("system", True)
             self.ops = Operations(
                 stores["core"],

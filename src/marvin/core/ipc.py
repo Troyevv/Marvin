@@ -30,7 +30,7 @@ READ_OPS = frozenset({"status", "audit", "job_get", "task_list", "history", "mes
 
 
 def read_only(op, action=None):
-    return op in READ_OPS or (op == "dot_panel" and action in {"read", "request_history"})
+    return op in READ_OPS or (op == "gaming" and action == "read") or (op == "dot_panel" and action in {"read", "request_history"})
 
 
 LIMIT = 32768
@@ -232,6 +232,24 @@ class StationSearch(RetryComponent):
     max_ls: float | None = Field(None, ge=0, le=1e9, allow_inf_nan=False)
     sort: Literal["distance_ly", "arrival_ls"] = "distance_ly"
     cursor: str | None = Field(None, max_length=180)
+
+
+class GamingRequest(Model):
+    op: Literal["gaming"]
+    panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+    action: Literal["read", "install", "allow", "revoke", "automatic", "remote", "budget", "cancel", "refresh"]
+    game_id: str = Field("", max_length=128)
+    source_id: str = Field("", max_length=128)
+    snapshot_id: str = Field("", max_length=128)
+    view_id: str = Field("", max_length=128)
+    folder: str = Field("", max_length=1024, repr=False)
+    enabled: bool | None = None
+    budget: dict[str, int] | None = None
+    group: int = Field(0, ge=0, le=10000)
+    tab: int = Field(0, ge=0, le=2)
+    page: int = Field(0, ge=0, le=7500)
+    search: str = Field("", max_length=128)
+    condition: dict[str, str | int | bool] | None = None
 
 
 class SteamRequest(Model):
@@ -506,6 +524,7 @@ Command = Annotated[
     | CodexSelection
     | StationSearch
     | EngineeringRequest
+    | GamingRequest
     | SteamRequest
     | MediaRequest
     | CockpitRead

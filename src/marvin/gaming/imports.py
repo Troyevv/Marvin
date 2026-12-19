@@ -1,0 +1,160 @@
+"""One private compressed input at a time. Never hold a game file during parsing."""
+from collections import Counter
+from dataclasses import dataclass, field
+import hashlib
+import json
+import multiprocessing as mp
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import time
+
+import psutil
+from pydantic import Field
+
+from marvin.core.config import Model
+from marvin.system.file_scope import FileScope, file_info, open_file, stream_identity
+from .decoder import MIB, VERSION, worker
+from .profiles import Profile
+from .projection import MAX_OUTPUT
+
+
+class Budget(Model, frozen=True):
+    compressed: int = Field(256, ge=64, le=512)
+    expanded: int = Field(1536, ge=256, le=3072)
+    memory: int = Field(256, ge=128, le=512)
+    timeout: int = Field(60, ge=15, le=180)
+
+
+def effective(budget, directory):
+    memory = psutil.virtual_memory().available // (4*MIB)
+    disk = (shutil.disk_usage(directory).free // MIB) - 256
+    if memory < 128 or disk < 64:
+        raise ValueError("resource_limit")
+    return budget.model_copy(update={"memory": min(memory, budget.memory),
+                                     "compressed": min(disk, budget.compressed)})
+
+
+@dataclass
+class Source:
+    id: str
+    profile: Profile
+    scope: FileScope
+    token: str
+    root: Path
+    budget: Budget | None
+    automatic: bool = True
+    remote: bool = False
+    latest: dict | None = None
+    stamp: str | None = None
+    rejected: str | None = None
+    failure: str | None = None
+    task: str | None = None
+    active: Budget | None = None
+    observed: str | None = None
+    progress: int | None = None
+    dirty: bool = True
+    pending: bool = False
+    watch: object = None
+    counts: Counter = field(default_factory=Counter)
+    generation: int = 0
+
+    @property
+    def state(self):
+        if self.task:
+            return "indexing"
+        if self.failure in ("incomplete", "waiting_for_save"):
+            return "waiting"
+        if self.failure == "source_unavailable":
+            return "unavailable"
+        if self.failure:
+            return "error"
+        if not self.automatic:
+            return "paused"
+        return "ready" if self.latest and not self.pending else "waiting"
+
+    def candidate(self):
+        with self.scope.pinned(".", self.token, directory=True) as root:
+            latest = None
+            for index, path in enumerate(root.iterdir()):
+                if index >= 4096:
+                    raise ValueError("resource_limit")
+                name = path.name.lower()
+                if not name.endswith(self.profile.suffix) or any(
+                    part in self.profile.temporary for part in name.replace("_", ".").split(".")
+                ):
+                    continue
+                info = file_info(path)
+                item = (info.modified_ns, info.changed_ns, path.name, info)
+                if latest is None or item[:3] > latest[:3]:
+                    latest = item
+            return latest[2:] if latest else None
+
+    def close(self):
+        if self.watch:
+            self.watch.close()
+            self.watch = None
+
+
+def copy_input(source, candidate, directory, check):
+    name, expected = candidate
+    limit = (source.active.expanded if source.profile.compression == "plain" else source.active.compressed) * MIB
+    if expected.size > min(limit, 512*MIB) or shutil.disk_usage(directory).free < expected.size + 256*MIB:
+        raise ValueError("resource_limit")
+    digest = hashlib.sha256((source.profile.fingerprint + VERSION).encode())
+    check()
+    with source.scope.pinned(name, source.token) as path, open_file(path) as stream:
+        source.counts["open"] += 1
+        if stream_identity(stream) != expected:
+            raise ValueError("waiting_for_save")
+        with tempfile.NamedTemporaryFile(dir=directory, delete=False) as output:
+            total = 0
+            while chunk := stream.read(MIB):
+                check()
+                total += len(chunk)
+                if total > expected.size:
+                    raise ValueError("waiting_for_save")
+                output.write(chunk)
+                digest.update(chunk)
+        if total != expected.size or stream_identity(stream) != expected or file_info(path) != expected:
+            raise ValueError("waiting_for_save")
+    source.counts["hash"] += 1
+    return output.name, digest.hexdigest()
+
+
+def run_decoder(source, path, check):
+    ctx = mp.get_context("spawn")
+    percent = ctx.RawValue("i", 0)
+    reader, writer = ctx.Pipe(False)
+    budget = source.active
+    child = ctx.Process(target=worker, args=(path, source.profile, budget, percent, writer), daemon=True)
+    check()
+    start = time.monotonic()
+    child.start()
+    writer.close()
+    source.counts["decode"] += 1
+    try:
+        process = psutil.Process(child.pid)
+        while True:
+            check()
+            if time.monotonic() - start > budget.timeout:
+                raise ValueError("resource_limit")
+            if reader.poll(.075):
+                result = reader.recv_bytes(MAX_OUTPUT)
+                if result.startswith(b"{"):
+                    return result
+                raise ValueError(result.decode("ascii"))
+            if not child.is_alive():
+                raise ValueError("source_unavailable")
+            if process.memory_info().rss > budget.memory*MIB or psutil.virtual_memory().available < 64*MIB:
+                raise ValueError("resource_limit")
+            source.progress = percent.value
+    except (EOFError, psutil.Error):
+        raise ValueError("source_unavailable") from None
+    finally:
+        reader.close()
+        if child.is_alive():
+            child.kill()
+        child.join()
+        child.close()

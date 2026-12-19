@@ -132,6 +132,7 @@ class RuntimePanel(QObject):
     selectedFile = Signal(str)
     connectionChecking = Signal()
     connectionSaved = Signal()
+    gamingResult = Signal(str, "QVariantMap")
     engineeringResult = Signal(str, "QVariantMap")
     serverResult = Signal(str, str, "QVariantMap")
     setupMoved = Signal("QVariantMap")
@@ -630,6 +631,16 @@ class RuntimePanel(QObject):
         self.queue = [row for row in self.queue if not row[-1].cancelled]
         self.dispatch_queue()
 
+    @Slot(str, "QVariantMap", result=str)
+    def gamingRequest(self, action, fields):
+        ticket = uuid4().hex
+        if fields.get("folder", "").startswith("file:"):
+            fields["folder"] = QUrl(fields["folder"]).toLocalFile()
+        self.request("gaming", dict(fields, action=action),
+                     lambda data: self.gamingResult.emit(ticket, data),
+                     key="gaming-" + ticket, trusted=True)
+        return ticket
+
     @Slot(str, str, "QVariantMap")
     def serverRequest(self, ticket, operation, fields):
         if operation not in {"server_pair_begin", "server_pair_inspect", "server_pair_confirm",
@@ -698,6 +709,12 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key.startswith("gaming-"):
+                messages = {"permission_denied": "Проверьте разрешение и выбранный каталог.",
+                            "snapshot_unavailable": "Снимок устарел. Откройте свежие данные.",
+                            "resource_limit": "Недостаточно ресурсов для операции."}
+                callback({"error": messages.get(str(exc), "Проверьте доступность Gaming и параметры операции.")})
+                return
             if key.startswith("engineering-"):
                 from marvin.edgpt.engineering import ERRORS
                 messages = {**ERRORS, "source_unavailable": "Включите EDGPT и проверьте состояние сборщика.",

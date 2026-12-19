@@ -848,6 +848,11 @@ class Management:
                 if not module or module.state != "running":
                     raise ValueError("source_unavailable")
                 return await module.galaxy.command(cmd)
+            case "gaming":
+                module = self.registry.modules.get("gaming")
+                if not module or module.state != "running":
+                    raise ValueError("source_unavailable")
+                return await asyncio.to_thread(module.command, cmd)
             case "steam":
                 from .pr_testing.isolation import is_test_profile
                 if not cmd.panel_token and not is_test_profile(self.profile):

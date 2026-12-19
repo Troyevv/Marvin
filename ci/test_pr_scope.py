@@ -7,6 +7,11 @@ from suite import ordinary_analysis_case
 
 
 class RoutingTests(unittest.TestCase):
+    def test_gaming_inherits_steam_and_has_visual_coverage(self):
+        self.assertIn("gaming", plan(["src/marvin/steam/activity.py"])["domains"])
+        self.assertIn("gaming", plan(["tests/test_gaming_ui.py"])["visuals"])
+        self.assertIn("gaming", plan(["src/marvin/ui/qml/GamingPage.qml"])["visuals"])
+
     def test_steam_routes_to_dot_and_shared_contracts(self):
         for path in ("src/marvin/steam/module.py", "tests/test_steam.py", "tests/test_steam_stabilization.py", "tests/test_steam_performance_data.py", "tests/test_steam_user_experience.py"):
             self.assertTrue({"steam", "dot"} <= set(plan([path])["domains"]))
