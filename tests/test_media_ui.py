@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QObject, Qt
+from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -177,6 +177,103 @@ class MediaUI(unittest.TestCase):
         self.assertFalse(restarted.media.errors)
         self.assertEqual(restarted.media.key.active["mediaNext"][1], "Ctrl+Alt+Z")
         self.assertNotIn("mediaPrevious", restarted.media.key.active)
+
+    def test_first_media_frame(self):
+        if __name__ != "__main__":
+            subprocess.run([sys.executable, __file__, "MediaUI.test_first_media_frame"], check=True,
+                           env=dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software"))
+            return
+        from PySide6.QtGui import QImage
+        from PySide6.QtTest import QSignalSpy
+        from control_center_capture import visual_item
+
+        app = QApplication.instance() or QApplication([])
+        profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(RuntimePanel, "request"))
+        panel = RuntimePanel(Mock(), LocalAccess(), profile, Mock(), Mock(), "a"*64)
+        self.addCleanup(close_panel, panel)
+        panel.timer.stop()
+        panel.preference("animations", False)
+        w = panel.window
+        w.setProperty("firstExposure", False)
+        w.setProperty("booting", False)
+        w.showNormal()
+        w.resize(1268, 924)
+        self.assertTrue(QTest.qWaitForWindowExposed(w))
+        host = panel.media
+        first, late = "a"*64, "b"*64
+        image = QImage(128, 128, QImage.Format_RGB32)
+        image.fill(0xffff00fa)
+        host.covers.images[first] = image
+        tones = dict.fromkeys(("base", "glow", "light", "accent"), "#00ff00")
+
+        def track(title, cover):
+            host.accept(dict(source="Spotify", title=title, artist="Test", playing=True,
+                             status="PLAYING", revision=host.revision+1, cover=cover, tones=tones))
+            host.alert.stop()
+
+        def frame(expected):
+            art = visual_item(w, "mediaArtwork")
+            surface = art.parentItem()
+            if expected != placeholder:
+                front = next(i for i in art.childItems() if i.objectName()=="mediaPicture" and i.property("key"))
+                if front.property("paintedKey") != front.property("key"):
+                    QSignalSpy(front.paintedKeyChanged).wait(3000)
+            swapped = QSignalSpy(w.frameSwapped)
+            w.update()
+            self.assertTrue(swapped.wait(3000))
+            shot = w.grabWindow()
+
+            def pixel(item, x, y):
+                point = item.mapToScene(QPointF(item.width()*x, item.height()*y))
+                return shot.pixelColor((point*(shot.width()/w.width())).toPoint())
+
+            # Sample inside the contour, clear of the header and controls.
+            field = pixel(surface, .02, .38)
+            cover = pixel(art, .5, .5)
+            self.assertGreater(field.green(), max(field.red(), field.blue())+40, field.name())
+            self.assertEqual(cover.name(), expected)
+            return shot
+
+        for theme, placeholder in (("covas", "#432b1a"), ("marvin", "#133044")):
+            panel.preference("assistant", theme)
+            visual_item(w, "systemOverview")
+            track("First", first)
+            host.toast.present(False)
+            self.assertTrue(QTest.qWaitForWindowExposed(host.toast))
+            host.toast.hide()
+            w.go("media", "", 0)
+            shot = frame("#ff00fa")
+            if app.platformName() == "windows" and os.environ.get("GITHUB_ACTIONS") == "true":
+                folder = Path(os.environ["RUNNER_TEMP"])/"media-pages"
+                folder.mkdir(exist_ok=True)
+                self.assertTrue(shot.save(str(folder/f"{theme}-first-shell.png")))
+            w.showMinimized()
+            QTest.qWait(0)
+            w.showNormal()
+            self.assertTrue(QTest.qWaitForWindowExposed(w))
+            frame("#ff00fa")
+            w.resize(1120, 810)
+            frame("#ff00fa")
+            track("Second", "")
+            frame(placeholder)
+            # Complete the real provider callback after the URL has changed.
+            with patch.object(panel, "schedule") as schedule:
+                track("Second", late)
+                frame(placeholder)
+                blue = QImage(128, 128, QImage.Format_RGB32)
+                blue.fill(0xff00aaff)
+                requests = [c for c in schedule.call_args_list if c.args[0]=="media-cover-"+late]
+                self.assertEqual(len(requests), 1)
+                requests[0].args[2](blue)
+            frame("#00aaff")
+            page = visual_item(w, "mediaPage")
+            page.choose(1)
+            page.choose(0)
+            frame("#00aaff")
+            w.go("overview", "", 0)
+            w.resize(1268, 924)
+            host.covers.images.pop(late)
 
     def test_routing(self):
         # Other suites may own a QCoreApplication in the shared test runner.
