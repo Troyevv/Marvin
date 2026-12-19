@@ -120,8 +120,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path packages | Out-Null
           foreach ($item in @(
-            @{ id=17312775316; target='setup'; sha='a902ad6a4605f0f1492aa09118dfc2dbf8b1f6aedb1d9168f4d6e3718f71e285' },
-            @{ id=17311893593; target='pr'; sha='e4859e7273614ba18cbae68dc17a05128c001230d9df543be7d12aa7bb375e3c' })) {
+            @{ id=17313347290; target='setup'; sha='5ee031eaed79d948218ab7cdb23d344975c611391190a9e3f20308a9b86e0965' },
+            @{ id=17313571424; target='pr'; sha='ff525e61b331205a25bae25c2627a33a5cad62a4fdac440f882fe859baf87dc7' })) {
             $out = "packages/$($item.target).zip"
             gh api "repos/Troyevv/Marvin/actions/artifacts/$($item.id)/zip" > $out
             if ($LASTEXITCODE -or (Get-FileHash $out).Hash -ne $item.sha) { throw 'Actions artifact digest' }
