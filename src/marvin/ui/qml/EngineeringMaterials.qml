@@ -7,6 +7,8 @@ ColumnLayout {
     required property var editor
     readonly property var detail: editor.detail
     readonly property bool known: detail.exact===true && typeof detail.deficit==="number"
+    readonly property bool filtered: editor.missingOnly && editor.materials.length>0 &&
+        !editor.materials.some(m=>m.deficit===null || m.deficit>0)
     readonly property int covered: known ? detail.needed-detail.deficit : 0
     readonly property real fraction: known && detail.needed>0 ? covered/detail.needed : 0
     readonly property int amountWidth: width<710 ? 53 : Math.min(87,width*.09)
@@ -42,15 +44,16 @@ ColumnLayout {
                 Label {text:"СНАБЖЕНИЕ КОРАБЛЯ";color:FlightTheme.ink}
                 Txt {Layout.fillWidth:true;text:editor.plan.title || "Материалы плана";size:26;strong:true}
                 Txt {Layout.fillWidth:true;size:14;color:FlightTheme.bright;text:editor.selectedPlan?
-                    [editor.ship.name,view.known ? view.covered+" из "+view.detail.needed+" ед. обеспечено" : "Частичный расчёт"].filter(Boolean).join("  ·  "):
+                    [editor.ship.name,editor.satisfied ? "Цели достигнуты" : view.known ? view.covered+" из "+view.detail.needed+" ед. обеспечено" :
+                        view.detail.needed==null ? "Стоимость неизвестна" : view.detail.exact ? "Запас неизвестен" : "Частичный расчёт"].filter(Boolean).join("  ·  "):
                     "Выберите план на вкладке «Обзор»."}
             }
             RowLayout {
                 Layout.fillWidth:true;spacing:20
                 ColumnLayout {
                     Layout.fillWidth:true;spacing:4
-                    Label {text:"ОБЕСПЕЧЕНО"}
-                    Txt {text:view.known && view.detail.needed>0 ? Math.round(view.fraction*100)+" %" : "—";size:26;strong:true;color:FlightTheme.bright}
+                    Label {text:view.known && !editor.satisfied?"ОБЕСПЕЧЕНО":"НУЖНО"}
+                    Txt {text:view.known && view.detail.needed>0 ? Math.round(view.fraction*100)+" %" : editor.demand;size:view.known?26:18;strong:true;color:FlightTheme.bright}
                     Rectangle {Layout.fillWidth:true;implicitHeight:5;radius:2;color:FlightTheme.edge
                         Rectangle {width:parent.width*view.fraction;height:parent.height;radius:2;color:FlightTheme.good}}
                 }
@@ -58,20 +61,31 @@ ColumnLayout {
                 ColumnLayout {
                     Layout.preferredWidth:view.width<710?109:146;spacing:2
                     Label {text:"НЕ ХВАТАЕТ";color:FlightTheme.bright}
-                    Txt {objectName:"engineeringTotalDeficit";text:view.known?view.detail.deficit+" ед.":"—"
-                        color:view.known && view.detail.deficit>0?FlightTheme.caution:FlightTheme.paper;size:28;strong:true}
+                    Txt {objectName:"engineeringTotalDeficit";text:editor.shortage
+                        color:view.known && view.detail.deficit>0?FlightTheme.caution:FlightTheme.paper;size:view.known?28:17;strong:true}
                 }
             }
         }
     }
+    Txt {
+        objectName:"engineeringMaterialStatus"
+        Layout.fillWidth:true;size:15;strong:true
+        visible:editor.selectedPlan && !editor.pending && !!text
+        color:editor.satisfied && editor.plan.status!=="cancelled" ? FlightTheme.good : FlightTheme.bright
+        text:editor.plan.status==="cancelled" ? "План отменён. Резерв освобождён. Для новых улучшений создайте план." :
+            editor.satisfied ? "Оснащение подтверждено. Материалы больше не нужны." :
+            !view.known ? (view.detail.next_action || "") +
+                (editor.materials.length && !view.detail.exact ? ". В таблице только известная часть расходов." : "") :
+            view.detail.deficit===0 ? "Материалов хватает для всех целей плана." : ""
+    }
     RowLayout {
-        Layout.fillWidth:true;visible:editor.selectedPlan
+        Layout.fillWidth:true;visible:editor.selectedPlan && editor.materials.length>0
         Txt {text:"Ведомость материалов";strong:true;size:20;Layout.fillWidth:true}
         FlightButton {objectName:"engineeringShortageFilter";text:"Только дефицит";glyph:"warning";selected:editor.missingOnly
             onClicked:editor.missingOnly=!editor.missingOnly}
     }
     RowLayout {
-        visible:editor.materials.length>0;Layout.fillWidth:true;Layout.leftMargin:12;Layout.rightMargin:12;spacing:3
+        visible:editor.materials.length>0 && !view.filtered;Layout.fillWidth:true;Layout.leftMargin:12;Layout.rightMargin:12;spacing:3
         Label {text:"МАТЕРИАЛ / КЛАСС";Layout.fillWidth:true}
         Repeater {model:view.measures
             Numeric {required property var modelData;text:modelData[1];size:12;strong:true;color:FlightTheme.muted}}
@@ -148,6 +162,8 @@ ColumnLayout {
             }
         }
     }
-    Txt {visible:editor.selectedPlan && editor.missingOnly && view.known && view.detail.deficit===0
-        text:"Материалов хватает для всех целей плана.";color:FlightTheme.good;Layout.fillWidth:true}
+    FlightButton {visible:editor.selectedPlan && !editor.pending && !editor.materials.length
+        text:"Посмотреть цели";glyph:"flag";onClicked:editor.tab="План"}
+    Txt {visible:editor.selectedPlan && view.filtered
+        text:"Фильтр не нашёл дефицита. Снимите его, чтобы увидеть всю ведомость.";color:FlightTheme.muted;Layout.fillWidth:true}
 }

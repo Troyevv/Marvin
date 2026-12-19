@@ -10,6 +10,13 @@ Item {
     property var effectsRu: ({})
     property var blueprintsRu: ({})
     property var ships: []
+    property bool fleetKnown: false
+    readonly property int partialDeficit: materials.reduce((sum,m)=>sum+(m.deficit || 0),0)
+    readonly property bool satisfied: detail.exact===true && detail.needed===0
+    readonly property string demand: typeof detail.needed==="number" ?
+        (detail.exact?"":"≥ ")+detail.needed+" ед." : "Уточняется"
+    readonly property string shortage: typeof detail.deficit==="number" ?
+        detail.deficit+" ед." : partialDeficit>0 ? "≥ "+partialDeficit+" ед." : "Уточняется"
     property var plans: []
     property var ship: ({})
     property var plan: ({})
@@ -123,9 +130,11 @@ Item {
                 const shipId = root.ship.ship_id
                 if (root.pilot !== r.pilot) root.resetEditor()
                 root.materialGroups=r.material_groups || ({});root.pilot = r.pilot; root.engineersRu = r.engineers || ({}); root.blueprintsRu = r.blueprints || ({}); root.effectsRu = r.effects || ({})
+                root.fleetKnown = !!r.fleet_known
                 root.ships = r.ships || []; root.plans = r.plans || []; root.focusRevision = r.focus_revision
                 root.ship = root.ships.find(s=>s.ship_id===shipId) || root.ships.find(s=>s.current) || root.ships[0] || ({})
                 const p = root.plans.find(p=>p.plan_id===previous)
+                if (previous && !p) root.resetEditor()
                 if (p) root.openPlan(p, root.tab, root.slot.slot)
             } else if (root.action === "options") {
                 root.options=r
@@ -182,6 +191,10 @@ Item {
             ScrollBar.vertical:MarvinScrollBar {}
             ColumnLayout {
                 id:body; width:parent.width-12; spacing:10
+                Caption {visible:root.tab==="Обзор" && !root.pending && !root.error && !root.fleetKnown
+                    text:"Полный состав флота неизвестен. Откройте верфь в игре и обновите список."}
+                Caption {visible:root.tab==="Обзор" && !!root.ship.ship_id && !root.ship.slots?.length
+                    text:"Оснащение этого корабля неизвестно. Пересядьте на него в игре и обновите данные."}
                 Caption {visible:!!root.error;text:root.error;color:FlightTheme.caution}
                 Caption {visible:!!root.pending;text:"Сверка с EDGPT…"}
                 Sheet {
@@ -227,7 +240,7 @@ Item {
                     RowLayout {
                         Layout.fillWidth:true
                         Heading {text:"Инженерные планы"}
-                        FlightButton {text:"Создать план";glyph:"note-pencil";enabled:!!root.ship.ship_id
+                        FlightButton {text:"Создать план";glyph:"note-pencil";enabled:!!root.ship.slots?.length
                             onClicked:{root.resetEditor();root.tab="План";root.editing=true;titleInput.text="";root.pickSlot(0)}}
                     }
                     Caption {visible:!root.plans.length;text:"Создайте первый план для выбранного корабля."}
@@ -304,7 +317,7 @@ Item {
                     Flow {
                         Layout.fillWidth:true;Layout.preferredHeight:childrenRect.height;spacing:6
                         FlightButton {visible:root.editing;text:"Проверить изменения";enabled:!!root.targets.length && (root.selectedPlan || !!titleInput.text.trim());onClicked:root.save()}
-                        FlightButton {objectName:"editEngineeringTargets";visible:!root.editing && root.selectedPlan && root.plan.status!=="cancelled";text:"Изменить цели";onClicked:{root.editing=true;root.pickSlot(0)}}
+                        FlightButton {objectName:"editEngineeringTargets";visible:!root.editing && root.selectedPlan && !["completed","cancelled"].includes(root.plan.status);text:"Изменить цели";onClicked:{root.editing=true;root.pickSlot(0)}}
                         Repeater {
                             model:root.editing?[]:({"draft":[["activate","Активировать"],["cancel","Отменить план"]],
                                 "active":[["select","Выбрать для HUD"],["pause","Пауза"],["cancel","Отменить план"]],

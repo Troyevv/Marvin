@@ -800,6 +800,64 @@ class QueryWire(WireHarness):
             self.access.configure({WRITE_GRANT})
             self.assertTrue((await client.call_tool(name,args)).isError)
 
+    async def test_six_targets_low_rank_and_session_retry(self):
+        from marvin.edgpt.engineering.tools import WRITE_GRANT
+        from marvin.edgpt.engineering.budget import catalog
+        from test_edgpt_continuity import HEADER, COMMANDER, LOAD, LOOK, SLOTS, BP, EFFECT, NEMO
+
+        module = self.registry.modules["edgpt"]
+        folder = self.profile / "game"
+        events = [HEADER, COMMANDER, LOAD, LOOK, ("EngineerProgress", dict(Engineers=[NEMO])),
+                  ("Materials", dict(Raw=[], Encoded=[], Manufactured=[]))]
+        with patch("test_edgpt_queries.EVENTS", events):
+            load(module, folder)
+        self.access.module("edgpt", True)
+        self.access.configure({"edgpt_game", WRITE_GRANT})
+        name = "edgpt_change_engineering_plan"
+        args = dict(idempotency_key="six-create", change=dict(
+            op="create", title="Тест G5", ship_id="15", catalog_version=catalog()["version"],
+            targets=[dict(slot_id=m["Slot"], expected_module_symbol=m["Item"], blueprint_id=BP,
+                          grade=5, experimental_effect_id=EFFECT) for m in SLOTS]))
+        async with self.connect() as client:
+            async def tool(name, args):
+                response = await client.call_tool(name, args)
+                self.assertFalse(response.isError, response.content)
+                return response.structuredContent["data"]
+
+            with patch.object(self.window, "call", side_effect=ValueError("source_unavailable")):
+                failure = await client.call_tool(name, args)
+                self.assertEqual(failure.structuredContent["code"], "engineering_consent_unavailable")
+            self.assertFalse(module.engineering.listing()["plans"])
+            with patch.object(self.window, "call", return_value=True) as consent:
+                create = await tool(name, args)
+                pid = create["plan_id"]
+                activate = dict(idempotency_key="six-activate", change=dict(
+                    op="activate", plan_id=pid, expected_revision=1))
+                active = await tool(name, activate)
+                self.assertFalse(active["exact"])
+                self.assertTrue(active["reserve_held"])
+                self.assertIsNone(active["deficit"])
+                self.assertGreater(active["needed"], 66)
+                await tool(name, dict(idempotency_key="six-focus", change=dict(
+                    op="select", plan_id=pid, expected_revision=2, expected_focus_revision=0)))
+                with (folder / "Journal.test.log").open("a", encoding="utf-8") as f:
+                    f.write(journal([("Shutdown", {})], 30))
+                (folder / "Journal.next.log").write_text(journal([HEADER, COMMANDER, LOAD, LOOK], 40))
+                collector = Collector(module.store, folder)
+                while collector.tick(0):
+                    pass
+                while module.store.run(advance):
+                    pass
+                self.assertEqual(await tool(name, args), create)
+                self.assertEqual(await tool(name, activate), active)
+                self.assertEqual(consent.call_count, 3)
+                listing = await tool("edgpt_list_engineering_plans", {})
+                self.assertEqual(listing["focused_plan_id"], pid)
+                self.assertEqual([p["revision"] for p in listing["plans"]], [3])
+                detail = await tool("edgpt_get_engineering_plan", dict(plan_id=pid, section="progress"))
+                self.assertEqual(len(detail["progress"]), 6)
+                self.assertTrue(all(row["plannable"] and not row["complete"] for row in detail["progress"]))
+
     async def test_engineering_reserve_matches_command_after_craft(self):
         from marvin.core.ipc import EngineeringRequest
         from marvin.edgpt.engineering import command

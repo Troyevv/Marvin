@@ -15,11 +15,11 @@ COMMAND = TypeAdapter(Change)
 def run(service, cmd, authorize):
     authorize()
     if cmd.action == "overview":
-        return {"ships": service.ships(), **service.listing(),
+        return {**service.overview(),
                 "material_groups": {k:m["group"] for k,m in catalog()["materials"].items()},
                 "engineers": {k:e["display_name"] for k,e in catalog()["engineers"].items()},
                 "blueprints": {k:b["name"] for k,b in catalog()["blueprints"].items()},
-                "effects": {k:e["display_name"] for k,e in catalog()["effects"].items()}, "pilot": service.read(lambda s: signature(s.scope))}
+                "effects": {k:e["display_name"] for k,e in catalog()["effects"].items()}}
     if cmd.action == "options":
         return service.options(cmd.ship_id, cmd.slot_id)
     if cmd.action == "detail":

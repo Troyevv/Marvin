@@ -146,6 +146,9 @@ class Queries:
                 if scope and not immutable_report
                 else {}
             )
+            if mode == "fleet" and scope:
+                ctx["fleet_known"] = bool(db.execute("""SELECT 1 FROM entities WHERE edition=? AND scope=?
+                    AND section='fleet_snapshot' AND quality='known'""", (c["active"], scope)).fetchone())
             view = PageView(binding, scope, dict(c), env, ctx)
             if immutable_report:
                 from .reports import get_report
@@ -195,6 +198,8 @@ class Queries:
     def response(mode, view, rows, following):
         env, ctx, scope = view.envelope, view.context, view.scope
         limitations = []
+        if mode == "fleet" and not ctx.get("fleet_known"):
+            limitations.append("open_shipyard_for_stored_ships")
         if not rows:
             limitations.append("no_matching_observations")
         if not env["up_to_date"]:

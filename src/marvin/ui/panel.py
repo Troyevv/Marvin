@@ -576,7 +576,11 @@ class RuntimePanel(QObject):
             value = future.result()
         except Exception as exc:
             if key.startswith("engineering-"):
-                messages = {"conflict": "Данные изменились. Обновите план и повторите действие.",
+                from marvin.edgpt.engineering import ERRORS
+                messages = {**ERRORS, "source_unavailable": "Включите EDGPT и проверьте состояние сборщика.",
+                            "permission_denied": "Разрешение отозвано. Проверьте права EDGPT.",
+                            "stale_cursor": "Сведения изменились. Обновите план.",
+                            "conflict": "Данные изменились. Обновите план и повторите действие.",
                             "timeout": "Срок подтверждения истёк.", "not_found": "План или корабль не найден."}
                 callback({"error": messages.get(str(exc), "Проверьте доступность EDGPT и данные инженерной цели.")})
                 return

@@ -1,5 +1,8 @@
 """Gateway adapters. A local decision is bound to the exact Store mutation."""
 import asyncio
+import logging
+
+from marvin.mcp.results import call_id
 
 from marvin.mcp.probe import Key, READ, WRITE, Result, result
 from ..outfitting import engineering_slot_label
@@ -39,6 +42,9 @@ def confirmation(intent):
              "Прежние цели", targets(before), "После подтверждения", targets(p),
              "Фокус HUD: " + (intent["old_focus"] or "—") + " → " + (intent["focus"] or "—"),
              budget["next_action"]]
+    if not budget["exact"]:
+        lines.append("Частичный расчёт. Резерв учитывает только известную потребность."
+                     if budget["materials"] else "Стоимость пока неизвестна.")
     for r in budget["materials"]:
         mat = r["material_id"]
         lines.append(f"{r['name']} · нужно {r['needed']} · доступно {r['available'] if r['available'] is not None else 'неизвестно'}"
@@ -50,7 +56,17 @@ def confirmation(intent):
     return {"title": ACTIONS[intent["op"]], "details": "\n".join(lines)}
 
 
+def plan_result(data):
+    response = result(data, "EDGPT")
+    if not data.exact or data.deficit is None:
+        response.meta.completeness = "partial"
+        response.meta.limitations.append("engineering_budget_partial" if not data.exact else "materials_unknown")
+    return response
+
+
 def register(gateway, module):
+    from . import ERRORS
+    gateway.errors.update(ERRORS)
     service = module.engineering
 
     @gateway.guarded("edgpt_game", annotations=READ)
@@ -68,22 +84,38 @@ def register(gateway, module):
     @gateway.guarded("edgpt_game", annotations=READ)
     async def edgpt_get_engineering_plan(plan_id: Short, section: Section = "configuration",
                                          cursor: Cursor | None = None, limit: Limit = 20) -> Result[Details]:
-        """Read a plan with configuration, material counts, progress or decision history in the current commander/save. Counts are individual units. Null stock/deficit is unknown. exact=false means needed is a partial sum. Repeat the same query with next_cursor. Requires edgpt_game."""
-        return result(Details(**await asyncio.to_thread(service.detail, plan_id, section, cursor, limit)), "EDGPT")
+        """Read a plan with configuration, material counts, progress or decision history in the current commander/save. Counts are individual units. Null stock, needed or deficit means unknown. With exact=false, numeric needed and row deficits cover known requirements only. Progress distinguishes matching blueprint and full grade quality from effect evidence. Null effect_complete means unverified. Read reasons and next_action. Repeat the same query with next_cursor. Requires edgpt_game."""
+        return plan_result(Details(**await asyncio.to_thread(service.detail, plan_id, section, cursor, limit)))
 
     @gateway.guarded(WRITE_GRANT, annotations=WRITE.model_copy(update={"destructiveHint":True}))
     async def edgpt_change_engineering_plan(idempotency_key: Key, change: Change) -> Result[Receipt]:
-        """Propose one local change to a Live engineering plan. Requires edgpt_game and edgpt_engineering_plan_write and one local decision. Create defaults to a draft. For immediate activation set activate=true. To select also set select_for_guidance=true and expected_focus_revision from list. edit_targets replaces all targets. Use expected_revision from details. Pause holds reserve, release_reserve releases a paused plan's allocation, resume rechecks it, cancel releases it. Retry identical body and key after lost response. Re-read on conflict. Denial, timeout or revoked permission leaves the plan intact. Never changes the game or navigation."""
+        """Propose one local change to a Live engineering plan. Requires edgpt_game and edgpt_engineering_plan_write and one local decision. Create defaults to a draft. For immediate activation set activate=true. To select also set select_for_guidance=true and expected_focus_revision from list. edit_targets replaces all targets. Use expected_revision from details. Pause holds reserve, release_reserve releases a paused plan's allocation, resume rechecks it, cancel releases it. Retry identical body and key after lost response. Re-read on conflict. Denial, timeout or revoked permission leaves the plan intact. Low rank can yield an active plan with a partial reserve. Null needed means unknown. engineering_unverified requires a fresh loadout or engineer access, engineering_inventory_unknown requires Materials. Wait for engineering_rebuilding to finish. engineering_consent_unavailable means check the local Marvin panel. Never changes the game or navigation."""
         probe = gateway.probe
         epoch = probe.check(WRITE_GRANT)
         def authorize():
             probe.check("edgpt_game", epoch)
             probe.check(WRITE_GRANT, epoch)
+        stage = "prepare"
         def approve(intent):
+            nonlocal stage
+            stage = "consent"
             payload = confirmation(intent)
             if len(payload["details"].encode()) > 12000:
                 raise ValueError("edgpt_response_too_large")
-            probe.window.call(WRITE_GRANT, epoch, payload)
-        output = await asyncio.to_thread(service.change, idempotency_key, change, authorize, approve)
-        authorize()
-        return result(Receipt(**output), "EDGPT")
+            try:
+                probe.window.call(WRITE_GRANT, epoch, payload)
+            except ValueError as exc:
+                if str(exc) == "source_unavailable":
+                    raise ValueError("engineering_consent_unavailable") from exc
+                raise
+            stage = "commit"
+        try:
+            output = await asyncio.to_thread(service.change, idempotency_key, change, authorize, approve)
+            stage = "receipt"
+            authorize()
+            return plan_result(Receipt(**output))
+        except Exception as exc:
+            code = str(exc) if isinstance(exc, ValueError) and str(exc) in gateway.errors else type(exc).__name__
+            logging.getLogger(__name__).warning("Engineering request=%s op=%s stage=%s error=%s",
+                                                call_id.get(), change.op, stage, code)
+            raise

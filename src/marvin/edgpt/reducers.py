@@ -31,7 +31,7 @@ class GameEvent:
 
     def continues_save(self, old, data):
         """Only join ordinary logins from the same ordered Journal source."""
-        if self.action not in {"Commander", "LoadGame"} or not old["epoch"]:
+        if not old["epoch"]:
             return False
         previous = self.db.execute(
             "SELECT source,generation,event,source_time FROM observations WHERE seq=?",
@@ -49,6 +49,8 @@ class GameEvent:
             return False
         if not old["epoch"].startswith("unconfirmed/"):
             return True
+        if self.action not in {"Commander", "LoadGame"}:
+            return False
         if previous["generation"] == self.row["generation"] and self.action == "LoadGame":
             return previous["event"] is not None
         if previous["event"] != "Shutdown" or not previous["source_time"] or not self.row["source_time"]:

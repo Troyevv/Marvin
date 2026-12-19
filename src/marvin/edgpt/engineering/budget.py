@@ -135,69 +135,100 @@ def candidates(blueprint, engineers):
     ]
 
 
-def evaluate(target, slot, engineers):
+def assess(target, slot, engineers):
+    """Separate evidence of completion, activation safety and cost precision."""
     data = catalog()
-    blocked = []
-    cost = Counter()
-    family, reason = family_for(slot)
-    blueprint = family.get("blueprints", {}).get(target["blueprint_id"])
-    item = slot.get("Item", "").lower()
-    if not slot or item != target["expected_module_symbol"].lower():
-        blocked.append("Оснащение слота изменилось или ещё не наблюдалось")
-    if not blueprint:
-        blocked.append(reason or "Совместимость этого модуля и чертежа не подтверждена")
-    if blocked:
-        return cost, blocked, None
+    cost, reasons = Counter(), []
     current = slot.get("Engineering") or {}
     effect = current.get("ExperimentalEffect")
     wanted = target.get("experimental_effect_id", effect)
-    if wanted and wanted not in family["effects"]:
-        blocked.append("Совместимость экспериментального эффекта не подтверждена")
-    if effect and not wanted:
-        blocked.append("Для снятия эффекта требуется проверка в игре")
-    same = current.get("BlueprintName", "").lower() == target["blueprint_id"].lower()
-    if current and not same:
-        blocked.append("Замена текущего чертежа требует сверки затрат")
-    level = current.get("Level") if same else 0
-    quality = current.get("Quality") if same else None
     grade = target["grade"]
-    if not blueprint["grades"][grade - 1]:
-        blocked.append(f"Чертёж недоступен на уровне G{grade}")
-    if same and (type(level) is not int or not 1 <= level <= 5):
-        blocked.append("Неизвестен текущий уровень")
-    if effect and effect not in family["effects"]:
-        blocked.append("Установлен нестандартный экспериментальный эффект")
+    level = current.get("Level")
+    quality = current.get("Quality")
+    same = str(current.get("BlueprintName")).casefold() == target["blueprint_id"].casefold()
+    known_level = type(level) is int and 1 <= level <= 5
+    full = type(quality) in (int, float) and quality == 1
+    # A missing effect on a finished grade cannot prove absence. A new
+    # unmodified module has no effect, and omission in the goal means retain.
+    unknown_effect = ("experimental_effect_id" in target and effect is None and current
+                      and ("ExperimentalEffect" in current or level == grade))
+    evidence = dict(current_grade=level if known_level else None,
+                    current_blueprint=current.get("BlueprintName"),
+                    current_quality=quality if type(quality) in (int, float) and 0 <= quality <= 1 else None,
+                    current_effect=effect, grade_complete=same and level == grade and known_level and full,
+                    effect_complete=None if unknown_effect else wanted == effect,
+                    complete=False, plannable=False, reasons=reasons, engineer=None)
+    family, reason = family_for(slot)
+    blueprint = family.get("blueprints", {}).get(target["blueprint_id"])
+    if str(slot.get("Item")).casefold() != target["expected_module_symbol"].casefold():
+        reasons.append("Оснащение слота изменилось или ещё не наблюдалось")
+    elif not blueprint:
+        reasons.append(reason or "Совместимость этого модуля и чертежа не подтверждена")
+    elif not blueprint["grades"][grade - 1]:
+        reasons.append(f"Чертёж недоступен на уровне G{grade}")
+    elif wanted and wanted not in family["effects"]:
+        reasons.append("Совместимость экспериментального эффекта не подтверждена")
+    elif effect and effect not in family["effects"]:
+        reasons.append("Установлен нестандартный экспериментальный эффект")
+    elif current and not same:
+        reasons.append("Замена текущего чертежа требует сверки затрат")
+    elif same and not known_level:
+        reasons.append("Неизвестен текущий уровень")
+    elif same and level > grade:
+        reasons.append("Целевой уровень ниже текущего")
+    if reasons:
+        return cost, evidence
+    if evidence["grade_complete"] and evidence["effect_complete"]:
+        evidence.update(complete=True, plannable=True)
+        return cost, evidence
+
+    level = level if same else 0
     options = candidates(blueprint, engineers)
-    if wanted != effect and wanted in family["effects"]:
-        options = [e for e in options if e["name"] in family["effects"][wanted]["engineers"]]
+    if unknown_effect:
+        reasons.append("Эффект не подтверждён. Сверьте оснащение в игре")
+    elif wanted and wanted != effect:
+        recipe = family["effects"][wanted]
+        cost.update(recipe["ingredients"])
+        options = [e for e in options if e["name"] in recipe["engineers"]]
+    elif effect and not wanted:
+        reasons.append("Для снятия эффекта требуется проверка в игре")
+    if same and not full:
+        reasons.append("Качество текущего уровня неполное или неизвестно. Сверьте оснащение в игре")
     if target.get("engineer"):
         options = [e for e in options if e["name"] == target["engineer"]]
     eligible = [e for e in options if e["max_grade"] >= grade and e["access"] == "Unlocked"]
     engineer = max(eligible, key=lambda e: e["rank"] or 0, default=None)
+    evidence["engineer"] = engineer
+    rank = engineer and engineer["rank"]
     if not engineer:
-        blocked.append("Доступ к подходящему инженеру не подтверждён")
-    if blocked:
-        return cost, blocked, engineer
-    if same and level > grade:
-        return cost, ["Целевой уровень ниже текущего"], engineer
-    if wanted and wanted != effect:
-        cost.update(family["effects"][wanted]["ingredients"])
-    if same and (type(quality) not in (int, float) or quality != 1):
-        blocked.append("Степень улучшения текущего уровня неполная или неизвестна. Точный остаток материалов требует сверки.")
-    if grade > level:
-        rank = engineer["rank"]
-        if type(rank) is not int or not 1 <= rank <= 5:
-            blocked.append("Норма попыток для текущего ранга не подтверждена")
-        elif grade > rank:
-            blocked.append("Для целевого уровня потребуется повышение ранга инженера")
-        elif rank < 5 and grade - level > 1:
-            blocked.append("Расход следующих уровней зависит от повышения репутации в процессе")
+        reasons.append("Доступ к подходящему инженеру не подтверждён")
+    elif type(rank) is not int or not 1 <= rank <= 5:
+        reasons.append("Норма попыток для текущего ранга не подтверждена")
+
+    # The catalogue gives full-grade norms. Future ranks may change, so
+    # reserve only their guaranteed minimum, never a guessed final cost.
+    norms = data["rules"]["full_grade_attempts_by_rank"]
+    variable = not engineer or type(rank) is not int or not 1 <= rank <= 5
+    for g in range(level + 1, grade + 1):
+        recipe = blueprint["grades"][g - 1]
+        if not recipe:
+            reasons.append(f"Нет проверенного рецепта G{g}")
+            continue
+        if target["blueprint_id"] == "GuardianModule_Sturdy":
+            count = 1
+        elif variable or g > rank or (g > level + 1 and rank < 5):
+            count = min(row[g - 1] for row in norms.values())
         else:
-            for g in range(level + 1, grade + 1):
-                if blueprint["grades"][g - 1] is None:
-                    blocked.append(f"Нет проверенного рецепта G{g}")
-                    continue
-                count = (1 if target["blueprint_id"] == "GuardianModule_Sturdy" else
-                         data["rules"]["full_grade_attempts_by_rank"][str(rank)][g - 1])
-                cost.update({k: v * count for k, v in blueprint["grades"][g - 1].items()})
-    return cost, blocked, engineer
+            count = norms[str(rank)][g - 1]
+        cost.update({k: v * count for k, v in recipe.items()})
+    evidence["plannable"] = not reasons
+    if not variable and grade > rank:
+        reasons.append(f"Повысьте ранг инженера до G{grade}. Указана минимальная потребность")
+    elif not variable and rank < 5 and grade - level > 1:
+        reasons.append("Расход следующих уровней зависит от повышения репутации в процессе")
+    return cost, evidence
+
+
+def evaluate(target, slot, engineers):
+    cost, evidence = assess(target, slot, engineers)
+    return cost, evidence["reasons"], evidence["engineer"]

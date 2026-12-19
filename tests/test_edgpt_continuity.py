@@ -141,3 +141,111 @@ class ContinuityTests(unittest.TestCase):
         self.assertEqual(self.plans.listing()["plans"], [])
         self.login(3, ("Commander", dict(FID="F-other", Name="Test")))
         self.assertEqual(self.plans.listing()["plans"], [])
+
+    def test_recover_v7_namespaces_then_late_reset_splits_without_copy(self):
+        from unittest.mock import patch
+        self.observe(("Shutdown", {}))
+        self.tick += 20
+        # Simulate the published per-session reducer before upgrading.
+        with patch("marvin.edgpt.reducers.GameEvent.continues_save", return_value=False):
+            self.login(1, COMMANDER, LOAD, LOOK, ("EngineerProgress", dict(Engineers=[dict(NEMO, Rank=5)])),
+                       ("Materials", dict(Raw=[], Encoded=[], Manufactured=[dict(Name="mechanicalcomponents", Count=10)])))
+            create = self.command.model_copy(update=dict(activate=True, select_for_guidance=True, expected_focus_revision=0))
+            receipt = self.change(create)
+            self.observe(("Shutdown", {}))
+            self.login(2, COMMANDER, LOAD, LOOK)
+            self.assertEqual(self.plans.listing()["plans"], [])
+        self.store.run(lambda db: db.execute("UPDATE projection_control SET version=7"))
+        self.store.backup(self.root / "backup.sqlite")
+        self.store.close()
+        self.restart()
+        self.observe(("Location", dict(StarSystem="Test")))
+        pid = receipt["plan_id"]
+        for _ in range(2):
+            self.assertEqual(self.change(create), receipt)
+            self.assertEqual(self.plans.listing()["focused_plan_id"], pid)
+            self.assertEqual(len(self.plans.listing()["plans"]), 1)
+            self.assertEqual(self.plans.detail(pid, "history")["history"][0]["reserve"]["mechanicalcomponents"],10)
+            rebuild(self.store)
+        self.change(Transition(op="pause", plan_id=pid, expected_revision=1), "pause")
+        self.assertEqual(len(self.plans.detail(pid, "history")["history"]), 2)
+        self.assertIsNone(self.plans.listing()["focused_plan_id"])
+        # Late, previously unseen reset between the first and second journals.
+        (self.root / "Journal.late.log").write_text(journal([HEADER, ("NewCommander",COMMANDER[1]), LOAD], 15))
+        self.observe(("Location", dict(StarSystem="Test")))
+        self.assertEqual(len(self.plans.listing()["plans"]), 1)
+        self.assertEqual(len(self.plans.ships()), 1)
+        self.assertIsNone(self.plans.listing()["focused_plan_id"])
+        with self.game.read() as (db, c):
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM engineering_plans").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM engineering_receipts").fetchone()[0], 2)
+            self.assertEqual(db.execute("PRAGMA quick_check").fetchone()[0], "ok")
+
+    def test_ship_change_sale_and_fleet_pagination(self):
+        from marvin.edgpt.queries import Queries
+        self.change(self.command)
+        self.observe(("ShipyardSwap", dict(ShipID=22, ShipType="anaconda", StoreShipID=15,
+                                            StoreOldShip="python_nx")), ("Shutdown", {}))
+        self.login(1, COMMANDER, ("LoadGame", dict(LOAD[1], ShipID=22, Ship="anaconda")),
+                   ("StoredModules", dict(Items=[dict(StorageSlot=i, Name="item") for i in range(80)])))
+        self.assertEqual({s["ship_id"]:s["current"] for s in self.plans.ships()}, {"15":False,"22":True})
+        self.assertEqual(len(self.plans.listing()["plans"]), 1)
+        q = Queries(self.game)
+        cursor, rows = None, []
+        while True:
+            page = q.page("fleet", "", cursor, 17, view="current")
+            rows += page["rows"]
+            cursor = page["next_cursor"]
+            if not cursor:
+                break
+        self.assertEqual(len([r for r in rows if r["kind"]=="stored_modules"]), 80)
+        self.assertEqual([r["key"] for r in rows if r["kind"]=="fleet"], ["15"])
+        self.assertTrue(self.plans.options("15", SLOTS[0]["Slot"])["options"])
+        self.observe(("ShipyardSell", dict(SellShipID=15)))
+        self.assertFalse(self.plans.options("15", SLOTS[0]["Slot"])["options"])
+        self.assertEqual(len(self.plans.listing()["plans"]), 1)
+
+    def test_unknown_effect_and_observed_completion_release_focus_once(self):
+        active = self.change(self.command.model_copy(update=dict(
+            activate=True, select_for_guidance=True, expected_focus_revision=0)))
+        self.fitted(Quality=1.)
+        pid = active["plan_id"]
+        d = self.plans.detail(pid, "progress")
+        self.assertIsNone(d["needed"])
+        self.assertTrue(all(p["grade_complete"] and p["effect_complete"] is None for p in d["progress"]))
+        self.assertEqual(d["plan"]["status"], "active")
+        self.observe(("EngineerProgress", dict(Engineers=[])))
+        self.fitted(Quality=1., ExperimentalEffect=EFFECT)
+        for _ in range(2):
+            d = self.plans.detail(pid, "progress")
+            self.assertEqual((d["plan"]["status"], d["plan"]["revision"]), ("completed", 1))
+            self.assertFalse(d["plan"]["reserve_held"])
+            self.assertEqual(self.plans.listing()["focus_revision"], 2)
+            self.assertIsNone(self.plans.listing()["focused_plan_id"])
+            rebuild(self.store)
+
+    def test_missing_shutdown_other_world_and_anonymous_clear(self):
+        self.change(self.command)
+        self.login(1, COMMANDER, LOAD)
+        self.assertEqual(self.plans.listing()["plans"], [])
+        self.observe(("Shutdown", {}))
+        self.login(2, COMMANDER, LOAD, header=("Fileheader", dict(gameversion="3.8.1")))
+        self.assertEqual(json.loads(self.game.scopes()["sessions"][0]["scope"])[0], "legacy")
+        with self.assertRaisesRegex(ValueError, "engineering_live_required"):
+            self.plans.listing()
+        self.login(3, COMMANDER, LOAD, LOOK)
+        self.change(self.command, "before-reset")
+        self.observe(("ClearSavedGame", {}))
+        self.login(4, COMMANDER, LOAD, LOOK)
+        self.assertEqual(self.plans.listing()["plans"], [])
+
+    def test_consent_rechecks_session_and_ignores_unrelated_events(self):
+        def approve(_):
+            self.observe(("Location", dict(StarSystem="Test")))
+        self.plans.change("one", self.command, lambda: None, approve)
+        def relog(_):
+            self.observe(("Shutdown", {}))
+            self.login(1, COMMANDER, LOAD, LOOK)
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            self.plans.change("two", self.command, lambda: None, relog)
+        self.assertEqual(len(self.plans.listing()["plans"]), 1)

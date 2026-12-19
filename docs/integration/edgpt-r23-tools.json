@@ -4495,7 +4495,7 @@
     },
     "edgpt_get_engineering_plan": {
       "name": "edgpt_get_engineering_plan",
-      "description": "Read a plan with configuration, material counts, progress or decision history in the current commander/save. Counts are individual units. Null stock/deficit is unknown. exact=false means needed is a partial sum. Repeat the same query with next_cursor. Requires edgpt_game.",
+      "description": "Read a plan with configuration, material counts, progress or decision history in the current commander/save. Counts are individual units. Null stock, needed or deficit means unknown. With exact=false, numeric needed and row deficits cover known requirements only. Progress distinguishes matching blueprint and full grade quality from effect evidence. Null effect_complete means unverified. Read reasons and next_action. Repeat the same query with next_cursor. Requires edgpt_game.",
       "inputSchema": {
         "properties": {
           "plan_id": {
@@ -4625,8 +4625,16 @@
                 "type": "array"
               },
               "needed": {
-                "title": "Needed",
-                "type": "integer"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Known units only when exact is false. Null means no reliable amount.",
+                "title": "Needed"
               },
               "deficit": {
                 "anyOf": [
@@ -5136,6 +5144,54 @@
                 ],
                 "title": "Current Effect"
               },
+              "current_blueprint": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Current Blueprint"
+              },
+              "current_quality": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Observed grade quality from 0 to 1, null if unknown.",
+                "title": "Current Quality"
+              },
+              "grade_complete": {
+                "title": "Grade Complete",
+                "type": "boolean"
+              },
+              "effect_complete": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "True when satisfied or no change requested. Null when unverified.",
+                "title": "Effect Complete"
+              },
+              "complete": {
+                "title": "Complete",
+                "type": "boolean"
+              },
+              "plannable": {
+                "description": "Slot permits planning. Rank or stock can still limit execution.",
+                "title": "Plannable",
+                "type": "boolean"
+              },
               "reasons": {
                 "items": {
                   "type": "string"
@@ -5151,6 +5207,12 @@
               "engineer",
               "current_grade",
               "current_effect",
+              "current_blueprint",
+              "current_quality",
+              "grade_complete",
+              "effect_complete",
+              "complete",
+              "plannable",
               "reasons"
             ],
             "title": "Progress",
@@ -5280,7 +5342,7 @@
     },
     "edgpt_change_engineering_plan": {
       "name": "edgpt_change_engineering_plan",
-      "description": "Propose one local change to a Live engineering plan. Requires edgpt_game and edgpt_engineering_plan_write and one local decision. Create defaults to a draft. For immediate activation set activate=true. To select also set select_for_guidance=true and expected_focus_revision from list. edit_targets replaces all targets. Use expected_revision from details. Pause holds reserve, release_reserve releases a paused plan's allocation, resume rechecks it, cancel releases it. Retry identical body and key after lost response. Re-read on conflict. Denial, timeout or revoked permission leaves the plan intact. Never changes the game or navigation.",
+      "description": "Propose one local change to a Live engineering plan. Requires edgpt_game and edgpt_engineering_plan_write and one local decision. Create defaults to a draft. For immediate activation set activate=true. To select also set select_for_guidance=true and expected_focus_revision from list. edit_targets replaces all targets. Use expected_revision from details. Pause holds reserve, release_reserve releases a paused plan's allocation, resume rechecks it, cancel releases it. Retry identical body and key after lost response. Re-read on conflict. Denial, timeout or revoked permission leaves the plan intact. Low rank can yield an active plan with a partial reserve. Null needed means unknown. engineering_unverified requires a fresh loadout or engineer access, engineering_inventory_unknown requires Materials. Wait for engineering_rebuilding to finish. engineering_consent_unavailable means check the local Marvin panel. Never changes the game or navigation.",
       "inputSchema": {
         "properties": {
           "idempotency_key": {
@@ -5811,8 +5873,16 @@
                 "type": "boolean"
               },
               "needed": {
-                "title": "Needed",
-                "type": "integer"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Known units only when exact is false. Null means no reliable amount.",
+                "title": "Needed"
               },
               "exact": {
                 "title": "Exact",
@@ -7482,7 +7552,7 @@
     },
     "edgpt_get_engineering_plan": {
       "plan_id": "from_list",
-      "section": "materials"
+      "section": "progress"
     },
     "edgpt_change_engineering_plan": {
       "idempotency_key": "example-cmd-42",

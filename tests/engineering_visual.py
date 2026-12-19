@@ -74,6 +74,36 @@ def verify_shared_balance(window, page, plans, collector, store, path):
     check(["5", "16", "0", "16", "0"])
 
 
+def verify_partial(window, page, plans, collector, store, path, output, profile):
+    def observe(events, start):
+        with (path / "Journal.fixture.log").open("a", encoding="utf-8") as file:
+            file.write(journal(events, start))
+        while collector.tick(0):
+            pass
+        while store.run(advance):
+            pass
+        page.overview()
+        QTest.qWait(180)
+        assert not page.property("error"), page.property("error")
+
+    # The second ship remains selected. Its full grade has no effect evidence.
+    observed = dict(MODULES[1], Engineering=dict(BlueprintName="FSD_LongRange", Level=5, Quality=1))
+    observe([("EngineerProgress", dict(Engineers=[]))], 60)
+    status = item(window, "engineeringMaterialStatus")
+    assert "Доступ" in status.property("text"), status.property("text")
+    assert page.property("detail")["needed"] > 0
+    assert window.grabWindow().save(str(output/f"{profile}-engineering-partial.png"))
+    observe([("Loadout", dict(Ship="python_nx", ShipID=43, Modules=[observed]))], 61)
+    assert page.property("detail")["needed"] is None
+    assert "Эффект" in status.property("text")
+    assert window.grabWindow().save(str(output/f"{profile}-engineering-unknown.png"))
+    observed["Engineering"]["ExperimentalEffect"] = "special_fsd_heavy"
+    observe([("Loadout", dict(Ship="python_nx", ShipID=43, Modules=[observed]))], 62)
+    assert page.property("detail")["plan"]["status"] == "completed"
+    assert "подтверждено" in status.property("text")
+    assert window.grabWindow().save(str(output/f"{profile}-engineering-complete.png"))
+
+
 def capture(profile, output, reference=None):
     app = QApplication.instance() or QApplication([])
     output.mkdir(parents=True, exist_ok=True)
@@ -183,6 +213,7 @@ def capture(profile, output, reference=None):
                 window.setProperty("availableWidth",1140)
                 window.setProperty("availableHeight",820)
                 verify_shared_balance(window, page, panel.plans, collector, store, path)
+                verify_partial(window, page, panel.plans, collector, store, path, output, profile)
                 assert not [m for m in messages if "ReferenceError" in m or "TypeError" in m or "Binding loop" in m],messages
             finally:
                 qInstallMessageHandler(old)
