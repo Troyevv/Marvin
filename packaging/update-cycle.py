@@ -389,8 +389,13 @@ def blocked_restarts(lab, status, checksum):
                            "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as child:
         try:
             outsider = witness("unrelated", child.pid)
-            restart(lab)
-            op = deferred(status, checksum, previous, outsider)
+            preparation, = tx.WORK.glob("*/preparing")
+            dll = preparation.parent / "runner/python/DLLs/_bz2.pyd"
+            with dll.open("rb"):
+                restart(lab)
+                op = deferred(status, checksum, previous, outsider)
+                assert dll.exists() and (preparation.parent / "rolled-back").exists()
+                evidence_event("ready-with-locked-runner", transaction=preparation.parent.name)
             assert any(row["pid"] == child.pid and row["role"] == "unknown" for row in op["blockers"])
             assert child.poll() is None
         finally:

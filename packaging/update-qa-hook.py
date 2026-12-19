@@ -467,6 +467,7 @@ if __name__ == "__main__":
     copy = 'shutil.copytree(CURRENT, txn / "runner",'
     assert source.count(copy) == source.count('def prepare(release, port):') == 1
     source = source.replace(copy, 'timed("copy_runner", shutil.copytree, CURRENT, txn / "runner",')
+    source = source.replace('def remove_preparation(other):', 'def remove_preparation(other):\n    from marvin_update_qa import timed')
     source = source.replace('shutil.rmtree(other)', 'timed("remove_old", shutil.rmtree, other)')
     source = source.replace('def prepare(release, port):', 'def prepare(release, port):\n    from marvin_update_qa import timed')
     path.write_text(source.replace(entry, entry + "\n    from marvin_update_qa import instrument_worker\n    instrument_worker(globals())"),

@@ -405,6 +405,32 @@ def previous_package():
     return path, info
 
 
+def remove_preparation(other):
+    if len(other.name) != 32 or not other.is_dir():
+        return
+    ordinary(other)
+    if (other / "profile").exists():
+        return
+    if (other / "rolled-back").exists():
+        # The restored runtime can prepare again before the old coordinator
+        # exits. Keep the marker until its private runner can be removed.
+        runner = other / "runner"
+        if runner.exists():
+            ordinary(runner)
+            if any(p.info["exe"] and Path(p.info["exe"]).is_relative_to(runner)
+                   for p in psutil.process_iter(["exe"])):
+                return
+            try:
+                shutil.rmtree(runner)
+            except PermissionError as error:
+                if getattr(error, "winerror", None) in {5, 32, 33}:
+                    return
+                raise
+    elif not (other / "preparing").exists():
+        return
+    shutil.rmtree(other)
+
+
 def prepare(release, port):
     prepare_profile(WORK)
     with exclusive(WORK / "install.lock"):
@@ -412,9 +438,7 @@ def prepare(release, port):
             raise UpdateError("Сначала завершите восстановление")
         cleanup_retired()
         for other in WORK.iterdir():
-            if (other.is_dir() and len(other.name) == 32 and not (other / "profile").exists()
-                    and ((other / "preparing").exists() or (other / "rolled-back").exists())):
-                shutil.rmtree(other)
+            remove_preparation(other)
         previous, old = previous_package()
         check_space(WORK, size(PROFILE, profile=True) * 2 + release.unpacked + size(CURRENT))
         txn = WORK / uuid.uuid4().hex

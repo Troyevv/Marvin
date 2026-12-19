@@ -821,6 +821,40 @@ class InterruptedProfileSwitch(unittest.TestCase):
                 self.assertFalse(journal.exists())
 
 
+class RunnerCleanup(unittest.TestCase):
+    def test_locked_rolled_back_runner_survives_until_next_preparation(self):
+        with tempfile.TemporaryDirectory() as root:
+            txn = Path(root) / ("a" * 32)
+            dll = txn / "runner/python/DLLs/_bz2.pyd"
+            dll.parent.mkdir(parents=True)
+            dll.write_bytes(b"mapped")
+            marker = txn / "rolled-back"
+            marker.touch()
+            with dll.open("rb"):
+                if os.name == "nt":
+                    tx.remove_preparation(txn)
+                else:
+                    error = PermissionError(13, "in use", str(dll))
+                    error.winerror = 5
+                    with patch.object(tx.shutil, "rmtree", side_effect=error):
+                        tx.remove_preparation(txn)
+                self.assertTrue(marker.exists() and dll.exists())
+            tx.remove_preparation(txn)
+            self.assertFalse(txn.exists())
+
+    def test_cleanup_keeps_profile_and_propagates_other_errors(self):
+        with tempfile.TemporaryDirectory() as root:
+            txn = Path(root) / ("b" * 32)
+            (txn / "profile").mkdir(parents=True)
+            (txn / "rolled-back").touch()
+            tx.remove_preparation(txn)
+            (txn / "profile").rmdir()
+            error = PermissionError(13, "denied", str(txn / "previous.nupkg"))
+            error.winerror = 5
+            with patch.object(tx.shutil, "rmtree", side_effect=error), self.assertRaises(PermissionError):
+                tx.remove_preparation(txn)
+
+
 class RestartAdmission(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
