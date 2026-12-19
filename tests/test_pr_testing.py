@@ -475,6 +475,13 @@ class AcceptanceTest(unittest.TestCase):
                     self.assertTrue((path / "1").exists())
 
     def test_minimized_supervisor_releases_lock_after_return(self):
+        self.run_window("success")
+
+    def test_launch_error_survives_parent_loss_until_closed(self):
+        self.run_window("failure")
+        self.assertEqual(tx.read(self.root / "Marvin/probe.json")["note"], "retry")
+
+    def run_window(self, result_mode):
         import subprocess
         import sys
 
@@ -483,7 +490,7 @@ class AcceptanceTest(unittest.TestCase):
         (root.parent / "updates").mkdir()
         script = Path(__file__).with_name("pr_session_cycle.py")
         result = subprocess.run([sys.executable, str(script), "marvin"], input=b"0"*64,
-                                env=dict(os.environ, LOCALAPPDATA=str(self.root), TEST_PR_RETURN="1",
+                                env=dict(os.environ, LOCALAPPDATA=str(self.root), TEST_PR_RETURN=result_mode,
                                          QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software"),
                                 capture_output=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -691,3 +698,22 @@ class ReturnCompletion(unittest.TestCase):
         close.assert_not_called()
         panel.review.saved(281, 2, True)
         close.assert_called_once()
+
+    def test_only_success_closes_after_delayed_save(self):
+        from marvin.pr_testing.window import Acceptance
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for restored, error in ((True, False), (True, True), (False, True)):
+            with self.subTest(restored=restored, error=error):
+                panel = Acceptance("token", "marvin", root)
+                close = Mock()
+                panel.closeRequested.connect(close)
+                panel.review.pending[281] = 1
+                panel.review.writing.add(1)
+                panel.finish(("Результат", restored, error))
+                close.assert_not_called()
+                panel.review.saved(281, 1, True)
+                self.assertEqual(close.call_count, int(restored and not error))
+                self.assertEqual(panel.launchFailed, restored and error)
+                self.assertEqual(panel.complete, not panel.launchFailed)
+                self.assertEqual(panel.unconfirmed, not restored)
+                panel.review.close()

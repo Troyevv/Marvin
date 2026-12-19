@@ -344,7 +344,7 @@ def drive_acceptance(namespace):
     mode = (lab / "pr-mode").read_text()
     artifacts.catalog = lambda root: []
     display = panel_type.display
-    candidates = [2, 5] if mode == "switch" else [2]
+    candidates = [2, 5] if mode in ("switch", "retry") else [2]
 
     def select(panel):
         n = candidates.pop(0)
@@ -377,6 +377,11 @@ def drive_acceptance(namespace):
                     time.sleep(.1)
                 raise TimeoutError("busy acceptance")
             QTimer.singleShot(0, lambda: select(panel))
+        elif mode == "retry" and panel.launch_failed and panel.diagnostic and candidates:
+            assert not panel.complete and not panel.unconfirmed
+            assert session.tx.read(session.REPORT)["product_ready"]
+            session.tx.write(lab / "retry.json", dict(pid=os.getpid(), available=True))
+            QTimer.singleShot(0, lambda: select(panel))
         elif text.startswith("Тестовый режим"):
             panel.review.edit(-1, 0, mode)
             profile, = session.ROOT.glob("session-*/profile")
@@ -387,6 +392,10 @@ def drive_acceptance(namespace):
             def proceed():
                 if (lab / "candidate.json").exists():
                     QTimer.singleShot(100, proceed)
+                elif candidates and mode == "retry":
+                    # Stop just the candidate. The supervisor must report the
+                    # failure, restore Stable and admit the next selection.
+                    session.ipc.request(profile, "shutdown")
                 elif candidates:
                     select(panel)
                 else:

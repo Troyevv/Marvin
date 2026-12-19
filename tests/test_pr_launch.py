@@ -18,6 +18,45 @@ class LaunchEnvironment(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, MARVIN_UPDATE_PROBE="old", MARVIN_UPDATE_RETURN="committed",
                                      CONTROL_PLANE_API_KEY="private", KEEP="ok"))
 
+    def test_retry_verifier_is_private_and_bound_to_live_supervisor(self):
+        token = "b"*64
+        with patch.object(session.subprocess, "Popen") as start:
+            session.launch_product(8765, token)
+            digest = start.call_args.kwargs["env"]["MARVIN_PR_RETRY"]
+            self.assertNotIn(token, repr(start.call_args))
+        with patch.dict(os.environ, MARVIN_PR_RETRY=digest):
+            self.assertNotIn("MARVIN_PR_RETRY", session._launch_environment())
+        with (patch.object(session.psutil, "Process") as current, patch.object(session, "QLockFile") as lock,
+              patch.object(session, "_launch_identity", return_value=("owner", 1, 3, False, 8192))):
+            launcher = current.return_value.parent.return_value
+            launcher.exe.return_value = str(tx.CURRENT / "Marvin.exe")
+            supervisor = launcher.parent.return_value
+            supervisor.pid = 93
+            supervisor.exe.return_value = str(session.INSTALLED_PYTHON / "pythonw.exe")
+            supervisor.cmdline.return_value = ["pythonw", "-I", "-m", "marvin.pr_testing.window", "marvin"]
+            lock.return_value.getLockInfo.return_value = (93, "", "")
+            self.assertTrue(session.retry_allowed(token, digest))
+            self.assertFalse(session.retry_allowed("a"*64, digest))
+            supervisor.is_running.return_value = False
+            self.assertFalse(session.retry_allowed(token, digest))
+            supervisor.is_running.return_value = True
+            lock.return_value.getLockInfo.return_value = (94, "", "")
+            self.assertFalse(session.retry_allowed(token, digest))
+
+    def test_retry_is_not_a_panel_token(self):
+        import asyncio
+        from marvin.runtime import Management
+        host = Mock()
+        host.windows.panel_token = "a"*64
+        with patch.object(session, "retry_allowed", return_value=True) as retry:
+            with self.assertRaisesRegex(ValueError, "permission_denied"):
+                asyncio.run(Management.dispatch(host, Mock(op="update_action", panel_token="b"*64)))
+            retry.assert_not_called()
+            host.updates.enabled = False
+            with self.assertRaisesRegex(ValueError, "Нет активного"):
+                asyncio.run(Management.dispatch(host, Mock(op="pr_handoff", panel_token="b"*64)))
+            retry.assert_called_once()
+
     def test_pr_window_candidate_and_return_do_not_inherit_the_update(self):
         proc = Mock(stdin=io.BytesIO(), stdout=io.BytesIO(b"ready\n"))
         proc.poll.return_value = 0

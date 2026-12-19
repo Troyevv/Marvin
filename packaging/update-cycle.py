@@ -323,7 +323,7 @@ def acceptance(lab, mode, status):
     assert (session.ROOT / "session.lock").is_file()
     if mode == "busy":
         return supervisor
-    count = 2 if mode == "switch" else 1
+    count = 2 if mode in ("switch", "retry") else 1
     for _ in range(count):
         receipt = lab / "candidate.json"
         pids = wait("candidate ready", lambda: tx.read(receipt), 180)
@@ -334,7 +334,11 @@ def acceptance(lab, mode, status):
     wait("returned product", lambda: status()["pid"] != previous and status()["ui_pid"], 120)
     wait("receipt", lambda: tx.read(session.REPORT).get("product_ready"), 30)
     report = tx.read(session.REPORT)
-    assert len(report["builds"]) == count
+    if mode == "retry":
+        assert tx.read(lab / "retry.json") == dict(pid=supervisor.pid, available=True)
+        assert [b["artifact"] for b in report["builds"]] == [5]
+    else:
+        assert len(report["builds"]) == count
     evidence_event("returned", mode=mode, report=report)
     assert not session.ACTIVE.exists() and not session.RETURN.exists()
     if mode == "legacy":
@@ -604,7 +608,7 @@ def main():
                 firewall(marker.read_text(encoding="utf-8"), remove=True)
                 (lab / "offline").unlink()
             if candidate == final:
-                for mode in ("first", "switch", "third"):
+                for mode in ("first", "switch", "retry", "third"):
                     acceptance(lab, mode, lambda: status(allow_error=True))
             if candidate == stable:
                 control.write_text("autostart")

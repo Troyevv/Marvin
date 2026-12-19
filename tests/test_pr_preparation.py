@@ -149,6 +149,43 @@ class Preflight(unittest.TestCase):
         self.assertEqual(old.read_bytes(),b"saved")
         self.assertEqual(len(list((old.parent/build.revision).iterdir())),1)
 
+    def test_launch_failure_keeps_catalog_and_retry_uses_fresh_queue(self):
+        import shutil
+        from marvin.pr_testing.window import Acceptance
+        self.declare(7)
+        panel = Acceptance("token", "marvin", self.root)
+        self.addCleanup(panel.review.close)
+        panel.set_rows([dict(build=self.build.model_dump(), canLaunch=True, ready=True)])
+        panel.build = self.build.model_copy(update={"pr": 198})
+        panel.incoming.put(None)
+        close = Mock()
+        panel.closeRequested.connect(close)
+        with session.window_admission():
+            panel.finish(("Ошибка запуска", True, True))
+            self.assertIn("Ошибка запуска", panel.status)
+            self.assertIn("Выберите другую", panel.diagnostic)
+            self.assertTrue(panel.launchFailed)
+            self.assertFalse(panel.running or panel.busy or panel.complete)
+            close.assert_not_called()
+            with self.assertRaises(tx.AcceptanceBusy), tx.exclude_acceptance():
+                self.fail("update admitted with launch error open")
+
+            def prepare(build, root, target, notify, **kwargs):
+                shutil.copytree(self.bundle, target)
+            with (patch.object(artifacts, "prepare", side_effect=prepare), patch.object(artifacts, "recheck"),
+                  patch.object(panel, "background", side_effect=lambda fn: fn()), patch.object(session, "run_session") as run):
+                panel.validated.emit((panel.build, self.bundle, False, None))
+                run.assert_not_called()
+                panel.accept(0)
+                self.assertTrue(panel.ready)
+                run.assert_not_called()
+                panel.confirm()
+                run.assert_called_once()
+                self.assertEqual(run.call_args.args[0][0], self.build)
+                self.assertTrue(run.call_args.args[1].empty())
+                close.assert_called_once()
+        self.assertFalse((session.ROOT / "session.lock").exists())
+
     def test_failed_return_and_manual_verification(self):
         from marvin.pr_testing.window import Acceptance
         panel = Acceptance("token","marvin",self.root)

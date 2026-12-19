@@ -119,6 +119,7 @@ class Management:
         self.active_requests = 0
         self.probe_nonce = None
         self.pr_exit = None
+        self.pr_retry = os.environ.pop("MARVIN_PR_RETRY", None)
         self.update_exit = None
         self.active = asyncio.Lock()
         self.transitions = {}
@@ -694,11 +695,13 @@ class Management:
         return status
 
     async def dispatch(self, cmd):
-        if getattr(cmd, "panel_token", None) is not None and (
-            not self.windows.is_alive()
-            or not secrets.compare_digest(cmd.panel_token, self.windows.panel_token)
-        ):
-            raise ValueError("permission_denied")
+        if getattr(cmd, "panel_token", None) is not None:
+            if not self.windows.is_alive():
+                raise ValueError("permission_denied")
+            if not secrets.compare_digest(cmd.panel_token, self.windows.panel_token):
+                from .pr_testing.session import retry_allowed
+                if cmd.op != "pr_handoff" or not retry_allowed(cmd.panel_token, self.pr_retry):
+                    raise ValueError("permission_denied")
         if cmd.op.startswith("codex_"):
             codex = self.registry.modules.get("codex")
             if not hasattr(codex, "connection_view"):

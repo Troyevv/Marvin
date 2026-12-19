@@ -46,13 +46,13 @@ class Acceptance(QObject):
         self.live = None
         self.last_stage = ""
         self.received = self.total = 0
-        self.return_failed = False
+        self.launch_failed = self.return_failed = False
         self.unsaved_report = None
         self.sequence = 0
         self.threads = []
         self.listed.connect(self.set_rows)
         self.prepared.connect(self.offer)
-        self.validated.connect(self.switch)
+        self.validated.connect(self.switch_validated)
         self.progress.connect(self.download)
         self.message.connect(self.display)
         self.failed.connect(self.failure)
@@ -73,6 +73,7 @@ class Acceptance(QObject):
     ready = Property(bool, lambda s: s.pending is not None, notify=changed)
     caution = Property(str, lambda s: s.warning, notify=changed)
     diagnostic = Property(str, lambda s: s.details, notify=changed)
+    launchFailed = Property(bool, lambda s: s.launch_failed, notify=changed)
     unconfirmed = Property(bool, lambda s: s.return_failed, notify=changed)
     downloaded = Property(float, lambda s: s.received, notify=changed)
     length = Property(float, lambda s: s.total, notify=changed)
@@ -160,7 +161,7 @@ class Acceptance(QObject):
 
     @Slot(object)
     def set_rows(self, rows):
-        if self.ended:
+        if self.ended or self.launch_failed and not self.loading:
             return
         if isinstance(rows, tuple):
             rows, loaded = rows
@@ -277,6 +278,12 @@ class Acceptance(QObject):
         self.background(validate)
 
     @Slot(object)
+    def switch_validated(self, selection):
+        # A previous validation may finish after the candidate crashed.
+        if self.pending and self.pending[:2] == selection[:2]:
+            self.switch(selection)
+
+    @Slot(object)
     def switch(self, selection):
         if self.ended:
             return
@@ -305,6 +312,8 @@ class Acceptance(QObject):
             self.incoming.put(selection)
         else:
             self.running = True
+            self.launch_failed = False
+            self.incoming = queue.Queue()
             def supervise():
                 try:
                     session.run_session(selection, self.incoming, self.token, self.message.emit)
@@ -325,15 +334,17 @@ class Acceptance(QObject):
         if self.transfer:
             self.transfer.cancel()
         self.transfer = self.pending = None
-        self.running, self.ended, self.loading = False, True, False
+        self.running = self.loading = False
+        self.launch_failed = restored and error
         self.return_failed = not restored
+        self.ended = not self.launch_failed
         self.review.stop()
         self.build = self.live or self.build
         self.active_build = self.warning = self.details = ""
         if error:
             if restored:
                 self.note = self.last_stage or self.note
-                text += " Рабочий Marvin доступен."
+                text += " Рабочий Marvin доступен. Выберите другую сборку или закройте окно для обновления."
                 self.explain("Запуск теста", text, "Выберите другую сборку в окне приёмки.")
             elif self.unsaved_report is not None:
                 text = "Не удалось сохранить отчёт. Проверьте доступ к папке приёмки и повторите проверку возврата."
@@ -346,7 +357,7 @@ class Acceptance(QObject):
     @Slot()
     def close_if_saved(self):
         # A failed write stays pending until the existing retry succeeds.
-        if self.ended and not self.return_failed and not self.review.pendingSave:
+        if self.ended and not self.return_failed and not self.launch_failed and not self.review.pendingSave:
             self.closeRequested.emit()
 
     @Slot()
@@ -399,7 +410,7 @@ def main():
             # ordinary update. During handoff the supervisor must outlive it.
             parent = psutil.Process(os.getppid())
             lifetime = QTimer(app)
-            lifetime.timeout.connect(lambda: app.quit() if not panel.running and not panel.ended and not parent.is_running() else None)
+            lifetime.timeout.connect(lambda: app.quit() if not panel.running and not panel.ended and not panel.launch_failed and not parent.is_running() else None)
             lifetime.start(4000)
             def ready():
                 reply("ready")
