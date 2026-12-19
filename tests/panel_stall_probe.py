@@ -1,0 +1,206 @@
+"""Issue 280. Run in a fresh process. Only disposable peers and synthetic data."""
+import argparse
+import asyncio
+import json
+import math
+import multiprocessing as mp
+import platform
+import sys
+import tempfile
+import time
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from PySide6 import __version__
+from PySide6.QtCore import QCoreApplication, QEventLoop, QTimer, Qt
+from marvin.core import ipc
+from marvin.mcp.access import LocalAccess
+
+clock = time.monotonic
+
+
+def summary(values):
+    ordered = sorted(values)
+    return dict(n=len(values), **{key: round(ordered[math.ceil(p*len(values))-1], 3)
+                for key, p in (("p50", .5), ("p95", .95), ("p99", .99), ("max", 1))},
+                over250=sum(x > 250 for x in values), over1000=sum(x > 1000 for x in values))
+
+
+def hold(access, pipe):
+    with access.lock:
+        pipe.send(True)
+        time.sleep(1.5)
+
+
+def peer(profile, control):
+    import pysqlite3 as sql
+    from marvin.core.storage import Store
+    from marvin.runtime import Management
+    app = QCoreApplication([])
+    store = Store(profile, "core")
+    writer = sql.connect(str(store.path))
+
+    async def dispatch(cmd):
+        if cmd.op == "audit":
+            control.send(clock())
+            if cmd.cursor == 1:
+                writer.execute("BEGIN IMMEDIATE")
+                try:
+                    await asyncio.to_thread(store.run, lambda db: db.execute("BEGIN IMMEDIATE"))
+                except sql.OperationalError as exc:
+                    if "locked" not in str(exc):
+                        raise
+                    return {"busy": True}
+                finally:
+                    writer.rollback()
+                raise AssertionError("missing busy")
+            await asyncio.sleep(cmd.cursor/1000)
+        return {"op": cmd.op}
+
+    async def run():
+        manager = SimpleNamespace(active=asyncio.Lock(), closing=False, maintenance=False,
+                                  probe_nonce=None, dispatch=dispatch, active_requests=0)
+        server = ipc.Server(profile, lambda cmd: Management.handle(manager, cmd))
+        server.start()
+        control.send(True)
+        try:
+            await asyncio.to_thread(control.recv)
+        finally:
+            await server.close()
+            writer.close()
+            store.verify()
+            store.close()
+    asyncio.run(run())
+
+
+def run(profile, theme, baseline):
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtTest import QTest
+    from marvin.ui.panel import RuntimePanel
+    ctx = mp.get_context("spawn")
+    app = QApplication([])
+    access = LocalAccess(profile)
+    (profile / "appearance.json").write_text(json.dumps(dict(assistant=theme, startHidden=False, sound=False)))
+    control, remote = ctx.Pipe()
+    child = ctx.Process(target=peer, args=(profile, remote), daemon=True)
+    child.start()
+    assert control.poll(30) and control.recv()
+    local, channel = ctx.Pipe()
+    with patch.object(RuntimePanel, "tick", lambda self: None):
+        panel = RuntimePanel(channel, access, profile, ctx.Event(), ctx.Event(), "a"*64)
+    panel.timer.stop()
+    window = panel.window
+    window.setProperty("firstExposure", False)
+    window.setProperty("booting", False)
+    window.show()
+    frames, samples, inputs = [], [], []
+    window.frameSwapped.connect(lambda: frames.append(clock()), Qt.ConnectionType.QueuedConnection)
+    timer = QTimer()
+    timer.setTimerType(Qt.TimerType.PreciseTimer)
+    timer.timeout.connect(lambda: samples.append(clock()))
+    timer.start(10)
+    keyboard = QTimer()
+    def key():
+        QTest.keyClick(window, Qt.Key.Key_Shift)
+        inputs.append(clock())
+        window.requestUpdate()
+    keyboard.timeout.connect(key)
+    keyboard.start(50)
+
+    def spin(ready, timeout=12):
+        loop = QEventLoop()
+        poll = QTimer()
+        poll.timeout.connect(lambda: loop.quit() if ready() else None)
+        poll.start(5)
+        QTimer.singleShot(int(timeout*1000), loop, loop.quit)
+        loop.exec()
+        assert ready(), (panel.problem, list(panel.pending))
+
+    def measure(start):
+        spin(lambda: samples[-1] > start and inputs[-1] > start and frames[-1] > start)
+        def intervals(rows):
+            return summary([(b-a)*1000 for a,b in zip(rows, rows[1:])])
+        return dict(heartbeat=intervals(samples), input=intervals(inputs),
+                    frame_ms=1000*(next(v for v in frames if v > start)-start))
+
+    try:
+        spin(lambda: len(samples) >= 150 and len(frames) >= 2)
+        print(json.dumps(dict(platform=platform.platform(), python=sys.version.split()[0], qt=__version__,
+            theme=theme, backend=app.platformName(), dpi=window.devicePixelRatio(),
+            width=window.width(), height=window.height(), utc=time.time())), flush=True)
+        for delay in (300, 2300, 5000, 1):
+            samples[:], inputs[:], frames[:] = [clock()], [clock()], []
+            result = []
+            begin = clock()
+            panel.request("audit", {"cursor": delay}, lambda data: result.append((clock(), data)))
+            spin(lambda: bool(result))
+            entered = control.recv()
+            end, data = result[0]
+            assert data == ({"busy": True} if delay == 1 else {"op": "audit"}) and len(result) == 1
+            row = measure(end)
+            print(json.dumps(dict(delay=delay, admission_ms=(entered-begin)*1000,
+                callback_ms=(end-begin)*1000, **row)), flush=True)
+            if baseline and delay == 2300:
+                assert row["heartbeat"]["over1000"]
+            if not baseline:
+                assert not row["heartbeat"]["over250"] and not row["input"]["over250"]
+
+        latencies = []
+        for _ in range(3):
+            values = []
+            panel.request("audit", {"cursor": 1500}, values.append)
+            spin(control.poll)
+            control.recv()
+            begin = clock()
+            panel.request("status", callback=values.append)
+            spin(lambda: {"op": "status"} in values)
+            latencies.append((clock()-begin)*1000)
+            spin(lambda: len(values) == 2)
+            assert {"op": "audit"} in values
+        print(json.dumps(dict(status=summary(latencies))), flush=True)
+        assert summary(latencies)["p95"] > 1000 if baseline else summary(latencies)["p95"] <= 300
+
+        clicks = []
+        for _ in range(3):
+            first, second = ctx.Pipe()
+            owner = ctx.Process(target=hold, args=(access, second), daemon=True)
+            owner.start()
+            spin(first.poll)
+            first.recv()
+            epoch = access.epoch.value
+            samples[:], inputs[:] = [clock()], [clock()]
+            begin = clock()
+            panel.hideCenter()
+            clicks.append((clock()-begin)*1000)
+            hidden = lambda: not window.isVisible() or window.isMinimized()
+            if not baseline:
+                panel.hideCenter()
+                assert not hidden()
+            spin(hidden)
+            elapsed = (clock()-begin)*1000
+            assert access.epoch.value > epoch
+            panel.reveal()
+            row = measure(clock())
+            print(json.dumps(dict(click_ms=clicks[-1], hidden_ms=elapsed, **row)), flush=True)
+            assert row["heartbeat"]["over1000"] if baseline else not row["heartbeat"]["over250"]
+            owner.join(5)
+            assert owner.exitcode == 0
+        assert summary(clicks)["p95"] > 1000 if baseline else summary(clicks)["p95"] <= 50
+    finally:
+        timer.stop()
+        keyboard.stop()
+        panel.close()
+        local.close()
+        control.send(True)
+        child.join(10)
+        assert child.exitcode == 0
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--baseline", action="store_true")
+    parser.add_argument("--theme", default="marvin")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        run(Path(tmp), args.theme, args.baseline)

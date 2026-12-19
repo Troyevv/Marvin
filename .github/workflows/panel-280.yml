@@ -1,0 +1,35 @@
+name: Panel responsiveness 280
+on:
+  push:
+    branches: [codex/280-panel-ipc]
+permissions:
+  contents: read
+jobs:
+  native:
+    if: contains(github.event.head_commit.message, '[panel-qa]')
+    runs-on: windows-2022
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      QT_QUICK_BACKEND: software
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          version: '0.13.9'
+      - run: uv sync --locked --python 3.12.14
+      - run: uv run --no-sync python tests/panel_stall_probe.py --baseline
+      - run: uv run --no-sync python tests/panel_stall_probe.py --baseline --theme covas
+      - run: uv run --no-sync python tests/ui_responsiveness_probe.py --output walk
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: panel-walk
+          path: |
+            walk/*.png
+            walk/*-ui.jsonl
+            walk/*-resources.json
+          retention-days: 7
