@@ -23,6 +23,22 @@ class Library(unittest.TestCase):
         self.track = dict(title="Трек 🎧", artist="А", album="Б", duration=60000)
         self.game = "Elite Dangerous", 210, 135
 
+    def test_continuous_playback_steam_switch_and_manual_fallback(self):
+        from unittest.mock import Mock
+        first, second = ("One", 10, "a"), ("Two", 20, "b")
+        games_seen = [None, first, first, second, second, None, None, first, ("One", 10, "new")]
+        steam = Mock(side_effect=games_seen)
+        media = Media(self.store, local_game=steam)
+        observer = history.Observer()
+        with patch.object(games, "foreground", side_effect=[None, ("Two", 42, 17), ("Two", 42, 17)]) as manual:
+            for index in range(len(games_seen)):
+                t = index * 3000
+                observer.observe(self.store, self.track, True, t, self.start + t, media.current_game())
+        self.assertEqual(manual.call_count, 3)
+        report = history.report(self.store, "all")
+        self.assertEqual((report["ms"], report["count"]), (24000, 1))
+        self.assertEqual({row["name"]: row["ms"] for row in report["games"]}, {"One": 3000, "Two": 6000})
+
     def test_intervals(self):
         observer = history.Observer()
         def event(at, pos, playing=True, game=self.game):
@@ -279,6 +295,9 @@ class Library(unittest.TestCase):
             self.assertAlmostEqual(value.value,.67,places=5)
             audio.mixer("Spotify.exe","mute",1,token)
             self.assertEqual(writes.call_args.args[:2],(volume,5))
+            for action, expected in (("volume_up", .695), ("volume_down", .645), ("toggle_mute", 0)):
+                audio.mixer("Spotify.exe", action, expected=token)
+                self.assertAlmostEqual(writes.call_args.args[2].value, expected, places=5)
 
     def test_revision_notification_only_on_change(self):
         from threading import Event
@@ -382,6 +401,21 @@ class Library(unittest.TestCase):
         self.enterContext(patch.object(games,"foreground",return_value=None))
         self.enterContext(patch("marvin.media.service.artwork",side_effect=artwork))
         return service, live, sample, send, apps, levels
+
+    def test_hidden_mixer_recovers_when_playback_starts(self):
+        media, live, sample, _, apps, levels = self.three_players()
+        for source in live:
+            source.get_playback_info.return_value.playback_status.name = "PAUSED"
+        with patch.object(audio, "mixer", return_value=None) as muted:
+            sample(0)
+            sample(1)
+            muted.assert_called_once()
+        self.assertIsNone(media.view["volume"])
+        live[0].get_playback_info.return_value.playback_status.name = "PLAYING"
+        sample(2)
+        self.assertEqual(media.view["volume"], levels[apps[0]])
+        sample(3)
+        audio.mixer.assert_called_once()
 
     def test_automatic_playback_edges_pin_and_background_history(self):
         service, live, sample, send, apps, levels = self.three_players()

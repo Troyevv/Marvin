@@ -102,7 +102,7 @@ def capture(dest):
         # Display fixtures must neither register a desktop-wide hotkey nor inherit
         # a conflict from another application. Native hotkeys have their own suite.
         patch("marvin.ui.panel.EmergencyKey.install", return_value=""),
-        patch("marvin.ui.media.Shortcut.set", side_effect=lambda value: value),
+        patch("marvin.ui.media.Shortcut.set", side_effect=lambda value, field: value),
     ):
         access = LocalAccess()
         access.module("dot", True)
