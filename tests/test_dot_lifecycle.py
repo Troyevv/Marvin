@@ -86,6 +86,107 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
             ))
         return await operation
 
+    async def test_panel_diagnostics_omit_private_error_text_and_recover(self):
+        command = ipc.DotCommand(op="dot_panel", action="read", panel_token=self.runtime.windows.panel_token)
+        for stage, owner, method in (("local_snapshot", self.module.service, "local_snapshot"),
+                                     ("projection", self.channels[-1], "snapshot")):
+            with patch.object(owner, method, side_effect=ValueError("private")), self.assertLogs("marvin.runtime") as logs:
+                for _ in range(2):
+                    with self.assertRaises(ValueError):
+                        await self.runtime.handle(command)
+            self.assertEqual([r.getMessage() for r in logs.records], [f"dot_panel stage={stage} code=ValueError"])
+            self.assertTrue((await self.runtime.handle(command))["enabled"])
+
+    async def test_resumed_panel_reads_large_projection_after_publication(self):
+        import sys
+        from datetime import UTC, datetime, timedelta
+
+        from PySide6.QtCore import QCoreApplication
+
+        from marvin.core.command_plan import CommandPlan, CommandStep
+        from marvin.core.operations import Operations
+        from marvin.dot.briefing_editions import latest
+        from marvin.dot.contracts import CATEGORIES, Report
+
+        self.app = QCoreApplication.instance() or QCoreApplication([])
+        now = datetime.now(UTC)
+        revision = "a" * 64
+
+        def publish(key, stamp, categories):
+            cards = [dict(category=c, title=c, text="Сводка", provenance="test", observed_at=stamp)
+                     for c in categories]
+            if "steam" in categories:
+                cards[-1].update(source_revision=revision, rich_response=dict(
+                    version=1, blocks=[dict(type="heading", text="Игра недели", level=2)]))
+            self.module.service.publish(Report(
+                version=1, briefing_id=key, generated_at=stamp, timezone="UTC",
+                valid_until=stamp + timedelta(hours=1), cards=cards,
+            ), lambda: None)
+
+        self.module.service.configure({"allowed": list(CATEGORIES), "steam_briefing": True})
+        publish("yesterday", now - timedelta(days=1), ["system"])
+        leases = [c.sub.id for c in self.channels]
+        await self.module.stop()
+        self.open_runtime()
+        self.access.restore_policy()
+        await self.toggle(True)
+        self.assertTrue(all(c.describe()["subscribed"] for c in self.channels))
+        self.assertEqual(leases, [c.sub.id for c in self.channels])
+        steam = Mock(state="running")
+        steam.briefing_access.return_value = {"revision": revision}
+        steam.briefing_status.return_value = {"state": "available"}
+        self.registry.modules["steam"] = steam
+        self.module.service.steam_source = lambda: steam
+        ops = Operations(self.stores["core"], None, Mock(), backend=Mock())
+        self.runtime.jobs.operations = ops
+        server = ipc.Server(self.profile, self.runtime.handle)
+        server.start()
+        self.addAsyncCleanup(server.close)
+
+        async def read(key=""):
+            # Match the separate panel process (blocking Qt socket calls may hold the GIL).
+            client = await asyncio.create_subprocess_exec(
+                sys.executable, "-c",
+                "import json, sys; from pathlib import Path; from marvin.core import ipc; "
+                "print(json.dumps(ipc.request(Path(sys.argv[1]), 'dot_panel', action='read', "
+                "key=sys.argv[2], panel_token='a'*64)))", str(self.profile), key,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            data, err = await client.communicate()
+            self.assertEqual(client.returncode, 0, err.decode(errors="replace"))
+            return json.loads(data)
+
+        self.assertEqual((await read())["report"]["briefing_id"], "yesterday")
+        # Valid local plans appear in both recent and pending pages. Never execute them.
+        ops.register_provider("windows_command", Mock())
+
+        def build(oid, profile, expires):
+            step = CommandStep(shell="powershell", cwd="C:\\", command="# " + "я" * 3900, timeout=1)
+            return CommandPlan(operation_id=oid, profile=profile, expires=expires, steps=(step,))
+
+        for i in range(10):
+            ops.prepare_provider("windows_command", str(i), {}, build, 1)
+        for channel in self.channels:
+            for _ in range(32):
+                channel.trace("capability.advertised")
+        publish("today", now, [*CATEGORIES, "steam"])
+        remote = latest(self.module.service, lambda: None).report
+        self.assertEqual(len(remote.cards), 8)
+        before = list(self.delivered)
+        expected = await self.runtime.handle(ipc.DotCommand(
+            op="dot_panel", action="read", panel_token=self.runtime.windows.panel_token))
+        packet = ipc.Reply(version=1, id="a" * 32, result=expected)
+        size = len(packet.model_dump_json().encode())
+        self.assertGreater(size, ipc.REPLY_LIMIT)
+        with self.subTest(reply_bytes=size):
+            view = await read()
+            self.assertEqual(view["report"]["briefing_id"], remote.briefing_id)
+            self.assertEqual([c["category"] for c in view["report"]["cards"]], [c.category for c in remote.cards])
+            self.assertEqual(view["initiative"]["operations"], expected["initiative"]["operations"])
+            self.assertEqual(view["initiative"]["pending_operations"], expected["initiative"]["pending_operations"])
+            self.assertEqual((await read("yesterday"))["report"]["briefing_id"], "yesterday")
+            self.assertEqual((await read())["history"], view["history"])
+            self.assertEqual(self.delivered, before)
+
     async def test_catalog_off_restart_and_two_restores_keep_identity_and_leases(self):
         requests = self.module.requests
         self.module.service.configure({"auto_show_answers": False})

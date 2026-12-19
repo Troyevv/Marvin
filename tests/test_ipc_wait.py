@@ -35,6 +35,28 @@ class ListenerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.server.thread.is_alive())
         self.assertFalse((self.profile / "instance.json").exists())
 
+    async def test_dot_reply_failure_is_correlated_bounded_and_private(self):
+        from unittest.mock import Mock
+
+        sock = Mock()
+        sock.write.side_effect = len
+        sock.bytesToWrite.return_value = 0
+        key = "a" * 32
+        large = ipc.Reply(version=1, id=key, result={"private": "x" * ipc.REPLY_LIMIT})
+        with self.assertRaisesRegex(ValueError, "ipc_size"):
+            ipc.send(sock, large)
+        sock.write.assert_not_called()
+        with patch.object(ipc, "DOT_REPLY_LIMIT", ipc.REPLY_LIMIT), self.assertLogs("marvin.core.ipc") as logs:
+            for _ in range(2):
+                self.server.send_dot_reply(sock, large)
+                frame = sock.write.call_args.args[0]
+                self.assertEqual(int.from_bytes(frame[:4], "big"), len(frame) - 4)
+                self.assertEqual(ipc.Reply.model_validate_json(frame[4:]),
+                                 ipc.Reply(version=1, id=key, error="ipc_size"))
+        self.assertEqual([r.getMessage() for r in logs.records], ["dot_panel stage=encode code=ipc_size"])
+        self.server.send_dot_reply(sock, large)
+        self.assertEqual(ipc.Reply.model_validate_json(sock.write.call_args.args[0][4:]), large)
+
     async def test_idle_listener_dispatches_events_and_serves_outside_loop(self):
         dispatched = threading.Event()
         depths = []

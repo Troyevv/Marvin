@@ -2,6 +2,7 @@
 
 import asyncio
 import hmac
+import logging
 import secrets
 import threading
 import time
@@ -21,7 +22,11 @@ from .catalog import CATALOG
 from .config import CodexRoute, Model, Settings, atomic_write
 
 LIMIT = 32768
-REPLY_LIMIT = 131072  # Bounded local briefing plus its history and source metadata.
+REPLY_LIMIT = 131072
+# The authenticated panel joins a briefing with two pages of operation plans,
+# discoveries and activity histories. Other replies and all requests keep their caps.
+DOT_REPLY_LIMIT = 4 * 1024 * 1024
+logger = logging.getLogger(__name__)
 Id = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 
 
@@ -546,9 +551,9 @@ class Reply(Model):
     error: str | None = None
 
 
-def send(sock, obj):
+def send(sock, obj, *, reply_limit=REPLY_LIMIT):
     data = obj.model_dump_json().encode()
-    if len(data) > (REPLY_LIMIT if isinstance(obj, Reply) else LIMIT):
+    if len(data) > (reply_limit if isinstance(obj, Reply) else LIMIT):
         raise ValueError("ipc_size")
     frame = len(data).to_bytes(4, "big") + data
     if sock.write(frame) != len(frame):
@@ -559,7 +564,7 @@ def send(sock, obj):
             raise ConnectionError("ipc_write")
 
 
-def receive(sock, model, timeout):
+def receive(sock, model, timeout, *, reply_limit=REPLY_LIMIT):
     until = time.monotonic() + timeout
 
     def exact(count):
@@ -572,7 +577,7 @@ def receive(sock, model, timeout):
         return data
 
     length = int.from_bytes(exact(4), "big")
-    if not 0 < length <= (REPLY_LIMIT if model is Reply else LIMIT):
+    if not 0 < length <= (reply_limit if model is Reply else LIMIT):
         raise ValueError("ipc_size")
     return model.model_validate_json(bytes(exact(length)))
 
@@ -582,7 +587,8 @@ def request(profile: Path, op, **fields):
     if op not in {"status", "shutdown"} and endpoint.registry != CATALOG.fingerprint:
         raise ValueError("Профиль открыт другой сборкой Marvin. Завершите её или выберите другой профиль.")
     sock = QLocalSocket()
-    sock.setReadBufferSize(REPLY_LIMIT + 4)
+    reply_limit = DOT_REPLY_LIMIT if op == "dot_panel" else REPLY_LIMIT
+    sock.setReadBufferSize(reply_limit + 4)
     try:
         sock.connectToServer(endpoint.name)
         if not sock.waitForConnected(1500):
@@ -600,7 +606,7 @@ def request(profile: Path, op, **fields):
             command={"op": op, **fields},
         )
         send(sock, item)
-        reply = receive(sock, Reply, 12)
+        reply = receive(sock, Reply, 12, reply_limit=reply_limit)
         if reply.id != item.id:
             raise ValueError("ipc_correlation")
         if reply.error:
@@ -637,6 +643,7 @@ class Server:
         self.listening = threading.Event()
         self.ready = threading.Event()
         self.failure = None
+        self.dot_failure = None
         self.thread = threading.Thread(target=self.run, name="local-ipc")
 
     def _stop(self):
@@ -654,6 +661,26 @@ class Server:
         self.ready.wait()
         if self.failure:
             raise RuntimeError("Ошибка запуска локального IPC") from self.failure
+
+    def send_dot_reply(self, sock, reply):
+        # Size and serialization failures happen before the first byte is written.
+        # Return a correlated error instead of closing a successful handshake silently.
+        try:
+            send(sock, reply, reply_limit=DOT_REPLY_LIMIT)
+        except ValueError as exc:
+            code = "ipc_size" if str(exc) == "ipc_size" else "ipc_encoding"
+            if self.dot_failure != code:
+                logger.warning("dot_panel stage=encode code=%s", code)
+                self.dot_failure = code
+            send(sock, Reply(version=1, id=reply.id, error=code))
+        except OSError:
+            if self.dot_failure != "ipc_write":
+                logger.warning("dot_panel stage=send code=ipc_write")
+                self.dot_failure = "ipc_write"
+            raise
+        else:
+            if reply.error is None:
+                self.dot_failure = None
 
     def run(self):
         server = None
@@ -711,7 +738,10 @@ class Server:
                         reply = Reply(version=1, id=item.id, error=str(exc)[:180])
                     except Exception:  # noqa: BLE001 - isolate a failed management request
                         reply = Reply(version=1, id=item.id, error="runtime_error")
-                    send(sock, reply)
+                    if isinstance(item.command, DotCommand):
+                        self.send_dot_reply(sock, reply)
+                    else:
+                        send(sock, reply)
                 except (OSError, ValueError):
                     pass
                 finally:
