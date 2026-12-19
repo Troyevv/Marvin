@@ -25,6 +25,46 @@ OTHER_TITLE = "R2.4 flight other fixture"
 FOCUS_FIXTURE = 0x8000 + 110
 
 
+class GpuEngines:
+    """Optional WDDM counters on the disposable runner, scoped to the test PIDs."""
+
+    def __init__(self, processes):
+        self.query = None
+        self.handles = {}
+        self.samples = {key: [] for key in processes}
+        try:
+            import win32pdh as pdh
+            self.pdh = pdh
+            _, engines = pdh.EnumObjectItems(None, None, "GPU Engine", pdh.PERF_DETAIL_WIZARD)
+            self.query = pdh.OpenQuery()
+            for key, process in processes.items():
+                self.handles[key] = [
+                    pdh.AddCounter(self.query, rf"\GPU Engine({engine})\Utilization Percentage")
+                    for engine in engines if engine.startswith(f"pid_{process.pid}_")
+                ]
+            pdh.CollectQueryData(self.query)
+        except Exception:
+            self.close()
+
+    def sample(self):
+        if self.query is None:
+            return
+        try:
+            pdh = self.pdh
+            pdh.CollectQueryData(self.query)
+            for key, counters in self.handles.items():
+                if counters:
+                    self.samples[key].append(max(pdh.GetFormattedCounterValue(c, pdh.PDH_FMT_DOUBLE)[1]
+                                                 for c in counters))
+        except Exception:
+            self.close()
+
+    def close(self):
+        if self.query is not None:
+            self.pdh.CloseQuery(self.query)
+            self.query = None
+
+
 class NativeKeys:
     """Real SendInput keyboard events, restricted to declared fixture journeys."""
 
@@ -166,7 +206,7 @@ def observed_runtime():
 
     async def observe(manager, cmd):
         value = await dispatch(manager, cmd)
-        if cmd.op == "edgpt_cockpit":
+        if cmd.op == "edgpt_cockpit" and cmd.view == "cockpit":
             flight = value.get("flight") or {}
             primary = flight.get("primary") or {}
             route = flight.get("route") or {}
@@ -369,9 +409,10 @@ def exercise(root, profile_name, mode, output):
             other_hwnd = until(lambda: fixture_window(other, OTHER_TITLE))
             assert gui.GetForegroundWindow() == hwnd, "The background fixture stole focus on show"
             trace("fixtures_ready")
-            def append_game(*records):
+            def append_game(*records, status=None):
                 stamp = datetime.now(UTC).isoformat()
-                (logs / "Status.json").write_text(json.dumps({"timestamp": stamp, "event": "Status", "Flags": 0}), encoding="utf-8")
+                snapshot = {"timestamp": stamp, "event": "Status", "Flags": 0}
+                (logs / "Status.json").write_text(json.dumps(snapshot | (status or {})), encoding="utf-8")
                 with file.open("a", encoding="utf-8") as out:
                     for event in records:
                         out.write(json.dumps(dict(timestamp=stamp, **event)) + "\n")
@@ -438,6 +479,7 @@ def exercise(root, profile_name, mode, output):
                     traffic = PointerLoad()
                 processes = {"runtime": psutil.Process(runtime_pid), "ui": psutil.Process(panel_pid)}
                 logical_cpus = psutil.cpu_count(logical=True) or 1
+                gpu = GpuEngines(processes)
                 initial = {name: process.cpu_times() for name, process in processes.items()}
                 initial_resources = {name: (process.num_threads(), process.num_handles())
                                      for name, process in processes.items()}
@@ -452,7 +494,9 @@ def exercise(root, profile_name, mode, output):
                         for name, process in processes.items():
                             rss[name].append(process.memory_info().rss)
                         time.sleep(.5)
+                        gpu.sample()
                 finally:
+                    gpu.close()
                     if traffic:
                         input_sample = traffic.stop()
                 elapsed = time.perf_counter() - started
@@ -464,6 +508,7 @@ def exercise(root, profile_name, mode, output):
                     seconds = (after.user + after.system) - (before.user + before.system)
                     values[name] = {
                         "pid": process.pid,
+                        "gpu_busiest_engine_percent": gpu.samples[name] or None,
                         "cpu_seconds": round(seconds, 6),
                         "cpu_percent_one_core": round(seconds / elapsed * 100, 3),
                         "cpu_percent_machine": round(seconds / elapsed / logical_cpus * 100, 3),
@@ -723,6 +768,54 @@ def exercise(root, profile_name, mode, output):
             focus_fixture(other_hwnd, hwnd)
             assert not named(" · HUD")
 
+            # Exercise the actual inherited feed, not the command's polling path.
+            # The input recipient is still the declared Windows fixture above.
+            from test_edgpt_surface import event
+            import math
+            site = dict(BodyName="Sol 2", BodyID=2, SystemAddress=1)
+            position = dict(site, Flags=1<<21, Flags2=17, Latitude=0, Longitude=0, PlanetRadius=1000000)
+            field_suffix = " · HUD экзобиологии"
+            def organic(stage):
+                kind, data = event(stage)
+                return dict(data, event=kind)
+
+            started = time.monotonic()
+            append_game(dict(site, event="Scan", Landable=True, Radius=1000000, PlanetClass="Icy body"),
+                        organic("Log"), status=position)
+            instrument = until(lambda: named(field_suffix), 6)
+            trace("field_log", file_to_visible_ms=round((time.monotonic()-started)*1000))
+            assert not named(" · Command") and not named(" · HUD")
+            style = gui.GetWindowLong(instrument, win32con.GWL_EXSTYLE)
+            assert style & win32con.WS_EX_TRANSPARENT and style & win32con.WS_EX_NOACTIVATE
+            append_game(status=dict(position, Longitude=math.degrees(412.5/1000000)))
+            time.sleep(1.6)
+            bounds = gui.GetWindowRect(instrument)
+            def capture_field(stage):
+                assert named(field_suffix) and gui.GetForegroundWindow() == hwnd
+                ImageGrab.grab(bbox=bounds, all_screens=True).save(output / f"{profile_name}-{mode}-field-{stage}.png")
+            capture_field("412")
+            passive_input(((bounds[0]+bounds[2])//2, (bounds[1]+bounds[3])//2), wheel=True)
+            command = open_command()
+            assert not named(field_suffix)
+            keys.chord(win32con.VK_CONTROL, win32con.VK_F10)
+            closed_command(command)
+            until(lambda: named(field_suffix), 3)
+            focus_fixture(hwnd, other_hwnd)
+            until(lambda: not named(field_suffix), 3)
+            focus_fixture(other_hwnd, hwnd)
+            until(lambda: named(field_suffix), 3)
+            measure_processes("field", lambda: gui.GetForegroundWindow()==hwnd and named(field_suffix))
+            if profile_name == "marvin":
+                time.sleep(5.2)
+            capture_field("stale")
+            append_game(status=dict(position, Flags=(1<<21)|(1<<26), Flags2=0, Longitude=math.degrees(501/1000000)))
+            time.sleep(1.6)
+            capture_field("srv")
+            started = time.monotonic()
+            append_game(organic("Analyse"), status=position)
+            until(lambda: not named(field_suffix), 5)
+            trace("field_analyse", file_to_hide_ms=round((time.monotonic()-started)*1000))
+
             # Pausing the owner cancels an admitted hotkey. Passive mouse input
             # still completes normally in the game, including the old HUD area.
             # Start with a visible replan so the disappearance below proves
@@ -828,7 +921,7 @@ def exercise(root, profile_name, mode, output):
                     "scope": "actual UI + runtime processes, existing timers/IPC/native probes enabled",
                     "comparison": "current build only; no base/head or game FPS/GPU inference",
                     "complete": {sample["state"] for sample in performance} == {
-                        "hud", "hud_pointer_traffic", "command", "hidden_game_foreground",
+                        "field", "hud", "hud_pointer_traffic", "command", "hidden_game_foreground",
                         "hidden_other_foreground", "hidden_pointer_traffic"
                     },
                     "platform": platform.platform(), "python": platform.python_version(),

@@ -107,6 +107,7 @@ class FlightState:
         self.guide_until = 0
         self.confirm_on_close = False
         self.science_pending = False
+        self.science_target = None
 
     @property
     def scope(self):
@@ -180,12 +181,19 @@ class FlightState:
         self._guidance(updated, duration, time.time(), False)
         self.snapshot = updated
 
-    def select_body(self, address, bid):
+    def select_body(self, address, bid, plan=None):
         science = self.snapshot.get("science") or {}
         if not self.connected or not self.snapshot.get("active") or address != science.get("system_address"):
             return
-        if bid and not any(b["body_id"] == bid and b["landable"] is True for b in science["bodies"]):
+        row = next((b for b in science["bodies"] if b["body_id"] == bid), None)
+        # The ordinary cockpit is byte-limited. Accept a row from the private
+        # paged plan only when it belongs to this same snapshot.
+        if not row and plan and plan["id"] == bid:
+            row = dict(body_id=bid, landable=plan["landable"], arrival_ls=plan["distance"],
+                       name=plan["full_name"], reason=plan["reason"])
+        if bid and (not row or row["landable"] is not True):
             return
+        self.science_target = row
         self.ui["science_body"] = bid
         self.science_pending = bool(bid)
         if any(c.card.get("science") for c in self.transients.values()):
@@ -194,7 +202,8 @@ class FlightState:
     def return_to_game(self, duration):
         if self.science_pending and self.connected and self.snapshot.get("active"):
             research = self.snapshot.get("science") or {}
-            b = next((b for b in research.get("bodies", ()) if b["body_id"] == self.ui.get("science_body")), None)
+            b = next((b for b in research.get("bodies", ()) if b["body_id"] == self.ui.get("science_body")),
+                     self.science_target)
             if b and (self.allowed is None or "exploration" in self.allowed):
                 now = time.time()
                 stamp = datetime.fromtimestamp(now).astimezone().isoformat()
@@ -262,8 +271,11 @@ class FlightState:
         elif ((snapshot.get("hud") or {}).get("boundary") != (self.snapshot.get("hud") or {}).get("boundary")
               and any(c.level >= 2 for c in self.transients.values())):
             self.suppress("context")
-        if self.ui.get("science_body") and not any(b["body_id"] == self.ui["science_body"] and b["landable"] is True
-                for b in (snapshot.get("science") or {}).get("bodies", ())):
+        science = snapshot.get("science") or {}
+        tracked = next((b for b in science.get("bodies", ()) if b["body_id"] == self.ui.get("science_body")), None)
+        if self.ui.get("science_body") and ((tracked and tracked["landable"] is not True)
+                or (not tracked and not science.get("truncated")
+                    and snapshot.get("journal_key") != self.snapshot.get("journal_key"))):
             self.ui.pop("science_body", None)
             self.science_pending = False
             if any(c.card.get("selected_body") for c in self.transients.values()):

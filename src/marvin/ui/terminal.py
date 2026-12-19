@@ -24,8 +24,9 @@ def prepare(rows):
     for i, group in enumerate(rows, 1):
         for c in group["choices"]:
             genus = c["genus"]
-            c.update(key=genus+"/"+(c.get("id") or c.get("species") or ""), group=i,
-                     name=c.get("name") or "Неопознанный сигнал", count=c.get("progress", 0),
+            c.update(key=group["group_id"]+"/"+(c.get("id") or c.get("species") or ""), group=i,
+                     possible=not group["observed"], unidentified=not c.get("id") and not c.get("species"),
+                     slots=group.get("slots"), name=c.get("name") or "Неопознанный сигнал", count=c.get("progress", 0),
                      analysed=c.get("state") == "complete", confirmed=bool(c.get("progress")),
                      article=article(genus), can_mark=group["observed"],
                      photos=photographs(genus, c.get("id"), c.get("variant")))
@@ -386,21 +387,24 @@ class Terminal(QObject):
         self.key = current.get("key","")
         mode = "ready" if rows or self.stage in ("history","results") else "empty"
         history = self.stage == "history" or self.results == "journal"
-        self.model = dict(self.system, **self.ledger, stage=self.stage, mode=mode, all=self.all, sort=self.sort,
+        ledger = self.ledger if self.stage in ("results", "history") else {}
+        self.model = dict(self.system, **ledger, stage=self.stage, mode=mode, all=self.all, sort=self.sort,
                           selected=body, current=current, leader=leader, signals=signals, results=self.results,
                           active=bool(self.packet), active_here=bool(active and current == active),
                           sets=[] if history else self.history, has_more=self.cursor is not None)
-        if history:
+        if history and ledger:
             self.model["trace"] = self.history
         self.changed.emit()
 
     @Slot(str)
     def go(self, stage):
         self.stage = stage
-        if stage in ("results", "history"):
+        if stage == "expedition":
+            self.present()
+        elif stage in ("results", "history"):
             self.request("journal" if stage == "history" else self.results)
         else:
-            if self.bid:
+            if self.bid and self.model.get("selected", {}).get("id") != self.bid:
                 self.request("signals")
             else:
                 self.present()
@@ -426,6 +430,11 @@ class Terminal(QObject):
     @Slot()
     def filter(self):
         self.all = not self.all
+        if not self.all:
+            targets = [b["id"] for b in self.tiles if b["signal_evidence"] and not b["skipped"]]
+            if targets and self.bid not in targets:
+                self.selectBody(targets[0])
+                return
         self.present()
         self.reveal.emit()
 
@@ -459,10 +468,12 @@ class Terminal(QObject):
     def openSample(self, body, token):
         if any(b["id"] == body for b in self.rows):
             self.bid, self.resume_token = body, token
-            self.go("samples")
+            self.stage = "samples"
+            self.request("signals")
 
     @Slot()
     def resume(self):
         if self.packet:
             self.bid, self.key = self.packet["body_id"], ""
-            self.go("samples")
+            self.stage = "samples"
+            self.request("signals")

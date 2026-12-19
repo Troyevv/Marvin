@@ -60,28 +60,27 @@ def anchor(db, sample, body, revision):
     if not stamp or stamp.year in (1, 9999):
         return
     candidates = []
-    for index, row in enumerate(
-        db.execute(
+    for row in db.execute(
             """SELECT seq,raw,source_time FROM observations
         WHERE source=? AND event='Status' AND source_time BETWEEN ? AND ? AND kind='snapshot'
-        AND filename='Status.json' AND seq<=? LIMIT 17""",
+        AND filename='Status.json' AND seq<=?""",
             (
                 sample["source"],
                 (stamp - timedelta(seconds=3)).isoformat()[:19],
                 (stamp + timedelta(seconds=3)).isoformat()[:19],
                 revision,
             ),
-        )
     ):
-        if index >= 16:
-            return
         t = moment(row["source_time"])
-        if t and (delta := abs((t - stamp).total_seconds())) <= 2:
+        if not t or (delta := abs((t - stamp).total_seconds())) > 2:
+            continue
+        if not candidates or delta < candidates[0][0]:
+            candidates = [(delta, row)]
+        elif delta == candidates[0][0] and len(candidates) <= 16:
             candidates.append((delta, row))
-    if not candidates:
+    if not candidates or len(candidates) > 16:
         return
-    nearest = min(d for d, _ in candidates)
-    points = {position(db, r, sample, body, foot=True) for d, r in candidates if d == nearest}
+    points = {position(db, r, sample, body, foot=True) for _, r in candidates}
     if len(points) == 1:
         return points.pop()
 
@@ -169,11 +168,16 @@ def cycles(db, base, session, address, start, facts, sources):
         ).fetchone()
         if barrier:
             start = max(start, barrier[0])
-    approach = db.execute(
+    # Returning to the original site must not resurrect a sampler invalidated
+    # at a different body in between. Keep only the latest visit per site.
+    sites = {}
+    for visit in db.execute(
         """SELECT details,ordering FROM game_history WHERE edition=? AND scope=? AND session=?
-           AND action IN ('ApproachBody','Touchdown','Disembark') ORDER BY ordering DESC LIMIT 1""",
-        (*base, session),
-    ).fetchone()
+           AND ordering>=? AND action IN ('ApproachBody','Touchdown','Disembark') ORDER BY ordering""",
+        (*base, session, start),
+    ):
+        d = json.loads(visit["details"])
+        sites[uid(d.get("SystemAddress")), body_id(d.get("BodyID"))] = visit["ordering"]
     cycle = previous = None
     complete = set()
     seen = set()
@@ -211,11 +215,9 @@ def cycles(db, base, session, address, start, facts, sources):
         item.setdefault("times", {})["ScanOrganic"] = stamp
         item.setdefault("taxa", {})[(key, obs["variant"])] = obs
         current = row["game_session"] == session and row["ordering"] >= start
-        if current and approach and approach["ordering"] > row["ordering"]:
-            site = json.loads(approach["details"])
-            if (body_id(site.get("BodyID")) not in (None, bid)
-                    or uid(site.get("SystemAddress")) not in (None, address)):
-                current = False
+        if current and any(order > row["ordering"] and (site not in (None, address) or planet not in (None, bid))
+                           for (site, planet), order in sites.items()):
+            current = False
         run = key, row["game_session"], current
         if run != previous:
             if previous:

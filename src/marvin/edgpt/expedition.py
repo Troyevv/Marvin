@@ -197,6 +197,14 @@ def read(db, control, scope, bounds=None):
                            bodies={}, events=[])
             stops.append(current)
         event = dict(seq=seq, trip_id=trip, stop_id=current["id"], action=action, time=when)
+        if action == "SellOrganicData":
+            event["station"] = text(data.get("StationName"))
+            event["market_id"] = uid(data.get("MarketID"))
+        if action in ("FSSDiscoveryScan", "FSSAllBodiesFound"):
+            event["survey_complete"] = action == "FSSAllBodiesFound" or data.get("Progress") == 1
+        if action in ("FSSBodySignals", "SAASignalsFound"):
+            from .science import biological
+            event["bio"] = biological(data)
         if action == "Touchdown":
             event["controlled"] = data.get("PlayerControlled") is True
         if action == "Disembark":

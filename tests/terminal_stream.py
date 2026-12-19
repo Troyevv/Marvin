@@ -6,12 +6,14 @@ from math import ceil
 import time
 
 import psutil
-from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtCore import QEventLoop, QTimer, Qt
 
 
 def wait(ms):
     loop = QEventLoop()
-    QTimer.singleShot(ms, loop.quit)
+    timer = QTimer(singleShot=True, timerType=Qt.TimerType.PreciseTimer)
+    timer.timeout.connect(loop.quit)
+    timer.start(ms)
     loop.exec()
 
 from marvin.edgpt.terminal import publish

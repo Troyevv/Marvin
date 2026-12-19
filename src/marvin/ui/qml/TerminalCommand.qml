@@ -13,7 +13,13 @@ Item {
         return false
     }
     function known(x){return x===null || x===undefined?"—":x}
-    function progressText(){return session.done+" / "+known(session.signals_total)}
+    function progressText(){
+        if(session.signals_total==null && session.observed_signals!=null)
+            return session.done+" / "+session.observed_signals+(session.inconsistent?" · конфликт":" · неполно")
+        return session.done+" / "+known(session.signals_total)
+    }
+    readonly property int probeCount:session.active_here && live.count!=null ? live.count : (species.count ?? -1)
+    readonly property bool measured:fresh || live.quality==="unknown_threshold"
     readonly property bool moving:Window.window?.visible && Window.window.visibility!==Window.Minimized && panel.preferences.animations
     Connections {
         target:exo
@@ -96,7 +102,15 @@ Item {
     component Header:Txt {size:deck.compact?11:13;color:deck.bright;font.letterSpacing:1.05;maximumLineCount:1;elide:Text.ElideRight;wrapMode:Text.NoWrap}
     component Small:Txt {size:deck.compact?12:14;color:deck.muted}
     component Single:Small {maximumLineCount:1;elide:Text.ElideRight;wrapMode:Text.NoWrap;Layout.minimumWidth:0}
-    component Digits:Txt {size:deck.compact?26:34;color:deck.paper;strong:true;font.family:FlightTheme.digits;maximumLineCount:1;elide:Text.ElideRight;wrapMode:Text.NoWrap;fontSizeMode:Text.HorizontalFit;minimumPixelSize:13;Layout.minimumWidth:0}
+    component Digits:Txt {
+        size:deck.compact?26:34;color:deck.paper;strong:true;font.family:FlightTheme.digits
+        maximumLineCount:1;elide:Text.ElideRight;wrapMode:Text.NoWrap
+        fontSizeMode:Text.HorizontalFit;minimumPixelSize:13;Layout.minimumWidth:0
+        activeFocusOnTab:truncated
+        HoverHandler {id:digitHover}
+        ToolTip.visible:truncated && (activeFocus || digitHover.hovered)
+        ToolTip.text:text
+    }
     component Hairline:Rectangle {Layout.fillWidth:true;implicitHeight:1;color:deck.edge;opacity:.72}
     component TerminalAction:FlightButton {typeSize:deck.compact?12:14;implicitHeight:deck.compact?31:37}
     component Primary:TerminalAction {
@@ -158,14 +172,19 @@ Item {
             id:unit
             x:Math.min(line.width-implicitWidth,metric.paintedWidth+6);anchors.bottom:metric.bottom
             anchors.bottomMargin:Math.max(1,metric.size*.12)
-            text:"МЛН CR";visible:!!line.bodyCost?.upper;size:deck.compact?9:10
+            text:line.bodyCost?.partial?"МЛН CR *":"МЛН CR";visible:!!line.bodyCost?.upper;size:deck.compact?9:10
         }
     }
     component PlanetButton:Button {
         id:tile
         required property var datum
         hoverEnabled:true;padding:deck.compact?6:9
-        Accessible.name:datum.name+", "+deck.money(datum.forecast)+" млн кредитов, "+datum.bio+" биосигналов"
+        Accessible.name:datum.name+", "+deck.money(datum.forecast)+" млн кредитов, биосигналов "+deck.known(datum.bio)
+        ToolTip.visible:hovered || visualFocus
+        ToolTip.delay:350
+        ToolTip.text:datum.name+" · "+deck.n(datum.distance," св. с.")+" · "+datum.analysed+" / "+deck.known(datum.bio)
+                     +" · "+deck.money(datum.forecast)+(datum.forecast.upper?" млн CR":"")
+                     +(datum.forecast.partial?" · известная часть":"")+" · First Footfall "+(datum.footfall || "—")
         onClicked:exo.selectBody(datum.id)
         background:FlightFrame {cut:7;selected:tile.datum.id===deck.body.id;lit:tile.hovered;focused:tile.visualFocus;fill:FlightTheme.well}
         contentItem:RowLayout {
@@ -287,7 +306,6 @@ Item {
     component PhotoCredit:ColumnLayout {
         Layout.fillWidth:true;spacing:1
         visible:!!deck.image.file
-        property bool expanded:false
         readonly property bool edexo:deck.image.collection==="EDEXO · Bahuckel"
         readonly property string link:'<a href="https://bahuckel.com/">Bahuckel</a>'
         Txt {
@@ -302,13 +320,7 @@ Item {
             ToolTip.visible:byline.hovered
             ToolTip.text:(deck.image.title||"")+" · "+(deck.image.source||"")+" · "+(deck.image.permission||"")
         }
-        Txt {
-            objectName:"photoThanks"
-            visible:parent.edexo && expanded;Layout.fillWidth:true;size:deck.compact?10:11;color:deck.muted
-            textFormat:Text.StyledText;linkColor:deck.bright
-            text:visible?"Особая благодарность "+parent.link+" (CMDR Falrenica) за предоставленные фотографии и вклад в развитие Marvin EDGPT":""
-            onLinkActivated:url=>Qt.openUrlExternally(url)
-        }
+
     }
     component PhotoActions:RowLayout {
         Layout.fillWidth:true;spacing:5
@@ -557,7 +569,7 @@ Item {
                                 }
                                 ColumnLayout {
                                     Layout.fillWidth:true;spacing:1
-                                    Single {text:"Сигнал "+signal.modelData.group+" · "+(signal.modelData.analysed?"завершён":signal.modelData.confirmed?"подтверждён":"кандидат");size:deck.compact?9:10;color:signal.modelData.confirmed?deck.good:deck.muted;Layout.fillWidth:true}
+                                    Single {text:(signal.modelData.possible?"Вариант ":"Сигнал ")+signal.modelData.group+" · "+(signal.modelData.skipped?"пропущен":signal.modelData.analysed?"завершён":signal.modelData.confirmed?"подтверждён":signal.modelData.unidentified?"вид неизвестен":"кандидат");size:deck.compact?9:10;color:signal.modelData.confirmed?deck.good:deck.muted;Layout.fillWidth:true}
                                     Digits {text:signal.modelData.confirmed?signal.modelData.name:(signal.modelData.genus_name || signal.modelData.name);size:deck.compact?13:18;Layout.fillWidth:true}
                                     Single {text:signal.modelData.alternates.length?String(signal.modelData.alternates.length+1)+" кандидата":typeof signal.modelData.base_cr==="number"?deck.exact(signal.modelData.base_cr):"Цена неизвестна";size:deck.compact?10:12;color:deck.bright;Layout.fillWidth:true}
                                 }
@@ -583,7 +595,7 @@ Item {
                             Header {text:"НАУЧНЫЙ СКАНЕР  /  "+deck.body.name;Layout.fillWidth:true}
                             Digits {objectName:"scienceSpecies";text:deck.species.name || "Вид не выбран";size:deck.compact?20:32;Layout.fillWidth:true}
                         }
-                        Tag {visible:!!deck.species.key;label:deck.species.confirmed?"ВИД ПОДТВЕРЖДЁН":"КАНДИДАТ";tint:deck.species.confirmed?deck.good:deck.amber}
+                        Tag {visible:!!deck.species.key;label:deck.species.confirmed?"ВИД ПОДТВЕРЖДЁН":deck.species.unidentified?"ВИД НЕИЗВЕСТЕН":"КАНДИДАТ";tint:deck.species.confirmed?deck.good:deck.amber}
                     }
                     Hairline {}
                     RowLayout {
@@ -682,7 +694,7 @@ Item {
             anchors.centerIn:parent;width:Math.min(parent.width*.82,parent.height*.73);spacing:deck.compact?1:4
             Header {text:deck.ready?"РАЗНЕСЕНИЕ":"ОСТАЛОСЬ ОТОЙТИ";size:deck.compact?9:12;Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter}
             Digits {objectName:"terminalRemaining";text:deck.species.analysed?"✓":deck.ready?"✓":deck.fresh && typeof deck.live.remaining==="number"?deck.n(deck.live.remaining," м"):"—";size:Math.min(deck.compact?53:83,gauge.height*.23);color:gauge.tint;Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter}
-            Header {objectName:"terminalDistance";text:deck.fresh?deck.n(deck.live.nearest," м")+(deck.live.threshold?" / "+deck.n(deck.live.threshold," м"):""):deck.live.threshold?"ПОРОГ "+deck.n(deck.live.threshold," м"):"";Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;size:deck.compact?10:13}
+            Header {objectName:"terminalDistance";text:deck.measured?deck.n(deck.live.nearest," м")+(deck.live.threshold?" / "+deck.n(deck.live.threshold," м"):""):deck.live.threshold?"ПОРОГ "+deck.n(deck.live.threshold," м"):"";Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;size:deck.compact?10:13}
         }
     }
     component SampleReadings:ColumnLayout {
@@ -692,7 +704,7 @@ Item {
             ColumnLayout {
                 Layout.fillWidth:true;spacing:1
                 Header {text:"ОБРАЗЦЫ";Layout.fillWidth:true}
-                Digits {objectName:"terminalSampleCount";text:(deck.known(deck.species.count))+" / 3";size:deck.compact?39:60;color:deck.species.analysed?deck.good:deck.bright;Layout.fillWidth:true}
+                Digits {objectName:"terminalSampleCount";text:(deck.probeCount<0?"—":deck.probeCount)+" / 3";size:deck.compact?39:60;color:deck.species.analysed?deck.good:deck.bright;Layout.fillWidth:true}
             }
             RowLayout {
                 spacing:deck.compact?4:7
@@ -700,7 +712,7 @@ Item {
                     model:3
                     Rectangle {
                         required property int index
-                        readonly property bool registered:index<(deck.species.count || 0)
+                        readonly property bool registered:index<deck.probeCount
                         width:deck.compact?14:20;height:width
                         Layout.preferredWidth:width;Layout.preferredHeight:height
                         radius:width/2;color:registered?deck.good:FlightTheme.well;border.color:registered?deck.good:deck.edge
@@ -764,7 +776,7 @@ Item {
                                 Single {objectName:"terminalFieldState";text:deck.rangeState();strong:true;color:deck.stateInk;size:deck.compact?14:18;Layout.fillWidth:true}
                                 Header {visible:!!deck.live.transport;text:(deck.live.transport || "").toUpperCase();size:deck.compact?9:11;color:deck.muted}
                             }
-                            Small {objectName:"terminalLast";visible:!deck.fresh && !!deck.live.last && deck.live.quality!=="analysis";text:visible?"Последнее · "+deck.n(deck.live.last.value," м")+"  /  "+new Date(deck.live.last.utc).toISOString().slice(11,19)+" UTC":"";color:deck.amber;size:deck.compact?10:12;Layout.fillWidth:true}
+                            Small {objectName:"terminalLast";visible:!deck.measured && !!deck.live.last && deck.live.quality!=="analysis";text:visible?"Последнее · "+deck.n(deck.live.last.value," м")+"  /  "+new Date(deck.live.last.utc).toISOString().slice(11,19)+" UTC":"";color:deck.amber;size:deck.compact?10:12;Layout.fillWidth:true}
                             Small {text:deck.rangeNote();size:deck.compact?10:13;Layout.fillWidth:true}
                         }
                     }
@@ -840,7 +852,7 @@ Item {
                     Rectangle {Layout.preferredWidth:1;Layout.fillHeight:true;color:deck.edge;opacity:.7}
                     ColumnLayout {
                         Layout.fillWidth:true;Layout.preferredWidth:1;spacing:2
-                        Header {text:"ОСТАВШИЙСЯ ПОТЕНЦИАЛ";Layout.fillWidth:true}
+                        Header {text:deck.session.forecast_address?"ОСТАТОК В СИСТЕМЕ":"ОСТАВШИЙСЯ ПОТЕНЦИАЛ";Layout.fillWidth:true}
                         PriceLine {bodyCost:deck.session.forecast;high:true;metricSize:deck.compact?19:31;Layout.fillWidth:true}
                         Single {text:"×5 условно · "+deck.money(deck.session.forecast,5)+(deck.session.forecast?.upper?" млн CR":"");Layout.fillWidth:true;size:deck.compact?9:12}
                     }
@@ -925,7 +937,7 @@ Item {
                     Layout.preferredWidth:Math.max(235,deck.width*(deck.compact?.32:.30));Layout.fillHeight:true
                     ColumnLayout {
                         anchors.fill:parent;anchors.margins:deck.inset;spacing:deck.compact?5:8
-                        Header {text:"ПРОГРЕСС ИССЛЕДОВАНИЯ";Layout.fillWidth:true}
+                        Header {text:deck.session.forecast_address?(deck.session.trip?"ПРОГРЕСС ЭКСПЕДИЦИИ":"ПРОГРЕСС В АРХИВЕ"):"ПРОГРЕСС ИССЛЕДОВАНИЯ";Layout.fillWidth:true}
                         ExpeditionRing {Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:60;Layout.maximumHeight:deck.compact?82:153}
                         Slim {key:"Завершённые виды";value:deck.progressText();tint:deck.good;Layout.fillWidth:true}
                         Slim {key:"Тела с картой DSS";value:String(deck.session.surveyed);Layout.fillWidth:true}
@@ -954,6 +966,8 @@ Item {
             Small {Layout.fillWidth:true;text:(details.row.body||"—")+" · "+(details.row.utc||"—")}
             Small {Layout.fillWidth:true;visible:!!details.row.sold;text:"База "+deck.exact(details.row.value)+" · бонус "+deck.exact(details.row.bonus)}
             Small {Layout.fillWidth:true;visible:!!details.row.sold;text:details.row.attribution==="unique_match"?"Набор установлен":"Привязка к находке не подтверждена"}
+            Small {Layout.fillWidth:true;visible:!!details.row.market_id;text:details.row.station || ("Рынок "+details.row.market_id)}
+            Small {Layout.fillWidth:true;text:"Запись "+(details.row.key || "—")}
             TerminalAction {text:"Закрыть";onClicked:details.close()}
         }
     }
@@ -971,11 +985,19 @@ Item {
             RowLayout {
                 Layout.fillWidth:true
                 Digits {text:deck.species.name || "";size:21;Layout.fillWidth:true}
+                Txt {
+                    objectName:"photoThanks"
+                    visible:deck.image.collection==="EDEXO · Bahuckel"
+                    Layout.preferredWidth:zoom.width*.56;size:deck.compact?10:11;color:deck.muted
+                    textFormat:Text.StyledText;linkColor:deck.bright
+                    text:"Особая благодарность <a href=\"https://bahuckel.com/\">Bahuckel</a> (CMDR Falrenica) за предоставленные фотографии и вклад в развитие Marvin EDGPT"
+                    onLinkActivated:url=>Qt.openUrlExternally(url)
+                }
                 TerminalAction {text:"Закрыть";glyph:"caret-left";onClicked:zoom.close()}
             }
             PhotoStage {Layout.fillWidth:true;Layout.fillHeight:true;decorate:false}
             PhotoActions {}
-            PhotoCredit {expanded:true}
+            PhotoCredit {}
         }
     }
     component PreferenceCheck:CheckBox {

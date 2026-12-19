@@ -34,6 +34,12 @@ def groups(body):
         if not choices:
             choices = [dict(genus=token, name=genera.get(token), base_cr=None)]
         result.append(dict(group_id=token, observed=bool(cycle or token in genera), choices=choices))
+    # A Journal count without genus or environmental matches is still evidence.
+    # Group anonymous slots so a malformed inventory cannot create 100k delegates.
+    unassigned = (body.get("signals") or 0) - len(result)
+    if unassigned > 0:
+        result.append(dict(group_id="unassigned", observed=False, slots=unassigned,
+                           choices=[dict(genus="", name=None, base_cr=None)]))
     return result
 
 
@@ -69,7 +75,7 @@ def planet(b, system, covered):
     absent = "absent" if covered else "unknown"
     name = (b["name"] or "").removeprefix((system or "") + " ") or "Название неизвестно"
     return dict(id=b["body_id"], name=name, art=str((int(b["body_id"])-1) % 6 + 1),
-                kind=b["subtype"], gas=b["atmosphere"], gravity=b["gravity_g"], temp=b["temperature_k"],
+                reason=b["reason"], full_name=b["name"], kind=b["subtype"], gas=b["atmosphere"], gravity=b["gravity_g"], temp=b["temperature_k"],
                 distance=b["arrival_ls"], mapped=b["dss"], bio=count, analysed=done,
                 landed="seen" if "Touchdown" in times else absent,
                 foot="seen" if "Disembark" in times else absent, first_footfall=b["footfalled"],
@@ -117,6 +123,10 @@ def accounts(book):
     aboard = [f for f in findings if f["state"] == "aboard"]
     uncertain = sum(f["state"].startswith("uncertain") for f in findings)
     samples = {}
+    surveyed, mapped, counts, systems = set(), set(), {}, set()
+    analysed = defaultdict(int)
+    for found in findings:
+        analysed[found["address"], found["body_id"]] += 1
     events = []
     for stop in stops:
         for b in stop["bodies"]:
@@ -124,9 +134,28 @@ def accounts(book):
                 key = (f["address"], f["body_id"], f["genus"], f["species"])
                 samples[key] = f
         for e in stop["events"]:
-            if e["action"] not in LABELS:
+            action = e["action"]
+            address = stop["address"]
+            if e.get("survey_complete"):
+                surveyed.add(address)
+            if action in ("Scan", "FSSDiscoveryScan", "FSSAllBodiesFound", "ScanOrganic",
+                          "SAAScanComplete", "FSSBodySignals", "SAASignalsFound"):
+                systems.add(address)
+                if e.get("body_id"):
+                    target = address, e["body_id"]
+                    counts.setdefault(target, None)
+                    if action in ("SAAScanComplete", "SAASignalsFound"):
+                        mapped.add(target)
+                    if e.get("bio") is not None:
+                        counts[target] = e["bio"]
+            if action not in LABELS:
                 continue
-            events.append(dict(key=e["seq"], label=e.get("name") or LABELS[e["action"]],
+            label = e.get("name") or LABELS[action]
+            if action == "Touchdown" and not e.get("controlled"):
+                label = "Касание без подтверждения управления"
+            if action == "Disembark":
+                label = ("Высадка из ТРП" if e.get("srv") else "Высадка пешком") if e.get("surface") else "Выход вне подтверждённой поверхности"
+            events.append(dict(key=e["seq"], label=label,
                                event=e.get("stage") or e["action"], utc=e["time"] or "—",
                                body=e.get("body") or stop["system"] or "—"))
     partial = [f for f in samples.values() if f["state"] == "sampling"]
@@ -136,14 +165,21 @@ def accounts(book):
             for f in [*findings, *partial] if f["state"] != "sold"]
     receipts = [dict(key=s["seq"]+"/"+str(s["index"]), sold=True, name=s["name"] or "Вид неизвестен",
                      body="Место не установлено" if not s["finding_id"] else "Продажа подтверждена",
-                     attribution=s["attribution"], bonus=s["bonus_cr"], payout=s["paid_cr"],
+                     station=s.get("station"), market_id=s.get("market_id"), attribution=s["attribution"], bonus=s["bonus_cr"], payout=s["paid_cr"],
                      value=s["value_cr"], utc=s["time"]) for s in sales]
     paid = [s["paid_cr"] for s in sales if s["paid_cr"] is not None]
     prices = [f["base_cr"] for f in aboard if f["base_cr"] is not None]
     missing = len(sales)-len(paid)
     unknown = len(aboard)-len(prices) + uncertain
     known = book["summary"]["baseline_known"] and not "incomplete_journal" in book["summary"]["limitations"]
-    summary = dict(trip=trip, coverage="complete" if known else "partial",
+    observed = sum(n for n in counts.values() if n is not None)
+    conflict = any(counts.get(k) is not None and counts[k] < n for k,n in analysed.items())
+    complete = (known and bool(systems) and systems <= surveyed and None not in systems and not conflict
+                and all(n is not None for n in counts.values()) and analysed.keys() <= counts.keys())
+    summary = dict(trip=trip, done=len(findings), payout_bodies=len(analysed), surveyed=len(mapped),
+                   observed_signals=observed, signals_total=observed if complete else None, inconsistent=conflict,
+                   progress=len(findings)/observed if observed and complete else None, unfinished_sets=len(partial),
+                   coverage="complete" if known else "partial",
                    sold=sum(paid) if paid or not missing and known else None, sold_unknown=missing,
                    earned_cr=sum(paid) if not missing and known else None,
                    bonus=sum(s["bonus_cr"] for s in sales) if not missing and (sales or known) else None,
@@ -183,7 +219,14 @@ def page(module, db, control, session, context, cmd):
         body = next((b for b in bodies if b["body_id"] == cmd.body), None)
         rows = groups(body) if body else []
     else:
-        result["expedition_summary"], lists = accounts(game.expedition(db, control, scope))
+        book = game.expedition(db, control, scope)
+        cache = getattr(game, "_terminal_ledger", None)
+        if not cache or cache[0] is not book["stops"]:
+            cache = game._terminal_ledger = book["stops"], accounts(book)
+        ledger, lists = cache[1]
+        system, _ = plan(summary, bodies)
+        result["expedition_summary"] = dict(ledger, remaining_forecast=system["forecast"],
+                                            forecast_address=system["address"])
         result["recent"] = lists["journal"][:4]
         rows = lists[cmd.view]
     data, size = [], 0

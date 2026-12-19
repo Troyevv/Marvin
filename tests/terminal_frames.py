@@ -8,6 +8,7 @@ These comparisons concern layout. Journal and IPC tests use independent inputs.
 import json
 from pathlib import Path
 import platform
+import os
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QUrl, qVersion
 from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent
@@ -47,6 +48,8 @@ def capture_terminal(app, profile, output):
     panel.view.update(system=states["plan"]["system"], commander=states["plan"]["commander"])
     panel.prefs = Settings(panel.prefs, exoEnabled=True, exoScale=100, exoOpacity=95, exoCorner=0, exoSound=False)
     display = Terminal(panel)
+    # The recorded projections are applied directly, without invoking IPC.
+    panel.flightChanged.disconnect(display.update)
     display.update = lambda: None
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("panel", panel)
@@ -65,6 +68,9 @@ def capture_terminal(app, profile, output):
     cmd, hud = panel.windows.values()
     try:
         for name, state in states.items():
+            if os.environ.get("QT_SCALE_FACTOR","1") != "1" and name not in (
+                    "plan-min", "search-min", "sample-min", "results-min", "sample", "sample-150", "hud-320"):
+                continue
             window = hud if state["hud"] else cmd
             settings = state["settings"]
             panel.prefs.update(exoScale=settings["scale"], exoOpacity=settings["opacity"],

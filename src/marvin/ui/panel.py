@@ -2036,7 +2036,13 @@ class RuntimePanel(QObject):
 
     @Slot(str, str)
     def selectScienceBody(self, address, body):
-        self.flight.select_body(address, body)
+        terminal = self.terminal
+        flight = self.flight.snapshot
+        current = (flight.get("context"), flight.get("system_address")), flight.get("journal_key")
+        row = None
+        if terminal.loaded and terminal.version == current and terminal.address == address:
+            row = next((b for b in terminal.rows if b["id"] == body), None)
+        self.flight.select_body(address, body, row)
         self.flight_host.publish()
 
     @Slot(str)

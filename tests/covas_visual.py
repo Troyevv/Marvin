@@ -604,10 +604,17 @@ def capture(profile, output):
                 assert not credit.property("truncated") and not title.property("truncated"), row["file"]
                 assert row["author"] in credit.property("text")
                 assert "© Frontier Developments plc" in credit.property("text")
-                thanks = item(command, "photoThanks")
                 if row["file"].startswith("edexo-"):
-                    click(command,"terminalZoom")
-                    thanks = next(c for c in command.findChildren(QObject,"photoThanks") if c.property("visible"))
+                    zoom = item(command, "terminalZoom")
+                    zoom.forceActiveFocus()
+                    QTest.keyClick(command, Qt.Key_Space)
+                    dialog = command.findChild(QObject, "terminalPhotoDialog")
+                    for _ in range(80):
+                        QTest.qWait(15)
+                        if dialog.property("opened"):
+                            break
+                    assert dialog.property("opened"), row["file"]
+                    thanks = command.findChild(QObject,"photoThanks")
                     assert thanks.isVisible() and not thanks.property("truncated")
                     link = '<a href="https://bahuckel.com/">Bahuckel</a>'
                     assert thanks.property("text") == (
@@ -620,7 +627,7 @@ def capture(profile, output):
                     close_photo()
                     assert "EDAstro" not in credit.property("text") and "CC BY" not in credit.property("text")
                 else:
-                    assert not thanks.isVisible()
+                    assert not any(c.property("visible") for c in command.findChildren(QObject, "photoThanks"))
                     assert "EDAstro" in credit.property("text") and row["permission"] in credit.property("text")
                 if row["colour"]:
                     assert "Пример" in credit.property("text")
@@ -1099,14 +1106,19 @@ if __name__ == "__main__":
     parser.add_argument("profile", choices=["marvin", "covas"])
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    capture(args.profile, args.output)
-    from terminal_frames import capture_terminal
-    capture_terminal(QApplication.instance(), args.profile, args.output / "terminal")
+    import os
     import subprocess
     import sys
     import tempfile
+    for scale in ("1", "1.25", "1.5"):
+        folder = args.output / "terminal"
+        if scale != "1":
+            folder /= "dpi-" + scale
+        subprocess.run([sys.executable, str(Path(__file__).with_name("terminal_frames.py")), args.profile, str(folder)],
+                       env=os.environ | {"QT_SCALE_FACTOR":scale}, check=True, timeout=70)
     with tempfile.TemporaryDirectory() as profile:
         stream = subprocess.check_output(
             [sys.executable, str(Path(__file__).with_name("test_flight_host.py")), "stream", args.profile, profile],
             timeout=35)
         (args.output / "terminal" / f"{args.profile}-stream.json").write_bytes(stream)
+    capture(args.profile, args.output)
