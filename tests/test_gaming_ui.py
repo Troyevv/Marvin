@@ -108,6 +108,13 @@ class GamingUI(unittest.TestCase):
             QTest.keyClick(window, key)
             self.assertEqual(value("mainLoader.item.tab"), index)
 
+        # Returning to Data starts a fresh query even after retention evicted the old page.
+        value('mainLoader.item.pinned="retired"')
+        value("mainLoader.item.currentPage=2")
+        value("mainLoader.item.switchTab(1)")
+        self.assertEqual(value("mainLoader.item.pinned"), "")
+        self.assertEqual(value("mainLoader.item.currentPage"), 0)
+
         def visual(item, name):
             if item.objectName() == name:
                 return item

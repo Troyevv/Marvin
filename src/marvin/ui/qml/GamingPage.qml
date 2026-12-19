@@ -90,6 +90,10 @@ ColumnLayout {
         refresh()
     }
     function switchTab(index) {
+        if (index === 1 && tab !== 1) {
+            pinned = ""
+            currentPage = 0
+        }
         tab = index
         record = -1
         confirming = false

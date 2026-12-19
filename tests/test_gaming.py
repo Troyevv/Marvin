@@ -28,7 +28,7 @@ def crashed_worker(*args):
 def memory_worker(*args):
     import time
 
-    allocation = bytearray(144 * 1024**2)
+    allocation = b"x" * (144 * 1024**2)
     time.sleep(8)
     del allocation
 
