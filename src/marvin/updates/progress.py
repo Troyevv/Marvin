@@ -77,7 +77,7 @@ class Progress(QObject):
             stamp = self.receipt.stat().st_mtime_ns
             if stamp == self.previous:
                 return
-            # Ignore notifications from our own lock even for invalid JSON.
+            # Ignore repeat notifications even for invalid JSON.
             self.previous = stamp
             data = panel_receipt.read(self.receipt)
             expected = self.options.get("target" if self.phase == "returning" else "current")
