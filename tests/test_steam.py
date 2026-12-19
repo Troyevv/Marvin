@@ -1806,11 +1806,105 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
             check = Mock(side_effect=[dict(state="queued"), dict(state="failed", error="source_unavailable")])
             self.assertEqual(cli.job_result(check, "a" * 32, 1)["state"], "failed")
 
+    async def test_native_local_process_and_media_history(self):
+        """Real process, manifest, observation and stores. Only Steam login and parent name are fixtures."""
+        import shutil
+        import subprocess
+        import psutil
+        from marvin.media import history
+        from marvin.media.service import Media
+
+        apps = self.root / "steamapps"
+        game = apps / "common" / "Fixture"
+        game.mkdir(parents=True)
+        (apps / "appmanifest_620.acf").write_text(
+            '"AppState"\n{\n"appid" "620"\n"StateFlags" "4"\n"installdir" "Fixture"\n"name" "Test Game"\n}',
+            encoding="utf-8",
+        )
+        # sort waits for EOF on its private input pipe. It never sees user files.
+        program = Path(os.environ["SystemRoot"]) / "System32" / "sort.exe" if os.name == "nt" else Path("/usr/bin/sort")
+        executable = shutil.copy2(program, game)
+        profile = self.c.profile.model_copy(update={"folders": (str(self.root),)})
+        self.service.connection = self.c.model_copy(update={"profile": profile})
+        store = self.enterContext(closing(Store(self.root, "media")))
+        media = Media(store, local_game=self.service.local_game)
+        observer = history.Observer()
+        track = dict(title="Song", artist="Artist", album="Album")
+        name = psutil.Process.name
+        self.enterContext(patch.object(psutil.Process, "name", lambda p: "steam.exe" if p.pid == os.getpid() else name(p)))
+        self.enterContext(patch.object(activity, "active_account", return_value=profile.steam_id))
+        manual = self.enterContext(patch("marvin.media.games.foreground", return_value=None))
+
+        async def sample(second):
+            with (patch("marvin.steam.module.asyncio.sleep", side_effect=StopAsyncIteration),
+                  self.assertRaises(StopAsyncIteration)):
+                await self.service.observe()
+            ms = second * 1000
+            observer.observe(store, track, True, ms, self.now * 1000 + ms, media.current_game())
+
+        await sample(0)
+        with subprocess.Popen([executable], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as process:
+            try:
+                await sample(5)
+                await sample(10)
+                self.assertIsNone(process.poll())
+                self.assertEqual(self.service.local_game()[:2], ("Test Game", 620))
+            finally:
+                process.communicate(timeout=5)
+        await sample(15)
+        self.assertIsNone(self.service.local_game())
+        self.assertEqual(manual.call_count, 2)
+        report = history.report(store, "all")
+        self.assertEqual((report["ms"], report["count"]), (15000, 1))
+        self.assertEqual([(row["name"], row["ms"]) for row in report["games"]], [("Test Game", 5000)])
+
+    async def test_committed_local_session_for_media(self):
+        from marvin.steam.descriptor import ACTIVITY
+
+        async def sample(live):
+            def scan(profile, titles):
+                titles.update({620: "Portal 2", 730: "Counter-Strike"})
+                return {620, 730}, live
+            with (patch.object(activity, "scan", side_effect=scan) as observed,
+                  patch("marvin.steam.module.asyncio.sleep", side_effect=StopAsyncIteration),
+                  self.assertRaises(StopAsyncIteration)):
+                await self.service.observe()
+            observed.assert_called_once()
+            return self.service.local_game()
+
+        self.assertIsNone(self.service.local_game())
+        both = {730: ["b"], 620: ["a"]}
+        first = await sample(both)
+        self.assertEqual(first[:2], ("Portal 2", 620))
+        self.assertEqual(await sample(both), first)
+        self.assertNotEqual((await sample({620: ["new"]}))[2], first[2])
+        self.assertEqual((await sample({730: ["b"]}))[:2], ("Counter-Strike", 730))
+        self.assertIsNone(await sample({}))
+        await sample(both)
+        with patch("marvin.steam.module.time.monotonic", return_value=time.monotonic() + 11):
+            self.assertIsNone(self.service.local_game())
+        self.access.set_grant(ACTIVITY, False)
+        self.assertIsNone(self.service.local_game())
+        self.access.set_grant(ACTIVITY, True)
+        self.assertIsNone(self.service.local_game())
+        await sample(both)
+        self.service.connection = self.c.model_copy()
+        self.assertIsNone(self.service.local_game())
+        self.service.connection = self.c
+        with (patch.object(activity, "scan", side_effect=ValueError("account_changed")),
+              patch("marvin.steam.module.asyncio.sleep", side_effect=StopAsyncIteration),
+              self.assertRaises(StopAsyncIteration)):
+            await self.service.observe()
+        self.assertIsNone(self.service.local_game())
+        await sample(both)
+        await self.service.stop()
+        self.assertIsNone(self.service.local_game())
+
     async def test_achievement_queue_failure_is_not_a_process_gap(self):
         self.service.connection = self.c.model_copy(update={"sealed": "unused"})
         with (
             patch.object(activity, "scan", return_value=({620}, {})),
-            patch.object(activity, "sample", return_value=[620]),
+            patch.object(activity, "sample", return_value=([620], None)),
             patch.object(self.service, "submit", side_effect=ValueError("queue_full")),
             patch.object(sync, "record") as record,
             patch("marvin.steam.module.asyncio.sleep", side_effect=StopAsyncIteration),

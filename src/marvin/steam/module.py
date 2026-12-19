@@ -21,7 +21,7 @@ from marvin.mcp.dependencies import before_publication
 from marvin.pr_testing.isolation import is_test_profile
 
 from . import activity, profile, read, sources, sync, tools
-from .descriptor import DESCRIPTOR, GRANTS, KINDS, LIBRARY, NEWS, WISHLIST
+from .descriptor import ACTIVITY, DESCRIPTOR, GRANTS, KINDS, LIBRARY, NEWS, WISHLIST
 from .populate import Population, eligible
 
 LOG = logging.getLogger(__name__)
@@ -40,6 +40,7 @@ class Steam(Module):
         self.core = context.stores.get("core")
         self.jobs = context.jobs
         self.connection = None
+        self._local_session = None
         self.workers = []
         self.secret = os.urandom(32)
         self.pending_requests = WeakValueDictionary()
@@ -121,6 +122,7 @@ class Steam(Module):
         await self.halt()
 
     async def halt(self):
+        self._local_session = None
         for task in (*self.workers, *self.requests):
             task.cancel()
         await asyncio.gather(*self.workers, *self.requests, return_exceptions=True)
@@ -737,13 +739,32 @@ class Steam(Module):
             host = sync.HOST.get(source, "web")
             await asyncio.sleep(self.pace[host].interval if items else 5)
 
+    def activity_permission(self):
+        try:
+            return self.access.generation(ACTIVITY)
+        except ValueError:
+            return None
+
+    def local_game(self):
+        """Read only a committed observation from this live local connection."""
+        snapshot = self._local_session
+        if snapshot:
+            connection, permission, deadline, game = snapshot
+            if (self.connection is connection and self.state == "running"
+                    and connection.profile.activity and self.access.enabled("steam")
+                    and time.monotonic() < deadline and self.activity_permission() == permission):
+                return game
+        return None
+
     async def observe(self):
         c = self.connection
         continuous = False
         while self.connection is c and c.profile.activity:
             start = time.monotonic()
             try:
-                installed, live = await asyncio.to_thread(activity.scan, c.profile)
+                permission = self.activity_permission()
+                titles = {}
+                installed, live = await asyncio.to_thread(activity.scan, c.profile, titles)
 
                 def save(db):
                     self.current(c)
@@ -751,7 +772,12 @@ class Steam(Module):
                     self.current(c)
                     return closed
 
-                ended = await asyncio.to_thread(self.store.run, save)
+                ended, session = await asyncio.to_thread(self.store.run, save)
+                self._local_session = None
+                if session and permission is not None:
+                    app, identifier = session
+                    game = (titles.get(app) or f"AppID {app}", app, identifier)
+                    self._local_session = c, permission, start + 2 * sync.PERIOD["activity"], game
                 continuous = True
                 if c.profile.library and c.sealed:
                     for app in ended:
@@ -761,6 +787,7 @@ class Steam(Module):
                             # The observation already committed. Queue pressure is not a process gap.
                             LOG.warning("Steam achievement submission failed (%s)", type(exc).__name__)
             except Exception as exc:
+                self._local_session = None
                 continuous = False
                 self.current(c)
                 # Only expose known diagnostic codes, never exception text/paths.

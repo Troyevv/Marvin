@@ -19,6 +19,14 @@ from marvin.ui.panel import RuntimePanel
 from marvin.ui.preferences import Preferences
 
 
+def close_panel(panel):
+    # Runtime closes without waiting on disk. A temporary profile cannot be
+    # removed until the final atomic appearance.json replacement has finished.
+    panel.close()
+    if panel.preference_write is not None:
+        panel.preference_write.result(timeout=5)
+
+
 class MediaUI(unittest.TestCase):
     def test_settings_upgrade(self):
         prefs = Preferences.model_validate({"version":1,"assistant":"covas","screen":"Second"})
@@ -40,7 +48,7 @@ class MediaUI(unittest.TestCase):
         profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(RuntimePanel,"request"))
         panel = RuntimePanel(Mock(),LocalAccess(),profile,Mock(),Mock(),"a"*64)
-        self.addCleanup(panel.close)
+        self.addCleanup(close_panel, panel)
         panel.timer.stop()
         host = panel.media
         shown = []
@@ -93,6 +101,82 @@ class MediaUI(unittest.TestCase):
         QTest.qWait(100)
         self.assertEqual(shown, list("ABCDE"))
         expect("G", list("ABCDEG"))
+
+    def test_shortcuts_hidden(self):
+        if __name__ != "__main__":
+            subprocess.run([sys.executable, __file__, "MediaUI.test_shortcuts_hidden"], check=True,
+                           env=dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software"))
+            return
+        from marvin.ui.flight_hotkey import parse_hotkey
+        from PySide6.QtWidgets import QWidget
+        app = QApplication.instance() or QApplication([])
+        profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        request = self.enterContext(patch.object(RuntimePanel, "request"))
+        panel = RuntimePanel(Mock(), LocalAccess(), profile, Mock(), Mock(), "a"*64)
+        self.addCleanup(close_panel, panel)
+        panel.timer.stop()
+        panel.window.hide()
+        host = panel.media
+        native = app.platformName() == "windows" and os.environ.get("GITHUB_ACTIONS") == "true"
+        self.assertFalse(host.errors)
+        host.assign("mediaMute", "Ctrl+Alt+M")
+        host.assign("mediaNext", "Ctrl+Alt+Left")
+        self.assertIn("mediaNext", host.errors)
+        self.assertEqual(panel.prefs.mediaNext, "Ctrl+Alt+Right")
+        for value in (panel.prefs.gameplayHotkey, panel.prefs.hotkey, "Q"):
+            host.assign("mediaNext", value)
+            self.assertIn("mediaNext", host.errors)
+        if native:
+            from cockpit_windows import NativeKeys
+            keys = NativeKeys()
+            self.addCleanup(keys.release)
+            fixture = QWidget()
+            fixture.setWindowTitle("Media shortcut test")
+            fixture.show()
+            fixture.activateWindow()
+            self.addCleanup(fixture.close)
+            QTest.qWait(250)
+            self.assertTrue(keys.api.RegisterHotKey(None, 0x3900, 3, ord("Z")))
+            try:
+                host.assign("mediaNext", "Ctrl+Alt+Z")
+                self.assertIn("Windows", host.errors["mediaNext"])
+                self.assertEqual(panel.prefs.mediaNext, "Ctrl+Alt+Right")
+            finally:
+                keys.api.UnregisterHotKey(None, 0x3900)
+
+        def press(field):
+            chord = getattr(panel.prefs, field)
+            self.assertEqual(host.key.active[field][1], chord)
+            request.reset_mock()
+            if native:
+                self.assertEqual(keys.api.GetForegroundWindow(), int(fixture.winId()))
+                keys.chord(0x11, 0x12, parse_hotkey(chord)[1])
+                QTest.qWait(160)
+            else:
+                host.invoke(field, chord)
+            self.assertFalse(panel.window.isVisible())
+            return [call.args[1] for call in request.call_args_list if call.args[0] == "media"]
+
+        self.assertEqual(press("mediaNext"), [])
+        selected = dict(source="a"*32, token="b"*32)
+        host.data = selected
+        self.assertEqual(press("mediaPrevious"), [])
+        host.data = dict(selected, volume=50, caps=["toggle", "previous", "next"])
+        target = dict(source=selected["source"], track=selected["token"])
+        for field, action in (("mediaNext", "next"), ("mediaPrevious", "previous"), ("mediaToggle", "toggle"),
+                              ("mediaLouder", "volume_up"), ("mediaQuieter", "volume_down"), ("mediaMute", "toggle_mute")):
+            self.assertEqual(press(field), [dict(target, action=action)])
+        host.assign("mediaNext", "Ctrl+Alt+Z")
+        self.assertEqual(press("mediaNext"), [dict(target, action="next")])
+        host.assign("mediaPrevious", "")
+        self.assertNotIn("mediaPrevious", host.key.active)
+        close_panel(panel)
+        self.assertFalse(host.key.active)
+        restarted = RuntimePanel(Mock(), LocalAccess(), profile, Mock(), Mock(), "c"*64)
+        self.addCleanup(close_panel, restarted)
+        self.assertFalse(restarted.media.errors)
+        self.assertEqual(restarted.media.key.active["mediaNext"][1], "Ctrl+Alt+Z")
+        self.assertNotIn("mediaPrevious", restarted.media.key.active)
 
     def test_routing(self):
         # Other suites may own a QCoreApplication in the shared test runner.
@@ -309,7 +393,7 @@ class MediaUI(unittest.TestCase):
                 self.assertFalse(any(c.args and c.args[0]=="media" and c.args[1]["action"] in
                                      {"collect","play","volume","delete"} for c in request.call_args_list))
             finally:
-                panel.close()
+                close_panel(panel)
                 app.processEvents()
 
 

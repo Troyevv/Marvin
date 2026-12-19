@@ -31,7 +31,7 @@ def active_account():
     return None
 
 
-def installations(folders):
+def installations(folders, titles=None):
     games = {}
     for folder in folders:
         root = Path(folder)
@@ -48,7 +48,7 @@ def installations(folders):
             if manifest.resolve().parent != apps or manifest.stat().st_size > 1024 * 1024:
                 raise ValueError("invalid_manifest")
             text = manifest.read_text("utf-8-sig")
-            fields = dict(re.findall(r'^\s*"(appid|installdir|StateFlags)"\s+"([^"]+)"', text, re.M | re.I))
+            fields = dict(re.findall(r'^\s*"(appid|installdir|StateFlags|name)"\s+"([^"]+)"', text, re.M | re.I))
             fields = {k.lower(): v for k, v in fields.items()}
             if fields["appid"] != match[1] or not text.rstrip().endswith("}"):
                 raise ValueError("partial_manifest")
@@ -63,15 +63,18 @@ def installations(folders):
                 game = (base / folder).resolve(strict=True)
                 if game.parent != base or game in games:
                     raise ValueError("ambiguous_directory")
-                games[game] = int(match[1])
+                app = int(match[1])
+                games[game] = app
+                if titles is not None:
+                    titles[app] = " ".join(fields.get("name", "").split())[:220] or f"AppID {app}"
     return games
 
 
-def scan(profile):
+def scan(profile, titles=None):
     if active_account() != profile.steam_id:
         raise ValueError("account_unconfirmed")
     try:
-        paths = installations(profile.folders)
+        paths = installations(profile.folders, titles)
     except OSError:
         raise ValueError("library_unavailable") from None
     except (KeyError, UnicodeError):
@@ -121,6 +124,8 @@ def sample(db, c, device, now, installed, live, continuous):
         db.execute("INSERT INTO coverage VALUES (?,?,?,?)", (scope, device, now, now))
     active = dict(live)
     closed = []
+    selected = min(live, default=None)
+    session = None
     for r in db.execute(
         "SELECT * FROM sessions WHERE scope=? AND device=? AND state='running'", (scope, device)
     ).fetchall():
@@ -130,6 +135,8 @@ def sample(db, c, device, now, installed, live, continuous):
             db.execute("UPDATE sessions SET state=? WHERE id=?", (state, r["id"]))
             closed.append(app)
             continue
+        if app == selected:
+            session = app, r["id"]
         spans = json.loads(r["spans"])
         if continuous and r["last"] == last:
             spans[-1][1] = now
@@ -140,14 +147,17 @@ def sample(db, c, device, now, installed, live, continuous):
             (now, json.dumps(active.pop(app)), json.dumps(spans), r["id"]),
         )
     for app, processes in active.items():
+        identifier = str(uuid4())
+        if app == selected:
+            session = app, identifier
         db.execute(
             "INSERT INTO sessions VALUES (?,?,?,?,'running',?,?,?,?)",
-            (scope, device, str(uuid4()), app, now, now, json.dumps(processes), json.dumps([[now, now]])),
+            (scope, device, identifier, app, now, now, json.dumps(processes), json.dumps([[now, now]])),
         )
 
     replace_members(db, c, "installed", {app: {} for app in installed}, now)
     record(db, c, "activity", 0, now)
-    return closed
+    return closed, session
 
 
 def merged(spans, start, end):

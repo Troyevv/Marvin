@@ -9,6 +9,12 @@ from .flight_hotkey import normalize_hotkey
 class Preferences(Model):
     version: Literal[1] = 1
     mediaHotkey: str = Field("Ctrl+Alt+P", max_length=64)
+    mediaNext: str = Field("Ctrl+Alt+Right", max_length=64)
+    mediaPrevious: str = Field("Ctrl+Alt+Left", max_length=64)
+    mediaToggle: str = Field("Ctrl+Alt+Space", max_length=64)
+    mediaLouder: str = Field("Ctrl+Alt+Up", max_length=64)
+    mediaQuieter: str = Field("Ctrl+Alt+Down", max_length=64)
+    mediaMute: str = Field("", max_length=64)
     mediaToastAnchor: int = Field(2, ge=0, le=8)
     mediaPlayerAnchor: int = Field(2, ge=0, le=8)
     mediaToastSize: int = Field(100, ge=75, le=150)
