@@ -212,9 +212,7 @@ jobs:
         run: |
           $platform = if ($IsWindows) { 'windows' } else { 'linux' }
           $version = $env:TEST_CLIENT_VERSION
-          $digest = if ($version -eq '0.0.13') {
-            if ($IsWindows) { '17113162b353906bbb884c3ed7620facba5cc72b5fdc94fd54fd7208c7166edb' } else { 'e71f37b424126513173d5e3590687c0b5ccf6e8ef3fba900104d1f8c60dad906' }
-          } elseif ($IsWindows) { '2faf80ae62b58485fcef534cd3f78cd8b82e71cb04d14c2a5c73dbb4eb6c575a' } else { '9e91a539e3ae1c436d499f216a1d7514b3c86cc7779032f41b2a05821d74b03a' }
+          $digest = if ($IsWindows) { '2faf80ae62b58485fcef534cd3f78cd8b82e71cb04d14c2a5c73dbb4eb6c575a' } else { '9e91a539e3ae1c436d499f216a1d7514b3c86cc7779032f41b2a05821d74b03a' }
           $archive = Join-Path $env:RUNNER_TEMP 'tunnel.zip'
           Invoke-WebRequest "https://github.com/openai/tunnel-client/releases/download/v$version/tunnel-client-v$version-$platform-amd64.zip" -OutFile $archive
           if ((Get-FileHash $archive).Hash -ne $digest) { throw 'tunnel-client checksum mismatch' }
@@ -285,9 +283,7 @@ jobs:
         run: |
           $platform = if ($IsWindows) { 'windows' } else { 'linux' }
           $version = $env:TEST_CLIENT_VERSION
-          $digest = if ($version -eq '0.0.13') {
-            if ($IsWindows) { '17113162b353906bbb884c3ed7620facba5cc72b5fdc94fd54fd7208c7166edb' } else { 'e71f37b424126513173d5e3590687c0b5ccf6e8ef3fba900104d1f8c60dad906' }
-          } elseif ($IsWindows) { '2faf80ae62b58485fcef534cd3f78cd8b82e71cb04d14c2a5c73dbb4eb6c575a' } else { '9e91a539e3ae1c436d499f216a1d7514b3c86cc7779032f41b2a05821d74b03a' }
+          $digest = if ($IsWindows) { '17113162b353906bbb884c3ed7620facba5cc72b5fdc94fd54fd7208c7166edb' } else { 'e71f37b424126513173d5e3590687c0b5ccf6e8ef3fba900104d1f8c60dad906' }
           $archive = Join-Path $env:RUNNER_TEMP 'tunnel.zip'
           Invoke-WebRequest "https://github.com/openai/tunnel-client/releases/download/v$version/tunnel-client-v$version-$platform-amd64.zip" -OutFile $archive
           if ((Get-FileHash $archive).Hash -ne $digest) { throw 'tunnel-client checksum mismatch' }
@@ -360,19 +356,28 @@ jobs:
       - name: Steam navigation, keyboard and grants
         if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'steam')
         run: |
-          foreach ($theme in 'marvin','covas') {
-            uv run --no-sync python tests/steam_capture.py "$env:RUNNER_TEMP/steam" $theme
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
+          uv run --no-sync python tests/steam_capture.py "$env:RUNNER_TEMP/steam" marvin
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Hosted windows clamp to the desktop. Verify a second scale offscreen.
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:QT_SCALE_FACTOR = '1.25'
+          uv run --no-sync python tests/steam_capture.py "$env:RUNNER_TEMP/steam" covas --large
+      - name: Dot grants, delivery and overlay geometry under an ordinary token
+        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'dot')
+        working-directory: tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: uv run --no-sync python ../ci/ordinary.py -m unittest -v test_dot_ui test_overlay_geometry
       - name: Physical pixels, WGC and local consent
         if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'desktop')
         env:
           MARVIN_R17_EVIDENCE: '1'
         run: uv run --no-sync --with pillow==13.0.0 python tests/control_center_capture.py "$env:RUNNER_TEMP/desktop"
       - name: HUD input passthrough, focus and Command
-        if: fromJSON(needs.scope.outputs.plan).cockpit
+        if: ${{ !cancelled() && fromJSON(needs.scope.outputs.plan).cockpit }}
         run: uv run --no-sync python tests/cockpit_windows.py "$env:RUNNER_TEMP/cockpit"
       - name: Native window and MCP delivery receipt
+        if: ${{ !cancelled() }}
         run: uv run --no-sync python ci/ordinary.py tests/external_overlay_windows.py "${{ runner.temp }}/overlay-smoke" --smoke
       - name: Keep first failure traces
         if: failure()
@@ -381,7 +386,10 @@ jobs:
           name: native-ui-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/cockpit/*.json
+            ${{ runner.temp }}/cockpit/*.jsonl
+            ${{ runner.temp }}/cockpit/*.log
             ${{ runner.temp }}/desktop/*.json
+            ${{ runner.temp }}/desktop/failure.txt
             ${{ runner.temp }}/overlay-smoke/*.json
 
   portable:
@@ -396,6 +404,7 @@ jobs:
       revision: ${{ inputs.revision || github.sha }}
       portable: ${{ needs.package.outputs.portable }}
       digest: ${{ needs.package.outputs.digest }}
+      archive_digest: ${{ needs.package.outputs.archive_digest }}
       artifact: ${{ needs.package.outputs.artifact }}
       fingerprint: ${{ needs.package.outputs.fingerprint }}
       version: ${{ needs.package.outputs.version }}

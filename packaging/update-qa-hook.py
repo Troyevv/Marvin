@@ -94,7 +94,7 @@ def timed(phase, operation, *args, **kwargs):
 
 def attach():
     import httpx
-    from marvin.updates import feed, service
+    from marvin.updates import service
     from marvin.ui import panel
     from marvin.ui.panel import RuntimePanel
 

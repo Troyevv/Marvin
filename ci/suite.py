@@ -60,7 +60,7 @@ def ordinary_analysis_case(test_id):
         "test_file_analysis_security", "test_bootstrap", "test_dev_profiles", "test_r18_integration",
         "test_tunnel_client", "test_profile_relaunch", "test_pr_testing", "test_system_lifecycle",
         "test_native_approval", "test_policy_crash", "test_dot_runtime", "test_pr_launch", "test_pr_preparation", "test_probe", "test_dot",
-        "test_backend_storage_isolation", "test_system_diagnostics", "test_overlay", "test_dot_ui",
+        "test_backend_storage_isolation", "test_system_diagnostics", "test_overlay_geometry", "test_dot_ui",
     }
 
 
@@ -114,6 +114,8 @@ if __name__ == "__main__":
             files = {path.stem for path in TESTS.glob("test_*.py")}
         else:
             files = COMMON.union(*(DOMAIN_TESTS[d] for d in plan["domains"]))
+        if "dot" in plan["visuals"]:
+            files -= {"test_dot_ui", "test_overlay_geometry"}
         if "media" in plan["visuals"]:
             files.discard("test_media_ui")  # Native UI job owns this suite.
         if os.getenv("LEGACY_REVISION", "").lower() == "true":

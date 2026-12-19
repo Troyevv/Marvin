@@ -306,7 +306,6 @@ class MediaUI(unittest.TestCase):
                     # not an assumed incubation/frame duration. Row coordinates
                     # must not be sampled while pageOffset is still moving.
                     import time
-                    from control_center_capture import visual_item
                     from PySide6.QtQml import QQmlExpression, qmlContext
                     page = loaded_page(w, "MediaPage.qml", "mediaPage")
                     settled = QQmlExpression(qmlContext(w), w, "!pageEnter.running")

@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from control_center_capture import click, visual_item
+from control_center_capture import click, visual_item, close_panel
 from dot_companion_evidence import Capture, rect, until, wait
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QDesktopServices
@@ -132,7 +132,7 @@ def exercise(profile, directory):
             json.dumps({"assistant": profile, "scale": 100})
         )
         panel = RuntimePanel(Mock(), LocalAccess(), path, Mock(), Mock(), "")
-        stack.callback(panel.close)
+        stack.callback(close_panel, panel)
 
         def local(op, fields, callback=None, **kwargs):
             if op == "dot_panel":

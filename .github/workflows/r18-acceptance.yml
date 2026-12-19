@@ -7,6 +7,8 @@ on:
         type: string
       digest:
         type: string
+      archive_digest:
+        type: string
       artifact:
         type: string
         required: true
@@ -111,7 +113,7 @@ jobs:
           $zip = "Marvin-$env:VERSION-Windows-x64.zip"
           if ((Get-FileHash "portable/$zip").Hash -ne (Get-FileHash "candidate/$zip").Hash) { throw 'Portable substitution' }
           "tree=$(git rev-parse 'HEAD^{tree}')" >> $env:GITHUB_OUTPUT
-      - name: Candidate ${{ inputs.artifact }} ${{ inputs.fingerprint }} tree ${{ steps.witness.outputs.tree }} run ${{ github.run_id }}/${{ github.run_attempt }}
+      - name: Candidate ${{ inputs.artifact }} ${{ inputs.archive_digest }} manifest ${{ inputs.fingerprint }} tree ${{ steps.witness.outputs.tree }} run ${{ github.run_id }}/${{ github.run_attempt }}
         if: github.event_name == 'pull_request'
         run: Write-Host "Verified installed return and portable bytes"
 

@@ -8,7 +8,6 @@ and geometry. No real Elite process or user application is driven by this test.
 import json
 import ctypes
 import os
-import platform
 import socket
 import shutil
 import subprocess
@@ -212,7 +211,7 @@ def exercise(root, profile_name, mode, output):
     from marvin.core.storage import Store
     from test_game_projections import LOGIN, journal
 
-    # Win32 rectangles/cursor positions and ImageGrab use one physical coordinate
+    # Win32 rectangles/cursor positions use one physical coordinate
     # space. This changes only the runner thread, not monitor settings or product.
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
@@ -380,8 +379,7 @@ def exercise(root, profile_name, mode, output):
                 {"event": "Location", "StarSystem": "Sol", "SystemAddress": 1, "StarPos": [0, 0, 0]},
             )
 
-            runtime_status = ipc.request(profile, "status")
-            runtime_pid, panel_pid = runtime_status["pid"], runtime_status["ui_pid"]
+            panel_pid = ipc.request(profile, "status")["ui_pid"]
 
             def panel_windows():
                 windows = {}

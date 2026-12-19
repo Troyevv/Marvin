@@ -255,7 +255,9 @@ def admission(pr, run, build, row, jobs, assets):
         return "Не подтверждён источник проверки"
     checks = [j for j in jobs if j["name"] == QUALIFIER]
     if not checks:
-        return "Ожидается проверка Setup и возврата"
+        if state(run) in WAITING:
+            return "Ожидается проверка Setup и возврата"
+        return "Нет проверки Setup и возврата. Нужна новая сборка PR"
     check, = checks
     producer, = (j for j in jobs if j["name"] == "package / package")
     for job in (producer, check):
@@ -268,7 +270,7 @@ def admission(pr, run, build, row, jobs, assets):
     if f"PR {build.pr} {build.head} {build.revision} portable {build.artifact} {build.checksum[7:]}" not in steps:
         return "Не совпадают ревизия или SHA-256 Portable"
     proof, = (s for s in steps if s.startswith("Candidate "))
-    match = re.fullmatch(r"Candidate ([1-9]\d*) ([a-f0-9]{64}) tree ([a-f0-9]{40}) run (\d+)/(\d+)", proof)
+    match = re.fullmatch(r"Candidate ([1-9]\d*) ([a-f0-9]{64}) manifest [a-f0-9]{64} tree ([a-f0-9]{40}) run (\d+)/(\d+)", proof)
     if not match or int(match[4]) != build.run or not build.attempt <= int(match[5]) <= run["run_attempt"]:
         return "Не подтверждена попытка проверки"
     # A partial rerun may inherit a successful job, but must never reuse
@@ -279,7 +281,7 @@ def admission(pr, run, build, row, jobs, assets):
         if state(prior) != "success" or any(prior[k] != check[k] for k in ("started_at", "completed_at", "steps")):
             return "Устаревшая проверка"
     candidate, = (a for a in assets if a["name"] == f"candidate-v{build.release}-attempt-{build.attempt}")
-    if str(candidate["id"]) != match[1]:
+    if str(candidate["id"]) != match[1] or candidate["digest"] != "sha256:" + match[2]:
         return "Изменился комплект установки"
     from datetime import UTC, datetime
     for asset in (candidate, next(a for a in assets if a["id"] == build.artifact)):

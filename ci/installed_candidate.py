@@ -1,20 +1,19 @@
 """Install the sealed Setup on an empty, ordinary CI account. No QA hook or signing key."""
 import json
+import os
+import queue
 from pathlib import Path
 import socket
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
+import psutil
 from PySide6.QtCore import QCoreApplication
 from marvin.core import ipc
 from marvin.updates import transaction as tx
 from marvin.updates.feed import digest
-
-import os
-import queue
-from types import SimpleNamespace
-import psutil
 
 
 def installed_runtime(port):
@@ -96,7 +95,8 @@ def qualify(bundle, source, port, crash):
     assert owner.pid != proc.pid and restored["updates"]["current"] == source["version"]
     ipc.request(tx.PROFILE, "shutdown")
     owner.wait(45)
-    print("PR Testing return", "failure" if crash else "normal", report, flush=True)
+    # Isolated Python (-I) ignores PYTHONUTF8 with redirected Windows stdout.
+    print("PR Testing return", "failure" if crash else "normal", json.dumps(report), flush=True)
 
 
 def install(root):

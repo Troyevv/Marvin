@@ -100,5 +100,5 @@ def preflight(build, bundle):
             unknown.append(label)
     if unknown:
         return ("Не удалось подтвердить совместимость хранилищ " + ", ".join(unknown)
-                + ". Проверим их после запуска на копии. При отказе вернём рабочий Marvin.")
+                + ". Выберите сборку с подтверждённой схемой.")
     return ""

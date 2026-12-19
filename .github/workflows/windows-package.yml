@@ -32,6 +32,8 @@ on:
     outputs:
       version:
         value: ${{ jobs.package.outputs.version }}
+      archive_digest:
+        value: ${{ jobs.package.outputs.archive_digest }}
       fingerprint:
         value: ${{ jobs.package.outputs.fingerprint }}
       portable:
@@ -55,6 +57,7 @@ jobs:
       portable: ${{ steps.portable.outputs.artifact-id }}
       digest: ${{ steps.portable.outputs.artifact-digest }}
       artifact: ${{ steps.upload.outputs.artifact-id }}
+      archive_digest: ${{ steps.upload.outputs.artifact-digest }}
       fingerprint: ${{ steps.seal.outputs.fingerprint }}
       installable: ${{ steps.installer.outcome == 'success' }}
     steps:
@@ -111,7 +114,12 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           MARVIN_NO_PAUSE: '1'
           PYTHONUTF8: '1'
-        run: uv run --no-sync python ../ci/ordinary.py -m unittest -v test_windows_release test_components test_system_diagnostics
+        run: >-
+          uv run --no-sync python ../ci/ordinary.py -m unittest -v
+          test_windows_release.SystemScannerWheelTests test_components
+          test_system_diagnostics.InventoryProvider
+          test_system_diagnostics.Diagnostics.test_native_windows_sources
+          test_system_diagnostics.Diagnostics.test_windows_hung_source_preserves_already_read_rows
         working-directory: tests
       - name: Seed an untracked build-account canary
         if: github.event_name == 'pull_request'

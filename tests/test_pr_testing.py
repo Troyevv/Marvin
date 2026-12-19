@@ -59,7 +59,7 @@ class CatalogSources(unittest.TestCase):
                 status="completed", conclusion="success", started_at="2026-12-13T10:02:00Z",
                 completed_at="2026-12-13T10:03:00Z", steps=[
                     dict(name=f"PR {number} {head} {merge} portable {number+100} {'a'*64}", conclusion="success"),
-                    dict(name=f"Candidate {number+200} {'b'*64} tree {'c'*40} run {number}/1", conclusion="success")]))
+                    dict(name=f"Candidate {number+200} {'a'*64} manifest {'b'*64} tree {'c'*40} run {number}/1", conclusion="success")]))
         return pr, run
 
     def response(self, path):
@@ -202,10 +202,13 @@ class CatalogSources(unittest.TestCase):
             build = artifacts.Build.model_validate(row["build"])
             artifacts.recheck(build)
             check = self.jobs[number][1]
+            with patch.dict(check, name="portable / package"):
+                self.assertFalse(artifacts.selection(pr)["ready"])
             for obj, change in [(check, dict(conclusion="failure")), (check, dict(steps=[])),
                                 (pr, dict(merge_commit_sha="b"*40)), (run, dict(event="workflow_dispatch")),
                                 (self.assets[number][0], dict(expires_at="2020-01-01T00:00:00Z")),
                                 (self.assets[number][0], dict(digest="sha256:" + "f"*64)),
+                                (self.assets[number][1], dict(digest="sha256:" + "f"*64)),
                                 (self.assets[number][1], dict(id=777))]:
                 with self.subTest(change=change), patch.dict(obj, change), self.assertRaises(artifacts.SelectionChanged):
                     artifacts.recheck(build)
