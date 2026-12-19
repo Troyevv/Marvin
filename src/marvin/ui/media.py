@@ -29,40 +29,79 @@ class Covers(QQuickImageProvider):
         return image
 
 
-class Shortcut(QAbstractNativeEventFilter):
-    identifier = 0
+ACTIONS = {
+    "mediaHotkey": "player", "mediaNext": "next", "mediaPrevious": "previous",
+    "mediaToggle": "toggle", "mediaLouder": "volume_up", "mediaQuieter": "volume_down",
+    "mediaMute": "toggle_mute",
+}
 
+
+class Shortcut(QAbstractNativeEventFilter):
     def __init__(self, host):
         super().__init__()
         self.host = host
+        self.active = {}
 
-    def set(self, value):
+    def set(self, value, field="mediaHotkey"):
         import ctypes
-        modifiers, key, chord = parse_hotkey(value)
-        if os.name == "nt" and self.host.panel.app.platformName() == "windows":
+        modifiers, key, chord = parse_hotkey(value) if value else (0, 0, "")
+        old, current = self.active.get(field, (0, ""))
+        if current == chord:
+            return chord
+        panel = self.host.panel
+        if chord and (chord in (panel.prefs.hotkey, panel.prefs.gameplayHotkey)
+                      or any(name != field and bound == chord for name, (_, bound) in self.active.items())):
+            raise ValueError(f"{chord} уже используется в Marvin.")
+        # Two IDs per action below the emergency and flight ranges. Keep the
+        # working chord until Windows has accepted its replacement.
+        base = 0x4000 + 2 * list(ACTIONS).index(field)
+        ident = base + int(old == base)
+        if os.name == "nt" and panel.app.platformName() == "windows":
             api = ctypes.windll.user32
-            ident = 0x4101 if self.identifier != 0x4101 else 0x4102
-            if not api.RegisterHotKey(None, ident, modifiers | 0x4000, key):
+            if chord and not api.RegisterHotKey(None, ident, modifiers | 0x4000, key):
                 raise ValueError(f"{chord} занято или недоступно в Windows. Выберите другое сочетание.")
-            if self.identifier and not api.UnregisterHotKey(None, self.identifier):
-                api.UnregisterHotKey(None, ident)
+            if old and not api.UnregisterHotKey(None, old):
+                if chord:
+                    api.UnregisterHotKey(None, ident)
                 raise ValueError("Не удалось заменить сочетание.")
-            self.identifier = ident
+        if chord:
+            self.active[field] = ident, chord
+        else:
+            self.active.pop(field, None)
         return chord
 
     def nativeEventFilter(self, kind, message):
-        if self.identifier and bytes(kind).startswith(b"windows"):
-            event = MSG.from_address(int(message))
-            if event.message == 0x312 and event.wParam == self.identifier:
-                QTimer.singleShot(0, self.host, self.host.toggle)
+        if not bytes(kind).startswith(b"windows"):
+            return False
+        event = MSG.from_address(int(message))
+        if event.message != 0x312:
+            return False
+        # RegisterHotKey consumes the chord before a QML key handler sees it.
+        if self.host.capturing:
+            flight = self.host.panel.flightHotkeyActive
+            if flight and parse_hotkey(flight)[:2] == (event.lParam & 15, event.lParam >> 16 & 65535):
+                self.host.assign(self.host.capturing, flight)
                 return True, 0
+        for field, (identifier, chord) in self.active.items():
+            if event.wParam != identifier:
+                continue
+            modifiers, key, _ = parse_hotkey(chord)
+            if (event.lParam & 15, event.lParam >> 16 & 65535) == (modifiers, key):
+                if self.host.panel.flightHotkeyCapturing:
+                    self.host.panel.captureRegisteredFlightHotkey(chord)
+                elif self.host.capturing:
+                    self.host.assign(self.host.capturing, chord)
+                else:
+                    QTimer.singleShot(0, self.host, lambda: self.host.invoke(field, chord))
+            return True, 0
         return False
 
     def close(self):
-        if self.identifier:
+        if os.name == "nt" and self.host.panel.app.platformName() == "windows":
             import ctypes
-            ctypes.windll.user32.UnregisterHotKey(None, self.identifier)
-            self.identifier = 0
+            for identifier, _ in self.active.values():
+                ctypes.windll.user32.UnregisterHotKey(None, identifier)
+        self.active.clear()
 
 
 def foreground():
@@ -80,6 +119,10 @@ def foreground():
 
 class MediaHost(QObject):
     changed = Signal()
+    shortcutsChanged = Signal()
+    capturing = ""
+    shortcutErrors = Property("QVariantMap", lambda s: s.errors, notify=shortcutsChanged)
+    recording = Property(str, lambda s: s.capturing, notify=shortcutsChanged)
     results = Signal("QVariantMap")
     coverReady = Signal(str)
     profiles = Signal("QVariantMap")
@@ -97,6 +140,7 @@ class MediaHost(QObject):
         self.data = {}
         self.covers = Covers()
         self.key = Shortcut(self)
+        self.errors = {}
         self.alert = QTimer(self)
         self.alert.setSingleShot(True)
         self.alert.timeout.connect(self.announce)
@@ -107,10 +151,14 @@ class MediaHost(QObject):
         self.player = p.window.findChild(QQuickWindow,"mediaPlayer")
         self.player.retired.connect(self.restore)
         p.app.installNativeEventFilter(self.key)
-        try:
-            self.key.set(p.prefs.mediaHotkey)
-        except ValueError as exc:
-            p.error(str(exc))
+        for field in ACTIONS:
+            try:
+                self.key.set(getattr(p.prefs, field), field)
+            except ValueError as exc:
+                self.errors[field] = str(exc)
+        if self.errors:
+            self.shortcutsChanged.emit()
+            p.error(next(iter(self.errors.values())))
         p.preferencesChanged.connect(self.layout)
         self.neighbors = (p.window.findChild(QQuickWindow,"flightHudWindow"), p.notification, p.overlay)
         for window in self.neighbors:
@@ -126,19 +174,57 @@ class MediaHost(QObject):
     def localPath(self, url):
         return url.toLocalFile()
 
+    @Slot(str)
+    def record(self, field):
+        self.capturing = field if field in ACTIONS else ""
+        self.shortcutsChanged.emit()
+
     @Slot(int, int)
     def capture(self, key, modifiers):
         from PySide6.QtGui import QKeySequence
-        self.hotkey(QKeySequence(key | modifiers).toString(QKeySequence.PortableText))
+        value = QKeySequence(key | modifiers).toString(QKeySequence.PortableText)
+        if self.capturing and value:
+            self.assign(self.capturing, value)
 
     @Slot(str)
     def hotkey(self, value):
+        self.assign("mediaHotkey", value)
+
+    @Slot(str, str)
+    def assign(self, field, value):
+        if field not in ACTIONS:
+            return
+        self.capturing = ""
         try:
-            if value != self.panel.prefs.mediaHotkey or not self.key.identifier:
-                self.panel.preference("mediaHotkey", self.key.set(value))
-            self.feedback.emit("")
+            chord = self.key.set(value, field)
+            self.panel.preference(field, chord)
+            self.errors.pop(field, None)
         except ValueError as exc:
-            self.feedback.emit(str(exc))
+            self.errors[field] = str(exc)
+        self.shortcutsChanged.emit()
+        self.feedback.emit(self.errors.get(field, ""))
+
+    def invoke(self, field, chord):
+        if self.key.active.get(field, (0, ""))[1] != chord:
+            return
+        action = ACTIONS[field]
+        if action == "player":
+            self.toggle()
+            return
+        if not self.data.get("source") or not self.data.get("token"):
+            self.feedback.emit("Нет выбранного источника музыки.")
+            return
+        caps = self.data.get("caps", ())
+        if action == "toggle" and action not in caps:
+            action = "pause" if self.data.get("playing") else "play"
+        if action in ("volume_up", "volume_down", "toggle_mute"):
+            if self.data.get("volume") is None:
+                self.feedback.emit(self.data.get("volumeReason") or "Громкость недоступна.")
+                return
+        elif action not in caps:
+            self.feedback.emit("Источник не поддерживает эту команду.")
+            return
+        self.send(action, {})
 
     @Slot(str, result=bool)
     def prepareCover(self, digest):

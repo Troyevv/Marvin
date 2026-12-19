@@ -1806,11 +1806,53 @@ class SteamTests(unittest.IsolatedAsyncioTestCase):
             check = Mock(side_effect=[dict(state="queued"), dict(state="failed", error="source_unavailable")])
             self.assertEqual(cli.job_result(check, "a" * 32, 1)["state"], "failed")
 
+    async def test_committed_local_session_for_media(self):
+        from marvin.steam.descriptor import ACTIVITY
+
+        async def sample(live):
+            def scan(profile, titles):
+                titles.update({620: "Portal 2", 730: "Counter-Strike"})
+                return {620, 730}, live
+            with (patch.object(activity, "scan", side_effect=scan) as observed,
+                  patch("marvin.steam.module.asyncio.sleep", side_effect=StopAsyncIteration),
+                  self.assertRaises(StopAsyncIteration)):
+                await self.service.observe()
+            observed.assert_called_once()
+            return self.service.local_game()
+
+        self.assertIsNone(self.service.local_game())
+        both = {730: ["b"], 620: ["a"]}
+        first = await sample(both)
+        self.assertEqual(first[:2], ("Portal 2", 620))
+        self.assertEqual(await sample(both), first)
+        self.assertNotEqual((await sample({620: ["new"]}))[2], first[2])
+        self.assertEqual((await sample({730: ["b"]}))[:2], ("Counter-Strike", 730))
+        self.assertIsNone(await sample({}))
+        await sample(both)
+        with patch("marvin.steam.module.time.monotonic", return_value=time.monotonic() + 11):
+            self.assertIsNone(self.service.local_game())
+        self.access.set_grant(ACTIVITY, False)
+        self.assertIsNone(self.service.local_game())
+        self.access.set_grant(ACTIVITY, True)
+        self.assertIsNone(self.service.local_game())
+        await sample(both)
+        self.service.connection = self.c.model_copy()
+        self.assertIsNone(self.service.local_game())
+        self.service.connection = self.c
+        with (patch.object(activity, "scan", side_effect=ValueError("account_changed")),
+              patch("marvin.steam.module.asyncio.sleep", side_effect=StopAsyncIteration),
+              self.assertRaises(StopAsyncIteration)):
+            await self.service.observe()
+        self.assertIsNone(self.service.local_game())
+        await sample(both)
+        await self.service.stop()
+        self.assertIsNone(self.service.local_game())
+
     async def test_achievement_queue_failure_is_not_a_process_gap(self):
         self.service.connection = self.c.model_copy(update={"sealed": "unused"})
         with (
             patch.object(activity, "scan", return_value=({620}, {})),
-            patch.object(activity, "sample", return_value=[620]),
+            patch.object(activity, "sample", return_value=([620], None)),
             patch.object(self.service, "submit", side_effect=ValueError("queue_full")),
             patch.object(sync, "record") as record,
             patch("marvin.steam.module.asyncio.sleep", side_effect=StopAsyncIteration),
