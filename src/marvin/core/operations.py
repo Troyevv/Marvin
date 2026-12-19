@@ -631,6 +631,7 @@ class Operations:
         db.execute("UPDATE operation_steps SET state=? WHERE operation_id=?", (status, oid))
         audit(db, "command." + status, oid)
         self._finish(db, oid, state, error)
+        return state
 
     def execute(self, task):
         def claim(db):
@@ -712,8 +713,7 @@ class Operations:
                         op.plan, i, lambda: self.core.run(guard)
                     )
                     if isinstance(outcome, CommandSummary):
-                        self.core.run(self._record_command, oid, task, outcome)
-                        return
+                        return self.core.run(self._record_command, oid, task, outcome)
                 else:
                     if self.backend.read(op.plan.scope, s.slot) != s.before:
                         raise ValueError("stale_target")
@@ -776,3 +776,4 @@ class Operations:
                 self._finish(db, oid, state, error)
 
             self.core.run(finish_failure)
+        return state

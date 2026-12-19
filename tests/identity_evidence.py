@@ -44,7 +44,7 @@ def save_clip(images, path, ms=100):
 class GpuCounters:
     """Read Windows per-process engine counters if the display driver publishes them."""
 
-    def __init__(self, pids):
+    def __init__(self, pids, only_3d=False):
         self.query = None
         self.counters = []
         if os.name != "nt":
@@ -59,6 +59,7 @@ class GpuCounters:
                 i
                 for i in set(instances)
                 if any(i.startswith(f"pid_{pid}_") for pid in pids)
+                and (not only_3d or "engtype_3D" in i)
             ]
             self.query = pdh.OpenQuery()
             for instance in matches:
@@ -236,6 +237,20 @@ def capture(panel, folder, spin):
     assert max(im.height for im in shots) > short
     save_clip(canvas, folder / "overlay.gif", 84)
     panel.closeAnswer("dismissed")
+    panel.preference("petPresentation", "pet")
+    panel.preference("animations", True)
+    w.go("overview", "", 0)
+    w.resize(1920, 1080)
+    spin(.4)
+    for theme, resident in (("marvin", "koda"), ("covas", "sei")):
+        panel.preference("assistant", theme)
+        panel.preference("petCharacter", resident)
+        stage = visual_item(w, "petSurface")
+        spin(.5)
+        assert stage.property("ready"), resident
+        bitmap(w.grabWindow()).save(folder / (theme + "-pets.png"))
+        clip = frames(10, stage_image, spin, rate=20)
+        save_clip(clip, folder / (theme + "-pets.gif"), 50)
 
 
 def performance(panel, folder, spin):
@@ -284,6 +299,8 @@ def performance(panel, folder, spin):
     click(w, "profile-motion")
     w.go("overview", "", 0)
     spin(0.4)
+    from pets_measure import compare
+    perf["pets"] = compare(panel, spin, GpuCounters([os.getpid()], only_3d=True))
     stage = visual_item(w, "liveAssistant")
     perf["overview"] = measure(panel, stage)
     w.hide()

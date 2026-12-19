@@ -407,6 +407,8 @@ MAX_PENDING_RECEIPTS = 32
 
 
 class PanelRead(RetryComponent):
+    activity_epoch: Id | None = None
+    activity_cursor: Annotated[int, Field(ge=0)] | None = None
     media_mixer: bool = False
     op: Literal["panel_events"]
     review_id: Id | None = None
