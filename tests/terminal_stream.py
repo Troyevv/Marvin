@@ -26,7 +26,7 @@ def distribution(values):
             for p in (50,95,99,100)}
 
 
-def stream(panel, feed):
+def stream(panel, feed, directory):
     terminal, field = panel.terminal, panel.flight_host.field
     sample = cockpit.Flight()
     sample.setUp()
@@ -36,11 +36,32 @@ def stream(panel, feed):
     module.collector = sample.collector
     module.last_field = None
     stamps, beats = [], []
+    original = sample.store.run
+    history = []
+    calls = []
+    def record(fn,*args):
+        row = dict(op=fn.__name__,begin=time.perf_counter_ns())
+        def run(db,*args):
+            row["start"]=time.perf_counter_ns()
+            v=fn(db,*args)
+            row["done"]=time.perf_counter_ns()
+            row["change"]=db.in_transaction
+            return v
+        v=original(run,*args)
+        row["commit"]=time.perf_counter_ns()
+        calls.append(row)
+        return v
+    sample.store.run=record
 
     def advance(i, **fields):
         stamp = datetime.now(UTC)
+        calls.clear()
+        start=time.perf_counter_ns()
         fix(sample, i, timestamp=stamp.isoformat(), **fields)
+        before=time.perf_counter_ns()
         publish(module)
+        finish=time.perf_counter_ns()
+        history.append(dict(write=start,projection=before,publish=finish,calls=list(calls)))
         stamps.append(sample.collector.received_ns)
 
     def series():
@@ -85,6 +106,7 @@ def stream(panel, feed):
                          heartbeat_ms=distribution([(b-a)*1000 for a,b in zip(beats, beats[1:])]))
             for name, values in zip(("projection","slot","ui","frame","total"), zip(*terminal.latencies)):
                 stats[name+"_ms"] = distribution(values)
+            (directory/"stages.json").write_text(json.dumps(dict(stats=stats,history=history)))
             print(json.dumps(stats), flush=True)
             assert stats["swaps"] and stats["total_ms"]["p95"] <= 200
             wait(5120)

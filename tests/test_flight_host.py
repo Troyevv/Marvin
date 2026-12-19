@@ -306,7 +306,7 @@ def exercise(scenario, profile, directory):
 
         elif scenario == "stream":
             from terminal_stream import stream
-            stream(panel, feed)
+            stream(panel, feed, directory)
 
         elif scenario == "science":
             from test_edgpt_science import cockpit, example

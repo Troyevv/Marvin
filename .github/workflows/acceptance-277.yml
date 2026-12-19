@@ -164,3 +164,35 @@ jobs:
           name: edgpt-277-frames
           path: audit/terminal
           retention-days: 7
+  stages:
+    if: contains(github.event.head_commit.message, '[stages]')
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: offscreen
+      QT_QUICK_BACKEND: software
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          version: '0.13.9'
+      - run: uv sync --locked --python 3.12.14
+      - run: |
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/trace"
+          foreach ($n in 1..4) {
+            foreach ($theme in @("marvin","covas")) {
+              $d = "$env:RUNNER_TEMP/trace/$n-$theme"
+              New-Item -ItemType Directory -Path $d
+              uv run --no-sync python tests/test_flight_host.py stream $theme $d
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            }
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: edgpt-277-stages
+          path: ${{ runner.temp }}/trace/
+          retention-days: 7
