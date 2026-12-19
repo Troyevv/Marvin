@@ -63,6 +63,7 @@ Window {
     NumberAnimation { id:opening;target:command;property:"exposure";from:0;to:1;duration:Theme.warm?440:300;easing.type:Easing.BezierSpline;easing.bezierCurve:[.2,.8,.2,1,1,1] }
     Shortcut { sequence:"Escape";context:Qt.WindowShortcut;enabled:command.visible;onActivated:{
         if(command.section==="encyclopedia" && page.item && page.item.form){page.item.restore();page.item.form=""}
+        else if(command.section==="research" && page.item && page.item.closeDialog())return
         else panel.cancelFlightCommand()
     } }
     Item {
@@ -198,10 +199,9 @@ Window {
     }
     Component {
         id:sciencePage
-        FlightScience {
-            flight:command.flight;ui:command.ui
+        TerminalCommand {
             Component.onCompleted:{
-                selected=command.fromAtlas
+                exo.activate(command.fromAtlas)
                 command.fromAtlas=""
             }
             onAtlasRequested:query=>{

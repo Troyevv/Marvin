@@ -135,7 +135,7 @@ class RuntimePanel(QObject):
     setupMoved = Signal("QVariantMap")
     info = Signal(str)
 
-    def __init__(self, channel, access, profile, focus, shutdown, panel_token, opened=None, media_dirty=None):
+    def __init__(self, channel, access, profile, focus, shutdown, panel_token, opened=None, media_dirty=None, flight_feed=None):
         super().__init__()
         self.channel, self.access, self.profile = channel, access, profile
         self.focus_event, self.shutdown_event, self.token = focus, shutdown, panel_token
@@ -215,6 +215,9 @@ class RuntimePanel(QObject):
         self.engine = QQmlApplicationEngine()
         self.engine.addImageProvider("steam", self.steam_host.covers)
         self.engine.addImageProvider("media", self.media_host.covers)
+        from .terminal import Terminal
+        self.terminal = Terminal(self, flight_feed)
+        self.engine.rootContext().setContextProperty("exo", self.terminal)
         self.engine.rootContext().setContextProperty("panel", self)
         self.engine.rootContext().setContextProperty("marvinVersion", application_version())
         startup_trace.mark("qml.load.begin")
@@ -257,6 +260,7 @@ class RuntimePanel(QObject):
         self.overlay.visibleChanged.connect(self.position_popups)
         self.info.connect(self.present_notification)
         self.flight_host = FlightHost(self)
+        self.terminal.start()
         self.media_host.bind()
         self.flightHotkeyActiveChanged.emit()
         self.flightHotkeyErrorChanged.emit()
@@ -581,6 +585,9 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key == "terminal-page":
+                callback({"error":"unavailable"})
+                return
             if key.startswith("engineering-"):
                 from marvin.edgpt.engineering import ERRORS
                 messages = {**ERRORS, "source_unavailable": "Включите EDGPT и проверьте состояние сборщика.",
@@ -2569,6 +2576,7 @@ class RuntimePanel(QObject):
             self.flight_host.close()
         self.flush_preferences()
         self.preference_worker.shutdown(wait=True)
+        self.terminal.stop.set()
         self.closed = True
         self.timer.stop()
         self.access.configure(set())
@@ -2583,7 +2591,7 @@ class RuntimePanel(QObject):
         delete(self.engine)
 
 
-def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=None, media_dirty=None):
+def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=None, media_dirty=None, flight_feed=None):
     startup_trace.mark("panel.target")
     if os.name == "nt":
         import ctypes
@@ -2596,7 +2604,7 @@ def run_panel(channel, access, profile, focus, shutdown, panel_token, opened=Non
     startup_trace.mark("qapplication.end")
     app.setApplicationName("Marvin")
     app.setApplicationVersion(application_version())
-    panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened, media_dirty)
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, panel_token, opened, media_dirty, flight_feed)
     if os.environ.get("MARVIN_UPDATE_PROBE"):
         from marvin.updates import transaction as tx
         state = tx.read(tx.JOURNAL)

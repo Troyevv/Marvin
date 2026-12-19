@@ -30,9 +30,9 @@ QUESTION = "Сколько места доступно на томе профи�
 TITLE = "Свободное место на томе профиля"
 
 
-def operate(channel, access, profile, focus, shutdown, token, opened=None, media_dirty=None):
+def operate(channel, access, profile, focus, shutdown, token, opened=None, media_dirty=None, flight_feed=None):
     app = QApplication([])
-    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened, media_dirty)
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened, media_dirty, flight_feed)
     win = panel.window
     out = Path(os.environ["MARVIN_DOT_CAPTURE"])
 

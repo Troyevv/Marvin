@@ -306,6 +306,14 @@ def exercise(scenario, profile, directory):
             sample = cockpit.Flight()
             try:
                 sample.setUp()
+                from marvin.ui.terminal import prepare
+
+                def terminal_page(fields, accept):
+                    page = sample.tracker.read(sample.cmd.model_copy(update=fields), sample.clock)
+                    if fields["view"] == "signals":
+                        prepare(page["rows"])
+                    accept(page)
+                panel.terminal.fetch = terminal_page
                 sample.append(*example())
                 reply = sample.page()
                 feed(reply["flight"])
@@ -316,7 +324,7 @@ def exercise(scenario, profile, directory):
                 open_by_toggle()
                 panel.selectFlightSection("research")
                 settle()
-                click(command, "scienceGuide")
+                click(command, "terminalTrack")
                 settle()
                 assert panel.flight.ui["science_body"] == "2"
                 assert host.toggle()
@@ -332,17 +340,32 @@ def exercise(scenario, profile, directory):
                 panel.gameplay.enqueue(packet["cards"])
                 host.update()
                 settle()
-                assert hud.isVisible() and desktop.foreground_id == desktop.target.hwnd
-                assert "Fonticulua digitos" in find(hud, "flightHudTitle").property("text")
+                field = host.field
+                assert field.isVisible() and not hud.isVisible() and desktop.foreground_id == desktop.target.hwnd
+                assert field.flags() & Qt.WindowType.WindowTransparentForInput
+                assert field.flags() & Qt.WindowType.WindowDoesNotAcceptFocus
+                assert "Fonticulua digitos" in find(field, "terminalHudSpecies").property("text")
+                fix(sample, 412.5)
+                feed(sample.page()["flight"])
+                assert find(field,"terminalHudMeasure").property("text") == "412"
+                assert find(field,"terminalHudRemaining").property("text") == "88 м"
+                fix(sample, 500, Flags=0)
+                feed(sample.page()["flight"])
+                assert field.isVisible() and not panel.terminal.packet["ready"]
+                assert panel.terminal.packet["last"]["value"] == 412
                 open_by_toggle()
                 panel.selectFlightSection("research")
                 settle()
-                assert find(command, "sampleProgress").property("text") == "1 из 3 образцов"
-                assert find(command, "sampleProgress").isVisible()
+                assert not field.isVisible()
+                click(command,"terminalSamples")
+                settle()
+                assert find(command, "terminalSampleCount").property("text") == "1 / 3"
+                assert find(command, "terminalSampleCount").isVisible()
                 assert host.toggle()
                 settle()
                 sample.append(("FSDJump",dict(SystemAddress=2,StarSystem="Another")))
                 feed(sample.page()["flight"])
+                assert not field.isVisible()
                 assert "science_body" not in panel.flight.ui
                 no_flight_windows()
             finally:

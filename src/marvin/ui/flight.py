@@ -16,6 +16,7 @@ class FlightHost(QObject):
         super().__init__(panel)
         self.panel, self.state = panel, panel.flight
         self.hud = panel.window.findChild(QQuickWindow, "flightHudWindow")
+        self.field = panel.window.findChild(QQuickWindow, "terminalHudWindow")
         self.command = panel.window.findChild(QQuickWindow, "flightCommandWindow")
         self.desktop, self.native = desktop, None
         self.target = None
@@ -31,7 +32,7 @@ class FlightHost(QObject):
             from .flight_windows import NativeDesktop, FlightNative
             self.desktop = NativeDesktop(panel.app)
             self.native = FlightNative(self)
-        for window in (self.hud, self.command):
+        for window in (self.hud, self.command, self.field):
             window.widthChanged.connect(self.schedule_layout)
             window.heightChanged.connect(self.schedule_layout)
             window.screenChanged.connect(self.schedule_layout)
@@ -110,6 +111,7 @@ class FlightHost(QObject):
         if self.native:
             self.native.cancel_context()
         self.hud.hide()
+        self.field.hide()
         if command:
             if (self.native and self.command.isVisible()
                     and self.desktop.foreground() == int(self.command.winId()) and self.native.owns_input()):
@@ -179,6 +181,7 @@ class FlightHost(QObject):
         self.publish()
         self.layout(command=True)
         self.command.setCursor(QCursor(Qt.CursorShape.ArrowCursor))
+        self.field.hide()
         self.command.show()
         self.command.raise_()
         self.command.requestActivate()
@@ -293,6 +296,11 @@ class FlightHost(QObject):
                 self.state.navigation_until = self.state.guide_until = 0
             self.target = game
             self.publish()
+            if self.panel.terminal.packet and p.exoEnabled and "exploration" in categories:
+                self.hud.hide()
+                self.layout_field(game)
+                return
+            self.field.hide()
             if not self.last_view.get("primary"):
                 if self.hud.isVisible():
                     self.hud.setProperty("retiring", True)
@@ -304,6 +312,29 @@ class FlightHost(QObject):
                 self.state.suppress("layout")
         finally:
             self._syncing = False
+
+    def layout_field(self, game):
+        window = self.field
+        screen = game.screen
+        area = game.area.intersected(screen.availableGeometry())
+        if area.width() < 228 or area.height() < 165:
+            window.hide()
+            return
+        if window.screen() != screen:
+            window.setScreen(screen)
+        scale = self.panel.prefs.exoScale / 100
+        width = 392 if area.width() >= 392*scale+36 else 320
+        window.setProperty("availableWidth", width)
+        window.setProperty("limitScale", min((area.width()-36)/width, (area.height()-40)/220))
+        corner = self.panel.prefs.exoCorner
+        x = area.width()-18-window.width() if corner & 1 else 18
+        y = area.height()-18-window.height() if corner & 2 else 22
+        point = area.topLeft()+QPoint(x,y)
+        if window.position() != point:
+            window.setPosition(point)
+        if not window.isVisible():
+            window.setProperty("_q_showWithoutActivating", True)
+            window.show()
 
     def layout(self, *, command=False):
         p = self.panel.prefs
