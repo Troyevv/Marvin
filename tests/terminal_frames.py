@@ -45,7 +45,10 @@ def capture_terminal(app, profile, output):
     panel = FlightFixture(profile)
     panel.ui["section"] = "research"
     states = inputs()
-    assert len(states) == 31
+    # Scene-space bounds from the approved QML, identical across themes.
+    # Text.boundingRect() is native glyph ink, compared separately by font.
+    reference = json.loads(Path(__file__).with_name("terminal_anchors.json").read_text())
+    assert len(states) == 31 and states.keys() == reference.keys()
     panel.view.update(system=states["plan"]["system"], commander=states["plan"]["commander"])
     panel.prefs = Settings(panel.prefs, exoEnabled=True, exoScale=100, exoOpacity=95, exoCorner=0, exoSound=False)
     display = Terminal(panel)
@@ -123,6 +126,10 @@ def capture_terminal(app, profile, output):
                         metadata["frames"][name]["anchors"][key] = [
                             round(v, 2) for v in (rect.x(), rect.y(), rect.width(), rect.height())]
                         break
+            if os.environ.get("QT_SCALE_FACTOR", "1") == "1":
+                for key, expected in reference[name].items():
+                    actual = metadata["frames"][name]["anchors"][key]
+                    assert max(abs(a-b) for a,b in zip(actual, expected)) <= 2, (profile,name,key,expected,actual)
             if dialog:
                 dialog.close()
                 QTest.qWait(100)

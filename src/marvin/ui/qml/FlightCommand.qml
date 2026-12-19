@@ -98,16 +98,19 @@ Window {
                     RowLayout {
                         spacing:9
                         Glyph { symbol:"edgpt-emblem";color:FlightTheme.ink;Layout.preferredWidth:42;Layout.preferredHeight:42 }
-                        ColumnLayout {
-                            // Align the terminal to the emblem and the tab rail
-                            // regardless of the native heading font's leading.
-                            Layout.preferredHeight:command.section==="research"?42:-1
-                            spacing:0
-                            RowLayout {spacing:5
-                                Txt { text:"EDGPT";size:23;strong:true;font.letterSpacing:1.2;color:FlightTheme.paper }
-                                Txt { text:Theme.profile.toUpperCase();size:23;strong:true;font.letterSpacing:1.2;color:FlightTheme.ink }
+                        Item {
+                            // A nested layout propagates Segoe UI's minimum height
+                            // past the emblem. Reserve the reference title box.
+                            implicitWidth:heading.implicitWidth
+                            implicitHeight:command.section==="research"?42:heading.implicitHeight
+                            ColumnLayout {
+                                id:heading;anchors.centerIn:parent;spacing:0
+                                RowLayout {spacing:5
+                                    Txt { text:"EDGPT";size:23;strong:true;font.letterSpacing:1.2;color:FlightTheme.paper }
+                                    Txt { text:Theme.profile.toUpperCase();size:23;strong:true;font.letterSpacing:1.2;color:FlightTheme.ink }
+                                }
+                                Txt { visible:content.width>530;text:"COMMAND / БОРТОВОЙ ПОМОЩНИК";size:12;font.letterSpacing:1.45;color:FlightTheme.bright }
                             }
-                            Txt { visible:content.width>530;text:"COMMAND / БОРТОВОЙ ПОМОЩНИК";size:12;font.letterSpacing:1.45;color:FlightTheme.bright }
                         }
                     }
                     FlightTabs {
