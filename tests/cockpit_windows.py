@@ -456,6 +456,16 @@ def exercise(root, profile_name, mode, output):
                 assert gui.GetCursorPos() == position, "Hotkey activation moved the cursor"
                 return command
 
+            def press_command(command, point):
+                # COVAS reveals the transparent Command window from the right.
+                # Foreground ownership precedes hit testing of the left edge.
+                position_cursor(point)
+                trace("command_hit_test", expected_hwnd=command, point=point,
+                      hit=gui.WindowFromPoint(point))
+                until(lambda: gui.WindowFromPoint(point) == command, 3)
+                assert gui.GetCursorPos() == point and gui.GetForegroundWindow() == command
+                left_button(True)
+
             def closed_command(command):
                 until(lambda: not gui.IsWindowVisible(command), 3)
                 until(lambda: gui.GetForegroundWindow() == hwnd, 3)
@@ -562,8 +572,7 @@ def exercise(root, profile_name, mode, output):
             # down after closure is a new game gesture, not globally swallowed.
             command = open_command()
             cb = gui.GetWindowRect(command)
-            position_cursor((cb[2] - round(65 * dpi), cb[1] + round(40 * dpi)))
-            left_button(True)
+            press_command(command, (cb[2] - round(65 * dpi), cb[1] + round(40 * dpi)))
             time.sleep(.05)
             assert gui.GetForegroundWindow() == command
             left_button(False)
@@ -573,8 +582,7 @@ def exercise(root, profile_name, mode, output):
             for close_kind in ("escape", "hotkey"):
                 command = open_command()
                 cb = gui.GetWindowRect(command)
-                position_cursor((cb[0] + round(80 * dpi), cb[1] + round(180 * dpi)))
-                left_button(True)
+                press_command(command, (cb[0] + round(80 * dpi), cb[1] + round(180 * dpi)))
                 time.sleep(.08)
                 assert win32api.GetAsyncKeyState(win32con.VK_LBUTTON) & 0x8000
                 if close_kind == "escape":
