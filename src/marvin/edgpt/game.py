@@ -90,9 +90,9 @@ class GameData:
             book = self._expedition[1]
         return expedition.with_clock(book)
 
-    def science(self, db, control, scope, session, now=None):
+    def system_facts(self, db, control, scope, session):
         from .science import read_system
-        from .surface import separation
+
 
         # One immutable-by-convention snapshot per GameData. Read and replace the pair
         # together so concurrent MCP and cockpit readers never mix key and payload.
@@ -108,7 +108,15 @@ class GameData:
         else:
             result = read_system(db, key[:2], session)
             self._science = key, result
-        summary, bodies, sources, active = result
+        return result
+
+    def science(self, db, control, scope, session, now=None, *, terminal=False):
+        from .surface import separation
+
+        revision = control["revision"]
+        summary, bodies, sources, active = self.system_facts(db, control, scope, session)
+        if not terminal:
+            bodies = [b for b in bodies if b["signals"] or b["genera"] or b["observations"]]
         if not bodies:
             return summary, bodies, sources
         if active:

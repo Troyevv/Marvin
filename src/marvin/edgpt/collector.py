@@ -51,7 +51,7 @@ def diagnostic(db, source, name, message):
         )
 
 
-def sidecar(db, source, path):
+def sidecar(db, source, path, collector=None):
     old = db.execute(
         "SELECT * FROM sidecars WHERE source=? AND name=?", (source, path.name)
     ).fetchone()
@@ -78,6 +78,8 @@ def sidecar(db, source, path):
             data = parse(raw)
             if not data:
                 raise InputError("Пустой снимок")
+            if collector is not None and path.name == "Status.json":
+                collector.received_ns = time.monotonic_ns()
             latest = db.execute(
                 """INSERT INTO observations(kind,source,filename,event,source_time,observed_at,raw)
                    VALUES('snapshot',?,?,?,?,?,?)""",
@@ -153,6 +155,7 @@ def file_error(db, source, name, error):
 class Collector:
     def __init__(self, store, directory):
         self.store, self.directory = store, directory
+        self.received_ns = 0
         self.source, self.import_id = store.run(self.register)
         self.done = self.total = 0
         self.complete = False
@@ -321,7 +324,7 @@ class Collector:
                 result = self.store.run(
                     sidecar,
                     self.source,
-                    self.directory / name,
+                    self.directory / name, self,
                 )
                 if result:
                     self.status_health = result

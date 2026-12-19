@@ -177,11 +177,12 @@ def economy_navigation(e, d):
         "LeaveBody",
         "Touchdown",
         "Liftoff",
+        "Disembark",
     }:
         detail = select(
             d,
             "Name Body BodyID SystemAddress StarSystem JumpType StarClass RemainingJumpsInRoute "
-            "Latitude Longitude PlayerControlled",
+            "Latitude Longitude PlayerControlled OnPlanet OnStation SRV Taxi Multicrew",
         )
         e.record("visits", detail, e.system)
         if a == "FSDTarget":

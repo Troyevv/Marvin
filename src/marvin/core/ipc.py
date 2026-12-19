@@ -252,6 +252,10 @@ class MediaRequest(RetryComponent):
 
 class CockpitRead(RetryComponent):
     op: Literal["edgpt_cockpit"]
+    view: Literal["cockpit", "planets", "signals", "sets", "sales", "journal"] = "cockpit"
+    offset: int = Field(0, ge=0, le=2**31-1)
+    body: str = Field("", max_length=20)
+    page_revision: str = Field("", max_length=64)
     after: Annotated[int, Field(ge=-1, le=2**63 - 1)] = -1
     context: Annotated[str, Field(max_length=64)] = ""
     checked_ms: Annotated[int, Field(ge=0, le=2**53 - 1)] = 0

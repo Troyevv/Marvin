@@ -44,6 +44,7 @@ class EDGPT(Module):
         self.metrics = {}
         self.reported = False
         self.last_report = 0
+        self.flight_feed = self.last_field = None
         self.next_scan = 0
         self.probe = probe
         from .session_events import SessionEvents
@@ -110,6 +111,9 @@ class EDGPT(Module):
             if not more:
                 self.next_scan = time.monotonic() + self.settings["interval"]
         projecting = self.store.run(advance)
+        if self.flight_feed is not None:
+            from .terminal import publish
+            publish(self, reset=bool(projecting))
         staged = self.session_events.stage(watch_since=watch_since)
         if staged["fresh_login"]:
             # Local game freshness cannot depend on external Dot permissions.
@@ -167,6 +171,9 @@ class EDGPT(Module):
                 if more:
                     continue
             except Exception as exc:  # noqa: BLE001 - retry from committed offsets
+                if self.last_field:
+                    from .terminal import publish
+                    await asyncio.to_thread(publish, self, reset=True)
                 self.state = "degraded"
                 self.error = (
                     getattr(exc, "sqlite_errorname", None)
@@ -212,6 +219,9 @@ class EDGPT(Module):
         if self.task:
             self.stopping.set()
             await self.task
+            if self.last_field:
+                from .terminal import publish
+                await asyncio.to_thread(publish, self, reset=True)
             self.task = None
             c, self.collector = self.collector, None
             if c:

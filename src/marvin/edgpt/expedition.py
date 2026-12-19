@@ -14,7 +14,7 @@ from .surface import moment
 # Use query_history_action. Never read unscoped raw events or use the sale station as the origin.
 ACTIONS = {
     "sessions": ("NewCommander", "LoadGame", "Shutdown", "ClearSavedGame", "DamagedRecord"),
-    "visits": ("Location", "CarrierJump", "FSDJump", "Docked", "Touchdown", "LeaveBody"),
+    "visits": ("Location", "CarrierJump", "FSDJump", "Docked", "Touchdown", "Liftoff", "Disembark", "LeaveBody"),
     "exploration": ("FSSDiscoveryScan", "FSSAllBodiesFound", "FSSBodySignals", "SAASignalsFound",
                     "SAAScanComplete", "Scan", "ScanOrganic", "SellOrganicData"),
     "combat": ("Died",),
@@ -34,7 +34,7 @@ def events(db, base):
             continue
         action = r["action"]
         stamp = moment(r["source_time"])
-        if stamp and action in ("ScanOrganic", "Died", "FSDJump", "CarrierJump"):
+        if stamp and action in ("ScanOrganic", "SellOrganicData", "Died", "FSDJump", "CarrierJump"):
             key = stamp, action, r["details"]
             if key in seen:
                 continue
@@ -197,6 +197,11 @@ def read(db, control, scope, bounds=None):
                            bodies={}, events=[])
             stops.append(current)
         event = dict(seq=seq, trip_id=trip, stop_id=current["id"], action=action, time=when)
+        if action == "Touchdown":
+            event["controlled"] = data.get("PlayerControlled") is True
+        if action == "Disembark":
+            event["surface"] = data.get("OnPlanet") is True and not data.get("OnStation")
+            event["srv"] = data.get("SRV") is True
         bid = body_id(data.get("Body") if action == "ScanOrganic" else data.get("BodyID"))
         if action in ("Docked", "Location", "CarrierJump", "FSDJump"):
             # A station or arrival star is not a surveyed planet.
