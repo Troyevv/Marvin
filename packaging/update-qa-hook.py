@@ -157,6 +157,16 @@ def attach():
         if not command.exists():
             return
         action = command.read_text()
+        if action == "open-pr":
+            if not self.window.isVisible():
+                self.reveal()
+                return
+            self.window.go("settings", "", 4)
+            button = visible(self.window.contentItem(), "openPrTesting")
+            if button is not None and button.isEnabled() and not self.action:
+                command.unlink()
+                button.click()
+            return
         if action == "finish-local":
             button = visible(self.window.contentItem(), "finishSetupLocal")
             if self.window.property("page") == "onboarding" and button is not None and button.isEnabled():
@@ -323,9 +333,74 @@ if os.environ.get("MARVIN_QA_RELEASES") and "marvinapp" in str(sys.executable).l
     attach()
 
 
+def drive_acceptance(namespace):
+    """Only in the disposable bundle. Supply local candidates instead of GitHub."""
+    from PySide6.QtCore import QTimer
+    import psutil
+
+    lab = Path(os.environ["MARVIN_QA_RELEASES"]) / "control"
+    session, artifacts = namespace["session"], namespace["artifacts"]
+    panel_type = namespace["Acceptance"]
+    mode = (lab / "pr-mode").read_text()
+    artifacts.catalog = lambda root: []
+    display = panel_type.display
+    candidates = [2, 5] if mode == "switch" else [2]
+
+    def select(panel):
+        n = candidates.pop(0)
+        bundle = lab.parent / f"bundle-{n}"
+        revision = (bundle / "REVISION.txt").read_text().strip()
+        panel.build = artifacts.Build(
+            pr=281, head=revision, revision=revision, merge=None, title="QA",
+            run=n, artifact=n, checksum="sha256:" + str(n)*64, size=1, date="2026-12-19",
+            name=f"Marvin-v0.1.0-acceptance.{n}-Windows-x64-attempt-1")
+        panel.payload = str(n)*64
+        panel.switch((panel.build, bundle, session.local_only(bundle)))
+
+    def observe(panel, text):
+        display(panel, text)
+        if panel.ended:
+            return
+        if not panel.loading and not panel.running and not getattr(panel, "_qa_started", False):
+            panel._qa_started = True
+            session.tx.write(lab / "supervisor.json", dict(pid=os.getpid()))
+            if mode == "busy":
+                # Hold the real Qt thread until the external driver observes deferral.
+                for _ in range(900):
+                    if (lab / "release-window").exists():
+                        namespace["QApplication"].closeAllWindows()
+                        return
+                    time.sleep(.1)
+                raise TimeoutError("busy acceptance")
+            QTimer.singleShot(0, lambda: select(panel))
+        elif text.startswith("Тестовый режим"):
+            panel.review.edit(-1, 0, mode)
+            profile, = session.ROOT.glob("session-*/profile")
+            state = session.ipc.request(profile, "status")
+            runtime = psutil.Process(state["pid"])
+            session.tx.write(lab / "candidate.json", dict(runtime=runtime.pid, panel=state["ui_pid"],
+                                                         launcher=runtime.ppid()))
+            def proceed():
+                if (lab / "candidate.json").exists():
+                    QTimer.singleShot(100, proceed)
+                elif candidates:
+                    select(panel)
+                else:
+                    panel.restore()
+            QTimer.singleShot(100, proceed)
+    panel_type.display = observe
+
+
 def instrument_worker(namespace):
     """Test-only synchronization at the real NTFS rename and rollback boundaries."""
     lab = Path(os.environ["MARVIN_QA_RELEASES"]) / "control"
+    original_record = namespace["record"]
+    def record(phase, **fields):
+        state = original_record(phase, **fields)
+        with (Path(os.environ["MARVIN_QA_EVIDENCE"]) / "phases.jsonl").open("a") as stream:
+            print(json.dumps(dict(utc=time.time(), phase=phase, id=state["id"], worker=os.getpid())), file=stream)
+        return state
+    namespace["record"] = record
     original_move = namespace["move"]
     original_rollback = namespace["rollback"]
 
@@ -383,6 +458,12 @@ if __name__ == "__main__":
     source = source.replace('def prepare(release, port):', 'def prepare(release, port):\n    from marvin_update_qa import timed')
     path.write_text(source.replace(entry, entry + "\n    from marvin_update_qa import instrument_worker\n    instrument_worker(globals())"),
                     encoding="utf-8")
+    window = path.parents[1] / "pr_testing/window.py"
+    if window.is_file():
+        source = window.read_text(encoding="utf-8")
+        assert source.count(entry) == 1
+        window.write_text(source.replace(entry, entry + "\n    from marvin_update_qa import drive_acceptance\n    drive_acceptance(globals())"),
+                          encoding="utf-8")
     viewer = path.with_name("progress.py")
     if viewer.exists():
         original = viewer.read_text(encoding="utf-8")

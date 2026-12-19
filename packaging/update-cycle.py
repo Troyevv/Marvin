@@ -251,6 +251,152 @@ def publish_offer(packages, version):
     (packages / "control" / "offer").write_text(version)
 
 
+def evidence_event(event, **fields):
+    out = Path(os.environ["MARVIN_QA_EVIDENCE"]) / "pr-update.jsonl"
+    with out.open("a") as stream:
+        print(json.dumps(dict(utc=time.time(), event=event, **fields)), file=stream)
+
+
+def witness(role, pid):
+    proc = psutil.Process(pid)
+    evidence_event("observed", role=role, pid=pid, ppid=proc.ppid(), started=proc.create_time(),
+                   image=Path(proc.exe()).name)
+    return proc
+
+
+def acceptance(lab, mode, status):
+    from marvin.pr_testing import session
+    from marvin.pr_testing.reviews import Archive
+
+    previous = status()["pid"]
+    (lab / "pr-mode").write_text(mode)
+    marker = lab / "supervisor.json"
+    marker.unlink(missing_ok=True)
+    (lab / "panel-action").write_text("open-pr")
+    supervisor = witness("supervisor", wait("installed PR window", lambda: tx.read(marker)["pid"], 90))
+    assert Path(supervisor.exe()).resolve() == tx.CURRENT / "python/pythonw.exe"
+    assert (session.ROOT / "session.lock").is_file()
+    if mode == "busy":
+        return supervisor
+    count = 2 if mode == "switch" else 1
+    for _ in range(count):
+        receipt = lab / "candidate.json"
+        pids = wait("candidate ready", lambda: tx.read(receipt), 180)
+        processes = [witness("candidate-" + name, pid) for name, pid in pids.items()]
+        assert session.ACTIVE.is_file() and supervisor.is_running()
+        receipt.unlink()
+        wait("exit of candidate tree", lambda: not any(p.is_running() for p in processes), 60)
+    wait("returned product", lambda: status()["pid"] != previous and status()["ui_pid"], 120)
+    wait("receipt", lambda: tx.read(session.REPORT).get("product_ready"), 30)
+    report = tx.read(session.REPORT)
+    assert len(report["builds"]) == count
+    evidence_event("returned", mode=mode, report=report)
+    assert not session.ACTIVE.exists() and not session.RETURN.exists()
+    if mode == "legacy":
+        assert supervisor.is_running()
+        return supervisor
+    supervisor.wait(60)
+    evidence_event("exit", role="supervisor", pid=supervisor.pid, started=supervisor.create_time())
+    assert not (session.ROOT / "session.lock").exists()
+    with session.window_admission():
+        assert any(a.notes == mode for a in Archive(session.ROOT).load()[281].attempts)
+
+
+def restart(lab):
+    command = lab / "panel-action"
+    command.write_text("restart-package")
+    wait("restart click", lambda: not command.exists(), 45)
+
+
+def deferred(status, checksum, previous, blocker):
+    def ready():
+        if tx.JOURNAL.exists():
+            return False
+        op = tx.read(tx.WORK / "result.json")["operation"]
+        if op["id"] == previous:
+            return False
+        assert (op["phase"], op["outcome"]) == ("copy", "deferred"), op
+        panel = status()["updates"]
+        return op if panel["phase"] == "ready" and panel["consent"] == checksum else None
+    op = wait("same package after copy deferral", ready, 180)
+    assert blocker.is_running()
+    evidence_event("deferred", operation=op, pid=blocker.pid, started=blocker.create_time())
+    return op
+
+
+def blocked_restarts(lab, status, checksum):
+    runtime = witness("runtime", status()["pid"])
+    busy = acceptance(lab, "busy", status)
+    restart(lab)
+    wait("busy window blocks handoff", lambda: "приёмка PR" in status()["updates"]["message"], 30)
+    panel = status()["updates"]
+    assert runtime.is_running() and busy.is_running() and not tx.JOURNAL.exists()
+    assert panel["phase"] == "ready" and panel["consent"] == checksum
+    assert not list(tx.WORK.glob("*/stage"))
+    (lab / "release-window").touch()
+    busy.wait(30)
+    previous = tx.read(tx.WORK / "result.json")["operation"]["id"]
+    with subprocess.Popen([str(tx.CURRENT / "python/python.exe"), "-I", "-S", "-c",
+                           "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as child:
+        try:
+            outsider = witness("unrelated", child.pid)
+            restart(lab)
+            op = deferred(status, checksum, previous, outsider)
+            assert any(row["pid"] == child.pid and row["role"] == "unknown" for row in op["blockers"])
+            assert child.poll() is None
+        finally:
+            child.stdin.close()
+            child.wait(30)
+
+
+def legacy_transition(packages, status, check_profile):
+    import win32con
+    import win32gui
+    import win32process
+    from marvin.pr_testing import session
+
+    lab = packages / "control"
+    command = lab / "panel-action"
+    for version in ("v0.1.143", "v0.1.146"):
+        publish_offer(packages, version)
+        if version == "v0.1.146":
+            assert tx.current_version() == "v0.1.143"
+            supervisor = acceptance(lab, "legacy", status)
+        previous = tx.read(tx.WORK / "result.json")["operation"]["id"]
+        checksum = tx.read(packages / version / "marvin-update.json")["sha256"]
+        command.write_text("check")
+        wait("legacy offer", lambda: not command.exists() and status()["updates"]["target"] == version)
+        command.write_text("confirm")
+        wait("legacy verified package", lambda: not command.exists() and status()["updates"]["phase"] == "ready"
+             and status()["updates"]["consent"] == checksum)
+        restart(lab)
+        if version == "v0.1.146":
+            deferred(status, checksum, previous, supervisor)
+            assert Path(supervisor.exe()).resolve() == tx.CURRENT / "python/pythonw.exe"
+            assert tx.current_version() == "v0.1.143"
+            windows = []
+            def visit(hwnd, _):
+                if (win32process.GetWindowThreadProcessId(hwnd)[1] == supervisor.pid and
+                        win32gui.GetWindowText(hwnd).startswith("Marvin · Приёмка PR")):
+                    windows.append(hwnd)
+                return True
+            win32gui.EnumWindows(visit, None)
+            hwnd, = windows
+            win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
+            supervisor.wait(60)
+            assert not (session.ROOT / "session.lock").exists()
+            restart(lab)
+        wait("installed " + version, lambda: not tx.JOURNAL.exists() and
+             status()["updates"]["current"] == version and status()["ui_pid"])
+        op = tx.read(tx.WORK / "result.json")["operation"]
+        assert op["target"] == version and op["outcome"] == "installed" and op["phase"] == "commit"
+        assert tx.read(tx.WORK / "installed.json")["sha256"] == checksum
+        evidence_event("transition", operation=op, runtime=status()["pid"])
+        command.write_text("news-marvin")
+        wait("legacy news", lambda: not command.exists(), 90)
+        check_profile()
+
+
 def main():
     app = QCoreApplication([])
     from win32com.shell import shell, shellcon
@@ -412,6 +558,9 @@ def main():
             if marker.exists():
                 firewall(marker.read_text(encoding="utf-8"), remove=True)
                 (lab / "offline").unlink()
+            if candidate == final:
+                for mode in ("first", "switch", "third"):
+                    acceptance(lab, mode, lambda: status(allow_error=True))
             if candidate == stable:
                 control.write_text("autostart")
                 wait("per-user Windows startup", lambda: not control.exists() and tx.autostart())
@@ -481,6 +630,11 @@ def main():
                     assert not tx.JOURNAL.exists()
                     with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
                         db.execute("UPDATE jobs SET state='succeeded' WHERE id='qa-restart'")
+                if candidate == final:
+                    blocked_restarts(lab, status, checksum)
+                    old = status()
+                    runtime = witness("runtime", old["pid"])
+                    retiring = [runtime, witness("panel", old["ui_pid"]), witness("launcher", runtime.ppid())]
                 control.write_text("restart-package")
                 wait("explicit restart consent", lambda: not control.exists(), 45)
             last_phase = None
@@ -519,6 +673,13 @@ def main():
                     assert panel["message"] == result["message"], (panel, result)
                 return True
             wait("native update / recovery " + candidate, completed)
+            if candidate == final:
+                assert not any(p.is_running() for p in retiring)
+                op = tx.read(tx.WORK / "result.json")["operation"]
+                phases = [row["phase"] for row in map(json.loads, (evidence / "phases.jsonl").read_text().splitlines())
+                          if row["id"] == op["id"]]
+                assert phases == ["copy", "apply", "switch", "probe", "commit"], phases
+                evidence_event("installed", operation=op, runtime=status()["pid"])
             last_panel = None
             def automatically_visible():
                 nonlocal last_panel
@@ -609,6 +770,15 @@ def main():
         (evidence / "cycle.json").write_text(json.dumps(dict(installed=initial_version, updated=stable,
                                                               automatic_rollback=broken, interrupted_rollback=interrupted, restored=stable, next_update=installed["version"],
                                                               next_update_sha256=installed["sha256"])))
+        def check_profile():
+            assert values(tx.PROFILE) == before
+            assert digest(tx.PROFILE / history) == digest(legacy / history)
+            assert read_key(tx.PROFILE, "tunnel_qa", "") == expected_key
+            assert saved_dot(tx.PROFILE) == dot_before
+            current = PolicyFiles(tx.PROFILE / "access-policy.json", CATALOG.bindings)
+            assert current.saved.grant_ids == previous_policy.saved.grant_ids
+            assert current.allowed == previous_policy.allowed
+        legacy_transition(packages, status, check_profile)
     finally:
         marker = lab / "firewall-transaction"
         if marker.exists():

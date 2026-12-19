@@ -781,3 +781,96 @@ class InterruptedProfileSwitch(unittest.TestCase):
                 self.assertEqual((live / "backups/manual").read_text(), "large archive")
                 self.assertEqual((base / "Update.exe").read_bytes(), b"old updater")
                 self.assertFalse(journal.exists())
+
+
+class RestartAdmission(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.multiple(tx, WORK=self.root, JOURNAL=self.root/"transaction.json"))
+        self.enterContext(patch.multiple(session, ROOT=self.root, ACTIVE=self.root/"active.json"))
+        self.spawn = self.enterContext(patch.object(tx, "spawn_worker"))
+        self.state = dict(owner=os.getpid(), started=tx.psutil.Process().create_time())
+
+    def test_return_never_waits_behind_the_updater(self):
+        with session.window_admission():
+            with self.assertRaises(tx.AcceptanceBusy):
+                tx.begin(self.root, self.state)
+            with tx.exclusive(self.root / "entry.lock"):
+                self.assertFalse(tx.JOURNAL.exists())
+        session.ACTIVE.touch()
+        with self.assertRaises(tx.AcceptanceBusy):
+            tx.begin(self.root, self.state)
+        self.spawn.assert_not_called()
+        session.ACTIVE.unlink()
+        tx.begin(self.root, self.state)
+        self.spawn.assert_called_once()
+        with self.assertRaises(tx.UpdateError), session.window_admission():
+            self.fail("admitted after journal")
+        with patch.object(tx, "installed", return_value=True), patch.object(session.subprocess, "Popen") as start:
+            with self.assertRaisesRegex(ValueError, "обновления"):
+                session.open_window("marvin", "0"*64)
+            start.assert_not_called()
+
+    def test_simultaneous_entry_has_one_winner(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        barrier = threading.Barrier(2)
+        done = threading.Event()
+
+        def window():
+            barrier.wait(5)
+            try:
+                with session.window_admission():
+                    self.assertTrue(done.wait(5))
+                    return True
+            except tx.UpdateError:
+                return False
+
+        with ThreadPoolExecutor(1) as pool:
+            result = pool.submit(window)
+            barrier.wait(5)
+            try:
+                tx.begin(self.root, self.state)
+            except tx.AcceptanceBusy:
+                pass
+            finally:
+                done.set()
+            self.assertNotEqual(result.result(6), tx.JOURNAL.exists())
+            self.assertEqual(self.spawn.called, tx.JOURNAL.exists())
+
+    def test_reused_pid_and_different_owner_are_not_participants(self):
+        proc = Mock(pid=47)
+        proc.create_time.return_value = 10
+        proc.exe.return_value = str(tx.CURRENT / "python/python.exe")
+        with patch.object(tx.psutil, "Process", return_value=proc), patch.object(session, "_launch_identity") as identity:
+            self.assertIsNone(tx.verified("runtime", [47, 9]))
+            identity.assert_not_called()
+            identity.side_effect = ["other", "owner"]
+            self.assertIsNone(tx.verified("runtime", [47, 10]))
+            identity.side_effect = ["owner", "owner"]
+            self.assertIs(tx.verified("runtime", [47, 10]), proc)
+            self.assertIsNone(tx.verified("panel", [47, 10]))
+
+    def test_final_guard_is_bounded_and_excludes_runner(self):
+        from marvin.updates.result import diagnostic
+        from types import SimpleNamespace
+        images = [self.root / "runner/python/python.exe", tx.CURRENT / "python/python.exe",
+                  *[tx.CURRENT / "private-token.exe"]*10]
+        processes = [SimpleNamespace(pid=i, info=dict(exe=str(path), create_time=i+1)) for i, path in enumerate(images, 1)]
+        with patch.object(tx.psutil, "process_iter", return_value=processes):
+            with self.assertRaises(tx.ProcessBlocker) as raised:
+                tx.wait_for_exit({})
+        op_id = "a"*32
+        tx.record_error(raised.exception, "copy", op_id)
+        saved = tx.read(self.root / "error.json")
+        self.assertEqual(saved["operation"], op_id)
+        self.assertEqual(len(saved["blockers"]), 8)
+        self.assertEqual(saved["blockers"][0]["pid"], 2)
+        state = dict(old=dict(version="v0.1.1"), new=dict(version="v0.1.2"), blockers=saved["blockers"])
+        op = tx.operation(self.root / op_id, state, "copy", "deferred")
+        op["blockers"][1].update(role="private", exe="C:/private", expired=True)
+        report = diagnostic(op, "Повторите")
+        self.assertIn("срок истёк", report)
+        self.assertEqual(report.count("current_busy"), 8)
+        self.assertNotIn("private", report + str(saved))
+        self.assertNotIn(str(self.root), report + str(saved))

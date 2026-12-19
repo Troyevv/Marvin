@@ -646,3 +646,31 @@ class AcceptanceTest(unittest.TestCase):
         for scenario in ([], ['--crash']):
             with self.subTest(scenario=scenario):
                 subprocess.run([sys.executable, str(script), *scenario], check=True, timeout=180)
+
+
+class ReturnCompletion(unittest.TestCase):
+    def test_wait_for_last_review_save_and_retry(self):
+        from marvin.pr_testing.window import Acceptance
+        app = QCoreApplication.instance() or QCoreApplication([])
+        self.assertIsNotNone(app)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        panel = Acceptance("token", "marvin", root)
+        self.addCleanup(panel.review.close)
+        close = Mock()
+        panel.closeRequested.connect(close)
+        panel.running = True
+        panel.review.pending[281] = 2
+        panel.review.writing.update({1, 2})
+        panel.review.saved(281, 1, True)
+        panel.finish(("Возврат", False, True))
+        panel.review.saved(281, 2, False)
+        close.assert_not_called()
+        panel.review.writing.add(2)
+        with patch.object(session, "confirm_product"), patch.object(session, "REPORT", root/"acceptance.json"), \
+                patch.object(panel, "background", side_effect=lambda fn: fn()):
+            tx.write(session.REPORT, dict(product_ready=False, builds=[]))
+            panel.retryReturn()
+            self.assertTrue(tx.read(session.REPORT)["product_ready"])
+        close.assert_not_called()
+        panel.review.saved(281, 2, True)
+        close.assert_called_once()
