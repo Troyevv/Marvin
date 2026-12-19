@@ -11,19 +11,6 @@ from .imports import Budget, Source
 from .models import SnapshotRef
 
 
-def restore_authorized(current, stage):
-    """Retain history only for an identical scope still approved in this profile."""
-    stage.execute("DELETE FROM decisions")
-    stage.execute("DELETE FROM installations")
-    match = "SELECT id,game,profile,root,identity FROM sources"
-    authorized = {tuple(row) for row in current.execute(match)}
-    for row in stage.execute(match).fetchall():
-        if tuple(row) not in authorized:
-            Repository.delete(stage, row[0])
-    stage.execute("DELETE FROM snapshots WHERE source NOT IN (SELECT id FROM sources)")
-    stage.execute("UPDATE sources SET automatic=0,remote=0,remote_epoch=remote_epoch+1")
-
-
 class Repository:
     def __init__(self, store):
         self.store = store

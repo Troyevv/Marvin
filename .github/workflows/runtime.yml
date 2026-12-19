@@ -701,6 +701,15 @@ jobs:
           $env:GAMING_FRAMES = "$env:RUNNER_TEMP/desktop/dpi/gaming"
           New-Item -ItemType Directory -Force $env:GAMING_FRAMES
           uv run --no-sync python tests/test_gaming_ui.py
+      - name: Verify the full 1920x1080 Gaming scene independently of the hosted monitor
+        if: hashFiles('Marvin исходники/tests/test_gaming_ui.py') != ''
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: |
+          $env:GAMING_FRAMES = "$env:RUNNER_TEMP/desktop/dpi/gaming-offscreen"
+          New-Item -ItemType Directory -Force $env:GAMING_FRAMES
+          uv run --no-sync python tests/test_gaming_ui.py
       - name: Capture Windows DPI samples
         if: success() || failure()
         env:

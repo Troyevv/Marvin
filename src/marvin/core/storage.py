@@ -176,10 +176,18 @@ class Store:
                     with stage:
                         invalidate_restored_jobs(stage)
                 if self.name == "gaming":
-                    from marvin.gaming.repository import restore_authorized
-
+                    # A backup cannot authorize a different root, profile or file identity.
+                    # Keep history only for scopes that still exist in the current profile.
                     with stage:
-                        restore_authorized(self.db, stage)
+                        stage.execute("DELETE FROM decisions")
+                        stage.execute("DELETE FROM installations")
+                        match = "SELECT id,game,profile,root,identity FROM sources"
+                        approved = {tuple(row) for row in self.db.execute(match)}
+                        for row in stage.execute(match).fetchall():
+                            if tuple(row) not in approved:
+                                stage.execute("DELETE FROM sources WHERE id=?", (row[0],))
+                        stage.execute("DELETE FROM snapshots WHERE source NOT IN (SELECT id FROM sources)")
+                        stage.execute("UPDATE sources SET automatic=0,remote=0,remote_epoch=remote_epoch+1")
                 if self.name == "steam":
                     with stage:
                         # Restore historical facts without replaying delivery authority or
