@@ -28,6 +28,20 @@ ColumnLayout {
             }
         }
     }
+    component PetButton: MarvinButton {
+        onVisualFocusChanged: {
+            if (!visualFocus) return;
+            const view = shell.briefingScroll;
+            const top = mapToItem(view, 0, 0).y;
+            const bottom = top + height;
+            const delta = top < 6 ? top - 6 : Math.max(0, bottom + 6 - view.height);
+            if (delta) {
+                view.cancelFlick();
+                view.contentY = Math.max(0, Math.min(view.contentHeight - view.height,
+                                                     view.contentY + delta));
+            }
+        }
+    }
     Card {
         Layout.fillWidth: true
         pad: editor.width < 530 ? 10 : 16
@@ -38,7 +52,7 @@ ColumnLayout {
             spacing: 6
             Repeater {
                 model: [["pet", "Питомец"], ["waveform", "Классическая волна"], ["off", "Выключено"]]
-                MarvinButton {
+                PetButton {
                     required property var modelData
                     objectName: "presentation-" + modelData[0]
                     text: modelData[1]
@@ -60,7 +74,7 @@ ColumnLayout {
                         ["orbi","Орби","Навигация"], ["nimi","Ними","Диагностика"],
                         ["sol","Соль","Растения"], ["mira","Мира","Архив"],
                         ["rin","Рин","Музыка"], ["sei","Сэй","Чай"]]
-                MarvinButton {
+                PetButton {
                     id: resident
                     required property var modelData
                     objectName: "pet-" + modelData[0]
@@ -96,7 +110,7 @@ ColumnLayout {
             Txt { text: "Размер"; height: 37; verticalAlignment: Text.AlignVCenter; color: Theme.muted }
             Repeater {
                 model: [96, 144, 192]
-                MarvinButton {
+                PetButton {
                     required property int modelData
                     objectName: "pet-size-" + modelData
                     text: modelData + " px"
