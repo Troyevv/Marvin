@@ -664,7 +664,14 @@ class AcceptanceTest(unittest.TestCase):
               patch.object(session, "monitor", side_effect=monitor),
               patch.object(session, "restore_product") as launch):
             build = Mock(pr=137, head="a"*40, revision="b"*40, artifact=1, version="acceptance.1")
-            session.run_session((build,bundle), queue.Queue(), "a"*64, lambda _: None)
+            with self.assertRaisesRegex(session.StorageError, "Core"):
+                session.run_session((build, bundle), queue.Queue(), "a"*64, lambda _: None)
+            launch.assert_not_called()
+            self.assertFalse(session.ACTIVE.exists())
+            # Isolate the older tunnel contract from storage compatibility.
+            from marvin.core import schema
+            (bundle / "python/Lib/site-packages/marvin/core/schema.py").write_bytes(Path(schema.__file__).read_bytes())
+            session.run_session((build, bundle), queue.Queue(), "a"*64, lambda _: None)
             launch.assert_called_once_with(12345, None)
         self.assertEqual(seen, [True])
         self.assertEqual(before, tx.inventory(source))
