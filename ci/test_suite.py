@@ -28,7 +28,8 @@ def named_case(name, succeeds=True, trace=None):
     return case
 
 
-def execute(mode, *, image_exists=True, load_error=None, ordinary_exit=0, main_success=True, event="pull_request"):
+def execute(mode, *, image_exists=True, load_error=None, ordinary_exit=0, main_success=True, event="pull_request",
+            ordinary_id="test_system_files.FileTests.test_scan"):
     output, errors = io.StringIO(), io.StringIO()
     with tempfile.TemporaryDirectory() as directory:
         image = Path(directory, "Marvin исходники", "MarvinDirectoryScan.dll")
@@ -50,7 +51,7 @@ def execute(mode, *, image_exists=True, load_error=None, ordinary_exit=0, main_s
         windows.__dict__.update(vars(os))
         windows.name = "nt"
         native = SimpleNamespace(shell32=SimpleNamespace(IsUserAnAdmin=lambda: mode == "runtime"))
-        ordinary = named_case("test_system_files.FileTests.test_scan")
+        ordinary = named_case(ordinary_id)
         trace = []
         selected = [ordinary]
         if mode == "runtime":
@@ -125,6 +126,18 @@ class SuiteBoundaryTests(unittest.TestCase):
         self.assertEqual(result.trace, ["ordinary", "main"])
         self.assertEqual(result.selected, ["test_system_files.FileTests.test_scan"])
         self.assertEqual(result.code, 0)
+
+    def test_storage_bootstrap_faults_run_under_the_ordinary_account(self):
+        for method in ("test_core_wal_refusal_is_fatal", "test_global_sqlite_incompatibility_is_fatal",
+                       "test_optional_wal_refusal_preserves_runtime_and_existing_data"):
+            name = f"test_backend_storage_isolation.StorageIsolationTests.{method}"
+            with self.subTest(test=name):
+                result = execute("runtime", ordinary_id=name)
+                self.assertIsNone(result.error)
+                self.assertTrue(result.child_called)
+                self.assertEqual(result.selected, [name])
+                self.assertEqual(result.trace, ["ordinary", "main"])
+                self.assertEqual(result.code, 0)
 
     def test_release_runs_the_main_suite_even_if_the_ordinary_account_fails(self):
         result = execute("runtime", event="push", ordinary_exit=9)

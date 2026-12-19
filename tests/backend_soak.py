@@ -1,0 +1,323 @@
+"""Native mixed-load audit. New synthetic profile only; no external credentials.
+
+python tests/backend_soak.py --output NEW_DIRECTORY --seconds 7200
+Raw JSONL records distinguish real Windows/SQLite/IPC/MCP from unavailable APIs.
+"""
+import argparse
+import asyncio
+from contextlib import closing, suppress
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import time
+from uuid import uuid4
+
+import psutil
+
+
+def instrument_panel(output):
+    from PySide6.QtCore import QTimer, Qt
+    from marvin.ui.panel import RuntimePanel
+    original = RuntimePanel.__init__
+
+    def init(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        stream = (output / f"ui-{os.getpid()}.jsonl").open("w", encoding="utf8", buffering=1)
+        self._audit_stream = stream
+        start = last = time.monotonic()
+        samples = []
+        previous = [None]
+
+        def beat():
+            nonlocal last
+            stamp = time.monotonic()
+            samples.append((stamp-last)*1000)
+            last = stamp
+            if len(samples) >= 50:
+                stream.write(json.dumps(dict(kind="heartbeat", at=stamp, max_ms=max(samples),
+                                             mean_ms=sum(samples)/len(samples), pid=os.getpid())) + "\n")
+                samples.clear()
+            phase = int((stamp-start)//120) % 3
+            if phase != previous[0] and not self.window.property("booting"):
+                previous[0] = phase
+                if phase == 0:
+                    self.window.showNormal()
+                    self.window.go("overview", "", 0)
+                elif phase == 1:
+                    self.window.showMinimized()
+                else:
+                    self.window.hide()
+                stream.write(json.dumps(dict(kind="window", at=stamp, phase=phase,
+                    visible=self.window.isVisible(), state=self.window.windowState().name)) + "\n")
+        timer = QTimer(self)
+        timer.setTimerType(Qt.TimerType.PreciseTimer)
+        timer.setInterval(100)
+        timer.timeout.connect(beat)
+        timer.start()
+        self._audit_timer = timer
+    RuntimePanel.__init__ = init
+
+
+if os.environ.get("MARVIN_BACKEND_SOAK_CHILD"):
+    instrument_panel(Path(os.environ["MARVIN_BACKEND_SOAK_OUTPUT"]))
+
+
+async def wire(port, stream):
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
+    begin = time.monotonic()
+    async with streamable_http_client(f"http://127.0.0.1:{port}/mcp") as (read, write, _):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            tools = await session.list_tools()
+            async def call(name):
+                start = time.monotonic()
+                reply = await session.call_tool(name, {})
+                if reply.isError:
+                    raise AssertionError(f"{name}: {reply}")
+                stream.write(json.dumps(dict(kind="mcp", tool=name, ms=(time.monotonic()-start)*1000)) + "\n")
+            await asyncio.gather(*(call(name) for name in
+                ("marvin_get_status", "probe_get_state", "marvin_list_tasks", "marvin_get_status") * 2))
+    stream.write(json.dumps(dict(kind="wire_batch", tools=len(tools.tools), ms=(time.monotonic()-begin)*1000)) + "\n")
+
+
+def verify_collector(profile, source, expected):
+    # Reuse the owner's byte/position verifier rather than inventing another
+    # interpretation of archive completeness in this harness.
+    from marvin.edgpt.acceptance import verify
+    files, records, partial = verify(source, profile / "edgpt.sqlite")
+    if records != expected or partial:
+        raise AssertionError(f"collector records={records}, expected={expected}, partial={partial}")
+    return dict(files=files, records=records, partial=partial)
+
+
+def verify_ui(output, pid, started):
+    if not pid or not psutil.pid_exists(pid):
+        raise AssertionError("panel process disappeared")
+    path = output / f"ui-{pid}.jsonl"
+    beats = []
+    if path.exists():
+        with path.open("rb") as stream:
+            stream.seek(max(0, path.stat().st_size - 8192))
+            for line in stream.read().splitlines():
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if item.get("kind") == "heartbeat":
+                    beats.append(item["at"])
+    stamp = time.monotonic()
+    if stamp - max(beats, default=started) > 20:
+        raise AssertionError("panel heartbeat stale for more than 20 seconds")
+
+
+def verify_backups(profile, completed):
+    import pysqlite3 as sql
+    checked = 0
+    for job in completed.values():
+        if job["kind"] != "backup" or job["state"] != "succeeded":
+            continue
+        result = job["result"]
+        if result["backup_id"] != job["id"]:
+            raise AssertionError("backup result identity changed")
+        for name in result["databases"]:
+            path = profile / "backups" / job["id"] / (name + ".sqlite")
+            with closing(sql.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                    raise AssertionError(f"invalid backup: {name}")
+            checked += 1
+    return checked
+
+
+async def run(output, seconds):
+    from PySide6.QtCore import QCoreApplication
+    from marvin.core import ipc
+    from marvin.core.config import prepare_profile
+    from marvin.mcp.access import LocalAccess
+    output.mkdir(parents=True, exist_ok=False)
+    profile = output / "profile"
+    prepare_profile(profile)
+    source = output / "journal"
+    source.mkdir()
+    (source / "Status.json").write_text('{"timestamp":"2026-12-17T00:00:00Z","event":"Status","Flags":0}')
+    # Trusted local setup of a new test profile; never a remote grant/approval.
+    access = LocalAccess(profile)
+    for grant in ("read", "jobs", "edgpt_game"):
+        access.set_policy(grant, "always")
+    (profile / "appearance.json").write_text(json.dumps(dict(assistant="marvin", sound=False, startHidden=False)))
+    app = QCoreApplication.instance() or QCoreApplication([])
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    env = dict(os.environ, MARVIN_BACKEND_SOAK_CHILD="1", MARVIN_BACKEND_SOAK_OUTPUT=str(output),
+               ELITE_JOURNAL_DIR=str(source), PYTHONUTF8="1")
+    env.pop("CONTROL_PLANE_API_KEY", None)
+    env.pop("QT_QPA_PLATFORM", None)
+    env.pop("QT_QUICK_BACKEND", None)
+    records = (output / "samples.jsonl").open("w", encoding="utf8", buffering=1)
+    logfile = (output / "runtime.log").open("w", encoding="utf8")
+    process = None
+    statuses = []
+    created = time.monotonic()
+    def launch():
+        return subprocess.Popen([sys.executable, __file__, "--child", "--dev", "--profile", str(profile),
+                                 "--port", str(port)], env=env, stdout=logfile, stderr=subprocess.STDOUT)
+    async def request(op, **fields):
+        return await asyncio.to_thread(ipc.request, profile, op, **fields)
+    async def ready():
+        async with asyncio.timeout(40):
+            while True:
+                if process.poll() is not None:
+                    raise AssertionError(f"runtime exit {process.returncode}")
+                try:
+                    status = await request("status")
+                    if status.get("ui_pid"):
+                        return status
+                except (OSError, ValueError):
+                    pass
+                await asyncio.sleep(.1)
+    try:
+        process = launch()
+        status = await ready()
+        statuses.append(status)
+        await wire(port, records)
+        started = time.monotonic()
+        records.write(json.dumps(dict(kind="started", at=started, bootstrap_ms=(started-created)*1000,
+                                     runtime_pid=status["pid"], ui_pid=status["ui_pid"])) + "\n")
+        tick = 0
+        expected_events = 0
+        pending, completed = {}, {}
+        ui_pid = status["ui_pid"]
+
+        async def collect_jobs():
+            for identifier, (kind, expected_state) in tuple(pending.items()):
+                job = await request("job_get", id=identifier)
+                if job["state"] not in ("queued", "running"):
+                    records.write(json.dumps({**job, "kind": "job", "task_kind": kind}) + "\n")
+                    if job["state"] != expected_state:
+                        raise AssertionError(job)
+                    completed[identifier] = job
+                    del pending[identifier]
+
+        while time.monotonic()-started < seconds:
+            stamp = time.monotonic()
+            active = int((stamp-started)//60) % 2 == 0
+            start = time.monotonic()
+            status = await request("status")
+            ipc_ms = (time.monotonic()-start)*1000
+            modules = {item["name"]: item for item in status["modules"]}
+            if modules["edgpt"]["state"] != "running" or modules["edgpt"].get("error"):
+                raise AssertionError(modules["edgpt"])
+            if status.get("ui_pid") != ui_pid:
+                raise AssertionError("panel identity changed during measured loop")
+            verify_ui(output, ui_pid, started)
+            if tick and tick % 12 == 0:
+                proof = await asyncio.to_thread(verify_collector, profile, source, expected_events)
+                records.write(json.dumps(dict(kind="collector", at=stamp, **proof)) + "\n")
+            records.write(json.dumps(dict(kind="ipc", ms=ipc_ms, active=active)) + "\n")
+            if active:
+                with (source / "Journal.backend-audit.log").open("a", encoding="utf8") as journal:
+                    for index in range(100):
+                        journal.write(json.dumps(dict(timestamp=datetime.now(timezone.utc).isoformat(),
+                            event="BackendAudit", AuditTick=tick, AuditIndex=index)) + "\n")
+                expected_events += 100
+                await wire(port, records)
+                if tick % 6 == 0:
+                    for kind in ("backup", "verify_storage"):
+                        receipt = await request("job_start", kind=kind, key=uuid4().hex)
+                        pending[receipt["task_id"]] = kind, "succeeded"
+                if tick % 12 == 0:
+                    receipt = await request("job_start", kind="verify_storage", key=uuid4().hex)
+                    result = await request("job_cancel", id=receipt["task_id"])
+                    expected_state = "succeeded" if result["state"] == "succeeded" else "cancelled"
+                    pending[receipt["task_id"]] = "verify_storage", expected_state
+                    records.write(json.dumps(dict(kind="cancel", id=receipt["task_id"], state=result["state"])) + "\n")
+            await collect_jobs()
+            for proc in [psutil.Process(status["pid"]), *psutil.Process(status["pid"]).children(recursive=True)]:
+                with suppress(psutil.Error):
+                    cpu = proc.cpu_times()
+                    records.write(json.dumps(dict(kind="resource", at=stamp, pid=proc.pid,
+                        rss=proc.memory_info().rss, cpu=cpu.user+cpu.system, threads=proc.num_threads(),
+                        handles=proc.num_handles() if os.name == "nt" else proc.num_fds())) + "\n")
+            tick += 1
+            await asyncio.sleep(max(0, 5-(time.monotonic()-stamp)))
+        measured_seconds = time.monotonic()-started
+        async with asyncio.timeout(30):
+            while pending:
+                await collect_jobs()
+                if pending:
+                    await asyncio.sleep(.1)
+        # Allow only the collector's normal ingest delay after the final append.
+        async with asyncio.timeout(15):
+            while True:
+                try:
+                    collector_before = await asyncio.to_thread(verify_collector, profile, source, expected_events)
+                    break
+                except ValueError:
+                    await asyncio.sleep(.1)
+        verify_ui(output, ui_pid, started)
+        await request("shutdown")
+        await asyncio.to_thread(process.wait, 30)
+        if process.returncode != 0:
+            raise AssertionError(f"exit {process.returncode}")
+        backups_checked = await asyncio.to_thread(verify_backups, profile, completed)
+        # Re-read every durable receipt and the exact raw archive after restart.
+        process = launch()
+        restarted = await ready()
+        modules = {item["name"]: item for item in restarted["modules"]}
+        if modules["edgpt"]["state"] != "running":
+            raise AssertionError(modules["edgpt"])
+        await wire(port, records)
+        for identifier, previous in completed.items():
+            current = await request("job_get", id=identifier)
+            for field in ("id", "kind", "state", "checkpoint", "result", "error"):
+                if current[field] != previous[field]:
+                    raise AssertionError(f"durable receipt changed: {identifier} {field}")
+        collector_after = await asyncio.to_thread(verify_collector, profile, source, expected_events)
+        if collector_after != collector_before:
+            raise AssertionError("collector proof changed after restart")
+        await request("shutdown")
+        await asyncio.to_thread(process.wait, 30)
+        if process.returncode != 0:
+            raise AssertionError(f"restart shutdown exit {process.returncode}")
+        if (profile / "instance.json").exists():
+            raise AssertionError("runtime endpoint remains after shutdown")
+        summary = dict(seconds=measured_seconds, total_seconds=time.monotonic()-started,
+                       requested_seconds=seconds, ticks=tick, expected_events=expected_events,
+                       pending=len(pending), durable_receipts_checked=len(completed),
+                       backup_databases_checked=backups_checked, collector=collector_after,
+                       restart_pid=restarted["pid"], exit=process.returncode,
+                       external_apis="not configured", sleep_resume="not performed")
+        (output / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf8")
+        print(json.dumps(summary), flush=True)
+    finally:
+        if process is not None and process.poll() is None:
+            try:
+                await request("shutdown")
+                await asyncio.to_thread(process.wait, 30)
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                owner = psutil.Process(process.pid)
+                for child in owner.children(recursive=True):
+                    with suppress(psutil.Error):
+                        child.terminate()
+                process.terminate()
+                await asyncio.to_thread(process.wait, 10)
+        records.close()
+        logfile.close()
+
+
+if __name__ == "__main__":
+    if "--child" in sys.argv:
+        sys.argv.remove("--child")
+        from marvin.runtime import main
+        main()
+    else:
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument("--output", required=True, type=Path)
+        parser.add_argument("--seconds", type=int, default=7200)
+        args = parser.parse_args()
+        asyncio.run(run(args.output.resolve(), args.seconds))

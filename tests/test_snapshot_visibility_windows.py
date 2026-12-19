@@ -272,10 +272,14 @@ class SnapshotVisibilityWindows(unittest.TestCase):
         ticket = guard.begin()
         branch = self.root / "branch"
         branch.rmdir()
+        # cmd.exe emits localized OEM bytes, not necessarily Python's UTF-8.
+        # Only the exit code matters; preserve diagnostics without decoding them.
         made = subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(branch), str(self.outside)],
-                              capture_output=True, text=True, check=False)
+                              capture_output=True, check=False)
         self.assertEqual(made.returncode, 0, "could not construct the disposable directory junction")
         try:
+            self.assertIsInstance(made.stdout, bytes)
+            self.assertIsInstance(made.stderr, bytes)
             self.assertFalse(guard.end(ticket))
             self.assertIn("branch", self.hidden)
             self.assertIn("kept.bin", self.known)

@@ -42,7 +42,9 @@ def drive(channel, access, profile, focus, shutdown, token, opened=None, media_d
 
         def control(name):
             try:
-                item = visual_item(window, name)
+                # wait_for owns polling; a missing/closed popup must not spend
+                # another five seconds inside this predicate.
+                item = visual_item(window, name, timeout=0)
             except AssertionError:
                 return None
             if item.isEnabled() and item.width() > 0 and item.height() > 0:
@@ -99,6 +101,8 @@ class PersistentAccessTest(unittest.TestCase):
     def test_crash_restore_session_and_durable_revocation_at_gateway(self):
         with tempfile.TemporaryDirectory() as directory:
             profile = Path(directory)
+            journal = profile / "synthetic-journal"
+            journal.mkdir()
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
@@ -143,6 +147,7 @@ class PersistentAccessTest(unittest.TestCase):
                         env=os.environ
                         | {
                             "MARVIN_POLICY_TEST": stage,
+                            "ELITE_JOURNAL_DIR": str(journal),
                             "QT_QPA_PLATFORM": "offscreen",
                             "QT_QUICK_BACKEND": "software",
                         },

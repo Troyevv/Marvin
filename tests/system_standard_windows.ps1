@@ -65,8 +65,11 @@ $patterns = if ($VolumeScan) { "'system_volume_acceptance.py'" } else {
 `$env:MARVIN_SHORTNAME_FIXTURE_PARENT = '$aliasRoot'
 `$suiteFailure = 0
 foreach (`$pattern in $patterns) {
-    & '$Python' -I -m unittest discover -s '$work' -p `$pattern -v *>> '$log'
-    if (`$LASTEXITCODE) { `$suiteFailure = `$LASTEXITCODE }
+    "STANDARD_SUITE_START pattern=`$pattern" >> '$log'
+    & '$Python' -I -X faulthandler -m unittest discover -s '$work' -p `$pattern -v *>> '$log'
+    `$patternExit = `$LASTEXITCODE
+    "STANDARD_SUITE_EXIT pattern=`$pattern code=`$patternExit" >> '$log'
+    if (`$patternExit) { `$suiteFailure = `$patternExit }
 }
 exit `$suiteFailure
 "@ | Set-Content $script -Encoding utf8BOM

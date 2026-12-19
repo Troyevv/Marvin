@@ -34,7 +34,7 @@ from .core.jobs import Jobs
 from uuid import uuid4
 from .core.modules import EventBus, Registry
 from .core.operations import Operations
-from .core.storage import SCHEMAS, Outbox, PermissionJournal, Store
+from .core.storage import SCHEMAS, Outbox, PermissionJournal, Store, WalUnavailable
 from .core.tunnel import Tunnel
 from .mcp.access import LocalAccess
 from .mcp.fixture import Fixture
@@ -1133,7 +1133,7 @@ async def run(profile, headless, port):
         for name in SCHEMAS:
             try:
                 stores[name] = Store(profile, name)
-            except (pysqlite3.Error, OSError, ValueError) as exc:
+            except (pysqlite3.Error, OSError, ValueError, WalUnavailable) as exc:
                 if name == "core":
                     raise
                 logger.error(

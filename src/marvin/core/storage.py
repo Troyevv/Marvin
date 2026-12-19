@@ -56,7 +56,13 @@ def invalidate_restored_jobs(db):
     """Keep the audit trail, but do not resume another session's authority."""
     db.execute("UPDATE operations SET state='needs_review', decision_hash=NULL,error='restored_needs_review' "
                "WHERE state IN ('awaiting_approval','approved','running')")
-    db.execute("UPDATE jobs SET state='interrupted',error='restored_needs_review' WHERE state IN ('queued','running')")
+    db.execute("UPDATE jobs SET state='interrupted',error='restored_needs_review' "
+               "WHERE state IN ('queued','running') OR "
+               "(kind='verify_storage' AND state='interrupted' AND error='runtime_stopped')")
+
+
+class WalUnavailable(RuntimeError):
+    """This store cannot enable WAL; not a global SQLite compatibility failure."""
 
 
 class Store:
@@ -87,7 +93,7 @@ class Store:
             if (foreign and not migrate_id) or version > len(migrations):
                 raise ValueError(f"Несовместимая схема {name}; исходная БД сохранена")
             if self.db.execute("pragma journal_mode=WAL").fetchone()[0] != "wal":
-                raise RuntimeError("Для профиля требуется поддержка SQLite WAL")
+                raise WalUnavailable("Для профиля требуется поддержка SQLite WAL")
             self.db.execute("pragma synchronous=FULL")
             if name == "edgpt":
                 self.db.execute("pragma foreign_keys=ON")

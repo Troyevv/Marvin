@@ -13,8 +13,16 @@ from marvin.edgpt.stations import StationFilter
 class Atlas(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.fixture = sample = test_edgpt_stations.Stations()
+        # Reuse the enclosing test's runner, but never transfer its ownership.
+        sample._asyncioRunner = self._asyncioRunner
+        def cleanup():
+            try:
+                self.assertTrue(sample.doCleanups(), "station fixture cleanup failed")
+                self.assertFalse(sample.f.store.path.parent.exists(), "station fixture profile leaked")
+            finally:
+                sample._asyncioRunner = None
+        self.addCleanup(cleanup)
         sample.setUp()
-        self.addCleanup(sample.doCleanups)
         self.g, self.f = sample.g, sample.f
         self.now = datetime.now(UTC).isoformat()
         self.f.append(("Loadout", {"Ship":"python_nx", "ShipID":73, "Modules":[]}))

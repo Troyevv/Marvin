@@ -108,7 +108,7 @@ class DevProfiles(unittest.TestCase):
 
         def info(*args):
             result = subprocess.run(
-                ["cmd", "/d", "/c", "start_dev.bat", "--dev-profile-info", *args],
+                ["cmd", "/d", "/c", r".\start_dev.bat", "--dev-profile-info", *args],
                 cwd=self.checkout,
                 capture_output=True,
                 check=True,
