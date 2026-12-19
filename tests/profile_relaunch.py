@@ -37,9 +37,9 @@ def skip_demo(w, wait):
         raise
 
 
-def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, media_dirty=None):
+def drive_panel(channel, access, profile, focus, shutdown, token, opened=None, media_dirty=None, flight_feed=None):
     app = QApplication([])
-    p = RuntimePanel(channel, access, profile, focus, shutdown, token, opened, media_dirty)
+    p = RuntimePanel(channel, access, profile, focus, shutdown, token, opened, media_dirty, flight_feed)
     w = p.window
     root = Path(os.environ["MARVIN_RELAUNCH_DIR"])
     stage = os.environ["MARVIN_RELAUNCH_STAGE"]

@@ -38,6 +38,8 @@ def ui():
     app = QApplication([])
     fixture = FlightFixture("marvin")
     engine = QQmlApplicationEngine()
+    from covas_visual import bind_terminal
+    terminal = bind_terminal(engine, fixture)
     engine.rootContext().setContextProperty("panel", fixture)
     component = QQmlComponent(engine, QUrl.fromLocalFile(str(Path("src/marvin/ui/qml/FlightCommand.qml").resolve())))
     win = component.create()
@@ -95,11 +97,12 @@ def ui():
                 before = rss()
             start = clock()
             fixture.selectFlightSection("research")
+            terminal.go("samples" if "--x2" in sys.argv else "search")
             frame()
             samples.append((clock()-start)*1000)
             assert item(win,"scienceSpecies").property("text") == "Fonticulua digitos"
             if "--x2" in sys.argv:
-                assert item(win,"sampleRange").property("text")=="426 м" and item(win,"sampleRange").isVisible()
+                assert item(win,"terminalDistance").property("text")=="426 м / 500 м" and item(win,"terminalDistance").isVisible()
         measure("science_ms", samples)
         gc.collect()
         stats["science_rss_25_mib"] = round(rss()-before, 3)

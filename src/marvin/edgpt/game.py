@@ -90,9 +90,9 @@ class GameData:
             book = self._expedition[1]
         return expedition.with_clock(book)
 
-    def science(self, db, control, scope, session, now=None):
+    def system_facts(self, db, control, scope, session):
         from .science import read_system
-        from .surface import separation
+
 
         # One immutable-by-convention snapshot per GameData. Read and replace the pair
         # together so concurrent MCP and cockpit readers never mix key and payload.
@@ -108,12 +108,28 @@ class GameData:
         else:
             result = read_system(db, key[:2], session)
             self._science = key, result
-        summary, bodies, sources, active = result
+        return result
+
+    def science(self, db, control, scope, session, now=None, *, terminal=False, field_context=None):
+        from .surface import measure, separation
+
+        revision = control["revision"]
+        summary, bodies, sources, active = self.system_facts(db, control, scope, session)
+        if not terminal:
+            bodies = [b for b in bodies if b["signals"] or b["genera"] or b["observations"]]
         if not bodies:
             return summary, bodies, sources
-        if active:
-            bodies = [dict(b, separation=separation(db, b, active[1], revision, now or datetime.now(UTC)))
-                      if b["body_id"] == active[0] else b for b in bodies]
+        if active and not terminal:
+            def with_position(body):
+                if body["body_id"] != active[0]:
+                    return body
+                observation = measure(db, body, active[1], revision, now or datetime.now(UTC))
+                row = dict(body, separation=separation(observation))
+                if field_context:
+                    from .terminal import instrument
+                    row["field"] = instrument(body, active[1], revision, field_context, observation)
+                return row
+            bodies = [with_position(b) for b in bodies]
         # Private notebook writes are independent of the projection revision.
         marks = {}
         for bid, genus in db.execute("""SELECT body,genus FROM knowledge_surface

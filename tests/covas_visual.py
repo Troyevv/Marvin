@@ -12,7 +12,7 @@ import json
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Property, QPoint, QPointF, QUrl, Signal, Slot, Qt, qInstallMessageHandler, QCoreApplication, QEvent
+from PySide6.QtCore import QMetaObject, QObject, Property, QPoint, QPointF, QUrl, Signal, Slot, Qt, qInstallMessageHandler, QCoreApplication, QEvent
 from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QSignalSpy, QTest
@@ -230,26 +230,60 @@ def fixture_state():
     }
 
 
-def item(window, name):
-    def walk(node):
-        if node.objectName() == name:
-            return node
-        for child in node.childItems():
-            found = walk(child)
-            if found is not None:
-                return found
-        return None
-    found = walk(window.contentItem())
+def item(window, name, *, point=False, bounds=False):
+    # Traverse the visual tree in Qt. Do not retain Python wrappers for
+    # every transient child while an asynchronous Loader retires a page.
+    from PySide6.QtQml import QQmlExpression, QQmlEngine
+    result = "node"
+    if point:
+        result = "node.mapToItem(null, node.width/2, node.height/2)"
+    if bounds:
+        result = "node.visible ? node.mapToItem(null, Qt.rect(0,0,node.width,node.height)) : null"
+    query = QQmlExpression(QQmlEngine.contextForObject(window), window, """
+        (function walk(node, name) {
+            if (node.objectName === name) return """ + result + """
+            for (let child of node.children) {
+                let found = walk(child, name)
+                if (found) return found
+            }
+            return null
+        })(contentItem, """ + json.dumps(name) + ")")
+    found, _ = query.evaluate()
+    assert not query.hasError(), query.error().toString()
     if found is None:
         raise AssertionError(f"QML item missing: {name}")
     return found
 
 
 def click(window, name):
-    target = item(window, name)
-    point = target.mapToScene(target.boundingRect().center()).toPoint()
+    point = item(window, name, point=True).toPoint()
     QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point)
     QTest.qWait(40)
+
+
+def bind_terminal(engine, panel):
+    """Drive the production selectors with the same synthetic snapshot as the shell."""
+    from marvin.ui.terminal import Terminal, prepare
+    from marvin.edgpt.terminal import groups, plan
+    terminal = Terminal(panel)
+
+    def fetch(fields, accept):
+        science = panel.view.get("science", {})
+        bodies = science.get("bodies", [])
+        page = dict(revision="fixture", cursor=None, rows=[])
+        if fields["view"] == "planets":
+            page["system"], page["rows"] = plan(science, bodies)
+        elif fields["view"] == "signals":
+            body = next((b for b in bodies if b["body_id"] == fields["body"]), None)
+            if body:
+                page["rows"] = copy.deepcopy(groups(body))
+                prepare(page["rows"])
+        else:
+            page.update(expedition_summary=dict(aboard_count=0,partial_count=0,partial_samples=0), recent=[])
+        accept(page)
+    terminal.fetch = fetch
+    engine.rootContext().setContextProperty("exo", terminal)
+    return terminal
 
 
 def capture(profile, output):
@@ -260,6 +294,7 @@ def capture(profile, output):
     old_handler = qInstallMessageHandler(lambda kind, context, message: messages.append(message))
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("panel", panel)
+    terminal = bind_terminal(engine, panel)
     directory = Path(__file__).resolve().parents[1] / "src/marvin/ui/qml"
     components = []
     windows = {}
@@ -399,14 +434,17 @@ def capture(profile, output):
     snap(command, "science")
     snap(hud, "science-hud")
     hud.hide()
+    click(command,"terminalSearch")
     assert item(command, "scienceSpecies").property("text") == "Fonticulua digitos"
-    click(command, "scienceTarget1")
-    click(command, "scienceGuide")
+    click(command,"terminalPlan")
+    click(command, "terminalBody3")
+    click(command, "terminalTrack")
     assert panel.ui.get("science_body") == "3"
     command.setProperty("availableWidth", 914)
     command.setProperty("availableHeight", 600)
     snap(command, "science-minimum")
-    click(command, "scienceAtlas")
+    click(command,"terminalPlan")
+    click(command, "terminalAtlas")
     assert panel.actions[-1] == ("atlas", {"system_address":"1"}, False), panel.actions[-1]
     assert item(command, "atlasResearch").isVisible()
     click(command, "atlasResearch")
@@ -426,15 +464,16 @@ def capture(profile, output):
     finally:
         fixture.doCleanups()
     panel.flightChanged.emit()
-    picture = item(command, "organismPhoto")
+    terminal.resume()
+    picture = item(command, "terminalSpecimenPhoto")
     for _ in range(150):
         QTest.qWait(20)
         if picture.property("ready"):
             break
     assert picture.property("ready") and picture.property("source").isLocalFile()
     snap(command, "surface-minimum")
-    assert item(command, "sampleRange").property("text")=="426 м"
-    assert item(command, "sampleProgress").property("text")=="2 из 3 образцов"
+    assert item(command, "terminalDistance").property("text")=="426 м / 500 м"
+    assert item(command, "terminalSampleCount").property("text")=="2 / 3"
     command.setProperty("availableWidth", 1651)
     command.setProperty("availableHeight", 886)
     snap(command, "surface")
@@ -444,14 +483,36 @@ def capture(profile, output):
     command.setProperty("availableWidth", 1920)
     command.setProperty("availableHeight", 1080)
     snap(command, "edexo")
-    assert item(command, "organismPhoto").property("source").fileName()=="edexo-fonticulua-digitos-amethyst.jpg"
+    assert item(command, "terminalSpecimenPhoto").property("source").fileName()=="edexo-fonticulua-digitos-amethyst.jpg"
     credit = item(command, "photoCredit")
     assert "Amethyst" in credit.property("text") and "Пример" not in credit.property("text")
     assert not credit.property("truncated")
-    click(command, "photoZoom")
+    command.requestActivate()
+    QTest.qWait(40)
+    click(command, "terminalZoom")
     snap(command, "edexo-zoom")
-    assert item(command, "photoZoom").property("selected")
-    assert item(command, "photoThanks").isVisible() and not item(command, "photoThanks").property("truncated")
+    assert command.findChild(QObject,"terminalPhotoDialog").property("opened")
+    thanks = next(c for c in command.findChildren(QObject,"photoThanks") if c.property("visible"))
+    assert not thanks.property("truncated")
+    QTest.keyClick(command, Qt.Key_Escape)
+    def close_photo():
+        dialog = command.findChild(QObject, "terminalPhotoDialog")
+        for _ in range(60):
+            QTest.qWait(15)
+            if not dialog.property("visible"):
+                return
+        raise AssertionError("Escape did not dismiss the photo")
+    close_photo()
+    click(command,"terminalSearch")
+    source = item(command, "terminalSurveySource")
+    assert source.property("label") == "DSS"
+    original = terminal.model
+    for fss, label in ((True, "FSS"), (False, "—")):
+        terminal.model = dict(original, selected=dict(original["selected"], mapped=False, fss=fss))
+        terminal.changed.emit()
+        assert source.property("label") == label, source.property("label")
+    terminal.model = original
+    terminal.changed.emit()
     click(command, "sampleGenus")
     assert panel.actions[-1] == ("mark","1","2",FONT,True)
     taxon = dict(Genus="$Codex_Ent_Electricae_Genus_Name;",Species="$Codex_Ent_Electricae_01_Name;",
@@ -477,8 +538,9 @@ def capture(profile, output):
     finally:
         fixture.doCleanups()
     panel.flightChanged.emit()
+    terminal.resume()
     def photo_frame(name, file):
-        picture = item(command, "organismPhoto")
+        picture = item(command, "terminalSpecimenPhoto")
         for _ in range(150):
             QTest.qWait(20)
             if picture.property("source").fileName()==file and picture.property("ready"):
@@ -488,27 +550,32 @@ def capture(profile, output):
         assert item(command, "scienceSpecies").property("text")=="Electricae pluma"
         snap(command, name)
         assert not item(command, "photoCredit").property("truncated")
-        assert item(command, "sampleRange").property("text")=="426 м"
+        assert item(command, "terminalDistance").property("text").replace("\xa0"," ")=="426 м / 1 000 м"
     command.setProperty("availableWidth", 1920)
     command.setProperty("availableHeight", 1080)
     photo_frame("photo","gec-74-059.jpg")
     command.setProperty("availableWidth", 914)
     command.setProperty("availableHeight", 600)
     photo_frame("photo-minimum","gec-74-059.jpg")
-    tile = item(command, "scienceTarget0")
-    distance = item(command, "targetDistance0")
-    bottom = distance.mapToItem(tile, QPointF(0, distance.height())).y()
-    assert bottom <= tile.height()-tile.property("bottomPadding")+1, (bottom, tile.height())
-    click(command,"photoNext")
+    click(command,"terminalPlan")
+    tile = item(command, "terminalBody2")
+    belt = item(command, "terminalPlanetBelt")
+    assert tile.mapToItem(belt, QPointF(0,tile.height())).y() <= belt.height()+1
+    terminal.resume()
+    click(command,"terminalNextFrame")
     photo_frame("photo-next","gec-201-241.jpg")
-    click(command,"photoZoom")
+    click(command,"terminalZoom")
     panel.flightChanged.emit()
     photo_frame("photo-zoom","gec-201-241.jpg")
-    assert item(command,"photoZoom").property("selected")
-    click(command,"nextSpecies")
+    assert command.findChild(QObject,"terminalPhotoDialog").property("opened")
+    QTest.keyClick(command,Qt.Key_Escape)
+    close_photo()
+    click(command,"terminalSearch")
+    click(command,"terminalSignal2")
     assert item(command,"scienceSpecies").property("text")!="Electricae pluma"
-    assert not item(command,"photoZoom").property("selected")
-    assert item(command,"organismPhoto").property("source").fileName()!="gec-201-241.jpg"
+    assert not command.findChild(QObject,"terminalPhotoDialog").property("opened")
+    assert item(command,"terminalSpecimenPhoto").property("source").fileName()!="gec-201-241.jpg"
+    terminal.resume()
     # Exercise every local frame and every unillustrated species at minimum size.
     # An unconfirmed colour must be labelled as an example, even with no variant.
     from marvin.edgpt.edexo import catalogue, habitat
@@ -524,28 +591,50 @@ def capture(profile, output):
                                    habitat=habitat(species["conditions"]), base_cr=species["base_cr"],
                                    distance_m=species["distance_m"])]
             panel.view["science"]["surface_revision"] = species["id"]
+            panel.view["journal_key"] = species["id"]
+            terminal.key = ""
             panel.flightChanged.emit()
             QTest.qWait(8)
-            picture = item(command, "organismPhoto")
+            picture = item(command, "terminalSpecimenPhoto")
             title = item(command, "scienceSpecies")
             assert title.property("text")==species["name"], species["name"]
             if not rows:
                 assert picture.property("source").isEmpty() and not picture.isVisible()
             for index, row in enumerate(rows):
                 if index:
-                    click(command,"photoNext")
+                    # Mouse hit testing is exercised above. Avoid sending a
+                    # pointer through an exiting popup during the catalogue sweep.
+                    button = item(command, "terminalNextFrame")
+                    assert button.isVisible() and button.isEnabled()
+                    assert QMetaObject.invokeMethod(button, "click", Qt.DirectConnection)
                 for _ in range(150):
                     QTest.qWait(20)
                     if picture.property("ready") and picture.property("source").fileName()==row["file"]:
                         break
                 assert picture.isVisible() and picture.property("ready")
-                assert picture.property("source").isLocalFile() and picture.property("source").fileName()==row["file"]
+                source = picture.property("source")
+                assert source.isLocalFile() and source.fileName() == row["file"], (
+                    species["name"], index, row["file"], source.fileName())
                 credit = item(command, "photoCredit")
                 assert not credit.property("truncated") and not title.property("truncated"), row["file"]
                 assert row["author"] in credit.property("text")
                 assert "© Frontier Developments plc" in credit.property("text")
-                thanks = item(command, "photoThanks")
                 if row["file"].startswith("edexo-"):
+                    zoom = item(command, "terminalZoom")
+                    assert zoom.isVisible() and zoom.isEnabled()
+                    assert QMetaObject.invokeMethod(zoom, "click", Qt.DirectConnection)
+                    dialog = command.findChild(QObject, "terminalPhotoDialog")
+                    for _ in range(80):
+                        QTest.qWait(15)
+                        if dialog.property("opened"):
+                            break
+                    assert dialog.property("opened"), row["file"]
+                    # Popup.opened may precede the layout pass for the new
+                    # wrapped credit. Check the actual presented geometry.
+                    swapped = QSignalSpy(command.frameSwapped)
+                    command.update()
+                    assert swapped.count() or swapped.wait(1500), row["file"]
+                    thanks = command.findChild(QObject,"photoThanks")
                     assert thanks.isVisible() and not thanks.property("truncated")
                     link = '<a href="https://bahuckel.com/">Bahuckel</a>'
                     assert thanks.property("text") == (
@@ -553,10 +642,13 @@ def capture(profile, output):
                         "и вклад в развитие Marvin EDGPT"
                     )
                     assert "EDEXO · " + link in credit.property("text")
-                    assert thanks.y()+thanks.height() <= thanks.parentItem().height()
+                    assert thanks.y()+thanks.height() <= thanks.parentItem().height(), (
+                        row["file"], thanks.y(), thanks.height(), thanks.parentItem().height())
+                    QTest.keyClick(command,Qt.Key_Escape)
+                    close_photo()
                     assert "EDAstro" not in credit.property("text") and "CC BY" not in credit.property("text")
                 else:
-                    assert not thanks.isVisible()
+                    assert not any(c.property("visible") for c in command.findChildren(QObject, "photoThanks"))
                     assert "EDAstro" in credit.property("text") and row["permission"] in credit.property("text")
                 if row["colour"]:
                     assert "Пример" in credit.property("text")
@@ -622,6 +714,7 @@ def capture(profile, output):
             receive(reply)
         panel.request=request
         panel.flightChanged.emit()
+        click(command,"terminalResults")
         click(command,"expeditionTab")
         snap(command,"expedition-minimum")
         assert item(command,"tripName").property("text")=="Odyssey"
@@ -641,7 +734,8 @@ def capture(profile, output):
         assert item(command,"tripName").property("text")=="Прошлый рейс"
         click(command,"tripHistory")
         click(command,"tripResume")
-        assert item(command,"sampleProgress").property("text")=="2 из 3 образцов"
+        assert item(command,"terminalSampleCount").property("text")=="2 / 3"
+        click(command,"terminalResults")
         click(command,"expeditionTab")
         click(command,"tripAction")
         click(command,"tripCancel")
@@ -656,7 +750,7 @@ def capture(profile, output):
         click(command,"tripConfirm")
         assert panel.actions[-1]==("begin_expedition",{"trip_name":"Путь","goal_cr":12000000000})
         assert item(command,"tripName").property("text")=="Путь"
-        click(command,"surfaceTab")
+        click(command,"terminalSamples")
     finally:
         f.doCleanups()
     panel.view, panel.ui = before
@@ -740,9 +834,8 @@ def capture(profile, output):
     item(command,"atlasFind").setProperty("text","B 1 c")
     snap(command,"atlas-minimum")
     for name in ("atlasInput","atlasOpen","atlasHere","atlasTree","atlasFilter_moon","atlasInfo","atlasTitle"):
-        node=item(command,name)
-        bounds=node.mapRectToScene(node.boundingRect())
-        assert node.isVisible() and bounds.right()<=914 and bounds.bottom()<=600, (name,bounds)
+        bounds = item(command, name, bounds=True)
+        assert bounds.right()<=914 and bounds.bottom()<=600, (name,bounds)
     observed=item(command,"atlasObservation")
     assert "2026-12-10" in observed.property("text")
     assert observed.mapRectToScene(observed.boundingRect()).bottom()<=535
@@ -1034,4 +1127,24 @@ if __name__ == "__main__":
     parser.add_argument("profile", choices=["marvin", "covas"])
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
+    import os
+    import subprocess
+    import sys
+    import tempfile
+    for scale in ("1", "1.25", "1.5"):
+        folder = args.output / "terminal"
+        if scale != "1":
+            folder /= "dpi-" + scale
+        subprocess.run([sys.executable, str(Path(__file__).with_name("terminal_frames.py")), args.profile, str(folder)],
+                       env=os.environ | {"QT_SCALE_FACTOR":scale}, check=True, timeout=70)
+    def measure_stream(scenario):
+        with tempfile.TemporaryDirectory() as profile:
+            data = subprocess.check_output(
+                [sys.executable, str(Path(__file__).with_name("test_flight_host.py")), scenario, args.profile, profile],
+                timeout=35)
+            return json.loads(data)
+
+    stream = measure_stream("stream")
+    stream["scheduled"] = measure_stream("scheduled")
+    (args.output / "terminal" / f"{args.profile}-stream.json").write_text(json.dumps(stream), encoding="utf-8")
     capture(args.profile, args.output)

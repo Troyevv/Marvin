@@ -61,6 +61,8 @@ class PanelHost:
         self.opened = multiprocessing.get_context("spawn").Event()
         # Coalescing wake-up only. Data and commands still require the panel token.
         self.media_dirty = multiprocessing.get_context("spawn").Event()
+        from .core.flight_feed import FlightFeed
+        self.flight_feed = FlightFeed(multiprocessing.get_context("spawn"))
         self.current = self.observer = None
 
     @property
@@ -85,7 +87,7 @@ class PanelHost:
             self.access.capture_blocked.value = False
             self.access.panel_closing.value = False
             block = ui_trace.Block(context)
-            args = (self.profile, self.focus, self.shutdown, self.panel_token, self.opened, self.media_dirty)
+            args = (self.profile, self.focus, self.shutdown, self.panel_token, self.opened, self.media_dirty, self.flight_feed)
             self.current = ProbeWindow(self.access, ui_trace.panel_entry, (block, run_panel, args))
             if block is not None:
                 self.observer = ui_trace.Observer(self.profile, block, self.current.process)
@@ -1279,6 +1281,9 @@ async def run(profile, headless, port):
                 protected_app, log_level="warning", access_log=False, timeout_graceful_shutdown=4
             ), listener
         )
+        edgpt = registry.modules.get("edgpt")
+        if hasattr(edgpt, "flight_feed"):
+            edgpt.flight_feed = windows.flight_feed
         saved = await asyncio.to_thread(registry.settings)
         async def start_modules():
             await jobs.start()

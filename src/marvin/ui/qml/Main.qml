@@ -819,6 +819,7 @@ ApplicationWindow {
     MediaWindow { objectName:"mediaToast" }
     MediaWindow { objectName:"mediaPlayer"; expanded:true }
     FlightHud {}
+    TerminalHud {}
     FlightCommand {}
     readonly property size liveAnswerSize: answerPopup.visible ? Qt.size(answerPopup.presentedWidth, answerPopup.presentedHeight) : Qt.size(0, 0)
     AnswerWindow { id: answerPopup }

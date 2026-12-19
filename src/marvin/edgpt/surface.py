@@ -59,31 +59,30 @@ def anchor(db, sample, body, revision):
     stamp = moment(sample["source_time"])
     if not stamp or stamp.year in (1, 9999):
         return
-    candidates = []
-    for index, row in enumerate(
-        db.execute(
+    best = point = None
+    for row in db.execute(
             """SELECT seq,raw,source_time FROM observations
         WHERE source=? AND event='Status' AND source_time BETWEEN ? AND ? AND kind='snapshot'
-        AND filename='Status.json' AND seq<=? LIMIT 17""",
+        AND filename='Status.json' AND seq<=?""",
             (
                 sample["source"],
                 (stamp - timedelta(seconds=3)).isoformat()[:19],
                 (stamp + timedelta(seconds=3)).isoformat()[:19],
                 revision,
             ),
-        )
     ):
-        if index >= 16:
-            return
         t = moment(row["source_time"])
-        if t and (delta := abs((t - stamp).total_seconds())) <= 2:
-            candidates.append((delta, row))
-    if not candidates:
-        return
-    nearest = min(d for d, _ in candidates)
-    points = {position(db, r, sample, body, foot=True) for d, r in candidates if d == nearest}
-    if len(points) == 1:
-        return points.pop()
+        if not t or (delta := abs((t - stamp).total_seconds())) > 2:
+            continue
+        # Elite uses whole seconds. Prefer the earlier fix at equal
+        # distance in game time. Within one second use observation order.
+        after = t > stamp or (t == stamp and row["seq"] > sample["seq"])
+        key = delta, after, row["seq"] if after else -row["seq"]
+        if best is None or key < best:
+            candidate = position(db, row, sample, body, foot=True)
+            if candidate is not None:
+                best, point = key, candidate
+    return point
 
 
 def distance(point, other):
@@ -93,31 +92,78 @@ def distance(point, other):
     return 2 * r * math.asin(math.sqrt(min(1, max(0, h))))
 
 
-def separation(db, body, samples, revision, now):
+def measure(db, body, samples, revision, now, *, continuous_seq=None):
+    """Return one observation and distances in probe order, without rounding."""
     last = samples[-1]
     row = db.execute(
         """SELECT o.raw,o.seq,o.source_time FROM sidecars s JOIN observations o ON o.seq=s.latest
         WHERE s.name='Status.json' AND s.source=? AND s.status='ok' AND o.event='Status' AND o.seq<=?""",
         (last["source"], revision),
     ).fetchone()
-    points = [anchor(db, s, body, revision) for s in samples]
-    if not all(points) or len(set(points)) < len(points):
-        return dict(reason="missing_sample_position")
     t = row and moment(row["source_time"])
-    if not t or t < moment(last["source_time"]):
-        return dict(reason="missing_status")
-    if not -1 <= (now - t).total_seconds() <= 5:
-        return dict(reason="stale_status")
+    registered = moment(last["source_time"])
+    if not t or not registered or t < registered:
+        return row, "missing_status", []
+    # Only the private live feed can certify an unchanged, previously
+    # validated observation. Never relax the future or sample boundaries.
+    age = (now - t).total_seconds()
+    if age < -1 or (age > 5 and row["seq"] != continuous_seq):
+        return row, "stale_status", []
     here = position(db, row, last, body, foot=False)
-    if not here or not all(math.isclose(p[2], here[2], rel_tol=0.0001) for p in points):
-        return dict(reason="invalid_status")
-    metres = [math.floor(distance(here, p)) for p in points]
+    if not here:
+        return row, "invalid_status", []
+    points = [anchor(db, s, body, revision) for s in samples]
+    if not all(points) or len(set(p[:2] for p in points)) < len(points):
+        return row, "missing_sample_position", []
+    if not all(math.isclose(p[2], here[2], rel_tol=0.0001) for p in points):
+        return row, "invalid_status", []
+    return row, None, [distance(here, p) for p in points]
+
+
+def separation(measurement):
+    row, reason, distances = measurement
+    if reason:
+        return dict(reason=reason)
+    metres = [math.floor(d) for d in distances]
     return dict(nearest_m=min(metres), distances_m=metres, position_time=row["source_time"])
+
+
+def reading(body, samples, scope_key, measurement):
+    cycle = next(c for c in body["cycles"] if c["current"])
+    row, reason, values = measurement
+    threshold = cycle["distance_m"]
+    status = json.loads(row["raw"]) if row else {}
+    flags, extra = status.get("Flags"), status.get("Flags2")
+    transport = ""
+    if type(extra) is int and extra >= 0 and extra & 1:
+        transport = "Пешком"
+    elif type(flags) is int and flags >= 0:
+        transport = "ТРП" if flags & (1 << 26) else "Корабль" if flags & (1 << 24) else ""
+    quality = {"missing_status": "missing", "stale_status": "stale",
+               "missing_sample_position": "missing", "invalid_status": "invalid"}.get(reason, "fresh")
+    if len(samples) == 3:
+        quality, values = "analysis", []
+    elif not threshold and not reason:
+        quality, reason = "unknown_threshold", "unknown_threshold"
+    closest = min(range(len(values)), key=values.__getitem__) if values else None
+    nearest = values[closest] if values else None
+    known = nearest is not None and bool(threshold)
+    probes = [dict(probe_id=str(s["seq"]), ordinal=i+1, quality=quality,
+                   metres=math.floor(values[i]) if values else None) for i, s in enumerate(samples)]
+    return dict(scope_key=scope_key, cycle_id=cycle["attempt"], observation_seq=str(row["seq"]) if row else None,
+                source_time=row["source_time"] if row else None, quality=quality, reason=reason,
+                transport=transport, count=len(samples), threshold_m=threshold, distances_m=probes,
+                nearest_m=math.floor(nearest) if values else None,
+                nearest_probe_id=probes[closest]["probe_id"] if values else None,
+                remaining_m=math.ceil(max(0, threshold-nearest)) if known else None,
+                ready=nearest >= threshold if known else None,
+                fraction=min(1., nearest/threshold) if known else 0., last_known=None,
+                name=cycle["name"] or "Организм", body_id=body["body_id"])
 
 
 def cycles(db, base, session, address, start, facts, sources):
     # A change of landing site alone (Liftoff) does not abandon the sampler.
-    for action in ("LeaveBody", "ApproachBody", "Died", "Shutdown"):
+    for action in ("LeaveBody", "Died", "Shutdown", "DamagedRecord"):
         barrier = db.execute(
             """SELECT ordering FROM game_history WHERE edition=? AND scope=?
             AND action=? ORDER BY ordering DESC LIMIT 1""",
@@ -125,6 +171,16 @@ def cycles(db, base, session, address, start, facts, sources):
         ).fetchone()
         if barrier:
             start = max(start, barrier[0])
+    # Returning to the original site must not resurrect a sampler invalidated
+    # at a different body in between. Keep only the latest visit per site.
+    sites = {}
+    for visit in db.execute(
+        """SELECT details,ordering FROM game_history WHERE edition=? AND scope=? AND session=?
+           AND ordering>=? AND action IN ('ApproachBody','Touchdown','Disembark') ORDER BY ordering""",
+        (*base, session, start),
+    ):
+        d = json.loads(visit["details"])
+        sites[uid(d.get("SystemAddress")), body_id(d.get("BodyID"))] = visit["ordering"]
     cycle = previous = None
     complete = set()
     seen = set()
@@ -162,6 +218,9 @@ def cycles(db, base, session, address, start, facts, sources):
         item.setdefault("times", {})["ScanOrganic"] = stamp
         item.setdefault("taxa", {})[(key, obs["variant"])] = obs
         current = row["game_session"] == session and row["ordering"] >= start
+        if current and any(order > row["ordering"] and (site not in (None, address) or planet not in (None, bid))
+                           for (site, planet), order in sites.items()):
+            current = False
         run = key, row["game_session"], current
         if run != previous:
             if previous:
@@ -211,7 +270,7 @@ def cycles(db, base, session, address, start, facts, sources):
         if len(cycle["steps"]) < 4 or stage == "Analyse":
             cycle["steps"].append(dict(event=stage, seq=str(row["seq"]), source_time=stamp))
     if previous and cycle["current"]:
-        if cycle["progress"] in (1, 2):
+        if cycle["state"] == "collecting" and anchors:
             return cycle["body_id"], anchors
 
 
