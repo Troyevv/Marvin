@@ -1,6 +1,7 @@
 # Disposable hosted Windows runners only. The product never selects a test token.
 param([Parameter(Mandatory)][string]$Python, [string]$Suite, [string]$Selection,
-      [string[]]$Arguments, [string[]]$Writable, [hashtable]$Environment = @{}, [switch]$Split)
+      [string[]]$Arguments, [string[]]$Writable, [hashtable]$Environment = @{}, [switch]$Split,
+      [ValidateRange(1,8100)][int]$TimeoutSeconds = 600)
 $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true') { throw 'Hosted Windows CI only' }
 $work = Join-Path $env:RUNNER_TEMP ('analysis-tests-' + [guid]::NewGuid().ToString('N'))
@@ -73,7 +74,7 @@ exit $LASTEXITCODE
     $credential = [pscredential]::new("$env:COMPUTERNAME\$user", $password)
     $shell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
     $child = Start-Process $shell -WindowStyle Hidden -Credential $credential -LoadUserProfile -WorkingDirectory $checkout -PassThru -ArgumentList "-NoProfile -NonInteractive -File `"$script`" `"$Python`""
-    if (!$child.WaitForExit(600000)) {
+    if (!$child.WaitForExit($TimeoutSeconds * 1000)) {
         $child.Kill($true)
         throw 'Ordinary Windows cases timed out'
     }
