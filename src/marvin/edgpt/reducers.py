@@ -128,20 +128,26 @@ class GameEvent:
         ).fetchone()
         return json.loads(row[0]) if row else {}
 
-    def put(self, section, data, owner="", key="", quality="known", *, merge=False):
+    def put(self, section, data, owner="", key="", quality="known", *, merge=False, retain=()):
         if owner is None or key is None:
             return
         self.changed_sections.add(section)
         sources = {field: self.seq for field in data}
-        if merge:
+        if merge or retain:
             prior = self.db.execute(
                 "SELECT data,field_sources FROM entities WHERE edition=? AND scope=? AND "
                 "section=? AND owner=? AND object=?",
                 (*self.base, section, owner, key),
             ).fetchone()
             if prior:
-                data = json.loads(prior["data"]) | data
-                sources = json.loads(prior["field_sources"]) | sources
+                values, origins = json.loads(prior["data"]), json.loads(prior["field_sources"])
+                # A replacement snapshot can omit identity fields. Keep their
+                # original source without carrying forward stale measurements.
+                if not merge:
+                    values = {k: values[k] for k in retain if k in values}
+                    origins = {k: origins[k] for k in values}
+                data = values | data
+                sources = origins | sources
         self.db.execute(
             "INSERT OR REPLACE INTO entities VALUES(?,?,?,?,?,?,?,?,?)",
             (

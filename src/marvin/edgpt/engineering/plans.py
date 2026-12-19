@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from marvin.core.models import now
 from ..game import GameData
-from ..player_labels import SHIPS
+from ..shipyard import fleet_identity, observed_hulls
 from ..paging import continuation, position, signature
 from ..queries import latest_scope
 from ..values import dump
@@ -239,27 +239,29 @@ class EngineeringPlans:
             return fn(Snapshot(db, c))
 
     @staticmethod
-    def ship_rows(s):
-        ships = dict((k, v) for k, v, *_ in s.entities("ships"))
+    def ship_rows(s, ships):
         fleet = dict((k, v) for k, v, *_ in s.entities("fleet"))
         from ..outfitting import engineering_slot_label
         rows = []
         for key in sorted(s.owned - {None}):
             ship, stored = ships.get(key, {}), fleet.get(key, {})
-            code = (ship.get("Ship") or stored.get("ShipType") or "").lower()
-            model = SHIPS.get(code, [code or "Неизвестная модель"])[0]
-            rows.append(dict(ship_id=key, model=model, silhouette=code if code in SHIPS else "unknown",
-                             name=ship.get("ShipName") or stored.get("Name") or model,
+            rows.append(dict(ship_id=key, **fleet_identity(key, ship, stored),
                              current=key == s.context["ship"], slots=[dict(localized_module(slot), slot_label=engineering_slot_label(slot["Slot"]))
                                  for slot, _, _ in s.slots(key).values()]))
         return rows
 
     def ships(self):
-        return self.read(self.ship_rows)
+        return self.read(lambda s: self.ship_rows(s, observed_hulls(s.db, s.base)))
 
     def overview(self):
         def read(s):
-            return dict(ships=self.ship_rows(s), plans=self.headers(s), focus_revision=s.focus_revision,
+            hulls = observed_hulls(s.db, s.base)
+            plans = self.headers(s)
+            for plan in plans:
+                key = plan["ship_id"]
+                if key not in s.owned:
+                    plan["former_ship"] = dict(ship_id=key, **fleet_identity(key, hulls.get(key, {}), {}))
+            return dict(ships=self.ship_rows(s, hulls), plans=plans, focus_revision=s.focus_revision,
                         focused_plan_id=s.focus, pilot=signature(s.scope),
                         fleet_known=any(q == "known" for _, _, _, q in s.entities("fleet_snapshot")))
         return self.read(read)

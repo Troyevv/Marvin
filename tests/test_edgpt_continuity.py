@@ -124,6 +124,59 @@ class ContinuityTests(unittest.TestCase):
         self.fitted(Quality=1.)
         self.assertTrue(all(p["current_effect"]==EFFECT for p in self.plans.detail(r["plan_id"],"progress")["progress"]))
 
+    def test_ship_labels_use_the_model_when_the_callsign_is_blank(self):
+        self.observe(("Loadout", dict(LOOK[1], ShipName="  ")),
+                     ("StoredShips", dict(ShipsHere=[
+                         dict(ShipID=6, ShipType="  KrAiT_MkII ", Name="\u00a0"),
+                         dict(ShipID=7, ShipType="unknown_hull"),
+                         dict(ShipID=8, ShipType="Python MkII", Name="  Астра  "),
+                         dict(ShipID=9)], ShipsRemote=[])))
+        from marvin.edgpt.panel import project
+        ships = self.plans.overview()["ships"]
+        labels = {r["ship_id"]: r["label"] for r in ships}
+        self.assertEqual(labels, {"15": "Python Mk II · 15", "6": "Krait Mk II · 6",
+                                  "7": "Неизвестный корабль · 7", "8": "Python Mk II · 8 · Астра",
+                                  "9": "Неизвестный корабль · 9"})
+        fleet = project(self.game, 1)["sections"]["fleet"]["rows"]
+        self.assertEqual({row[0] for row in fleet}, set(labels.values()) - {labels["15"]})
+        rows = {r["ship_id"]: (r["model"], r["name"], r["silhouette"]) for r in ships}
+        self.assertEqual(rows["15"], ("Python Mk II", "Python Mk II", "python_nx"))
+        self.assertEqual(rows["6"], ("Krait Mk II", "Krait Mk II", "krait_mkii"))
+        self.assertEqual(rows["8"], ("Python Mk II", "Астра", "python_nx"))
+        for key in ("7", "9"):
+            self.assertEqual(rows[key], ("Неизвестный корабль", "Неизвестный корабль", "unknown"))
+
+    def test_ship_identity_survives_partial_updates_and_replay(self):
+        self.observe(("Loadout", dict(LOOK[1], ShipName="Астра")),
+                     ("StoredShips", dict(ShipsHere=[dict(ShipID=6, ShipType="$Krait_MkII_name;", Name="Вега")],
+                                          ShipsRemote=[], MarketID=42)),
+                     ("Shutdown", {}))
+
+        def stored():
+            from marvin.edgpt.queries import Queries
+            rows = Queries(self.game).page("fleet", "", None, 20, view="current")["rows"]
+            return next(row["value"] for row in rows if row["kind"] == "fleet" and row["key"] == "6")
+
+        origins = stored()["field_observations"]
+        self.login(1, COMMANDER, ("LoadGame", dict(LOAD[1], Ship="", ShipName=None)),
+                   ("Loadout", dict(LOOK[1], Ship=" ", ShipName=" ")),
+                   ("StoredShips", dict(ShipsRemote=[dict(ShipID="6", ShipType=None, Name=" ")])),
+                   ("StoredShips", dict(ShipsHere=[dict(ShipID=6, ShipType="")], ShipsRemote=[])))
+        for _ in range(2):
+            rows = {r["ship_id"]: (r["model"], r["name"]) for r in self.plans.ships()}
+            self.assertEqual(rows, {"15": ("Python Mk II", "Астра"), "6": ("Krait Mk II", "Вега")})
+            self.assertEqual(stored()["field_observations"], {k: origins[k] for k in ("ShipType", "Name")})
+            self.assertNotIn("MarketID", stored()["value"])
+            rebuild(self.store)
+        self.observe(("SetUserShipName", dict(ShipID=15, UserShipName="")))
+        self.assertEqual(next(r for r in self.plans.ships() if r["current"])["name"], "Python Mk II")
+        self.observe(("ShipyardSwap", dict(ShipID=6, ShipType="", StoreShipID=15)),
+                     ("Loadout", dict(ShipID=6, Modules=[])))
+        self.assertEqual({r["ship_id"]: r["model"] for r in self.plans.ships()},
+                         {"15": "Python Mk II", "6": "Krait Mk II"})
+        self.observe(("StoredShips", dict(ShipsHere=[], ShipsRemote=[])))
+        self.assertEqual([r["ship_id"] for r in self.plans.ships()], ["6"])
+
     def test_partial_ship_list_and_sale(self):
         self.observe(("StoredShips", dict(ShipsHere=[dict(ShipID=31, ShipType="python")])))
         self.assertEqual({s["ship_id"] for s in self.plans.ships()}, {"15", "22", "31"})
