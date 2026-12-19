@@ -27,7 +27,59 @@ def instrument_panel(output):
     def init(self, *args, **kwargs):
         original(self, *args, **kwargs)
         stream = (output / f"ui-{os.getpid()}.jsonl").open("w", encoding="utf8", buffering=1)
+        # Synthetic foreground and process liveness only. All application
+        # processes, projections, IPC, QQuickWindows and frame swaps are real.
+        from types import SimpleNamespace
+        from PySide6.QtCore import QMetaObject
+        host = self.flight_host
+        screen = self.app.primaryScreen()
+        target = SimpleNamespace(hwnd=101, pid=202, identity=(101,202,303), screen=screen,
+                                 area=screen.availableGeometry(), physical=())
+        host.desktop = SimpleNamespace(foreground=lambda:101, game=lambda hwnd=None:target,
+            same_process=lambda t:True, button_down=lambda:False, restore=lambda *_:False)
         self._audit_stream = stream
+        step = [-1]
+        swaps = [0]
+        def frame():
+            swaps[0] += 1
+        host.field.frameSwapped.connect(frame)
+        def exercise(now):
+            if now == step[0] or self.window.property("booting"):
+                return
+            step[0] = now
+            t = self.terminal
+            if now % 5 == 0:
+                stream.write(json.dumps(dict(kind="terminal", second=now, theme=self.prefs.assistant,
+                    state=t.packet.get("quality","none"), command=host.command.isVisible(),
+                    field=host.field.isVisible(), frames=swaps[0], mode=t.model.get("mode"),
+                    stage=t.stage, pending=len(self.pending), active=len(self.running),
+                    hidden=t.hidden, skipped=t.skipped, same=t.unchanged,
+                    timings=list(t.latencies))) + "\n")
+                t.latencies.clear()
+                swaps[0] = 0
+            action = now % 60
+            if action == 10:
+                host.open(section="research")
+            elif action == 13:
+                t.resume()
+            elif action == 16:
+                t.go("results")
+            elif action == 19:
+                t.go("history")
+            elif action == 22:
+                t.go("plan")
+            elif action == 25:
+                button = host.command.findChild(QObject,"terminalAtlas")
+                if button and button.isVisible() and button.isEnabled():
+                    QMetaObject.invokeMethod(button, "click", Qt.DirectConnection)
+                    stream.write(json.dumps(dict(kind="atlas", second=now))+"\n")
+            elif action == 28:
+                self.selectFlightSection("research")
+            elif action == 31:
+                t.resume()
+            elif action == 34:
+                host.close_command()
+        from PySide6.QtCore import QObject
         start = last = time.perf_counter()
         last_page = -1
         samples = []
@@ -49,6 +101,7 @@ def instrument_panel(output):
             last = stamp
             if len(samples) >= 500:
                 flush()
+            exercise(int(stamp-start))
             slot = int((stamp-start)//15)
             phase = (slot // 8) % 3
             if phase == 0 and slot != last_page and not self.window.property("booting"):
@@ -85,6 +138,11 @@ def instrument_panel(output):
 
 
 if os.environ.get("MARVIN_BACKEND_SOAK_CHILD"):
+    from marvin.edgpt.module import EDGPT
+    def stand_in(self, force=False):
+        self.game_running = True
+        self.game.game_started = None
+    EDGPT.observe_game = stand_in
     instrument_panel(Path(os.environ["MARVIN_BACKEND_SOAK_OUTPUT"]))
 
 
@@ -211,7 +269,31 @@ async def run(output, seconds):
         records.write(json.dumps(dict(kind="started", at=started, bootstrap_ms=(started-created)*1000,
                                      runtime_pid=status["pid"], ui_pid=status["ui_pid"])) + "\n")
         tick = 0
-        expected_events = 0
+        from test_edgpt_surface import event
+        import math
+        site = dict(BodyName="Sol 2", BodyID=2, SystemAddress=1)
+        def position(angle):
+            snap = dict(site, timestamp=datetime.now(timezone.utc).isoformat(),
+                        event="Status", Flags=1<<21, Flags2=17, Latitude=0,
+                        Longitude=angle, PlanetRadius=1000000)
+            (source/"Status.json").write_text(json.dumps(snap),encoding="utf8")
+        position(0)
+        kind, data = event("Log")
+        initial = [dict(event="LoadGame", FID="F-TEST", Commander="Pilot", Ship="python", ShipID=42),
+                   dict(event="Location", StarSystem="Sol", SystemAddress=1, StarPos=[0,0,0]),
+                   dict(event="Scan", **site, Landable=True, Radius=1000000, PlanetClass="Icy body"),
+                   dict(event=kind, **data)]
+        with (source/"Journal.backend-audit.log").open("a", encoding="utf8") as journal:
+            for row in initial:
+                journal.write(json.dumps(dict(timestamp=datetime.now(timezone.utc).isoformat(),**row))+"\n")
+        expected_events = len(initial)
+        async def positions():
+            while True:
+                dt = time.monotonic()-started
+                if dt>3 and dt % 60 < 48:
+                    position(math.degrees((330+290*math.sin(dt/3))/1e6))
+                await asyncio.sleep(.5)
+        movement = asyncio.create_task(positions())
         pending, completed = {}, {}
         ui_pid = status["ui_pid"]
 
@@ -227,6 +309,8 @@ async def run(output, seconds):
 
         while time.monotonic()-started < seconds:
             stamp = time.monotonic()
+            if tick % 60 == 0:
+                print("Mixed Windows run, elapsed seconds", round(stamp-started), flush=True)
             active = int((stamp-started)//60) % 2 == 0
             start = time.perf_counter()
             status = await request("status")
@@ -267,6 +351,7 @@ async def run(output, seconds):
                         handles=proc.num_handles() if os.name == "nt" else proc.num_fds())) + "\n")
             tick += 1
             await asyncio.sleep(max(0, 5-(time.monotonic()-stamp)))
+        movement.cancel()
         measured_seconds = time.monotonic()-started
         async with asyncio.timeout(30):
             while pending:

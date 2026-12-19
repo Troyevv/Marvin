@@ -1,0 +1,34 @@
+name: EDGPT 277 Windows mixed load
+on:
+  push:
+    branches: [codex/277-windows-acceptance]
+permissions:
+  contents: read
+jobs:
+  soak:
+    runs-on: windows-2022
+    timeout-minutes: 145
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      QT_QUICK_BACKEND: software
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          version: '0.13.9'
+      - run: uv sync --locked --python 3.12.14
+      - shell: pwsh
+        run: |
+          ./ci/analysis-test-account.ps1 -Python (Resolve-Path .venv/Scripts/python.exe) -Arguments @("tests/backend_soak.py","--output","$pwd/audit/soak","--seconds","7200") -Writable @("$pwd/audit") -TimeoutSeconds 8100
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: edgpt-277-soak
+          path: |
+            audit/soak/summary.json
+            audit/soak/ui-*.jsonl
+            audit/soak/samples.jsonl
+          retention-days: 7
