@@ -138,7 +138,7 @@ class DecoderTests(unittest.TestCase):
                 game = lib / "common" / folder
                 game.mkdir(parents=True)
                 (lib / f"appmanifest_{app}.acf").write_text(
-                    f'{{\n"appid" "{app}"\n"installdir" "{folder}"\n"StateFlags" "4"\n}}'
+                    f'{{\n"appid" "{app}"\n"installdir" "{folder}"\n"name" "Local  title {app}"\n"StateFlags" "4"\n}}'
                 )
                 proc = Mock(pid=42 + n)
                 name = "launcher.exe" if not n else "play.exe"
@@ -152,6 +152,8 @@ class DecoderTests(unittest.TestCase):
             profiles = load(root)[0]
             args = profiles, {}, [root / "0", root / "1"], procs
             games, live = discover(*args)
+            self.assertEqual(games["steam:111"]["title"], "Local title 111")
+            self.assertEqual(games["x4"]["title"], profiles["x4"].title)
             self.assertTrue(games["steam:111"]["running"])
             self.assertFalse(games["x4"]["running"])
             procs[0].name.return_value = "X4.exe"

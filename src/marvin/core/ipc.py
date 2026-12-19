@@ -265,7 +265,7 @@ class SteamRequest(Model):
 class MediaRequest(RetryComponent):
     op: Literal["media"]
     action: Literal["view", "refresh", "cover", "select", "play", "pause", "toggle", "next", "previous", "seek",
-                    "volume", "mute", "repeat", "shuffle", "collect", "delete", "report",
+                    "volume", "mute", "volume_up", "volume_down", "toggle_mute", "repeat", "shuffle", "collect", "delete", "report",
                     "games", "add_game", "remove_game"]
     source: str = Field("", max_length=32)
     track: str = Field("", max_length=32)

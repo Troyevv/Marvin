@@ -12,7 +12,7 @@ UI_DOMAINS = {"gaming", "steam", "media", "edgpt", "system", "desktop", "dot", "
 DOMAINS = UI_DOMAINS | {"server"}
 # Consumers of data, events and provider contracts in the current monolith.
 CONSUMERS = {
-    "steam": {"dot", "gaming"}, "gaming": set(),
+    "steam": {"dot", "media", "gaming"}, "gaming": set(),
     "media": set(),
     "server": set(),
     "edgpt": {"dot"}, "system": {"dot"}, "desktop": {"codex", "dot"},

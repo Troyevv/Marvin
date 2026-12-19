@@ -121,6 +121,11 @@ def exercise(panel, output):
             page.choose(2)
             wait(140)
             settings=item("mediaSettings")
+            reveal("manageMediaKeys").clicked.emit()
+            wait(90)
+            inside("mediaKeysFrame")
+            shot("keys")
+            dismiss()
             item("mediaScreenButton").setProperty("labels",monitors)
             for field in ("mediaScreen","mediaToastAnchor","mediaToastSize","mediaSeconds"):
                 button=reveal(field+"Button")
@@ -224,6 +229,11 @@ def exercise(panel, output):
         wait(150)
         fits("manageGames","mediaPreview","mediaExample")
         shot("settings")
+        inside("manageMediaKeys").clicked.emit()
+        wait(90)
+        inside("mediaMuteBind")
+        shot("shortcuts")
+        dismiss()
         page.choose(1)
         statistics("summary","tracks")
         fits("mediaPeriods","mediaRankLinks","mediaYearButton")
@@ -288,7 +298,7 @@ if __name__=="__main__":
           # Layout fixtures must not register desktop-wide hotkeys or inherit
           # another application's warning banner. Native hotkeys have a suite.
           patch("marvin.ui.panel.EmergencyKey.install", return_value=""),
-          patch("marvin.ui.media.Shortcut.set", side_effect=lambda value: value)):
+          patch("marvin.ui.media.Shortcut.set", side_effect=lambda value, field: value)):
         version=os.environ.get("GITHUB_RUN_NUMBER","773")
         (Path(tmp)/MARKER).write_text('{"pr":225,"version":"acceptance.'+version+'"}')
         panel=RuntimePanel(Mock(),LocalAccess(),Path(tmp),Mock(),Mock(),"a"*64)

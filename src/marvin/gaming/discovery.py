@@ -88,12 +88,13 @@ def discover(profiles, manual, folders=None, processes=None):
         if not installations:
             break
         try:
-            for path, app in installations([root]).items():
+            titles = {}
+            for path, app in installations([root], titles).items():
                 key = apps.get(app, f"steam:{app}")
                 installed[path] = key
                 games[key] = dict(
                     game_id=key,
-                    title=profiles[key].title if key in profiles else path.name[:120],
+                    title=profiles[key].title if key in profiles else titles.get(app, path.name)[:120],
                     installed=True,
                     running=False,
                 )

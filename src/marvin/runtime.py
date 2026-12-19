@@ -1343,7 +1343,8 @@ async def run(profile, headless, port):
             # of an earlier rollback. Read the coordinator's durable result now.
             if "media" in stores:
                 from .media.service import Media
-                management.media = Media(stores["media"], windows.media_dirty)
+                steam = registry.modules.get("steam")
+                management.media = Media(stores["media"], windows.media_dirty, getattr(steam, "local_game", None))
                 management.media.start()
                 stack.push_async_callback(management.media.close)
             management.updates = Updates(management, port)
