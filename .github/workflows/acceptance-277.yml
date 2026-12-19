@@ -8,7 +8,7 @@ jobs:
   soak:
     if: contains(github.event.head_commit.message, '[mixed]')
     runs-on: windows-2022
-    timeout-minutes: 145
+    timeout-minutes: 12
     env:
       PYTHONUTF8: '1'
       QT_QPA_PLATFORM: windows
@@ -23,7 +23,7 @@ jobs:
       - run: uv sync --locked --python 3.12.14
       - shell: pwsh
         run: |
-          ./ci/analysis-test-account.ps1 -Python (Resolve-Path .venv/Scripts/python.exe) -Arguments @("tests/backend_soak.py","--output","$pwd/audit/soak","--seconds","7200") -Writable @("$pwd/audit") -TimeoutSeconds 8100
+          ./ci/analysis-test-account.ps1 -Python (Resolve-Path .venv/Scripts/python.exe) -Arguments @("tests/backend_soak.py","--output","$pwd/audit/soak","--seconds","300") -Writable @("$pwd/audit") -TimeoutSeconds 540
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

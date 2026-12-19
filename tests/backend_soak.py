@@ -47,8 +47,11 @@ def instrument_panel(output):
         self._audit_stream = stream
         step = [-1]
         swaps = [0]
+        frames=[]
         def frame():
             swaps[0] += 1
+            if self.terminal.latencies and (not frames or frames[-1][0] is not self.terminal.latencies[-1]):
+                frames.append((self.terminal.latencies[-1],self.terminal.packet.get('quality')))
         host.field.frameSwapped.connect(frame)
         from marvin.core import responsiveness as trace
         original_mark=trace.mark
@@ -80,8 +83,9 @@ def instrument_panel(output):
                     field=host.field.isVisible(), frames=swaps[0], mode=t.model.get("mode"),
                     stage=t.stage, pending=len(self.pending), active=len(self.running),
                     hidden=t.hidden, skipped=t.skipped, same=t.unchanged,
-                    timings=list(t.latencies))) + "\n")
+                    timings=list(t.latencies),quality=[e[1] for e in frames])) + "\n")
                 t.latencies.clear()
+                frames.clear()
                 swaps[0] = 0
             action = now % 60
             if action == 10:
@@ -174,6 +178,8 @@ def instrument_panel(output):
 if os.environ.get("MARVIN_BACKEND_SOAK_CHILD"):
     from marvin.edgpt.module import EDGPT
     def stand_in(self, force=False):
+        import psutil
+        self.game_process = psutil.Process()
         self.game_running = True
         self.game.game_started = None
     EDGPT.observe_game = stand_in
@@ -364,7 +370,7 @@ async def run(output, seconds):
             if tick == 16:
                 data = [json.loads(r) for r in (output/f"ui-{ui_pid}.jsonl").read_text().splitlines() if '"terminal"' in r]
                 assert any(d["field"] and d["state"]=="fresh" and d["timings"] for d in data), "live field missing"
-                assert any(d["command"] for d in data) and any(d["state"]=="stale" for d in data)
+                assert any(d["command"] for d in data) and any(d["state"]=="held" for d in data)
             if tick and tick % 12 == 0:
                 proof = await asyncio.to_thread(verify_collector, profile, source, expected_events)
                 records.write(json.dumps(dict(kind="collector", at=stamp, **proof)) + "\n")
