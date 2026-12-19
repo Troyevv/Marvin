@@ -11,6 +11,15 @@
 3. [Посмотрите восемь сцен при обычной скорости](media/eight-1x.mp4). Для оценки характера лучше сначала скрыть подписи занятий и отметить по две черты каждого персонажа. Независимая оценка и решение владельца остаются открыты.
 4. [Сон и внимание, 1×](media/sleep-attention-1x.mp4) · [Те же кадры, 0,5×](media/sleep-attention-half.mp4). На GitHub для MP4 может потребоваться **Download raw file**.
 
+## Нативный Marvin на Windows
+
+| MARVIN | COVAS |
+|---|---|
+| [![Кода](media/windows-marvin.png)](media/windows-marvin.png) | [![Сэй](media/windows-covas.png)](media/windows-covas.png) |
+| [Смотреть Коду](media/windows-marvin.mp4) | [Смотреть Сэя](media/windows-covas.mp4) |
+
+Проверено 720 сочетаний размеров и профилей на Windows. Обработчик кадров и смена персонажей уложились в целевое время. Измеренные приросты CPU и 3D на виртуальном дисплее превышают лимиты. Данные и границы измерений приведены в [разделе Windows](performance.md#windows--67e7fec2).
+
 ## Снимки нативного интерфейса
 
 | Состояние | MARVIN | COVAS |
