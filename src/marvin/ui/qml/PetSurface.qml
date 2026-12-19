@@ -16,7 +16,7 @@ Item {
     property int position: 0
     property int stations: 13
     property var props: []
-    property var front: first
+    property Page front: first
     property int paintedFrames: 0
     property bool initialized: false
     property bool ready: false
@@ -35,28 +35,35 @@ Item {
     // Keep the displayed page pinned while Qt's image thread decodes its successor.
     function present(page, x, y, w, h, dx, dy, pos, state, next) {
         if (!initialized || !visible) return;
-        if (front.page !== page) {
+        let current = front;
+        if (current.page !== page) {
             const back = front === first ? second : first;
             if (back.page !== page) back.page = page;
             if (back.status !== Image.Ready) {
                 waiting = [page, x, y, w, h, dx, dy, pos, state, next];
                 return;
             }
-            front = back;
+            current = back;
+            front = current;
         }
-        waiting = null;
-        if (!ready) props = pets.objects;
-        front.x = -x;
-        front.y = -y;
+        if (waiting) waiting = null;
+        if (!ready) {
+            props = pets.objects;
+            ready = true;
+        }
+        current.x = -x;
+        current.y = -y;
         position = pos;
         stations = state;
         sprite.trimX = dx;
         sprite.y = dy;
         sprite.width = w;
         sprite.height = h;
-        ready = true;
         paintedFrames++;
-        if (next >= 0) (front === first ? second : first).page = next;
+        if (next >= 0) {
+            const spare = current === first ? second : first;
+            if (spare.page !== next) spare.page = next;
+        }
     }
     onResidentChanged: select()
     onMovingChanged: select()
