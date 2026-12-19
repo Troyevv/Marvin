@@ -2315,6 +2315,9 @@ class RuntimePanel(QObject):
         if old.gameplayHotkey != updated.gameplayHotkey and not self._try_flight_hotkey(updated.gameplayHotkey):
             return False
         self.prefs = updated
+        if (updated.petPresentation != "pet" or not updated.animations
+                or old.petCharacter != updated.petCharacter):
+            self.pets.paused = None
         if updated.dnd or any(getattr(old, k) != getattr(updated, k)
                               for k in type(old).model_fields if k.startswith("gameplay") and k != "gameplayHotkey"):
             self.gameplay.clear()

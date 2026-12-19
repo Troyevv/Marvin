@@ -17,7 +17,7 @@ LIMIT = 32768
 
 
 def now():
-    return time.monotonic_ns() // 1_000_000
+    return time.perf_counter_ns() // 1_000_000
 
 
 def utc():
@@ -56,7 +56,8 @@ def prepare(name, path):
 
 class PetController(QObject):
     exposureChanged = Signal()
-    frameChanged = Signal()
+    frameChanged = Signal(int, int, int, int, int, int, int, int, int, int)
+    statusChanged = Signal()
     loaded = Signal(int, object)
     written = Signal(object)
 
@@ -77,7 +78,9 @@ class PetController(QObject):
         self.motion = False
         self.life = self.events = self.states = self.loading = self.writing = None
         self.pending_write = self.warned = False
+        self.baseline = True
         self.stamps = {}
+        self.paused = None
         self.last_save = -15000
         self.display = []
         self.props = []
@@ -85,9 +88,8 @@ class PetController(QObject):
         self.last_tick = 0
 
     exposed = Property(bool, lambda self: self.available, notify=exposureChanged)
-    frame = Property("QVariantList", lambda self: self.display, notify=frameChanged)
-    objects = Property("QStringList", lambda self: self.props, notify=frameChanged)
-    unavailable = Property(bool, lambda self: self.failed, notify=frameChanged)
+    objects = Property("QStringList", lambda self: self.props, notify=statusChanged)
+    unavailable = Property(bool, lambda self: self.failed, notify=statusChanged)
 
     def attach(self, window):
         self.window = window
@@ -126,11 +128,26 @@ class PetController(QObject):
         if self.loading:
             self.loading.cancel()
         self.checkpoint(force=True)
+        # A resize or page transition can briefly unexpose the dock. Release
+        # textures immediately, but retain the last pose for short absences.
+        if (not name and self.life and self.panel.prefs.petPresentation == "pet"
+                and not self.life.phase.startswith("sleep") and not self.life.reaction):
+            self.life.pending = None
+            self.paused = self.life
         self.events = self.life = None
+        self.baseline = True
         self.selected, self.motion = name, motion
         self.display, self.props, self.failed = [], [], False
-        self.frameChanged.emit()
+        self.statusChanged.emit()
         if name not in NAMES:
+            return
+        prior, self.paused = self.paused, None
+        if prior and motion and prior.name == name and now() - self.stamps[name] < 40000:
+            self.life = prior
+            self.props = prior.pack["props"]
+            self.events = PetEvents()
+            self.last_tick = now()
+            self.publish()
             return
         token = self.generation
         self.loading = self.panel.preference_worker.submit(prepare, name, self.path if self.states is None else None)
@@ -163,8 +180,7 @@ class PetController(QObject):
             self.last_tick = now()
             self.publish()
         else:
-            self.display = [*pack["frames"][0], 0, 0, 0, 0, -1]
-            self.frameChanged.emit()
+            self.present(pack["frames"][0], 0, (0, 0, 0), -1)
 
     @Slot()
     def resourceError(self):
@@ -173,7 +189,7 @@ class PetController(QObject):
         self.checkpoint(force=True)
         self.life = self.events = None
         self.failed = True
-        self.frameChanged.emit()
+        self.statusChanged.emit()
 
     def checkpoint(self, force=False):
         if not self.life:
@@ -204,8 +220,18 @@ class PetController(QObject):
     def close(self):
         self.select("", False)
         self.closed = True
+        self.paused = None
         if self.pending_write:
             self.save()
+
+    def present(self, rect, x, stations, upcoming):
+        # A trit per station (held, normal, ready). Only update the scene
+        # when this changes, independently of the changing atlas rectangle.
+        a, b, c = stations
+        display = (*rect, x, a + 3*b + 9*c + 13, upcoming)
+        if self.display != display:
+            self.display = display
+            self.frameChanged.emit(*display)
 
     def publish(self):
         life = self.life
@@ -217,10 +243,7 @@ class PetController(QObject):
             if other != page:
                 upcoming = other
                 break
-        display = [*frames[life.frame], life.x, *life.station_state(), upcoming]
-        if self.display != display:
-            self.display = display
-            self.frameChanged.emit()
+        self.present(frames[life.frame], life.x, life.station_state(), upcoming)
         if self.life:
             self.timer.start(max(1, math.ceil(life.hold)))
             self.checkpoint()
@@ -266,7 +289,8 @@ class PetController(QObject):
         if self.events is None or not data.get("activity"):
             return
         batch = data["activity"]
-        if batch["gap"] or self.events.epoch != batch["epoch"]:
+        self.baseline = batch["gap"] or self.events.epoch != batch["epoch"]
+        if self.baseline:
             self.life.pending = None
         for kind in self.events.receive(batch, now()):
             self.signal(kind)
@@ -277,7 +301,8 @@ class PetController(QObject):
         key = kind, identifier
         if key not in self.events.notices:
             self.events.notices.append(key)
-            self.signal(kind)
+            if not self.baseline:
+                self.signal(kind)
 
     def signal(self, kind):
         self.advance()

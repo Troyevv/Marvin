@@ -1,7 +1,7 @@
 """Bounded, advisory transitions for the local panel. No payloads or durable cursors."""
 from collections import deque
 from threading import Lock
-from time import monotonic_ns
+from time import perf_counter_ns
 from uuid import uuid4
 
 
@@ -22,7 +22,7 @@ class Activity:
             outcome = "unknown"
         with self.lock:
             self.sequence += 1
-            self.records.append((self.sequence, monotonic_ns() // 1_000_000, source, identifier, outcome))
+            self.records.append((self.sequence, perf_counter_ns() // 1_000_000, source, identifier, outcome))
 
     def since(self, epoch, cursor):
         with self.lock:
