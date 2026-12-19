@@ -1309,13 +1309,12 @@ async def run(profile, headless, port):
                 # is available. Probe replies intentionally contain no modules.
                 windows.focus.set()
             if not candidate:
-                # Publish the endpoint before spawning Qt. Serialize concurrent open_ui
-                # and status requests with creation of the first panel and its token.
-                async with management.active:
-                    await asyncio.to_thread(ipc_server.start)
-                    stack.push_async_callback(ipc_server.close)
-                    if not headless:
-                        await asyncio.to_thread(windows.open)
+                # A published endpoint also signals that saved permissions can be
+                # checked against a live panel process (Probe.check).
+                if not headless:
+                    await asyncio.to_thread(windows.open)
+                await asyncio.to_thread(ipc_server.start)
+                stack.push_async_callback(ipc_server.close)
             if not headless and requests:
                 requests.proactive.signal()
             if not headless:

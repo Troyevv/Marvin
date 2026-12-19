@@ -31,8 +31,6 @@ TITLE = "Свободное место на томе профиля"
 
 
 def operate(channel, access, profile, focus, shutdown, token, opened=None, media_dirty=None):
-    # The first panel request must never race publication of its endpoint.
-    assert (profile / "instance.json").exists()
     app = QApplication([])
     panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened, media_dirty)
     win = panel.window
@@ -322,6 +320,14 @@ async def run(profile, port, out):
                     )
                     assert not result.isError, result
 
+    start_ipc = runtime.ipc.Server.start
+
+    def publish(server):
+        # Subscribers rely on Probe.check seeing a live panel as soon as the
+        # endpoint is published. Management.active cannot serialize MCP calls.
+        assert server.handler.__self__.windows.is_alive()
+        start_ipc(server)
+
     dot_panel = runtime.Management.dot_panel
 
     async def temporarily_unavailable(manager, command):
@@ -331,6 +337,7 @@ async def run(profile, port, out):
 
     requests = None
     with (
+        patch.object(runtime.ipc.Server, "start", publish),
         patch.object(runtime.Management, "dot_panel", temporarily_unavailable),
         patch.object(runtime, "run_panel", operate),
         patch.object(runtime, "create_server", gateway),
