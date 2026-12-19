@@ -81,7 +81,7 @@ jobs:
       - run: uv sync --locked --python 3.12.14
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 27ee43d1212c5a0ed4961a7c871cc09bb580dd29
+          ref: 80c20ad02a10125d7954acd9cf1b32cdf02dfc5b
           path: reference
           persist-credentials: false
       - shell: pwsh
@@ -136,3 +136,22 @@ jobs:
             audit/*/*-ui.jsonl
             audit/*/*-resources.json
           retention-days: 7
+  transport:
+    if: contains(github.event.head_commit.message, '[panel-transport]')
+    runs-on: windows-2022
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      QT_QUICK_BACKEND: software
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          version: '0.13.9'
+      - run: uv sync --locked --python 3.12.14
+      - run: uv run --no-sync python tests/panel_stall_probe.py --transport
+      - run: uv run --no-sync python -m unittest discover -s tests -p test_ipc_wait.py -v
+      - run: uv run --no-sync python -m unittest discover -s tests -p test_responsiveness.py -v
