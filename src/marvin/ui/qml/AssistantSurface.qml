@@ -68,8 +68,23 @@ Rectangle {
             id: berth
             objectName: "assistantWaveSlot"
             Layout.fillWidth: true
-            Layout.preferredHeight: face.narrow ? 44 : 58
+            Layout.preferredHeight: panel.preferences.petPresentation === "waveform" ? (face.narrow ? 44 : 58) : 128
             Layout.topMargin: 4
+            Loader {
+                id: resident
+                objectName: "petLoader"
+                anchors.fill: parent
+                readonly property bool inViewport: {
+                    const view = shell.briefingScroll;
+                    const top = face.mapToItem(view.contentItem, 0, 0).y + content.y + berth.y;
+                    return top < view.contentY + view.height && top + height > view.contentY;
+                }
+                active: visible && pets.exposed && shell.page === "overview" && !shell.booting
+                        && !shell.firstExposure && panel.preferences.petPresentation === "pet" && inViewport
+                asynchronous: true
+                source: "PetSurface.qml"
+                onActiveChanged: if (!active) pets.select("", false)
+            }
             SignalStage {
                 id: wave
                 objectName: "liveAssistant"
@@ -89,7 +104,7 @@ Rectangle {
                 readonly property real flightX: flying ? (shell.flightLayer.width * (1-mix) + destination.width * mix) / Math.max(1,width) : 1
                 readonly property real flightY: flying ? (shell.flightLayer.height * (1-mix) + destination.height * mix) / Math.max(1,height) : 1
                 transform: Scale { xScale: wave.flightX; yScale: wave.flightY }
-                visible: !flying || formation > 0
+                visible: flying ? formation > 0 : panel.preferences.petPresentation === "waveform"
                 opacity: formation
                 integrated: true; compact: true; showCaption: false
                 mode: face.activity

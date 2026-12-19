@@ -24,6 +24,7 @@ class Jobs:
         self.owner = profile.name
         self.core = stores["core"]
         self.wake = asyncio.Event()
+        self.activity = None
         self.stopping = False
         self.recovered = False
         self.worker = None
@@ -36,6 +37,10 @@ class Jobs:
         self.file_worker = None
         self.admission_checks = {}
         self.file_handlers = set()
+
+    def observe(self, identifier, outcome):
+        if self.activity is not None:
+            self.activity.record("task", identifier, outcome)
 
     def register_handler(self, kind, execute, *, inspect=None, admit=None, file_analysis=False):
         """Bind a trusted async execute(job_id, plan, progress) at composition time."""
@@ -242,7 +247,9 @@ class Jobs:
                        json.dumps({"session": session, "digest": digest}), stamp, stamp, "codex-" + key))
             audit(db, "job.submit", identifier)
             return {"task_id": identifier, "session_id": session}
-        return self.core.run(insert)
+        result = self.core.run(insert)
+        self.observe(result["task_id"], "running")
+        return result
 
     def finish_codex(self, identifier, state, error, context=None):
         def finish(db):
@@ -252,7 +259,9 @@ class Jobs:
             if changed.rowcount and state == "succeeded" and self.codex_completed:
                 self.codex_completed(db, identifier)
             audit(db, "job." + state, identifier)
-        self.core.run(finish)
+            return changed.rowcount
+        if self.core.run(finish):
+            self.observe(identifier, state)
         if self.observation_committed:
             self.observation_committed()
 
@@ -534,8 +543,10 @@ class Jobs:
                            (final, error if final == "failed" else None,
                             json.dumps(result) if final == "succeeded" else None, now(), job_id))
                 audit(db, "job." + final, job_id)
+                return final
             try:
-                await asyncio.to_thread(self.core.run, finish)
+                committed = await asyncio.to_thread(self.core.run, finish)
+                self.observe(job_id, committed)
                 if state != "queued" and self.observation_committed:
                     self.observation_committed()
             finally:
@@ -556,6 +567,7 @@ class Jobs:
                 await self.wake.wait()
                 continue
             job_id, kind, step, params = job
+            self.observe(job_id, "running")
             try:
                 if kind in self.handlers:
                     worker = asyncio.create_task(self.run_provider(job_id, kind, params))
@@ -565,7 +577,8 @@ class Jobs:
                         self.provider_worker = worker
                     continue
                 if kind == "operation":
-                    await asyncio.to_thread(self.operations.execute, job_id)
+                    outcome = await asyncio.to_thread(self.operations.execute, job_id)
+                    self.observe(job_id, outcome)
                     continue
                 databases = json.loads(params)
                 if not isinstance(databases, list) or not all(isinstance(n, str) for n in databases):
@@ -578,6 +591,7 @@ class Jobs:
                         self.core.run, self.checkpoint, job_id, kind, step, databases
                     )
                     if state != "running":
+                        self.observe(job_id, state)
                         break
                     store = self.stores.get(databases[step])
                     if store is None:
@@ -601,6 +615,7 @@ class Jobs:
                         (error, now(), job_id),
                     ),
                 )
+                self.observe(job_id, "failed")
 
     def recover_queue(self):
         if self.operations:

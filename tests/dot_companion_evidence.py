@@ -178,10 +178,10 @@ def measure(window, action, duration):
     frames = []
     process = psutil.Process()
     cpu = process.cpu_times()
-    start = time.monotonic()
+    start = time.perf_counter()
 
     def frame():
-        frames.append(time.monotonic())
+        frames.append(time.perf_counter())
 
     window.frameSwapped.connect(frame, Qt.ConnectionType.DirectConnection)
     try:
@@ -189,7 +189,7 @@ def measure(window, action, duration):
         wait(duration)
     finally:
         window.frameSwapped.disconnect(frame)
-    elapsed = time.monotonic() - start
+    elapsed = time.perf_counter() - start
     intervals = sorted((b - a) * 1000 for a, b in itertools.pairwise(frames))
     end = process.cpu_times()
     return {
@@ -219,7 +219,7 @@ def exercise(profile, directory, recording, benchmark):
         service = Service(dot_db, core)
         service.configure({"allowed": ["system"], "frequency": "new"})
         (path / "appearance.json").write_text(
-            json.dumps({"assistant": profile, "scale": 100})
+            json.dumps({"assistant": profile, "scale": 100, "petPresentation": "waveform" if benchmark else "pet"})
         )
         panel = RuntimePanel(Mock(), LocalAccess(), path, Mock(), Mock(), "")
         stack.callback(panel.close)

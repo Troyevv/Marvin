@@ -28,6 +28,101 @@ ColumnLayout {
             }
         }
     }
+    component PetButton: MarvinButton {
+        onVisualFocusChanged: {
+            if (!visualFocus) return;
+            const view = shell.briefingScroll;
+            const top = mapToItem(view, 0, 0).y;
+            const bottom = top + height;
+            const delta = top < 6 ? top - 6 : Math.max(0, bottom + 6 - view.height);
+            if (delta) {
+                view.cancelFlick();
+                view.contentY = Math.max(0, Math.min(view.contentHeight - view.height,
+                                                     view.contentY + delta));
+            }
+        }
+    }
+    Card {
+        Layout.fillWidth: true
+        pad: editor.width < 530 ? 10 : 16
+        Txt { text: "Marvin Pets"; strong: true; size: 17 }
+        Flow {
+            Layout.fillWidth: true
+            Layout.preferredHeight: childrenRect.height
+            spacing: 6
+            Repeater {
+                model: [["pet", "Питомец"], ["waveform", "Классическая волна"], ["off", "Выключено"]]
+                PetButton {
+                    required property var modelData
+                    objectName: "presentation-" + modelData[0]
+                    text: modelData[1]
+                    selected: panel.preferences.petPresentation === modelData[0]
+                    Accessible.checkable: true
+                    Accessible.checked: selected
+                    onClicked: panel.preference("petPresentation", modelData[0])
+                }
+            }
+        }
+        GridLayout {
+            visible: panel.preferences.petPresentation === "pet"
+            Layout.fillWidth: true
+            columns: width >= 554 ? 8 : width >= 274 ? 4 : 2
+            uniformCellWidths: true
+            columnSpacing: 6; rowSpacing: 6
+            Repeater {
+                model: [["koda","Кода","Программирование"], ["iva","Ива","Инженерия"],
+                        ["orbi","Орби","Навигация"], ["nimi","Ними","Диагностика"],
+                        ["sol","Соль","Растения"], ["mira","Мира","Архив"],
+                        ["rin","Рин","Музыка"], ["sei","Сэй","Чай"]]
+                PetButton {
+                    id: resident
+                    required property var modelData
+                    objectName: "pet-" + modelData[0]
+                    implicitWidth: 62; implicitHeight: 68
+                    Layout.fillWidth: true
+                    hint: modelData[2]
+                    Accessible.name: modelData[1] + " · " + hint
+                    Accessible.checkable: true
+                    Accessible.checked: selected
+                    selected: panel.preferences.petCharacter === modelData[0]
+                    onClicked: panel.preference("petCharacter", modelData[0])
+                    contentItem: Column {
+                        spacing: 2
+                        Image {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 32; height: 36; fillMode: Image.PreserveAspectFit
+                            smooth: false; asynchronous: true; cache: false
+                            source: visible ? "../pets/assets/" + resident.modelData[0] + "/portrait.png" : ""
+                        }
+                        Txt {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: resident.modelData[1]; color: resident.ink; size: 14
+                        }
+                    }
+                }
+            }
+        }
+        Flow {
+            visible: panel.preferences.petPresentation === "pet"
+            Layout.fillWidth: true
+            Layout.preferredHeight: childrenRect.height
+            spacing: 6
+            Txt { text: "Размер"; height: 37; verticalAlignment: Text.AlignVCenter; color: Theme.muted }
+            Repeater {
+                model: [96, 144, 192]
+                PetButton {
+                    required property int modelData
+                    objectName: "pet-size-" + modelData
+                    text: modelData + " px"
+                    Accessible.name: "Размер питомца " + text
+                    Accessible.checkable: true
+                    Accessible.checked: selected
+                    selected: panel.preferences.petSize === modelData
+                    onClicked: panel.setNumber("petSize", modelData)
+                }
+            }
+        }
+    }
     GridLayout {
         Layout.fillWidth: true
         columns: editor.width >= 780 ? 2 : 1
