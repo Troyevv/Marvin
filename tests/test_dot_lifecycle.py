@@ -268,6 +268,14 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(trusted)
             calls.append(ipc.DotCommand(op=op, panel_token=self.runtime.windows.panel_token, **fields))
         view = SimpleNamespace(access=self.access, sync_grants=Mock(), accessChanged=Mock(), request=request)
+        view.closed = False
+        view.access_pending = set()
+        view.check_pending_consent = Mock()
+        view.edit_grant = lambda *args: RuntimePanel.edit_grant(view, *args)
+        def schedule(key, work, finished):
+            work()
+            finished(None)
+        view.access_work = schedule
         RuntimePanel.grantPolicy(view, grant, scope)
         for cmd in calls:
             await self.runtime.handle(cmd)

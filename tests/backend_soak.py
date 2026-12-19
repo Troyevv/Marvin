@@ -28,34 +28,56 @@ def instrument_panel(output):
         original(self, *args, **kwargs)
         stream = (output / f"ui-{os.getpid()}.jsonl").open("w", encoding="utf8", buffering=1)
         self._audit_stream = stream
-        start = last = time.monotonic()
+        start = last = time.perf_counter()
+        last_page = -1
         samples = []
         previous = [None]
 
-        def beat():
-            nonlocal last
-            stamp = time.monotonic()
-            samples.append((stamp-last)*1000)
-            last = stamp
-            if len(samples) >= 50:
-                stream.write(json.dumps(dict(kind="heartbeat", at=stamp, max_ms=max(samples),
+        def flush():
+            if samples:
+                stream.write(json.dumps(dict(kind="heartbeat", at=time.monotonic(), max_ms=max(samples),
+                                             intervals_us=[round(v*1000) for v in samples],
                                              mean_ms=sum(samples)/len(samples), pid=os.getpid())) + "\n")
                 samples.clear()
-            phase = int((stamp-start)//120) % 3
+
+        self.app.aboutToQuit.connect(flush)
+
+        def beat():
+            nonlocal last, last_page
+            stamp = time.perf_counter()
+            samples.append((stamp-last)*1000)
+            last = stamp
+            if len(samples) >= 500:
+                flush()
+            slot = int((stamp-start)//15)
+            phase = (slot // 8) % 3
+            if phase == 0 and slot != last_page and not self.window.property("booting"):
+                last_page = slot
+                theme = ("marvin", "covas")[(slot // 24) % 2]
+                if self.prefs.assistant != theme:
+                    self.preference("assistant", theme)
+                page, module = (("overview", ""), ("modules", "system"), ("modules", "edgpt"),
+                                ("modules", "steam"), ("modules", "dot"), ("tasks", ""),
+                                ("history", ""), ("settings", ""))[slot % 8]
+                self.window.go(page, module, 0)
+                stream.write(json.dumps(dict(kind="navigation", theme=theme, page=page, module=module,
+                                             pending=len(self.pending), active=len(self.running))) + "\n")
             if phase != previous[0] and not self.window.property("booting"):
                 previous[0] = phase
                 if phase == 0:
-                    self.window.showNormal()
+                    self.reveal()
                     self.window.go("overview", "", 0)
                 elif phase == 1:
                     self.window.showMinimized()
                 else:
-                    self.window.hide()
-                stream.write(json.dumps(dict(kind="window", at=stamp, phase=phase,
-                    visible=self.window.isVisible(), state=self.window.windowState().name)) + "\n")
+                    self.hideCenter()
+                def settled():
+                    stream.write(json.dumps(dict(kind="window", at=time.perf_counter(), phase=phase,
+                        visible=self.window.isVisible(), state=self.window.windowState().name)) + "\n")
+                QTimer.singleShot(2000, self, settled)
         timer = QTimer(self)
         timer.setTimerType(Qt.TimerType.PreciseTimer)
-        timer.setInterval(100)
+        timer.setInterval(10)
         timer.timeout.connect(beat)
         timer.start()
         self._audit_timer = timer
@@ -154,7 +176,7 @@ async def run(output, seconds):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     env = dict(os.environ, MARVIN_BACKEND_SOAK_CHILD="1", MARVIN_BACKEND_SOAK_OUTPUT=str(output),
-               ELITE_JOURNAL_DIR=str(source), PYTHONUTF8="1")
+               ELITE_JOURNAL_DIR=str(source), PYTHONUTF8="1", PYTHONFAULTHANDLER="1")
     env.pop("CONTROL_PLANE_API_KEY", None)
     env.pop("QT_QPA_PLATFORM", None)
     env.pop("QT_QUICK_BACKEND", None)
@@ -206,14 +228,14 @@ async def run(output, seconds):
         while time.monotonic()-started < seconds:
             stamp = time.monotonic()
             active = int((stamp-started)//60) % 2 == 0
-            start = time.monotonic()
+            start = time.perf_counter()
             status = await request("status")
-            ipc_ms = (time.monotonic()-start)*1000
+            ipc_ms = (time.perf_counter()-start)*1000
             modules = {item["name"]: item for item in status["modules"]}
             if modules["edgpt"]["state"] != "running" or modules["edgpt"].get("error"):
                 raise AssertionError(modules["edgpt"])
             if status.get("ui_pid") != ui_pid:
-                raise AssertionError("panel identity changed during measured loop")
+                raise AssertionError(f"panel identity changed during measured loop: {ui_pid} -> {status.get('ui_pid')}")
             verify_ui(output, ui_pid, started)
             if tick and tick % 12 == 0:
                 proof = await asyncio.to_thread(verify_collector, profile, source, expected_events)
@@ -241,7 +263,7 @@ async def run(output, seconds):
                 with suppress(psutil.Error):
                     cpu = proc.cpu_times()
                     records.write(json.dumps(dict(kind="resource", at=stamp, pid=proc.pid,
-                        rss=proc.memory_info().rss, cpu=cpu.user+cpu.system, threads=proc.num_threads(),
+                        private=getattr(proc.memory_info(), "private", None), rss=proc.memory_info().rss, cpu=cpu.user+cpu.system, threads=proc.num_threads(),
                         handles=proc.num_handles() if os.name == "nt" else proc.num_fds())) + "\n")
             tick += 1
             await asyncio.sleep(max(0, 5-(time.monotonic()-stamp)))
@@ -286,7 +308,9 @@ async def run(output, seconds):
             raise AssertionError(f"restart shutdown exit {process.returncode}")
         if (profile / "instance.json").exists():
             raise AssertionError("runtime endpoint remains after shutdown")
-        summary = dict(seconds=measured_seconds, total_seconds=time.monotonic()-started,
+        from marvin.core import responsiveness
+        episodes = [item["episode"][0] for item in responsiveness.export(profile)["reports"]]
+        summary = dict(seconds=measured_seconds, episodes=episodes, total_seconds=time.monotonic()-started,
                        requested_seconds=seconds, ticks=tick, expected_events=expected_events,
                        pending=len(pending), durable_receipts_checked=len(completed),
                        backup_databases_checked=backups_checked, collector=collector_after,
@@ -308,12 +332,31 @@ async def run(output, seconds):
                 await asyncio.to_thread(process.wait, 10)
         records.close()
         logfile.close()
+        if not (output / "summary.json").exists():
+            import re
+            for line in (output / "runtime.log").read_text(encoding="utf8", errors="replace").splitlines()[-180:]:
+                # Only frame names and error types, never exception contents.
+                frame = re.search(r'([\w.]+\.py)", line (\d+), in ([\w<>]+)', line)
+                if frame:
+                    print(*frame.groups())
+                elif re.fullmatch(r"PanelExit -?[0-9]+", line):
+                    print(line)
+                elif re.match(r"^(Fatal Python error|Windows fatal exception|[a-zA-Z.]+Error|Traceback|Thread )", line):
+                    print(line.split(":")[0][:60])
 
 
 if __name__ == "__main__":
     if "--child" in sys.argv:
         sys.argv.remove("--child")
-        from marvin.runtime import main
+        from marvin.runtime import main, PanelHost
+        original_alive = PanelHost.is_alive
+
+        def alive(host):
+            ok = original_alive(host)
+            if not ok and host.current:
+                print("PanelExit", host.current.process.exitcode, file=sys.stderr, flush=True)
+            return ok
+        PanelHost.is_alive = alive
         main()
     else:
         parser = argparse.ArgumentParser(description=__doc__)

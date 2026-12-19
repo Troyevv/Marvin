@@ -222,7 +222,13 @@ def exercise():
                     click(window, name)
                     QTest.qWait(60)
                     click(window, name + "-option-" + str(index))
-                    QTest.qWait(60)
+                    # Release the GIL while the policy worker persists the choice.
+                    until = time.monotonic() + 0.06
+                    while panel.access_pending and time.monotonic() < until:
+                        QCoreApplication.processEvents()
+                        time.sleep(.001)
+                    QCoreApplication.processEvents()
+                    assert not panel.access_pending
                     assert visual_item(window, name).property("currentIndex") == index
 
                 choose("steam_library_read", 2)

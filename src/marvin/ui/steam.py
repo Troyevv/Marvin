@@ -158,9 +158,7 @@ class SteamPanel(QObject):
 
     def close(self):
         self.leave()
-        # Match RuntimePanel's IPC shutdown: no worker may emit into a destroyed
-        # host. Leaving/hiding the page does not cancel Runtime collection.
-        self.primary_pool.waitForDone()
+        self.primary_pool.clear()
 
     @Slot(str, "QVariantMap", str, result=str)
     def send(self, action, fields, secret):
@@ -205,8 +203,7 @@ class SteamPanel(QObject):
 
         if action == "sync" and fields.get("options", {}).get("foreground") is True:
             key = "steam-primary-" + ticket
-            self.host.pending[key] = done
-            self.primary_pool.start(lambda: self.host.run_ipc(key, call))
+            self.host.schedule(key, call, done, primary=True)
         else:
             self.host.schedule("steam-panel-" + ticket, call, done)
         return ticket

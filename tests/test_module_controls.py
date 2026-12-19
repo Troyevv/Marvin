@@ -325,7 +325,13 @@ def check():
                 click(w, "grant-edgpt_guidance")
                 QTest.qWait(90)
                 click(w, f"grant-edgpt_guidance-option-{choice}")
-                QTest.qWait(90)
+                # Release the GIL while the policy worker persists the choice.
+                until = time.monotonic() + 0.09
+                while p.access_pending and time.monotonic() < until:
+                    app.processEvents()
+                    time.sleep(.001)
+                app.processEvents()
+                assert not p.access_pending
                 assert guidance.property("currentIndex") == choice
                 assert bool(p.access.live["edgpt_guidance"].value) == bool(choice)
                 assert bool(p.access.permanent["edgpt_guidance"].value) == (choice == 2)

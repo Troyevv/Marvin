@@ -375,8 +375,8 @@ class StationPanel(QObject):
         try:
             if target["selected_by"] == "mcp":
                 ticket = int(packet["clipboard_ticket"])
-                self.panel.access.require("edgpt_game", ticket)
-                self.panel.access.require("edgpt_guidance", ticket)
+                self.panel.try_require("edgpt_game", ticket)
+                self.panel.try_require("edgpt_guidance", ticket)
             clipboard = QGuiApplication.clipboard()
             clipboard.setText(target["system"])
             copied = clipboard.text() == target["system"]
