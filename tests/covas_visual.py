@@ -620,6 +620,11 @@ def capture(profile, output):
                         if dialog.property("opened"):
                             break
                     assert dialog.property("opened"), row["file"]
+                    # Popup.opened may precede the layout pass for the new
+                    # wrapped credit. Check the actual presented geometry.
+                    swapped = QSignalSpy(command.frameSwapped)
+                    command.update()
+                    assert swapped.count() or swapped.wait(1500), row["file"]
                     thanks = command.findChild(QObject,"photoThanks")
                     assert thanks.isVisible() and not thanks.property("truncated")
                     link = '<a href="https://bahuckel.com/">Bahuckel</a>'
@@ -628,7 +633,8 @@ def capture(profile, output):
                         "и вклад в развитие Marvin EDGPT"
                     )
                     assert "EDEXO · " + link in credit.property("text")
-                    assert thanks.y()+thanks.height() <= thanks.parentItem().height()
+                    assert thanks.y()+thanks.height() <= thanks.parentItem().height(), (
+                        row["file"], thanks.y(), thanks.height(), thanks.parentItem().height())
                     QTest.keyClick(command,Qt.Key_Escape)
                     close_photo()
                     assert "EDAstro" not in credit.property("text") and "CC BY" not in credit.property("text")

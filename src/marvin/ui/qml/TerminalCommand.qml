@@ -99,10 +99,10 @@ Item {
     function atlas(){atlasRequested({system_address:session.address,body_id:body.id})}
     function primary(){if(body.tracked)exo.go("search");else exo.track()}
 
-    component Header:Txt {size:deck.compact?11:13;color:deck.bright;font.letterSpacing:1.05;maximumLineCount:1;elide:Text.ElideRight;wrapMode:Text.NoWrap}
-    component Small:Txt {size:deck.compact?12:14;color:deck.muted}
+    component Header:TerminalText {size:deck.compact?11:13;color:deck.bright;font.letterSpacing:1.05;maximumLineCount:1;elide:Text.ElideRight;wrapMode:Text.NoWrap}
+    component Small:TerminalText {size:deck.compact?12:14;color:deck.muted}
     component Single:Small {maximumLineCount:1;elide:Text.ElideRight;wrapMode:Text.NoWrap;Layout.minimumWidth:0}
-    component Digits:Txt {
+    component Digits:TerminalText {
         size:deck.compact?26:34;color:deck.paper;strong:true;font.family:FlightTheme.digits
         maximumLineCount:1;elide:Text.ElideRight;wrapMode:Text.NoWrap
         fontSizeMode:Text.HorizontalFit;minimumPixelSize:13;Layout.minimumWidth:0
@@ -158,7 +158,7 @@ Item {
         property int multiple:1
         property bool high:false
         property int metricSize:deck.compact?26:34
-        implicitHeight:metric.implicitHeight
+        implicitHeight:metric.lineBox
         Layout.minimumWidth:0
         Digits {
             id:metric
@@ -308,7 +308,7 @@ Item {
         visible:!!deck.image.file
         readonly property bool edexo:deck.image.collection==="EDEXO · Bahuckel"
         readonly property string link:'<a href="https://bahuckel.com/">Bahuckel</a>'
-        Txt {
+        TerminalText {
             objectName:"photoCredit"
             Layout.fillWidth:true;size:deck.compact?10:12;color:deck.muted
             textFormat:Text.StyledText;linkColor:deck.bright

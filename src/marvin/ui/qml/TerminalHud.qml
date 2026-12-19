@@ -33,8 +33,8 @@ Window {
     }
     NumberAnimation {id:opening;target:overlay;property:"reveal";from:0;to:1;duration:Theme.warm?230:180;easing.type:Easing.OutCubic}
 
-    component Label:Txt {size:overlay.compact?10:11;color:FlightTheme.bright;font.letterSpacing:.45;maximumLineCount:1;elide:Text.ElideRight;wrapMode:Text.NoWrap;fontSizeMode:Text.HorizontalFit;minimumPixelSize:9;Layout.minimumWidth:0}
-    component Digit:Txt {size:overlay.compact?31:42;strong:true;color:overlay.state;font.family:FlightTheme.digits;maximumLineCount:1;wrapMode:Text.NoWrap;fontSizeMode:Text.HorizontalFit;minimumPixelSize:14;Layout.minimumWidth:0}
+    component Label:TerminalText {size:overlay.compact?10:11;color:FlightTheme.bright;font.letterSpacing:.45;maximumLineCount:1;elide:Text.ElideRight;wrapMode:Text.NoWrap;fontSizeMode:Text.HorizontalFit;minimumPixelSize:9;Layout.minimumWidth:0}
+    component Digit:TerminalText {size:overlay.compact?31:42;strong:true;color:overlay.state;font.family:FlightTheme.digits;maximumLineCount:1;wrapMode:Text.NoWrap;fontSizeMode:Text.HorizontalFit;minimumPixelSize:14;Layout.minimumWidth:0}
 
     Item {
         id:logical
@@ -56,7 +56,7 @@ Window {
                 Label {text:panel.flightHotkeyActive || "";color:FlightTheme.muted;size:10}
             }
             Rectangle {Layout.fillWidth:true;height:1;color:FlightTheme.edge;opacity:.82}
-            Label {objectName:"terminalHudSpecies";text:exo.hudTaxon;Layout.preferredHeight:overlay.compact?18:22;verticalAlignment:Text.AlignVCenter;size:overlay.compact?16:19;color:FlightTheme.paper;strong:true;Layout.fillWidth:true}
+            Label {objectName:"terminalHudSpecies";text:exo.hudTaxon;size:overlay.compact?16:19;color:FlightTheme.paper;strong:true;Layout.fillWidth:true}
             RowLayout {
                 Layout.fillWidth:true;spacing:7
                 Item {
