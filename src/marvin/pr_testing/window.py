@@ -47,6 +47,7 @@ class Acceptance(QObject):
         self.last_stage = ""
         self.received = self.total = 0
         self.return_failed = False
+        self.unsaved_report = None
         self.sequence = 0
         self.threads = []
         self.listed.connect(self.set_rows)
@@ -309,7 +310,7 @@ class Acceptance(QObject):
                     session.run_session(selection, self.incoming, self.token, self.message.emit)
                     self.finished.emit(("Рабочий Marvin запущен.", True, False))
                 except session.ReturnError as exc:
-                    self.finished.emit((str(exc), False, True))
+                    self.finished.emit((exc, False, True))
                 except Exception as exc:
                     text = str(exc) if isinstance(exc, (session.StorageError, session.LaunchError)) else "Тестовая сборка не подтвердила работу."
                     self.finished.emit((text, session.product_ready(), True))
@@ -319,19 +320,23 @@ class Acceptance(QObject):
     @Slot(object)
     def finish(self, result):
         text, restored, error = result
+        if isinstance(text, session.ReceiptError):
+            self.unsaved_report = text.report
         if self.transfer:
             self.transfer.cancel()
         self.transfer = self.pending = None
         self.running, self.ended, self.loading = False, True, False
+        self.return_failed = not restored
         self.review.stop()
         self.build = self.live or self.build
         self.active_build = self.warning = self.details = ""
-        self.return_failed = not restored
         if error:
             if restored:
                 self.note = self.last_stage or self.note
                 text += " Рабочий Marvin доступен."
                 self.explain("Запуск теста", text, "Выберите другую сборку в окне приёмки.")
+            elif self.unsaved_report is not None:
+                text = "Не удалось сохранить отчёт. Проверьте доступ к папке приёмки и повторите проверку возврата."
             else:
                 text = "Откройте штатный ярлык Marvin и повторите проверку."
                 self.explain("Возврат к рабочей версии", text, "Откройте штатный ярлык и проверьте возврат.")
@@ -352,9 +357,10 @@ class Acceptance(QObject):
         self.display("Проверка рабочего Marvin")
         def verify():
             session.confirm_product()
-            if session.REPORT.is_file():
-                report = tx.read(session.REPORT)
-                report.update(product_ready=True, result="Подтверждён возврат через штатный ярлык")
+            if self.unsaved_report is not None or session.REPORT.is_file():
+                report = dict(self.unsaved_report) if self.unsaved_report is not None else tx.read(session.REPORT)
+                if not report.get("product_ready"):
+                    report.update(product_ready=True, result="Подтверждён возврат через штатный ярлык")
                 tx.write(session.REPORT, report)
             self.finished.emit(("Рабочий Marvin запущен.", True, False))
         self.background(verify)

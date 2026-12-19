@@ -42,6 +42,12 @@ class ReturnError(ValueError):
     pass
 
 
+class ReceiptError(ReturnError):
+    def __init__(self, report):
+        super().__init__("Не удалось сохранить отчёт. Повторите проверку возврата.")
+        self.report = report
+
+
 def reopen():
     """Restore the supervisor that owns session.lock, never the emergency shortcut."""
     if os.name != "nt" or not (ROOT / "session.lock").exists():
@@ -197,15 +203,18 @@ def open_window(theme, token):
     if not tx.installed():
         raise ValueError("Режим доступен в установленной версии Marvin")
     try:
-        if tx.JOURNAL.exists():
-            raise ValueError("Дождитесь завершения обновления Marvin.")
         prepare_profile(ROOT)
         if reopen():
             return
         # Pass the capability privately. The return pipe only carries a short status.
-        proc = subprocess.Popen([sys.executable, "-I", "-m", "marvin.pr_testing.window", theme],
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=_launch_environment(),
-                                creationflags=tx.CREATE_FLAGS)
+        # Do not let a paused launch spawn a fresh image after the final scan.
+        # Release entry.lock before the child needs it for its ready reply.
+        with tx.exclusive(tx.WORK / "entry.lock", 5000):
+            if tx.JOURNAL.exists():
+                raise ValueError("Дождитесь завершения обновления Marvin.")
+            proc = subprocess.Popen([sys.executable, "-I", "-m", "marvin.pr_testing.window", theme],
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=_launch_environment(),
+                                    creationflags=tx.CREATE_FLAGS)
         with proc.stdout:
             with proc.stdin:
                 proc.stdin.write(token.encode("ascii"))
@@ -510,7 +519,11 @@ def run_session(first, incoming, token, notify):
         finally:
             stopped.unlink(missing_ok=True)
             RETURN.unlink(missing_ok=True)
-            tx.write(REPORT, dict(builds=history, result=result, product_ready=restored))
+            report = dict(builds=history, result=result, product_ready=restored)
+            try:
+                tx.write(REPORT, report)
+            except OSError as exc:
+                raise ReceiptError(report) from exc
 
 
 def launch_product(port):

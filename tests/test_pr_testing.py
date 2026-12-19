@@ -539,6 +539,7 @@ class AcceptanceTest(unittest.TestCase):
             child.communicate(timeout=10)
 
     def test_child_exit_before_window_is_visible_to_panel(self):
+        self.enterContext(patch.object(tx, "WORK", self.root))
         with (patch.object(tx, "installed", return_value=True),
               patch.object(session, "ROOT", self.root),
               patch.object(session.subprocess, "Popen") as start):
@@ -649,6 +650,22 @@ class AcceptanceTest(unittest.TestCase):
 
 
 class ReturnCompletion(unittest.TestCase):
+    def test_failed_receipt_retries_the_current_result(self):
+        from marvin.pr_testing.window import Acceptance
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(session, "REPORT", root / "acceptance.json"))
+        tx.write(session.REPORT, dict(builds=[{"pr": 1}]))
+        panel = Acceptance("token", "marvin", root)
+        self.addCleanup(panel.review.close)
+        close = Mock()
+        panel.closeRequested.connect(close)
+        panel.finish((session.ReceiptError(dict(builds=[{"pr": 281}], product_ready=True)), False, True))
+        close.assert_not_called()
+        with patch.object(session, "confirm_product"), patch.object(panel, "background", side_effect=lambda fn: fn()):
+            panel.retryReturn()
+        self.assertEqual(tx.read(session.REPORT)["builds"], [{"pr": 281}])
+        close.assert_called_once()
+
     def test_wait_for_last_review_save_and_retry(self):
         from marvin.pr_testing.window import Acceptance
         app = QCoreApplication.instance() or QCoreApplication([])

@@ -374,6 +374,44 @@ class SignedUpdates(unittest.TestCase):
             with self.assertRaises(InvalidSignature):
                 feed.discover(http, "v0.0.9", "Preview", self.key)
 
+    def test_worker_rechecks_signature_bytes_nonce_and_last_image_before_apply(self):
+        from contextlib import nullcontext
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "runner").mkdir()
+        (root / "runner/update-key.txt").write_bytes(self.key)
+        release = self.releases[-1]
+        for asset in release["assets"]:
+            name = asset["name"]
+            (root / name).write_bytes(self.assets[feed.asset_url(release["tag_name"], name)])
+        manifest = root / feed.MANIFEST
+        state = dict(new=tx.read(manifest), nonce="current", stores=[], members={"runtime": [0, 0]})
+        package = root / state["new"]["filename"]
+        self.enterContext(patch.multiple(tx, CACHE=root, PROFILE=root, WORK=root))
+        apply = self.enterContext(patch.object(tx, "apply"))
+        raw = manifest.read_bytes()
+        manifest.write_bytes(raw + b" ")
+        with self.assertRaises(InvalidSignature):
+            tx.execute(root, state)
+        manifest.write_bytes(raw)
+        package.write_bytes(b"x" * len(self.body))
+        with self.assertRaisesRegex(feed.UpdateError, "Повреждён пакет"):
+            tx.execute(root, state)
+        package.write_bytes(self.body)
+        tx.write(root / "stopped", {"nonce": "old"})
+        self.enterContext(patch.object(tx, "verified", return_value=None))
+        with self.assertRaisesRegex(feed.UpdateError, "не подтвердила"):
+            tx.execute(root, state)
+        tx.write(root / "stopped", {"nonce": "current"})
+        for name in ("duplicate_profile", "verify_stage", "validate_package", "archive_updater", "check_space"):
+            self.enterContext(patch.object(tx, name))
+        with (patch.object(tx, "record") as record, patch.object(tx, "locked_package", return_value=nullcontext()),
+              patch.object(tx, "current_blockers", side_effect=[[], [{"role": "unknown"}]])):
+            with self.assertRaises(tx.ProcessBlocker):
+                tx.execute(root, state)
+            record.assert_called_once_with("copy")
+        apply.assert_not_called()
+
     def test_space_before_transfer(self):
         with patch.object(feed.shutil, "disk_usage") as usage:
             usage.return_value.free = feed.MARGIN + 30

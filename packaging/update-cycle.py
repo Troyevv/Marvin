@@ -119,6 +119,50 @@ def saved_dot(root):
     return device, leases
 
 
+def seed_archive(folder, profile):
+    from marvin.edgpt.collector import Collector
+    from marvin.edgpt.journal import ingest_file
+
+    folder.mkdir()
+    log = folder / "Journal.281.log"
+    log.write_bytes(b'{"timestamp":"2026-01-01T00:00:00Z","event":"Fileheader","part":1}\r\n'
+                    b'{"timestamp":"2026-01-01T00:00:01Z","event":"Location","StarSystem":"QA"}\r\n')
+    with closing(Store(profile, "edgpt")) as store:
+        list(ingest_file(store, Collector(store, folder).source, log))
+
+
+def verify_archive(folder, profile):
+    import tempfile
+    from marvin.core.storage import snapshot
+    from marvin.edgpt.acceptance import verify
+    from marvin.edgpt.journal import ingest_file
+
+    # Never point the collector at the running product database.
+    with tempfile.TemporaryDirectory() as temp:
+        copy = Path(temp)
+        db_path = copy / "edgpt.sqlite"
+        with closing(sql.connect((profile / "edgpt.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+            snapshot(db, db_path)
+        assert verify(folder, db_path) == (1, 2, 0)
+        source_path = os.path.normcase(str(folder.resolve()))
+        log = copy / "Journal.281.log"
+        shutil.copyfile(folder / log.name, log)
+        with closing(Store(copy, "edgpt")) as store:
+            def cursor(db):
+                return db.execute("""SELECT f.source,g.id,g.offset,g.events FROM journal_files f
+                    JOIN generations g ON f.generation=g.id JOIN journal_sources s ON s.id=f.source
+                    WHERE s.directory=? AND f.name=?""", (source_path, log.name)).fetchone()
+            source, generation, offset, events = store.run(cursor)
+            assert offset == log.stat().st_size and events == 2
+            with log.open("ab") as stream:
+                stream.write(b'{"timestamp":"2026-01-01T00:00:02Z","event":"Docked"}\r\n')
+            for _ in range(2):
+                list(ingest_file(store, source, log))
+                assert tuple(store.run(cursor)) == (source, generation, log.stat().st_size, 3)
+        assert verify(copy, db_path, source_path) == (1, 3, 0)
+        evidence_event("archive", original=events, resumed=3, replayed=3)
+
+
 def seed(legacy):
     statements = {
         "core": ["INSERT INTO observed_grants VALUES ('qa-history',0)"],
@@ -138,6 +182,7 @@ def seed(legacy):
     PolicyFiles(policy, CATALOG.bindings).save({"read", "dot_read"}, reviewed="dot_read")
     (legacy / "settings.json").write_text('{"version":1,"tunnel_id":"tunnel_qa","connect_at_start":false,"qa_preserve":true}')
     remember_key(legacy, "tunnel_qa", os.urandom(24).hex())
+    seed_archive(legacy.parent / "qa-journal", legacy)
     asyncio.run(seed_legacy_dot(legacy))
 
 
@@ -739,6 +784,7 @@ def main():
             assert (tx.PROFILE / "onboarding.json").read_bytes() == wizard
             assert status(allow_error=should_fail)["onboarding"]["step"] == "account"
             assert not (legacy / "onboarding.json").exists()
+            verify_archive(tx.DATA / "qa-journal", tx.PROFILE)
             assert values(tx.PROFILE) == before
             restored_policy = PolicyFiles(tx.PROFILE / "access-policy.json", CATALOG.bindings)
             previous_policy = PolicyFiles(legacy / "access-policy.json", CATALOG.bindings)
@@ -771,6 +817,7 @@ def main():
                                                               automatic_rollback=broken, interrupted_rollback=interrupted, restored=stable, next_update=installed["version"],
                                                               next_update_sha256=installed["sha256"])))
         def check_profile():
+            verify_archive(tx.DATA / "qa-journal", tx.PROFILE)
             assert values(tx.PROFILE) == before
             assert digest(tx.PROFILE / history) == digest(legacy / history)
             assert read_key(tx.PROFILE, "tunnel_qa", "") == expected_key

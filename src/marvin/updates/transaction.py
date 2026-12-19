@@ -768,6 +768,8 @@ class ProcessBlocker(UpdateError):
 
 def current_blockers(members, expired=False):
     blockers = []
+    # psutil caches Process objects (including image paths) across scans.
+    psutil.process_iter.cache_clear()
     for proc in psutil.process_iter(["exe", "create_time"], ad_value=None):
         image = proc.info["exe"]
         if not image:
