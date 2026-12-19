@@ -42,6 +42,9 @@ class Preferences(Model):
     gameplayHull: int = Field(40, ge=10, le=90)
     gameplayCategories: list[Literal["missions", "navigation", "warnings", "combat", "inventory", "exploration", "station", "commander"]] = Field(
         default_factory=lambda: ["missions", "navigation", "warnings", "combat", "inventory", "exploration", "station", "commander"], max_length=8)
+    petPresentation: Literal["pet", "waveform", "off"] = "pet"
+    petCharacter: Literal["koda", "iva", "orbi", "nimi", "sol", "mira", "rin", "sei"] = "koda"
+    petSize: Literal[96, 144, 192] = 192
     assistant: Literal["marvin", "covas"] = "marvin"
     effectIntensity: int = Field(100, ge=30, le=150)
     sound: bool = False

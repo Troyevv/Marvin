@@ -1,0 +1,255 @@
+{
+  "version": 1,
+  "sceneSize": [
+    384,
+    128
+  ],
+  "anchorXs": [
+    101,
+    192,
+    283
+  ],
+  "floorY": 122,
+  "propCenters": [
+    63,
+    230,
+    321
+  ],
+  "propBaselineY": 115,
+  "propAnchor": [
+    16,
+    26
+  ],
+  "residentOriginX": 96,
+  "spotDelta": 91,
+  "shadowRects": [
+    [
+      170,
+      121,
+      44,
+      2
+    ],
+    [
+      177,
+      123,
+      30,
+      1
+    ]
+  ],
+  "readyIndicator": [
+    84,
+    120,
+    6,
+    1
+  ],
+  "themes": {
+    "marvin": {
+      "terrain": "marvin/terrain.png",
+      "shadow": "#132530",
+      "indicator": "#60908d",
+      "props": {
+        "book": [
+          "marvin/book.png",
+          "marvin/book-ready.png"
+        ],
+        "box": [
+          "marvin/box.png",
+          "marvin/box-ready.png"
+        ],
+        "case": [
+          "marvin/case.png",
+          "marvin/case-ready.png"
+        ],
+        "cookie": [
+          "marvin/cookie.png",
+          "marvin/cookie-ready.png"
+        ],
+        "crystal": [
+          "marvin/crystal.png",
+          "marvin/crystal-ready.png"
+        ],
+        "fork": [
+          "marvin/fork.png",
+          "marvin/fork-ready.png"
+        ],
+        "kettle": [
+          "marvin/kettle.png",
+          "marvin/kettle-ready.png"
+        ],
+        "leaves": [
+          "marvin/leaves.png",
+          "marvin/leaves-ready.png"
+        ],
+        "letter": [
+          "marvin/letter.png",
+          "marvin/letter-ready.png"
+        ],
+        "map": [
+          "marvin/map.png",
+          "marvin/map-ready.png"
+        ],
+        "monitor": [
+          "marvin/monitor.png",
+          "marvin/monitor-ready.png"
+        ],
+        "mug": [
+          "marvin/mug.png",
+          "marvin/mug-ready.png"
+        ],
+        "pads": [
+          "marvin/pads.png",
+          "marvin/pads-ready.png"
+        ],
+        "paper": [
+          "marvin/paper.png",
+          "marvin/paper-ready.png"
+        ],
+        "pear": [
+          "marvin/pear.png",
+          "marvin/pear-ready.png"
+        ],
+        "plant": [
+          "marvin/plant.png",
+          "marvin/plant-ready.png"
+        ],
+        "radar": [
+          "marvin/radar.png",
+          "marvin/radar-ready.png"
+        ],
+        "seeds": [
+          "marvin/seeds.png",
+          "marvin/seeds-ready.png"
+        ],
+        "tools": [
+          "marvin/tools.png",
+          "marvin/tools-ready.png"
+        ]
+      }
+    },
+    "covas": {
+      "terrain": "covas/terrain.png",
+      "shadow": "#332522",
+      "indicator": "#b28354",
+      "props": {
+        "book": [
+          "covas/book.png",
+          "covas/book-ready.png"
+        ],
+        "box": [
+          "covas/box.png",
+          "covas/box-ready.png"
+        ],
+        "case": [
+          "covas/case.png",
+          "covas/case-ready.png"
+        ],
+        "cookie": [
+          "covas/cookie.png",
+          "covas/cookie-ready.png"
+        ],
+        "crystal": [
+          "covas/crystal.png",
+          "covas/crystal-ready.png"
+        ],
+        "fork": [
+          "covas/fork.png",
+          "covas/fork-ready.png"
+        ],
+        "kettle": [
+          "covas/kettle.png",
+          "covas/kettle-ready.png"
+        ],
+        "leaves": [
+          "covas/leaves.png",
+          "covas/leaves-ready.png"
+        ],
+        "letter": [
+          "covas/letter.png",
+          "covas/letter-ready.png"
+        ],
+        "map": [
+          "covas/map.png",
+          "covas/map-ready.png"
+        ],
+        "monitor": [
+          "covas/monitor.png",
+          "covas/monitor-ready.png"
+        ],
+        "mug": [
+          "covas/mug.png",
+          "covas/mug-ready.png"
+        ],
+        "pads": [
+          "covas/pads.png",
+          "covas/pads-ready.png"
+        ],
+        "paper": [
+          "covas/paper.png",
+          "covas/paper-ready.png"
+        ],
+        "pear": [
+          "covas/pear.png",
+          "covas/pear-ready.png"
+        ],
+        "plant": [
+          "covas/plant.png",
+          "covas/plant-ready.png"
+        ],
+        "radar": [
+          "covas/radar.png",
+          "covas/radar-ready.png"
+        ],
+        "seeds": [
+          "covas/seeds.png",
+          "covas/seeds-ready.png"
+        ],
+        "tools": [
+          "covas/tools.png",
+          "covas/tools-ready.png"
+        ]
+      }
+    }
+  },
+  "propsByResident": {
+    "koda": [
+      "book",
+      "monitor",
+      "mug"
+    ],
+    "iva": [
+      "tools",
+      "paper",
+      "box"
+    ],
+    "orbi": [
+      "radar",
+      "map",
+      "case"
+    ],
+    "nimi": [
+      "crystal",
+      "monitor",
+      "case"
+    ],
+    "sol": [
+      "plant",
+      "seeds",
+      "pear"
+    ],
+    "mira": [
+      "letter",
+      "book",
+      "box"
+    ],
+    "rin": [
+      "fork",
+      "pads",
+      "cookie"
+    ],
+    "sei": [
+      "kettle",
+      "leaves",
+      "mug"
+    ]
+  }
+}

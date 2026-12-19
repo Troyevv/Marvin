@@ -321,6 +321,7 @@ class Tunnel:
         self.key_salt = secrets.token_bytes(32)
         self.key_tag = None
         self.observation_lock = threading.Lock()
+        self.activity = None
         self.testing = False
         self.check_armed = False
         self.check_requests = set()
@@ -487,12 +488,16 @@ class Tunnel:
                 self.last_request = now()
                 self.last_request_id = request_id
                 self.last_outcome = "received"
+                if self.activity:
+                    self.activity.record("request", request_id, "received")
                 self.last_remote_tick = time.monotonic()
 
     def request_finished(self, tag, request_id, outcome):
         with self.observation_lock:
             if not self.current_transport(tag):
                 return
+            if self.activity:
+                self.activity.record("request", request_id, outcome)
             if request_id in self.check_requests:
                 self.check_requests.discard(request_id)
                 if self.check_result != "succeeded":

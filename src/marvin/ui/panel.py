@@ -58,6 +58,7 @@ from .identity import ASSETS, contours
 from .hotkey import EmergencyKey
 from .placement import defer_update_panel, anchor_point, display_keys, foreground_screen, game_client_area, notification_point
 from .preferences import Preferences
+from .pets.controller import PetController
 from .gameplay import Gameplay
 from .media import MediaHost
 from .steam import ERRORS as STEAM_ERRORS, SteamPanel
@@ -228,6 +229,8 @@ class RuntimePanel(QObject):
         self.engine = QQmlApplicationEngine()
         self.engine.addImageProvider("steam", self.steam_host.covers)
         self.engine.addImageProvider("media", self.media_host.covers)
+        self.pets = PetController(self)
+        self.engine.rootContext().setContextProperty("pets", self.pets)
         self.engine.rootContext().setContextProperty("panel", self)
         self.engine.rootContext().setContextProperty("marvinVersion", application_version())
         startup_trace.mark("qml.load.begin")
@@ -236,12 +239,13 @@ class RuntimePanel(QObject):
         if not self.engine.rootObjects():
             raise RuntimeError("Не удалось загрузить центр управления QML")
         self.window = self.engine.rootObjects()[0]
+        self.pets.attach(self.window)
         startup_trace.observe_window(self.window)
         self.native_frame = None
         if os.name == "nt" and self.app.platformName() == "windows":
             from .windows_frame import WindowsFrame
             startup_trace.mark("native_frame.begin")
-            self.native_frame = WindowsFrame(self.app, self.window)
+            self.native_frame = WindowsFrame(self.app, self.window, self.pets)
             startup_trace.mark("native_frame.end")
         if self.heartbeat:
             self.hwnd = int(self.window.winId())
@@ -747,6 +751,7 @@ class RuntimePanel(QObject):
             if key in {"status", "events", "gameplay"} and str(exc) == "runtime_busy":
                 return
             if key in {"status", "events"}:
+                self.pets.disconnect_events()
                 if self.snapshot:
                     self.snapshot = {}
                     self.changed.emit()
@@ -844,6 +849,7 @@ class RuntimePanel(QObject):
             self.request(
                 "panel_events",
                 dict(
+                    **self.pets.fields(),
                     pending_receipts=list(self.receipts),
                     media_mixer=self.media_host.player.isVisible() or
                         (self.window.isExposed() and self.window.property("page") == "media"),
@@ -1526,6 +1532,7 @@ class RuntimePanel(QObject):
             self.last_events = 0
 
     def events(self, data):
+        self.pets.accept(data)
         if "media_revision" in data:
             self.media_host.sync(data["media_revision"])
         session = data.get("command_session", {})
@@ -1548,6 +1555,7 @@ class RuntimePanel(QObject):
         if receipt and not self.prefs.dnd:
             if self.last_briefing_notice != receipt["id"]:
                 self.last_briefing_notice = receipt["id"]
+                self.pets.notice("briefing", receipt["id"])
                 reading = (self.window.isVisible() and not self.window.windowState() & Qt.WindowMinimized
                            and self.window.property("page") == "briefing" and not self.window.property("selectedBriefing"))
                 if not reading:
@@ -1583,6 +1591,8 @@ class RuntimePanel(QObject):
                 or self.dialog.get("kind") != "plan"
             ):
                 self.set_dialog(dict(op, kind="plan"))
+                if self.dialog.get("digest") == op["digest"]:
+                    self.pets.notice("confirm", (op["plan"]["operation_id"], op["digest"]))
         msg = data["message"]
         view = data.get("initiative_view") or {}
         if view and msg and view["id"] == msg["id"]:
@@ -1615,6 +1625,8 @@ class RuntimePanel(QObject):
             and len(self.receipts) < ipc.MAX_PENDING_RECEIPTS
         ):
             self.show_message(msg)
+            if not resumed and not self.prefs.dnd:
+                self.pets.notice("result", msg["id"])
 
     @property
     def consent(self):
@@ -1727,6 +1739,8 @@ class RuntimePanel(QObject):
             else None
         )
         self.set_dialog(dict(data, kind="result"))
+        if not self.follow_id:
+            self.pets.notice("result", data["plan"]["operation_id"])
 
     @Slot()
     def closeDialog(self):
@@ -2062,6 +2076,7 @@ class RuntimePanel(QObject):
     @Slot(str, int)
     def setNumber(self, key, value):
         if key in {
+            "petSize",
             "width",
             "volume",
             "effectIntensity",
@@ -2810,6 +2825,7 @@ class RuntimePanel(QObject):
         self.cancelFlightHotkeyCapture()
         if self.flight_host:
             self.flight_host.close()
+        self.pets.close()
         self.flush_preferences(final=True)
         self.preference_worker.shutdown(wait=False)
         self.closed = True

@@ -40,7 +40,7 @@ def measure(destination, checkpoint):
         checkpoint(name, "create_panel")
         with tempfile.TemporaryDirectory() as tmp, patch.object(RuntimePanel, "tick", lambda p: None):
             path = Path(tmp)
-            (path / "appearance.json").write_text(json.dumps({"assistant":name, "scale":100+index*25}))
+            (path / "appearance.json").write_text(json.dumps({"assistant":name, "petPresentation":"waveform", "scale":100+index*25}))
             p = RuntimePanel(Mock(), LocalAccess(), path, Mock(), Mock(), "")
             try:
                 checkpoint(name, "first_open")
@@ -126,6 +126,10 @@ def measure(destination, checkpoint):
                     steady_p95_ms=percentile(.95, steady_intervals), steady_frame_intervals=len(steady_intervals),
                     process_cpu_seconds=round(cpu_end.user+cpu_end.system-cpu_start.user-cpu_start.system,3),
                     dock_rect=list(rect(slot).getRect()), scale=p.prefs.scale, dpr=window.devicePixelRatio())
+                if destination.name.startswith("landing"):
+                    from pets_panel import matrix
+                    checkpoint(name, "pets")
+                    report[name]["pets"] = matrix(p, name)
             finally:
                 checkpoint(name, "close_panel", sys.exception())
                 p.close()

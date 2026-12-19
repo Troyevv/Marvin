@@ -973,6 +973,8 @@ class Management:
                     reference = await asyncio.to_thread(history.initiative_reference, cmd.watch_id)
                 initiative_view = await asyncio.to_thread(self.initiative_presentation, reference) if reference else {}
                 return {
+                    **({"activity": self.jobs.activity.since(cmd.activity_epoch, cmd.activity_cursor)}
+                       if cmd.activity_cursor is not None else {}),
                     "media_revision": getattr(getattr(self, "media", None), "revision", -1),
                     "command_session": await asyncio.to_thread(commands.session_state)
                         if commands and commands.session else {},
@@ -1292,6 +1294,8 @@ async def run(profile, headless, port):
             await start_modules()
         tunnel = Tunnel(profile, port, os.environ.pop("CONTROL_PLANE_API_KEY", ""))
         windows.tunnel = tunnel
+        from .core.activity import Activity
+        tunnel.activity = jobs.activity = Activity()
         management = Management(profile, server, windows, tunnel, registry, jobs)
         management.probe_nonce = candidate
         management.maintenance = bool(candidate)
