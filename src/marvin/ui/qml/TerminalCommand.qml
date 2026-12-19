@@ -346,7 +346,9 @@ Item {
         if(species.slots)return "Без определения рода · "+species.slots+". Откройте фильтры DSS в игре."
         if(species.analysed)return "Выберите другой сигнал или откройте итоги."
         if(session.active_here)return "ScanOrganic Log подтвердил вид и зарегистрировал первую пробу."
-        if(!body.mapped)return "Обзор FSS выявил сигналы. Картографирование DSS уточнит роды."
+        if(!body.mapped)return body.fss && body.bio>0
+                ? "Обзор FSS выявил сигналы. Картографирование DSS уточнит роды."
+                : "Обзор сигналов не подтверждён. Уточните данные через DSS."
         if(body.landed!=="seen")return "Выберите район сигнала в игровом фильтре DSS. Он не указывает координаты колонии."
         if(body.foot!=="seen")return "Пешая высадка появится в Journal отдельным событием."
         return "Сверьте признаки и сделайте первую пробу генетическим пробоотборником."
@@ -542,7 +544,7 @@ Item {
                     RowLayout {
                         Layout.fillWidth:true
                         Header {text:"БИОЛОГИЧЕСКИЕ СИГНАЛЫ";Layout.fillWidth:true}
-                        Tag {label:deck.body.mapped?"DSS":"FSS";tint:deck.body.mapped?deck.good:deck.ink}
+                        Tag {objectName:"terminalSurveySource";label:deck.body.mapped?"DSS":deck.body.fss?"FSS":"—";tint:deck.body.mapped?deck.good:deck.ink}
                     }
                     Slim {key:deck.body.name || "";value:deck.known(deck.body.bio)+" сигналов";Layout.fillWidth:true}
                     Hairline {}
@@ -930,9 +932,9 @@ Item {
                         Hairline {}
                         RowLayout {
                             Layout.fillWidth:true;spacing:5
-                            TerminalAction {objectName:"expeditionTab";text:"Экспедиции";glyph:"planet";onClicked:exo.go("expedition")}
                             TerminalAction {text:"К планетам";glyph:"planet";onClicked:exo.go("plan")}
                             TerminalAction {text:"Продолжить сбор";glyph:"pulse";visible:deck.session.active;onClicked:exo.resume()}
+                            TerminalAction {objectName:"expeditionTab";text:"Экспедиции";glyph:"planet";onClicked:exo.go("expedition")}
                         }
                     }
                 }

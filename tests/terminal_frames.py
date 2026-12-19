@@ -2,7 +2,8 @@
 
 terminal_frames.json contains the 31 presentation inputs recorded at snap()
 in the approved checks.py (prototype SHA-256 c1b51e765ff092e96c53c6a7bf04b9854385ae56800e9d011120e59a4484c3be).
-Repeated objects are referenced by index. Only the local photo root is relocated.
+Repeated objects are referenced by index. Relocate the local photo root and
+make the prototype's implicit FSS evidence explicit for the production view.
 These comparisons concern layout. Journal and IPC tests use independent inputs.
 """
 import json
@@ -30,6 +31,10 @@ def inputs():
         return objects[x["ref"]] if isinstance(x, dict) else x
 
     for obj in data["objects"]:
+        # In the approved deck state(), an unmapped planet has an FSS scan.
+        # This is a property of the reference scenes only, never a game default.
+        if obj.get("mapped") is False:
+            obj["fss"] = True
         objects.append({k:resolve(v) for k,v in obj.items()})
     return {name:resolve(obj) for name,obj in data["states"].items()}
 

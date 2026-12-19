@@ -504,6 +504,15 @@ def capture(profile, output):
         raise AssertionError("Escape did not dismiss the photo")
     close_photo()
     click(command,"terminalSearch")
+    source = item(command, "terminalSurveySource")
+    assert source.property("label") == "DSS"
+    original = terminal.model
+    for fss, label in ((True, "FSS"), (False, "—")):
+        terminal.model = dict(original, selected=dict(original["selected"], mapped=False, fss=fss))
+        terminal.changed.emit()
+        assert source.property("label") == label, source.property("label")
+    terminal.model = original
+    terminal.changed.emit()
     click(command, "sampleGenus")
     assert panel.actions[-1] == ("mark","1","2",FONT,True)
     taxon = dict(Genus="$Codex_Ent_Electricae_Genus_Name;",Species="$Codex_Ent_Electricae_01_Name;",
