@@ -195,6 +195,24 @@ def until(check, timeout=30):
     raise AssertionError(f"Timed out: {check}")
 
 
+def timed_panel(*args):
+    from marvin.ui.panel import RuntimePanel,run_panel
+    original=RuntimePanel.__init__
+    def start(panel,*a,**kw):
+        original(panel,*a,**kw)
+        terminal=panel.terminal
+        field=panel.flight_host.field
+        sample=(panel.profile/'field-clocks.jsonl').open('w',encoding='utf8',buffering=1)
+        panel._test_log=sample
+        def visible():
+            at=time.monotonic_ns()
+            if terminal.delivery:
+                sample.write(json.dumps(dict(shown=field.isVisible(),at=at,serial=terminal.delivery["serial"],
+                    enqueue=int(terminal.delivery["enqueue_ns"]),dequeue=int(terminal.delivery["dequeue_ns"])))+"\n")
+        field.visibleChanged.connect(visible)
+    RuntimePanel.__init__=start
+    run_panel(*args)
+
 def observed_runtime():
     """Observe the subscription handshake without substituting a producer or consumer."""
     from unittest.mock import patch
@@ -202,6 +220,24 @@ def observed_runtime():
     from marvin import runtime
 
     profile = Path(sys.argv[sys.argv.index("--profile") + 1])
+    from marvin.edgpt import journal
+    from marvin.core.flight_feed import FlightFeed
+    runtime.run_panel=timed_panel
+    parse=journal.parse
+    timer={}
+    def timed(raw):
+        data=parse(raw)
+        if data and data.get("event")=="ScanOrganic":
+            timer[data.get("ScanType")]=time.monotonic_ns()
+        return data
+    journal.parse=timed
+    send=FlightFeed.send
+    def output(feed,*a,**kw):
+        result=send(feed,*a,**kw)
+        if timer and result:
+            (profile/"journal-clocks.json").write_text(json.dumps(timer),encoding="utf8")
+        return result
+    FlightFeed.send=output
     dispatch = runtime.Management.dispatch
 
     async def observe(manager, cmd):
@@ -780,6 +816,7 @@ def exercise(root, profile_name, mode, output):
                 return dict(data, event=kind)
 
             started = time.monotonic()
+            log_start=time.monotonic_ns()
             append_game(dict(site, event="Scan", Landable=True, Radius=1000000, PlanetClass="Icy body"),
                         organic("Log"), status=position)
             instrument = until(lambda: named(field_suffix), 6)
@@ -812,10 +849,20 @@ def exercise(root, profile_name, mode, output):
             time.sleep(1.6)
             capture_field("srv")
             started = time.monotonic()
+            analyse_start=time.monotonic_ns()
             append_game(organic("Analyse"), status=position)
             until(lambda: not named(field_suffix), 5)
             trace("field_analyse", file_to_hide_ms=round((time.monotonic()-started)*1000))
 
+            time.sleep(.25)
+            journal_times=json.loads((profile/"journal-clocks.json").read_text())
+            clocks=[json.loads(line) for line in (profile/"field-clocks.jsonl").read_text().splitlines()]
+            for stage,initial,expected in [("Log",log_start,True),("Analyse",analyse_start,False)]:
+                t=journal_times[stage]
+                win=next(c for c in clocks if c["at"]>=t and c["shown"]==expected)
+                trace("lifecycle_"+stage,write_to_parse=(t-initial)/1e6,parse_to_send=(win["enqueue"]-t)/1e6,
+                      send_to_receive=(win["dequeue"]-win["enqueue"])/1e6,receive_to_visibleChanged=(win["at"]-win["dequeue"])/1e6,
+                      parse_to_visibleChanged=(win["at"]-t)/1e6)
             # Pausing the owner cancels an admitted hotkey. Passive mouse input
             # still completes normally in the game, including the old HUD area.
             # Start with a visible replan so the disappearance below proves
