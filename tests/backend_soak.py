@@ -138,11 +138,11 @@ def instrument_panel(output):
             if len(samples) >= 500:
                 flush()
             exercise(int(stamp-start))
-            slot = int((stamp-start)//15)
+            slot = int((stamp-start)//5)
             phase = (slot // 8) % 3
             if phase == 0 and slot != last_page and not self.window.property("booting"):
                 last_page = slot
-                theme = ("marvin", "covas")[(slot // 24) % 2]
+                theme = ("covas", "marvin")[(slot // 24) % 2]
                 if self.prefs.assistant != theme:
                     self.preference("assistant", theme)
                 page, module = (("overview", ""), ("modules", "system"), ("modules", "edgpt"),
@@ -268,7 +268,7 @@ async def run(output, seconds):
     access = LocalAccess(profile)
     for grant in ("read", "jobs", "edgpt_game"):
         access.set_policy(grant, "always")
-    (profile / "appearance.json").write_text(json.dumps(dict(assistant="marvin", sound=False, startHidden=False)))
+    (profile / "appearance.json").write_text(json.dumps(dict(assistant="covas", sound=False, startHidden=False)))
     app = QCoreApplication.instance() or QCoreApplication([])
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
