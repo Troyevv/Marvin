@@ -16,7 +16,7 @@ def wait(ms):
     timer.start(ms)
     loop.exec()
 
-from marvin.edgpt.terminal import publish
+from marvin.edgpt.terminal import position_observed, publish
 from test_edgpt_surface import cockpit, example, fix
 
 
@@ -35,6 +35,7 @@ def stream(panel, feed, directory):
     module.flight_feed = terminal.feed
     module.collector = sample.collector
     module.last_field = None
+    module.collector.on_status = lambda db, seq: position_observed(module, db, seq)
     stamps, beats = [], []
     original = sample.store.run
     history = []
@@ -44,6 +45,10 @@ def stream(panel, feed, directory):
         def run(db,*args):
             row["start"]=time.perf_counter_ns()
             v=fn(db,*args)
+            if (directory.name[0] in "34" and fn.__name__=="sidecar" and db.in_transaction
+                    and not calls and len(history)%10==5):
+                row["held_ms"]=250
+                time.sleep(.25)
             row["done"]=time.perf_counter_ns()
             row["change"]=db.in_transaction
             return v

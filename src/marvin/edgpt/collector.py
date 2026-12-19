@@ -123,6 +123,11 @@ def sidecar(db, source, path, collector=None):
             (observed, source, path.name),
         )
     if path.name == "Status.json":
+        # Only the ephemeral reading may precede the durable write barrier.
+        # Journal, session and sample transitions still require a commit.
+        if (collector is not None and collector.on_status and status == "ok"
+                and latest is not None and (not old or old["latest"] != latest)):
+            collector.on_status(db, latest)
         available = info is not None and stamp is not None
         values = (
             int(available),
@@ -156,6 +161,7 @@ class Collector:
     def __init__(self, store, directory):
         self.store, self.directory = store, directory
         self.received_ns = 0
+        self.on_status = None
         self.source, self.import_id = store.run(self.register)
         self.done = self.total = 0
         self.complete = False

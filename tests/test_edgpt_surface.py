@@ -501,6 +501,83 @@ class TerminalPages(unittest.TestCase):
         self.assertIsNone(f.page()["flight"].get("exobiology"))
         self.assertEqual(self.read("sets")["expedition_summary"]["aboard"],1804100)
 
+    def test_movement_does_not_wait_for_journal_inventory(self):
+        from datetime import UTC, datetime
+        from unittest.mock import Mock, patch
+        from marvin.edgpt.terminal import position_observed, publish
+
+        f = self.f
+        f.clock = datetime.now(UTC) - timedelta(seconds=3)
+        f.module.flight_feed = Mock()
+        f.module.collector = f.collector
+        f.module.last_field = None
+        f.collector.on_status = lambda db, seq: position_observed(f.module, db, seq)
+        fix(f, 0, "Log")
+        publish(f.module)
+        self.assertEqual(f.module.last_field["count"], 1)
+        f.module.flight_feed.reset_mock()
+        from marvin.edgpt import collector
+        read = collector.sidecar
+        discover = f.collector.discover
+
+        def before_commit(db, source, path, owner):
+            result = read(db, source, path, owner)
+            if path.name == "Status.json":
+                self.assertTrue(db.in_transaction)
+                f.module.flight_feed.send.assert_called_once()
+            return result
+
+        def inventory(db, *args):
+            # An unrelated directory traversal can take longer than a frame
+            # budget. The new fix must already be public before that work.
+            f.module.flight_feed.send.assert_called_once()
+            packet, stamp = f.module.flight_feed.send.call_args.args
+            self.assertEqual(stamp, f.collector.received_ns)
+            self.assertEqual((packet["nearest_m"], packet["remaining_m"]), (412, 88))
+            return discover(db, *args)
+
+        with patch.object(collector, "sidecar", before_commit), patch.object(f.collector, "discover", inventory):
+            fix(f, 412.5)
+        publish(f.module)
+        f.module.flight_feed.send.assert_called_once()
+
+    def test_field_slot_contention_and_pending_journal(self):
+        from datetime import UTC, datetime
+        from unittest.mock import Mock
+        from marvin.edgpt.terminal import position_observed, publish
+
+        f = self.f
+        f.clock = datetime.now(UTC) - timedelta(seconds=3)
+        f.module.flight_feed = Mock()
+        send = f.module.flight_feed.send
+        f.module.collector = f.collector
+        f.module.last_field = None
+        f.collector.on_status = lambda db, seq: position_observed(f.module, db, seq)
+        fix(f, 0, "Log")
+        send.assert_not_called()  # A Status alone cannot start a cycle.
+        publish(f.module)
+        cycle = f.module.last_field["cycle_id"]
+        send.reset_mock()
+        send.side_effect = [False, True]
+        fix(f, 413.5)
+        self.assertFalse(send.call_args.kwargs["wait"])
+        self.assertEqual(f.module.last_field["nearest_m"], 0)
+        publish(f.module)
+        self.assertTrue(send.call_args.kwargs["wait"])
+        self.assertEqual(f.module.last_field["nearest_m"], 413)
+        self.assertEqual(f.module.last_field["cycle_id"], cycle)
+        send.reset_mock(side_effect=True)
+        with f.file.open("a", encoding="utf-8") as journal:
+            journal.write(json.dumps(dict(event="LeaveBody", SystemAddress=1, BodyID=2,
+                                          timestamp=f.clock.isoformat())) + "\n")
+        while f.collector.tick(0):
+            pass
+        fix(f, 600)
+        send.assert_not_called()  # Unprojected LeaveBody must win.
+        publish(f.module)
+        self.assertIsNone(send.call_args.args[0])
+        self.assertIsNone(f.module.last_field)
+
     def test_receipt_with_no_lines_does_not_confirm_zero(self):
         self.f.append(("SellOrganicData", dict(MarketID=11, BioData=[])))
         page = self.read("sales")
