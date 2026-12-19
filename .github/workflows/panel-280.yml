@@ -297,3 +297,87 @@ jobs:
             audit/*/*-ui.jsonl
             audit/*/*-resources.json
           retention-days: 7
+  capture:
+    if: contains(github.event.head_commit.message, '[panel-capture]')
+    runs-on: windows-latest
+    timeout-minutes: 22
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      MARVIN_RESPONSE_EVIDENCE: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 80c20ad02a10125d7954acd9cf1b32cdf02dfc5b
+          path: reference
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          version: '0.13.9'
+      - run: uv sync --locked --python 3.12.14
+      - name: Record module names on a native access violation in the disposable test process
+        shell: pwsh
+        run: |
+          @'
+          #include <windows.h>
+          #include <stdio.h>
+          #include <string.h>
+          static LONG CALLBACK report(PEXCEPTION_POINTERS fault) {
+            if (fault->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION)
+              return EXCEPTION_CONTINUE_SEARCH;
+            void *frames[64];
+            frames[0] = fault->ExceptionRecord->ExceptionAddress;
+            USHORT n = CaptureStackBackTrace(0,63,frames+1,NULL);
+            for (int i=0; i<=n; ++i) {
+              HMODULE module;
+              char path[MAX_PATH];
+              if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                    GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)frames[i], &module)
+                  && GetModuleFileNameA(module,path,MAX_PATH)) {
+                path[MAX_PATH-1] = 0;
+                char *name = strrchr(path,92);
+                fprintf(stderr,"AV frame %d %s+%llx\n",i,name ? name+1 : "unknown",
+                        (unsigned long long)frames[i]-(unsigned long long)module);
+              }
+            }
+            fflush(stderr);
+            return EXCEPTION_CONTINUE_SEARCH;
+          }
+          __declspec(dllexport) void observe(void) { AddVectoredExceptionHandler(1,report); }
+          '@ | Set-Content -Encoding ascii observe.c
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" && cl /nologo /LD observe.c"
+          if ($LASTEXITCODE) {throw "Could not build native observer"}
+          Copy-Item tests -Destination capture -Recurse
+          @'
+          from pathlib import Path
+          p = Path("capture/control_center_capture.py")
+          s = p.read_text(encoding="utf-8")
+          s = s.replace("    faulthandler.enable()", """    faulthandler.enable()
+              import ctypes
+              observer = ctypes.WinDLL(str(Path("observe.dll").resolve()))
+              observer.observe()""")
+          p.write_text(s,encoding="utf-8")
+          p = Path("capture/response_evidence.py")
+          s = p.read_text(encoding="utf-8")
+          s = s.replace('        mid = "native-stream-" + profile','        return')
+          p.write_text(s,encoding="utf-8")
+          '@ | uv run --no-sync python -
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $bad = 0
+          foreach ($trial in 1..8) {
+            foreach ($variant in @("candidate","reference")) {
+              Write-Host "Capture $variant $trial"
+              $root = if ($variant -eq "reference") {"$pwd/reference"} else {"$pwd"}
+              $env:PYTHONPATH = "$root/src"
+              uv run --no-sync --with pillow==13.0.0 --with imageio-ffmpeg==0.8.2 python capture/control_center_capture.py "$env:RUNNER_TEMP/diagnostics-$variant-$trial"
+              if ($LASTEXITCODE) { $bad++; Write-Host "Failed $variant $trial" }
+            }
+          }
+          if ($bad) { throw "Failures in capture controls $bad" }

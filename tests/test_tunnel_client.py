@@ -18,6 +18,7 @@ from unittest.mock import Mock, patch
 from marvin.core import tunnel_client as tc
 from marvin.core.config import Route, Settings, load, save
 from marvin.core.tunnel import Tunnel, client_environment
+from marvin.mcp.access import LocalAccess
 from marvin.ui.panel import RuntimePanel
 
 
@@ -258,14 +259,22 @@ class ClientTest(unittest.TestCase):
                 self.assertNotIn("secret-value", message)
                 self.assertNotIn("private-key", message)
                 panel.start_action.assert_not_called()
+        access = LocalAccess(self.profile)
         for port in ("9090", 9090.0):
-            panel = Mock()
+            panel = Mock(access=access)
             panel.start_action.return_value = False
             RuntimePanel.connectTunnel(
                 panel, fields | {"route": fields["route"] | {"port": port}}, ""
             )
             panel.error.assert_not_called()
             panel.start_action.assert_called_once_with("connect")
+        for flag in (access.stopping, access.panel_closing):
+            flag.value = True
+            panel = Mock(access=access)
+            RuntimePanel.connectTunnel(panel, fields, "private-key")
+            panel.start_action.assert_not_called()
+            panel.error.assert_called_once_with("Дождитесь отключения доступа.")
+            flag.value = False
 
     def test_migrate_auto_connect_only_for_existing_legacy_identity(self):
         path = self.profile / "settings.json"
