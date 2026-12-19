@@ -28,34 +28,48 @@ def instrument_panel(output):
         original(self, *args, **kwargs)
         stream = (output / f"ui-{os.getpid()}.jsonl").open("w", encoding="utf8", buffering=1)
         self._audit_stream = stream
-        start = last = time.monotonic()
+        start = last = time.perf_counter()
+        last_page = -1
         samples = []
         previous = [None]
 
         def beat():
-            nonlocal last
-            stamp = time.monotonic()
+            nonlocal last, last_page
+            stamp = time.perf_counter()
             samples.append((stamp-last)*1000)
             last = stamp
-            if len(samples) >= 50:
-                stream.write(json.dumps(dict(kind="heartbeat", at=stamp, max_ms=max(samples),
+            if len(samples) >= 500:
+                stream.write(json.dumps(dict(kind="heartbeat", at=time.monotonic(), max_ms=max(samples),
+                                             intervals_us=[round(v*1000) for v in samples],
                                              mean_ms=sum(samples)/len(samples), pid=os.getpid())) + "\n")
                 samples.clear()
-            phase = int((stamp-start)//120) % 3
+            slot = int((stamp-start)//15)
+            phase = (slot // 8) % 3
+            if phase == 0 and slot != last_page and not self.window.property("booting"):
+                last_page = slot
+                theme = ("marvin", "covas")[(slot // 24) % 2]
+                if self.prefs.assistant != theme:
+                    self.preference("assistant", theme)
+                page, module = (("overview", ""), ("modules", "system"), ("modules", "edgpt"),
+                                ("modules", "steam"), ("modules", "dot"), ("tasks", ""),
+                                ("history", ""), ("settings", ""))[slot % 8]
+                self.window.go(page, module, 0)
+                stream.write(json.dumps(dict(kind="navigation", theme=theme, page=page, module=module,
+                                             pending=len(self.pending), active=len(self.running))) + "\n")
             if phase != previous[0] and not self.window.property("booting"):
                 previous[0] = phase
                 if phase == 0:
-                    self.window.showNormal()
+                    self.reveal()
                     self.window.go("overview", "", 0)
                 elif phase == 1:
                     self.window.showMinimized()
                 else:
-                    self.window.hide()
+                    self.hideCenter()
                 stream.write(json.dumps(dict(kind="window", at=stamp, phase=phase,
                     visible=self.window.isVisible(), state=self.window.windowState().name)) + "\n")
         timer = QTimer(self)
         timer.setTimerType(Qt.TimerType.PreciseTimer)
-        timer.setInterval(100)
+        timer.setInterval(10)
         timer.timeout.connect(beat)
         timer.start()
         self._audit_timer = timer
@@ -241,7 +255,7 @@ async def run(output, seconds):
                 with suppress(psutil.Error):
                     cpu = proc.cpu_times()
                     records.write(json.dumps(dict(kind="resource", at=stamp, pid=proc.pid,
-                        rss=proc.memory_info().rss, cpu=cpu.user+cpu.system, threads=proc.num_threads(),
+                        private=getattr(proc.memory_info(), "private", None), rss=proc.memory_info().rss, cpu=cpu.user+cpu.system, threads=proc.num_threads(),
                         handles=proc.num_handles() if os.name == "nt" else proc.num_fds())) + "\n")
             tick += 1
             await asyncio.sleep(max(0, 5-(time.monotonic()-stamp)))

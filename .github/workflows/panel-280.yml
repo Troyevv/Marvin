@@ -25,13 +25,41 @@ jobs:
       - run: uv run --no-sync python tests/panel_stall_probe.py --theme covas
       - shell: pwsh
         run: |
-          ./ci/analysis-test-account.ps1 -Python (Resolve-Path .venv/Scripts/python.exe) -Arguments @("tests/backend_soak.py","--output","$pwd/audit/smoke","--seconds","80") -Writable @("$pwd/audit")
+          ./ci/analysis-test-account.ps1 -Python (Resolve-Path .venv/Scripts/python.exe) -Arguments @("tests/ui_responsiveness_probe.py","--output","$pwd/audit/walk") -Writable @("$pwd/audit")
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: panel-smoke
+          name: panel-walk
           path: |
-            audit/smoke/summary.json
-            audit/smoke/ui-*.jsonl
-            audit/smoke/samples.jsonl
+            audit/walk/*.png
+            audit/walk/*-ui.jsonl
+            audit/walk/*-resources.json
+          retention-days: 7
+  soak:
+    if: contains(github.event.head_commit.message, '[panel-soak]')
+    runs-on: windows-2022
+    timeout-minutes: 145
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      QT_QUICK_BACKEND: software
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          version: '0.13.9'
+      - run: uv sync --locked --python 3.12.14
+      - shell: pwsh
+        run: |
+          ./ci/analysis-test-account.ps1 -Python (Resolve-Path .venv/Scripts/python.exe) -Arguments @("tests/backend_soak.py","--output","$pwd/audit/soak","--seconds","7200") -Writable @("$pwd/audit") -TimeoutSeconds 8100
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: panel-soak
+          path: |
+            audit/soak/summary.json
+            audit/soak/ui-*.jsonl
+            audit/soak/samples.jsonl
           retention-days: 7
