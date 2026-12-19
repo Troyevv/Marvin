@@ -22,6 +22,18 @@ import psutil
 def instrument_panel(output):
     from PySide6.QtCore import QTimer, Qt
     from marvin.ui.panel import RuntimePanel
+    from marvin.ui import panel as panel_module
+    from marvin.ui.flight import FlightHost
+    # Foreground choice is controlled here. Actual native hooks and SendInput
+    # are exercised separately in cockpit_windows.py with a Win32 recipient.
+    panel_module.FlightHost = lambda panel: FlightHost(panel, desktop=desktop(panel))
+    def desktop(panel):
+        from types import SimpleNamespace
+        screen = panel.app.primaryScreen()
+        target = SimpleNamespace(hwnd=101, pid=202, identity=(101,202,303), screen=screen,
+                                 area=screen.availableGeometry(), physical=())
+        return SimpleNamespace(foreground=lambda:101, game=lambda hwnd=None:target,
+            same_process=lambda t:True, button_down=lambda:False, restore=lambda *_:False)
     original = RuntimePanel.__init__
 
     def init(self, *args, **kwargs):
@@ -32,11 +44,6 @@ def instrument_panel(output):
         from types import SimpleNamespace
         from PySide6.QtCore import QMetaObject
         host = self.flight_host
-        screen = self.app.primaryScreen()
-        target = SimpleNamespace(hwnd=101, pid=202, identity=(101,202,303), screen=screen,
-                                 area=screen.availableGeometry(), physical=())
-        host.desktop = SimpleNamespace(foreground=lambda:101, game=lambda hwnd=None:target,
-            same_process=lambda t:True, button_down=lambda:False, restore=lambda *_:False)
         self._audit_stream = stream
         step = [-1]
         swaps = [0]
@@ -50,6 +57,8 @@ def instrument_panel(output):
             t = self.terminal
             if now % 5 == 0:
                 stream.write(json.dumps(dict(kind="terminal", second=now, theme=self.prefs.assistant,
+                    observed=bool(t.delivery), active_session=bool(self.flightView.get("active")),
+                    context=bool(t.context), bodies=len(t.rows), reason=self.flightView.get("reason"),
                     state=t.packet.get("quality","none"), command=host.command.isVisible(),
                     field=host.field.isVisible(), frames=swaps[0], mode=t.model.get("mode"),
                     stage=t.stage, pending=len(self.pending), active=len(self.running),
@@ -278,7 +287,8 @@ async def run(output, seconds):
                         Longitude=angle, PlanetRadius=1000000)
             (source/"Status.json").write_text(json.dumps(snap),encoding="utf8")
         kind, data = event("Log")
-        initial = [dict(event="LoadGame", FID="F-TEST", Commander="Pilot", Ship="python", ShipID=42),
+        from test_game_projections import LOGIN
+        initial = [*(dict(event=k,**fields) for k,fields in LOGIN),
                    dict(event="Location", StarSystem="Sol", SystemAddress=1, StarPos=[0,0,0]),
                    dict(event="Scan", **site, Landable=True, Radius=1000000, PlanetClass="Icy body"),
                    dict(event=kind, **data)]

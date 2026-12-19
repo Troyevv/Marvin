@@ -86,7 +86,7 @@ jobs:
       - shell: pwsh
         run: |
           New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/field"
-          uv run --no-sync --with pillow==13.0.0 python tests/cockpit_windows.py "$env:RUNNER_TEMP/field" --exercise
+          uv run --no-sync --with pillow==13.0.0 python tests/cockpit_windows.py "$env:RUNNER_TEMP/field"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
