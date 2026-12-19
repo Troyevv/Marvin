@@ -179,6 +179,13 @@ def apply(db, edition, row, target):
 def advance(db, force=False):
     """One bounded import or replay page; readers keep the previous edition during rewind."""
     db.execute("BEGIN IMMEDIATE")
+    return advance_page(db, force)
+
+
+def advance_page(db, force=False):
+    """Advance inside the caller's write transaction (also used by live Status)."""
+    if not db.in_transaction:
+        raise RuntimeError("projection requires a write transaction")
     c = db.execute("SELECT * FROM projection_control").fetchone()
     if force or (c["target"] is not None and c["processing_version"] != VERSION):
         db.execute("UPDATE projection_control SET building=1-active,target=NULL")

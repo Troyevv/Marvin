@@ -51,7 +51,7 @@ def diagnostic(db, source, name, message):
         )
 
 
-def sidecar(db, source, path, collector=None):
+def sidecar(db, source, path, collector=None, retry_partial=False):
     old = db.execute(
         "SELECT * FROM sidecars WHERE source=? AND name=?", (source, path.name)
     ).fetchone()
@@ -96,6 +96,10 @@ def sidecar(db, source, path, collector=None):
     except FileNotFoundError:
         status = "missing"
     except (ValueError, OSError, RecursionError) as exc:
+        # A truncate notification can precede the writer's first bytes.
+        # Leave both the stored reading and the live feed alone until rechecked.
+        if retry_partial and (info is None or info.st_size <= MAX_RECORD):
+            return None
         status = str(exc)[:180]
     if not old or (old["signature"], old["status"], old["latest"]) != (
         stamp,
@@ -338,17 +342,33 @@ class Collector:
             self.watch_since = time.time()
         self.last_scan = now()
 
+    def read_status(self, project=None):
+        path = self.directory / "Status.json"
+
+        def ingest(db, retry):
+            health = sidecar(db, self.source, path, self, retry)
+            # Publish the durable observation and its index in one FULL
+            # commit. There is no second disk flush before the next change.
+            more = project(db) if project and health and db.in_transaction else False
+            return health, more
+
+        health, more = self.store.run(ingest, self.on_status is not None)
+        if health is None:
+            # One retry outside the store lock, only for an unreadable write.
+            # Deletion and complete snapshots (including invalid flags) never wait.
+            time.sleep(.008)
+            health, more = self.store.run(ingest, False)
+        self.status_health = health
+        return more
+
     def tick(self, interval):
         clock = time.monotonic()
         if clock - self.last_sidecars >= interval:
             for name in SIDECARS:
-                result = self.store.run(
-                    sidecar,
-                    self.source,
-                    self.directory / name, self,
-                )
-                if result:
-                    self.status_health = result
+                if name == "Status.json":
+                    self.read_status()
+                else:
+                    self.store.run(sidecar, self.source, self.directory / name, self)
             self.last_sidecars = time.monotonic()
             if clock - self.last_heartbeat >= 30:
                 self.heartbeat()

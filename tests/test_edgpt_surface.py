@@ -520,8 +520,8 @@ class TerminalPages(unittest.TestCase):
         read = collector.sidecar
         discover = f.collector.discover
 
-        def before_commit(db, source, path, owner):
-            result = read(db, source, path, owner)
+        def before_commit(db, source, path, owner, retry_partial=False):
+            result = read(db, source, path, owner, retry_partial)
             if path.name == "Status.json":
                 self.assertTrue(db.in_transaction)
                 f.module.flight_feed.send.assert_called_once()
@@ -618,6 +618,62 @@ class TerminalPages(unittest.TestCase):
             publish(m)
             self.assertEqual(m.last_field["quality"], "stale")
             self.assertIsNone(m.last_field["ready"])
+
+    def test_status_and_projection_share_a_single_durable_commit(self):
+        from marvin.edgpt.projections import advance_page
+        f = self.f
+        fix(f, 0, "Log")
+        path = f.module.source
+        data = json.loads(path.read_bytes())
+        path.write_text(json.dumps(dict(data, Longitude=0.024)))
+        trace = []
+        f.store.db.set_trace_callback(trace.append)
+        try:
+            self.assertFalse(f.collector.read_status(advance_page))
+        finally:
+            f.store.db.set_trace_callback(None)
+        self.assertEqual(trace.count("COMMIT"), 1)
+        with f.store.reader() as db:
+            rev, latest = db.execute(
+                "SELECT revision, (SELECT max(seq) FROM observations) FROM projection_control"
+            ).fetchone()
+        self.assertEqual(rev, latest)
+        self.assertEqual(rev, f.collector.continuous_seq)
+
+    def test_status_notification_during_truncate_never_resets_arc(self):
+        from datetime import UTC, datetime
+        from unittest.mock import Mock, patch
+        from marvin.edgpt.collector import parse
+        from marvin.edgpt.terminal import publish
+
+        f = self.f
+        m = f.module
+        m.collector, m.last_field = f.collector, None
+        m.game_process, m.flight_feed = Mock(), Mock()
+        f.clock = datetime.now(UTC) - timedelta(seconds=3)
+        fix(f, 0, "Log")
+        fix(f, 426.5)
+        publish(m)
+        f.collector.on_status = Mock()
+        next_fix = json.loads(m.source.read_bytes())
+        next_fix.update(Longitude=math.degrees(430.5 / 1000000), timestamp=datetime.now(UTC).isoformat())
+
+        def finish_write(raw):
+            if not raw:
+                m.source.write_text(json.dumps(next_fix))
+            return parse(raw)
+
+        m.source.write_bytes(b"")
+        with patch("marvin.edgpt.collector.parse", finish_write):
+            f.scan()
+        publish(m)
+        self.assertEqual((m.last_field["quality"], m.last_field["nearest_m"]), ("fresh", 430))
+        f.collector.on_status.assert_called_once()
+        m.source.write_bytes(b"{")
+        f.scan()
+        publish(m)
+        self.assertEqual(m.last_field["quality"], "missing")
+        self.assertIsNone(m.last_field["ready"])
 
     def test_rewriting_old_bytes_does_not_verify_stationary_position(self):
         from datetime import UTC, datetime
