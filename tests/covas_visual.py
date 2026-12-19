@@ -1137,9 +1137,14 @@ if __name__ == "__main__":
             folder /= "dpi-" + scale
         subprocess.run([sys.executable, str(Path(__file__).with_name("terminal_frames.py")), args.profile, str(folder)],
                        env=os.environ | {"QT_SCALE_FACTOR":scale}, check=True, timeout=70)
-    with tempfile.TemporaryDirectory() as profile:
-        stream = subprocess.check_output(
-            [sys.executable, str(Path(__file__).with_name("test_flight_host.py")), "stream", args.profile, profile],
-            timeout=35)
-        (args.output / "terminal" / f"{args.profile}-stream.json").write_bytes(stream)
+    def measure_stream(scenario):
+        with tempfile.TemporaryDirectory() as profile:
+            data = subprocess.check_output(
+                [sys.executable, str(Path(__file__).with_name("test_flight_host.py")), scenario, args.profile, profile],
+                timeout=35)
+            return json.loads(data)
+
+    stream = measure_stream("stream")
+    stream["scheduled"] = measure_stream("scheduled")
+    (args.output / "terminal" / f"{args.profile}-stream.json").write_text(json.dumps(stream), encoding="utf-8")
     capture(args.profile, args.output)

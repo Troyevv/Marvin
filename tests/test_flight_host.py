@@ -27,7 +27,7 @@ class FlightHostTests(unittest.TestCase):
             ]
             (root / "screens.json").write_text(json.dumps({"screens": screens}), encoding="utf-8")
             for profile in ("marvin", "covas"):
-                for scenario in ("compact", "hud_cards", "science", "stream", "stations", "navigation", "lifecycle", "hotkey_context", "geometry", "small_client", "answers"):
+                for scenario in ("compact", "hud_cards", "science", "stream", "scheduled", "stations", "navigation", "lifecycle", "hotkey_context", "geometry", "small_client", "answers"):
                     with self.subTest(profile=profile, scenario=scenario):
                         directory = root / (profile + "-" + scenario)
                         directory.mkdir()
@@ -154,7 +154,7 @@ def exercise(scenario, profile, directory):
     with patch("marvin.ui.panel.FlightHost", fixture_host), patch.object(RuntimePanel, "tick", lambda self: None):
         from marvin.core.flight_feed import FlightFeed
         import multiprocessing
-        channel = FlightFeed(multiprocessing.get_context("spawn")) if scenario == "stream" else None
+        channel = FlightFeed(multiprocessing.get_context("spawn")) if scenario in ("stream", "scheduled") else None
         panel = RuntimePanel(Mock(), LocalAccess(), directory, Mock(), Mock(), "", flight_feed=channel)
     panel.timer.stop()
     panel.prefs = panel.prefs.model_copy(update={"assistant": profile, "animations": False})
@@ -304,9 +304,9 @@ def exercise(scenario, profile, directory):
             finally:
                 clock.doCleanups()
 
-        elif scenario == "stream":
+        elif scenario in ("stream", "scheduled"):
             from terminal_stream import stream
-            stream(panel, feed)
+            stream(panel, feed, scheduled=scenario == "scheduled")
 
         elif scenario == "science":
             from test_edgpt_science import cockpit, example

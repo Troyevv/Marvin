@@ -26,7 +26,7 @@ def distribution(values):
             for p in (50,95,99,100)}
 
 
-def stream(panel, feed):
+def stream(panel, feed, *, scheduled=False):
     terminal, field = panel.terminal, panel.flight_host.field
     sample = cockpit.Flight()
     sample.setUp()
@@ -65,6 +65,13 @@ def stream(panel, feed):
         publish(module)
         wait_for(lambda: field.isVisible() and terminal.latencies)
         terminal.latencies.clear()
+        # Independently time-box the two scenarios. Each exercises a real
+        # watchdog interval and starts with its own clean sampler and feed.
+        if scheduled:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                stats = live_loop(sample, terminal, field, pool, wait_for)
+            print(json.dumps(stats), flush=True)
+            return
         before = process.memory_info().rss
         cpu = time.process_time()
         start = time.monotonic()
@@ -95,7 +102,6 @@ def stream(panel, feed):
             pool.submit(advance, 501, Flags=0).result()
             wait_for(lambda: terminal.packet.get("quality") == "invalid")
             assert field.isVisible()
-            stats["scheduled"] = live_loop(sample, terminal, field, pool, wait_for)
             print(json.dumps(stats), flush=True)
             sample.append(("Shutdown", {}))
             publish(module)
