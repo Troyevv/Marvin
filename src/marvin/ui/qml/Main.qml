@@ -281,6 +281,8 @@ ApplicationWindow {
         firstExposure = false;
         booting = false;
         if (dest !== "modules" || module !== "dot") initiativePendingOnly = false;
+        if (dest !== page || (module || "") !== moduleId)
+            panel.pageChanged(dest);
         listFilter = (dest === "tasks" || dest === "modules") ? tab || 0 : 0;
         moduleId = module || "";
         if (dest === "settings")
@@ -604,6 +606,7 @@ ApplicationWindow {
                                 height: pageArea.height
                                 x: -aperture.x; y: -aperture.y
                                 function enter() {
+                                    panel.loaderReady();
                                     if (!passage.moving && Theme.motion(pageView,true)) pageEnter.restart();
                                 }
                                 transform: Translate { id: pageOffset }

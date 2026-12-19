@@ -11,6 +11,10 @@ import pysqlite3 as sql
 
 from .models import Receipt, now
 
+# Installed only by the Windows UI observer. The standalone server package
+# has no dependency on panel diagnostics.
+store_observer = None
+
 
 def __getattr__(name):
     # Preserve the Windows SCHEMAS import without composing its providers on Linux.
@@ -117,8 +121,24 @@ class Store:
             raise
 
     def run(self, fn, *args):
-        with self.lock, self.db:
-            return fn(self.db, *args)
+        observer = store_observer
+        if observer is None:
+            with self.lock, self.db:
+                return fn(self.db, *args)
+        queued = observer.ms()
+        with self.lock:
+            started = observer.ms()
+            outcome = "store"
+            try:
+                with self.db:
+                    return fn(self.db, *args)
+            except sql.OperationalError as exc:
+                if getattr(exc, "sqlite_errorcode", None) in (5, 6) or str(exc) == "database is locked":
+                    outcome = "busy"
+                raise
+            finally:
+                observer.mark("store_lock", queued, end=started)
+                observer.mark(outcome, started)
 
     def reader(self):
         return closing(

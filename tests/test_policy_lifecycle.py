@@ -204,16 +204,22 @@ def check_panel():
         runtime, channel = multiprocessing.Pipe()
         panel = RuntimePanel(channel, access, Path(tmp), Mock(), Mock(), "")
         try:
-            panel.grantPolicy("system_file_read", "always")
+            def edit(name, scope):
+                panel.grantPolicy(name, scope)
+                until = time.monotonic() + 3
+                while panel.access_pending and time.monotonic() < until:
+                    app.processEvents()
+                assert not panel.access_pending and not panel.problem
+            edit("system_file_read", "always")
             request = PanelRequest(version=1,id="a" * 32, deadline=time.monotonic() + 30,
                 grant="system_file_read", epoch=access.require("system_file_read"),
                 payload={"file": "synthetic.txt", "byte_range": "0 + 16"})
             runtime.send_bytes(request.model_dump_json().encode())
             panel.dispatch_capture()
             assert panel.capture_request and panel.capture_request.id == request.id
-            panel.grantPolicy("read", "session")
+            edit("read", "session")
             assert not runtime.poll() and panel.capture_request, "unrelated read revoked a pending file consent"
-            panel.grantPolicy("system_file_read", "denied")
+            edit("system_file_read", "denied")
             assert not panel.capture_request and runtime.poll(), "own revoke did not terminate file consent"
             assert PanelReply.model_validate_json(runtime.recv_bytes()).error == "permission_denied"
 
@@ -230,7 +236,7 @@ def check_panel():
                     store.close()
 
             access.module("dot", True)
-            panel.grantPolicy("dot_image", "always")
+            edit("dot_image", "always")
             request = PanelRequest(version=1, id="c" * 32, deadline=time.monotonic() + 30,
                                    grant="dot_image", epoch=access.require("dot_image"), payload=None)
             runtime.send_bytes(request.model_dump_json().encode())
@@ -238,7 +244,7 @@ def check_panel():
             assert panel.capture_request and panel.capture_request.id == request.id
             asyncio.run(toggle_provider())
             # A normal panel grant edit refreshes its open consent and visible controls.
-            panel.grantPolicy("read", "always")
+            edit("read", "always")
             assert not panel.capture_request and runtime.poll(), "previous Desktop instance authorized Dot pixels"
             assert PanelReply.model_validate_json(runtime.recv_bytes()).error == "permission_denied"
         finally:

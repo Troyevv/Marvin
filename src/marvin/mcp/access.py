@@ -38,6 +38,12 @@ class LocalAccess:
         self.policy_file = profile / "access-policy.json" if profile else None
         ctx = mp.get_context("spawn")
         self.lock = ctx.RLock()
+        # Single panel writer. These one-byte interlocks can only deny access.
+        # Clearing them never substitutes for the locked grant and epoch checks.
+        self.panel_closing = ctx.RawValue("b", False)
+        self.stopping = ctx.RawValue("b", False)
+        self.capture_blocked = ctx.RawValue("b", False)
+        self.revoking = {key: ctx.RawValue("b", False) for key in catalog.owners}
         # A ticket is a runtime-local point in the ordered history of policy changes.
         # It must fit the existing signed SQLite/IPC integer. Start a new range on
         # restart, above legacy small counters; saved operations also undergo recovery.
@@ -206,14 +212,21 @@ class LocalAccess:
             observe_module(self, module, changed)
             return ticket
 
+    def blocked(self, grant):
+        return (self.panel_closing.value or self.stopping.value
+                or (grant == "desktop_capture" and self.capture_blocked.value)
+                or grant not in self.revoking or self.revoking[grant].value)
+
     def require(self, grant: Grant, epoch: int | None = None) -> int:
         """Admit a call now or recheck its original admission watermark for one right.
 
         Several grants can be checked against the same watermark. Each must have
         been continuously available from admission, including at each side effect.
         """
+        if self.blocked(grant):
+            raise ValueError("permission_denied")
         with self.lock:
-            if (grant not in self.live or not self.live[grant].value
+            if (self.blocked(grant) or not self.live[grant].value
                     or not self.enabled(self.catalog.owners[grant])):
                 raise ValueError("permission_denied")
             changed = self.changed_at[grant].value
