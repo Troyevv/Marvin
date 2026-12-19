@@ -155,3 +155,145 @@ jobs:
       - run: uv run --no-sync python tests/panel_stall_probe.py --transport
       - run: uv run --no-sync python -m unittest discover -s tests -p test_ipc_wait.py -v
       - run: uv run --no-sync python -m unittest discover -s tests -p test_responsiveness.py -v
+  stationary:
+    if: contains(github.event.head_commit.message, '[panel-extra]')
+    runs-on: windows-2022
+    timeout-minutes: 24
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      QT_QUICK_BACKEND: software
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          version: '0.13.9'
+      - run: uv sync --locked --python 3.12.14
+      - shell: pwsh
+        run: |
+          $i = 0
+          foreach ($mode in @("off","on","on","off")) {
+            $i++
+            ./ci/analysis-test-account.ps1 -Python (Resolve-Path .venv/Scripts/python.exe) -Arguments @("tests/ui_responsiveness_probe.py","--output","$pwd/audit/$i-$mode","--idle",$mode,"--stationary") -Writable @("$pwd/audit")
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: panel-stationary
+          path: |
+            audit/*/*-ui.jsonl
+            audit/*/*-resources.json
+          retention-days: 7
+  rapid:
+    if: contains(github.event.head_commit.message, '[panel-extra]')
+    runs-on: windows-2022
+    timeout-minutes: 24
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      QT_QUICK_BACKEND: software
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          version: '0.13.9'
+      - run: uv sync --locked --python 3.12.14
+      - shell: pwsh
+        run: |
+          ./ci/analysis-test-account.ps1 -Python (Resolve-Path .venv/Scripts/python.exe) -Arguments @("tests/ui_responsiveness_probe.py","--output","$pwd/audit/fast","--rapid","--seconds","60") -Writable @("$pwd/audit")
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: panel-rapid
+          path: |
+            audit/fast/*-ui.jsonl
+            audit/fast/*-resources.json
+          retention-days: 7
+  startup:
+    if: contains(github.event.head_commit.message, '[panel-extra]')
+    runs-on: windows-2022
+    timeout-minutes: 24
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      QT_QUICK_BACKEND: software
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          version: '0.13.9'
+      - run: uv sync --locked --python 3.12.14
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: bb26daa7448f41bbbe2b98d5f683e3148aad1349
+          path: previous
+          persist-credentials: false
+      - shell: pwsh
+        run: |
+          $failures = 0
+          foreach ($i in 1..4) {
+            foreach ($variant in @("candidate","previous")) {
+              Write-Host "Startup $variant $i"
+              $root = if ($variant -eq "previous") {"$pwd/previous"} else {"$pwd"}
+              try {
+                ./ci/analysis-test-account.ps1 -Python (Resolve-Path .venv/Scripts/python.exe) -Arguments @("tests/backend_soak.py","--output","$pwd/audit/$variant-$i","--seconds","25") -Writable @("$pwd/audit") -Environment @{PYTHONPATH="$root/src"}
+              } catch {
+                $failures++
+                Write-Host "Failed $variant $i"
+                Write-Host $_.Exception.Message
+              }
+            }
+          }
+          if ($failures) { throw "Failed $failures startup controls" }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: panel-startup
+          path: |
+            audit/*/summary.json
+            audit/*/ui-*.jsonl
+            audit/*/samples.jsonl
+          retention-days: 7
+  reverse:
+    if: contains(github.event.head_commit.message, '[panel-extra]')
+    runs-on: windows-2022
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      QT_QUICK_BACKEND: software
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          version: '0.13.9'
+      - run: uv sync --locked --python 3.12.14
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 80c20ad02a10125d7954acd9cf1b32cdf02dfc5b
+          path: reference
+          persist-credentials: false
+      - shell: pwsh
+        run: |
+          $python = (Resolve-Path .venv/Scripts/python.exe)
+          foreach ($sample in @("candidate","reference")) {
+            $root = if ($sample -eq "reference") {"$pwd/reference"} else {"$pwd"}
+            ./ci/analysis-test-account.ps1 -Python $python -Arguments @("tests/ui_responsiveness_probe.py","--output","$pwd/audit/$sample") -Writable @("$pwd/audit") -Environment @{MARVIN_RESPONSIVENESS_ROOT=$root}
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: panel-reverse
+          path: |
+            audit/*/*.png
+            audit/*/*-ui.jsonl
+            audit/*/*-resources.json
+          retention-days: 7

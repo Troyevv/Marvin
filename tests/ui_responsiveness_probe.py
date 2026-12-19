@@ -57,6 +57,11 @@ def install_probe():
         last = [time.perf_counter()]
         if idle:
             log("idle_probe", runtime=os.getppid(), diagnostic=idle)
+            if not self.prefs.animations:
+                def rest():
+                    self.window.go("settings", "", 0)
+                    log("stationary", page=self.window.property("page"))
+                QTimer.singleShot(10000, self, rest)
             def inject():
                 log("pause_begin")
                 time.sleep(.8)
@@ -203,12 +208,58 @@ def install_probe():
                 QTimer.singleShot(950, scroll)
                 QTimer.singleShot(1500, step)
             loaded()
+        def rapid():
+            # Exercise real model replies racing a replacement Loader, then
+            # scroll a full page of the local synthetic job history.
+            route = [("modules", name) for name in ("system", "edgpt", "steam", "dot")]
+            route += [("tasks", ""), ("history", ""), ("overview", "")]
+            route = route * 5 + [("tasks", "")]
+            def switch():
+                page, module = route.pop(0)
+                stamp = time.perf_counter()
+                self.window.go(page, module, 0)
+                log("rapid", page=page, module=module, ms=(time.perf_counter()-stamp)*1000,
+                    pending=len(self.pending), active=len(self.running))
+                if route:
+                    QTimer.singleShot(120, switch)
+                else:
+                    QTimer.singleShot(750, full)
+            def full():
+                if not value("!!mainLoader.item && mainLoader.item.filtered.length === 20"):
+                    if time.perf_counter()-begin < 45:
+                        QTimer.singleShot(100, full)
+                    else:
+                        log("walk_failed", reason="full task page not ready")
+                    return
+                log("full_page", count=20, height=value("scroller.contentHeight"))
+                flick(0)
+            def flick(index):
+                before = value("scroller.contentY")
+                stamp = time.perf_counter()
+                velocity = -2200 if index % 2 == 0 else 2200
+                value(f"(scroller.flick(0,{velocity}),scroller.contentHeight)")
+                def moved():
+                    y = value("scroller.contentY")
+                    if abs(y-before) < 10 and time.perf_counter()-stamp < 1:
+                        QTimer.singleShot(10, moved)
+                        return
+                    log("flick", distance=abs(y-before), ms=(time.perf_counter()-stamp)*1000)
+                    if index < 7:
+                        QTimer.singleShot(800, lambda: flick(index+1))
+                    else:
+                        log("walk_complete", count=36)
+                QTimer.singleShot(10, moved)
+            switch()
+
         # Wait for real initial status, with a finite deadline. Preserve boot sequence.
         def ready():
             if self.snapshot.get("modules") and not self.window.property("booting"):
                 self.window.resize(1920, 1080)
                 log("walk_begin", dpi=self.window.devicePixelRatio(), width=self.window.width(), height=self.window.height())
-                step()
+                if os.environ.get("MARVIN_RESPONSIVENESS_RAPID"):
+                    rapid()
+                else:
+                    step()
             elif time.perf_counter()-begin < 35:
                 QTimer.singleShot(200, ready)
             else:
@@ -221,7 +272,7 @@ if os.environ.get("MARVIN_RESPONSIVENESS_CHILD"):
     install_probe()
 
 
-def run(output, seconds, gpu=False, tail_state="visible", idle=None):
+def run(output, seconds, gpu=False, tail_state="visible", idle=None, rapid=False, stationary=False):
     import psutil
     from PySide6.QtCore import QCoreApplication
     from marvin.core import ipc
@@ -230,7 +281,8 @@ def run(output, seconds, gpu=False, tail_state="visible", idle=None):
     for theme in ("marvin", "covas"):
         profile = output / f"profile-{theme}"
         profile.mkdir()
-        (profile / "appearance.json").write_text(json.dumps(dict(assistant=theme, sound=False, startHidden=False)))
+        (profile / "appearance.json").write_text(json.dumps(dict(assistant=theme, sound=False, startHidden=False,
+                                                                     animations=not stationary)))
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
@@ -238,6 +290,15 @@ def run(output, seconds, gpu=False, tail_state="visible", idle=None):
                    MARVIN_RESPONSIVENESS_ROOT=str(ROOT),
                    MARVIN_RESPONSIVENESS_THEME=theme, MARVIN_QA_PANEL_TRACE=str(output),
                    MARVIN_RESPONSIVENESS_TAIL=tail_state)
+        if rapid:
+            from contextlib import closing
+            from marvin.core.jobs import Jobs
+            from marvin.core.storage import Store
+            with closing(Store(profile, "core")) as store:
+                jobs = Jobs({"core": store}, profile)
+                for n in range(120):
+                    jobs.import_progress(f"{n:032x}", "test", 1, 1, "succeeded")
+            env["MARVIN_RESPONSIVENESS_RAPID"] = "1"
         if idle:
             env["MARVIN_RESPONSIVENESS_IDLE"] = idle
         env.pop("QT_QPA_PLATFORM", None)
@@ -326,6 +387,11 @@ def run(output, seconds, gpu=False, tail_state="visible", idle=None):
             print(theme, idle, [r["episode"] for r in reports], "logical_cpus", psutil.cpu_count())
         else:
             assert any(row["kind"] == "walk_complete" for row in rows)
+            if rapid:
+                assert sum(r["kind"] == "rapid" for r in rows) == 36
+                assert sum(r["kind"] == "flick" and r["distance"] >= 10 for r in rows) == 8
+                since = next(r["at"] for r in rows if r["kind"] == "walk_begin")
+                assert max(r["ms"] for r in rows if r["kind"] == "heartbeat" and r["at"] > since) < 1000
         print(theme, "completed", proc.returncode, flush=True)
 
 
@@ -340,6 +406,11 @@ if __name__ == "__main__":
         parser.add_argument("--seconds", type=int, default=100)
         parser.add_argument("--gpu", action="store_true", help="Sample Windows GPU counters for the audit PIDs")
         parser.add_argument("--tail-state", choices=("visible", "minimized", "hidden"), default="visible")
-        parser.add_argument("--idle", choices=("on", "off"), help="Measure idle and a controlled 800 ms pause")
+        modes = parser.add_mutually_exclusive_group()
+        modes.add_argument("--rapid", action="store_true", help="Fast transitions and a full synthetic task page")
+        modes.add_argument("--idle", choices=("on", "off"), help="Measure idle and a controlled 800 ms pause")
+        parser.add_argument("--stationary", action="store_true", help="Idle on Settings with animations disabled")
         args = parser.parse_args()
-        run(args.output.resolve(), args.seconds, args.gpu, args.tail_state, args.idle)
+        if args.stationary and not args.idle:
+            parser.error("--stationary requires --idle")
+        run(args.output.resolve(), args.seconds, args.gpu, args.tail_state, args.idle, args.rapid, args.stationary)
