@@ -98,7 +98,7 @@ class DecoderTests(unittest.TestCase):
         from marvin.gaming.descriptor import SCHEMA
 
         with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
+            root = Path(d).resolve(strict=True)
             with closing(Store(root, "gaming", schemas={"gaming": (SCHEMA[0], SCHEMA[1][:1])})) as old:
                 old.run(lambda db: db.execute("INSERT INTO installations VALUES('test','old')"))
             with closing(Store(root, "gaming")) as current:
@@ -131,7 +131,7 @@ class DecoderTests(unittest.TestCase):
 
     def test_installations_without_adapter_and_launcher(self):
         with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
+            root = Path(d).resolve(strict=True)
             procs = []
             for n, app, folder in [(0, 392160, "X4"), (1, 111, "Another")]:
                 lib = root / str(n) / "steamapps"
@@ -168,8 +168,8 @@ class DecoderTests(unittest.TestCase):
                 dict(memory=500),
                 dict(schema_version=2),
             ):
-                (Path(d) / "invalid.json").write_text(json.dumps(synthetic() | change))
-                self.assertEqual(load(Path(d))[1], ["invalid.json"])
+                (Path(d).resolve(strict=True) / "invalid.json").write_text(json.dumps(synthetic() | change))
+                self.assertEqual(load(Path(d).resolve(strict=True))[1], ["invalid.json"])
         for key, (lo, hi) in dict(
             compressed=(64, 512), expanded=(256, 3072), memory=(128, 512), timeout=(15, 180)
         ).items():
@@ -186,7 +186,7 @@ class GamingWire(WireHarness):
     async def asyncSetUp(self):
         await super().asyncSetUp()
         self.g = self.registry.modules["gaming"]
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve(strict=True)
         p = self.profile / "gaming-profiles"
         p.mkdir()
         (p / "synthetic.json").write_text(json.dumps(synthetic()))

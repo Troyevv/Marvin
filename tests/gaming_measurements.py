@@ -26,6 +26,9 @@ async def measure(root, idle=600, stress=300):
     from marvin.ui.panel import RuntimePanel
     from test_gaming import save
 
+    # A runner may supply TEMP in DOS 8.3 form. Only normalize our own new fixture,
+    # leaving the product's rejection of path aliases and links unchanged.
+    root = root.resolve(strict=True)
     profile, folder = root / "marvin", root / "saves"
     profile.mkdir()
     folder.mkdir()
