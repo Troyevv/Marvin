@@ -51,14 +51,17 @@ Item {
             props = pets.objects;
             ready = true;
         }
-        current.x = -x;
-        current.y = -y;
+        // The software backend rounds clip edges in logical coordinates.
+        // Include the atlas' transparent gutter so an odd trim at 0.5x
+        // cannot drop the first row of the sprite on a 2x display.
+        current.x = 1 - x;
+        current.y = 1 - y;
         position = pos;
         stations = state;
-        sprite.trimX = dx;
-        sprite.y = dy;
-        sprite.width = w;
-        sprite.height = h;
+        sprite.trimX = dx - 1;
+        sprite.y = dy - 1;
+        sprite.width = w + 2;
+        sprite.height = h + 2;
         paintedFrames++;
         if (next >= 0) {
             const spare = current === first ? second : first;

@@ -159,6 +159,23 @@ class Transitions(unittest.TestCase):
 
 
 class Surface(unittest.TestCase):
+    def test_transparent_gutter(self):
+        # The QML clip includes one extra atlas pixel on all four sides.
+        from PySide6.QtGui import QImage
+        for name in NAMES:
+            pack = load_pack(name)
+            pages = [QImage(str(ASSETS / name / page["file"])) for page in pack["pages"]]
+            for page, x, y, w, h, dx, dy in pack["frames"]:
+                atlas = pages[page]
+                # Include the four corners, guard the outer texture edges.
+                for row in (y-1, y+h):
+                    if 0 <= row < atlas.height():
+                        self.assertFalse(any(atlas.pixel(col, row) >> 24
+                            for col in range(max(0, x-1), min(atlas.width(), x+w+1))), name)
+                for col in (x-1, x+w):
+                    if 0 <= col < atlas.width():
+                        self.assertFalse(any(atlas.pixel(col, row) >> 24 for row in range(y, y+h)), name)
+
     def test_panel(self):
         subprocess.run([sys.executable, str(Path(__file__).with_name("pets_panel.py"))],
                        env=os.environ | {"QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},

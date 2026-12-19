@@ -79,16 +79,22 @@ def matrix(panel, theme):
 def series(panel):
     """Measure visible swaps and resource release on the native scene graph."""
     import psutil
+    from PySide6.QtCore import QEventLoop, QTimer
     from pets_measure import sample, stats
     process = psutil.Process()
     w = panel.window
     w.resize(900, 760)
     stage = visual_item(w, "petSurface")
     swapped = []
+    loop = QEventLoop()
+    deadline = QTimer()
+    deadline.setSingleShot(True)
+    deadline.timeout.connect(loop.quit)
 
     def frame():
         if stage.property("ready"):
             swapped.append(time.perf_counter())
+            loop.quit()
 
     w.frameSwapped.connect(frame, Qt.QueuedConnection)
     cycles = []
@@ -97,13 +103,15 @@ def series(panel):
             elapsed = []
             for index in range(100):
                 name = NAMES[(cycle*100 + index) % len(NAMES)]
+                # Polling with qWait can consume the first swap. Observe
+                # normal presentation without forcing an additional repaint.
+                swapped.clear()
+                deadline.start(4000)
                 start = time.perf_counter()
                 panel.preference("petCharacter", name)
-                wait_for(lambda: stage.property("ready") and panel.pets.selected == name)
-                # The ready flag means decoded. Wait for a subsequent actual swap.
-                swapped.clear()
-                w.update()
-                wait_for(lambda: swapped)
+                loop.exec()
+                deadline.stop()
+                assert swapped and panel.pets.selected == name, name
                 elapsed.append((swapped[0]-start)*1000)
             QTest.qWait(500)
             cycles.append(dict(first_frame_ms=stats(elapsed),
