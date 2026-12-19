@@ -1,0 +1,521 @@
+{
+  "platform": "windows",
+  "renderer": "Direct3D11",
+  "dpi": 1.0,
+  "startup_surface": "window",
+  "marvin-boot": {
+    "seconds": 5.03,
+    "presented_fps": 31.2,
+    "mean_present_interval_ms": 31.52,
+    "cpu_one_core_percent": 105.6,
+    "rss_mib": 442.6,
+    "gpu_engine_percent": 21.64,
+    "painted_frames": 105,
+    "interval_ms": {
+      "p50": 34.16,
+      "p95": 64.12,
+      "p99": 95.26
+    },
+    "intervals_over_25_ms": 104,
+    "estimated_missed_60hz_slots": 198,
+    "sample_count": 156
+  },
+  "marvin-work": {
+    "seconds": 5.0,
+    "presented_fps": 55.2,
+    "mean_present_interval_ms": 18.0,
+    "cpu_one_core_percent": 37.8,
+    "rss_mib": 423.9,
+    "gpu_engine_percent": 19.99,
+    "painted_frames": 278,
+    "interval_ms": {
+      "p50": 3.48,
+      "p95": 62.13,
+      "p99": 63.09
+    },
+    "intervals_over_25_ms": 136,
+    "estimated_missed_60hz_slots": 173,
+    "sample_count": 275
+  },
+  "marvin-idle": {
+    "seconds": 5.02,
+    "presented_fps": 54.4,
+    "mean_present_interval_ms": 18.26,
+    "cpu_one_core_percent": 36.1,
+    "rss_mib": 432.4,
+    "gpu_engine_percent": 19.33,
+    "painted_frames": 273,
+    "interval_ms": {
+      "p50": 2.62,
+      "p95": 62.17,
+      "p99": 63.65
+    },
+    "intervals_over_25_ms": 134,
+    "estimated_missed_60hz_slots": 176,
+    "sample_count": 272
+  },
+  "covas-boot": {
+    "seconds": 5.02,
+    "presented_fps": 29.9,
+    "mean_present_interval_ms": 33.18,
+    "cpu_one_core_percent": 88.5,
+    "rss_mib": 453.1,
+    "gpu_engine_percent": 20.72,
+    "painted_frames": 110,
+    "interval_ms": {
+      "p50": 42.18,
+      "p95": 63.32,
+      "p99": 64.76
+    },
+    "intervals_over_25_ms": 108,
+    "estimated_missed_60hz_slots": 196,
+    "sample_count": 149
+  },
+  "covas-work": {
+    "seconds": 5.0,
+    "presented_fps": 54.4,
+    "mean_present_interval_ms": 18.1,
+    "cpu_one_core_percent": 34.7,
+    "rss_mib": 433.6,
+    "gpu_engine_percent": 19.71,
+    "painted_frames": 274,
+    "interval_ms": {
+      "p50": 1.92,
+      "p95": 62.05,
+      "p99": 63.22
+    },
+    "intervals_over_25_ms": 133,
+    "estimated_missed_60hz_slots": 172,
+    "sample_count": 271
+  },
+  "covas-idle": {
+    "seconds": 5.0,
+    "presented_fps": 54.2,
+    "mean_present_interval_ms": 18.39,
+    "cpu_one_core_percent": 42.8,
+    "rss_mib": 435.6,
+    "gpu_engine_percent": 19.32,
+    "painted_frames": 273,
+    "interval_ms": {
+      "p50": 2.81,
+      "p95": 62.29,
+      "p99": 62.99
+    },
+    "intervals_over_25_ms": 134,
+    "estimated_missed_60hz_slots": 176,
+    "sample_count": 270
+  },
+  "motion-disabled": {
+    "seconds": 5.0,
+    "presented_fps": 0.0,
+    "mean_present_interval_ms": null,
+    "cpu_one_core_percent": 2.5,
+    "rss_mib": 440.0,
+    "gpu_engine_percent": 0.0,
+    "painted_frames": 0,
+    "interval_ms": {
+      "p50": null,
+      "p95": null,
+      "p99": null
+    },
+    "intervals_over_25_ms": 0,
+    "estimated_missed_60hz_slots": 0,
+    "sample_count": 0
+  },
+  "pets": [
+    {
+      "mode": "off",
+      "trial": 1,
+      "seconds": 6.1,
+      "cpu_one_core": [
+        7.807,
+        4.641,
+        3.096,
+        4.686,
+        4.642,
+        20.308
+      ],
+      "gpu_3d": [
+        0.19,
+        3.82,
+        0.0,
+        2.59,
+        0.0,
+        2.92
+      ],
+      "private_mib": 233.066,
+      "heartbeat_delay_ms": {
+        "n": 608,
+        "over250": 0,
+        "over1000": 0,
+        "p50": 0.3528,
+        "p95": 0.7756,
+        "p99": 1.1171,
+        "max": 16.7522
+      },
+      "frame_handler_ms": {
+        "n": 0,
+        "over250": 0,
+        "over1000": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    },
+    {
+      "mode": "pet",
+      "trial": 1,
+      "seconds": 6.1,
+      "cpu_one_core": [
+        4.683,
+        4.643,
+        1.562,
+        34.064,
+        4.686,
+        26.3
+      ],
+      "gpu_3d": [
+        0.39,
+        2.97,
+        0.0,
+        4.87,
+        3.99,
+        6.76
+      ],
+      "private_mib": 256.918,
+      "heartbeat_delay_ms": {
+        "n": 604,
+        "over250": 0,
+        "over1000": 0,
+        "p50": 0.446,
+        "p95": 1.027,
+        "p99": 7.154,
+        "max": 20.1437
+      },
+      "frame_handler_ms": {
+        "n": 33,
+        "over250": 0,
+        "over1000": 0,
+        "p50": 0.1436,
+        "p95": 0.3237,
+        "p99": 0.4459,
+        "max": 0.4459
+      }
+    },
+    {
+      "mode": "waveform",
+      "trial": 1,
+      "seconds": 6.13,
+      "cpu_one_core": [
+        28.116,
+        41.678,
+        54.901,
+        35.809,
+        57.259,
+        34.758
+      ],
+      "gpu_3d": [
+        21.88,
+        22.34,
+        21.49,
+        22.73,
+        20.8,
+        22.31
+      ],
+      "private_mib": 251.902,
+      "heartbeat_delay_ms": {
+        "n": 423,
+        "over250": 0,
+        "over1000": 0,
+        "p50": 0.7172,
+        "p95": 29.9565,
+        "p99": 46.9506,
+        "max": 79.2274
+      },
+      "frame_handler_ms": {
+        "n": 0,
+        "over250": 0,
+        "over1000": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    },
+    {
+      "mode": "off",
+      "trial": 2,
+      "seconds": 6.101,
+      "cpu_one_core": [
+        10.932,
+        3.094,
+        7.739,
+        1.547,
+        26.557,
+        3.095
+      ],
+      "gpu_3d": [
+        3.61,
+        0.0,
+        3.15,
+        0.0,
+        3.06,
+        0.0
+      ],
+      "private_mib": 260.777,
+      "heartbeat_delay_ms": {
+        "n": 606,
+        "over250": 0,
+        "over1000": 0,
+        "p50": 0.233,
+        "p95": 0.7566,
+        "p99": 2.7769,
+        "max": 15.2877
+      },
+      "frame_handler_ms": {
+        "n": 0,
+        "over250": 0,
+        "over1000": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    },
+    {
+      "mode": "pet",
+      "trial": 2,
+      "seconds": 6.101,
+      "cpu_one_core": [
+        9.368,
+        18.568,
+        40.241,
+        28.118,
+        21.869,
+        24.995
+      ],
+      "gpu_3d": [
+        4.04,
+        3.98,
+        6.56,
+        1.89,
+        6.95,
+        2.64
+      ],
+      "private_mib": 295.449,
+      "heartbeat_delay_ms": {
+        "n": 602,
+        "over250": 0,
+        "over1000": 0,
+        "p50": 0.435,
+        "p95": 0.8054,
+        "p99": 11.3949,
+        "max": 18.5755
+      },
+      "frame_handler_ms": {
+        "n": 74,
+        "over250": 0,
+        "over1000": 0,
+        "p50": 0.1378,
+        "p95": 0.4736,
+        "p99": 0.6279,
+        "max": 0.6279
+      }
+    },
+    {
+      "mode": "waveform",
+      "trial": 2,
+      "seconds": 6.11,
+      "cpu_one_core": [
+        46.868,
+        32.793,
+        60.595,
+        24.796,
+        57.228,
+        36.048
+      ],
+      "gpu_3d": [
+        19.61,
+        22.74,
+        20.33,
+        23.04,
+        23.76,
+        22.0
+      ],
+      "private_mib": 280.52,
+      "heartbeat_delay_ms": {
+        "n": 417,
+        "over250": 0,
+        "over1000": 0,
+        "p50": 0.5779,
+        "p95": 39.4874,
+        "p99": 46.8997,
+        "max": 49.0238
+      },
+      "frame_handler_ms": {
+        "n": 0,
+        "over250": 0,
+        "over1000": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    },
+    {
+      "mode": "off",
+      "trial": 3,
+      "seconds": 6.11,
+      "cpu_one_core": [
+        1.547,
+        9.284,
+        3.125,
+        1.562,
+        6.25,
+        4.687
+      ],
+      "gpu_3d": [
+        4.23,
+        3.53,
+        0.0,
+        1.53,
+        1.03,
+        0.0
+      ],
+      "private_mib": 288.09,
+      "heartbeat_delay_ms": {
+        "n": 608,
+        "over250": 0,
+        "over1000": 0,
+        "p50": 0.2687,
+        "p95": 0.7356,
+        "p99": 1.1816,
+        "max": 17.3425
+      },
+      "frame_handler_ms": {
+        "n": 0,
+        "over250": 0,
+        "over1000": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    },
+    {
+      "mode": "pet",
+      "trial": 3,
+      "seconds": 6.101,
+      "cpu_one_core": [
+        9.367,
+        26.56,
+        13.935,
+        32.808,
+        4.684,
+        21.657
+      ],
+      "gpu_3d": [
+        6.4,
+        6.62,
+        4.72,
+        6.06,
+        1.91,
+        6.83
+      ],
+      "private_mib": 318.273,
+      "heartbeat_delay_ms": {
+        "n": 606,
+        "over250": 0,
+        "over1000": 0,
+        "p50": 0.4854,
+        "p95": 0.9663,
+        "p99": 3.3968,
+        "max": 17.8325
+      },
+      "frame_handler_ms": {
+        "n": 75,
+        "over250": 0,
+        "over1000": 0,
+        "p50": 0.1397,
+        "p95": 0.4028,
+        "p99": 0.6376,
+        "max": 0.6376
+      }
+    },
+    {
+      "mode": "waveform",
+      "trial": 3,
+      "seconds": 6.129,
+      "cpu_one_core": [
+        65.573,
+        17.025,
+        56.247,
+        38.19,
+        35.142,
+        54.891
+      ],
+      "gpu_3d": [
+        20.94,
+        25.44,
+        25.2,
+        28.64,
+        24.49,
+        22.77
+      ],
+      "private_mib": 306.281,
+      "heartbeat_delay_ms": {
+        "n": 398,
+        "over250": 0,
+        "over1000": 0,
+        "p50": 0.6887,
+        "p95": 42.3821,
+        "p99": 47.6869,
+        "max": 50.8436
+      },
+      "frame_handler_ms": {
+        "n": 0,
+        "over250": 0,
+        "over1000": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    }
+  ],
+  "overview": {
+    "seconds": 5.0,
+    "presented_fps": 53.8,
+    "mean_present_interval_ms": 18.53,
+    "cpu_one_core_percent": 40.3,
+    "rss_mib": 536.1,
+    "gpu_engine_percent": 23.7,
+    "painted_frames": 270,
+    "interval_ms": {
+      "p50": 5.6,
+      "p95": 61.57,
+      "p99": 62.74
+    },
+    "intervals_over_25_ms": 131,
+    "estimated_missed_60hz_slots": 173,
+    "sample_count": 268
+  },
+  "tray": {
+    "seconds": 5.01,
+    "presented_fps": 0.0,
+    "mean_present_interval_ms": null,
+    "cpu_one_core_percent": 1.6,
+    "rss_mib": 532.4,
+    "gpu_engine_percent": 0.0,
+    "painted_frames": 0,
+    "interval_ms": {
+      "p50": null,
+      "p95": null,
+      "p99": null
+    },
+    "intervals_over_25_ms": 0,
+    "estimated_missed_60hz_slots": 0,
+    "sample_count": 0
+  }
+}

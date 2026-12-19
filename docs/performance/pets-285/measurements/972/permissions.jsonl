@@ -1,0 +1,5 @@
+{"seconds": 0.797, "kind": "responses", "valid": false, "rejected": true}
+{"seconds": 0.97, "kind": "request", "phase": "rest", "reaction": "", "queued": "request"}
+{"seconds": 0.97, "kind": "error", "phase": "rest", "reaction": "", "queued": "error"}
+{"seconds": 0.97, "kind": "request", "phase": "rest", "reaction": "", "queued": "error"}
+{"seconds": 0.97, "kind": "error", "phase": "rest", "reaction": "", "queued": "error"}

@@ -1,0 +1,14 @@
+{"seconds": 0.992, "kind": "request", "phase": "pause", "reaction": "", "queued": "request"}
+{"seconds": 1.031, "kind": "result-source", "source": "message"}
+{"seconds": 1.032, "kind": "result", "phase": "pause", "reaction": "", "queued": "result"}
+{"seconds": 1.848, "kind": "success", "phase": "pause", "reaction": "", "queued": "success"}
+{"seconds": 7.245, "kind": "activity", "activity": "coffee", "beats": 1}
+{"seconds": 7.849, "kind": "request", "phase": "activity", "reaction": "", "queued": "request"}
+{"seconds": 7.849, "kind": "success", "phase": "activity", "reaction": "", "queued": "request"}
+{"seconds": 7.878, "kind": "confirm", "phase": "activity", "reaction": "", "queued": "confirm"}
+{"seconds": 8.549, "kind": "pending", "phase": "reaction", "reaction": "confirm"}
+{"seconds": 8.575, "kind": "result-source", "source": "operation"}
+{"seconds": 8.575, "kind": "result", "phase": "reaction", "reaction": "confirm", "queued": ""}
+{"seconds": 8.614, "kind": "cancelled"}
+{"seconds": 11.61, "kind": "resumed", "activity": "coffee", "beats": 2}
+{"seconds": 11.61, "kind": "ids_verified"}

@@ -1,0 +1,18 @@
+{"seconds": 0.795, "kind": "responses", "valid": true, "rejected": true}
+{"seconds": 0.981, "kind": "request", "phase": "rest", "reaction": "", "queued": "request"}
+{"seconds": 0.981, "kind": "request", "phase": "rest", "reaction": "", "queued": "request"}
+{"seconds": 0.981, "kind": "success", "phase": "rest", "reaction": "", "queued": "success"}
+{"seconds": 0.981, "kind": "error", "phase": "rest", "reaction": "", "queued": "error"}
+{"seconds": 4.181, "kind": "background", "phase": "pause", "reaction": "", "queued": ""}
+{"seconds": 4.181, "kind": "success", "phase": "pause", "reaction": "", "queued": "success"}
+{"seconds": 7.329, "kind": "request", "phase": "pause", "reaction": "", "queued": ""}
+{"seconds": 8.982, "kind": "success", "phase": "travel", "reaction": "", "queued": ""}
+{"seconds": 9.214, "kind": "dnd-queued"}
+{"seconds": 9.34, "kind": "result", "phase": "travel", "reaction": "", "queued": ""}
+{"seconds": 9.449, "kind": "displayed"}
+{"seconds": 12.713, "kind": "request", "phase": "activity", "reaction": "", "queued": "request"}
+{"seconds": 12.714, "kind": "success", "phase": "activity", "reaction": "", "queued": "request"}
+{"seconds": 12.765, "kind": "confirm", "phase": "activity", "reaction": "", "queued": "confirm"}
+{"seconds": 14.865, "kind": "pending"}
+{"seconds": 14.89, "kind": "result", "phase": "reaction", "reaction": "confirm", "queued": ""}
+{"seconds": 16.919, "kind": "cancelled"}
