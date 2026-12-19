@@ -5,11 +5,12 @@ import shutil
 from pathlib import Path
 import queue
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
 import time
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from uuid import uuid4
 
 import psutil
@@ -40,6 +41,12 @@ class LaunchError(ValueError):
 
 class ReturnError(ValueError):
     pass
+
+
+class ReceiptError(ReturnError):
+    def __init__(self, report):
+        super().__init__("Не удалось сохранить отчёт. Повторите проверку возврата.")
+        self.report = report
 
 
 def reopen():
@@ -176,9 +183,21 @@ def _startup(proc):
 def _launch_environment():
     # A probe belongs to one installed update, never to a PR or its return.
     env = os.environ.copy()
-    for key in ("CONTROL_PLANE_API_KEY", "MARVIN_UPDATE_PROBE", "MARVIN_UPDATE_RETURN"):
+    for key in ("CONTROL_PLANE_API_KEY", "MARVIN_UPDATE_PROBE", "MARVIN_UPDATE_RETURN", "MARVIN_PR_RETRY"):
         env.pop(key, None)
     return env
+
+
+@contextmanager
+def window_admission():
+    # The supervisor needs entry.lock again on return. Never wait for its
+    # session.lock under entry.lock, including on the updater side.
+    with ExitStack() as lifetime:
+        with tx.exclusive(tx.WORK / "entry.lock", 5000):
+            if tx.JOURNAL.exists():
+                raise tx.UpdateError("Идёт обновление Marvin")
+            lifetime.enter_context(tx.exclusive(ROOT / "session.lock"))
+        yield
 
 
 def open_window(theme, token):
@@ -189,9 +208,14 @@ def open_window(theme, token):
         if reopen():
             return
         # Pass the capability privately. The return pipe only carries a short status.
-        proc = subprocess.Popen([sys.executable, "-I", "-m", "marvin.pr_testing.window", theme],
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=_launch_environment(),
-                                creationflags=tx.CREATE_FLAGS)
+        # Do not let a paused launch spawn a fresh image after the final scan.
+        # Release entry.lock before the child needs it for its ready reply.
+        with tx.exclusive(tx.WORK / "entry.lock", 5000):
+            if tx.JOURNAL.exists():
+                raise ValueError("Дождитесь завершения обновления Marvin.")
+            proc = subprocess.Popen([sys.executable, "-I", "-m", "marvin.pr_testing.window", theme],
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=_launch_environment(),
+                                    creationflags=tx.CREATE_FLAGS)
         with proc.stdout:
             with proc.stdin:
                 proc.stdin.write(token.encode("ascii"))
@@ -413,10 +437,34 @@ def confirm_product(original=None):
     ipc.request(tx.PROFILE, "open_ui")
 
 
-def restore_product(port, original=None):
+def retry_allowed(token, digest):
+    """Only the failed session's still-running supervisor may request another handoff."""
+    if not digest or not re.fullmatch("[0-9a-f]{64}", digest) or not tx.installed() or not secrets.compare_digest(
+            hashlib.sha256(token.encode("ascii")).hexdigest(), digest):
+        return False
+    try:
+        # psutil.parent checks creation order, excluding a reused parent PID.
+        launcher = psutil.Process().parent()
+        if not launcher or Path(launcher.exe()).resolve() != tx.CURRENT / "Marvin.exe":
+            return False
+        supervisor = launcher.parent()
+        pid, _, _ = QLockFile(str(ROOT / "session.lock")).getLockInfo()
+        return bool(supervisor and supervisor.pid == pid
+                    and Path(supervisor.exe()).resolve() == INSTALLED_PYTHON / "pythonw.exe"
+                    and supervisor.cmdline()[1:4] == ["-I", "-m", "marvin.pr_testing.window"]
+                    and _launch_identity(pid) == _launch_identity(os.getpid())
+                    and supervisor.is_running())
+    except (OSError, ValueError, TypeError, RuntimeError, psutil.Error):
+        return False
+
+
+def restore_product(port, original=None, retry_token=None):
     if original is not None and _launch_identity(os.getpid()) != original:
         raise ReturnError("Изменились права переключателя. Откройте штатный ярлык Marvin.")
-    launch_product(port)
+    if retry_token:
+        launch_product(port, retry_token)
+    else:
+        launch_product(port)
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         try:
@@ -445,6 +493,7 @@ def run_session(first, incoming, token, notify):
     stopped = ROOT / (session_id + ".stopped")
     result = "Возврат по запросу"
     restored = False
+    failed = False
     try:
         notify("Завершение работы продуктового Marvin")
         state = ipc.request(tx.PROFILE, "pr_handoff", panel_token=token, session=session_id)
@@ -479,6 +528,7 @@ def run_session(first, incoming, token, notify):
                     if current:
                         offline = local_only(current[1])
     except Exception as exc:
+        failed = True
         result = str(exc) if isinstance(exc, StorageError) else type(exc).__name__
         raise
     finally:
@@ -488,7 +538,10 @@ def run_session(first, incoming, token, notify):
             ACTIVE.unlink(missing_ok=True)
         try:
             notify("Возврат к рабочей версии")
-            restore_product(port, original)
+            if failed and original is not None and stopped.is_file():
+                restore_product(port, original, token)
+            else:
+                restore_product(port, original)
             restored = True
         except Exception as exc:
             result = "Возврат пока не подтверждён. Откройте штатный ярлык Marvin и повторите проверку."
@@ -496,9 +549,18 @@ def run_session(first, incoming, token, notify):
         finally:
             stopped.unlink(missing_ok=True)
             RETURN.unlink(missing_ok=True)
-            tx.write(REPORT, dict(builds=history, result=result, product_ready=restored))
+            report = dict(builds=history, result=result, product_ready=restored)
+            try:
+                tx.write(REPORT, report)
+            except OSError as exc:
+                raise ReceiptError(report) from exc
 
 
-def launch_product(port):
+def launch_product(port, retry_token=None):
+    env = _launch_environment()
+    if retry_token:
+        # A verifier, never the old panel capability. Consumed only by the
+        # restored runtime, never passed to a candidate or written to disk.
+        env["MARVIN_PR_RETRY"] = hashlib.sha256(retry_token.encode("ascii")).hexdigest()
     subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)], cwd=tx.CURRENT,
-                     env=_launch_environment(), creationflags=tx.CREATE_FLAGS)
+                     env=env, creationflags=tx.CREATE_FLAGS)

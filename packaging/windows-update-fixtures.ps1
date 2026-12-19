@@ -1,4 +1,4 @@
-# Prepare five independently versioned, signed QA releases in order.
+# Prepare seven independently versioned, signed QA releases in order.
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 # An installed client may have a uv-cache hard link to a mapped native DLL.
@@ -8,7 +8,7 @@ $revision = git rev-parse HEAD
 $lab = $env:MARVIN_QA_RELEASES
 $proof = $env:MARVIN_QA_EVIDENCE
 $python = (Resolve-Path .venv/Scripts/python.exe).Path
-$versions = @('v0.1.0-preview.31', 'v0.1.0', 'v0.1.1-preview.1', 'v0.1.1-preview.2', 'v0.1.2')
+$versions = @('v0.1.0-preview.31', 'v0.1.0', 'v0.1.1-preview.1', 'v0.1.1-preview.2', 'v0.1.2', 'v0.1.143', 'v0.1.146')
 $stableEngine = '1.2.158'
 $stableBuild = $null
 try {
@@ -26,7 +26,7 @@ try {
     }
     $env:MARVIN_SIGNING_KEY = & $python -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"
     $key = & $python -c "import os,base64;from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as K;print(base64.b64encode(K.from_private_bytes(base64.b64decode(os.environ['MARVIN_SIGNING_KEY'])).public_key().public_bytes_raw()).decode())"
-    foreach ($n in 1..5) {
+    foreach ($n in 1..7) {
         $version = $versions[$n-1]
         $engineVersion = if ($n -in @(2, 5)) { $stableEngine } else { '1.2.161' }
         $bundle = Join-Path $lab "bundle-$n"
@@ -42,6 +42,16 @@ try {
             New-Item -Type Directory $bundle | Out-Null
             tar.exe -xf $zip -C $bundle
             $bundleRevision = (Get-Content "$bundle/REVISION.txt" -Raw).Trim()
+        } elseif ($n -eq 6) {
+            $zip = Join-Path $lab 'stable143.zip'
+            Invoke-WebRequest "https://github.com/Troyevv/Marvin/releases/download/$version/Marvin-$version-Windows-x64.zip" -OutFile $zip
+            if ((Get-FileHash $zip -Algorithm SHA256).Hash -ine '8e89530372198db0307d3f039150563768d263872a10ebad6cd99a5bd17f681f') {
+                throw 'Unexpected v0.1.143 bundle'
+            }
+            New-Item -ItemType Directory $bundle | Out-Null
+            tar.exe -xf $zip -C $bundle
+            $bundleRevision = (Get-Content "$bundle/REVISION.txt" -Raw).Trim()
+            if ($bundleRevision -cne '1f318cb8a88ad209d766f629fb0019a27e903d9a') { throw 'Unexpected .143 revision' }
         } elseif ($n -eq 2) {
             Wait-Job $stableBuild | Out-Null
             $output = @(Receive-Job $stableBuild -ErrorAction Stop)

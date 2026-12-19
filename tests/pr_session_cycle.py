@@ -213,12 +213,30 @@ def window_probe():
 
     def observe(panel, text):
         display(panel, text)
-        if not panel.loading:
+        if not panel.loading and not panel.ended and not panel.launchFailed:
             tx.write(tx.DATA / "probe.json", dict(note=text))
-            QCoreApplication.quit()
+            if os.environ.get("TEST_PR_RETURN") == "failure":
+                panel.running = True
+                panel.finish(("Ошибка запуска", True, True))
+                def check():
+                    assert panel.launchFailed and not panel.complete and panel.diagnostic
+                    assert (window.session.ROOT / "session.lock").exists()
+                    tx.write(tx.DATA / "probe.json", dict(note="retry"))
+                    window.QApplication.topLevelWindows()[0].close()
+                window.QTimer.singleShot(4600, check)
+            elif os.environ.get("TEST_PR_RETURN"):
+                window.QApplication.topLevelWindows()[0].showMinimized()
+                panel.running = True
+                panel.finish(("Рабочий Marvin запущен.", True, False))
+            else:
+                QCoreApplication.quit()
 
     window.Acceptance.display = observe
-    window.main()
+    if os.environ.get("TEST_PR_RETURN") == "failure":
+        with patch.object(window.psutil.Process, "is_running", return_value=False):
+            window.main()
+    else:
+        window.main()
 
 
 if __name__ == '__main__':

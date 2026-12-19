@@ -404,6 +404,7 @@ class AcceptanceTest(unittest.TestCase):
 
         with (patch.multiple(session, ROOT=self.root, RETURN=self.root/"return"),
               patch.object(tx, "installed", return_value=True),
+              patch.object(tx, "WORK", self.root),
               patch.object(window, "QApplication") as app,
               patch.object(window, "QTimer"), patch.object(window, "QQmlApplicationEngine") as engine,
               patch.object(window.sys, "stdin", buffer=io.BytesIO(b"0"*64)),
@@ -473,12 +474,36 @@ class AcceptanceTest(unittest.TestCase):
                     session.cleanup(path)
                     self.assertTrue((path / "1").exists())
 
+    def test_minimized_supervisor_releases_lock_after_return(self):
+        self.run_window("success")
+
+    def test_launch_error_survives_parent_loss_until_closed(self):
+        self.run_window("failure")
+        self.assertEqual(tx.read(self.root / "Marvin/probe.json")["note"], "retry")
+
+    def run_window(self, result_mode):
+        import subprocess
+        import sys
+
+        root = self.root / "Marvin/pr-testing"
+        root.mkdir(parents=True)
+        (root.parent / "updates").mkdir()
+        script = Path(__file__).with_name("pr_session_cycle.py")
+        result = subprocess.run([sys.executable, str(script), "marvin"], input=b"0"*64,
+                                env=dict(os.environ, LOCALAPPDATA=str(self.root), TEST_PR_RETURN=result_mode,
+                                         QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software"),
+                                capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), b"ready")
+        self.assertFalse((root / "session.lock").exists())
+
     def test_real_pr_window_survives_stale_session_and_reopens(self):
         import subprocess
         import sys
 
         root = self.root / "Marvin/pr-testing"
         root.mkdir(parents=True)
+        (root.parent / "updates").mkdir()
         old = root / "session-ya0qzn47"
         (old / "2/python").mkdir(parents=True)
         binary = old / "2/Marvin.exe"
@@ -521,6 +546,7 @@ class AcceptanceTest(unittest.TestCase):
             child.communicate(timeout=10)
 
     def test_child_exit_before_window_is_visible_to_panel(self):
+        self.enterContext(patch.object(tx, "WORK", self.root))
         with (patch.object(tx, "installed", return_value=True),
               patch.object(session, "ROOT", self.root),
               patch.object(session.subprocess, "Popen") as start):
@@ -628,3 +654,66 @@ class AcceptanceTest(unittest.TestCase):
         for scenario in ([], ['--crash']):
             with self.subTest(scenario=scenario):
                 subprocess.run([sys.executable, str(script), *scenario], check=True, timeout=180)
+
+
+class ReturnCompletion(unittest.TestCase):
+    def test_failed_receipt_retries_the_current_result(self):
+        from marvin.pr_testing.window import Acceptance
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(session, "REPORT", root / "acceptance.json"))
+        tx.write(session.REPORT, dict(builds=[{"pr": 1}]))
+        panel = Acceptance("token", "marvin", root)
+        self.addCleanup(panel.review.close)
+        close = Mock()
+        panel.closeRequested.connect(close)
+        panel.finish((session.ReceiptError(dict(builds=[{"pr": 281}], product_ready=True)), False, True))
+        close.assert_not_called()
+        with patch.object(session, "confirm_product"), patch.object(panel, "background", side_effect=lambda fn: fn()):
+            panel.retryReturn()
+        self.assertEqual(tx.read(session.REPORT)["builds"], [{"pr": 281}])
+        close.assert_called_once()
+
+    def test_wait_for_last_review_save_and_retry(self):
+        from marvin.pr_testing.window import Acceptance
+        app = QCoreApplication.instance() or QCoreApplication([])
+        self.assertIsNotNone(app)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        panel = Acceptance("token", "marvin", root)
+        self.addCleanup(panel.review.close)
+        close = Mock()
+        panel.closeRequested.connect(close)
+        panel.running = True
+        panel.review.pending[281] = 2
+        panel.review.writing.update({1, 2})
+        panel.review.saved(281, 1, True)
+        panel.finish(("Возврат", False, True))
+        panel.review.saved(281, 2, False)
+        close.assert_not_called()
+        panel.review.writing.add(2)
+        with patch.object(session, "confirm_product"), patch.object(session, "REPORT", root/"acceptance.json"), \
+                patch.object(panel, "background", side_effect=lambda fn: fn()):
+            tx.write(session.REPORT, dict(product_ready=False, builds=[]))
+            panel.retryReturn()
+            self.assertTrue(tx.read(session.REPORT)["product_ready"])
+        close.assert_not_called()
+        panel.review.saved(281, 2, True)
+        close.assert_called_once()
+
+    def test_only_success_closes_after_delayed_save(self):
+        from marvin.pr_testing.window import Acceptance
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for restored, error in ((True, False), (True, True), (False, True)):
+            with self.subTest(restored=restored, error=error):
+                panel = Acceptance("token", "marvin", root)
+                close = Mock()
+                panel.closeRequested.connect(close)
+                panel.review.pending[281] = 1
+                panel.review.writing.add(1)
+                panel.finish(("Результат", restored, error))
+                close.assert_not_called()
+                panel.review.saved(281, 1, True)
+                self.assertEqual(close.call_count, int(restored and not error))
+                self.assertEqual(panel.launchFailed, restored and error)
+                self.assertEqual(panel.complete, not panel.launchFailed)
+                self.assertEqual(panel.unconfirmed, not restored)
+                panel.review.close()

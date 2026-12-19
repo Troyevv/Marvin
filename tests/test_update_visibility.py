@@ -152,6 +152,82 @@ progress.main()
             self.assertEqual(args[7], "42.5")
             self.assertEqual(tx.read(journal), dict(phase="apply"))
 
+    def test_return_reader_never_opens_during_replace_and_retries_without_an_event(self):
+        from marvin.updates import panel_receipt
+        from marvin.updates.progress import Progress
+
+        path = self.root / "panel-return.json"
+        viewer = Progress("marvin", "returning", dict(target="v2", receipt=str(path)))
+        callbacks = []
+        move = tx.move
+
+        def publishing(*args, **kwargs):
+            move(*args, **kwargs)
+            with self.assertRaises(BlockingIOError):
+                panel_receipt.read(path)
+            viewer.check_return()
+            viewer.check_return()
+            self.assertFalse(viewer.mayClose())
+
+        with patch.object(tx, "move", publishing), patch("marvin.updates.progress.QTimer") as timer:
+            timer.singleShot.side_effect = lambda ms, fn: callbacks.append(fn)
+            panel_receipt.publish(path, dict(version="v2", state="visible"))
+            retry, = callbacks
+            callbacks.clear()
+            with patch.object(Path, "read_bytes", side_effect=PermissionError(13, "sharing")):
+                retry()
+            self.assertFalse(viewer.mayClose())
+            retry, = callbacks
+            retry()
+            self.assertTrue(viewer.mayClose())
+        self.assertFalse(path.with_suffix(".lock").exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows sharing violation")
+    def test_return_recovers_from_real_access_denial_without_a_second_notification(self):
+        import win32con
+        import win32file
+        from marvin.updates.progress import Progress
+
+        path = self.root / "panel-return.json"
+        viewer = Progress("marvin", "returning", dict(target="v1", receipt=str(path)))
+        tx.write(path, dict(version="v1", state="visible"))
+        handle = win32file.CreateFile(str(path), win32con.GENERIC_READ, 0, None,
+                                      win32con.OPEN_EXISTING, win32con.FILE_ATTRIBUTE_NORMAL, None)
+        try:
+            with self.assertRaises(PermissionError):
+                tx.read(path)
+            with patch("marvin.updates.progress.QTimer") as timer:
+                viewer.check_return()
+                timer.singleShot.assert_called_once()
+                self.assertFalse(viewer.mayClose())
+        finally:
+            handle.Close()
+        timer.singleShot.call_args.args[1]()
+        self.assertTrue(viewer.mayClose())
+
+    @unittest.skipUnless(os.name == "nt", "Windows sharing violation")
+    def test_old_reader_holds_receipt_during_deferred_to_visible(self):
+        from marvin.updates import panel_receipt
+
+        path = self.root / "panel-return.json"
+        tx.write(path, dict(pid=4752, version="v1", state="deferred"))
+        with path.open("rb") as old, patch.object(panel_receipt.time, "sleep", side_effect=lambda _: old.close()) as retry:
+            panel_receipt.publish(path, dict(pid=4752, version="v1", state="visible"))
+            retry.assert_called_once()
+        self.assertEqual(panel_receipt.read(path)["state"], "visible")
+
+    def test_permanent_panel_write_denial_is_not_success(self):
+        from marvin.updates import panel_receipt
+
+        path = self.root / "panel-return.json"
+        error = PermissionError(13, "access denied")
+        error.winerror = 5
+        with patch.object(tx, "write", side_effect=error) as write, patch.object(panel_receipt.time, "sleep"):
+            with self.assertRaises(PermissionError):
+                panel_receipt.publish(path, dict(state="visible"))
+            self.assertEqual(write.call_count, 5)
+        self.assertFalse(path.exists() or path.with_suffix(".lock").exists())
+
     def test_only_new_matching_receipt_finishes_viewer(self):
         from marvin.updates.progress import Progress
 
