@@ -20,7 +20,7 @@ from marvin.core.storage import Store
 from marvin.core.component import MSI_SHA256
 from marvin.core.catalog import CATALOG
 from marvin.mcp.policy import PolicyFiles
-from marvin.updates import transaction as tx
+from marvin.updates import panel_receipt, transaction as tx
 from marvin.updates.feed import digest
 
 
@@ -451,6 +451,14 @@ def legacy_transition(packages, status, check_profile):
         check_profile()
 
 
+def read_panel(receipt):
+    try:
+        return panel_receipt.read(receipt)
+    except (BlockingIOError, PermissionError) as error:
+        # Keep the existing poll deadline and require visible.
+        raise RuntimeError(f"Panel receipt busy: {error}") from error
+
+
 def main():
     app = QCoreApplication([])
     from win32com.shell import shell, shellcon
@@ -739,9 +747,7 @@ def main():
                 nonlocal last_panel
                 current = status(allow_error=should_fail)
                 receipt = tx.WORK / "panel-return.json"
-                if not receipt.is_file():
-                    return False
-                panel = tx.read(receipt)
+                panel = read_panel(receipt)
                 observed = (current["ui_pid"], expected, panel["pid"], panel["version"], panel["state"])
                 if last_panel != observed:
                     print("Panel return expected/observed", observed, flush=True)
@@ -846,7 +852,11 @@ def main():
             pass
         ipc.request(dev, "shutdown")
         dev_runtime.wait(timeout=30)
-        for p in (tx.WORK / "error.json", tx.JOURNAL, tx.WORK / "result.json", tx.WORK / "panel-return.json",
+        receipt = tx.WORK / "panel-return.json"
+        if receipt.exists():
+            panel = wait("collect panel receipt", lambda: read_panel(receipt), 5)
+            (evidence / receipt.name).write_text(json.dumps(panel), encoding="utf-8")
+        for p in (tx.WORK / "error.json", tx.JOURNAL, tx.WORK / "result.json",
                   tx.PROFILE / "runtime.log", tx.DATA / "launcher.log"):
             if p.exists():
                 shutil.copy(p, evidence)
