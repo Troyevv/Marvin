@@ -25,7 +25,7 @@ DOMAIN_TESTS = {
     "steam": {"test_steam", "test_steam_stabilization", "test_steam_performance_data", "test_steam_user_experience"},
     "media": {"test_media", "test_media_ui"},
     "server": set(),  # Discovered in tests/server against the separate Linux wheel.
-    "edgpt": {"test_edgpt", "test_edgpt_queries", "test_edgpt_engineering", "test_game_projections", "test_edgpt_cockpit",
+    "edgpt": {"test_edgpt", "test_edgpt_queries", "test_edgpt_engineering", "test_edgpt_continuity", "test_game_projections", "test_edgpt_cockpit",
               "test_edgpt_session_events", "test_edgpt_stations", "test_edgpt_atlas", "test_edgpt_library", "test_edgpt_science", "test_edgpt_surface", "test_edgpt_expedition", "test_flight_state", "test_flight_host", "test_flight_input",
               "test_flight_hotkey_settings"},
     "system": {"test_system_commands", "test_system_diagnostics", "test_system_files", "test_system_lifecycle", "test_system_scan_cost",

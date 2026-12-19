@@ -73,6 +73,8 @@ def environment(data):
 def identify(ctx, data, generation, offset, filename):
     event = field(data, "event")
     fid = field(data, "FID")
+    if event == "ClearSavedGame" and not fid:
+        fid = ctx.get("commander")
     anchor = f"{generation}:{offset}"
     if event == "Fileheader":
         world = (

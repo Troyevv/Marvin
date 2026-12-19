@@ -120,11 +120,18 @@ def ships(e, d):
         e.save_pilot()
     if a in {"ShipyardSell", "SellShipOnRebuy"} and (sold := identifier(d.get("SellShipID", d.get("ShipID")))):
         e.remove("fleet", key=sold)
-    if a == "StoredShips" and all(
-        isinstance(d.get(k), list) for k in ("ShipsHere", "ShipsRemote")
-    ):
-        e.remove("fleet")
-        e.put("fleet_snapshot", {"count": len(d["ShipsHere"]) + len(d["ShipsRemote"])})
+    if a == "StoredShips":
+        groups = ("ShipsHere", "ShipsRemote")
+        observed = [ship for group in groups for ship in records(d, group)]
+        keys = {identifier(ship.get("ShipID")) for ship in observed}
+        complete = (all(isinstance(d.get(k), list) for k in groups)
+                    and None not in keys and "" not in keys
+                    and len(keys) == len(d["ShipsHere"]) + len(d["ShipsRemote"]))
+        # An incomplete list is positive evidence only, never evidence of sale.
+        if complete:
+            e.remove("fleet")
+        e.put("fleet_snapshot", {"count": len(keys - {None, ""})},
+              quality="known" if complete else "partial")
         for group in ("ShipsHere", "ShipsRemote"):
             for ship in records(d, group):
                 info = select(
@@ -133,7 +140,8 @@ def ships(e, d):
                 )
                 if group == "ShipsHere":
                     info.update(select(d, "StarSystem MarketID StationName"))
-                e.put("fleet", info, key=identifier(ship.get("ShipID")))
+                if key := identifier(ship.get("ShipID")):
+                    e.put("fleet", info, key=key)
     elif a == "StoredModules" and isinstance(d.get("Items"), list):
         e.remove("stored_modules")
         e.put("storage_snapshot", {"count": len(d["Items"])})
@@ -157,8 +165,13 @@ def ships(e, d):
     if target is None:
         return
     if a == "Loadout" and isinstance(d.get("Modules"), list):
-        e.remove("modules", target)
         modules = [select(m, MODULE_FIELDS) for m in records(d, "Modules")]
+        for m in modules:
+            if m.get("Engineering") and m.get("Slot"):
+                old = e.get("modules", target, identifier(m["Slot"]))
+                if old.get("Item") == m.get("Item"):
+                    retain_effect(m["Engineering"], old)
+        e.remove("modules", target)
         for m in modules:
             e.put("modules", m, target, identifier(m.get("Slot")))
         e.record(
@@ -232,16 +245,26 @@ def ships(e, d):
         )
 
 
+def retain_effect(info, old):
+    previous = old.get("Engineering") or {}
+    blueprint = info.get("BlueprintName")
+    if (blueprint and blueprint == previous.get("BlueprintName")
+            and "ExperimentalEffect" not in info and previous.get("ExperimentalEffect")):
+        info.update(select(previous, "ExperimentalEffect ExperimentalEffect_Localised"))
+
+
 def engineering(e, d):
     if e.action == "EngineerProgress":
         engineers = records(d, "Engineers") if "Engineers" in d else [d]
-        if isinstance(d.get("Engineers"), list):
+        snapshot = isinstance(d.get("Engineers"), list)
+        if snapshot:
             e.remove("engineers")
         for person in engineers:
             e.put(
                 "engineers",
                 select(person, "Engineer EngineerID Progress Rank RankProgress"),
                 key=identifier(person.get("EngineerID", person.get("Engineer"))),
+                merge=not snapshot,
             )
     elif e.action in {"EngineerCraft", "EngineerLegacyConvert"}:
         if d.get("IsPreview", False) is not False:
@@ -265,10 +288,10 @@ def engineering(e, d):
                     "partial",
                 )
             else:
-                previous = old.get("Engineering") or {}
-                if (previous.get("BlueprintName") == info.get("BlueprintName")
-                        and "ExperimentalEffect" not in info and previous.get("ExperimentalEffect")):
-                    info = {**info, **select(previous, "ExperimentalEffect ExperimentalEffect_Localised")}
+                applied = info.get("ApplyExperimentalEffect")
+                if isinstance(applied, str) and applied:
+                    info.setdefault("ExperimentalEffect", applied)
+                retain_effect(info, old)
                 e.put("modules", {"Engineering": info}, e.ship, slot, merge=True)
             e.record("configuration", info, e.ship)
 
