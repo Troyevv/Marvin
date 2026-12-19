@@ -5,7 +5,7 @@ from collections import defaultdict
 
 from .flight_state import digest
 from .game import wire
-from .surface import reading
+from .surface import measure, reading
 
 
 def forecast(rows, total):
@@ -109,9 +109,15 @@ def live(game, db, control, session, context, now):
     body = next((b for b in bodies if b["body_id"] == active[0]), None)
     if not body:
         return None
-    scope = digest([context, summary["system_address"], active[0]])
-    packet = reading(db, body, active[1], control["revision"], now, scope)
-    packet.update(context=context, address=summary["system_address"], revision=str(control["revision"]))
+    measurement = measure(db, body, active[1], control["revision"], now)
+    return instrument(body, active[1], control["revision"], context, measurement)
+
+
+def instrument(body, samples, revision, context, measurement):
+    address = body["system_address"]
+    scope = digest([context, address, body["body_id"]])
+    packet = reading(body, samples, scope, measurement)
+    packet.update(context=context, address=address, revision=str(revision))
     return packet
 
 

@@ -84,7 +84,7 @@ class Terminal(QObject):
         self.stage, self.sort, self.results = "plan", "distance", "sets"
         self.all = False
         self.loaded = False
-        self.version = self.revision = None
+        self.version = self.revision = self.options_scope = None
         self.generation = 0
         self.system, self.rows, self.options = {}, [], []
         self.ledger, self.history = {}, []
@@ -161,7 +161,7 @@ class Terminal(QObject):
         if self.last_context != scope:
             self.last_context = scope
             self.context, self.address = scope
-            self.version = self.revision = None
+            self.version = self.revision = self.options_scope = None
             self.generation += 1
             self.bid = self.key = ""
             self.stage = "plan"
@@ -328,6 +328,7 @@ class Terminal(QObject):
                     self.present()
             elif view == "signals":
                 self.options = reply["rows"]
+                self.options_scope = self.bid, self.revision
                 if self.resume_token:
                     self.key = next((c["key"] for g in self.options for c in g["choices"]
                                      if c.get("species")==self.resume_token), "")
@@ -378,13 +379,14 @@ class Terminal(QObject):
             self.tiles = visible
             self.planetsChanged.emit()
         signals = []
-        for g in self.options:
+        for g in self.options if self.options_scope == (self.bid, self.revision) else ():
             chosen = next((c for c in g["choices"] if c["key"] == self.key), g["choices"][0])
             signals.append(dict(chosen, skipped=g["group_id"] in body.get("skipped_genera", []),
                                 alternates=[c for c in g["choices"] if c != chosen]))
         active = next((s for s in signals if s.get("attempt") == self.packet.get("cycle_id") and self.packet), {})
         current = next((s for s in signals if s["key"] == self.key), active or (signals[0] if signals else {}))
-        self.key = current.get("key","")
+        if signals:
+            self.key = current.get("key","")
         mode = "ready" if rows or self.stage in ("history","results") else "empty"
         history = self.stage == "history" or self.results == "journal"
         ledger = self.ledger if self.stage in ("results", "history") else {}
@@ -404,7 +406,7 @@ class Terminal(QObject):
         elif stage in ("results", "history"):
             self.request("journal" if stage == "history" else self.results)
         else:
-            if self.bid and self.model.get("selected", {}).get("id") != self.bid:
+            if self.bid and self.options_scope != (self.bid, self.revision):
                 self.request("signals")
             else:
                 self.present()

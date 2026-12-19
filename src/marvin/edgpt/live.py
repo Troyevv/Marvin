@@ -394,13 +394,13 @@ class Cockpit:
                 or cmd.after < c["replay_revision"]
                 or cmd.after > c["revision"],
             )
-            summary, bodies, _ = game.science(db, c, scope, session["id"], now)
-            research = science.cockpit(summary, bodies)
-            result["flight"]["science"] = research
-            if (not getattr(self.module, "flight_feed", None) and result["flight"]["active"]
-                    and research.get("surface_body")):
-                result["flight"]["exobiology"] = terminal.live(
-                    game, db, c, session, result["flight"]["context"], now)
+            fallback = not getattr(self.module, "flight_feed", None) and result["flight"]["active"]
+            summary, bodies, _ = game.science(db, c, scope, session["id"], now,
+                                             field_context=result["flight"]["context"] if fallback else None)
+            for body in bodies:
+                if "field" in body:
+                    result["flight"]["exobiology"] = body.pop("field")
+            result["flight"]["science"] = research = science.cockpit(summary, bodies)
             # Status snapshots alone never require a new expedition read.
             result["flight"]["journal_key"] = f"{session['last_seq']}/{c['replay_revision']}"
             if cmd.dashboard:

@@ -12,7 +12,7 @@ import json
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Property, QPoint, QPointF, QUrl, Signal, Slot, Qt, qInstallMessageHandler, QCoreApplication, QEvent
+from PySide6.QtCore import QMetaObject, QObject, Property, QPoint, QPointF, QUrl, Signal, Slot, Qt, qInstallMessageHandler, QCoreApplication, QEvent
 from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QSignalSpy, QTest
@@ -593,21 +593,27 @@ def capture(profile, output):
                 assert picture.property("source").isEmpty() and not picture.isVisible()
             for index, row in enumerate(rows):
                 if index:
-                    click(command,"terminalNextFrame")
+                    # Mouse hit testing is exercised above. Avoid sending a
+                    # pointer through an exiting popup during the catalogue sweep.
+                    button = item(command, "terminalNextFrame")
+                    assert button.isVisible() and button.isEnabled()
+                    assert QMetaObject.invokeMethod(button, "click", Qt.DirectConnection)
                 for _ in range(150):
                     QTest.qWait(20)
                     if picture.property("ready") and picture.property("source").fileName()==row["file"]:
                         break
                 assert picture.isVisible() and picture.property("ready")
-                assert picture.property("source").isLocalFile() and picture.property("source").fileName()==row["file"]
+                source = picture.property("source")
+                assert source.isLocalFile() and source.fileName() == row["file"], (
+                    species["name"], index, row["file"], source.fileName())
                 credit = item(command, "photoCredit")
                 assert not credit.property("truncated") and not title.property("truncated"), row["file"]
                 assert row["author"] in credit.property("text")
                 assert "© Frontier Developments plc" in credit.property("text")
                 if row["file"].startswith("edexo-"):
                     zoom = item(command, "terminalZoom")
-                    zoom.forceActiveFocus()
-                    QTest.keyClick(command, Qt.Key_Space)
+                    assert zoom.isVisible() and zoom.isEnabled()
+                    assert QMetaObject.invokeMethod(zoom, "click", Qt.DirectConnection)
                     dialog = command.findChild(QObject, "terminalPhotoDialog")
                     for _ in range(80):
                         QTest.qWait(15)

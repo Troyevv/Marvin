@@ -178,6 +178,15 @@ Window {
                     visible:command.sourceExpanded
                     Layout.fillWidth:true;spacing:5
                     Txt { text:"Игра → локальная телеметрия EDGPT. Время наблюдения: "+Theme.observationTime(command.flight.source_time);size:14;color:FlightTheme.muted;Layout.fillWidth:true }
+                    RowLayout {
+                        visible:command.section==="research"
+                        Layout.fillWidth:true
+                        Txt {
+                            Layout.fillWidth:true;size:13;color:FlightTheme.bright
+                            text:"Journal · Status.json · EDEXO. * Известная часть. ×5 — только при премии за первооткрытие."
+                        }
+                        FlightButton {text:"В журнал EDGPT";typeSize:12;onClicked:panel.openFlightSectionDetail("research")}
+                    }
                     Txt { visible:command.section==="encyclopedia";text:"Journal содержит только локальные наблюдения. Spansh доступен по запросу с локального разрешения. Даты и ограничения приведены в досье.";size:14;color:FlightTheme.bright;Layout.fillWidth:true }
                     Txt { visible:command.section==="navigation";text:"Маршрут: "+Theme.observationTime((command.flight.route || {}).source_time)+"  ·  Подтверждённый переход: "+Theme.observationTime((command.flight.route || {}).progress_time);size:14;color:FlightTheme.muted;Layout.fillWidth:true }
                     Txt { visible:command.section==="navigation";text:"Выбор системы и масштаб меняют только просмотр. Маршрут в игре остаётся под вашим управлением.";size:14;color:FlightTheme.bright;Layout.fillWidth:true }

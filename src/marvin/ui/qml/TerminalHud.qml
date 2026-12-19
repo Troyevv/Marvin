@@ -56,13 +56,13 @@ Window {
                 Label {text:panel.flightHotkeyActive || "";color:FlightTheme.muted;size:10}
             }
             Rectangle {Layout.fillWidth:true;height:1;color:FlightTheme.edge;opacity:.82}
-            Label {objectName:"terminalHudSpecies";text:exo.hudTaxon;size:overlay.compact?16:19;color:FlightTheme.paper;strong:true;Layout.fillWidth:true}
+            Label {objectName:"terminalHudSpecies";text:exo.hudTaxon;Layout.preferredHeight:overlay.compact?18:22;verticalAlignment:Text.AlignVCenter;size:overlay.compact?16:19;color:FlightTheme.paper;strong:true;Layout.fillWidth:true}
             RowLayout {
                 Layout.fillWidth:true;spacing:7
                 Item {
                     Layout.preferredWidth:overlay.compact?114:145;Layout.preferredHeight:overlay.compact?105:117
                     Canvas {
-                        id:arc;anchors.fill:parent
+                        id:arc;objectName:"terminalFieldArc";anchors.fill:parent
                         property color ink:overlay.state
                         property real ratio:overlay.fresh ? (overlay.live.fraction||0) : 0
                         Behavior on ratio {enabled:overlay.fresh && overlay.visible && panel.preferences.animations;NumberAnimation {duration:150;easing.type:Easing.Linear}}

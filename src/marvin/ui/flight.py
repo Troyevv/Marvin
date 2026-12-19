@@ -301,10 +301,15 @@ class FlightHost(QObject):
             self.target = game
             self.publish()
             if self.panel.terminal.packet and p.exoEnabled and "exploration" in categories:
-                self.hud.hide()
                 self.layout_field(game)
-                return
-            self.field.hide()
+                # Keep the instrument persistent. Warnings and navigation still
+                # compete for the existing contextual HUD, never a second dial.
+                primary = self.last_view.get("primary")
+                if not primary or primary.get("sample") or primary.get("science"):
+                    self.hud.hide()
+                    return
+            else:
+                self.field.hide()
             if not self.last_view.get("primary"):
                 if self.hud.isVisible():
                     self.hud.setProperty("retiring", True)
@@ -374,6 +379,11 @@ class FlightHost(QObject):
             return False
         occupied = self.panel.overlay.geometry() if self.panel.overlay.isVisible() and self.panel.overlay.screen() == screen else None
         point = notification_point(area, self.hud.size(), anchor, occupied)
+        if self.field.isVisible() and QRect(point, self.hud.size()).intersects(self.field.geometry()):
+            point = notification_point(area, self.hud.size(), anchor, self.field.geometry())
+            if QRect(point, self.hud.size()).intersects(self.field.geometry()):
+                self.hud.hide()
+                return False
         if occupied is not None and QRect(point, self.hud.size()).intersects(occupied):
             self.hud.hide()
             return False

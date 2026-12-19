@@ -10,9 +10,10 @@ from pathlib import Path
 import platform
 import os
 
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QUrl, qVersion
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, QUrl, qVersion
 from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent
 from PySide6.QtTest import QTest
+from PySide6.QtQuick import QQuickItem
 
 from marvin.ui.terminal import CORNERS, Terminal
 
@@ -56,7 +57,9 @@ def capture_terminal(app, profile, output):
     engine.rootContext().setContextProperty("exo", display)
     directory = Path(__file__).resolve().parents[1] / "src/marvin/ui/qml"
     output.mkdir(parents=True, exist_ok=True)
-    metadata = dict(os=platform.platform(), qt=qVersion(), font=app.font().family(), frames={})
+    metadata = dict(os=platform.platform(), qt=qVersion(), font=app.font().family(),
+                    family="Segoe UI" if platform.system()=="Windows" else "Liberation Sans",
+                    digits="Bahnschrift" if platform.system()=="Windows" else "Liberation Sans", frames={})
     components = []
     for name in ("FlightCommand", "TerminalHud"):
         component = QQmlComponent(engine, QUrl.fromLocalFile(str(directory / (name + ".qml"))))
@@ -86,7 +89,18 @@ def capture_terminal(app, profile, output):
             display.readingChanged.emit()
             display.changed.emit()
             window.show()
+            if window == cmd:
+                QTest.mouseMove(cmd, QPoint(3,3))
             QTest.qWait(170)
+            if (window == cmd and state["model"].get("stage") in ("samples","search")
+                    and state["model"].get("current", {}).get("photos")):
+                picture = item(cmd, "terminalSpecimenPhoto")
+                for _ in range(150):
+                    if picture.property("ready"):
+                        break
+                    QTest.qWait(20)
+                assert picture.property("ready"), name
+                QTest.qWait(60)
             dialog = None
             if name in ("photo", "pause-hud-settings"):
                 photo = name == "photo"
@@ -100,18 +114,48 @@ def capture_terminal(app, profile, output):
             assert not frame.isNull() and frame.save(str(output / f"{profile}-{name}.png"))
             metadata["frames"][name] = dict(width=window.width(), height=window.height(),
                 dpi=window.screen().logicalDotsPerInch(), dpr=frame.devicePixelRatio(),
-                scale=state["scale"] or settings["scale"]/100)
+                scale=state["scale"] or settings["scale"]/100, anchors={})
+            for key in ("Planet", "PlanetBelt", "Track", "SpecimenPhoto", "Dial", "FieldNext",
+                        "Ring", "Profit", "Ledger", "FieldArc", "HudMeasure", "HudCount"):
+                for node in window.findChildren(QQuickItem, "terminal"+key):
+                    if node.isVisible():
+                        rect = node.mapRectToScene(node.boundingRect())
+                        metadata["frames"][name]["anchors"][key] = [
+                            round(v, 2) for v in (rect.x(), rect.y(), rect.width(), rect.height())]
+                        break
             if dialog:
                 dialog.close()
                 QTest.qWait(100)
             if window == hud:
                 hud.hide()
         (output / f"{profile}.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+        gallery(profile, metadata, output)
     finally:
         for window in panel.windows.values():
             window.hide()
             window.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+def gallery(profile, metadata, output):
+    base = "https://marvin-exobiology-review-277.rustyburl2.chatgpt.site/terminal/frames/"
+    sections = []
+    for name, info in metadata["frames"].items():
+        key = f"{profile}-{name}"
+        caption = f'{name} · {info["width"]} × {info["height"]} · DPR {info["dpr"]} · {info["dpi"]} DPI'
+        sections.append(f'<section><h2>{caption}</h2><div>'
+                        f'<a href="{base}{key}.webp">Эталон<img loading="lazy" src="{base}{key}.webp"></a>'
+                        f'<a href="{key}.png">Сборка<img loading="lazy" src="{key}.png"></a></div></section>')
+    page = f"""<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="referrer" content="no-referrer">
+    <title>EDGPT · {profile.upper()}</title>
+    <style>body{{margin:2%;background:#0c121a;color:#e9ecf2;font:16px system-ui}}
+    a{{color:#a6d4ff}}img{{display:block;max-width:100%;margin:1em auto}}
+    div{{display:grid;grid-template-columns:1fr 1fr;gap:12px}}section{{margin:3em 0}}</style>
+    <h1>EDGPT · {profile.upper()} · Qt {metadata["qt"]}</h1>
+    <p>{metadata["os"]} · {metadata["family"]} / {metadata["digits"]}</p>
+    <p>Эталоны загружаются с сайта проекта. Для просмотра в исходном размере нажмите на кадр.</p>
+    {''.join(sections)}</html>"""
+    (output / f"{profile}-review.html").write_text(page, encoding="utf-8")
 
 
 if __name__ == "__main__":

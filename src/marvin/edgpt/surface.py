@@ -117,17 +117,17 @@ def measure(db, body, samples, revision, now):
     return row, None, [distance(here, p) for p in points]
 
 
-def separation(db, body, samples, revision, now):
-    row, reason, distances = measure(db, body, samples, revision, now)
+def separation(measurement):
+    row, reason, distances = measurement
     if reason:
         return dict(reason=reason)
     metres = [math.floor(d) for d in distances]
     return dict(nearest_m=min(metres), distances_m=metres, position_time=row["source_time"])
 
 
-def reading(db, body, samples, revision, now, scope_key):
+def reading(body, samples, scope_key, measurement):
     cycle = next(c for c in body["cycles"] if c["current"])
-    row, reason, values = measure(db, body, samples, revision, now)
+    row, reason, values = measurement
     threshold = cycle["distance_m"]
     status = json.loads(row["raw"]) if row else {}
     flags, extra = status.get("Flags"), status.get("Flags2")

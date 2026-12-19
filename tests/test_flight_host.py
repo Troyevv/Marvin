@@ -204,7 +204,7 @@ def exercise(scenario, profile, directory):
         assert area.contains(window.geometry()), (window.objectName(), window.geometry(), area)
 
     def no_flight_windows():
-        assert not any(window.isVisible() for window in (hud, command))
+        assert not any(window.isVisible() for window in (hud, command, host.field))
 
     try:
         for name in ("flightHudWindow", "flightCommandWindow"):
@@ -356,10 +356,48 @@ def exercise(scenario, profile, directory):
                 feed(sample.page()["flight"])
                 assert find(field,"terminalHudMeasure").property("text") == "412"
                 assert find(field,"terminalHudRemaining").property("text") == "88 м"
+                from datetime import UTC, datetime
+                scope, session = panel.flight.scope
+                panel.flight.admit([dict(scope=scope, session=session, title="Проверка предупреждения",
+                    category="warnings", level=0, live=True, semantic_key="fixture-warning",
+                    effective_at=datetime.now(UTC).isoformat(),
+                    instrument=dict(kind="scan", value="1", caption="ВНИМАНИЕ", state="Тест"))], duration=5)
+                host.update()
+                settle()
+                assert field.isVisible() and hud.isVisible()
+                assert not field.geometry().intersects(hud.geometry())
+                panel.flight.suppress("fixture warning ended")
+                host.update()
+                for screen in app.screens():
+                    desktop.move(screen=screen)
+                    host.sync()
+                    settle()
+                    assert field.screen() == screen and field.isVisible()
+                    within(field, desktop.target.area)
+                desktop.move(screen=app.screens()[0])
+                host.sync()
+                panel.prefs = panel.prefs.model_copy(update={"exoSound": True})
+                # Simulate several crossings of the same threshold without
+                # advancing the journal clock into the future.
+                reading = panel.terminal.packet
+                with patch.object(panel.app, "beep") as beep:
+                    for _ in range(2):
+                        panel.terminal.apply_reading(dict(reading, nearest_m=500, ready=True,
+                                                          fraction=1, remaining_m=0))
+                        panel.terminal.apply_reading(reading)
+                    beep.assert_called_once()
                 fix(sample, 500, Flags=0)
                 feed(sample.page()["flight"])
                 assert field.isVisible() and not panel.terminal.packet["ready"]
                 assert panel.terminal.packet["last"]["value"] == 412
+                snapshot = sample.page()["flight"]
+                feed(dict(snapshot, active=False, reason="source_unavailable"))
+                assert field.isVisible() and panel.terminal.packet["ready"] is None
+                panel.flight.disconnect()
+                host.update()
+                assert not field.isVisible()
+                feed(snapshot)
+                assert field.isVisible()
                 open_by_toggle()
                 panel.selectFlightSection("research")
                 settle()

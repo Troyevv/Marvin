@@ -317,6 +317,7 @@ Item {
                   "<a href='"+deck.image.source+"'>EDAstro</a> · "+deck.image.permission)+" · © Frontier Developments plc"
             onLinkActivated:url=>Qt.openUrlExternally(url)
             HoverHandler {id:byline}
+            ToolTip.delay:550
             ToolTip.visible:byline.hovered
             ToolTip.text:(deck.image.title||"")+" · "+(deck.image.source||"")+" · "+(deck.image.permission||"")
         }
@@ -340,8 +341,9 @@ Item {
         return "Найдите и отсканируйте организм"
     }
     function scanHint(){
-        if(!body.signal_evidence && !body.bio)return "На этом теле биосигналы не зарегистрированы."
+        if(!body.signal_evidence && !body.bio)return body.bio===0?"На этом теле биосигналы не зарегистрированы.":"Число биосигналов неизвестно."
         if(body.skipped || species.skipped)return "Уже подтверждённые наблюдения сохранены."
+        if(species.slots)return "Без определения рода · "+species.slots+". Откройте фильтры DSS в игре."
         if(species.analysed)return "Выберите другой сигнал или откройте итоги."
         if(session.active_here)return "ScanOrganic Log подтвердил вид и зарегистрировал первую пробу."
         if(!body.mapped)return "Обзор FSS выявил сигналы. Картографирование DSS уточнит роды."
@@ -406,6 +408,7 @@ Item {
                     Layout.fillWidth:true;Layout.fillHeight:true;clip:true
                     Observatory {anchors.fill:parent;anchors.margins:3}
                     Planet {
+                        objectName:"terminalPlanet"
                         bodyId:deck.body.art || "1";sourceSize.width:430
                         width:Math.min(parent.width*.55,parent.height*.77);height:width
                         x:parent.width*.55-width/2;y:(parent.height-height)/2
@@ -762,7 +765,7 @@ Item {
                     Hairline {}
                     RowLayout {
                         Layout.fillWidth:true;Layout.fillHeight:true;spacing:deck.gap
-                        SeparationDial {Layout.fillWidth:true;Layout.fillHeight:true;Layout.preferredWidth:1.45;Layout.minimumHeight:80}
+                        SeparationDial {objectName:"terminalDial";Layout.fillWidth:true;Layout.fillHeight:true;Layout.preferredWidth:1.45;Layout.minimumHeight:80}
                         Rectangle {Layout.preferredWidth:1;Layout.fillHeight:true;color:deck.edge;opacity:.72}
                         SampleReadings {Layout.fillWidth:true;Layout.preferredWidth:1}
                     }
@@ -938,7 +941,7 @@ Item {
                     ColumnLayout {
                         anchors.fill:parent;anchors.margins:deck.inset;spacing:deck.compact?5:8
                         Header {text:deck.session.forecast_address?(deck.session.trip?"ПРОГРЕСС ЭКСПЕДИЦИИ":"ПРОГРЕСС В АРХИВЕ"):"ПРОГРЕСС ИССЛЕДОВАНИЯ";Layout.fillWidth:true}
-                        ExpeditionRing {Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:60;Layout.maximumHeight:deck.compact?82:153}
+                        ExpeditionRing {objectName:"terminalRing";Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:60;Layout.maximumHeight:deck.compact?82:153}
                         Slim {key:"Завершённые виды";value:deck.progressText();tint:deck.good;Layout.fillWidth:true}
                         Slim {key:"Тела с картой DSS";value:String(deck.session.surveyed);Layout.fillWidth:true}
                         Slim {key:"Планеты с анализами";value:String(deck.session.payout_bodies);Layout.fillWidth:true}

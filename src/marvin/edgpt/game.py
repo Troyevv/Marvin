@@ -110,8 +110,8 @@ class GameData:
             self._science = key, result
         return result
 
-    def science(self, db, control, scope, session, now=None, *, terminal=False):
-        from .surface import separation
+    def science(self, db, control, scope, session, now=None, *, terminal=False, field_context=None):
+        from .surface import measure, separation
 
         revision = control["revision"]
         summary, bodies, sources, active = self.system_facts(db, control, scope, session)
@@ -119,9 +119,17 @@ class GameData:
             bodies = [b for b in bodies if b["signals"] or b["genera"] or b["observations"]]
         if not bodies:
             return summary, bodies, sources
-        if active:
-            bodies = [dict(b, separation=separation(db, b, active[1], revision, now or datetime.now(UTC)))
-                      if b["body_id"] == active[0] else b for b in bodies]
+        if active and not terminal:
+            def with_position(body):
+                if body["body_id"] != active[0]:
+                    return body
+                observation = measure(db, body, active[1], revision, now or datetime.now(UTC))
+                row = dict(body, separation=separation(observation))
+                if field_context:
+                    from .terminal import instrument
+                    row["field"] = instrument(body, active[1], revision, field_context, observation)
+                return row
+            bodies = [with_position(b) for b in bodies]
         # Private notebook writes are independent of the projection revision.
         marks = {}
         for bid, genus in db.execute("""SELECT body,genus FROM knowledge_surface
