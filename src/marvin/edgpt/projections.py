@@ -10,7 +10,7 @@ from .projection_schema import TABLES
 from .reducers import GameEvent, reduce_event
 from .values import select
 
-VERSION = 7
+VERSION = 9
 MARKERS = {name[:-5]: name for name in SIDECARS}
 MARKERS["Location"] = "Status.json"
 MARKERS["ModuleInfo"] = "ModulesInfo.json"
@@ -133,12 +133,12 @@ def apply(db, edition, row, target):
     if not row["environment"] or not row["commander"] or not row["session"]:
         return
     event = GameEvent(db, edition, row)
-    event.open_session()
+    data = {} if row["kind"] == "damaged" else payload(row["raw"])
+    event.open_session(data)
     if row["kind"] == "damaged":
         event.record("sessions", {"reason": "damaged_record"})
         event.end_session(False)
         return
-    data = payload(row["raw"])
     supplement = correlated(db, row, data, target)
     if supplement:
         db.execute(

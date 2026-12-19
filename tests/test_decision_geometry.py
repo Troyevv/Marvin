@@ -197,6 +197,28 @@ def first_consent(directory, unavailable):
             reply = PanelReply.model_validate_json(runtime.recv_bytes())
             assert reply.id == key and reply.error == "permission_denied"
             assert not panel.capture_request and not window.isVisible()
+
+        # Command has its own lifecycle. A decision needs a newly presented
+        # frame and both grants, whether the flight window is shown or hidden.
+        write = "edgpt_engineering_plan_write"
+        panel.grantPolicy("edgpt_game", "session")
+        panel.grantPolicy(write, "session")
+        command = panel.window.findChild(QQuickWindow, "flightCommandWindow")
+        for letter, visible in (("e", False), ("f", True), ("1", False)):
+            command.setVisible(visible)
+            key = request(letter, write, {"title": "Создать", "details": "Тест G5\n" * 24})
+            assert not panel.presented and not approve.isEnabled()
+            until = time.monotonic() + 3
+            while panel.presented != key and time.monotonic() < until:
+                QTest.qWait(10)
+            assert panel.presented == key and approve.isEnabled()
+            if letter == "1":
+                access.set_policy("edgpt_game", "denied")
+            click(window, "approveDecision")
+            assert runtime.poll()
+            reply = PanelReply.model_validate_json(runtime.recv_bytes())
+            assert reply.id == key and reply.error == ("permission_denied" if letter == "1" else None)
+            assert not panel.capture_request and not window.isVisible()
     finally:
         panel.close()
         runtime.close()

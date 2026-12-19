@@ -164,6 +164,12 @@ class Progress(Model):
     engineer: Engineer | None
     current_grade: int | None
     current_effect: str | None
+    current_blueprint: str | None
+    current_quality: float | None = Field(description="Observed grade quality from 0 to 1, null if unknown.")
+    grade_complete: bool
+    effect_complete: bool | None = Field(description="True when satisfied or no change requested. Null when unverified.")
+    complete: bool
+    plannable: bool = Field(description="Slot permits planning. Rank or stock can still limit execution.")
     reasons: list[str]
 
 
@@ -185,7 +191,7 @@ class Details(Model):
     materials: list[Material] = []
     progress: list[Progress] = []
     history: list[History] = []
-    needed: int
+    needed: int | None = Field(description="Known units only when exact is false. Null means no reliable amount.")
     deficit: int | None
     exact: bool
     next_action: str
@@ -201,7 +207,7 @@ class Receipt(Model):
     focused_plan_id: str | None
     focus_revision: int
     reserve_held: bool
-    needed: int
+    needed: int | None = Field(description="Known units only when exact is false. Null means no reliable amount.")
     exact: bool
     deficit: int | None
     next_action: str

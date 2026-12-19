@@ -74,6 +74,69 @@ def verify_shared_balance(window, page, plans, collector, store, path):
     check(["5", "16", "0", "16", "0"])
 
 
+def verify_fleet(window, page, collector, store, path, output, profile):
+    events = [("Loadout", dict(ShipID=15, Ship="Python_NX", ShipName="  ", Modules=[])),
+              ("StoredShips", dict(ShipsHere=[dict(ShipID=6, ShipType="Krait_MkII", Name=" "),
+                                              dict(ShipID=9), dict(ShipID=42)], ShipsRemote=[]))]
+    with (path / "Journal.fixture.log").open("a", encoding="utf-8") as file:
+        file.write(journal(events, 70))
+    while collector.tick(0):
+        pass
+    while store.run(advance):
+        pass
+    page.setProperty("tab", "Обзор")
+    page.overview()
+    QTest.qWait(180)
+    choice = item(window, "engineeringShipChoice")
+    expected = ["Python Mk II · 15", "Python Mk II · 42 · Астра", "Krait Mk II · 6", "Неизвестный корабль · 9"]
+    assert [choice.textAt(i) for i in range(choice.property("count"))] == expected
+    # The previously selected plan still identifies the former hull. It is
+    # not an option in the current fleet and can no longer supply slots.
+    assert choice.property("currentIndex") == -1
+    assert choice.property("displayText") == "Python Mk II · 43"
+    assert not page.property("ship").get("slots")
+    click(window, "engineeringShipChoice")
+    click(window, "engineeringShipChoice-option-0")
+    QTest.qWait(120)
+    assert choice.property("displayText") == expected[0]
+    click(window, "engineeringShipChoice")
+    QTest.qWait(150)
+    assert window.grabWindow().save(str(output/f"{profile}-engineering-fleet.png"))
+    click(window, "engineeringShipChoice-option-3")
+    assert choice.property("displayText") == expected[3]
+    assert page.property("ship")["model"] == "Неизвестный корабль"
+
+
+def verify_partial(window, page, plans, collector, store, path, output, profile):
+    def observe(events, start):
+        with (path / "Journal.fixture.log").open("a", encoding="utf-8") as file:
+            file.write(journal(events, start))
+        while collector.tick(0):
+            pass
+        while store.run(advance):
+            pass
+        page.overview()
+        QTest.qWait(180)
+        assert not page.property("error"), page.property("error")
+
+    # The second ship remains selected. Its full grade has no effect evidence.
+    observed = dict(MODULES[1], Engineering=dict(BlueprintName="FSD_LongRange", Level=5, Quality=1))
+    observe([("EngineerProgress", dict(Engineers=[]))], 60)
+    status = item(window, "engineeringMaterialStatus")
+    assert "Доступ" in status.property("text"), status.property("text")
+    assert page.property("detail")["needed"] > 0
+    assert window.grabWindow().save(str(output/f"{profile}-engineering-partial.png"))
+    observe([("Loadout", dict(Ship="python_nx", ShipID=43, Modules=[observed]))], 61)
+    assert page.property("detail")["needed"] is None
+    assert "Эффект" in status.property("text")
+    assert window.grabWindow().save(str(output/f"{profile}-engineering-unknown.png"))
+    observed["Engineering"]["ExperimentalEffect"] = "special_fsd_heavy"
+    observe([("Loadout", dict(Ship="python_nx", ShipID=43, Modules=[observed]))], 62)
+    assert page.property("detail")["plan"]["status"] == "completed"
+    assert "подтверждено" in status.property("text")
+    assert window.grabWindow().save(str(output/f"{profile}-engineering-complete.png"))
+
+
 def capture(profile, output, reference=None):
     app = QApplication.instance() or QApplication([])
     output.mkdir(parents=True, exist_ok=True)
@@ -183,6 +246,8 @@ def capture(profile, output, reference=None):
                 window.setProperty("availableWidth",1140)
                 window.setProperty("availableHeight",820)
                 verify_shared_balance(window, page, panel.plans, collector, store, path)
+                verify_partial(window, page, panel.plans, collector, store, path, output, profile)
+                verify_fleet(window, page, collector, store, path, output, profile)
                 assert not [m for m in messages if "ReferenceError" in m or "TypeError" in m or "Binding loop" in m],messages
             finally:
                 qInstallMessageHandler(old)

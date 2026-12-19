@@ -29,17 +29,56 @@ class GameEvent:
         self.session = anchor[0].hex()
         self.epoch = self.ship = self.vehicle = self.market = self.system = None
 
-    def open_session(self):
+    def continues_save(self, old, data):
+        """Only join ordinary logins from the same ordered Journal source."""
+        if not old["epoch"]:
+            return False
+        previous = self.db.execute(
+            "SELECT source,generation,event,source_time FROM observations WHERE seq=?",
+            (old["seq"],),
+        ).fetchone()
+        if previous["source"] != self.row["source"]:
+            return False
+        # A reset with no FID is not indexed by journal_order on older archives.
+        if self.db.execute(
+            """SELECT 1 FROM observations WHERE event IN ('ClearSavedGame','NewCommander')
+               AND commander IS NULL AND source=? AND environment=?
+               AND source_time BETWEEN ? AND ? LIMIT 1""",
+            (self.row["source"], self.world, previous["source_time"], self.row["source_time"]),
+        ).fetchone():
+            return False
+        if not old["epoch"].startswith("unconfirmed/"):
+            return True
+        if self.action not in {"Commander", "LoadGame"}:
+            return False
+        if previous["generation"] == self.row["generation"] and self.action == "LoadGame":
+            return previous["event"] is not None
+        if previous["event"] != "Shutdown" or not previous["source_time"] or not self.row["source_time"]:
+            return False
+        old_scope = dump([self.world, self.fid, old["epoch"]])
+        login = self.db.execute(
+            """SELECT data FROM entities WHERE edition=? AND scope=? AND section='commander'
+               AND owner='' AND object='LoadGame'""", (self.edition, old_scope)
+        ).fetchone()
+        if not login:
+            return False
+        name = data.get("Name") or data.get("Commander")
+        prior = json.loads(login[0]).get("Commander")
+        return not (name and prior and name != prior)
+
+    def open_session(self, data=None):
         old = self.db.execute(
             "SELECT * FROM pilots WHERE edition=? AND world=? AND fid=?", self.pilot
         ).fetchone()
-        self.epoch = old["epoch"] if old else None
+        self.epoch = None
         if self.action == "NewCommander":
             self.epoch = self.row["prefix_hash"].hex()
-        # Keep an unconfirmed save separate across login boundaries.
-        self.scope = dump(
-            [self.world, self.fid, self.epoch or ("unconfirmed/" + self.session)]
-        )
+        elif old and (old["session"] == self.session or self.continues_save(old, data or {})):
+            self.epoch = old["epoch"]
+        # Keep the uncertainty visible. The first observed session anchors the
+        # chain, while telemetry and location still start afresh on each login.
+        self.epoch = self.epoch or "unconfirmed/" + self.session
+        self.scope = dump([self.world, self.fid, self.epoch])
         self.base = (self.edition, self.scope)
         if old and old["session"] == self.session and self.action != "NewCommander":
             self.ship, self.vehicle, self.market, self.system = (
@@ -89,20 +128,26 @@ class GameEvent:
         ).fetchone()
         return json.loads(row[0]) if row else {}
 
-    def put(self, section, data, owner="", key="", quality="known", *, merge=False):
+    def put(self, section, data, owner="", key="", quality="known", *, merge=False, retain=()):
         if owner is None or key is None:
             return
         self.changed_sections.add(section)
         sources = {field: self.seq for field in data}
-        if merge:
+        if merge or retain:
             prior = self.db.execute(
                 "SELECT data,field_sources FROM entities WHERE edition=? AND scope=? AND "
                 "section=? AND owner=? AND object=?",
                 (*self.base, section, owner, key),
             ).fetchone()
             if prior:
-                data = json.loads(prior["data"]) | data
-                sources = json.loads(prior["field_sources"]) | sources
+                values, origins = json.loads(prior["data"]), json.loads(prior["field_sources"])
+                # A replacement snapshot can omit identity fields. Keep their
+                # original source without carrying forward stale measurements.
+                if not merge:
+                    values = {k: values[k] for k in retain if k in values}
+                    origins = {k: origins[k] for k in values}
+                data = values | data
+                sources = origins | sources
         self.db.execute(
             "INSERT OR REPLACE INTO entities VALUES(?,?,?,?,?,?,?,?,?)",
             (

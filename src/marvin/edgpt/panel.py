@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from .live_cards import number
 from .player_labels import SHIPS, material, mission_goal, mission_name, utc_time
 from .queries import latest_scope
+from .shipyard import fleet_identity, hull_symbol, observed_hulls, ship_text
 from .outfitting import catalogue, display_module, GROUPS
 from .ranks import rank_badge, rank_name
 
@@ -103,9 +104,9 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
         if tab in (0, 1):
             ship_rows = items("ships")
             ship = first(ship_rows, "ships")
-            symbol = str(ship.get("Ship") or ship.get("ShipType") or "").casefold()
+            symbol = hull_symbol(ship.get("Ship"), ship.get("ShipType"))
             model, manufacturer = SHIPS.get(symbol, ("Неизвестная модель", None))
-            callsign = ship.get("UserShipName") or ship.get("ShipName")
+            callsign = ship_text(ship.get("UserShipName")) or ship_text(ship.get("ShipName")) or None
             ident = ship.get("UserShipId") or ship.get("ShipIdent")
             ship_name = callsign or model
             instruments = first(ship_rows, "instruments")
@@ -221,15 +222,16 @@ def project(game, tab, offset=0, period=7, query="", material_type=""):
                 for key, (title, glyph) in GROUPS.items() if any(m["group"] == key for m in fitted)
             ]}
             fleet_rows = items("fleet")
-            fleet = [r["value"] for r in fleet_rows if r["kind"] == "fleet"]
+            fleet = [r for r in fleet_rows if r["kind"] == "fleet"]
+            hulls = observed_hulls(db, (c["active"], scope)) if fleet else {}
             snapshot = first(fleet_rows, "fleet_snapshot")
             sections["fleet"] = {
                 "subtitle": ("Кораблей на хранении нет" if not fleet else "По сведениям верфи")
                     if snapshot else "История флота неполна" if fleet else "Игра ещё не передала список кораблей",
                 "rows": [
                     [
-                        v.get("Name") or SHIPS.get(str(v.get("ShipType") or "").casefold(), ("Неизвестная модель",))[0],
-                        v.get("StarSystem") or "—",
+                        fleet_identity(v["key"], hulls.get(v["key"], {}), v["value"])["label"],
+                        v["value"].get("StarSystem") or "—",
                         "Хранение",
                     ]
                     for v in page(fleet)

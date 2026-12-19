@@ -2,12 +2,20 @@
 
 from collections import Counter
 
+from .shipyard import ship_text
 from .tracking import invalidate_route
 from .values import identifier, records, select
 
 MODULE_FIELDS = "Slot Item Item_Localised On Priority Health Value AmmoInClip AmmoInHopper Engineering"
 MICRO = ("Items", "Components", "Consumables", "Data")
 MATERIALS = ("Raw", "Manufactured", "Encoded")
+
+
+def omit_blank_fields(data, *fields):
+    for field in fields:
+        if field in data and not ship_text(data[field]):
+            del data[field]
+    return data
 
 
 def ships(e, d):
@@ -46,12 +54,9 @@ def ships(e, d):
             if key := identifier(d.get("StoreShipID")):
                 e.put(
                     "fleet",
-                    {
-                        "ShipType": d.get("StoreOldShip"),
-                        "MarketID": d.get("MarketID"),
-                        "SystemAddress": e.system,
-                    },
-                    key=key,
+                    omit_blank_fields(dict(ShipType=d.get("StoreOldShip"), MarketID=d.get("MarketID"),
+                                       SystemAddress=e.system), "ShipType"),
+                    key=key, retain=("ShipType", "Name"),
                 )
         if e.ship:
             info = select(
@@ -59,18 +64,16 @@ def ships(e, d):
                 "Ship ShipType ShipName ShipIdent HullValue ModulesValue HullHealth UnladenMass "
                 "FuelCapacity MaxJumpRange Rebuy CargoCapacity",
             )
+            omit_blank_fields(info, "Ship", "ShipType", "ShipName")
+            retain = ("Ship", "ShipType", "ShipName", "ShipIdent")
             if a == "Loadout":
-                previous_ship = e.get("ships", key=e.ship)
                 # LoadGame reports the main tank even when Loadout omits its capacity.
                 # Discard that reading when the fitted main tank changes.
                 previous_tank = e.get("modules", e.ship, "FuelTank").get("Item")
                 current_tank = next((m.get("Item") for m in records(d, "Modules") if m.get("Slot") == "FuelTank"), None)
                 if "FuelCapacity" not in info and (not previous_tank or previous_tank == current_tank):
-                    info.update(select(previous_ship, "FuelCapacity"))
-                for field in ("Ship", "ShipName", "ShipIdent"):
-                    if field not in info and field in previous_ship:
-                        info[field] = previous_ship[field]
-            e.put("ships", info, key=e.ship, merge=a != "Loadout")
+                    retain += ("FuelCapacity",)
+            e.put("ships", info, key=e.ship, merge=a != "Loadout", retain=retain)
             if a == "LoadGame" and isinstance(d.get("FuelLevel"), (int, float)):
                 e.put("instruments", {"FuelLevel": d["FuelLevel"]}, key=e.ship, merge=True)
         if previous != e.ship:
@@ -120,11 +123,16 @@ def ships(e, d):
         e.save_pilot()
     if a in {"ShipyardSell", "SellShipOnRebuy"} and (sold := identifier(d.get("SellShipID", d.get("ShipID")))):
         e.remove("fleet", key=sold)
-    if a == "StoredShips" and all(
-        isinstance(d.get(k), list) for k in ("ShipsHere", "ShipsRemote")
-    ):
-        e.remove("fleet")
-        e.put("fleet_snapshot", {"count": len(d["ShipsHere"]) + len(d["ShipsRemote"])})
+    if a == "StoredShips":
+        groups = ("ShipsHere", "ShipsRemote")
+        observed = [ship for group in groups for ship in records(d, group)]
+        keys = {identifier(ship.get("ShipID")) for ship in observed}
+        complete = (all(isinstance(d.get(k), list) for k in groups)
+                    and None not in keys and "" not in keys
+                    and len(keys) == len(d["ShipsHere"]) + len(d["ShipsRemote"]))
+        # An incomplete list is positive evidence only, never evidence of sale.
+        e.put("fleet_snapshot", {"count": len(keys - {None, ""})},
+              quality="known" if complete else "partial")
         for group in ("ShipsHere", "ShipsRemote"):
             for ship in records(d, group):
                 info = select(
@@ -133,7 +141,18 @@ def ships(e, d):
                 )
                 if group == "ShipsHere":
                     info.update(select(d, "StarSystem MarketID StationName"))
-                e.put("fleet", info, key=identifier(ship.get("ShipID")))
+                if key := identifier(ship.get("ShipID")):
+                    omit_blank_fields(info, "ShipType", "Name")
+                    e.put("fleet", info, key=key, retain=("ShipType", "Name"))
+                    # Retain identity after boarding removes the storage row.
+                    identity = select(info, "ShipType")
+                    if "Name" in info:
+                        identity["ShipName"] = info["Name"]
+                    if identity:
+                        e.put("ships", identity, key=key, merge=True)
+        if complete:
+            e.db.execute("DELETE FROM entities WHERE edition=? AND scope=? AND section='fleet' AND seq<>?",
+                         (*e.base, e.seq))
     elif a == "StoredModules" and isinstance(d.get("Items"), list):
         e.remove("stored_modules")
         e.put("storage_snapshot", {"count": len(d["Items"])})
@@ -157,8 +176,13 @@ def ships(e, d):
     if target is None:
         return
     if a == "Loadout" and isinstance(d.get("Modules"), list):
-        e.remove("modules", target)
         modules = [select(m, MODULE_FIELDS) for m in records(d, "Modules")]
+        for m in modules:
+            if m.get("Engineering") and m.get("Slot"):
+                old = e.get("modules", target, identifier(m["Slot"]))
+                if old.get("Item") == m.get("Item"):
+                    retain_effect(m["Engineering"], old)
+        e.remove("modules", target)
         for m in modules:
             e.put("modules", m, target, identifier(m.get("Slot")))
         e.record(
@@ -232,16 +256,26 @@ def ships(e, d):
         )
 
 
+def retain_effect(info, old):
+    previous = old.get("Engineering") or {}
+    blueprint = info.get("BlueprintName")
+    if (blueprint and blueprint == previous.get("BlueprintName")
+            and "ExperimentalEffect" not in info and previous.get("ExperimentalEffect")):
+        info.update(select(previous, "ExperimentalEffect ExperimentalEffect_Localised"))
+
+
 def engineering(e, d):
     if e.action == "EngineerProgress":
         engineers = records(d, "Engineers") if "Engineers" in d else [d]
-        if isinstance(d.get("Engineers"), list):
+        snapshot = isinstance(d.get("Engineers"), list)
+        if snapshot:
             e.remove("engineers")
         for person in engineers:
             e.put(
                 "engineers",
                 select(person, "Engineer EngineerID Progress Rank RankProgress"),
                 key=identifier(person.get("EngineerID", person.get("Engineer"))),
+                merge=not snapshot,
             )
     elif e.action in {"EngineerCraft", "EngineerLegacyConvert"}:
         if d.get("IsPreview", False) is not False:
@@ -265,10 +299,10 @@ def engineering(e, d):
                     "partial",
                 )
             else:
-                previous = old.get("Engineering") or {}
-                if (previous.get("BlueprintName") == info.get("BlueprintName")
-                        and "ExperimentalEffect" not in info and previous.get("ExperimentalEffect")):
-                    info = {**info, **select(previous, "ExperimentalEffect ExperimentalEffect_Localised")}
+                applied = info.get("ApplyExperimentalEffect")
+                if isinstance(applied, str) and applied:
+                    info.setdefault("ExperimentalEffect", applied)
+                retain_effect(info, old)
                 e.put("modules", {"Engineering": info}, e.ship, slot, merge=True)
             e.record("configuration", info, e.ship)
 

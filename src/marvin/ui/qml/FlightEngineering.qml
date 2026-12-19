@@ -10,6 +10,13 @@ Item {
     property var effectsRu: ({})
     property var blueprintsRu: ({})
     property var ships: []
+    property bool fleetKnown: false
+    readonly property int partialDeficit: materials.reduce((sum,m)=>sum+(m.deficit || 0),0)
+    readonly property bool satisfied: detail.exact===true && detail.needed===0
+    readonly property string demand: typeof detail.needed==="number" ?
+        (detail.exact?"":"≥ ")+detail.needed+" ед." : "Уточняется"
+    readonly property string shortage: typeof detail.deficit==="number" ?
+        detail.deficit+" ед." : partialDeficit>0 ? "≥ "+partialDeficit+" ед." : "Уточняется"
     property var plans: []
     property var ship: ({})
     property var plan: ({})
@@ -65,7 +72,7 @@ Item {
     function openPlan(p, section, savedSlot) {
         resetEditor()
         plan = p
-        ship = ships.find(s => s.ship_id === p.ship_id) || ({ship_id:p.ship_id, name:p.ship_id})
+        ship = ships.find(s => s.ship_id === p.ship_id) || p.former_ship || ({})
         tab = section || "План"
         restoreSlot = savedSlot || ""
         request("detail", {plan_id:p.plan_id, section:"configuration"})
@@ -123,9 +130,11 @@ Item {
                 const shipId = root.ship.ship_id
                 if (root.pilot !== r.pilot) root.resetEditor()
                 root.materialGroups=r.material_groups || ({});root.pilot = r.pilot; root.engineersRu = r.engineers || ({}); root.blueprintsRu = r.blueprints || ({}); root.effectsRu = r.effects || ({})
+                root.fleetKnown = !!r.fleet_known
                 root.ships = r.ships || []; root.plans = r.plans || []; root.focusRevision = r.focus_revision
                 root.ship = root.ships.find(s=>s.ship_id===shipId) || root.ships.find(s=>s.current) || root.ships[0] || ({})
                 const p = root.plans.find(p=>p.plan_id===previous)
+                if (previous && !p) root.resetEditor()
                 if (p) root.openPlan(p, root.tab, root.slot.slot)
             } else if (root.action === "options") {
                 root.options=r
@@ -182,6 +191,10 @@ Item {
             ScrollBar.vertical:MarvinScrollBar {}
             ColumnLayout {
                 id:body; width:parent.width-12; spacing:10
+                Caption {visible:root.tab==="Обзор" && !root.pending && !root.error && !root.fleetKnown
+                    text:"Полный состав флота неизвестен. Откройте верфь в игре и обновите список."}
+                Caption {visible:root.tab==="Обзор" && !!root.ship.slots && !root.ship.slots.length
+                    text:"Оснащение этого корабля неизвестно. Пересядьте на него в игре и обновите данные."}
                 Caption {visible:!!root.error;text:root.error;color:FlightTheme.caution}
                 Caption {visible:!!root.pending;text:"Сверка с EDGPT…"}
                 Sheet {
@@ -212,13 +225,18 @@ Item {
                             ColumnLayout {Layout.fillWidth:true;spacing:3
                                 Txt {text:"ИНЖЕНЕРНЫЙ ЦЕНТР";color:FlightTheme.ink;size:12;font.letterSpacing:1.2;strong:true}
                                 Txt {text:root.ship.name || "Корабль не наблюдался";size:28;strong:true;Layout.fillWidth:true}
-                                Caption {text:root.ship.model || "Дождитесь LoadGame и Loadout в Journal."}
-                                Txt {text:root.ship.current?"Текущий корабль":"Корабль флота";visible:!!root.ship.ship_id;size:13;color:FlightTheme.bright}
+                                Caption {visible:!root.ship.model || root.ship.name!==root.ship.model
+                                    text:root.ship.model || "Дождитесь LoadGame и Loadout в Journal."}
+                                Txt {text:root.ship.current?"Текущий корабль":root.ship.slots?"Корабль флота":"Корабль вне списка флота";visible:!!root.ship.ship_id;size:13;color:FlightTheme.bright}
                             }
                             ColumnLayout {
                                 Layout.columnSpan:shipDeck.columns===2?2:1;Layout.fillWidth:true;Layout.preferredWidth:240;spacing:4
                                 Txt {text:"КОРАБЛИ ФЛОТА  ·  "+root.ships.length;color:FlightTheme.bright;size:12;strong:true;font.letterSpacing:.6}
-                                Choice {Layout.fillWidth:true;Layout.minimumWidth:0;model:root.ships.map(s=>s.name+" · "+s.ship_id)
+                                Choice {
+                                    objectName:"engineeringShipChoice"
+                                    Layout.fillWidth:true;Layout.minimumWidth:0
+                                    model:root.ships.map(s=>s.label)
+                                    displayText:currentIndex>=0 ? currentText : root.ship.label || "Нет кораблей"
                                     currentIndex:root.ships.findIndex(s=>s.ship_id===root.ship.ship_id);onActivated:i=>root.pickShip(i)}
                                 FlightButton {text:"Оснащение корабля";glyph:"cube";onClicked:panel.openFlightSectionDetail("ship")}
                             }
@@ -227,7 +245,7 @@ Item {
                     RowLayout {
                         Layout.fillWidth:true
                         Heading {text:"Инженерные планы"}
-                        FlightButton {text:"Создать план";glyph:"note-pencil";enabled:!!root.ship.ship_id
+                        FlightButton {text:"Создать план";glyph:"note-pencil";enabled:!!root.ship.slots?.length
                             onClicked:{root.resetEditor();root.tab="План";root.editing=true;titleInput.text="";root.pickSlot(0)}}
                     }
                     Caption {visible:!root.plans.length;text:"Создайте первый план для выбранного корабля."}
@@ -237,7 +255,7 @@ Item {
                             id:planRow
                             required property var modelData
                             required property int index
-                            readonly property var vessel:root.ships.find(s=>s.ship_id===modelData.ship_id) || ({})
+                            readonly property var vessel:root.ships.find(s=>s.ship_id===modelData.ship_id) || modelData.former_ship || ({})
                             objectName:"engineeringPlan_"+index
                             Layout.fillWidth:true;implicitHeight:Math.max(contentItem.implicitHeight+16,64)
                             leftPadding:14;rightPadding:14;topPadding:8;bottomPadding:8;hoverEnabled:true
@@ -250,8 +268,7 @@ Item {
                                 Glyph {symbol:planRow.modelData.selected?"push-pin":"list-checks";Layout.preferredWidth:24;Layout.preferredHeight:24;color:FlightTheme.ink}
                                 ColumnLayout {Layout.fillWidth:true;spacing:2
                                     Txt {Layout.fillWidth:true;text:planRow.modelData.title;size:18;strong:true}
-                                    Txt {Layout.fillWidth:true;text:[planRow.vessel.name || "Корабль "+planRow.modelData.ship_id,
-                                        planRow.vessel.model,planRow.modelData.selected?"Фокус HUD":""].filter(Boolean).join("  ·  ");size:13;color:FlightTheme.muted}}
+                                    Txt {Layout.fillWidth:true;text:[planRow.vessel.label,planRow.modelData.selected?"Фокус HUD":""].filter(Boolean).join("  ·  ");size:13;color:FlightTheme.muted}}
                                 Txt {text:root.statusLabel(planRow.modelData.status);color:planRow.modelData.status==="active"?FlightTheme.good:FlightTheme.bright;strong:true;size:14}
                                 Glyph {symbol:"caret-right";Layout.preferredWidth:16;Layout.preferredHeight:16;color:FlightTheme.bright}
                             }
@@ -304,7 +321,7 @@ Item {
                     Flow {
                         Layout.fillWidth:true;Layout.preferredHeight:childrenRect.height;spacing:6
                         FlightButton {visible:root.editing;text:"Проверить изменения";enabled:!!root.targets.length && (root.selectedPlan || !!titleInput.text.trim());onClicked:root.save()}
-                        FlightButton {objectName:"editEngineeringTargets";visible:!root.editing && root.selectedPlan && root.plan.status!=="cancelled";text:"Изменить цели";onClicked:{root.editing=true;root.pickSlot(0)}}
+                        FlightButton {objectName:"editEngineeringTargets";visible:!root.editing && root.selectedPlan && !["completed","cancelled"].includes(root.plan.status);text:"Изменить цели";onClicked:{root.editing=true;root.pickSlot(0)}}
                         Repeater {
                             model:root.editing?[]:({"draft":[["activate","Активировать"],["cancel","Отменить план"]],
                                 "active":[["select","Выбрать для HUD"],["pause","Пауза"],["cancel","Отменить план"]],

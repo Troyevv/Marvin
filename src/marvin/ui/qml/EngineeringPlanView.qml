@@ -82,13 +82,13 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth:true;spacing:15
                     Stat {label:"ЦЕЛИ";value:qsTr("%1 мод.").arg(view.targets.length)}
-                    Stat {label:"МАТЕРИАЛЫ";value:view.confirmed?view.covered+" / "+view.detail.needed:"—"}
-                    Stat {label:"ДЕФИЦИТ";value:view.confirmed?view.detail.deficit+" ед.":"—"
-                        ink:view.missing.length?FlightTheme.caution:FlightTheme.good}
+                    Stat {label:"МАТЕРИАЛЫ";value:view.confirmed?view.covered+" / "+view.detail.needed:editor.demand}
+                    Stat {label:"ДЕФИЦИТ";value:editor.shortage
+                        ink:!view.confirmed || view.missing.length?FlightTheme.caution:FlightTheme.good}
                 }
                 Rectangle {Layout.fillWidth:true;implicitHeight:5;radius:2;color:FlightTheme.edge
                     Rectangle {width:parent.width*view.fraction;height:parent.height;radius:2;color:FlightTheme.good}}
-                Txt {text:view.confirmed?"Обеспеченность материалами  ·  "+view.qty(view.fraction*100,0)+" %":"Обеспеченность материалами уточняется"
+                Txt {text:editor.satisfied?"Целевое оснащение подтверждено":view.confirmed?"Обеспеченность материалами  ·  "+view.qty(view.fraction*100,0)+" %":"Обеспеченность материалами уточняется"
                     size:12;color:FlightTheme.muted}
             }
         }
@@ -106,7 +106,8 @@ ColumnLayout {
                     required property var modelData
                     readonly property var mod:view.moduleFor(modelData.slot_id)
                     readonly property var evidence:view.progress.find(p=>p.slot_id===modelData.slot_id) || ({})
-                    readonly property int current:mod.blueprint_id===modelData.blueprint_id ? mod.level || 0 : 0
+                    readonly property int current:(evidence.current_blueprint || mod.blueprint_id || "").toLowerCase()===
+                        modelData.blueprint_id.toLowerCase() ? evidence.current_grade || mod.level || 0 : 0
                     readonly property var shortages:view.missing.filter(m=>(evidence.ingredients || {})[m.material_id]>0)
                     RowLayout {
                         Layout.fillWidth:true;spacing:10
@@ -133,9 +134,9 @@ ColumnLayout {
                             Rectangle {
                                 id:stage
                                 required property int index
-                                readonly property bool goal:index+1===moduleCard.modelData.grade
+                                readonly property bool goal:index+1===moduleCard.modelData.grade && !moduleCard.evidence.grade_complete
                                 readonly property bool fitted:index+1===moduleCard.current
-                                readonly property bool complete:index+1<moduleCard.current
+                                readonly property bool complete:index+1<moduleCard.current || (fitted && moduleCard.evidence.grade_complete===true)
                                 Layout.fillWidth:true;implicitHeight:37;radius:4
                                 color:goal?Qt.alpha(FlightTheme.ink,.17):fitted?Qt.alpha(FlightTheme.good,.20):complete?Qt.alpha(FlightTheme.good,.08):FlightTheme.surface
                                 border.color:goal?FlightTheme.ink:fitted?FlightTheme.good:FlightTheme.edge
@@ -153,13 +154,21 @@ ColumnLayout {
                         Layout.fillWidth:true;spacing:12
                         ColumnLayout {Layout.fillWidth:true;spacing:1
                             Label {text:"УСТАНОВЛЕНО"}
-                            Txt {Layout.fillWidth:true;text:editor.effectLabel(moduleCard.mod.effect_id);size:14}}
+                            Txt {Layout.fillWidth:true;text:moduleCard.evidence.effect_complete===null ? "Эффект не подтверждён" :
+                                editor.effectLabel(moduleCard.evidence.current_effect || moduleCard.mod.effect_id);size:14}}
                         Glyph {symbol:"caret-right";width:13;height:13;color:FlightTheme.muted}
                         ColumnLayout {Layout.fillWidth:true;spacing:1
                             Label {text:"ЦЕЛЬ";color:FlightTheme.ink}
                             Txt {Layout.fillWidth:true;text:editor.effectLabel("experimental_effect_id" in moduleCard.modelData?
                                 moduleCard.modelData.experimental_effect_id:moduleCard.mod.effect_id);size:15;strong:true;color:FlightTheme.bright}}
                     }
+                    Txt {visible:!!text;Layout.fillWidth:true;size:14;strong:true
+                        color:moduleCard.evidence.complete ? FlightTheme.good : FlightTheme.bright
+                        text:moduleCard.evidence.complete ? "Цель подтверждена" :
+                            moduleCard.evidence.grade_complete ? "Уровень подтверждён" :
+                            moduleCard.current ? "Качество G"+moduleCard.current+" · "+
+                                (typeof moduleCard.evidence.current_quality==="number" ?
+                                Math.floor(100*moduleCard.evidence.current_quality)+" %" : "неизвестно") : ""}
                     Txt {visible:!!moduleCard.evidence.reasons?.length || !!moduleCard.shortages.length;Layout.fillWidth:true;size:13;color:FlightTheme.caution
                         text:moduleCard.evidence.reasons?.length?moduleCard.evidence.reasons.join(" · "):
                             moduleCard.shortages.map(m=>m.name+"  −"+m.deficit).join("   ·   ")}
