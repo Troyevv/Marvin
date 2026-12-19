@@ -168,7 +168,7 @@ async def run(output, seconds):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     env = dict(os.environ, MARVIN_BACKEND_SOAK_CHILD="1", MARVIN_BACKEND_SOAK_OUTPUT=str(output),
-               ELITE_JOURNAL_DIR=str(source), PYTHONUTF8="1")
+               ELITE_JOURNAL_DIR=str(source), PYTHONUTF8="1", PYTHONFAULTHANDLER="1")
     env.pop("CONTROL_PLANE_API_KEY", None)
     env.pop("QT_QPA_PLATFORM", None)
     env.pop("QT_QUICK_BACKEND", None)
@@ -227,7 +227,7 @@ async def run(output, seconds):
             if modules["edgpt"]["state"] != "running" or modules["edgpt"].get("error"):
                 raise AssertionError(modules["edgpt"])
             if status.get("ui_pid") != ui_pid:
-                raise AssertionError("panel identity changed during measured loop")
+                raise AssertionError(f"panel identity changed during measured loop: {ui_pid} -> {status.get('ui_pid')}")
             verify_ui(output, ui_pid, started)
             if tick and tick % 12 == 0:
                 proof = await asyncio.to_thread(verify_collector, profile, source, expected_events)
@@ -322,6 +322,15 @@ async def run(output, seconds):
                 await asyncio.to_thread(process.wait, 10)
         records.close()
         logfile.close()
+        if not (output / "summary.json").exists():
+            import re
+            for line in (output / "runtime.log").read_text(encoding="utf8", errors="replace").splitlines()[-180:]:
+                # Only frame names and error types, never exception contents.
+                frame = re.search(r'([\w.]+\.py)", line (\d+), in ([\w<>]+)', line)
+                if frame:
+                    print(*frame.groups())
+                elif re.match(r"^(Fatal Python error|Windows fatal exception|[a-zA-Z.]+Error|Traceback|Thread )", line):
+                    print(line.split(":")[0][:60])
 
 
 if __name__ == "__main__":

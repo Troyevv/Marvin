@@ -101,6 +101,160 @@ class ListenerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(waits, [])
         self.assertEqual(len(closed), 6)
 
+    async def client(self, op="status", **fields):
+        cancel = ipc.Cancellation()
+        token = ipc.panel_call.set(cancel)
+        try:
+            return await asyncio.to_thread(ipc.request, self.profile, op, **fields)
+        finally:
+            ipc.panel_call.reset(token)
+
+    async def test_disconnect_does_not_repeat_or_transfer_a_late_effect(self):
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def handler(command):
+            self.handled.append(command.op)
+            if command.op == "disconnect":
+                entered.set()
+                await release.wait()
+            return {"op": command.op}
+
+        self.server.handler = handler
+        self.server.start()
+        cancel = ipc.Cancellation()
+        marker = ipc.panel_call.set(cancel)
+        try:
+            work = asyncio.create_task(asyncio.to_thread(ipc.request, self.profile, "disconnect"))
+            await asyncio.wait_for(entered.wait(), 3)
+            cancel.cancel()
+            with self.assertRaisesRegex(ConnectionError, "ipc_cancelled"):
+                await asyncio.wait_for(work, 1)
+            self.assertEqual(await self.client(), {"op": "status"})
+            release.set()
+            self.assertEqual(await self.client(), {"op": "status"})
+            self.assertEqual(self.handled, ["disconnect", "status", "status"])
+        finally:
+            release.set()
+            ipc.panel_call.reset(marker)
+            await self.stop()
+
+    async def test_silent_clients_cannot_block_accept_or_survive_close(self):
+        self.server.start()
+        silent = QLocalSocket()
+        try:
+            silent.connectToServer(self.server.endpoint.name)
+            await self.pump(lambda: silent.bytesAvailable() > 0)
+            self.assertEqual(await asyncio.wait_for(self.client(), 1), {"op": "status"})
+        finally:
+            await self.stop()
+            silent.abort()
+
+    async def pump(self, check):
+        async with asyncio.timeout(5):
+            while not check():
+                self.app.processEvents()
+                await asyncio.sleep(.001)
+
+    async def test_worker_frame_limits_proof_correlation_and_disconnect(self):
+        endpoint = self.server.endpoint
+        (self.profile / "instance.json").write_bytes(endpoint.model_dump_json().encode())
+        server = QLocalServer()
+        server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+        self.assertTrue(server.listen(endpoint.name))
+        self.addCleanup(server.close)
+        for case in ("version", "proof", "id", "size", "eof", "partial", "dot", "reopen"):
+            with self.subTest(case=case):
+                args = dict(action="read", panel_token="a"*64) if case == "dot" else {}
+                task = asyncio.create_task(self.client("dot_panel" if args else "status", **args))
+                await self.pump(server.hasPendingConnections)
+                sock = server.nextPendingConnection()
+                try:
+                    nonce = "d"*32
+                    hello = ipc.Hello(version=1, nonce=nonce, proof=ipc.proof(endpoint, "server", nonce))
+                    if case == "proof":
+                        hello.proof = "0"*64
+                    if case == "version":
+                        hello.version = 2
+                    frame = ipc.encode(hello)
+                    sock.write(frame[:3])
+                    await asyncio.sleep(.005)
+                    self.assertFalse(task.done())
+                    sock.write(frame[3:])
+                    if case not in {"version", "proof"}:
+                        requests = []
+                        def receive():
+                            item = ipc.read_frame(sock, ipc.Request, ipc.LIMIT)
+                            if item is not None:
+                                requests.append(item)
+                            return bool(requests)
+                        await self.pump(receive)
+                        item, = requests
+                        self.assertEqual(item.proof, ipc.proof(endpoint, "client", nonce))
+                        answer = ipc.Reply(version=1, id=item.id, result={"data": ""})
+                        if case == "dot":
+                            self.assertEqual(item.command.panel_token, args["panel_token"])
+                            answer.result["data"] = "x" * (ipc.DOT_REPLY_LIMIT-len(ipc.encode(answer))+4)
+                        if case == "id":
+                            answer.id = "0"*32
+                        frame = ipc.encode(answer, ipc.DOT_REPLY_LIMIT)
+                        if case == "size":
+                            sock.write((ipc.REPLY_LIMIT+1).to_bytes(4, "big"))
+                        elif case == "eof":
+                            sock.write(frame[:7])
+                            sock.disconnectFromServer()
+                        else:
+                            sock.write(frame[:7])
+                            await asyncio.sleep(.005)
+                            self.assertFalse(task.done())
+                            sock.write(frame[7:])
+                    await self.pump(task.done)
+                    if case in {"partial", "dot", "reopen"}:
+                        self.assertEqual(task.result(), answer.result)
+                    else:
+                        with self.assertRaisesRegex((ValueError, ConnectionError), {
+                            "version": "version", "proof": "instance_changed", "id": "ipc_correlation",
+                            "size": "ipc_size", "eof": "ipc_timeout"}[case]):
+                            task.result()
+                finally:
+                    sock.abort()
+                    sock.deleteLater()
+
+    async def test_writer_barrier_and_admission_recheck(self):
+        from marvin.runtime import Management
+        from types import SimpleNamespace
+        release, reading = asyncio.Event(), asyncio.Event()
+        order = []
+
+        async def dispatch(cmd):
+            order.append(cmd.op)
+            if cmd.op == "audit":
+                reading.set()
+                await release.wait()
+            if cmd.op == "disconnect":
+                manager.closing = True
+            return {"op": cmd.op}
+
+        manager = SimpleNamespace(probe_nonce=None, closing=False, maintenance=False,
+                                  active=asyncio.Lock(), readers=set(), status_lock=asyncio.Lock(),
+                                  dispatch=dispatch)
+        def run(cmd):
+            return asyncio.create_task(Management.handle(manager, cmd))
+        first = run(ipc.AuditPage(op="audit"))
+        await reading.wait()
+        self.assertEqual(await asyncio.wait_for(run(ipc.Basic(op="status")), .3), {"op": "status"})
+        writer = run(ipc.Basic(op="open_ui"))
+        stop = run(ipc.Basic(op="disconnect"))
+        late = run(ipc.Basic(op="status"))
+        await asyncio.sleep(0)
+        self.assertEqual(order, ["audit", "status"])
+        release.set()
+        await asyncio.gather(first, writer, stop)
+        with self.assertRaisesRegex(ValueError, "runtime_stopping"):
+            await late
+        self.assertEqual(order, ["audit", "status", "open_ui", "disconnect"])
+        self.assertFalse(manager.readers)
+        self.assertFalse(manager.active.locked())
+
     async def test_close_between_stop_check_and_exec(self):
         entering, proceed, watchdog = threading.Event(), threading.Event(), threading.Event()
 
