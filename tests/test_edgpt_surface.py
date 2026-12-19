@@ -172,7 +172,7 @@ class Surface(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(b["separation"]["reason"], "missing_sample_position")
         self.assertEqual(b["cycles"][0]["distance_m"], 500)
 
-    def test_ambiguous_fixes_and_dateline(self):
+    def test_equal_timestamp_prefers_last_fix_before_scan_and_dateline(self):
         from marvin.edgpt.surface import distance
 
         self.assertAlmostEqual(
@@ -181,9 +181,42 @@ class Surface(unittest.IsolatedAsyncioTestCase):
             places=5,
         )
         f = self.f
-        fix(f, 0, "Log")
-        fix(f, 800, timestamp=f.clock.isoformat())
-        self.assertEqual(self.body()["separation"]["reason"], "missing_sample_position")
+        stamp = (f.clock + timedelta(seconds=2)).isoformat()
+        fix(f, 4, timestamp=stamp)
+        fix(f, 0, "Log", timestamp=stamp)
+        fix(f, 1.5, timestamp=stamp)
+        fix(f, 535.5)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 535)
+
+    def test_scan_between_two_fixes_keeps_preceding_position_in_srv(self):
+        f = self.f
+        fix(f, 0)
+        f.append(event("Log"))
+        fix(f, 1.7)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 1)
+        fix(f, 535.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 535)
+        rebuild(f.store)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 535)
+        fix(f, 485.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 485)
+
+    def test_closer_later_fix_beats_earlier_fix(self):
+        f = self.f
+        fix(f, 0)
+        f.clock += timedelta(seconds=1)
+        f.append(event("Log"))
+        fix(f, 2)
+        fix(f, 535.5)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 533)
+
+    def test_nearest_eligible_fix_ignores_invalid_and_other_body(self):
+        f = self.f
+        fix(f, 0)
+        fix(f, 4, "Log", BodyName="Other")
+        fix(f, 5, Flags=0)
+        fix(f, 535.5)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 535)
 
     def test_position_validation(self):
         f = self.f
@@ -388,7 +421,9 @@ class Surface(unittest.IsolatedAsyncioTestCase):
 
     def test_measurement_unknown_when_not_on_planet(self):
         fix(self.f, 0, "Log", Flags2=1)
-        fix(self.f, 700)
+        # No eligible on-foot fix in the scan window. The SRV can only
+        # supply the current position.
+        fix(self.f, 700, Flags=(1 << 21) | (1 << 26), Flags2=0)
         self.assertEqual(self.body()["separation"]["reason"], "missing_sample_position")
 
     def test_status_does_not_recalculate_planet_rules(self):
@@ -520,8 +555,8 @@ class TerminalPages(unittest.TestCase):
         read = collector.sidecar
         discover = f.collector.discover
 
-        def before_commit(db, source, path, owner):
-            result = read(db, source, path, owner)
+        def before_commit(db, source, path, owner, retry_partial=False):
+            result = read(db, source, path, owner, retry_partial)
             if path.name == "Status.json":
                 self.assertTrue(db.in_transaction)
                 f.module.flight_feed.send.assert_called_once()
@@ -577,6 +612,141 @@ class TerminalPages(unittest.TestCase):
         publish(f.module)
         self.assertIsNone(send.call_args.args[0])
         self.assertIsNone(f.module.last_field)
+
+    def test_held_position_requires_continuous_source_and_process(self):
+        from datetime import UTC, datetime
+        from unittest.mock import Mock, patch
+        from marvin.edgpt.terminal import publish
+
+        f = self.f
+        m = f.module
+        m.game_process, m.flight_feed = Mock(), Mock()
+        m.collector, m.last_field = f.collector, None
+        f.clock = datetime.now(UTC) - timedelta(seconds=3)
+        fix(f, 0, "Log")
+        fix(f, 535.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+        publish(m)
+        first = m.last_field
+        self.assertEqual((first["nearest_m"], first["quality"]), (535, "fresh"))
+        fix(f, 535.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+        publish(m)
+        latest = m.last_field
+        self.assertEqual(latest["position_changed_at"], first["position_changed_at"])
+        self.assertNotEqual(latest["source_time"], first["source_time"])
+
+        class Later(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return f.clock + timedelta(seconds=7)
+
+        with patch("datetime.datetime", Later):
+            f.scan()
+            publish(m)
+            self.assertEqual(m.last_field["quality"], "held")
+            self.assertEqual(m.last_field["observation_seq"], latest["observation_seq"])
+            self.assertEqual(m.last_field["nearest_m"], 535)
+            self.assertTrue(m.last_field["ready"])
+            m.game_process.is_running.return_value = False
+            publish(m)
+            self.assertIsNone(m.last_field)
+            m.game_process.is_running.return_value = True
+            publish(m)
+            self.assertEqual(m.last_field["quality"], "stale")
+            self.assertIsNone(m.last_field["ready"])
+
+    def test_inflight_status_read_does_not_block_game_deletion(self):
+        from marvin.edgpt.collector import open_snapshot
+
+        path = self.f.module.source
+        path.write_bytes(b'{"event":"Status"}')
+        with open_snapshot(path) as stream:
+            path.unlink()
+            self.assertEqual(stream.read(), b'{"event":"Status"}')
+        self.assertFalse(path.exists())
+
+    def test_status_and_projection_share_a_single_durable_commit(self):
+        from marvin.edgpt.projections import advance_page
+        f = self.f
+        fix(f, 0, "Log")
+        path = f.module.source
+        data = json.loads(path.read_bytes())
+        path.write_text(json.dumps(dict(data, Longitude=0.024)))
+        trace = []
+        f.store.db.set_trace_callback(trace.append)
+        try:
+            self.assertFalse(f.collector.read_status(advance_page))
+        finally:
+            f.store.db.set_trace_callback(None)
+        self.assertEqual(trace.count("COMMIT"), 1)
+        with f.store.reader() as db:
+            rev, latest = db.execute(
+                "SELECT revision, (SELECT max(seq) FROM observations) FROM projection_control"
+            ).fetchone()
+        self.assertEqual(rev, latest)
+        self.assertEqual(rev, f.collector.continuous_seq)
+
+    def test_status_notification_during_truncate_never_resets_arc(self):
+        from datetime import UTC, datetime
+        from unittest.mock import Mock, patch
+        from marvin.edgpt.collector import parse
+        from marvin.edgpt.terminal import publish
+
+        f = self.f
+        m = f.module
+        m.collector, m.last_field = f.collector, None
+        m.game_process, m.flight_feed = Mock(), Mock()
+        f.clock = datetime.now(UTC) - timedelta(seconds=3)
+        fix(f, 0, "Log")
+        fix(f, 426.5)
+        publish(m)
+        f.collector.on_status = Mock()
+        next_fix = json.loads(m.source.read_bytes())
+        next_fix.update(Longitude=math.degrees(430.5 / 1000000), timestamp=datetime.now(UTC).isoformat())
+
+        def finish_write(raw):
+            if not raw:
+                m.source.write_text(json.dumps(next_fix))
+            return parse(raw)
+
+        m.source.write_bytes(b"")
+        with patch("marvin.edgpt.collector.parse", finish_write):
+            f.scan()
+        publish(m)
+        self.assertEqual((m.last_field["quality"], m.last_field["nearest_m"]), ("fresh", 430))
+        f.collector.on_status.assert_called_once()
+        m.source.write_bytes(b"{")
+        f.scan()
+        publish(m)
+        self.assertEqual(m.last_field["quality"], "missing")
+        self.assertIsNone(m.last_field["ready"])
+
+    def test_rewriting_old_bytes_does_not_verify_stationary_position(self):
+        from datetime import UTC, datetime
+        from unittest.mock import Mock
+        from marvin.edgpt.terminal import publish
+
+        f = self.f
+        m = f.module
+        m.game_process, m.flight_feed = Mock(), Mock()
+        m.collector, m.last_field = f.collector, None
+        f.clock = datetime.now(UTC) - timedelta(seconds=3)
+        fix(f, 0, "Log")
+        fix(f, 535.5)
+        publish(m)
+        seq = m.last_field["observation_seq"]
+        self.assertIsNotNone(m.last_field["checked_ns"])
+        replacement = m.source.with_suffix(".tmp")
+        replacement.write_bytes(m.source.read_bytes())
+        replacement.replace(m.source)
+        f.scan()
+        publish(m)
+        self.assertEqual(m.last_field["observation_seq"], seq)
+        self.assertNotIn("checked_ns", m.last_field)
+        self.assertIsNone(f.collector.continuous_seq)
+        fix(f, 545, Flags=0)
+        publish(m)
+        self.assertEqual(m.last_field["quality"], "invalid")
+        self.assertIsNone(m.last_field["ready"])
 
     def test_bullaris_late_sample_and_unattributed_cargo_on_replay(self):
         from test_edgpt_expedition import SALE, scan
