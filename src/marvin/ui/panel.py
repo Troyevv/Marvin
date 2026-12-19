@@ -48,7 +48,7 @@ from PySide6.QtQuick import QQuickWindow
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QSystemTrayIcon
 
-from marvin.core import ipc
+from marvin.core import ipc, responsiveness as ui_trace
 from marvin.core.models import now
 from marvin.mcp.window import PanelRequest, PanelReply, MAX_PNG
 from marvin.version import application_version
@@ -139,6 +139,11 @@ class RuntimePanel(QObject):
     def __init__(self, channel, access, profile, focus, shutdown, panel_token, opened=None, media_dirty=None):
         super().__init__()
         self.channel, self.access, self.profile = channel, access, profile
+        self.heartbeat = ui_trace.block()
+        self.section = "overview"
+        self.waiting_frame = False
+        if self.heartbeat:
+            self.heartbeat.publish("building", self.section, 0)
         self.focus_event, self.shutdown_event, self.token = focus, shutdown, panel_token
         self.app = QApplication.instance()
         self.app.setQuitOnLastWindowClosed(False)
@@ -237,6 +242,12 @@ class RuntimePanel(QObject):
             startup_trace.mark("native_frame.begin")
             self.native_frame = WindowsFrame(self.app, self.window)
             startup_trace.mark("native_frame.end")
+        if self.heartbeat:
+            self.hwnd = int(self.window.winId())
+            self.pulse = QTimer(self)
+            self.pulse.setTimerType(Qt.TimerType.PreciseTimer)
+            self.pulse.timeout.connect(self.publish_heartbeat)
+            self.pulse.start(100)
         self.opened = opened
         if opened is not None and opened.is_set():
             self.window.setProperty("firstExposure", False)
@@ -523,7 +534,7 @@ class RuntimePanel(QObject):
     def clearError(self):
         self.error("")
 
-    def schedule(self, key, fn, callback=None, *, priority=0, operation=None, primary=False):
+    def schedule(self, key, fn, callback=None, *, priority=0, operation=None, action=None, primary=False):
         if key in self.pending or self.closed:
             return
         self.pending[key] = callback
@@ -534,23 +545,28 @@ class RuntimePanel(QObject):
             self.finish(key, result, None)
             return
         token = ipc.Cancellation()
+        token.context = (token.context[0], ui_trace.code(ui_trace.OPERATIONS, operation))
+        ui_trace.mark("queue", depth=len(self.pending), context=token.context)
+        token.page_read = (key.startswith(("notebook-", "tasks-")) or key == "history-page"
+                           or (key.startswith("inspect-") and operation in {"game_projection", "system_monitor"}))
         self.calls[key] = token
         if key == "export" or key.startswith("steam-cover-"):
             self.export_worker.submit(self.run_ipc, key, fn, token)
         elif primary:
             self.steam_host.primary_pool.start(lambda: self.run_ipc(key, fn, token))
         else:
-            self.queue.append((key, fn, operation, priority, token))
+            lane = operation if ipc.read_only(operation, action) else None
+            self.queue.append((key, fn, lane, priority, token))
             self.dispatch_queue()
 
     def dispatch_queue(self):
         # Only a contiguous read prefix may overlap. Never start a later read
         # across a queued mutation, even when a status slot is free.
         while self.queue and not self.closed:
-            if any(op not in ipc.READ_OPS for op in self.running.values()):
+            if None in self.running.values() or len(self.running) >= 3:
                 break
             for index, (key, fn, op, priority, token) in enumerate(self.queue):
-                if op not in ipc.READ_OPS:
+                if op is None:
                     if self.running:
                         return
                     break
@@ -564,6 +580,8 @@ class RuntimePanel(QObject):
 
     def run_ipc(self, key, fn, token):
         result = Future()
+        recorded = ui_trace.trace.set(token.context)
+        ui_trace.mark("worker", token.queued)
         context = ipc.panel_call.set(token)
         try:
             if token.cancelled:
@@ -574,12 +592,34 @@ class RuntimePanel(QObject):
             result.set_exception(exc)
         finally:
             ipc.panel_call.reset(context)
+            ui_trace.trace.reset(recorded)
         self.completed.emit(key, result, token)
+
+    def publish_heartbeat(self):
+        state = ("hidden" if not self.window.isVisible() else
+                 "minimized" if self.window.visibility() == QQuickWindow.Visibility.Minimized else "visible")
+        self.heartbeat.publish(state, self.section, self.hwnd)
+
+    @Slot()
+    def loaderReady(self):
+        if self.heartbeat:
+            ui_trace.mark("loader")
+            if not self.waiting_frame:
+                self.waiting_frame = True
+                self.window.frameSwapped.connect(self.ready_frame, Qt.ConnectionType.QueuedConnection)
+
+    @Slot()
+    def ready_frame(self):
+        if self.waiting_frame:
+            self.waiting_frame = False
+            self.window.frameSwapped.disconnect(self.ready_frame)
+            ui_trace.mark("frame")
 
     @Slot(str)
     def pageChanged(self, page):
+        self.section = page if page in ui_trace.PAGES else "unknown"
         for key in list(self.calls):
-            if key == "history-page" or key.startswith(("notebook-", "tasks-")):
+            if self.calls[key].page_read:
                 self.calls.pop(key).cancel()
                 self.pending.pop(key, None)
         self.queue = [row for row in self.queue if not row[-1].cancelled]
@@ -606,7 +646,7 @@ class RuntimePanel(QObject):
         if trusted:
             args["panel_token"] = self.token
         self.schedule(
-            key or op, lambda: ipc.request(self.profile, op, **args), callback, operation=op
+            key or op, lambda: ipc.request(self.profile, op, **args), callback, operation=op, action=args.get("action")
         )
 
     @Slot(str, object, object)
@@ -614,6 +654,8 @@ class RuntimePanel(QObject):
         if self.closed:
             return
         if token is not None:
+            ui_trace.mark("cancel" if token.cancelled else "error" if future.exception() else "finish",
+                          token.queued, context=token.context)
             self.running.pop(token, None)
             self.dispatch_queue()
             if token is not self.calls.get(key):
@@ -728,7 +770,10 @@ class RuntimePanel(QObject):
                 self.submitted = None
         else:
             if callback:
+                started = ui_trace.ms()
                 callback(value)
+                if token:
+                    ui_trace.mark("data", started, context=token.context)
         if key in {
             "decision",
             "update-restart", "update-install", "update-cancel", "update-later", "update-check", "update-channel",
@@ -1149,6 +1194,9 @@ class RuntimePanel(QObject):
             self.error(
                 "Tunnel ID — в сохранённом профиле нет идентификатора. Введите Tunnel ID."
             )
+            return
+        if self.access.stopping.value:
+            self.error("Дождитесь отключения доступа.")
             return
         if self.start_action("connect"):
             if previous_id is None and settings.model_dump() == self.snapshot.get("settings"):
@@ -1707,7 +1755,7 @@ class RuntimePanel(QObject):
             self.access.lock.release()
 
     def check_locked(self, req):
-        if self.access.capture_blocked.value:
+        if self.access.capture_blocked.value and req.grant in {"image", "desktop_capture", "dot_image"}:
             raise ValueError("permission_denied")
         self.access.require(req.grant, req.epoch)
         if (req.payload or {}).get("recipient") == "codex":
@@ -1947,7 +1995,8 @@ class RuntimePanel(QObject):
         self.schedule(
             "report",
             lambda: atomic_write(
-                Path(dest), json.dumps(report, ensure_ascii=False, indent=2).encode()
+                Path(dest), json.dumps(dict(report, responsiveness=ui_trace.export(self.profile)),
+                                       ensure_ascii=False, indent=2).encode()
             ),
             lambda _: self.info.emit("Отчёт сохранён"),
         )
@@ -2699,22 +2748,25 @@ class RuntimePanel(QObject):
         if reason == QSystemTrayIcon.ActivationReason.DoubleClick:
             self.reveal()
 
-    def invalidate_capture(self):
+    def invalidate_capture(self, *, hide=False):
         if self.closed:
             return
         self.access.capture_blocked.value = True
-        if self.capture_request:
+        if self.capture_request and (hide or self.capture_request.grant == "desktop_capture"):
             self.resolveCapture(False)
         if "capture" in self.access_pending:
             return
 
+        started = ui_trace.ms()
         def revoked(error):
+            ui_trace.mark("revoke", started)
             hide, self.hide_pending = self.hide_pending, False
             if error:
                 self.error("Не удалось подтвердить отзыв захвата. Захват заблокирован. Повторите закрытие.")
                 return
             self.access.capture_blocked.value = False
             if hide:
+                ui_trace.mark("hidden", started)
                 if self.tray:
                     self.window.hide()
                 else:
@@ -2726,7 +2778,7 @@ class RuntimePanel(QObject):
     def hideCenter(self):
         if not self.hide_pending:
             self.hide_pending = True
-            self.invalidate_capture()
+            self.invalidate_capture(hide=True)
 
     @Slot()
     def quitRuntime(self):
@@ -2736,6 +2788,11 @@ class RuntimePanel(QObject):
                              else self.request("shutdown"))
 
     def close(self):
+        if self.closed:
+            return
+        if self.heartbeat:
+            self.pulse.stop()
+            self.heartbeat.publish("closing", self.section, self.hwnd)
         self.steam_host.leave()
         self.media_host.close()
         self.cancelFlightHotkeyCapture()

@@ -262,6 +262,8 @@ class MediaHost(QObject):
         self.player.hide()
 
     def layout(self, *_):
+        if self.panel.closed:
+            return
         for window in (self.toast, self.player):
             if window.isVisible():
                 self.place(window, window is self.player)

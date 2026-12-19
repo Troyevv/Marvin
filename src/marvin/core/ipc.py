@@ -14,7 +14,9 @@ from uuid import uuid4
 from pydantic import Field
 from PySide6.QtCore import QEventLoop, QObject, Qt, Signal, QTimer, Slot
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
+from shiboken6 import delete
 
+from . import responsiveness as ui_trace
 from .file_plan import Hash, Identifier
 from .lifecycle_plan import Kind, Method
 from .station_search import ModuleFilter, ShipName, SystemFilter
@@ -25,6 +27,12 @@ from .config import CodexRoute, Model, Settings, atomic_write
 # including new commands and mixed read/write families, defaults to exclusive.
 READ_OPS = frozenset({"status", "audit", "job_get", "task_list", "history", "message_get",
                       "connection_status", "edgpt_notebook", "game_projection", "system_monitor"})
+
+
+def read_only(op, action=None):
+    return op in READ_OPS or (op == "dot_panel" and action in {"read", "request_history"})
+
+
 LIMIT = 32768
 REPLY_LIMIT = 131072
 # The authenticated panel joins a briefing with two pages of operation plans,
@@ -597,6 +605,8 @@ class Cancellation(QObject):
     def __init__(self):
         super().__init__()
         self.cancelled = False
+        self.queued = ui_trace.ms()
+        self.context = (secrets.randbits(48), 0)
 
     def cancel(self):
         self.cancelled = True
@@ -615,7 +625,11 @@ def read_frame(sock, model, limit):
         raise ValueError("ipc_size")
     if sock.bytesAvailable() < 4 + size:
         return None
-    return model.model_validate_json(bytes(sock.read(4 + size))[4:])
+    start = ui_trace.ms()
+    result = model.model_validate_json(bytes(sock.read(4 + size))[4:])
+    if model is Reply:
+        ui_trace.mark("decode", start, size=size)
+    return result
 
 
 class Client:
@@ -627,20 +641,29 @@ class Client:
         self.timer = QTimer(self.loop)
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.setSingleShot(True)
-        self.timer.timeout.connect(self.loop.quit)
-        cancel.wake.connect(self.loop.quit, Qt.ConnectionType.QueuedConnection)
-        for signal in (sock.connected, sock.readyRead, sock.bytesWritten,
-                       sock.errorOccurred, sock.disconnected):
-            signal.connect(self.loop.quit)
+        self.connections = [
+            cancel.wake.connect(self.loop.quit, Qt.ConnectionType.QueuedConnection),
+            *(signal.connect(self.loop.quit) for signal in
+              (self.timer.timeout, sock.connected, sock.readyRead, sock.bytesWritten,
+               sock.errorOccurred, sock.disconnected)),
+        ]
+
+    def close(self):
+        # QObject::~QObject can call a PySide sender's disconnectNotify under
+        # Qt's signal mutex. A QML binding may already hold the GIL and need
+        # that mutex. Disconnect explicitly before either endpoint is destroyed.
+        for connection in self.connections:
+            QObject.disconnect(connection)
+        delete(self.loop)
 
     def until(self, ms, check, code="ipc_timeout"):
-        deadline = time.monotonic() + ms / 1000
+        deadline = time.perf_counter() + ms / 1000
         self.timer.start(ms)
         try:
             while True:
                 if self.cancel.cancelled:
                     raise ConnectionError("ipc_cancelled")
-                if time.monotonic() >= deadline:
+                if not self.timer.isActive() or time.perf_counter() >= deadline:
                     raise ConnectionError(code)
                 result = check()
                 if result is not None:
@@ -655,10 +678,15 @@ class Client:
         sock = self.sock
         if self.cancel.cancelled:
             raise ConnectionError("ipc_cancelled")
+        started = ui_trace.ms()
         sock.connectToServer(endpoint.name)
         self.until(1500, lambda: True if sock.state() == QLocalSocket.LocalSocketState.ConnectedState
                    else None, "runtime_unavailable")
+        ui_trace.mark("connect", started)
+        started = ui_trace.ms()
         hello = self.until(3000, lambda: read_frame(sock, Hello, LIMIT))
+        ui_trace.mark("hello", started)
+        started = ui_trace.ms()
         item = make_request(hello)
         frame = encode(item)
         if self.cancel.cancelled:
@@ -666,7 +694,11 @@ class Client:
         if sock.write(frame) != len(frame):
             raise ConnectionError("ipc_write")
         self.until(1500, lambda: True if not sock.bytesToWrite() else None, "ipc_write")
-        return item, self.until(12000, lambda: read_frame(sock, Reply, limit))
+        ui_trace.mark("write", started, size=len(frame))
+        started = ui_trace.ms()
+        reply = self.until(12000, lambda: read_frame(sock, Reply, limit))
+        ui_trace.mark("reply", started)
+        return item, reply
 
 
 def request(profile: Path, op, **fields):
@@ -686,14 +718,20 @@ def request(profile: Path, op, **fields):
             version=1,
             nonce=hello.nonce,
             proof=proof(endpoint, "client", hello.nonce),
-            id=uuid4().hex,
+            id=f"{cancel.context[0]:012x}{secrets.token_hex(10)}" if cancel else uuid4().hex,
             command={"op": op, **fields},
         )
 
     try:
         cancel = panel_call.get()
         if cancel is not None:
-            item, reply = Client(cancel, sock).exchange(endpoint, make_request, reply_limit)
+            client = Client(cancel, sock)
+            try:
+                item, reply = client.exchange(endpoint, make_request, reply_limit)
+            finally:
+                # Tracebacks can retain the frame until after queued GUI delivery.
+                # Destroy native objects here, in the thread that owns them.
+                client.close()
         else:
             sock.connectToServer(endpoint.name)
             if not sock.waitForConnected(1500):
@@ -708,6 +746,7 @@ def request(profile: Path, op, **fields):
         return reply.result
     finally:
         sock.abort()
+        delete(sock)
 
 
 def remove_endpoint(path):
@@ -734,6 +773,7 @@ class _Peer(QObject):
         super().__init__(owner)
         self.owner, self.sock = owner, sock
         sock.setParent(self)
+        self.accepted = ui_trace.ms()
         self.nonce = uuid4().hex
         self.item = self.future = None
         self.sending = self.closed = False
@@ -774,7 +814,13 @@ class _Peer(QObject):
                 self.reply(error="runtime_busy")
                 return
             self.timer.start(10000)
-            self.future = asyncio.run_coroutine_threadsafe(server.handler(item.command), server.loop)
+            context = (int(item.id[:12], 16), ui_trace.code(ui_trace.OPERATIONS, item.command.op))
+            token = ui_trace.trace.set(context)
+            try:
+                ui_trace.mark("accept", self.accepted, depth=len(self.owner.pending))
+                self.future = asyncio.run_coroutine_threadsafe(server.handler(item.command), server.loop)
+            finally:
+                ui_trace.trace.reset(token)
             self.owner.pending[self.future] = self
             self.future.add_done_callback(server._wakeup.done.emit)
         except (ValueError, RuntimeError, OSError):
@@ -946,6 +992,7 @@ class Server:
             try:
                 if server is not None:
                     server.close()
+                    delete(server)
                 remove_endpoint(self.profile / "instance.json")
             except (OSError, RuntimeError) as exc:
                 self.failure = self.failure or exc
