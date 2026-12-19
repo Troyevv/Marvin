@@ -20,7 +20,7 @@ from marvin.core.storage import Store
 from marvin.core.component import MSI_SHA256
 from marvin.core.catalog import CATALOG
 from marvin.mcp.policy import PolicyFiles
-from marvin.updates import panel_receipt, transaction as tx
+from marvin.updates import transaction as tx
 from marvin.updates.feed import digest
 
 
@@ -452,6 +452,9 @@ def legacy_transition(packages, status, check_profile):
 
 
 def read_panel(receipt):
+    # --seed runs under the archived preview.31 interpreter.
+    from marvin.updates import panel_receipt
+
     try:
         return panel_receipt.read(receipt)
     except (BlockingIOError, PermissionError) as error:
