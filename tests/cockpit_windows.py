@@ -857,9 +857,9 @@ def exercise(root, profile_name, mode, output):
             time.sleep(.25)
             journal_times=json.loads((profile/"journal-clocks.json").read_text())
             clocks=[json.loads(line) for line in (profile/"field-clocks.jsonl").read_text().splitlines()]
-            for stage,initial,expected in [("Log",log_start,True),("Analyse",analyse_start,False)]:
+            for stage,initial,shown in [("Log",log_start,True),("Analyse",analyse_start,False)]:
                 t=journal_times[stage]
-                win=next(c for c in clocks if c["at"]>=t and c["shown"]==expected)
+                win=next(c for c in clocks if c["at"]>=t and c["shown"]==shown)
                 trace("lifecycle_"+stage,write_to_parse=(t-initial)/1e6,parse_to_send=(win["enqueue"]-t)/1e6,
                       send_to_receive=(win["dequeue"]-win["enqueue"])/1e6,receive_to_visibleChanged=(win["at"]-win["dequeue"])/1e6,
                       parse_to_visibleChanged=(win["at"]-t)/1e6)
