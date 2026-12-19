@@ -672,6 +672,24 @@ class ProfileSnapshot(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "заменена"):
                 tx.require_databases(profile, existing)
 
+    def test_forward_gaming_install_and_unknown_store_rejection(self):
+        from marvin.updates import transaction as tx
+        with tempfile.TemporaryDirectory() as temporary:
+            profile, stage = Path(temporary) / "legacy", Path(temporary) / "stage"
+            profile.mkdir()
+            legacy = {key: value for key, value in SCHEMAS.items() if key != "gaming"}
+            with patch.object(tx, "SCHEMAS", legacy):
+                migrate(profile)
+            duplicate_profile(profile, stage)
+            before = tx.database_files(stage)
+            migrate(stage)
+            tx.require_databases(stage, before)
+            self.assertTrue((stage / "gaming.sqlite").exists())
+            self.assertFalse((profile / "gaming.sqlite").exists())
+            with patch.object(tx, "SCHEMAS", legacy), self.assertRaisesRegex(tx.UpdateError, "gaming.sqlite"):
+                migrate(stage)
+            self.assertTrue((stage / "gaming.sqlite").exists())
+
     def test_oldest_and_previous_owner_schemas_migrate_on_copies(self):
         for previous in (False, True):
             with self.subTest(previous=previous), tempfile.TemporaryDirectory() as temporary:

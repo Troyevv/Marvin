@@ -449,6 +449,18 @@ def legacy_transition(packages, status, check_profile):
         command.write_text("news-marvin")
         wait("legacy news", lambda: not command.exists(), 90)
         check_profile()
+        # Verify forward addition of an optional provider on the installed profile.
+        path = tx.PROFILE / "gaming.sqlite"
+        if version == "v0.1.143":
+            assert not path.exists()
+        else:
+            assert any(item["name"] == "gaming" for item in status()["modules"])
+            identity, migrations = CATALOG.schemas["gaming"]
+            with closing(sql.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+                assert db.execute("PRAGMA application_id").fetchone()[0] == identity
+                assert db.execute("PRAGMA user_version").fetchone()[0] == len(migrations)
+                assert db.execute("SELECT COUNT(*) FROM sources").fetchone()[0] == 0
+            evidence_event("gaming-installed", version=version, schema=len(migrations))
 
 
 def read_panel(receipt):
