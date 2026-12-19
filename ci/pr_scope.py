@@ -8,20 +8,21 @@ import subprocess
 import tomllib
 from urllib.parse import unquote, urlsplit
 
-UI_DOMAINS = {"steam", "media", "edgpt", "system", "desktop", "dot", "codex"}
+UI_DOMAINS = {"gaming", "steam", "media", "edgpt", "system", "desktop", "dot", "codex"}
 DOMAINS = UI_DOMAINS | {"server"}
 # Consumers of data, events and provider contracts in the current monolith.
 CONSUMERS = {
-    "steam": {"dot", "media"},
+    "steam": {"dot", "media", "gaming"}, "gaming": set(),
     "media": set(),
     "server": set(),
     "edgpt": {"dot"}, "system": {"dot"}, "desktop": {"codex", "dot"},
     "codex": {"dot", "desktop"}, "dot": {"codex"},
 }
-UI_TESTS = {"test_steam", "test_steam_stabilization", "test_steam_performance_data", "test_steam_user_experience", "test_media_ui", "test_dot_ui", "test_dot_companion", "test_overlay_geometry",
+UI_TESTS = {"test_gaming_ui", "test_steam", "test_steam_stabilization", "test_steam_performance_data", "test_steam_user_experience", "test_media_ui", "test_dot_ui", "test_dot_companion", "test_overlay_geometry",
             "test_desktop_visual_geometry", "test_control_center", "test_startup_landing",
             "test_flight_host", "test_flight_input", "test_flight_hotkey_settings"}
 DOMAIN_TESTS = {
+    "gaming": {"test_gaming", "test_gaming_ui"},
     "steam": {"test_steam", "test_steam_stabilization", "test_steam_performance_data", "test_steam_user_experience"},
     "media": {"test_media", "test_media_ui"},
     "server": set(),  # Discovered in tests/server against the separate Linux wheel.
@@ -42,7 +43,7 @@ DOMAIN_TESTS = {
 
 # Reviewed documentation inputs used outside the documentation tree.
 # Wheel force-includes are added from both Git trees in changed().
-RUNTIME_DOCS = {"docs/design/media/approved", "docs/design/r1.4/identity/approved", "docs/design/r1.4/Marvin_Control_Center.html"}
+RUNTIME_DOCS = {"docs/integration/Marvin-Gaming/tools-v1.json", "docs/design/media/approved", "docs/design/r1.4/identity/approved", "docs/design/r1.4/Marvin_Control_Center.html"}
 ENGINEERING_COMPARISON_INPUTS = {
     f"docs/design/edgpt-flight/implementation/engineering-assistant/testing/{theme}-before.png"
     for theme in ("marvin", "covas")
@@ -120,7 +121,7 @@ def plan(paths, protected=()):
                     full = True
                 continue
             if domain == "ui":
-                pages = {"MediaPage.qml": "media", "GameplayPage.qml": "edgpt", "EdSources.qml": "edgpt",
+                pages = {"GamingPage.qml": "gaming", "MediaPage.qml": "media", "GameplayPage.qml": "edgpt", "EdSources.qml": "edgpt",
                          "DesktopPage.qml": "desktop", "CodexPage.qml": "codex",
                          "DotDiscoveries.qml": "dot", "DotRequests.qml": "dot"}
                 if path.parent == PurePosixPath("src/marvin/ui/qml") and path.name in pages:

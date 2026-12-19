@@ -65,6 +65,14 @@ try {
         }
         $bundleMs = if ($n -eq 2) { $stableMs } else { $timer.ElapsedMilliseconds }
         $site = & "$bundle/python/python.exe" -I -c "import sysconfig;print(sysconfig.get_path('purelib'))"
+        # These four synthetic releases precede the real .143 in the upgrade
+        # chain. Its migrator must reject any database it does not recognize.
+        # Build that historical module set before signing or creating any profile.
+        # The final .146 candidate ships the complete current set, including Gaming.
+        if ($n -in @(2, 3, 4, 5)) {
+            Move-Item -LiteralPath "$site/marvin/gaming" -Destination (Join-Path $lab "future-gaming-$n")
+            & "$bundle/python/python.exe" -I -c "from marvin.core.catalog import CATALOG; assert set(CATALOG.modules) == {'core','system','desktop','edgpt','dot','codex','media','steam'}"
+        }
         # Only these disposable, locally signed QA packages receive the fixture.
         & $python packaging/update-qa-hook.py "$site/marvin/updates/transaction.py"
         Copy-Item packaging/update-qa-hook.py "$site/marvin_update_qa.py"

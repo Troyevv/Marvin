@@ -85,7 +85,7 @@ jobs:
           [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path "candidate/Marvin-$env:VERSION-Windows-x64.zip").Path, $stage)
           $python = "$stage/python/python.exe"
           $env:QT_QPA_PLATFORM = 'offscreen'
-          & $python -I -c "import marvin.runtime, win32crypt, socksio, winrt.windows.graphics.capture, winrt.windows.media.control, winrt.windows.storage.streams, marvin.media.service; from marvin.core.catalog import CATALOG; assert set(CATALOG.modules) == {'core','system','desktop','edgpt','dot','codex','media','steam'}; from marvin.core.component import PACKAGE; assert PACKAGE.is_file()"
+          & $python -I -c "import marvin.runtime, win32crypt, socksio, winrt.windows.graphics.capture, winrt.windows.media.control, winrt.windows.storage.streams, marvin.media.service; from marvin.core.catalog import CATALOG; assert set(CATALOG.modules) == {'core','system','desktop','edgpt','dot','codex','media','steam','gaming'}; from marvin.gaming.profiles import BUNDLED, Profile; assert Profile.model_validate_json(BUNDLED.read_bytes()).game_id == 'x4'; from marvin.core.component import PACKAGE; assert PACKAGE.is_file()"
           & ./ci/analysis-test-account.ps1 -Python $python -Arguments @('-I','packaging/acceptance-start.py')
           if ($env:INSTALLABLE -eq 'true') {
             $env:QT_QPA_PLATFORM = 'windows'

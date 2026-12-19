@@ -6,6 +6,10 @@
 
 [Marvin Media #224](https://github.com/Troyevv/Marvin/issues/224) · реализация слита в main с [#225](https://github.com/Troyevv/Marvin/pull/225). Статус Windows-поставки указан в [README](README.md#статус-поставки). [Макеты и сравнение](docs/design/media/README.md) · [приёмка](docs/integration/Media.md).
 
+## Marvin Gaming
+
+[#267](https://github.com/Troyevv/Marvin/issues/267) · По отдельному поручению владельца общая инфраструктура и X4 из [#268](https://github.com/Troyevv/Marvin/issues/268) реализуются в [Draft PR #288](https://github.com/Troyevv/Marvin/pull/288). [Этапы G01–G08](docs/integration/Marvin-Gaming/IMPLEMENTATION.md) требуют приёмки установленной версии. [#269](https://github.com/Troyevv/Marvin/issues/269), [#270](https://github.com/Troyevv/Marvin/issues/270) и [#271](https://github.com/Troyevv/Marvin/issues/271) остаются отдельными этапами.
+
 ## Stabilization — надёжность поставленных функций
 
 **Текущий приоритет с 4 декабря 2026 года.** До выхода из этапа действует порядок ниже. Разработка новых игровых модулей, внешних интеграций и расширений возобновляется после решения владельца по итогам стабилизации. Ранее заведённые задачи и зависимости сохраняются. Этап ограничен существующими Core, Dot, System, Codex и Desktop. Для EDGPT проверяется только регрессия от изменений общей инфраструктуры. Контракты должны оставаться совместимыми с архитектурой [#75](https://github.com/Troyevv/Marvin/issues/75); поставка нового менеджера модулей не входит в предварительные условия этапа.
