@@ -432,3 +432,84 @@ class Upgrade(unittest.TestCase):
             self.assertEqual(backup.execute("pragma user_version").fetchone()[0], 6)
         with self.assertRaises(ValueError):
             Store(root, "edgpt", schemas=old)
+
+
+class TerminalPages(unittest.TestCase):
+    def setUp(self):
+        self.f = cockpit.Flight()
+        self.addCleanup(self.f.doCleanups)
+        self.f.setUp()
+        self.f.append(*example())
+        self.context = self.f.page()["flight"]["context"]
+
+    def read(self, view="planets", **fields):
+        cmd = self.f.cmd.model_copy(update=dict(view=view, context=self.context, **fields))
+        return self.f.tracker.read(cmd, self.f.clock)
+
+    def test_explicit_zero_unknown_and_large_paging(self):
+        self.f.append(*(survey(i)[0] for i in range(10, 68)))
+        row = survey(10)[1][1]
+        row["Signals"][0]["Count"] = 0
+        self.f.append(("FSSBodySignals", row))
+        first = self.read()
+        second = self.read(offset=first["cursor"], page_revision=first["revision"])
+        rows = {b["id"]:b for b in first["rows"] + second["rows"]}
+        self.assertEqual(len(rows), 61)
+        self.assertEqual(rows["10"]["bio"], 0)
+        self.assertIsNone(rows["11"]["bio"])
+        self.assertIsNone(first["system"]["progress"])
+        self.assertIsNone(rows["11"]["forecast"]["upper"])
+        self.f.append(("SAAScanComplete", dict(SystemAddress=1, BodyID=11)))
+        self.assertEqual(self.read(page_revision=first["revision"])["error"], "stale_page")
+        self.context = "different"
+        self.assertEqual(self.read()["error"], "scope_changed")
+
+    def test_distinct_footfall_and_visits(self):
+        def planet():
+            return next(b for b in self.read()["rows"] if b["id"] == "2")
+        body = dict(SystemAddress=1, BodyID=2)
+        self.f.append(survey(2, WasFootfalled=True)[0], ("Touchdown", dict(body, PlayerControlled=False)),
+                      ("Disembark", dict(body, OnStation=True, OnPlanet=True)))
+        p = planet()
+        self.assertEqual((p["first_footfall"],p["landed"],p["foot"]), (True,"absent","absent"))
+        self.f.append(("Disembark", dict(body, OnPlanet=True, SRV=True)))
+        self.assertEqual(planet()["foot"], "seen")
+        self.assertEqual(planet()["landed"], "absent")
+        self.f.append(("Touchdown", dict(body, PlayerControlled=True)))
+        self.f.module.game = GameData(self.f.store)
+        self.assertEqual(planet()["landed"], "seen")
+        self.assertIn("Disembark", [e["event"] for e in self.read("journal")["rows"]])
+
+    def test_boundaries_and_same_body(self):
+        f = self.f
+        fix(f, 0, "Log")
+        f.append(("ApproachBody", dict(SystemAddress=1, BodyID=2)))
+        for d, ready, left in [(412.5,False,88), (499.99,False,1), (500,True,0), (500.01,True,0), (0,False,500)]:
+            fix(f, d)
+            packet = f.page()["flight"]["exobiology"]
+            self.assertEqual((packet["ready"], packet["remaining_m"]), (ready,left))
+            self.assertEqual(packet["nearest_probe_id"], packet["distances_m"][0]["probe_id"])
+            self.assertNotIn("Latitude", json.dumps(packet))
+        fix(f, 600, "Sample")
+        fix(f, 700)
+        p = f.page()["flight"]["exobiology"]
+        self.assertEqual(p["nearest_probe_id"],p["distances_m"][1]["probe_id"])
+        fix(f, 1200, "Sample")
+        self.assertEqual(f.page()["flight"]["exobiology"]["quality"],"analysis")
+        self.assertEqual(self.read("sets")["expedition_summary"]["partial_samples"],3)
+        f.append(event("Analyse"))
+        self.assertIsNone(f.page()["flight"].get("exobiology"))
+        self.assertEqual(self.read("sets")["expedition_summary"]["aboard"],1804100)
+
+    def test_receipt_identity_partial_bonus_and_gap(self):
+        from test_edgpt_expedition import SALE
+        receipt = ("SellOrganicData",dict(MarketID=11, BioData=[SALE]))
+        self.f.append(receipt, receipt)
+        partial = dict(SALE)
+        del partial["Bonus"]
+        self.f.append(("SellOrganicData",dict(MarketID=12, BioData=[partial])))
+        page = self.read("sales")
+        self.assertEqual(len(page["rows"]), 2)
+        summary = page["expedition_summary"]
+        self.assertEqual((summary["sold"],summary["sold_unknown"]), (SALE["Bonus"]+SALE["Value"],1))
+        self.assertIsNone(summary["earned_cr"])

@@ -24,10 +24,11 @@ class FlightFeed:
         if len(raw) >= len(self.data):
             raise ValueError("flight_packet_size")
         if not self.lock.acquire(timeout=.02):
-            return
+            return False
         try:
             self.data.value = raw
             self.changed.set()
+            return True
         finally:
             self.lock.release()
 

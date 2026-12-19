@@ -167,20 +167,23 @@ def page(module, db, control, session, context, cmd):
         return {"error": "scope_changed"}
     scope = session["scope"]
     summary, bodies, _ = game.science(db, control, scope, session["id"], terminal=True)
-    book = game.expedition(db, control, scope)
-    revision = digest([context, session["last_seq"], control["replay_revision"], [(t["id"], t["started"], t["ended"]) for t in book["trips"]],
+    from .expedition import intervals
+    revision = digest([context, session["last_seq"], control["replay_revision"], intervals(db, scope),
                        [(b["body_id"], b["skipped"], b["skipped_genera"]) for b in bodies]])
     if cmd.page_revision and cmd.page_revision != revision:
         return {"error":"stale_page"}
     result = dict(schema_version=1, scope_key=context, revision=revision)
     if cmd.view == "planets":
-        complete = book["summary"]["baseline_known"] and "incomplete_journal" not in book["summary"]["limitations"]
+        evidence = {r[0] for r in db.execute(
+            """SELECT DISTINCT action FROM game_history WHERE edition=? AND scope=?
+               AND section='sessions' AND action IN ('NewCommander','DamagedRecord')""", (control["active"], scope))}
+        complete = evidence == {"NewCommander"}
         result["system"], rows = plan(summary, bodies, complete)
     elif cmd.view == "signals":
         body = next((b for b in bodies if b["body_id"] == cmd.body), None)
         rows = groups(body) if body else []
     else:
-        result["expedition_summary"], lists = accounts(book)
+        result["expedition_summary"], lists = accounts(game.expedition(db, control, scope))
         result["recent"] = lists["journal"][:4]
         rows = lists[cmd.view]
     data, size = [], 0
@@ -215,8 +218,8 @@ def publish(module, *, reset=False):
     before = module.last_field
     if before and packet and (before["scope_key"], before["cycle_id"]) == (packet["scope_key"], packet["cycle_id"]):
         packet["last_known"] = before["last_known"]
-    if packet and packet["quality"] == "fresh":
+    if packet and packet["quality"] in ("fresh", "unknown_threshold"):
         packet["last_known"] = dict(value=packet["nearest_m"], utc=packet["source_time"])
     if packet != before:
-        module.flight_feed.send(packet, module.collector.received_ns if module.collector else 0)
-        module.last_field = packet
+        if module.flight_feed.send(packet, module.collector.received_ns if module.collector else 0):
+            module.last_field = packet

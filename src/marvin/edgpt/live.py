@@ -397,7 +397,8 @@ class Cockpit:
             summary, bodies, _ = game.science(db, c, scope, session["id"], now)
             research = science.cockpit(summary, bodies)
             result["flight"]["science"] = research
-            if result["flight"]["active"] and research.get("surface_body"):
+            if (not getattr(self.module, "flight_feed", None) and result["flight"]["active"]
+                    and research.get("surface_body")):
                 result["flight"]["exobiology"] = terminal.live(
                     game, db, c, session, result["flight"]["context"], now)
             # Status snapshots alone never require a new expedition read.

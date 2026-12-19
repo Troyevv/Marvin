@@ -230,24 +230,33 @@ def fixture_state():
     }
 
 
-def item(window, name):
-    def walk(node):
-        if node.objectName() == name:
-            return node
-        for child in node.childItems():
-            found = walk(child)
-            if found is not None:
-                return found
-        return None
-    found = walk(window.contentItem())
+def item(window, name, *, point=False, bounds=False):
+    # Traverse the visual tree in Qt. Do not retain Python wrappers for
+    # every transient child while an asynchronous Loader retires a page.
+    from PySide6.QtQml import QQmlExpression, QQmlEngine
+    result = "node"
+    if point:
+        result = "node.mapToItem(null, node.width/2, node.height/2)"
+    if bounds:
+        result = "node.visible ? node.mapToItem(null, Qt.rect(0,0,node.width,node.height)) : null"
+    query = QQmlExpression(QQmlEngine.contextForObject(window), window, """
+        (function walk(node, name) {
+            if (node.objectName === name) return """ + result + """
+            for (let child of node.children) {
+                let found = walk(child, name)
+                if (found) return found
+            }
+            return null
+        })(contentItem, """ + json.dumps(name) + ")")
+    found, _ = query.evaluate()
+    assert not query.hasError(), query.error().toString()
     if found is None:
         raise AssertionError(f"QML item missing: {name}")
     return found
 
 
 def click(window, name):
-    target = item(window, name)
-    point = target.mapToScene(target.boundingRect().center()).toPoint()
+    point = item(window, name, point=True).toPoint()
     QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point)
     QTest.qWait(40)
 
@@ -478,13 +487,22 @@ def capture(profile, output):
     credit = item(command, "photoCredit")
     assert "Amethyst" in credit.property("text") and "Пример" not in credit.property("text")
     assert not credit.property("truncated")
+    command.requestActivate()
+    QTest.qWait(40)
     click(command, "terminalZoom")
     snap(command, "edexo-zoom")
     assert command.findChild(QObject,"terminalPhotoDialog").property("opened")
     thanks = next(c for c in command.findChildren(QObject,"photoThanks") if c.property("visible"))
     assert not thanks.property("truncated")
     QTest.keyClick(command, Qt.Key_Escape)
-    QTest.qWait(60)
+    def close_photo():
+        dialog = command.findChild(QObject, "terminalPhotoDialog")
+        for _ in range(60):
+            QTest.qWait(15)
+            if not dialog.property("visible"):
+                return
+        raise AssertionError("Escape did not dismiss the photo")
+    close_photo()
     click(command,"terminalSearch")
     click(command, "sampleGenus")
     assert panel.actions[-1] == ("mark","1","2",FONT,True)
@@ -523,7 +541,7 @@ def capture(profile, output):
         assert item(command, "scienceSpecies").property("text")=="Electricae pluma"
         snap(command, name)
         assert not item(command, "photoCredit").property("truncated")
-        assert item(command, "terminalDistance").property("text")=="426 м / 500 м"
+        assert item(command, "terminalDistance").property("text").replace("\xa0"," ")=="426 м / 1 000 м"
     command.setProperty("availableWidth", 1920)
     command.setProperty("availableHeight", 1080)
     photo_frame("photo","gec-74-059.jpg")
@@ -542,7 +560,7 @@ def capture(profile, output):
     photo_frame("photo-zoom","gec-201-241.jpg")
     assert command.findChild(QObject,"terminalPhotoDialog").property("opened")
     QTest.keyClick(command,Qt.Key_Escape)
-    QTest.qWait(60)
+    close_photo()
     click(command,"terminalSearch")
     click(command,"terminalSignal2")
     assert item(command,"scienceSpecies").property("text")!="Electricae pluma"
@@ -599,7 +617,7 @@ def capture(profile, output):
                     assert "EDEXO · " + link in credit.property("text")
                     assert thanks.y()+thanks.height() <= thanks.parentItem().height()
                     QTest.keyClick(command,Qt.Key_Escape)
-                    QTest.qWait(30)
+                    close_photo()
                     assert "EDAstro" not in credit.property("text") and "CC BY" not in credit.property("text")
                 else:
                     assert not thanks.isVisible()
@@ -788,9 +806,8 @@ def capture(profile, output):
     item(command,"atlasFind").setProperty("text","B 1 c")
     snap(command,"atlas-minimum")
     for name in ("atlasInput","atlasOpen","atlasHere","atlasTree","atlasFilter_moon","atlasInfo","atlasTitle"):
-        node=item(command,name)
-        bounds=node.mapRectToScene(node.boundingRect())
-        assert node.isVisible() and bounds.right()<=914 and bounds.bottom()<=600, (name,bounds)
+        bounds = item(command, name, bounds=True)
+        assert bounds.right()<=914 and bounds.bottom()<=600, (name,bounds)
     observed=item(command,"atlasObservation")
     assert "2026-12-10" in observed.property("text")
     assert observed.mapRectToScene(observed.boundingRect()).bottom()<=535
@@ -1083,3 +1100,13 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     capture(args.profile, args.output)
+    from terminal_frames import capture_terminal
+    capture_terminal(QApplication.instance(), args.profile, args.output / "terminal")
+    import subprocess
+    import sys
+    import tempfile
+    with tempfile.TemporaryDirectory() as profile:
+        stream = subprocess.check_output(
+            [sys.executable, str(Path(__file__).with_name("test_flight_host.py")), "stream", args.profile, profile],
+            timeout=35)
+        (args.output / "terminal" / f"{args.profile}-stream.json").write_bytes(stream)

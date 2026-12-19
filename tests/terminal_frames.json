@@ -1,0 +1,7484 @@
+{
+ "states": {
+  "complete": {
+   "ref": 34
+  },
+  "confirmed": {
+   "ref": 43
+  },
+  "empty": {
+   "ref": 56
+  },
+  "hud-320": {
+   "ref": 61
+  },
+  "hud-missing": {
+   "ref": 159
+  },
+  "hud-ready": {
+   "ref": 162
+  },
+  "hud-settings-scale": {
+   "ref": 164
+  },
+  "hud-stale": {
+   "ref": 169
+  },
+  "hud": {
+   "ref": 171
+  },
+  "journal": {
+   "ref": 177
+  },
+  "large": {
+   "ref": 180
+  },
+  "loading": {
+   "ref": 183
+  },
+  "one": {
+   "ref": 184
+  },
+  "pause-hud-settings": {
+   "ref": 185
+  },
+  "photo": {
+   "ref": 190
+  },
+  "plan-150": {
+   "ref": 207
+  },
+  "plan-min": {
+   "ref": 208
+  },
+  "plan": {
+   "ref": 209
+  },
+  "results-150": {
+   "ref": 212
+  },
+  "results-min": {
+   "ref": 213
+  },
+  "results": {
+   "ref": 216
+  },
+  "sales": {
+   "ref": 218
+  },
+  "sample-150": {
+   "ref": 219
+  },
+  "sample-min": {
+   "ref": 220
+  },
+  "sample": {
+   "ref": 222
+  },
+  "search-150": {
+   "ref": 226
+  },
+  "search-min": {
+   "ref": 227
+  },
+  "search": {
+   "ref": 190
+  },
+  "stale": {
+   "ref": 228
+  },
+  "three": {
+   "ref": 233
+  },
+  "unknown": {
+   "ref": 236
+  }
+ },
+ "objects": [
+  {
+   "lower": 20010800,
+   "upper": 20010800,
+   "unknown": 0
+  },
+  {
+   "id": "2",
+   "name": "A 3",
+   "art": "2",
+   "distance": 248.1,
+   "kind": "Богатое металлами тело",
+   "gas": "аргон",
+   "temp": 192,
+   "gravity": 0.39,
+   "mapped": true,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Уже был",
+   "bio": 2,
+   "analysed": 0,
+   "forecast": {
+    "ref": 0
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "lower": 1804100,
+   "upper": 1804100,
+   "unknown": 0
+  },
+  {
+   "id": "1",
+   "name": "A 2",
+   "art": "1",
+   "distance": 126.4,
+   "kind": "Ледяное тело",
+   "gas": "метан",
+   "temp": 107,
+   "gravity": 0.1,
+   "mapped": true,
+   "landed": "seen",
+   "foot": "seen",
+   "footfall": "Неизвестен",
+   "bio": 2,
+   "analysed": 1,
+   "forecast": {
+    "ref": 2
+   },
+   "skipped": false,
+   "tracked": true
+  },
+  {
+   "atmosphere": [
+    "Methane",
+    "Methane-rich"
+   ],
+   "atmospherePressureCategory": "thin"
+  },
+  {
+   "file": "@photos/edexo-bacterium-bullaris-aquamarine.jpg",
+   "author": "CMDR Falrenica",
+   "collection": "EDEXO · Bahuckel",
+   "source": "https://bahuckel.com/projects/edexo-compare",
+   "title": "Bacterium bullaris - Aquamarine",
+   "permission": "С разрешения автора для Marvin",
+   "colour": "Aquamarine",
+   "exact": false
+  },
+  {
+   "file": "@photos/edexo-bacterium-bullaris-cobalt.jpg",
+   "author": "CMDR Falrenica",
+   "collection": "EDEXO · Bahuckel",
+   "source": "https://bahuckel.com/projects/edexo-compare",
+   "title": "Bacterium bullaris - Cobalt",
+   "permission": "С разрешения автора для Marvin",
+   "colour": "Cobalt",
+   "exact": false
+  },
+  {
+   "file": "@photos/edexo-bacterium-bullaris-gold.jpg",
+   "author": "CMDR Falrenica",
+   "collection": "EDEXO · Bahuckel",
+   "source": "https://bahuckel.com/projects/edexo-compare",
+   "title": "Bacterium bullaris - Gold",
+   "permission": "С разрешения автора для Marvin",
+   "colour": "Gold",
+   "exact": false
+  },
+  {
+   "file": "@photos/edexo-bacterium-bullaris-lime.jpg",
+   "author": "CMDR Falrenica",
+   "collection": "EDEXO · Bahuckel",
+   "source": "https://bahuckel.com/projects/edexo-compare",
+   "title": "Bacterium bullaris - Lime",
+   "permission": "С разрешения автора для Marvin",
+   "colour": "Lime",
+   "exact": false
+  },
+  {
+   "id": "bacterium_bacterium_bullaris",
+   "name": "Bacterium bullaris",
+   "base_cr": 1152500,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 4
+   },
+   "tokens": [
+    "$codex_ent_bacterial_10_name;"
+   ],
+   "appearance_ru": "Цепочки пузырьков",
+   "key": "bullaris",
+   "genus": "$Codex_Ent_Bacterial_Genus_Name;",
+   "genus_name": "Bacterium",
+   "appearance": "Цепочки пузырьков",
+   "habitat": "CH₄ / много CH₄",
+   "photos": [
+    {
+     "ref": 5
+    },
+    {
+     "ref": 6
+    },
+    {
+     "ref": 7
+    },
+    {
+     "ref": 8
+    }
+   ],
+   "confirmed": true,
+   "analysed": true,
+   "count": 3,
+   "review_tag": "samples",
+   "group": 1,
+   "alternates": [],
+   "skipped": false,
+   "sold": false,
+   "current": false
+  },
+  {
+   "atmosphere": [
+    "Methane"
+   ],
+   "max_gravity": 0.28,
+   "planet_types": [
+    "Icy",
+    "Rocky Ice"
+   ],
+   "atmospherePressureCategory": "thin"
+  },
+  {
+   "file": "@photos/edexo-fonticulua-digitos-amethyst.jpg",
+   "author": "CMDR Falrenica",
+   "collection": "EDEXO · Bahuckel",
+   "source": "https://bahuckel.com/projects/edexo-compare",
+   "title": "Fonticulua digitos - Amethyst",
+   "permission": "С разрешения автора для Marvin",
+   "colour": "Amethyst",
+   "exact": false
+  },
+  {
+   "file": "@photos/edexo-fonticulua-digitos-emerald.jpg",
+   "author": "CMDR Falrenica",
+   "collection": "EDEXO · Bahuckel",
+   "source": "https://bahuckel.com/projects/edexo-compare",
+   "title": "Fonticulua digitos - Emerald",
+   "permission": "С разрешения автора для Marvin",
+   "colour": "Emerald",
+   "exact": false
+  },
+  {
+   "id": "fonticulua_fonticulua_digitos",
+   "name": "Fonticulua digitos",
+   "base_cr": 1804100,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 10
+   },
+   "tokens": [
+    "$codex_ent_fonticulus_06_name;"
+   ],
+   "appearance_ru": "Пучок полых цилиндрических трубок над льдом",
+   "key": "digitos",
+   "genus": "$Codex_Ent_Fonticulus_Genus_Name;",
+   "genus_name": "Fonticulua",
+   "appearance": "Пучок полых цилиндрических трубок над льдом",
+   "habitat": "ледяные, каменно-ледяные · CH₄ · ≤ 2.75 м/с²",
+   "photos": [
+    {
+     "ref": 11
+    },
+    {
+     "ref": 12
+    }
+   ],
+   "confirmed": false,
+   "analysed": false,
+   "count": 0,
+   "review_tag": "samples",
+   "group": 2,
+   "alternates": [],
+   "skipped": false,
+   "sold": false,
+   "current": false
+  },
+  {
+   "lower": 25042600,
+   "upper": 25042600,
+   "unknown": 1
+  },
+  {
+   "name": "Bacterium bullaris",
+   "body": "A 2",
+   "id": "1",
+   "key": "bullaris",
+   "base": 1152500,
+   "count": 3,
+   "points": [
+    0,
+    500,
+    1000
+   ],
+   "analysed": true,
+   "sold": false
+  },
+  {
+   "name": "Fonticulua digitos",
+   "body": "B 1 b",
+   "id": "5",
+   "key": "digitos",
+   "base": 1804100,
+   "count": 3,
+   "points": [
+    0,
+    620,
+    1220
+   ],
+   "analysed": true,
+   "sold": true,
+   "payout": 9020500,
+   "bonus": 7216400
+  },
+  {
+   "body": "A 2",
+   "label": "Анализ завершён · Bacterium bullaris",
+   "event": "Analyse",
+   "utc": "12:52:53"
+  },
+  {
+   "body": "A 2",
+   "label": "Пробы · 3 из 3",
+   "event": "Sample",
+   "utc": "12:52:53"
+  },
+  {
+   "body": "A 2",
+   "label": "Пробы · 2 из 3",
+   "event": "Sample",
+   "utc": "12:52:52"
+  },
+  {
+   "body": "A 2",
+   "label": "Вид подтверждён · первая проба · Bacterium bullaris",
+   "event": "ScanOrganic Log",
+   "utc": "12:52:51"
+  },
+  {
+   "body": "A 2",
+   "label": "Высадка пешком",
+   "event": "Disembark",
+   "utc": "12:52:50"
+  },
+  {
+   "body": "A 2",
+   "label": "Посадка корабля",
+   "event": "Touchdown",
+   "utc": "12:52:50"
+  },
+  {
+   "body": "A 2",
+   "label": "Сигналы уточнены",
+   "event": "DSS",
+   "utc": "12:52:50"
+  },
+  {
+   "body": "B 1 b",
+   "label": "Продажа Fonticulua digitos",
+   "event": "SellOrganicData",
+   "utc": "12:08:42"
+  },
+  {
+   "stage": "samples",
+   "mode": "ready",
+   "sort": "distance",
+   "all": false,
+   "title": "Outorst QG-Y d20",
+   "address": "277",
+   "leader": {
+    "ref": 1
+   },
+   "body_count": 6,
+   "total": 8,
+   "surveyed": 4,
+   "done": 2,
+   "payout_bodies": 2,
+   "progress": 0.2857142857142857,
+   "selected": {
+    "ref": 3
+   },
+   "current": {
+    "ref": 9
+   },
+   "signals": [
+    {
+     "ref": 9
+    },
+    {
+     "ref": 13
+    }
+   ],
+   "active": false,
+   "active_here": false,
+   "forecast": {
+    "ref": 14
+   },
+   "signals_total": 7,
+   "bio_bodies": 5,
+   "aboard": 1152500,
+   "aboard_count": 1,
+   "aboard_unknown": 0,
+   "partial_count": 0,
+   "partial_samples": 0,
+   "sold": 9020500,
+   "bonus": 7216400,
+   "sales_count": 1,
+   "results": "sets",
+   "sets": [
+    {
+     "ref": 15
+    },
+    {
+     "ref": 16
+    }
+   ],
+   "trace": [
+    {
+     "ref": 17
+    },
+    {
+     "ref": 18
+    },
+    {
+     "ref": 19
+    },
+    {
+     "ref": 20
+    },
+    {
+     "ref": 21
+    },
+    {
+     "ref": 22
+    },
+    {
+     "ref": 23
+    },
+    {
+     "ref": 24
+    }
+   ]
+  },
+  {
+   "lower": 0,
+   "upper": 0,
+   "unknown": 1
+  },
+  {
+   "id": "3",
+   "name": "A 5",
+   "art": "3",
+   "distance": 612.7,
+   "kind": "Каменистое тело",
+   "gas": "углекислый газ",
+   "temp": 171,
+   "gravity": 0.26,
+   "mapped": true,
+   "landed": "seen",
+   "foot": "unknown",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 26
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "lower": 3227700,
+   "upper": 3227700,
+   "unknown": 0
+  },
+  {
+   "id": "4",
+   "name": "B 1 a",
+   "art": "4",
+   "distance": 1874.0,
+   "kind": "Каменистое тело",
+   "gas": "углекислый газ",
+   "temp": 158,
+   "gravity": 0.18,
+   "mapped": false,
+   "landed": "unknown",
+   "foot": "unknown",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 28
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "lower": 0,
+   "upper": 0,
+   "unknown": 0
+  },
+  {
+   "id": "5",
+   "name": "B 1 b",
+   "art": "5",
+   "distance": 1890.0,
+   "kind": "Ледяное тело",
+   "gas": "метан",
+   "temp": 111,
+   "gravity": 0.09,
+   "mapped": true,
+   "landed": "seen",
+   "foot": "seen",
+   "footfall": "Уже был",
+   "bio": 1,
+   "analysed": 1,
+   "forecast": {
+    "ref": 30
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {},
+  {
+   "enabled": true,
+   "scale": 100,
+   "opacity": 95,
+   "corner": "Слева сверху",
+   "sound": false
+  },
+  {
+   "model": {
+    "ref": 25
+   },
+   "rows": [
+    {
+     "ref": 3
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 32
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1440.0,
+   "height": 810.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "lower": 2956600,
+   "upper": 2956600,
+   "unknown": 0
+  },
+  {
+   "id": "1",
+   "name": "A 2",
+   "art": "1",
+   "distance": 126.4,
+   "kind": "Ледяное тело",
+   "gas": "метан",
+   "temp": 107,
+   "gravity": 0.1,
+   "mapped": true,
+   "landed": "seen",
+   "foot": "seen",
+   "footfall": "Неизвестен",
+   "bio": 2,
+   "analysed": 0,
+   "forecast": {
+    "ref": 35
+   },
+   "skipped": false,
+   "tracked": true
+  },
+  {
+   "id": "bacterium_bacterium_bullaris",
+   "name": "Bacterium bullaris",
+   "base_cr": 1152500,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 4
+   },
+   "tokens": [
+    "$codex_ent_bacterial_10_name;"
+   ],
+   "appearance_ru": "Цепочки пузырьков",
+   "key": "bullaris",
+   "genus": "$Codex_Ent_Bacterial_Genus_Name;",
+   "genus_name": "Bacterium",
+   "appearance": "Цепочки пузырьков",
+   "habitat": "CH₄ / много CH₄",
+   "photos": [
+    {
+     "ref": 5
+    },
+    {
+     "ref": 6
+    },
+    {
+     "ref": 7
+    },
+    {
+     "ref": 8
+    }
+   ],
+   "confirmed": true,
+   "analysed": false,
+   "count": 1,
+   "review_tag": "search",
+   "group": 1,
+   "alternates": [],
+   "skipped": false,
+   "sold": false,
+   "current": true
+  },
+  {
+   "id": "fonticulua_fonticulua_digitos",
+   "name": "Fonticulua digitos",
+   "base_cr": 1804100,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 10
+   },
+   "tokens": [
+    "$codex_ent_fonticulus_06_name;"
+   ],
+   "appearance_ru": "Пучок полых цилиндрических трубок над льдом",
+   "key": "digitos",
+   "genus": "$Codex_Ent_Fonticulus_Genus_Name;",
+   "genus_name": "Fonticulua",
+   "appearance": "Пучок полых цилиндрических трубок над льдом",
+   "habitat": "ледяные, каменно-ледяные · CH₄ · ≤ 2.75 м/с²",
+   "photos": [
+    {
+     "ref": 11
+    },
+    {
+     "ref": 12
+    }
+   ],
+   "confirmed": false,
+   "analysed": false,
+   "count": 0,
+   "review_tag": "search",
+   "group": 2,
+   "alternates": [],
+   "skipped": false,
+   "sold": false,
+   "current": false
+  },
+  {
+   "lower": 26195100,
+   "upper": 26195100,
+   "unknown": 1
+  },
+  {
+   "name": "Bacterium bullaris",
+   "body": "A 2",
+   "id": "1",
+   "key": "bullaris",
+   "base": 1152500,
+   "count": 1,
+   "points": [
+    0
+   ],
+   "analysed": false,
+   "sold": false
+  },
+  {
+   "stage": "search",
+   "mode": "ready",
+   "sort": "distance",
+   "all": false,
+   "title": "Outorst QG-Y d20",
+   "address": "277",
+   "leader": {
+    "ref": 1
+   },
+   "body_count": 6,
+   "total": 8,
+   "surveyed": 4,
+   "done": 1,
+   "payout_bodies": 1,
+   "progress": 0.14285714285714285,
+   "selected": {
+    "ref": 36
+   },
+   "current": {
+    "ref": 37
+   },
+   "signals": [
+    {
+     "ref": 37
+    },
+    {
+     "ref": 38
+    }
+   ],
+   "active": true,
+   "active_here": true,
+   "forecast": {
+    "ref": 39
+   },
+   "signals_total": 7,
+   "bio_bodies": 5,
+   "aboard": 0,
+   "aboard_count": 0,
+   "aboard_unknown": 0,
+   "partial_count": 1,
+   "partial_samples": 1,
+   "sold": 9020500,
+   "bonus": 7216400,
+   "sales_count": 1,
+   "results": "sets",
+   "sets": [
+    {
+     "ref": 40
+    },
+    {
+     "ref": 16
+    }
+   ],
+   "trace": [
+    {
+     "ref": 20
+    },
+    {
+     "ref": 21
+    },
+    {
+     "ref": 22
+    },
+    {
+     "ref": 23
+    },
+    {
+     "ref": 24
+    }
+   ]
+  },
+  {
+   "count": 1,
+   "threshold": 500,
+   "transport": "Пешком",
+   "quality": "fresh",
+   "nearest": 0,
+   "distances": [
+    0
+   ],
+   "closest": 0,
+   "bearing": "",
+   "ready": false,
+   "remaining": 500,
+   "fraction": 0.0,
+   "current_m": 0,
+   "axis": [
+    0
+   ]
+  },
+  {
+   "model": {
+    "ref": 41
+   },
+   "rows": [
+    {
+     "ref": 36
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 42
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "Bacterium bullaris",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1440.0,
+   "height": 810.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "id": "2",
+   "name": "A 3",
+   "art": "2",
+   "distance": 248.1,
+   "kind": "Богатое металлами тело",
+   "gas": "аргон",
+   "temp": 192,
+   "gravity": 0.39,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Уже был",
+   "bio": 2,
+   "analysed": 0,
+   "forecast": {
+    "ref": 0
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "lower": 2956600,
+   "upper": 6738600,
+   "unknown": 0
+  },
+  {
+   "id": "1",
+   "name": "A 2",
+   "art": "1",
+   "distance": 126.4,
+   "kind": "Ледяное тело",
+   "gas": "метан",
+   "temp": 107,
+   "gravity": 0.1,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 2,
+   "analysed": 0,
+   "forecast": {
+    "ref": 45
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "volcanism": [
+    "Carbon",
+    "Methane"
+   ],
+   "atmospherePressureCategory": "thin"
+  },
+  {
+   "file": "@photos/edexo-bacterium-scopulum-mulberry.jpg",
+   "author": "CMDR Falrenica",
+   "collection": "EDEXO · Bahuckel",
+   "source": "https://bahuckel.com/projects/edexo-compare",
+   "title": "Bacterium scopulum - Mulberry",
+   "permission": "С разрешения автора для Marvin",
+   "colour": "Mulberry",
+   "exact": false
+  },
+  {
+   "id": "bacterium_bacterium_scopulum",
+   "name": "Bacterium scopulum",
+   "base_cr": 4934500,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 47
+   },
+   "tokens": [
+    "$codex_ent_bacterial_03_name;"
+   ],
+   "appearance_ru": "Ребристый узор на грунте",
+   "key": "scopulum",
+   "genus": "$Codex_Ent_Bacterial_Genus_Name;",
+   "genus_name": "Bacterium",
+   "appearance": "Ребристый узор на грунте",
+   "habitat": "",
+   "photos": [
+    {
+     "ref": 48
+    }
+   ]
+  },
+  {
+   "id": "bacterium_bacterium_bullaris",
+   "name": "Bacterium bullaris",
+   "base_cr": 1152500,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 4
+   },
+   "tokens": [
+    "$codex_ent_bacterial_10_name;"
+   ],
+   "appearance_ru": "Цепочки пузырьков",
+   "key": "bullaris",
+   "genus": "$Codex_Ent_Bacterial_Genus_Name;",
+   "genus_name": "Bacterium",
+   "appearance": "Цепочки пузырьков",
+   "habitat": "CH₄ / много CH₄",
+   "photos": [
+    {
+     "ref": 5
+    },
+    {
+     "ref": 6
+    },
+    {
+     "ref": 7
+    },
+    {
+     "ref": 8
+    }
+   ],
+   "confirmed": false,
+   "analysed": false,
+   "count": 0,
+   "review_tag": "plan",
+   "group": 1,
+   "alternates": [
+    {
+     "ref": 49
+    }
+   ],
+   "skipped": false,
+   "sold": false,
+   "current": false
+  },
+  {
+   "id": "fonticulua_fonticulua_digitos",
+   "name": "Fonticulua digitos",
+   "base_cr": 1804100,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 10
+   },
+   "tokens": [
+    "$codex_ent_fonticulus_06_name;"
+   ],
+   "appearance_ru": "Пучок полых цилиндрических трубок над льдом",
+   "key": "digitos",
+   "genus": "$Codex_Ent_Fonticulus_Genus_Name;",
+   "genus_name": "Fonticulua",
+   "appearance": "Пучок полых цилиндрических трубок над льдом",
+   "habitat": "ледяные, каменно-ледяные · CH₄ · ≤ 2.75 м/с²",
+   "photos": [
+    {
+     "ref": 11
+    },
+    {
+     "ref": 12
+    }
+   ],
+   "confirmed": false,
+   "analysed": false,
+   "count": 0,
+   "review_tag": "plan",
+   "group": 2,
+   "alternates": [],
+   "skipped": false,
+   "sold": false,
+   "current": false
+  },
+  {
+   "lower": 27999200,
+   "upper": 31781200,
+   "unknown": 1
+  },
+  {
+   "stage": "plan",
+   "mode": "empty",
+   "sort": "distance",
+   "all": false,
+   "title": "Outorst QG-Y d20",
+   "address": "277",
+   "leader": {
+    "ref": 44
+   },
+   "body_count": 6,
+   "total": 8,
+   "surveyed": 0,
+   "done": 0,
+   "payout_bodies": 0,
+   "progress": 0.0,
+   "selected": {
+    "ref": 46
+   },
+   "current": {
+    "ref": 50
+   },
+   "signals": [
+    {
+     "ref": 50
+    },
+    {
+     "ref": 51
+    }
+   ],
+   "active": false,
+   "active_here": false,
+   "forecast": {
+    "ref": 52
+   },
+   "signals_total": 7,
+   "bio_bodies": 5,
+   "aboard": 0,
+   "aboard_count": 0,
+   "aboard_unknown": 0,
+   "partial_count": 0,
+   "partial_samples": 0,
+   "sold": 0,
+   "bonus": 0,
+   "sales_count": 0,
+   "results": "sets",
+   "sets": [],
+   "trace": []
+  },
+  {
+   "id": "3",
+   "name": "A 5",
+   "art": "3",
+   "distance": 612.7,
+   "kind": "Каменистое тело",
+   "gas": "углекислый газ",
+   "temp": 171,
+   "gravity": 0.26,
+   "mapped": false,
+   "landed": "unknown",
+   "foot": "unknown",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 26
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "5",
+   "name": "B 1 b",
+   "art": "5",
+   "distance": 1890.0,
+   "kind": "Ледяное тело",
+   "gas": "метан",
+   "temp": 111,
+   "gravity": 0.09,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Уже был",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 2
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "model": {
+    "ref": 53
+   },
+   "rows": [
+    {
+     "ref": 46
+    },
+    {
+     "ref": 44
+    },
+    {
+     "ref": 54
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 55
+    }
+   ],
+   "packet": {
+    "ref": 32
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1440.0,
+   "height": 810.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "id": "bacterium_bacterium_bullaris",
+   "name": "Bacterium bullaris",
+   "base_cr": 1152500,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 4
+   },
+   "tokens": [
+    "$codex_ent_bacterial_10_name;"
+   ],
+   "appearance_ru": "Цепочки пузырьков",
+   "key": "bullaris",
+   "genus": "$Codex_Ent_Bacterial_Genus_Name;",
+   "genus_name": "Bacterium",
+   "appearance": "Цепочки пузырьков",
+   "habitat": "CH₄ / много CH₄",
+   "photos": [
+    {
+     "ref": 5
+    },
+    {
+     "ref": 6
+    },
+    {
+     "ref": 7
+    },
+    {
+     "ref": 8
+    }
+   ],
+   "confirmed": true,
+   "analysed": false,
+   "count": 2,
+   "review_tag": "samples",
+   "group": 1,
+   "alternates": [],
+   "skipped": false,
+   "sold": false,
+   "current": true
+  },
+  {
+   "name": "Bacterium bullaris",
+   "body": "A 2",
+   "id": "1",
+   "key": "bullaris",
+   "base": 1152500,
+   "count": 2,
+   "points": [
+    0,
+    570
+   ],
+   "analysed": false,
+   "sold": false
+  },
+  {
+   "stage": "samples",
+   "mode": "ready",
+   "sort": "distance",
+   "all": false,
+   "title": "Outorst QG-Y d20",
+   "address": "277",
+   "leader": {
+    "ref": 1
+   },
+   "body_count": 6,
+   "total": 8,
+   "surveyed": 4,
+   "done": 1,
+   "payout_bodies": 1,
+   "progress": 0.14285714285714285,
+   "selected": {
+    "ref": 36
+   },
+   "current": {
+    "ref": 57
+   },
+   "signals": [
+    {
+     "ref": 57
+    },
+    {
+     "ref": 13
+    }
+   ],
+   "active": true,
+   "active_here": true,
+   "forecast": {
+    "ref": 39
+   },
+   "signals_total": 7,
+   "bio_bodies": 5,
+   "aboard": 0,
+   "aboard_count": 0,
+   "aboard_unknown": 0,
+   "partial_count": 1,
+   "partial_samples": 2,
+   "sold": 9020500,
+   "bonus": 7216400,
+   "sales_count": 1,
+   "results": "sets",
+   "sets": [
+    {
+     "ref": 58
+    },
+    {
+     "ref": 16
+    }
+   ],
+   "trace": [
+    {
+     "ref": 24
+    }
+   ]
+  },
+  {
+   "count": 2,
+   "threshold": 500,
+   "transport": "Пешком",
+   "quality": "fresh",
+   "nearest": 350,
+   "distances": [
+    920,
+    350
+   ],
+   "closest": 1,
+   "bearing": "Ю",
+   "ready": false,
+   "remaining": 150,
+   "fraction": 0.7,
+   "current_m": 920,
+   "axis": [
+    0,
+    570
+   ]
+  },
+  {
+   "model": {
+    "ref": 59
+   },
+   "rows": [
+    {
+     "ref": 36
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 60
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "Bacterium bullaris",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 320.0,
+   "height": null,
+   "scale": null,
+   "hud": true
+  },
+  {
+   "id": "bacterium_bacterium_bullaris",
+   "name": "Bacterium bullaris",
+   "base_cr": 1152500,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 4
+   },
+   "tokens": [
+    "$codex_ent_bacterial_10_name;"
+   ],
+   "appearance_ru": "Цепочки пузырьков",
+   "key": "bullaris",
+   "genus": "$Codex_Ent_Bacterial_Genus_Name;",
+   "genus_name": "Bacterium",
+   "appearance": "Цепочки пузырьков",
+   "habitat": "CH₄ / много CH₄",
+   "photos": [
+    {
+     "ref": 5
+    },
+    {
+     "ref": 6
+    },
+    {
+     "ref": 7
+    },
+    {
+     "ref": 8
+    }
+   ],
+   "confirmed": true,
+   "analysed": false,
+   "count": 1,
+   "review_tag": "samples",
+   "group": 1,
+   "alternates": [],
+   "skipped": false,
+   "sold": false,
+   "current": true
+  },
+  {
+   "lower": 419121600,
+   "upper": 419121600,
+   "unknown": 16
+  },
+  {
+   "stage": "samples",
+   "mode": "ready",
+   "sort": "distance",
+   "all": false,
+   "title": "Outorst QG-Y d20",
+   "address": "277",
+   "leader": {
+    "ref": 1
+   },
+   "body_count": 96,
+   "total": 96,
+   "surveyed": 4,
+   "done": 1,
+   "payout_bodies": 1,
+   "progress": 0.010309278350515464,
+   "selected": {
+    "ref": 36
+   },
+   "current": {
+    "ref": 62
+   },
+   "signals": [
+    {
+     "ref": 62
+    },
+    {
+     "ref": 13
+    }
+   ],
+   "active": true,
+   "active_here": true,
+   "forecast": {
+    "ref": 63
+   },
+   "signals_total": 97,
+   "bio_bodies": 95,
+   "aboard": 0,
+   "aboard_count": 0,
+   "aboard_unknown": 0,
+   "partial_count": 1,
+   "partial_samples": 1,
+   "sold": 9020500,
+   "bonus": 7216400,
+   "sales_count": 1,
+   "results": "sets",
+   "sets": [
+    {
+     "ref": 40
+    },
+    {
+     "ref": 16
+    }
+   ],
+   "trace": [
+    {
+     "ref": 24
+    }
+   ]
+  },
+  {
+   "id": "7",
+   "name": "C 01",
+   "art": "1",
+   "distance": 2500.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 135,
+   "gravity": 0.15,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 2
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "8",
+   "name": "C 02",
+   "art": "2",
+   "distance": 2683.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 136,
+   "gravity": 0.15333333333333332,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 28
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "lower": 19010800,
+   "upper": 19010800,
+   "unknown": 0
+  },
+  {
+   "id": "9",
+   "name": "C 03",
+   "art": "3",
+   "distance": 2866.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 137,
+   "gravity": 0.15666666666666665,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 67
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "lower": 1152500,
+   "upper": 1152500,
+   "unknown": 0
+  },
+  {
+   "id": "10",
+   "name": "C 04",
+   "art": "4",
+   "distance": 3049.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 138,
+   "gravity": 0.16,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 69
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "lower": 1000000,
+   "upper": 1000000,
+   "unknown": 0
+  },
+  {
+   "id": "11",
+   "name": "C 05",
+   "art": "5",
+   "distance": 3232.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 139,
+   "gravity": 0.16333333333333333,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 71
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "12",
+   "name": "C 06",
+   "art": "6",
+   "distance": 3415.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 140,
+   "gravity": 0.16666666666666666,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 26
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "13",
+   "name": "C 07",
+   "art": "1",
+   "distance": 3598.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 141,
+   "gravity": 0.16999999999999998,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 2
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "14",
+   "name": "C 08",
+   "art": "2",
+   "distance": 3781.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 142,
+   "gravity": 0.17333333333333334,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 28
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "15",
+   "name": "C 09",
+   "art": "3",
+   "distance": 3964.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 143,
+   "gravity": 0.17666666666666667,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 67
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "16",
+   "name": "C 10",
+   "art": "4",
+   "distance": 4147.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 144,
+   "gravity": 0.18,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 69
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "17",
+   "name": "C 11",
+   "art": "5",
+   "distance": 4330.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 145,
+   "gravity": 0.18333333333333332,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 71
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "18",
+   "name": "C 12",
+   "art": "6",
+   "distance": 4513.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 146,
+   "gravity": 0.18666666666666665,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 26
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "19",
+   "name": "C 13",
+   "art": "1",
+   "distance": 4696.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 147,
+   "gravity": 0.19,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 2
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "20",
+   "name": "C 14",
+   "art": "2",
+   "distance": 4879.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 148,
+   "gravity": 0.19333333333333333,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 28
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "21",
+   "name": "C 15",
+   "art": "3",
+   "distance": 5062.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 149,
+   "gravity": 0.19666666666666666,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 67
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "22",
+   "name": "C 16",
+   "art": "4",
+   "distance": 5245.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 150,
+   "gravity": 0.2,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 69
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "23",
+   "name": "C 17",
+   "art": "5",
+   "distance": 5428.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 151,
+   "gravity": 0.20333333333333334,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 71
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "24",
+   "name": "C 18",
+   "art": "6",
+   "distance": 5611.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 152,
+   "gravity": 0.20666666666666667,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 26
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "25",
+   "name": "C 19",
+   "art": "1",
+   "distance": 5794.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 153,
+   "gravity": 0.21,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 2
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "26",
+   "name": "C 20",
+   "art": "2",
+   "distance": 5977.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 154,
+   "gravity": 0.21333333333333332,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 28
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "27",
+   "name": "C 21",
+   "art": "3",
+   "distance": 6160.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 155,
+   "gravity": 0.21666666666666667,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 67
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "28",
+   "name": "C 22",
+   "art": "4",
+   "distance": 6343.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 156,
+   "gravity": 0.22,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 69
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "29",
+   "name": "C 23",
+   "art": "5",
+   "distance": 6526.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 157,
+   "gravity": 0.22333333333333333,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 71
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "30",
+   "name": "C 24",
+   "art": "6",
+   "distance": 6709.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 158,
+   "gravity": 0.22666666666666666,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 26
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "31",
+   "name": "C 25",
+   "art": "1",
+   "distance": 6892.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 159,
+   "gravity": 0.22999999999999998,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 2
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "32",
+   "name": "C 26",
+   "art": "2",
+   "distance": 7075.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 160,
+   "gravity": 0.23333333333333334,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 28
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "33",
+   "name": "C 27",
+   "art": "3",
+   "distance": 7258.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 161,
+   "gravity": 0.23666666666666666,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 67
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "34",
+   "name": "C 28",
+   "art": "4",
+   "distance": 7441.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 162,
+   "gravity": 0.24,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 69
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "35",
+   "name": "C 29",
+   "art": "5",
+   "distance": 7624.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 163,
+   "gravity": 0.24333333333333335,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 71
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "36",
+   "name": "C 30",
+   "art": "6",
+   "distance": 7807.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 164,
+   "gravity": 0.24666666666666665,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 26
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "37",
+   "name": "C 31",
+   "art": "1",
+   "distance": 7990.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 165,
+   "gravity": 0.25,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 2
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "38",
+   "name": "C 32",
+   "art": "2",
+   "distance": 8173.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 166,
+   "gravity": 0.2533333333333333,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 28
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "39",
+   "name": "C 33",
+   "art": "3",
+   "distance": 8356.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 167,
+   "gravity": 0.25666666666666665,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 67
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "40",
+   "name": "C 34",
+   "art": "4",
+   "distance": 8539.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 168,
+   "gravity": 0.26,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 69
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "41",
+   "name": "C 35",
+   "art": "5",
+   "distance": 8722.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 169,
+   "gravity": 0.2633333333333333,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 71
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "42",
+   "name": "C 36",
+   "art": "6",
+   "distance": 8905.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 170,
+   "gravity": 0.26666666666666666,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 26
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "43",
+   "name": "C 37",
+   "art": "1",
+   "distance": 9088.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 171,
+   "gravity": 0.27,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 2
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "44",
+   "name": "C 38",
+   "art": "2",
+   "distance": 9271.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 172,
+   "gravity": 0.2733333333333333,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 28
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "45",
+   "name": "C 39",
+   "art": "3",
+   "distance": 9454.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 173,
+   "gravity": 0.27666666666666667,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 67
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "46",
+   "name": "C 40",
+   "art": "4",
+   "distance": 9637.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 174,
+   "gravity": 0.28,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 69
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "47",
+   "name": "C 41",
+   "art": "5",
+   "distance": 9820.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 175,
+   "gravity": 0.2833333333333333,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 71
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "48",
+   "name": "C 42",
+   "art": "6",
+   "distance": 10003.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 176,
+   "gravity": 0.2866666666666666,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 26
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "49",
+   "name": "C 43",
+   "art": "1",
+   "distance": 10186.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 177,
+   "gravity": 0.29000000000000004,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 2
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "50",
+   "name": "C 44",
+   "art": "2",
+   "distance": 10369.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 178,
+   "gravity": 0.29333333333333333,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 28
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "51",
+   "name": "C 45",
+   "art": "3",
+   "distance": 10552.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 179,
+   "gravity": 0.29666666666666663,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 67
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "52",
+   "name": "C 46",
+   "art": "4",
+   "distance": 10735.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 180,
+   "gravity": 0.3,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 69
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "53",
+   "name": "C 47",
+   "art": "5",
+   "distance": 10918.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 181,
+   "gravity": 0.30333333333333334,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 71
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "54",
+   "name": "C 48",
+   "art": "6",
+   "distance": 11101.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 182,
+   "gravity": 0.30666666666666664,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 26
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "55",
+   "name": "C 49",
+   "art": "1",
+   "distance": 11284.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 183,
+   "gravity": 0.31,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 2
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "56",
+   "name": "C 50",
+   "art": "2",
+   "distance": 11467.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 184,
+   "gravity": 0.31333333333333335,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 28
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "57",
+   "name": "C 51",
+   "art": "3",
+   "distance": 11650.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 185,
+   "gravity": 0.31666666666666665,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 67
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "58",
+   "name": "C 52",
+   "art": "4",
+   "distance": 11833.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 186,
+   "gravity": 0.32,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 69
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "59",
+   "name": "C 53",
+   "art": "5",
+   "distance": 12016.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 187,
+   "gravity": 0.32333333333333336,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 71
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "60",
+   "name": "C 54",
+   "art": "6",
+   "distance": 12199.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 188,
+   "gravity": 0.32666666666666666,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 26
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "61",
+   "name": "C 55",
+   "art": "1",
+   "distance": 12382.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 189,
+   "gravity": 0.32999999999999996,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 2
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "62",
+   "name": "C 56",
+   "art": "2",
+   "distance": 12565.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 190,
+   "gravity": 0.3333333333333333,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 28
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "63",
+   "name": "C 57",
+   "art": "3",
+   "distance": 12748.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 191,
+   "gravity": 0.33666666666666667,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 67
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "64",
+   "name": "C 58",
+   "art": "4",
+   "distance": 12931.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 192,
+   "gravity": 0.33999999999999997,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 69
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "65",
+   "name": "C 59",
+   "art": "5",
+   "distance": 13114.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 193,
+   "gravity": 0.3433333333333333,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 71
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "66",
+   "name": "C 60",
+   "art": "6",
+   "distance": 13297.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 194,
+   "gravity": 0.3466666666666667,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 26
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "67",
+   "name": "C 61",
+   "art": "1",
+   "distance": 13480.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 195,
+   "gravity": 0.35,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 2
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "68",
+   "name": "C 62",
+   "art": "2",
+   "distance": 13663.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 196,
+   "gravity": 0.35333333333333333,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 28
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "69",
+   "name": "C 63",
+   "art": "3",
+   "distance": 13846.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 197,
+   "gravity": 0.3566666666666667,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 67
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "70",
+   "name": "C 64",
+   "art": "4",
+   "distance": 14029.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 198,
+   "gravity": 0.36,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 69
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "71",
+   "name": "C 65",
+   "art": "5",
+   "distance": 14212.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 199,
+   "gravity": 0.36333333333333334,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 71
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "72",
+   "name": "C 66",
+   "art": "6",
+   "distance": 14395.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 200,
+   "gravity": 0.3666666666666667,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 26
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "73",
+   "name": "C 67",
+   "art": "1",
+   "distance": 14578.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 201,
+   "gravity": 0.37,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 2
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "74",
+   "name": "C 68",
+   "art": "2",
+   "distance": 14761.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 202,
+   "gravity": 0.3733333333333333,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 28
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "75",
+   "name": "C 69",
+   "art": "3",
+   "distance": 14944.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 203,
+   "gravity": 0.37666666666666665,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 67
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "76",
+   "name": "C 70",
+   "art": "4",
+   "distance": 15127.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 204,
+   "gravity": 0.38,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 69
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "77",
+   "name": "C 71",
+   "art": "5",
+   "distance": 15310.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 205,
+   "gravity": 0.3833333333333333,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 71
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "78",
+   "name": "C 72",
+   "art": "6",
+   "distance": 15493.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 206,
+   "gravity": 0.38666666666666666,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 26
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "79",
+   "name": "C 73",
+   "art": "1",
+   "distance": 15676.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 207,
+   "gravity": 0.39,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 2
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "80",
+   "name": "C 74",
+   "art": "2",
+   "distance": 15859.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 208,
+   "gravity": 0.3933333333333333,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 28
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "81",
+   "name": "C 75",
+   "art": "3",
+   "distance": 16042.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 209,
+   "gravity": 0.39666666666666667,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 67
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "82",
+   "name": "C 76",
+   "art": "4",
+   "distance": 16225.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 210,
+   "gravity": 0.4,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 69
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "83",
+   "name": "C 77",
+   "art": "5",
+   "distance": 16408.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 211,
+   "gravity": 0.4033333333333333,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 71
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "84",
+   "name": "C 78",
+   "art": "6",
+   "distance": 16591.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 212,
+   "gravity": 0.4066666666666666,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 26
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "85",
+   "name": "C 79",
+   "art": "1",
+   "distance": 16774.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 213,
+   "gravity": 0.41000000000000003,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 2
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "86",
+   "name": "C 80",
+   "art": "2",
+   "distance": 16957.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 214,
+   "gravity": 0.41333333333333333,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 28
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "87",
+   "name": "C 81",
+   "art": "3",
+   "distance": 17140.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 215,
+   "gravity": 0.41666666666666663,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 67
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "88",
+   "name": "C 82",
+   "art": "4",
+   "distance": 17323.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 216,
+   "gravity": 0.42000000000000004,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 69
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "89",
+   "name": "C 83",
+   "art": "5",
+   "distance": 17506.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 217,
+   "gravity": 0.42333333333333334,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 71
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "90",
+   "name": "C 84",
+   "art": "6",
+   "distance": 17689.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 218,
+   "gravity": 0.42666666666666664,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 26
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "91",
+   "name": "C 85",
+   "art": "1",
+   "distance": 17872.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 219,
+   "gravity": 0.43000000000000005,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 2
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "92",
+   "name": "C 86",
+   "art": "2",
+   "distance": 18055.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 220,
+   "gravity": 0.43333333333333335,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 28
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "93",
+   "name": "C 87",
+   "art": "3",
+   "distance": 18238.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 221,
+   "gravity": 0.43666666666666665,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 67
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "94",
+   "name": "C 88",
+   "art": "4",
+   "distance": 18421.0,
+   "kind": "Ледяное тело",
+   "gas": "разреженная",
+   "temp": 222,
+   "gravity": 0.43999999999999995,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 69
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "95",
+   "name": "C 89",
+   "art": "5",
+   "distance": 18604.0,
+   "kind": "Каменистое тело",
+   "gas": "разреженная",
+   "temp": 223,
+   "gravity": 0.44333333333333336,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 71
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "id": "96",
+   "name": "C 90",
+   "art": "6",
+   "distance": 18787.0,
+   "kind": "Богатое металлами тело",
+   "gas": "разреженная",
+   "temp": 224,
+   "gravity": 0.44666666666666666,
+   "mapped": false,
+   "landed": "absent",
+   "foot": "absent",
+   "footfall": "Неизвестен",
+   "bio": 1,
+   "analysed": 0,
+   "forecast": {
+    "ref": 26
+   },
+   "skipped": false,
+   "tracked": false
+  },
+  {
+   "count": 1,
+   "threshold": 500,
+   "transport": "Пешком",
+   "quality": "missing",
+   "last": null,
+   "fraction": 0
+  },
+  {
+   "model": {
+    "ref": 64
+   },
+   "rows": [
+    {
+     "ref": 36
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    },
+    {
+     "ref": 65
+    },
+    {
+     "ref": 66
+    },
+    {
+     "ref": 68
+    },
+    {
+     "ref": 70
+    },
+    {
+     "ref": 72
+    },
+    {
+     "ref": 73
+    },
+    {
+     "ref": 74
+    },
+    {
+     "ref": 75
+    },
+    {
+     "ref": 76
+    },
+    {
+     "ref": 77
+    },
+    {
+     "ref": 78
+    },
+    {
+     "ref": 79
+    },
+    {
+     "ref": 80
+    },
+    {
+     "ref": 81
+    },
+    {
+     "ref": 82
+    },
+    {
+     "ref": 83
+    },
+    {
+     "ref": 84
+    },
+    {
+     "ref": 85
+    },
+    {
+     "ref": 86
+    },
+    {
+     "ref": 87
+    },
+    {
+     "ref": 88
+    },
+    {
+     "ref": 89
+    },
+    {
+     "ref": 90
+    },
+    {
+     "ref": 91
+    },
+    {
+     "ref": 92
+    },
+    {
+     "ref": 93
+    },
+    {
+     "ref": 94
+    },
+    {
+     "ref": 95
+    },
+    {
+     "ref": 96
+    },
+    {
+     "ref": 97
+    },
+    {
+     "ref": 98
+    },
+    {
+     "ref": 99
+    },
+    {
+     "ref": 100
+    },
+    {
+     "ref": 101
+    },
+    {
+     "ref": 102
+    },
+    {
+     "ref": 103
+    },
+    {
+     "ref": 104
+    },
+    {
+     "ref": 105
+    },
+    {
+     "ref": 106
+    },
+    {
+     "ref": 107
+    },
+    {
+     "ref": 108
+    },
+    {
+     "ref": 109
+    },
+    {
+     "ref": 110
+    },
+    {
+     "ref": 111
+    },
+    {
+     "ref": 112
+    },
+    {
+     "ref": 113
+    },
+    {
+     "ref": 114
+    },
+    {
+     "ref": 115
+    },
+    {
+     "ref": 116
+    },
+    {
+     "ref": 117
+    },
+    {
+     "ref": 118
+    },
+    {
+     "ref": 119
+    },
+    {
+     "ref": 120
+    },
+    {
+     "ref": 121
+    },
+    {
+     "ref": 122
+    },
+    {
+     "ref": 123
+    },
+    {
+     "ref": 124
+    },
+    {
+     "ref": 125
+    },
+    {
+     "ref": 126
+    },
+    {
+     "ref": 127
+    },
+    {
+     "ref": 128
+    },
+    {
+     "ref": 129
+    },
+    {
+     "ref": 130
+    },
+    {
+     "ref": 131
+    },
+    {
+     "ref": 132
+    },
+    {
+     "ref": 133
+    },
+    {
+     "ref": 134
+    },
+    {
+     "ref": 135
+    },
+    {
+     "ref": 136
+    },
+    {
+     "ref": 137
+    },
+    {
+     "ref": 138
+    },
+    {
+     "ref": 139
+    },
+    {
+     "ref": 140
+    },
+    {
+     "ref": 141
+    },
+    {
+     "ref": 142
+    },
+    {
+     "ref": 143
+    },
+    {
+     "ref": 144
+    },
+    {
+     "ref": 145
+    },
+    {
+     "ref": 146
+    },
+    {
+     "ref": 147
+    },
+    {
+     "ref": 148
+    },
+    {
+     "ref": 149
+    },
+    {
+     "ref": 150
+    },
+    {
+     "ref": 151
+    },
+    {
+     "ref": 152
+    },
+    {
+     "ref": 153
+    },
+    {
+     "ref": 154
+    },
+    {
+     "ref": 155
+    },
+    {
+     "ref": 156
+    },
+    {
+     "ref": 157
+    }
+   ],
+   "packet": {
+    "ref": 158
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "Bacterium bullaris",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 392.0,
+   "height": null,
+   "scale": null,
+   "hud": true
+  },
+  {
+   "stage": "samples",
+   "mode": "ready",
+   "sort": "distance",
+   "all": false,
+   "title": "Outorst QG-Y d20",
+   "address": "277",
+   "leader": {
+    "ref": 1
+   },
+   "body_count": 6,
+   "total": 8,
+   "surveyed": 4,
+   "done": 1,
+   "payout_bodies": 1,
+   "progress": 0.14285714285714285,
+   "selected": {
+    "ref": 36
+   },
+   "current": {
+    "ref": 62
+   },
+   "signals": [
+    {
+     "ref": 62
+    },
+    {
+     "ref": 13
+    }
+   ],
+   "active": true,
+   "active_here": true,
+   "forecast": {
+    "ref": 39
+   },
+   "signals_total": 7,
+   "bio_bodies": 5,
+   "aboard": 0,
+   "aboard_count": 0,
+   "aboard_unknown": 0,
+   "partial_count": 1,
+   "partial_samples": 1,
+   "sold": 9020500,
+   "bonus": 7216400,
+   "sales_count": 1,
+   "results": "sets",
+   "sets": [
+    {
+     "ref": 40
+    },
+    {
+     "ref": 16
+    }
+   ],
+   "trace": [
+    {
+     "ref": 20
+    },
+    {
+     "ref": 21
+    },
+    {
+     "ref": 22
+    },
+    {
+     "ref": 23
+    },
+    {
+     "ref": 24
+    }
+   ]
+  },
+  {
+   "count": 1,
+   "threshold": 500,
+   "transport": "Пешком",
+   "quality": "fresh",
+   "nearest": 500,
+   "distances": [
+    500
+   ],
+   "closest": 0,
+   "bearing": "Ю",
+   "ready": true,
+   "remaining": 0,
+   "fraction": 1.0,
+   "current_m": 500,
+   "axis": [
+    0
+   ]
+  },
+  {
+   "model": {
+    "ref": 160
+   },
+   "rows": [
+    {
+     "ref": 36
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 161
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "Bacterium bullaris",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 392.0,
+   "height": null,
+   "scale": null,
+   "hud": true
+  },
+  {
+   "enabled": true,
+   "scale": 125,
+   "opacity": 55,
+   "corner": "Справа снизу",
+   "sound": false
+  },
+  {
+   "model": {
+    "ref": 64
+   },
+   "rows": [
+    {
+     "ref": 36
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    },
+    {
+     "ref": 65
+    },
+    {
+     "ref": 66
+    },
+    {
+     "ref": 68
+    },
+    {
+     "ref": 70
+    },
+    {
+     "ref": 72
+    },
+    {
+     "ref": 73
+    },
+    {
+     "ref": 74
+    },
+    {
+     "ref": 75
+    },
+    {
+     "ref": 76
+    },
+    {
+     "ref": 77
+    },
+    {
+     "ref": 78
+    },
+    {
+     "ref": 79
+    },
+    {
+     "ref": 80
+    },
+    {
+     "ref": 81
+    },
+    {
+     "ref": 82
+    },
+    {
+     "ref": 83
+    },
+    {
+     "ref": 84
+    },
+    {
+     "ref": 85
+    },
+    {
+     "ref": 86
+    },
+    {
+     "ref": 87
+    },
+    {
+     "ref": 88
+    },
+    {
+     "ref": 89
+    },
+    {
+     "ref": 90
+    },
+    {
+     "ref": 91
+    },
+    {
+     "ref": 92
+    },
+    {
+     "ref": 93
+    },
+    {
+     "ref": 94
+    },
+    {
+     "ref": 95
+    },
+    {
+     "ref": 96
+    },
+    {
+     "ref": 97
+    },
+    {
+     "ref": 98
+    },
+    {
+     "ref": 99
+    },
+    {
+     "ref": 100
+    },
+    {
+     "ref": 101
+    },
+    {
+     "ref": 102
+    },
+    {
+     "ref": 103
+    },
+    {
+     "ref": 104
+    },
+    {
+     "ref": 105
+    },
+    {
+     "ref": 106
+    },
+    {
+     "ref": 107
+    },
+    {
+     "ref": 108
+    },
+    {
+     "ref": 109
+    },
+    {
+     "ref": 110
+    },
+    {
+     "ref": 111
+    },
+    {
+     "ref": 112
+    },
+    {
+     "ref": 113
+    },
+    {
+     "ref": 114
+    },
+    {
+     "ref": 115
+    },
+    {
+     "ref": 116
+    },
+    {
+     "ref": 117
+    },
+    {
+     "ref": 118
+    },
+    {
+     "ref": 119
+    },
+    {
+     "ref": 120
+    },
+    {
+     "ref": 121
+    },
+    {
+     "ref": 122
+    },
+    {
+     "ref": 123
+    },
+    {
+     "ref": 124
+    },
+    {
+     "ref": 125
+    },
+    {
+     "ref": 126
+    },
+    {
+     "ref": 127
+    },
+    {
+     "ref": 128
+    },
+    {
+     "ref": 129
+    },
+    {
+     "ref": 130
+    },
+    {
+     "ref": 131
+    },
+    {
+     "ref": 132
+    },
+    {
+     "ref": 133
+    },
+    {
+     "ref": 134
+    },
+    {
+     "ref": 135
+    },
+    {
+     "ref": 136
+    },
+    {
+     "ref": 137
+    },
+    {
+     "ref": 138
+    },
+    {
+     "ref": 139
+    },
+    {
+     "ref": 140
+    },
+    {
+     "ref": 141
+    },
+    {
+     "ref": 142
+    },
+    {
+     "ref": 143
+    },
+    {
+     "ref": 144
+    },
+    {
+     "ref": 145
+    },
+    {
+     "ref": 146
+    },
+    {
+     "ref": 147
+    },
+    {
+     "ref": 148
+    },
+    {
+     "ref": 149
+    },
+    {
+     "ref": 150
+    },
+    {
+     "ref": 151
+    },
+    {
+     "ref": 152
+    },
+    {
+     "ref": 153
+    },
+    {
+     "ref": 154
+    },
+    {
+     "ref": 155
+    },
+    {
+     "ref": 156
+    },
+    {
+     "ref": 157
+    }
+   ],
+   "packet": {
+    "ref": 158
+   },
+   "settings": {
+    "ref": 163
+   },
+   "taxon": "Bacterium bullaris",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 392.0,
+   "height": null,
+   "scale": null,
+   "hud": true
+  },
+  {
+   "name": "Bacterium bullaris",
+   "body": "A 2",
+   "id": "1",
+   "key": "bullaris",
+   "base": 1152500,
+   "count": 2,
+   "points": [
+    0,
+    500
+   ],
+   "analysed": false,
+   "sold": false
+  },
+  {
+   "stage": "samples",
+   "mode": "ready",
+   "sort": "distance",
+   "all": false,
+   "title": "Outorst QG-Y d20",
+   "address": "277",
+   "leader": {
+    "ref": 1
+   },
+   "body_count": 6,
+   "total": 8,
+   "surveyed": 4,
+   "done": 1,
+   "payout_bodies": 1,
+   "progress": 0.14285714285714285,
+   "selected": {
+    "ref": 36
+   },
+   "current": {
+    "ref": 57
+   },
+   "signals": [
+    {
+     "ref": 57
+    },
+    {
+     "ref": 13
+    }
+   ],
+   "active": true,
+   "active_here": true,
+   "forecast": {
+    "ref": 39
+   },
+   "signals_total": 7,
+   "bio_bodies": 5,
+   "aboard": 0,
+   "aboard_count": 0,
+   "aboard_unknown": 0,
+   "partial_count": 1,
+   "partial_samples": 2,
+   "sold": 9020500,
+   "bonus": 7216400,
+   "sales_count": 1,
+   "results": "sets",
+   "sets": [
+    {
+     "ref": 165
+    },
+    {
+     "ref": 16
+    }
+   ],
+   "trace": [
+    {
+     "ref": 19
+    },
+    {
+     "ref": 20
+    },
+    {
+     "ref": 21
+    },
+    {
+     "ref": 22
+    },
+    {
+     "ref": 23
+    },
+    {
+     "ref": 24
+    }
+   ]
+  },
+  {
+   "value": 350,
+   "utc": "2026-12-19T12:52:52Z"
+  },
+  {
+   "count": 2,
+   "threshold": 500,
+   "transport": "Пешком",
+   "quality": "stale",
+   "last": {
+    "ref": 167
+   },
+   "fraction": 0
+  },
+  {
+   "model": {
+    "ref": 166
+   },
+   "rows": [
+    {
+     "ref": 36
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 168
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "Bacterium bullaris",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 392.0,
+   "height": null,
+   "scale": null,
+   "hud": true
+  },
+  {
+   "count": 1,
+   "threshold": 500,
+   "transport": "Пешком",
+   "quality": "fresh",
+   "nearest": 412,
+   "distances": [
+    412
+   ],
+   "closest": 0,
+   "bearing": "Ю",
+   "ready": false,
+   "remaining": 88,
+   "fraction": 0.824,
+   "current_m": 412,
+   "axis": [
+    0
+   ]
+  },
+  {
+   "model": {
+    "ref": 160
+   },
+   "rows": [
+    {
+     "ref": 36
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 170
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "Bacterium bullaris",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 392.0,
+   "height": null,
+   "scale": null,
+   "hud": true
+  },
+  {
+   "id": "bacterium_bacterium_bullaris",
+   "name": "Bacterium bullaris",
+   "base_cr": 1152500,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 4
+   },
+   "tokens": [
+    "$codex_ent_bacterial_10_name;"
+   ],
+   "appearance_ru": "Цепочки пузырьков",
+   "key": "bullaris",
+   "genus": "$Codex_Ent_Bacterial_Genus_Name;",
+   "genus_name": "Bacterium",
+   "appearance": "Цепочки пузырьков",
+   "habitat": "CH₄ / много CH₄",
+   "photos": [
+    {
+     "ref": 5
+    },
+    {
+     "ref": 6
+    },
+    {
+     "ref": 7
+    },
+    {
+     "ref": 8
+    }
+   ],
+   "confirmed": true,
+   "analysed": true,
+   "count": 3,
+   "review_tag": "results",
+   "group": 1,
+   "alternates": [],
+   "skipped": false,
+   "sold": true,
+   "current": false
+  },
+  {
+   "id": "fonticulua_fonticulua_digitos",
+   "name": "Fonticulua digitos",
+   "base_cr": 1804100,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 10
+   },
+   "tokens": [
+    "$codex_ent_fonticulus_06_name;"
+   ],
+   "appearance_ru": "Пучок полых цилиндрических трубок над льдом",
+   "key": "digitos",
+   "genus": "$Codex_Ent_Fonticulus_Genus_Name;",
+   "genus_name": "Fonticulua",
+   "appearance": "Пучок полых цилиндрических трубок над льдом",
+   "habitat": "ледяные, каменно-ледяные · CH₄ · ≤ 2.75 м/с²",
+   "photos": [
+    {
+     "ref": 11
+    },
+    {
+     "ref": 12
+    }
+   ],
+   "confirmed": false,
+   "analysed": false,
+   "count": 0,
+   "review_tag": "results",
+   "group": 2,
+   "alternates": [],
+   "skipped": false,
+   "sold": false,
+   "current": false
+  },
+  {
+   "name": "Bacterium bullaris",
+   "body": "A 2",
+   "id": "1",
+   "key": "bullaris",
+   "base": 1152500,
+   "count": 3,
+   "points": [
+    0,
+    500,
+    1000
+   ],
+   "analysed": true,
+   "sold": true,
+   "payout": 1152500,
+   "bonus": 0
+  },
+  {
+   "body": "A 2",
+   "label": "Продано · Bacterium bullaris",
+   "event": "SellOrganicData",
+   "utc": "12:52:54"
+  },
+  {
+   "stage": "results",
+   "mode": "ready",
+   "sort": "distance",
+   "all": false,
+   "title": "Outorst QG-Y d20",
+   "address": "277",
+   "leader": {
+    "ref": 1
+   },
+   "body_count": 6,
+   "total": 8,
+   "surveyed": 4,
+   "done": 2,
+   "payout_bodies": 2,
+   "progress": 0.2857142857142857,
+   "selected": {
+    "ref": 3
+   },
+   "current": {
+    "ref": 172
+   },
+   "signals": [
+    {
+     "ref": 172
+    },
+    {
+     "ref": 173
+    }
+   ],
+   "active": false,
+   "active_here": false,
+   "forecast": {
+    "ref": 14
+   },
+   "signals_total": 7,
+   "bio_bodies": 5,
+   "aboard": 0,
+   "aboard_count": 0,
+   "aboard_unknown": 0,
+   "partial_count": 0,
+   "partial_samples": 0,
+   "sold": 10173000,
+   "bonus": 7216400,
+   "sales_count": 2,
+   "results": "journal",
+   "sets": [
+    {
+     "ref": 174
+    },
+    {
+     "ref": 16
+    }
+   ],
+   "trace": [
+    {
+     "ref": 175
+    },
+    {
+     "ref": 17
+    },
+    {
+     "ref": 18
+    },
+    {
+     "ref": 19
+    },
+    {
+     "ref": 20
+    },
+    {
+     "ref": 21
+    },
+    {
+     "ref": 22
+    },
+    {
+     "ref": 23
+    },
+    {
+     "ref": 24
+    }
+   ]
+  },
+  {
+   "model": {
+    "ref": 176
+   },
+   "rows": [
+    {
+     "ref": 3
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 32
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1440.0,
+   "height": 810.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "lower": 419121600,
+   "upper": 422903600,
+   "unknown": 16
+  },
+  {
+   "stage": "plan",
+   "mode": "ready",
+   "sort": "distance",
+   "all": false,
+   "title": "Outorst QG-Y d20",
+   "address": "277",
+   "leader": {
+    "ref": 1
+   },
+   "body_count": 96,
+   "total": 96,
+   "surveyed": 3,
+   "done": 1,
+   "payout_bodies": 1,
+   "progress": 0.010309278350515464,
+   "selected": {
+    "ref": 46
+   },
+   "current": {
+    "ref": 50
+   },
+   "signals": [
+    {
+     "ref": 50
+    },
+    {
+     "ref": 51
+    }
+   ],
+   "active": false,
+   "active_here": false,
+   "forecast": {
+    "ref": 178
+   },
+   "signals_total": 97,
+   "bio_bodies": 95,
+   "aboard": 0,
+   "aboard_count": 0,
+   "aboard_unknown": 0,
+   "partial_count": 0,
+   "partial_samples": 0,
+   "sold": 9020500,
+   "bonus": 7216400,
+   "sales_count": 1,
+   "results": "sets",
+   "sets": [
+    {
+     "ref": 16
+    }
+   ],
+   "trace": [
+    {
+     "ref": 24
+    }
+   ]
+  },
+  {
+   "model": {
+    "ref": 179
+   },
+   "rows": [
+    {
+     "ref": 46
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    },
+    {
+     "ref": 65
+    },
+    {
+     "ref": 66
+    },
+    {
+     "ref": 68
+    },
+    {
+     "ref": 70
+    },
+    {
+     "ref": 72
+    },
+    {
+     "ref": 73
+    },
+    {
+     "ref": 74
+    },
+    {
+     "ref": 75
+    },
+    {
+     "ref": 76
+    },
+    {
+     "ref": 77
+    },
+    {
+     "ref": 78
+    },
+    {
+     "ref": 79
+    },
+    {
+     "ref": 80
+    },
+    {
+     "ref": 81
+    },
+    {
+     "ref": 82
+    },
+    {
+     "ref": 83
+    },
+    {
+     "ref": 84
+    },
+    {
+     "ref": 85
+    },
+    {
+     "ref": 86
+    },
+    {
+     "ref": 87
+    },
+    {
+     "ref": 88
+    },
+    {
+     "ref": 89
+    },
+    {
+     "ref": 90
+    },
+    {
+     "ref": 91
+    },
+    {
+     "ref": 92
+    },
+    {
+     "ref": 93
+    },
+    {
+     "ref": 94
+    },
+    {
+     "ref": 95
+    },
+    {
+     "ref": 96
+    },
+    {
+     "ref": 97
+    },
+    {
+     "ref": 98
+    },
+    {
+     "ref": 99
+    },
+    {
+     "ref": 100
+    },
+    {
+     "ref": 101
+    },
+    {
+     "ref": 102
+    },
+    {
+     "ref": 103
+    },
+    {
+     "ref": 104
+    },
+    {
+     "ref": 105
+    },
+    {
+     "ref": 106
+    },
+    {
+     "ref": 107
+    },
+    {
+     "ref": 108
+    },
+    {
+     "ref": 109
+    },
+    {
+     "ref": 110
+    },
+    {
+     "ref": 111
+    },
+    {
+     "ref": 112
+    },
+    {
+     "ref": 113
+    },
+    {
+     "ref": 114
+    },
+    {
+     "ref": 115
+    },
+    {
+     "ref": 116
+    },
+    {
+     "ref": 117
+    },
+    {
+     "ref": 118
+    },
+    {
+     "ref": 119
+    },
+    {
+     "ref": 120
+    },
+    {
+     "ref": 121
+    },
+    {
+     "ref": 122
+    },
+    {
+     "ref": 123
+    },
+    {
+     "ref": 124
+    },
+    {
+     "ref": 125
+    },
+    {
+     "ref": 126
+    },
+    {
+     "ref": 127
+    },
+    {
+     "ref": 128
+    },
+    {
+     "ref": 129
+    },
+    {
+     "ref": 130
+    },
+    {
+     "ref": 131
+    },
+    {
+     "ref": 132
+    },
+    {
+     "ref": 133
+    },
+    {
+     "ref": 134
+    },
+    {
+     "ref": 135
+    },
+    {
+     "ref": 136
+    },
+    {
+     "ref": 137
+    },
+    {
+     "ref": 138
+    },
+    {
+     "ref": 139
+    },
+    {
+     "ref": 140
+    },
+    {
+     "ref": 141
+    },
+    {
+     "ref": 142
+    },
+    {
+     "ref": 143
+    },
+    {
+     "ref": 144
+    },
+    {
+     "ref": 145
+    },
+    {
+     "ref": 146
+    },
+    {
+     "ref": 147
+    },
+    {
+     "ref": 148
+    },
+    {
+     "ref": 149
+    },
+    {
+     "ref": 150
+    },
+    {
+     "ref": 151
+    },
+    {
+     "ref": 152
+    },
+    {
+     "ref": 153
+    },
+    {
+     "ref": 154
+    },
+    {
+     "ref": 155
+    },
+    {
+     "ref": 156
+    },
+    {
+     "ref": 157
+    }
+   ],
+   "packet": {
+    "ref": 32
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1440.0,
+   "height": 810.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "name": "Неопознанный сигнал",
+   "genus": "Род неизвестен",
+   "key": "unknown",
+   "base_cr": null,
+   "distance_m": null,
+   "photos": [],
+   "habitat": "Условия не уточнены",
+   "confirmed": false,
+   "analysed": false,
+   "count": 0,
+   "review_tag": "plan",
+   "group": 1,
+   "alternates": [],
+   "skipped": false,
+   "sold": false,
+   "current": false
+  },
+  {
+   "stage": "plan",
+   "mode": "loading",
+   "sort": "distance",
+   "all": false,
+   "title": "Outorst QG-Y d20",
+   "address": "277",
+   "leader": {
+    "ref": 1
+   },
+   "body_count": 96,
+   "total": 96,
+   "surveyed": 3,
+   "done": 1,
+   "payout_bodies": 1,
+   "progress": 0.010309278350515464,
+   "selected": {
+    "ref": 27
+   },
+   "current": {
+    "ref": 181
+   },
+   "signals": [
+    {
+     "ref": 181
+    }
+   ],
+   "active": false,
+   "active_here": false,
+   "forecast": {
+    "ref": 178
+   },
+   "signals_total": 97,
+   "bio_bodies": 95,
+   "aboard": 0,
+   "aboard_count": 0,
+   "aboard_unknown": 0,
+   "partial_count": 0,
+   "partial_samples": 0,
+   "sold": 9020500,
+   "bonus": 7216400,
+   "sales_count": 1,
+   "results": "sets",
+   "sets": [
+    {
+     "ref": 16
+    }
+   ],
+   "trace": [
+    {
+     "ref": 24
+    }
+   ]
+  },
+  {
+   "model": {
+    "ref": 182
+   },
+   "rows": [
+    {
+     "ref": 46
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    },
+    {
+     "ref": 65
+    },
+    {
+     "ref": 66
+    },
+    {
+     "ref": 68
+    },
+    {
+     "ref": 70
+    },
+    {
+     "ref": 72
+    },
+    {
+     "ref": 73
+    },
+    {
+     "ref": 74
+    },
+    {
+     "ref": 75
+    },
+    {
+     "ref": 76
+    },
+    {
+     "ref": 77
+    },
+    {
+     "ref": 78
+    },
+    {
+     "ref": 79
+    },
+    {
+     "ref": 80
+    },
+    {
+     "ref": 81
+    },
+    {
+     "ref": 82
+    },
+    {
+     "ref": 83
+    },
+    {
+     "ref": 84
+    },
+    {
+     "ref": 85
+    },
+    {
+     "ref": 86
+    },
+    {
+     "ref": 87
+    },
+    {
+     "ref": 88
+    },
+    {
+     "ref": 89
+    },
+    {
+     "ref": 90
+    },
+    {
+     "ref": 91
+    },
+    {
+     "ref": 92
+    },
+    {
+     "ref": 93
+    },
+    {
+     "ref": 94
+    },
+    {
+     "ref": 95
+    },
+    {
+     "ref": 96
+    },
+    {
+     "ref": 97
+    },
+    {
+     "ref": 98
+    },
+    {
+     "ref": 99
+    },
+    {
+     "ref": 100
+    },
+    {
+     "ref": 101
+    },
+    {
+     "ref": 102
+    },
+    {
+     "ref": 103
+    },
+    {
+     "ref": 104
+    },
+    {
+     "ref": 105
+    },
+    {
+     "ref": 106
+    },
+    {
+     "ref": 107
+    },
+    {
+     "ref": 108
+    },
+    {
+     "ref": 109
+    },
+    {
+     "ref": 110
+    },
+    {
+     "ref": 111
+    },
+    {
+     "ref": 112
+    },
+    {
+     "ref": 113
+    },
+    {
+     "ref": 114
+    },
+    {
+     "ref": 115
+    },
+    {
+     "ref": 116
+    },
+    {
+     "ref": 117
+    },
+    {
+     "ref": 118
+    },
+    {
+     "ref": 119
+    },
+    {
+     "ref": 120
+    },
+    {
+     "ref": 121
+    },
+    {
+     "ref": 122
+    },
+    {
+     "ref": 123
+    },
+    {
+     "ref": 124
+    },
+    {
+     "ref": 125
+    },
+    {
+     "ref": 126
+    },
+    {
+     "ref": 127
+    },
+    {
+     "ref": 128
+    },
+    {
+     "ref": 129
+    },
+    {
+     "ref": 130
+    },
+    {
+     "ref": 131
+    },
+    {
+     "ref": 132
+    },
+    {
+     "ref": 133
+    },
+    {
+     "ref": 134
+    },
+    {
+     "ref": 135
+    },
+    {
+     "ref": 136
+    },
+    {
+     "ref": 137
+    },
+    {
+     "ref": 138
+    },
+    {
+     "ref": 139
+    },
+    {
+     "ref": 140
+    },
+    {
+     "ref": 141
+    },
+    {
+     "ref": 142
+    },
+    {
+     "ref": 143
+    },
+    {
+     "ref": 144
+    },
+    {
+     "ref": 145
+    },
+    {
+     "ref": 146
+    },
+    {
+     "ref": 147
+    },
+    {
+     "ref": 148
+    },
+    {
+     "ref": 149
+    },
+    {
+     "ref": 150
+    },
+    {
+     "ref": 151
+    },
+    {
+     "ref": 152
+    },
+    {
+     "ref": 153
+    },
+    {
+     "ref": 154
+    },
+    {
+     "ref": 155
+    },
+    {
+     "ref": 156
+    },
+    {
+     "ref": 157
+    }
+   ],
+   "packet": {
+    "ref": 32
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1440.0,
+   "height": 810.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "model": {
+    "ref": 160
+   },
+   "rows": [
+    {
+     "ref": 36
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 170
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "Bacterium bullaris",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1440.0,
+   "height": 810.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "model": {
+    "ref": 64
+   },
+   "rows": [
+    {
+     "ref": 36
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    },
+    {
+     "ref": 65
+    },
+    {
+     "ref": 66
+    },
+    {
+     "ref": 68
+    },
+    {
+     "ref": 70
+    },
+    {
+     "ref": 72
+    },
+    {
+     "ref": 73
+    },
+    {
+     "ref": 74
+    },
+    {
+     "ref": 75
+    },
+    {
+     "ref": 76
+    },
+    {
+     "ref": 77
+    },
+    {
+     "ref": 78
+    },
+    {
+     "ref": 79
+    },
+    {
+     "ref": 80
+    },
+    {
+     "ref": 81
+    },
+    {
+     "ref": 82
+    },
+    {
+     "ref": 83
+    },
+    {
+     "ref": 84
+    },
+    {
+     "ref": 85
+    },
+    {
+     "ref": 86
+    },
+    {
+     "ref": 87
+    },
+    {
+     "ref": 88
+    },
+    {
+     "ref": 89
+    },
+    {
+     "ref": 90
+    },
+    {
+     "ref": 91
+    },
+    {
+     "ref": 92
+    },
+    {
+     "ref": 93
+    },
+    {
+     "ref": 94
+    },
+    {
+     "ref": 95
+    },
+    {
+     "ref": 96
+    },
+    {
+     "ref": 97
+    },
+    {
+     "ref": 98
+    },
+    {
+     "ref": 99
+    },
+    {
+     "ref": 100
+    },
+    {
+     "ref": 101
+    },
+    {
+     "ref": 102
+    },
+    {
+     "ref": 103
+    },
+    {
+     "ref": 104
+    },
+    {
+     "ref": 105
+    },
+    {
+     "ref": 106
+    },
+    {
+     "ref": 107
+    },
+    {
+     "ref": 108
+    },
+    {
+     "ref": 109
+    },
+    {
+     "ref": 110
+    },
+    {
+     "ref": 111
+    },
+    {
+     "ref": 112
+    },
+    {
+     "ref": 113
+    },
+    {
+     "ref": 114
+    },
+    {
+     "ref": 115
+    },
+    {
+     "ref": 116
+    },
+    {
+     "ref": 117
+    },
+    {
+     "ref": 118
+    },
+    {
+     "ref": 119
+    },
+    {
+     "ref": 120
+    },
+    {
+     "ref": 121
+    },
+    {
+     "ref": 122
+    },
+    {
+     "ref": 123
+    },
+    {
+     "ref": 124
+    },
+    {
+     "ref": 125
+    },
+    {
+     "ref": 126
+    },
+    {
+     "ref": 127
+    },
+    {
+     "ref": 128
+    },
+    {
+     "ref": 129
+    },
+    {
+     "ref": 130
+    },
+    {
+     "ref": 131
+    },
+    {
+     "ref": 132
+    },
+    {
+     "ref": 133
+    },
+    {
+     "ref": 134
+    },
+    {
+     "ref": 135
+    },
+    {
+     "ref": 136
+    },
+    {
+     "ref": 137
+    },
+    {
+     "ref": 138
+    },
+    {
+     "ref": 139
+    },
+    {
+     "ref": 140
+    },
+    {
+     "ref": 141
+    },
+    {
+     "ref": 142
+    },
+    {
+     "ref": 143
+    },
+    {
+     "ref": 144
+    },
+    {
+     "ref": 145
+    },
+    {
+     "ref": 146
+    },
+    {
+     "ref": 147
+    },
+    {
+     "ref": 148
+    },
+    {
+     "ref": 149
+    },
+    {
+     "ref": 150
+    },
+    {
+     "ref": 151
+    },
+    {
+     "ref": 152
+    },
+    {
+     "ref": 153
+    },
+    {
+     "ref": 154
+    },
+    {
+     "ref": 155
+    },
+    {
+     "ref": 156
+    },
+    {
+     "ref": 157
+    }
+   ],
+   "packet": {
+    "ref": 158
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "Bacterium bullaris",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1440.0,
+   "height": 810.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "id": "1",
+   "name": "A 2",
+   "art": "1",
+   "distance": 126.4,
+   "kind": "Ледяное тело",
+   "gas": "метан",
+   "temp": 107,
+   "gravity": 0.1,
+   "mapped": true,
+   "landed": "seen",
+   "foot": "seen",
+   "footfall": "Неизвестен",
+   "bio": 2,
+   "analysed": 0,
+   "forecast": {
+    "ref": 45
+   },
+   "skipped": false,
+   "tracked": true
+  },
+  {
+   "id": "bacterium_bacterium_bullaris",
+   "name": "Bacterium bullaris",
+   "base_cr": 1152500,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 4
+   },
+   "tokens": [
+    "$codex_ent_bacterial_10_name;"
+   ],
+   "appearance_ru": "Цепочки пузырьков",
+   "key": "bullaris",
+   "genus": "$Codex_Ent_Bacterial_Genus_Name;",
+   "genus_name": "Bacterium",
+   "appearance": "Цепочки пузырьков",
+   "habitat": "CH₄ / много CH₄",
+   "photos": [
+    {
+     "ref": 5
+    },
+    {
+     "ref": 6
+    },
+    {
+     "ref": 7
+    },
+    {
+     "ref": 8
+    }
+   ],
+   "confirmed": false,
+   "analysed": false,
+   "count": 0,
+   "review_tag": "search",
+   "group": 1,
+   "alternates": [
+    {
+     "ref": 49
+    }
+   ],
+   "skipped": false,
+   "sold": false,
+   "current": false
+  },
+  {
+   "lower": 26195100,
+   "upper": 29977100,
+   "unknown": 1
+  },
+  {
+   "stage": "search",
+   "mode": "ready",
+   "sort": "distance",
+   "all": false,
+   "title": "Outorst QG-Y d20",
+   "address": "277",
+   "leader": {
+    "ref": 1
+   },
+   "body_count": 6,
+   "total": 8,
+   "surveyed": 4,
+   "done": 1,
+   "payout_bodies": 1,
+   "progress": 0.14285714285714285,
+   "selected": {
+    "ref": 186
+   },
+   "current": {
+    "ref": 187
+   },
+   "signals": [
+    {
+     "ref": 187
+    },
+    {
+     "ref": 38
+    }
+   ],
+   "active": false,
+   "active_here": false,
+   "forecast": {
+    "ref": 188
+   },
+   "signals_total": 7,
+   "bio_bodies": 5,
+   "aboard": 0,
+   "aboard_count": 0,
+   "aboard_unknown": 0,
+   "partial_count": 0,
+   "partial_samples": 0,
+   "sold": 9020500,
+   "bonus": 7216400,
+   "sales_count": 1,
+   "results": "sets",
+   "sets": [
+    {
+     "ref": 16
+    }
+   ],
+   "trace": [
+    {
+     "ref": 21
+    },
+    {
+     "ref": 22
+    },
+    {
+     "ref": 23
+    },
+    {
+     "ref": 24
+    }
+   ]
+  },
+  {
+   "model": {
+    "ref": 189
+   },
+   "rows": [
+    {
+     "ref": 186
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 32
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1440.0,
+   "height": 810.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "atmosphere": [
+    "Oxygen",
+    "Ammonia",
+    "Water",
+    "Carbon Dioxide",
+    "Sulphur Dioxide",
+    "Argon-rich",
+    "Carbon dioxide-rich",
+    "Argon"
+   ],
+   "planet_types": [
+    "High Metal Content"
+   ],
+   "temperature_K": [
+    165,
+    null
+   ],
+   "max_gravity": 0.61,
+   "atmospherePressureCategory": "thin"
+  },
+  {
+   "file": "@photos/edexo-stratum-tectonicas-emerald.jpg",
+   "author": "CMDR Falrenica",
+   "collection": "EDEXO · Bahuckel",
+   "source": "https://bahuckel.com/projects/edexo-compare",
+   "title": "Stratum tectonicas - Emerald",
+   "permission": "С разрешения автора для Marvin",
+   "colour": "Emerald",
+   "exact": false
+  },
+  {
+   "file": "@photos/edexo-stratum-tectonicas-green.jpg",
+   "author": "CMDR Falrenica",
+   "collection": "EDEXO · Bahuckel",
+   "source": "https://bahuckel.com/projects/edexo-compare",
+   "title": "Stratum tectonicas - Green",
+   "permission": "С разрешения автора для Marvin",
+   "colour": "Green",
+   "exact": false
+  },
+  {
+   "file": "@photos/edexo-stratum-tectonicas-grey.jpg",
+   "author": "CMDR Falrenica",
+   "collection": "EDEXO · Bahuckel",
+   "source": "https://bahuckel.com/projects/edexo-compare",
+   "title": "Stratum tectonicas - Grey",
+   "permission": "С разрешения автора для Marvin",
+   "colour": "Grey",
+   "exact": false
+  },
+  {
+   "file": "@photos/edexo-stratum-tectonicas-lime.jpg",
+   "author": "CMDR Falrenica",
+   "collection": "EDEXO · Bahuckel",
+   "source": "https://bahuckel.com/projects/edexo-compare",
+   "title": "Stratum tectonicas - Lime",
+   "permission": "С разрешения автора для Marvin",
+   "colour": "Lime",
+   "exact": false
+  },
+  {
+   "file": "@photos/edexo-stratum-tectonicas-turquoise.jpg",
+   "author": "CMDR Falrenica",
+   "collection": "EDEXO · Bahuckel",
+   "source": "https://bahuckel.com/projects/edexo-compare",
+   "title": "Stratum tectonicas - Turquoise",
+   "permission": "С разрешения автора для Marvin",
+   "colour": "Turquoise",
+   "exact": false
+  },
+  {
+   "id": "stratum_stratum_tectonicas",
+   "name": "Stratum tectonicas",
+   "base_cr": 19010800,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 191
+   },
+   "tokens": [
+    "$codex_ent_stratum_07_name;"
+   ],
+   "appearance_ru": "Толстая каменистая корка с неровной сеткой ячеек",
+   "key": "tectonicas",
+   "genus": "$Codex_Ent_Stratum_Genus_Name;",
+   "genus_name": "Stratum",
+   "appearance": "Толстая каменистая корка с неровной сеткой ячеек",
+   "habitat": "богатые металлами · O₂ / NH₃ / H₂O / CO₂ / SO₂ / много Ar / много CO₂ / Ar · ≤ 6.00 м/с² · 165–… K",
+   "photos": [
+    {
+     "ref": 192
+    },
+    {
+     "ref": 193
+    },
+    {
+     "ref": 194
+    },
+    {
+     "ref": 195
+    },
+    {
+     "ref": 196
+    }
+   ],
+   "confirmed": false,
+   "analysed": false,
+   "count": 0,
+   "review_tag": "plan",
+   "group": 1,
+   "alternates": [],
+   "skipped": false,
+   "sold": false,
+   "current": false
+  },
+  {
+   "min": 50
+  },
+  {
+   "Argon": {
+    "ref": 198
+   }
+  },
+  {
+   "atmosphere": [
+    "Argon"
+   ],
+   "required_atmosphere_type": "Argon",
+   "atmosphere_gas_share_pct": {
+    "ref": 199
+   },
+   "atmospherePressureCategory": "thin"
+  },
+  {
+   "file": "@photos/edexo-bacterium-vesicula-cyan.jpg",
+   "author": "CMDR Falrenica",
+   "collection": "EDEXO · Bahuckel",
+   "source": "https://bahuckel.com/projects/edexo-compare",
+   "title": "Bacterium vesicula - Cyan",
+   "permission": "С разрешения автора для Marvin",
+   "colour": "Cyan",
+   "exact": false
+  },
+  {
+   "file": "@photos/edexo-bacterium-vesicula-lime.jpg",
+   "author": "CMDR Falrenica",
+   "collection": "EDEXO · Bahuckel",
+   "source": "https://bahuckel.com/projects/edexo-compare",
+   "title": "Bacterium vesicula - Lime",
+   "permission": "С разрешения автора для Marvin",
+   "colour": "Lime",
+   "exact": false
+  },
+  {
+   "file": "@photos/edexo-bacterium-vesicula-orange.jpg",
+   "author": "CMDR Falrenica",
+   "collection": "EDEXO · Bahuckel",
+   "source": "https://bahuckel.com/projects/edexo-compare",
+   "title": "Bacterium vesicula - Orange",
+   "permission": "С разрешения автора для Marvin",
+   "colour": "Orange",
+   "exact": false
+  },
+  {
+   "file": "@photos/edexo-bacterium-vesicula-red.jpg",
+   "author": "CMDR Falrenica",
+   "collection": "EDEXO · Bahuckel",
+   "source": "https://bahuckel.com/projects/edexo-compare",
+   "title": "Bacterium vesicula - Red",
+   "permission": "С разрешения автора для Marvin",
+   "colour": "Red",
+   "exact": false
+  },
+  {
+   "id": "bacterium_bacterium_vesicula",
+   "name": "Bacterium vesicula",
+   "base_cr": 1000000,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 200
+   },
+   "tokens": [
+    "$codex_ent_bacterial_05_name;"
+   ],
+   "appearance_ru": "Тесные группы петель",
+   "key": "vesicula",
+   "genus": "$Codex_Ent_Bacterial_Genus_Name;",
+   "genus_name": "Bacterium",
+   "appearance": "Тесные группы петель",
+   "habitat": "Ar · нужен Ar",
+   "photos": [
+    {
+     "ref": 201
+    },
+    {
+     "ref": 202
+    },
+    {
+     "ref": 203
+    },
+    {
+     "ref": 204
+    }
+   ],
+   "confirmed": false,
+   "analysed": false,
+   "count": 0,
+   "review_tag": "plan",
+   "group": 2,
+   "alternates": [],
+   "skipped": false,
+   "sold": false,
+   "current": false
+  },
+  {
+   "stage": "plan",
+   "mode": "ready",
+   "sort": "distance",
+   "all": false,
+   "title": "Outorst QG-Y d20",
+   "address": "277",
+   "leader": {
+    "ref": 1
+   },
+   "body_count": 6,
+   "total": 8,
+   "surveyed": 3,
+   "done": 1,
+   "payout_bodies": 1,
+   "progress": 0.14285714285714285,
+   "selected": {
+    "ref": 1
+   },
+   "current": {
+    "ref": 197
+   },
+   "signals": [
+    {
+     "ref": 197
+    },
+    {
+     "ref": 205
+    }
+   ],
+   "active": false,
+   "active_here": false,
+   "forecast": {
+    "ref": 188
+   },
+   "signals_total": 7,
+   "bio_bodies": 5,
+   "aboard": 0,
+   "aboard_count": 0,
+   "aboard_unknown": 0,
+   "partial_count": 0,
+   "partial_samples": 0,
+   "sold": 9020500,
+   "bonus": 7216400,
+   "sales_count": 1,
+   "results": "sets",
+   "sets": [
+    {
+     "ref": 16
+    }
+   ],
+   "trace": [
+    {
+     "ref": 24
+    }
+   ]
+  },
+  {
+   "model": {
+    "ref": 206
+   },
+   "rows": [
+    {
+     "ref": 46
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 32
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1536.0,
+   "height": 900.0,
+   "scale": 1.5,
+   "hud": false
+  },
+  {
+   "model": {
+    "ref": 206
+   },
+   "rows": [
+    {
+     "ref": 46
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 32
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 914.0,
+   "height": 600.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "model": {
+    "ref": 206
+   },
+   "rows": [
+    {
+     "ref": 46
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 32
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1440.0,
+   "height": 810.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "id": "bacterium_bacterium_bullaris",
+   "name": "Bacterium bullaris",
+   "base_cr": 1152500,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 4
+   },
+   "tokens": [
+    "$codex_ent_bacterial_10_name;"
+   ],
+   "appearance_ru": "Цепочки пузырьков",
+   "key": "bullaris",
+   "genus": "$Codex_Ent_Bacterial_Genus_Name;",
+   "genus_name": "Bacterium",
+   "appearance": "Цепочки пузырьков",
+   "habitat": "CH₄ / много CH₄",
+   "photos": [
+    {
+     "ref": 5
+    },
+    {
+     "ref": 6
+    },
+    {
+     "ref": 7
+    },
+    {
+     "ref": 8
+    }
+   ],
+   "confirmed": true,
+   "analysed": false,
+   "count": 2,
+   "review_tag": "results",
+   "group": 1,
+   "alternates": [],
+   "skipped": false,
+   "sold": false,
+   "current": true
+  },
+  {
+   "stage": "results",
+   "mode": "ready",
+   "sort": "distance",
+   "all": false,
+   "title": "Outorst QG-Y d20",
+   "address": "277",
+   "leader": {
+    "ref": 1
+   },
+   "body_count": 6,
+   "total": 8,
+   "surveyed": 4,
+   "done": 1,
+   "payout_bodies": 1,
+   "progress": 0.14285714285714285,
+   "selected": {
+    "ref": 36
+   },
+   "current": {
+    "ref": 210
+   },
+   "signals": [
+    {
+     "ref": 210
+    },
+    {
+     "ref": 173
+    }
+   ],
+   "active": true,
+   "active_here": true,
+   "forecast": {
+    "ref": 39
+   },
+   "signals_total": 7,
+   "bio_bodies": 5,
+   "aboard": 0,
+   "aboard_count": 0,
+   "aboard_unknown": 0,
+   "partial_count": 1,
+   "partial_samples": 2,
+   "sold": 9020500,
+   "bonus": 7216400,
+   "sales_count": 1,
+   "results": "sets",
+   "sets": [
+    {
+     "ref": 58
+    },
+    {
+     "ref": 16
+    }
+   ],
+   "trace": [
+    {
+     "ref": 24
+    }
+   ]
+  },
+  {
+   "model": {
+    "ref": 211
+   },
+   "rows": [
+    {
+     "ref": 36
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 60
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "Bacterium bullaris",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1536.0,
+   "height": 900.0,
+   "scale": 1.5,
+   "hud": false
+  },
+  {
+   "model": {
+    "ref": 211
+   },
+   "rows": [
+    {
+     "ref": 36
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 60
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "Bacterium bullaris",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 914.0,
+   "height": 600.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "id": "bacterium_bacterium_bullaris",
+   "name": "Bacterium bullaris",
+   "base_cr": 1152500,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 4
+   },
+   "tokens": [
+    "$codex_ent_bacterial_10_name;"
+   ],
+   "appearance_ru": "Цепочки пузырьков",
+   "key": "bullaris",
+   "genus": "$Codex_Ent_Bacterial_Genus_Name;",
+   "genus_name": "Bacterium",
+   "appearance": "Цепочки пузырьков",
+   "habitat": "CH₄ / много CH₄",
+   "photos": [
+    {
+     "ref": 5
+    },
+    {
+     "ref": 6
+    },
+    {
+     "ref": 7
+    },
+    {
+     "ref": 8
+    }
+   ],
+   "confirmed": true,
+   "analysed": true,
+   "count": 3,
+   "review_tag": "results",
+   "group": 1,
+   "alternates": [],
+   "skipped": false,
+   "sold": false,
+   "current": false
+  },
+  {
+   "stage": "results",
+   "mode": "ready",
+   "sort": "distance",
+   "all": false,
+   "title": "Outorst QG-Y d20",
+   "address": "277",
+   "leader": {
+    "ref": 1
+   },
+   "body_count": 6,
+   "total": 8,
+   "surveyed": 4,
+   "done": 2,
+   "payout_bodies": 2,
+   "progress": 0.2857142857142857,
+   "selected": {
+    "ref": 3
+   },
+   "current": {
+    "ref": 214
+   },
+   "signals": [
+    {
+     "ref": 214
+    },
+    {
+     "ref": 173
+    }
+   ],
+   "active": false,
+   "active_here": false,
+   "forecast": {
+    "ref": 14
+   },
+   "signals_total": 7,
+   "bio_bodies": 5,
+   "aboard": 1152500,
+   "aboard_count": 1,
+   "aboard_unknown": 0,
+   "partial_count": 0,
+   "partial_samples": 0,
+   "sold": 9020500,
+   "bonus": 7216400,
+   "sales_count": 1,
+   "results": "sets",
+   "sets": [
+    {
+     "ref": 15
+    },
+    {
+     "ref": 16
+    }
+   ],
+   "trace": [
+    {
+     "ref": 17
+    },
+    {
+     "ref": 18
+    },
+    {
+     "ref": 19
+    },
+    {
+     "ref": 20
+    },
+    {
+     "ref": 21
+    },
+    {
+     "ref": 22
+    },
+    {
+     "ref": 23
+    },
+    {
+     "ref": 24
+    }
+   ]
+  },
+  {
+   "model": {
+    "ref": 215
+   },
+   "rows": [
+    {
+     "ref": 3
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 32
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1440.0,
+   "height": 810.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "stage": "results",
+   "mode": "ready",
+   "sort": "distance",
+   "all": false,
+   "title": "Outorst QG-Y d20",
+   "address": "277",
+   "leader": {
+    "ref": 1
+   },
+   "body_count": 6,
+   "total": 8,
+   "surveyed": 4,
+   "done": 2,
+   "payout_bodies": 2,
+   "progress": 0.2857142857142857,
+   "selected": {
+    "ref": 3
+   },
+   "current": {
+    "ref": 172
+   },
+   "signals": [
+    {
+     "ref": 172
+    },
+    {
+     "ref": 173
+    }
+   ],
+   "active": false,
+   "active_here": false,
+   "forecast": {
+    "ref": 14
+   },
+   "signals_total": 7,
+   "bio_bodies": 5,
+   "aboard": 0,
+   "aboard_count": 0,
+   "aboard_unknown": 0,
+   "partial_count": 0,
+   "partial_samples": 0,
+   "sold": 10173000,
+   "bonus": 7216400,
+   "sales_count": 2,
+   "results": "sales",
+   "sets": [
+    {
+     "ref": 174
+    },
+    {
+     "ref": 16
+    }
+   ],
+   "trace": [
+    {
+     "ref": 175
+    },
+    {
+     "ref": 17
+    },
+    {
+     "ref": 18
+    },
+    {
+     "ref": 19
+    },
+    {
+     "ref": 20
+    },
+    {
+     "ref": 21
+    },
+    {
+     "ref": 22
+    },
+    {
+     "ref": 23
+    },
+    {
+     "ref": 24
+    }
+   ]
+  },
+  {
+   "model": {
+    "ref": 217
+   },
+   "rows": [
+    {
+     "ref": 3
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 32
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1440.0,
+   "height": 810.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "model": {
+    "ref": 59
+   },
+   "rows": [
+    {
+     "ref": 36
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 60
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "Bacterium bullaris",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1536.0,
+   "height": 900.0,
+   "scale": 1.5,
+   "hud": false
+  },
+  {
+   "model": {
+    "ref": 59
+   },
+   "rows": [
+    {
+     "ref": 36
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 60
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "Bacterium bullaris",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 914.0,
+   "height": 600.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "count": 2,
+   "threshold": 500,
+   "transport": "Пешком",
+   "quality": "fresh",
+   "nearest": 350,
+   "distances": [
+    850,
+    350
+   ],
+   "closest": 1,
+   "bearing": "Ю",
+   "ready": false,
+   "remaining": 150,
+   "fraction": 0.7,
+   "current_m": 850,
+   "axis": [
+    0,
+    500
+   ]
+  },
+  {
+   "model": {
+    "ref": 166
+   },
+   "rows": [
+    {
+     "ref": 36
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 221
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "Bacterium bullaris",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1440.0,
+   "height": 810.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "id": "stratum_stratum_tectonicas",
+   "name": "Stratum tectonicas",
+   "base_cr": 19010800,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 191
+   },
+   "tokens": [
+    "$codex_ent_stratum_07_name;"
+   ],
+   "appearance_ru": "Толстая каменистая корка с неровной сеткой ячеек",
+   "key": "tectonicas",
+   "genus": "$Codex_Ent_Stratum_Genus_Name;",
+   "genus_name": "Stratum",
+   "appearance": "Толстая каменистая корка с неровной сеткой ячеек",
+   "habitat": "богатые металлами · O₂ / NH₃ / H₂O / CO₂ / SO₂ / много Ar / много CO₂ / Ar · ≤ 6.00 м/с² · 165–… K",
+   "photos": [
+    {
+     "ref": 192
+    },
+    {
+     "ref": 193
+    },
+    {
+     "ref": 194
+    },
+    {
+     "ref": 195
+    },
+    {
+     "ref": 196
+    }
+   ],
+   "confirmed": false,
+   "analysed": false,
+   "count": 0,
+   "review_tag": "search",
+   "group": 1,
+   "alternates": [],
+   "skipped": false,
+   "sold": false,
+   "current": false
+  },
+  {
+   "id": "bacterium_bacterium_vesicula",
+   "name": "Bacterium vesicula",
+   "base_cr": 1000000,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 200
+   },
+   "tokens": [
+    "$codex_ent_bacterial_05_name;"
+   ],
+   "appearance_ru": "Тесные группы петель",
+   "key": "vesicula",
+   "genus": "$Codex_Ent_Bacterial_Genus_Name;",
+   "genus_name": "Bacterium",
+   "appearance": "Тесные группы петель",
+   "habitat": "Ar · нужен Ar",
+   "photos": [
+    {
+     "ref": 201
+    },
+    {
+     "ref": 202
+    },
+    {
+     "ref": 203
+    },
+    {
+     "ref": 204
+    }
+   ],
+   "confirmed": false,
+   "analysed": false,
+   "count": 0,
+   "review_tag": "search",
+   "group": 2,
+   "alternates": [],
+   "skipped": false,
+   "sold": false,
+   "current": false
+  },
+  {
+   "stage": "search",
+   "mode": "ready",
+   "sort": "distance",
+   "all": false,
+   "title": "Outorst QG-Y d20",
+   "address": "277",
+   "leader": {
+    "ref": 1
+   },
+   "body_count": 6,
+   "total": 8,
+   "surveyed": 3,
+   "done": 1,
+   "payout_bodies": 1,
+   "progress": 0.14285714285714285,
+   "selected": {
+    "ref": 1
+   },
+   "current": {
+    "ref": 223
+   },
+   "signals": [
+    {
+     "ref": 223
+    },
+    {
+     "ref": 224
+    }
+   ],
+   "active": false,
+   "active_here": false,
+   "forecast": {
+    "ref": 188
+   },
+   "signals_total": 7,
+   "bio_bodies": 5,
+   "aboard": 0,
+   "aboard_count": 0,
+   "aboard_unknown": 0,
+   "partial_count": 0,
+   "partial_samples": 0,
+   "sold": 9020500,
+   "bonus": 7216400,
+   "sales_count": 1,
+   "results": "sets",
+   "sets": [
+    {
+     "ref": 16
+    }
+   ],
+   "trace": [
+    {
+     "ref": 24
+    }
+   ]
+  },
+  {
+   "model": {
+    "ref": 225
+   },
+   "rows": [
+    {
+     "ref": 46
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 32
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1536.0,
+   "height": 900.0,
+   "scale": 1.5,
+   "hud": false
+  },
+  {
+   "model": {
+    "ref": 225
+   },
+   "rows": [
+    {
+     "ref": 46
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 32
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 914.0,
+   "height": 600.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "model": {
+    "ref": 166
+   },
+   "rows": [
+    {
+     "ref": 36
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 168
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "Bacterium bullaris",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1440.0,
+   "height": 810.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "id": "bacterium_bacterium_bullaris",
+   "name": "Bacterium bullaris",
+   "base_cr": 1152500,
+   "distance_m": 500,
+   "conditions": {
+    "ref": 4
+   },
+   "tokens": [
+    "$codex_ent_bacterial_10_name;"
+   ],
+   "appearance_ru": "Цепочки пузырьков",
+   "key": "bullaris",
+   "genus": "$Codex_Ent_Bacterial_Genus_Name;",
+   "genus_name": "Bacterium",
+   "appearance": "Цепочки пузырьков",
+   "habitat": "CH₄ / много CH₄",
+   "photos": [
+    {
+     "ref": 5
+    },
+    {
+     "ref": 6
+    },
+    {
+     "ref": 7
+    },
+    {
+     "ref": 8
+    }
+   ],
+   "confirmed": true,
+   "analysed": false,
+   "count": 3,
+   "review_tag": "samples",
+   "group": 1,
+   "alternates": [],
+   "skipped": false,
+   "sold": false,
+   "current": true
+  },
+  {
+   "name": "Bacterium bullaris",
+   "body": "A 2",
+   "id": "1",
+   "key": "bullaris",
+   "base": 1152500,
+   "count": 3,
+   "points": [
+    0,
+    500,
+    1000
+   ],
+   "analysed": false,
+   "sold": false
+  },
+  {
+   "stage": "samples",
+   "mode": "ready",
+   "sort": "distance",
+   "all": false,
+   "title": "Outorst QG-Y d20",
+   "address": "277",
+   "leader": {
+    "ref": 1
+   },
+   "body_count": 6,
+   "total": 8,
+   "surveyed": 4,
+   "done": 1,
+   "payout_bodies": 1,
+   "progress": 0.14285714285714285,
+   "selected": {
+    "ref": 36
+   },
+   "current": {
+    "ref": 229
+   },
+   "signals": [
+    {
+     "ref": 229
+    },
+    {
+     "ref": 13
+    }
+   ],
+   "active": true,
+   "active_here": true,
+   "forecast": {
+    "ref": 39
+   },
+   "signals_total": 7,
+   "bio_bodies": 5,
+   "aboard": 0,
+   "aboard_count": 0,
+   "aboard_unknown": 0,
+   "partial_count": 1,
+   "partial_samples": 3,
+   "sold": 9020500,
+   "bonus": 7216400,
+   "sales_count": 1,
+   "results": "sets",
+   "sets": [
+    {
+     "ref": 230
+    },
+    {
+     "ref": 16
+    }
+   ],
+   "trace": [
+    {
+     "ref": 18
+    },
+    {
+     "ref": 19
+    },
+    {
+     "ref": 20
+    },
+    {
+     "ref": 21
+    },
+    {
+     "ref": 22
+    },
+    {
+     "ref": 23
+    },
+    {
+     "ref": 24
+    }
+   ]
+  },
+  {
+   "count": 3,
+   "threshold": 500,
+   "transport": "Пешком",
+   "quality": "analysis",
+   "fraction": 0
+  },
+  {
+   "model": {
+    "ref": 231
+   },
+   "rows": [
+    {
+     "ref": 36
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    }
+   ],
+   "packet": {
+    "ref": 232
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "Bacterium bullaris",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1440.0,
+   "height": 810.0,
+   "scale": 1.0,
+   "hud": false
+  },
+  {
+   "name": "Неопознанный сигнал",
+   "genus": "Род неизвестен",
+   "key": "unknown",
+   "base_cr": null,
+   "distance_m": null,
+   "photos": [],
+   "habitat": "Условия не уточнены",
+   "confirmed": false,
+   "analysed": false,
+   "count": 0,
+   "review_tag": "search",
+   "group": 1,
+   "alternates": [],
+   "skipped": false,
+   "sold": false,
+   "current": false
+  },
+  {
+   "stage": "search",
+   "mode": "ready",
+   "sort": "distance",
+   "all": false,
+   "title": "Outorst QG-Y d20",
+   "address": "277",
+   "leader": {
+    "ref": 1
+   },
+   "body_count": 96,
+   "total": 96,
+   "surveyed": 3,
+   "done": 1,
+   "payout_bodies": 1,
+   "progress": 0.010309278350515464,
+   "selected": {
+    "ref": 27
+   },
+   "current": {
+    "ref": 234
+   },
+   "signals": [
+    {
+     "ref": 234
+    }
+   ],
+   "active": false,
+   "active_here": false,
+   "forecast": {
+    "ref": 178
+   },
+   "signals_total": 97,
+   "bio_bodies": 95,
+   "aboard": 0,
+   "aboard_count": 0,
+   "aboard_unknown": 0,
+   "partial_count": 0,
+   "partial_samples": 0,
+   "sold": 9020500,
+   "bonus": 7216400,
+   "sales_count": 1,
+   "results": "sets",
+   "sets": [
+    {
+     "ref": 16
+    }
+   ],
+   "trace": [
+    {
+     "ref": 24
+    }
+   ]
+  },
+  {
+   "model": {
+    "ref": 235
+   },
+   "rows": [
+    {
+     "ref": 46
+    },
+    {
+     "ref": 1
+    },
+    {
+     "ref": 27
+    },
+    {
+     "ref": 29
+    },
+    {
+     "ref": 31
+    },
+    {
+     "ref": 65
+    },
+    {
+     "ref": 66
+    },
+    {
+     "ref": 68
+    },
+    {
+     "ref": 70
+    },
+    {
+     "ref": 72
+    },
+    {
+     "ref": 73
+    },
+    {
+     "ref": 74
+    },
+    {
+     "ref": 75
+    },
+    {
+     "ref": 76
+    },
+    {
+     "ref": 77
+    },
+    {
+     "ref": 78
+    },
+    {
+     "ref": 79
+    },
+    {
+     "ref": 80
+    },
+    {
+     "ref": 81
+    },
+    {
+     "ref": 82
+    },
+    {
+     "ref": 83
+    },
+    {
+     "ref": 84
+    },
+    {
+     "ref": 85
+    },
+    {
+     "ref": 86
+    },
+    {
+     "ref": 87
+    },
+    {
+     "ref": 88
+    },
+    {
+     "ref": 89
+    },
+    {
+     "ref": 90
+    },
+    {
+     "ref": 91
+    },
+    {
+     "ref": 92
+    },
+    {
+     "ref": 93
+    },
+    {
+     "ref": 94
+    },
+    {
+     "ref": 95
+    },
+    {
+     "ref": 96
+    },
+    {
+     "ref": 97
+    },
+    {
+     "ref": 98
+    },
+    {
+     "ref": 99
+    },
+    {
+     "ref": 100
+    },
+    {
+     "ref": 101
+    },
+    {
+     "ref": 102
+    },
+    {
+     "ref": 103
+    },
+    {
+     "ref": 104
+    },
+    {
+     "ref": 105
+    },
+    {
+     "ref": 106
+    },
+    {
+     "ref": 107
+    },
+    {
+     "ref": 108
+    },
+    {
+     "ref": 109
+    },
+    {
+     "ref": 110
+    },
+    {
+     "ref": 111
+    },
+    {
+     "ref": 112
+    },
+    {
+     "ref": 113
+    },
+    {
+     "ref": 114
+    },
+    {
+     "ref": 115
+    },
+    {
+     "ref": 116
+    },
+    {
+     "ref": 117
+    },
+    {
+     "ref": 118
+    },
+    {
+     "ref": 119
+    },
+    {
+     "ref": 120
+    },
+    {
+     "ref": 121
+    },
+    {
+     "ref": 122
+    },
+    {
+     "ref": 123
+    },
+    {
+     "ref": 124
+    },
+    {
+     "ref": 125
+    },
+    {
+     "ref": 126
+    },
+    {
+     "ref": 127
+    },
+    {
+     "ref": 128
+    },
+    {
+     "ref": 129
+    },
+    {
+     "ref": 130
+    },
+    {
+     "ref": 131
+    },
+    {
+     "ref": 132
+    },
+    {
+     "ref": 133
+    },
+    {
+     "ref": 134
+    },
+    {
+     "ref": 135
+    },
+    {
+     "ref": 136
+    },
+    {
+     "ref": 137
+    },
+    {
+     "ref": 138
+    },
+    {
+     "ref": 139
+    },
+    {
+     "ref": 140
+    },
+    {
+     "ref": 141
+    },
+    {
+     "ref": 142
+    },
+    {
+     "ref": 143
+    },
+    {
+     "ref": 144
+    },
+    {
+     "ref": 145
+    },
+    {
+     "ref": 146
+    },
+    {
+     "ref": 147
+    },
+    {
+     "ref": 148
+    },
+    {
+     "ref": 149
+    },
+    {
+     "ref": 150
+    },
+    {
+     "ref": 151
+    },
+    {
+     "ref": 152
+    },
+    {
+     "ref": 153
+    },
+    {
+     "ref": 154
+    },
+    {
+     "ref": 155
+    },
+    {
+     "ref": 156
+    },
+    {
+     "ref": 157
+    }
+   ],
+   "packet": {
+    "ref": 32
+   },
+   "settings": {
+    "ref": 33
+   },
+   "taxon": "",
+   "system": "Outorst QG-Y d20",
+   "commander": "Командир · учебный журнал",
+   "width": 1440.0,
+   "height": 810.0,
+   "scale": 1.0,
+   "hud": false
+  }
+ ]
+}

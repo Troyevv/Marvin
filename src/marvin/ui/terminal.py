@@ -63,6 +63,11 @@ class Terminal(QObject):
         self.packet = {}
         self.delivery = {}
         self.serial = 0
+        self.available = False
+        # Bounded timings, never include the reading, source path or scope.
+        self.latencies = deque(maxlen=2048)
+        self.skipped = self.unchanged = self.hidden = 0
+        self.awaiting_frame = self.prepared = None
         self.deadline = float("inf")
         self.expiry = QTimer(self, singleShot=True, timerType=Qt.TimerType.PreciseTimer)
         self.expiry.timeout.connect(self.expire)
@@ -111,12 +116,46 @@ class Terminal(QObject):
         if self.pending:
             msg = self.pending.pop()
             if int(msg["serial"]) > self.serial:
+                self.skipped += int(msg["serial"]) - self.serial - 1
                 self.serial = int(msg["serial"])
                 self.delivery = msg
+                old = self.packet
                 self.apply_reading(msg["packet"])
+                if not self.packet or not self.panel.flight_host.field.isVisible():
+                    self.awaiting_frame = None
+                    self.hidden += 1
+                elif self.visual(old) == self.visual(self.packet):
+                    self.unchanged += 1
+                else:
+                    if self.awaiting_frame:
+                        self.skipped += 1
+                    self.awaiting_frame = (int(msg["received_ns"]), int(msg["enqueue_ns"]),
+                                           int(msg["dequeue_ns"]), time.monotonic_ns())
+
+    @staticmethod
+    def visual(packet):
+        return tuple(packet.get(k) for k in ("cycle_id", "count", "quality", "name", "nearest",
+                                             "threshold", "ready", "remaining", "fraction", "transport"))
+
+    @Slot()
+    def prepare_frame(self):
+        window = self.sender()
+        self.prepared = self.awaiting_frame if window.isVisible() and window.property("reveal") > 0 else None
+
+    @Slot()
+    def frame(self):
+        if self.prepared is None or self.prepared is not self.awaiting_frame:
+            return
+        start, enqueue, dequeue, apply = self.prepared
+        self.awaiting_frame = None
+        if start and self.sender().isExposed():
+            finish = time.monotonic_ns()
+            self.latencies.append(((enqueue-start)/1e6, (dequeue-enqueue)/1e6, (apply-dequeue)/1e6,
+                                   (finish-apply)/1e6, (finish-start)/1e6))
 
     def update(self):
         flight = self.panel.flightView
+        self.available = flight.get("active") or flight.get("reason") == "source_unavailable"
         scope = flight.get("context", ""), flight.get("system_address", "")
         if self.last_context != scope:
             self.last_context = scope
@@ -140,8 +179,7 @@ class Terminal(QObject):
             self.refresh()
 
     def apply_reading(self, packet):
-        flight = self.panel.flightView
-        if not packet or not (flight.get("active") or flight.get("reason") == "source_unavailable") or (
+        if not packet or not self.available or (
                 packet["context"], packet["address"]) != (self.context, self.address):
             packet = {}
         old = self.packet
@@ -182,7 +220,7 @@ class Terminal(QObject):
             if (not first and old["count"] == packet["count"] and old["quality"] == q == "fresh"
                     and old["ready"] is False and packet["ready"] and self.played != cue):
                 self.played = cue
-                if self.hudSettings["sound"] and self.panel.flight_host.field.isVisible():
+                if getattr(self.panel.prefs, "exoSound", False) and self.panel.flight_host.field.isVisible():
                     self.panel.app.beep()
         elif not old:
             return

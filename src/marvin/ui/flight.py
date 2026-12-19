@@ -37,6 +37,8 @@ class FlightHost(QObject):
             window.heightChanged.connect(self.schedule_layout)
             window.screenChanged.connect(self.schedule_layout)
         self.prepared_key = ""
+        self.field.afterAnimating.connect(panel.terminal.prepare_frame)
+        self.field.frameSwapped.connect(panel.terminal.frame)
         self.hud.afterAnimating.connect(self.prepare_hud_frame)
         self.hud.frameSwapped.connect(self.hud_frame)
         panel.preferencesChanged.connect(self.sync)
@@ -283,7 +285,9 @@ class FlightHost(QObject):
                 self._hide()
                 return
             game = self.desktop.game()
-            if not game or not self.state.view().get("active") or p.gameplayQuiet or p.dnd:
+            view = self.state.view()
+            waiting = self.panel.terminal.packet and self.state.connected and view.get("reason") == "source_unavailable"
+            if not game or not (view.get("active") or waiting) or p.gameplayQuiet or p.dnd:
                 if not game:
                     self.state.suppress("foreground")
                     self.state.navigation_until = self.state.guide_until = 0

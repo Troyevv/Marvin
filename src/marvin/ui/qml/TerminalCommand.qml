@@ -990,6 +990,7 @@ Item {
     }
     component PreferenceSlider:Slider {
         id:control
+        snapMode:Slider.SnapAlways
         implicitHeight:24
         background:Rectangle {
             x:control.leftPadding;y:control.topPadding+(control.availableHeight-height)/2;width:control.availableWidth;height:4

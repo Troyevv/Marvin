@@ -27,7 +27,7 @@ class FlightHostTests(unittest.TestCase):
             ]
             (root / "screens.json").write_text(json.dumps({"screens": screens}), encoding="utf-8")
             for profile in ("marvin", "covas"):
-                for scenario in ("compact", "hud_cards", "science", "stations", "navigation", "lifecycle", "hotkey_context", "geometry", "small_client", "answers"):
+                for scenario in ("compact", "hud_cards", "science", "stream", "stations", "navigation", "lifecycle", "hotkey_context", "geometry", "small_client", "answers"):
                     with self.subTest(profile=profile, scenario=scenario):
                         directory = root / (profile + "-" + scenario)
                         directory.mkdir()
@@ -152,7 +152,10 @@ def exercise(scenario, profile, directory):
         return host
 
     with patch("marvin.ui.panel.FlightHost", fixture_host), patch.object(RuntimePanel, "tick", lambda self: None):
-        panel = RuntimePanel(Mock(), LocalAccess(), directory, Mock(), Mock(), "")
+        from marvin.core.flight_feed import FlightFeed
+        import multiprocessing
+        channel = FlightFeed(multiprocessing.get_context("spawn")) if scenario == "stream" else None
+        panel = RuntimePanel(Mock(), LocalAccess(), directory, Mock(), Mock(), "", flight_feed=channel)
     panel.timer.stop()
     panel.prefs = panel.prefs.model_copy(update={"assistant": profile, "animations": False})
     panel.apply_identity()
@@ -300,6 +303,10 @@ def exercise(scenario, profile, directory):
                 assert desktop.foreground_id == desktop.target.hwnd and not desktop.restores
             finally:
                 clock.doCleanups()
+
+        elif scenario == "stream":
+            from terminal_stream import stream
+            stream(panel, feed)
 
         elif scenario == "science":
             from test_edgpt_science import cockpit, example
@@ -827,7 +834,7 @@ def exercise(scenario, profile, directory):
             settle()
             assert hud.isVisible() and desktop.restores == []
 
-        failures = [message for message in messages if "Flight" in message and any(
+        failures = [message for message in messages if ("Flight" in message or "Terminal" in message) and any(
             reason in message for reason in ("ReferenceError", "TypeError", "Unable to assign", "is not a function", "Binding loop detected"))]
         assert not failures, "\n".join(failures)
     finally:
