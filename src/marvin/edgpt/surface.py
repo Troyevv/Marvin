@@ -92,7 +92,7 @@ def distance(point, other):
     return 2 * r * math.asin(math.sqrt(min(1, max(0, h))))
 
 
-def measure(db, body, samples, revision, now):
+def measure(db, body, samples, revision, now, *, continuous_seq=None):
     """Return one observation and distances in probe order, without rounding."""
     last = samples[-1]
     row = db.execute(
@@ -104,7 +104,10 @@ def measure(db, body, samples, revision, now):
     registered = moment(last["source_time"])
     if not t or not registered or t < registered:
         return row, "missing_status", []
-    if not -1 <= (now - t).total_seconds() <= 5:
+    # Only the private live feed can certify an unchanged, previously
+    # validated observation. Never relax the future or sample boundaries.
+    age = (now - t).total_seconds()
+    if age < -1 or (age > 5 and row["seq"] != continuous_seq):
         return row, "stale_status", []
     here = position(db, row, last, body, foot=False)
     if not here:

@@ -49,8 +49,8 @@ Item {
     readonly property color good:FlightTheme.good
     readonly property color amber:FlightTheme.caution
     readonly property color edge:FlightTheme.edge
-    readonly property bool ready:live.quality==="fresh" && !!live.ready
-    readonly property bool fresh:live.quality==="fresh"
+    readonly property bool ready:fresh && !!live.ready
+    readonly property bool fresh:live.quality==="fresh" || live.quality==="held"
     readonly property color stateInk:species.analysed || ready ? good : live.quality==="stale" || live.quality==="missing" ? amber : ink
     readonly property string stage:(session.stage || "plan")
     property int frameIndex:0
@@ -90,6 +90,7 @@ Item {
         if(species.state==="interrupted")return "Сверьте состояние проб в игре."
         if(species.analysed) return "Набор записан в экспедицию."
         if(live.quality==="analysis")return "Три пробы приняты. Ждём событие Analyse."
+        if(live.quality==="held")return "Последняя фиксация в "+live.source_time.slice(11,19)+" UTC. Источник доступен."
         if(live.quality==="stale")return "Расчёт возобновится после получения свежей позиции."
         if(live.quality==="invalid" || live.quality==="missing")return "Нужны координаты игрока и всех зарегистрированных проб."
         if(ready)return "Проверьте организм игровым анализатором."

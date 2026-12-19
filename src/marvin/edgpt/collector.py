@@ -123,6 +123,18 @@ def sidecar(db, source, path, collector=None):
             (observed, source, path.name),
         )
     if path.name == "Status.json":
+        if collector is not None:
+            checked = time.monotonic_ns()
+            if status != "ok" or collector.status_stamp != stamp or checked - collector.checked_ns > 5_000_000_000:
+                collector.continuous_seq = None
+            if status == "ok" and latest is not None and (not old or old["latest"] != latest):
+                collector.continuous_seq = latest
+                point = (data.get("BodyName"), data.get("Latitude"), data.get("Longitude"))
+                if point != collector.point:
+                    collector.point = point
+                    collector.moved_at = field(data, "timestamp")
+            collector.status_stamp = stamp
+            collector.checked_ns = checked if status == "ok" else 0
         # Only the ephemeral reading may precede the durable write barrier.
         # Journal, session and sample transitions still require a commit.
         if (collector is not None and collector.on_status and status == "ok"
@@ -160,7 +172,10 @@ def file_error(db, source, name, error):
 class Collector:
     def __init__(self, store, directory):
         self.store, self.directory = store, directory
-        self.received_ns = 0
+        # No persisted snapshot can establish continuity on a new process.
+        self.received_ns = self.checked_ns = 0
+        self.continuous_seq = self.status_stamp = None
+        self.point = self.moved_at = None
         self.on_status = None
         self.source, self.import_id = store.run(self.register)
         self.done = self.total = 0

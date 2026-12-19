@@ -578,6 +578,75 @@ class TerminalPages(unittest.TestCase):
         self.assertIsNone(send.call_args.args[0])
         self.assertIsNone(f.module.last_field)
 
+    def test_held_position_requires_continuous_source_and_process(self):
+        from datetime import UTC, datetime
+        from unittest.mock import Mock, patch
+        from marvin.edgpt.terminal import publish
+
+        f = self.f
+        m = f.module
+        m.game_process, m.flight_feed = Mock(), Mock()
+        m.collector, m.last_field = f.collector, None
+        f.clock = datetime.now(UTC) - timedelta(seconds=3)
+        fix(f, 0, "Log")
+        fix(f, 535.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+        publish(m)
+        first = m.last_field
+        self.assertEqual((first["nearest_m"], first["quality"]), (535, "fresh"))
+        fix(f, 535.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+        publish(m)
+        latest = m.last_field
+        self.assertEqual(latest["position_changed_at"], first["position_changed_at"])
+        self.assertNotEqual(latest["source_time"], first["source_time"])
+
+        class Later(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return f.clock + timedelta(seconds=7)
+
+        with patch("datetime.datetime", Later):
+            f.scan()
+            publish(m)
+            self.assertEqual(m.last_field["quality"], "held")
+            self.assertEqual(m.last_field["observation_seq"], latest["observation_seq"])
+            self.assertEqual(m.last_field["nearest_m"], 535)
+            self.assertTrue(m.last_field["ready"])
+            m.game_process.is_running.return_value = False
+            publish(m)
+            self.assertIsNone(m.last_field)
+            m.game_process.is_running.return_value = True
+            publish(m)
+            self.assertEqual(m.last_field["quality"], "stale")
+            self.assertIsNone(m.last_field["ready"])
+
+    def test_rewriting_old_bytes_does_not_verify_stationary_position(self):
+        from datetime import UTC, datetime
+        from unittest.mock import Mock
+        from marvin.edgpt.terminal import publish
+
+        f = self.f
+        m = f.module
+        m.game_process, m.flight_feed = Mock(), Mock()
+        m.collector, m.last_field = f.collector, None
+        f.clock = datetime.now(UTC) - timedelta(seconds=3)
+        fix(f, 0, "Log")
+        fix(f, 535.5)
+        publish(m)
+        seq = m.last_field["observation_seq"]
+        self.assertIsNotNone(m.last_field["checked_ns"])
+        replacement = m.source.with_suffix(".tmp")
+        replacement.write_bytes(m.source.read_bytes())
+        replacement.replace(m.source)
+        f.scan()
+        publish(m)
+        self.assertEqual(m.last_field["observation_seq"], seq)
+        self.assertNotIn("checked_ns", m.last_field)
+        self.assertIsNone(f.collector.continuous_seq)
+        fix(f, 545, Flags=0)
+        publish(m)
+        self.assertEqual(m.last_field["quality"], "invalid")
+        self.assertIsNone(m.last_field["ready"])
+
     def test_bullaris_late_sample_and_unattributed_cargo_on_replay(self):
         from test_edgpt_expedition import SALE, scan
 
