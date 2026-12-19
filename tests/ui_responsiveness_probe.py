@@ -143,7 +143,7 @@ def install_probe():
         def ready():
             if self.snapshot.get("modules") and not self.window.property("booting"):
                 self.window.resize(1920, 1080)
-                log("walk_begin")
+                log("walk_begin", dpi=self.window.devicePixelRatio(), width=self.window.width(), height=self.window.height())
                 step()
             elif time.perf_counter()-begin < 35:
                 QTimer.singleShot(200, ready)
@@ -207,7 +207,8 @@ def run(output, seconds, gpu=False, tail_state="visible"):
                         try:
                             cpu = process.cpu_times()
                             records.append(dict(at=time.perf_counter(), pid=process.pid, rss=process.memory_info().rss,
-                                                cpu=cpu.user+cpu.system, threads=process.num_threads()))
+                                                cpu=cpu.user+cpu.system, threads=process.num_threads(),
+                                                private=process.memory_info().private, handles=process.num_handles()))
                         except psutil.Error:
                             pass
                     time.sleep(.25)
@@ -220,6 +221,12 @@ def run(output, seconds, gpu=False, tail_state="visible"):
                         gpu_proc.terminate()
                         gpu_proc.wait(timeout=10)
                     gpu_log.close()
+                if proc.poll() is not None:
+                    logfile.flush()
+                    errors = (output / f"{theme}-runtime.log").read_text(encoding="utf-8", errors="replace")
+                    print([line.split(":")[0] for line in errors.splitlines()
+                           if re.match(r"[\w.]+(?:Error|Denied|Exception):", line)], flush=True)
+                    raise RuntimeError(f"bootstrap failed with exit {proc.returncode}")
                 try:
                     ipc.request(profile, "shutdown")
                     proc.wait(timeout=30)
@@ -232,6 +239,8 @@ def run(output, seconds, gpu=False, tail_state="visible"):
                     started=started, exit=proc.returncode, samples=records, tail_state=tail_state,
                     gpu_exit=gpu_proc.returncode if gpu_proc is not None else None,
                     gpu_timed_out=gpu_timed_out)))
+        rows = [json.loads(line) for line in (output / f"{theme}-ui.jsonl").read_text().splitlines()]
+        assert proc.returncode == 0 and any(row["kind"] == "walk_complete" for row in rows)
         print(theme, "completed", proc.returncode, flush=True)
 
 

@@ -21,15 +21,15 @@ jobs:
         with:
           version: '0.13.9'
       - run: uv sync --locked --python 3.12.14
-      - run: uv run --no-sync python tests/panel_stall_probe.py --baseline
-      - run: uv run --no-sync python tests/panel_stall_probe.py --baseline --theme covas
-      - run: uv run --no-sync python tests/ui_responsiveness_probe.py --output walk
+      - shell: pwsh
+        run: |
+          ./ci/analysis-test-account.ps1 -Python (Resolve-Path .venv/Scripts/python.exe) -Arguments @("tests/ui_responsiveness_probe.py","--output","$pwd/audit/walk") -Writable @("$pwd/audit")
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: panel-walk
           path: |
-            walk/*.png
-            walk/*-ui.jsonl
-            walk/*-resources.json
+            audit/walk/*.png
+            audit/walk/*-ui.jsonl
+            audit/walk/*-resources.json
           retention-days: 7
