@@ -16,7 +16,7 @@ Window {
     height:Math.ceil((structure.implicitHeight+21)*hudZoom)
     readonly property var live:exo.telemetry
     readonly property bool compact:availableWidth<350
-    readonly property bool fresh:live.quality==="fresh"
+    readonly property bool fresh:live.quality==="fresh" || live.quality==="held"
     readonly property bool ready:fresh && !!live.ready
     readonly property bool late:live.quality==="stale" || live.quality==="missing" || live.quality==="invalid"
     readonly property color state:ready?FlightTheme.good:late?FlightTheme.caution:FlightTheme.ink
@@ -24,7 +24,7 @@ Window {
     readonly property string threshold:typeof live.threshold==="number"?"/ "+FlightTheme.number(live.threshold," м"):"м"
     readonly property string cue:live.quality==="analysis"?"ОЖИДАЕТСЯ АНАЛИЗ":ready?"РАЗНЕСЕНИЕ ДОСТАТОЧНО":live.quality==="stale"?"КООРДИНАТЫ УСТАРЕЛИ":live.quality==="unknown_threshold"?"ПОРОГ НЕИЗВЕСТЕН":late?"ОЖИДАЮТСЯ КООРДИНАТЫ":fresh&&!live.threshold?"ПОРОГ НЕИЗВЕСТЕН":"НУЖНО ОТОЙТИ"
     readonly property string rest:fresh && typeof live.remaining==="number"?FlightTheme.number(live.remaining," м"):"—"
-    readonly property string subtitle:late?(live.last?"Последнее · "+FlightTheme.number(live.last.value," м")+" · "+live.last.utc.slice(11,19)+" UTC":"Нет свежего положения"):ready?"Сверьте игровой анализатор":live.quality==="analysis"?"Третья проба принята":"Порог "+(live.threshold?FlightTheme.number(live.threshold," м"):"неизвестен")
+    readonly property string subtitle:late?(live.last?"Последнее · "+FlightTheme.number(live.last.value," м")+" · "+live.last.utc.slice(11,19)+" UTC":"Нет свежего положения"):live.quality==="held"?"Фиксация · "+live.source_time.slice(11,19)+" UTC":ready?"Сверьте игровой анализатор":live.quality==="analysis"?"Третья проба принята":"Порог "+(live.threshold?FlightTheme.number(live.threshold," м"):"неизвестен")
     property real reveal:1
     onVisibleChanged:{
         if(visible) arc.requestPaint()

@@ -1,6 +1,7 @@
 """Private science views. All inputs belong to one committed GameData read."""
 
 import json
+import time
 from collections import defaultdict
 
 from .flight_state import digest
@@ -102,7 +103,7 @@ def plan(summary, bodies, covered=False):
                 inconsistent=inconsistent), planets
 
 
-def live(game, db, control, session, context, now, status_seq=None):
+def live(game, db, control, session, context, now, status_seq=None, continuous_seq=None):
     summary, bodies, _, active = game.system_facts(db, control, session["scope"], session["id"])
     if not active:
         return None
@@ -110,7 +111,7 @@ def live(game, db, control, session, context, now, status_seq=None):
     if not body:
         return None
     limit = status_seq or control["revision"]
-    measurement = measure(db, body, active[1], limit, now)
+    measurement = measure(db, body, active[1], limit, now, continuous_seq=continuous_seq)
     return instrument(body, active[1], limit, context, measurement)
 
 
@@ -266,7 +267,43 @@ def current_reading(module, db, control, status_seq=None):
     if not module.game.session_live(ctx, {"game_running": True}):
         return None
     context = digest([directory, scope, session["id"]])
-    return live(module.game, db, control, session, context, datetime.now(UTC), status_seq)
+    # A heartbeat certifies the source, never a new position. Require an
+    # uninterrupted series of successful reads and a single live process.
+    c, before = module.collector, module.last_field
+    process = getattr(module, "game_process", None)
+    checked = c.checked_ns if c and c.continuous_seq and process is not None else 0
+    if checked and not process.is_running():
+        return None
+    if checked and (time.monotonic_ns() - checked > 5_000_000_000 or c.directory_error):
+        checked = 0
+    same = (checked and before and before.get("checked_ns") and before["context"] == context
+            and before["observation_seq"] == str(c.continuous_seq)
+            and before["quality"] in ("fresh", "held", "unknown_threshold")
+            and 0 <= checked - int(before["checked_ns"]) <= 5_000_000_000)
+    if same and not status_seq:
+        # Even with a resident game process, removal of the session journal
+        # invalidates continuity. Use the actual source file, never a UI path.
+        from .status_watch import stamp
+        journal = db.execute("SELECT filename FROM observations WHERE seq=?",
+                             (session["last_seq"],)).fetchone()
+        if not journal or not journal[0] or not stamp(c.directory / journal[0]):
+            same = False
+            checked = 0
+    now = datetime.now(UTC)
+    packet = live(module.game, db, control, session, context, now, status_seq,
+                  c.continuous_seq if same else None)
+    if packet and packet["quality"] in ("fresh", "unknown_threshold") and c:
+        packet["position_changed_at"] = c.moved_at
+        if checked and packet["observation_seq"] == str(c.continuous_seq):
+            if same and (before["cycle_id"], before["scope_key"], before["count"]) != (
+                    packet["cycle_id"], packet["scope_key"], packet["count"]):
+                return live(module.game, db, control, session, context, now, status_seq)
+            packet["checked_ns"] = str(checked)
+            if same and packet["quality"] == "fresh" and (
+                    (now - datetime.fromisoformat(packet["source_time"])).total_seconds() > 5
+                    or checked - c.received_ns > 5_000_000_000):
+                packet["quality"] = "held"
+    return packet
 
 
 def position_observed(module, db, seq):
@@ -306,6 +343,13 @@ def deliver(module, packet, *, wait=True):
         packet["last_known"] = before["last_known"]
     if packet and packet["quality"] in ("fresh", "unknown_threshold"):
         packet["last_known"] = dict(value=packet["nearest_m"], utc=packet["source_time"])
+    if before and packet and before.get("checked_ns") and packet.get("checked_ns"):
+        # A stopped player needs only the independent watchdog heartbeat.
+        if (int(packet["checked_ns"]) - int(before["checked_ns"]) < 2_000_000_000
+                and dict(packet, checked_ns=before["checked_ns"]) == before):
+            return
     if packet != before:
-        if module.flight_feed.send(packet, module.collector.received_ns if module.collector else 0, wait=wait):
+        # Keep the original receipt time even on a source-only heartbeat.
+        received = module.collector.received_ns if module.collector and packet and packet["observation_seq"] else 0
+        if module.flight_feed.send(packet, received, wait=wait):
             module.last_field = packet

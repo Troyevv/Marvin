@@ -37,8 +37,9 @@ class EDGPT(Module):
         self.galaxy = GalaxySearch(self)
         self.jobs = jobs
         self.reports = None
-        self.task = self.collector = None
+        self.task = self.collector = self.watcher = None
         self.available = self.last_observation = self.revision = None
+        self.game_process = None
         self.game_running = None
         self.game_checked = 0
         self.metrics = {}
@@ -94,11 +95,14 @@ class EDGPT(Module):
                          if (p.info["name"] or "").casefold() in {"elitedangerous64.exe", "elitedangerous.exe"}]
                 self.game.game_started = min((p.create_time() for p in games), default=None)
                 self.game_running = bool(games)
+                self.game_process = games[0] if len(games) == 1 else None
             except psutil.Error:
-                self.game.game_started = self.game_running = None
+                self.game_process = self.game.game_started = self.game_running = None
 
     def observe(self):
         self.observe_game()
+        if self.last_field and self.game_process is not None and not self.game_process.is_running():
+            self.observe_game(force=True)
         if self.collector is None:
             from marvin.edgpt.collector import Collector
             self.collector = Collector(self.store, self.source.parent)
@@ -157,7 +161,48 @@ class EDGPT(Module):
                 self.flight_events.context = None
         return more or projecting or staged["more"]
 
+    def follow_field(self):
+        """Wait off the event loop, on the same serialized writer as observe().
+
+        A Status change must not pay for the other sidecars, directory
+        inventory, reporting or MCP. Never move the full scan deadline.
+        """
+        from .collector import sidecar
+        from .status_watch import StatusWatch, stamp
+        from .terminal import publish
+
+        c = self.collector
+        if self.watcher is None:
+            self.watcher = StatusWatch(self.source)
+        # Reconcile the gap between the full read and arming the watch.
+        change = "status" if stamp(self.source) != c.status_stamp else None
+        while self.last_field and not self.stopping.is_set() and time.monotonic() < self.next_scan:
+            change = change or self.watcher.wait(self.next_scan, c.status_stamp)
+            if change != "status":
+                if change == "journal":
+                    self.next_scan = 0
+                return
+            change = None
+            old = c.received_ns, c.status_health[1]
+            c.status_health = self.store.run(sidecar, c.source, self.source, c)
+            if old == (c.received_ns, c.status_health[1]) and c.checked_ns:
+                continue
+            self.available, self.revision, self.last_observation = c.status_health
+            projecting = self.store.run(advance)
+            publish(self, reset=bool(projecting))
+            if projecting:
+                return
+
     async def collect(self):
+        self.watcher = None
+        try:
+            await self.collect_loop()
+        finally:
+            if self.watcher:
+                await asyncio.to_thread(self.watcher.close)
+                self.watcher = None
+
+    async def collect_loop(self):
         while not self.stopping.is_set():
             old_revision = self.metrics.get("revision")
             old_game = self.metrics.get("projection_revision")
@@ -173,6 +218,12 @@ class EDGPT(Module):
                     self.bus.publish("edgpt", revision)
                 if more:
                     continue
+                if self.last_field and self.next_scan > time.monotonic():
+                    await asyncio.to_thread(self.follow_field)
+                    continue
+                if self.watcher:
+                    await asyncio.to_thread(self.watcher.close)
+                    self.watcher = None
             except Exception as exc:  # noqa: BLE001 - retry from committed offsets
                 if self.last_field:
                     from .terminal import publish
@@ -221,6 +272,8 @@ class EDGPT(Module):
             await asyncio.to_thread(self.jobs.cancel_provider, KIND)
         if self.task:
             self.stopping.set()
+            if self.watcher:
+                self.watcher.interrupt()
             await self.task
             if self.last_field:
                 from .terminal import publish

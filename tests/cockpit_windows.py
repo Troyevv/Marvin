@@ -209,6 +209,23 @@ def timed_panel(*args):
             if terminal.delivery:
                 sample.write(json.dumps(dict(shown=field.isVisible(),at=at,serial=terminal.delivery["serial"],
                     enqueue=int(terminal.delivery["enqueue_ns"]),dequeue=int(terminal.delivery["dequeue_ns"])))+"\n")
+        series=[]
+        def changed():
+            m=terminal.delivery
+            p=terminal.packet
+            if m:
+                series.append(dict(t=p.get("source_time"),q=p.get("quality"),distance=p.get("nearest"),
+                                   vehicle=p.get("transport"),receive=int(m["received_ns"]),
+                                   publish=int(m["enqueue_ns"]),ipc=int(m["dequeue_ns"]),apply=time.monotonic_ns()))
+        def swapped():
+            if series and "frame" not in series[-1] and not terminal.awaiting_frame:
+                series[-1]["frame"]=time.monotonic_ns()
+        terminal.readingChanged.connect(changed)
+        field.frameSwapped.connect(swapped)
+        def flush():
+            if not field.isVisible():
+                (panel.profile/'field-motion.json').write_text(json.dumps(series))
+        field.visibleChanged.connect(flush)
         field.visibleChanged.connect(visible)
     RuntimePanel.__init__=start
     run_panel(*args)
@@ -529,7 +546,14 @@ def exercise(root, profile_name, mode, output):
                         assert expected(), f"Foreground/visibility changed during sample: {state}"
                         for name, process in processes.items():
                             rss[name].append(process.memory_info().rss)
-                        time.sleep(.5)
+                        if state == 'motion':
+                            for _ in range(4):
+                                n=len(changes)
+                                vehicle=(0,24,26)[min(n//16,2)]
+                                move(286+n*4,vehicle)
+                                time.sleep(.125)
+                        else:
+                            time.sleep(.5)
                         gpu.sample()
                 finally:
                     gpu.close()
@@ -842,12 +866,29 @@ def exercise(root, profile_name, mode, output):
             focus_fixture(other_hwnd, hwnd)
             until(lambda: named(field_suffix), 3)
             measure_processes("field", lambda: gui.GetForegroundWindow()==hwnd and named(field_suffix))
-            if profile_name == "marvin":
-                time.sleep(5.2)
-            capture_field("stale")
-            append_game(status=dict(position, Flags=(1<<21)|(1<<26), Flags2=0, Longitude=math.degrees(501/1000000)))
-            time.sleep(1.6)
-            capture_field("srv")
+            capture_field("stationary")
+            changes={}
+            def move(distance,vehicle=26):
+                t=datetime.now(UTC).isoformat()
+                packet=dict(position,timestamp=t,event='Status',Flags=(1<<21)|((1<<vehicle) if vehicle else 0),
+                            Flags2=17 if not vehicle else 0,Longitude=math.degrees((distance+.5)/1000000))
+                raw=json.dumps(packet)
+                changes[t]=dict(start=time.monotonic_ns(),desired=distance)
+                (logs / "Status.json").write_text(raw,encoding="utf-8")
+                changes[t]["close"]=time.monotonic_ns()
+            measure_processes("motion",lambda: gui.GetForegroundWindow()==hwnd and named(field_suffix))
+            move(535)
+            time.sleep(6.6)
+            capture_field("srv-stop")
+            move(487)
+            time.sleep(.5)
+            capture_field("resumed")
+            (logs / "Status.json").unlink()
+            time.sleep(.5)
+            capture_field("unavailable")
+            move(497)
+            time.sleep(1.2)
+            capture_field("restored")
             started = time.monotonic()
             analyse_start=time.monotonic_ns()
             append_game(organic("Analyse"), status=position)
@@ -855,6 +896,8 @@ def exercise(root, profile_name, mode, output):
             trace("field_analyse", file_to_hide_ms=round((time.monotonic()-started)*1000))
 
             time.sleep(.25)
+            series=json.loads((profile/"field-motion.json").read_text())
+            (output/(profile_name+"-motion.json")).write_text(json.dumps(dict(writes=changes,events=series)))
             journal_times=json.loads((profile/"journal-clocks.json").read_text())
             clocks=[json.loads(line) for line in (profile/"field-clocks.jsonl").read_text().splitlines()]
             for stage,initial,shown in [("Log",log_start,True),("Analyse",analyse_start,False)]:

@@ -1,0 +1,501 @@
+{
+  "habitat": {
+    "koda": {
+      "spots": [
+        0,
+        1,
+        -1,
+        1
+      ],
+      "stride": 18,
+      "pace": 71,
+      "focus": 1.04,
+      "rest": [
+        7,
+        14
+      ],
+      "quiet": 151,
+      "nap": [
+        55,
+        94
+      ],
+      "habit": "Сначала проверяет консоль, затем делает короткий перерыв",
+      "watch": "check",
+      "brief": "think",
+      "done": "success",
+      "fail": "error",
+      "restless": 1
+    },
+    "iva": {
+      "spots": [
+        -1,
+        0,
+        -1
+      ],
+      "stride": 18,
+      "pace": 60,
+      "focus": 1.14,
+      "rest": [
+        4,
+        10
+      ],
+      "quiet": 181,
+      "nap": [
+        45,
+        75
+      ],
+      "habit": "Собирает узел по чертежу и возвращается к проверке детали",
+      "watch": "check",
+      "brief": "gazeRight",
+      "done": "success",
+      "fail": "error",
+      "restless": 1
+    },
+    "orbi": {
+      "spots": [
+        0,
+        -1,
+        0
+      ],
+      "stride": 16,
+      "pace": 87,
+      "focus": 1.21,
+      "rest": [
+        9,
+        17
+      ],
+      "quiet": 172,
+      "nap": [
+        62,
+        108
+      ],
+      "habit": "Сверяет карту с радаром, задерживается у приёмника",
+      "watch": "gazeRight",
+      "brief": "confirm",
+      "done": "touch",
+      "fail": "think",
+      "restless": 0
+    },
+    "nimi": {
+      "spots": [
+        -1,
+        0,
+        -1
+      ],
+      "stride": 16,
+      "pace": 78,
+      "focus": 1.12,
+      "rest": [
+        6,
+        14
+      ],
+      "quiet": 169,
+      "nap": [
+        50,
+        91
+      ],
+      "habit": "Сначала настраивает датчик, затем проверяет показания",
+      "watch": "think",
+      "brief": "touch",
+      "done": "success",
+      "fail": "error",
+      "restless": 0
+    },
+    "sol": {
+      "spots": [
+        -1,
+        -1,
+        1
+      ],
+      "stride": 16,
+      "pace": 91,
+      "focus": 1.17,
+      "rest": [
+        11,
+        21
+      ],
+      "quiet": 133,
+      "nap": [
+        70,
+        112
+      ],
+      "habit": "Уходит от грядки, пока земля впитывает воду, затем проверяет росток",
+      "watch": "gazeRight",
+      "brief": "gazeLeft",
+      "done": "touch",
+      "fail": "gazeRight",
+      "restless": 0
+    },
+    "mira": {
+      "spots": [
+        0,
+        -1,
+        0
+      ],
+      "stride": 16,
+      "pace": 93,
+      "focus": 1.35,
+      "rest": [
+        12,
+        23
+      ],
+      "quiet": 158,
+      "nap": [
+        62,
+        118
+      ],
+      "habit": "Дочитывает страницу и отмечает место перед паузой",
+      "watch": "gazeLeft",
+      "brief": "think",
+      "done": "success",
+      "fail": "think",
+      "restless": 0
+    },
+    "rin": {
+      "spots": [
+        0,
+        -1,
+        1
+      ],
+      "stride": 20,
+      "pace": 57,
+      "focus": 0.91,
+      "rest": [
+        4,
+        9
+      ],
+      "quiet": 194,
+      "nap": [
+        39,
+        71
+      ],
+      "habit": "Меняет темп после настройки, останавливается послушать ритм",
+      "watch": "touch",
+      "brief": "gazeRight",
+      "done": "success",
+      "fail": "error",
+      "restless": 1
+    },
+    "sei": {
+      "spots": [
+        -1,
+        1,
+        -1
+      ],
+      "stride": 16,
+      "pace": 96,
+      "focus": 1.19,
+      "rest": [
+        12,
+        25
+      ],
+      "quiet": 124,
+      "nap": [
+        76,
+        123
+      ],
+      "habit": "Готовит листья, ждёт заваривания и несёт чашку к месту отдыха",
+      "watch": "gazeLeft",
+      "brief": "think",
+      "done": "touch",
+      "fail": "gazeLeft",
+      "restless": 0
+    }
+  },
+  "temperament": {
+    "koda": {
+      "glance": [
+        "gazeRight",
+        "gazeLeft",
+        "think"
+      ],
+      "warm": [
+        "success",
+        "touch",
+        "gazeRight"
+      ],
+      "worry": [
+        "error",
+        "think"
+      ],
+      "idle": [
+        "blink",
+        "breath",
+        "gazeRight"
+      ],
+      "settle": [
+        1100,
+        2400
+      ],
+      "focus": [
+        3,
+        5
+      ],
+      "interrupt": [
+        210,
+        460
+      ]
+    },
+    "iva": {
+      "glance": [
+        "gazeRight",
+        "gazeLeft",
+        "touch"
+      ],
+      "warm": [
+        "success",
+        "touch",
+        "gazeLeft"
+      ],
+      "worry": [
+        "error",
+        "think"
+      ],
+      "idle": [
+        "blink",
+        "gazeRight",
+        "breath"
+      ],
+      "settle": [
+        650,
+        1500
+      ],
+      "focus": [
+        3,
+        5
+      ],
+      "interrupt": [
+        180,
+        390
+      ]
+    },
+    "orbi": {
+      "glance": [
+        "gazeRight",
+        "gazeLeft",
+        "breath"
+      ],
+      "warm": [
+        "touch",
+        "gazeRight",
+        "gazeLeft"
+      ],
+      "worry": [
+        "think",
+        "gazeLeft"
+      ],
+      "idle": [
+        "gazeRight",
+        "breath",
+        "blink"
+      ],
+      "settle": [
+        1800,
+        3900
+      ],
+      "focus": [
+        3,
+        6
+      ],
+      "interrupt": [
+        360,
+        730
+      ]
+    },
+    "nimi": {
+      "glance": [
+        "think",
+        "gazeRight",
+        "gazeLeft"
+      ],
+      "warm": [
+        "success",
+        "touch",
+        "gazeRight"
+      ],
+      "worry": [
+        "error",
+        "think"
+      ],
+      "idle": [
+        "blink",
+        "gazeLeft",
+        "breath"
+      ],
+      "settle": [
+        950,
+        2450
+      ],
+      "focus": [
+        4,
+        7
+      ],
+      "interrupt": [
+        300,
+        630
+      ]
+    },
+    "sol": {
+      "glance": [
+        "gazeRight",
+        "gazeLeft",
+        "breath"
+      ],
+      "warm": [
+        "touch",
+        "success",
+        "gazeRight"
+      ],
+      "worry": [
+        "gazeRight",
+        "think"
+      ],
+      "idle": [
+        "breath",
+        "blink",
+        "gazeLeft"
+      ],
+      "settle": [
+        2500,
+        5300
+      ],
+      "focus": [
+        4,
+        7
+      ],
+      "interrupt": [
+        420,
+        850
+      ]
+    },
+    "mira": {
+      "glance": [
+        "gazeLeft",
+        "gazeRight",
+        "breath"
+      ],
+      "warm": [
+        "success",
+        "touch",
+        "gazeLeft"
+      ],
+      "worry": [
+        "think",
+        "gazeRight"
+      ],
+      "idle": [
+        "blink",
+        "breath",
+        "gazeLeft"
+      ],
+      "settle": [
+        2100,
+        4500
+      ],
+      "focus": [
+        3,
+        6
+      ],
+      "interrupt": [
+        360,
+        850
+      ]
+    },
+    "rin": {
+      "glance": [
+        "touch",
+        "gazeRight",
+        "gazeLeft"
+      ],
+      "warm": [
+        "success",
+        "touch",
+        "gazeRight"
+      ],
+      "worry": [
+        "error",
+        "think"
+      ],
+      "idle": [
+        "gazeRight",
+        "blink",
+        "gazeLeft"
+      ],
+      "settle": [
+        520,
+        1650
+      ],
+      "focus": [
+        2,
+        4
+      ],
+      "interrupt": [
+        130,
+        360
+      ]
+    },
+    "sei": {
+      "glance": [
+        "gazeLeft",
+        "gazeRight",
+        "breath"
+      ],
+      "warm": [
+        "touch",
+        "gazeRight",
+        "gazeLeft"
+      ],
+      "worry": [
+        "gazeLeft",
+        "think"
+      ],
+      "idle": [
+        "breath",
+        "gazeLeft",
+        "blink"
+      ],
+      "settle": [
+        2400,
+        5200
+      ],
+      "focus": [
+        3,
+        6
+      ],
+      "interrupt": [
+        500,
+        960
+      ]
+    }
+  },
+  "priority": {
+    "notice": 0,
+    "request": 1,
+    "background": 1,
+    "returned": 2,
+    "result": 2,
+    "tap": 2,
+    "success": 3,
+    "confirm": 3,
+    "briefing": 4,
+    "error": 5
+  },
+  "signalNames": {
+    "request": "Получен запрос",
+    "background": "Запущена фоновая задача",
+    "result": "Получен результат",
+    "success": "Операция завершена",
+    "error": "Ошибка операции",
+    "briefing": "Получен брифинг",
+    "returned": "Возвращение пользователя",
+    "notice": "Любопытство",
+    "tap": "Отклик на касание",
+    "confirm": "Нужно подтверждение"
+  },
+  "soft": [
+    "notice",
+    "request",
+    "background",
+    "result"
+  ]
+}

@@ -10,11 +10,14 @@ from PySide6.QtCore import QAbstractNativeEventFilter
 
 
 class WindowsFrame(QAbstractNativeEventFilter):
-    def __init__(self, app, window):
+    def __init__(self, app, window, pets):
         super().__init__()
         self.window = window
         self.tracking_maximize = False
         self.hwnd = int(window.winId())
+        self.pets = pets
+        self.wts = ctypes.WinDLL("wtsapi32")
+        self.wts.WTSRegisterSessionNotification(wintypes.HWND(self.hwnd), 0)
         app.installNativeEventFilter(self)
         style = win32gui.GetWindowLong(self.hwnd, wc.GWL_STYLE)
         # Qt draws our caption. Windows still needs an overlapped frame to use
@@ -35,6 +38,14 @@ class WindowsFrame(QAbstractNativeEventFilter):
         event = wintypes.MSG.from_address(int(message))
         if event.hWnd != self.hwnd:
             return False, 0
+        if event.message == 0x02B1 and event.wParam in (7, 8):  # WM_WTSSESSION_CHANGE
+            self.pets.locked = event.wParam == 7
+            self.pets.exposure()
+        elif event.message == 0x0218 and event.wParam in (4, 7, 18):
+            self.pets.suspended = event.wParam == 4
+            self.pets.exposure()
+        elif event.message == wc.WM_DESTROY:
+            self.wts.WTSUnRegisterSessionNotification(wintypes.HWND(self.hwnd))
         if event.message == wc.WM_NCLBUTTONDOWN and event.wParam == wc.HTMAXBUTTON:
             self.tracking_maximize = True
             win32gui.SetCapture(self.hwnd)

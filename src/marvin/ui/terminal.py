@@ -185,25 +185,38 @@ class Terminal(QObject):
             packet = {}
         old = self.packet
         if packet:
+            # The worker may renew source liveness without changing the fix.
+            # Do not expose heartbeat churn to bindings or restart animations.
+            checked = int(packet.get("checked_ns", 0))
+            if checked:
+                packet = dict(packet)
+                del packet["checked_ns"]
             identity = packet["scope_key"], packet["cycle_id"]
             first = identity != (old.get("scope_key"), old.get("cycle_id"))
             if first:
                 self.last_good = None
             q = packet["quality"]
-            if q in ("fresh", "unknown_threshold"):
+            if q in ("fresh", "held", "unknown_threshold"):
                 stamp = datetime.fromisoformat(packet["source_time"]).timestamp()
                 cutoff = time.monotonic() + min(5, stamp + 5 - time.time())
                 received = int(self.delivery.get("received_ns", 0))
                 if received:
                     cutoff = min(cutoff, received / 1e9 + 5)
-                if old.get("observation_seq") == packet["observation_seq"] and not first:
+                if checked:
+                    # A repeated packet carries its original deadline. An
+                    # expired source cannot be revived by reapplying a snapshot.
+                    cutoff = checked / 1e9 + 5
+                    if q == "fresh" and (stamp + 5 <= time.time() or
+                            received and received / 1e9 + 5 <= time.monotonic()):
+                        q = "held"
+                elif old.get("observation_seq") == packet["observation_seq"] and not first:
                     cutoff = min(cutoff, self.deadline)
                 self.deadline = cutoff
                 if cutoff <= time.monotonic():
                     q = "stale"
                 else:
                     self.last_good = dict(value=packet["nearest_m"], utc=packet["source_time"])
-            live = q in ("fresh", "unknown_threshold")
+            live = q in ("fresh", "held", "unknown_threshold")
             packet = dict(packet, quality=q, threshold=packet["threshold_m"],
                           nearest=packet["nearest_m"] if live else None,
                           last=packet.get("last_known") or self.last_good,
@@ -212,13 +225,13 @@ class Terminal(QObject):
                                         if live and p["probe_id"] == packet["nearest_probe_id"]), -1),
                           remaining=packet["remaining_m"] if live else None,
                           ready=packet["ready"] if live else None, fraction=packet["fraction"] if live else 0)
-            if packet == old:
-                return
             self.expiry.stop()
             if live:
                 self.expiry.start(max(1, math.ceil((self.deadline-time.monotonic())*1000)))
+            if packet == old:
+                return
             cue = (*identity, packet["count"])
-            if (not first and old["count"] == packet["count"] and old["quality"] == q == "fresh"
+            if (not first and old["count"] == packet["count"] and old["quality"] in ("fresh", "held") and q == "fresh"
                     and old["ready"] is False and packet["ready"] and self.played != cue):
                 self.played = cue
                 if getattr(self.panel.prefs, "exoSound", False) and self.panel.flight_host.field.isVisible():

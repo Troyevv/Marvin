@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "residents": {
+    "koda": {
+      "manifest": "koda/resident.json",
+      "portrait": "koda/portrait.png",
+      "name": "Кода",
+      "frames": 520,
+      "clips": 82,
+      "pages": 5
+    },
+    "iva": {
+      "manifest": "iva/resident.json",
+      "portrait": "iva/portrait.png",
+      "name": "Ива",
+      "frames": 487,
+      "clips": 71,
+      "pages": 5
+    },
+    "orbi": {
+      "manifest": "orbi/resident.json",
+      "portrait": "orbi/portrait.png",
+      "name": "Орби",
+      "frames": 415,
+      "clips": 69,
+      "pages": 4
+    },
+    "nimi": {
+      "manifest": "nimi/resident.json",
+      "portrait": "nimi/portrait.png",
+      "name": "Ними",
+      "frames": 459,
+      "clips": 69,
+      "pages": 5
+    },
+    "sol": {
+      "manifest": "sol/resident.json",
+      "portrait": "sol/portrait.png",
+      "name": "Соль",
+      "frames": 431,
+      "clips": 70,
+      "pages": 5
+    },
+    "mira": {
+      "manifest": "mira/resident.json",
+      "portrait": "mira/portrait.png",
+      "name": "Мира",
+      "frames": 408,
+      "clips": 70,
+      "pages": 5
+    },
+    "rin": {
+      "manifest": "rin/resident.json",
+      "portrait": "rin/portrait.png",
+      "name": "Рин",
+      "frames": 420,
+      "clips": 70,
+      "pages": 4
+    },
+    "sei": {
+      "manifest": "sei/resident.json",
+      "portrait": "sei/portrait.png",
+      "name": "Сэй",
+      "frames": 415,
+      "clips": 70,
+      "pages": 4
+    }
+  }
+}
