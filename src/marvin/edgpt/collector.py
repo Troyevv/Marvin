@@ -51,6 +51,33 @@ def diagnostic(db, source, name, message):
         )
 
 
+def open_snapshot(path):
+    if os.name != "nt" or path.name != "Status.json":
+        return path.open("rb")
+    # The default Windows CRT reader denies deletion. Even a short read at
+    # a notification boundary must not prevent the game's next replacement.
+    import ctypes
+    import msvcrt
+    import pywintypes
+    import win32con
+    import win32file
+
+    share = win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE | win32con.FILE_SHARE_DELETE
+    try:
+        handle = win32file.CreateFile(str(path), win32con.GENERIC_READ, share, None,
+                                      win32con.OPEN_EXISTING, win32con.FILE_ATTRIBUTE_NORMAL, None)
+    except pywintypes.error as exc:
+        raise ctypes.WinError(exc.winerror) from exc
+    raw = handle.Detach()
+    try:
+        fd = msvcrt.open_osfhandle(raw, os.O_RDONLY | os.O_BINARY)
+    except BaseException:
+        import win32api
+        win32api.CloseHandle(raw)
+        raise
+    return os.fdopen(fd, "rb")
+
+
 def sidecar(db, source, path, collector=None, retry_partial=False):
     old = db.execute(
         "SELECT * FROM sidecars WHERE source=? AND name=?", (source, path.name)
@@ -65,7 +92,7 @@ def sidecar(db, source, path, collector=None, retry_partial=False):
         # Equal size and timestamps do not imply equal bytes on Windows.
         if info.st_size > MAX_RECORD:
             raise InputError("Превышен предел размера снимка")
-        with path.open("rb") as stream:
+        with open_snapshot(path) as stream:
             raw = stream.read(info.st_size + 1)
             if (
                 len(raw) != info.st_size

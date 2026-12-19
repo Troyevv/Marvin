@@ -619,6 +619,16 @@ class TerminalPages(unittest.TestCase):
             self.assertEqual(m.last_field["quality"], "stale")
             self.assertIsNone(m.last_field["ready"])
 
+    def test_inflight_status_read_does_not_block_game_deletion(self):
+        from marvin.edgpt.collector import open_snapshot
+
+        path = self.f.module.source
+        path.write_bytes(b'{"event":"Status"}')
+        with open_snapshot(path) as stream:
+            path.unlink()
+            self.assertEqual(stream.read(), b'{"event":"Status"}')
+        self.assertFalse(path.exists())
+
     def test_status_and_projection_share_a_single_durable_commit(self):
         from marvin.edgpt.projections import advance_page
         f = self.f
