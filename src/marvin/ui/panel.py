@@ -894,7 +894,8 @@ class RuntimePanel(QObject):
         self.return_state = state
         startup_trace.mark("panel.return", state=state)
         if tx.installed() and self.profile == tx.PROFILE:
-            self.export_worker.submit(tx.write, tx.WORK / "panel-return.json", dict(
+            from marvin.updates.panel_receipt import publish
+            self.export_worker.submit(publish, tx.WORK / "panel-return.json", dict(
                 pid=os.getpid(), version=application_version(), observed=time.time(), state=state))
 
     @Property("QVariantMap", notify=changed)

@@ -27,6 +27,7 @@ class Acceptance(QObject):
     progress = Signal(float, float)
     message = Signal(str)
     finished = Signal(object)
+    closeRequested = Signal()
     failed = Signal(object)
 
     def __init__(self, token, theme, workspace):
@@ -45,16 +46,18 @@ class Acceptance(QObject):
         self.live = None
         self.last_stage = ""
         self.received = self.total = 0
-        self.return_failed = False
+        self.launch_failed = self.return_failed = False
+        self.unsaved_report = None
         self.sequence = 0
         self.threads = []
         self.listed.connect(self.set_rows)
         self.prepared.connect(self.offer)
-        self.validated.connect(self.switch)
+        self.validated.connect(self.switch_validated)
         self.progress.connect(self.download)
         self.message.connect(self.display)
         self.failed.connect(self.failure)
         self.finished.connect(self.finish)
+        self.review.saving.connect(self.close_if_saved)
 
     reviews = Property(QObject, lambda s: s.review, constant=True)
     preferences = Property("QVariantMap", lambda s: s.theme, constant=True)
@@ -70,6 +73,7 @@ class Acceptance(QObject):
     ready = Property(bool, lambda s: s.pending is not None, notify=changed)
     caution = Property(str, lambda s: s.warning, notify=changed)
     diagnostic = Property(str, lambda s: s.details, notify=changed)
+    launchFailed = Property(bool, lambda s: s.launch_failed, notify=changed)
     unconfirmed = Property(bool, lambda s: s.return_failed, notify=changed)
     downloaded = Property(float, lambda s: s.received, notify=changed)
     length = Property(float, lambda s: s.total, notify=changed)
@@ -157,7 +161,7 @@ class Acceptance(QObject):
 
     @Slot(object)
     def set_rows(self, rows):
-        if self.ended:
+        if self.ended or self.launch_failed and not self.loading:
             return
         if isinstance(rows, tuple):
             rows, loaded = rows
@@ -274,6 +278,12 @@ class Acceptance(QObject):
         self.background(validate)
 
     @Slot(object)
+    def switch_validated(self, selection):
+        # A previous validation may finish after the candidate crashed.
+        if self.pending and self.pending[:2] == selection[:2]:
+            self.switch(selection)
+
+    @Slot(object)
     def switch(self, selection):
         if self.ended:
             return
@@ -302,12 +312,14 @@ class Acceptance(QObject):
             self.incoming.put(selection)
         else:
             self.running = True
+            self.launch_failed = False
+            self.incoming = queue.Queue()
             def supervise():
                 try:
                     session.run_session(selection, self.incoming, self.token, self.message.emit)
                     self.finished.emit(("Рабочий Marvin запущен.", True, False))
                 except session.ReturnError as exc:
-                    self.finished.emit((str(exc), False, True))
+                    self.finished.emit((exc, False, True))
                 except Exception as exc:
                     text = str(exc) if isinstance(exc, (session.StorageError, session.LaunchError)) else "Тестовая сборка не подтвердила работу."
                     self.finished.emit((text, session.product_ready(), True))
@@ -317,23 +329,36 @@ class Acceptance(QObject):
     @Slot(object)
     def finish(self, result):
         text, restored, error = result
+        if isinstance(text, session.ReceiptError):
+            self.unsaved_report = text.report
         if self.transfer:
             self.transfer.cancel()
         self.transfer = self.pending = None
-        self.running, self.ended, self.loading = False, True, False
+        self.running = self.loading = False
+        self.launch_failed = restored and error
+        self.return_failed = not restored
+        self.ended = not self.launch_failed
         self.review.stop()
         self.build = self.live or self.build
         self.active_build = self.warning = self.details = ""
-        self.return_failed = not restored
         if error:
             if restored:
                 self.note = self.last_stage or self.note
-                text += " Рабочий Marvin доступен."
+                text += " Рабочий Marvin доступен. Выберите другую сборку или закройте окно для обновления."
                 self.explain("Запуск теста", text, "Выберите другую сборку в окне приёмки.")
+            elif self.unsaved_report is not None:
+                text = "Не удалось сохранить отчёт. Проверьте доступ к папке приёмки и повторите проверку возврата."
             else:
                 text = "Откройте штатный ярлык Marvin и повторите проверку."
                 self.explain("Возврат к рабочей версии", text, "Откройте штатный ярлык и проверьте возврат.")
         self.display(text)
+        self.close_if_saved()
+
+    @Slot()
+    def close_if_saved(self):
+        # A failed write stays pending until the existing retry succeeds.
+        if self.ended and not self.return_failed and not self.launch_failed and not self.review.pendingSave:
+            self.closeRequested.emit()
 
     @Slot()
     def retryReturn(self):
@@ -343,9 +368,10 @@ class Acceptance(QObject):
         self.display("Проверка рабочего Marvin")
         def verify():
             session.confirm_product()
-            if session.REPORT.is_file():
-                report = tx.read(session.REPORT)
-                report.update(product_ready=True, result="Подтверждён возврат через штатный ярлык")
+            if self.unsaved_report is not None or session.REPORT.is_file():
+                report = dict(self.unsaved_report) if self.unsaved_report is not None else tx.read(session.REPORT)
+                if not report.get("product_ready"):
+                    report.update(product_ready=True, result="Подтверждён возврат через штатный ярлык")
                 tx.write(session.REPORT, report)
             self.finished.emit(("Рабочий Marvin запущен.", True, False))
         self.background(verify)
@@ -370,7 +396,7 @@ def main():
     if not tx.installed():
         raise SystemExit("Требуется установленный Marvin")
     token = sys.stdin.buffer.read(64).decode("ascii")
-    with tx.exclusive(session.ROOT / "session.lock"):
+    with session.window_admission():
         session.RETURN.unlink(missing_ok=True)
         with session.workspace() as temp:
             panel = Acceptance(token, sys.argv[1], Path(temp))
@@ -379,11 +405,12 @@ def main():
             engine.load(QUrl.fromLocalFile(str(Path(__file__).resolve().parents[1] / "ui/qml/PrTesting.qml")))
             if not engine.rootObjects():
                 raise RuntimeError("Не удалось открыть окно приёмки")
+            panel.closeRequested.connect(engine.rootObjects()[0].close)
             # Release the installed interpreter when its panel closes for an
             # ordinary update. During handoff the supervisor must outlive it.
             parent = psutil.Process(os.getppid())
             lifetime = QTimer(app)
-            lifetime.timeout.connect(lambda: app.quit() if not panel.running and not panel.ended and not parent.is_running() else None)
+            lifetime.timeout.connect(lambda: app.quit() if not panel.running and not panel.ended and not panel.launch_failed and not parent.is_running() else None)
             lifetime.start(4000)
             def ready():
                 reply("ready")
