@@ -368,7 +368,11 @@ def drive_acceptance(namespace):
                 # Hold the real Qt thread until the external driver observes deferral.
                 for _ in range(900):
                     if (lab / "release-window").exists():
-                        namespace["QApplication"].closeAllWindows()
+                        # closeAllWindows only visits QWidget instances.
+                        # Close the actual QML ApplicationWindow on its GUI thread.
+                        window, = (w for w in namespace["QApplication"].topLevelWindows()
+                                   if w.title().startswith("Marvin · Приёмка PR"))
+                        assert window.close()
                         return
                     time.sleep(.1)
                 raise TimeoutError("busy acceptance")
