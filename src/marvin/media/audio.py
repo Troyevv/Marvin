@@ -171,7 +171,14 @@ def mixer(app, action="", value=0, expected=None, *, reasons=None):
                 if (expected != identity or not matches(app, pid)
                         or psutil.Process(pid).create_time() != identity[2]):
                     return reject("Устройство или процесс сменился. Дождитесь обновления громкости.")
-                if action == "volume":
+                # Relative controls must use the live mixer, even with the panel hidden.
+                if action in ("volume_up", "volume_down"):
+                    step = .025 if action == "volume_up" else -.025
+                    level = out(volume, 4, kind=Float).value
+                    invoke(volume, 3, Float(max(0., min(1., level + step))), Ptr())
+                elif action == "toggle_mute":
+                    invoke(volume, 5, UInt(not out(volume, 6, kind=UInt).value), Ptr())
+                elif action == "volume":
                     invoke(volume, 3, Float(value/100), Ptr())
                 elif action == "mute":
                     invoke(volume, 5, UInt(bool(value)), Ptr())

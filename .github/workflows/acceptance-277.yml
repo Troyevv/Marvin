@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          ref: 52cb6a9bd0ef9936c3b505c99e1c67e9bbbcaa14
+          ref: 409af28dce1992590bd45236dfc827d8aea75a7a
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
@@ -120,8 +120,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path packages | Out-Null
           foreach ($item in @(
-            @{ id=17325510195; target='setup'; sha='9534af38049aa0811e97fbb68e1dc711088f70d59c4210828f60586cba92579f' },
-            @{ id=17325006334; target='pr'; sha='128bdbc0afb64452fb4d960f530b00a17b6bfa0f41f5e65e120d8287ba720764' })) {
+            @{ id=17326523039; target='setup'; sha='2be60e915b5cf80d2f13b8cc08996530e7f746164855c72c1e35f445e972e807' },
+            @{ id=17326902083; target='pr'; sha='9d674956f36026d24ff479304d59a75e7768be94ff6144d53e2307710cb4b4ca' })) {
             $out = "packages/$($item.target).zip"
             gh api "repos/Troyevv/Marvin/actions/artifacts/$($item.id)/zip" > $out
             if ($LASTEXITCODE -or (Get-FileHash $out).Hash -ne $item.sha) { throw 'Actions artifact digest' }

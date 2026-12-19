@@ -11,7 +11,6 @@ Item {
     readonly property color ink:controller.ink
     property bool expanded:false
     property var games:({})
-    property bool capture:false
     property string file:""
     readonly property var demo:M.demo()
     readonly property string anchorKey:expanded?"mediaPlayerAnchor":"mediaToastAnchor"
@@ -70,24 +69,10 @@ Item {
     Column {
         id:settingsList;x:s.margin;y:s.start+54;spacing:4
         RowTitle {
-            glyph:"key";label:"Горячая клавиша"
+            glyph:"key";label:"Горячие клавиши"
             MediaButton {
-                anchors.right:parent.right;y:s.stacked?36:2;width:150;height:34;hint:s.prefs.mediaHotkey
-                MediaText {
-                    anchors.centerIn:parent;width:parent.width-18;horizontalAlignment:Text.AlignHCenter
-                    text:s.capture?"Нажмите…":s.prefs.mediaHotkey;px:14;fontSizeMode:Text.HorizontalFit;minimumPixelSize:12
-                }
-                onClicked:{s.capture=true;forceActiveFocus()}
-                onActiveFocusChanged:if(!activeFocus)s.capture=false
-                Keys.priority:Keys.BeforeItem
-                Keys.onPressed:e=>{
-                    if(!s.capture)return
-                    e.accepted=true
-                    if(e.key===Qt.Key_Escape){s.capture=false;return}
-                    if([Qt.Key_Control,Qt.Key_Alt,Qt.Key_Shift].includes(e.key))return
-                    panel.media.capture(e.key,e.modifiers)
-                    s.capture=false
-                }
+                objectName:"manageMediaKeys";anchors.right:parent.right;y:s.stacked?36:2
+                width:150;height:34;px:14;text:"Настроить";onClicked:shortcuts.open()
             }
         }
         RowTitle { glyph:"monitor";label:"Монитор";Select { field:"mediaScreen";values:[""].concat(panel.screens);labels:["Активный"].concat(panel.screens) } }
@@ -182,6 +167,74 @@ Item {
         }
     }
     component Action:MediaButton { px:16;height:40 }
+    Sheet {
+        id:shortcuts;objectName:"mediaKeys";preferredWidth:620
+        onClosed:panel.media.record("")
+        MediaText { px:24;strong:true;width:parent.width;text:"Горячие клавиши" }
+        MediaText {
+            width:parent.width;px:15;color:Theme.muted;wrapMode:Text.Wrap
+            text:"Выберите назначение и нажмите сочетание с Ctrl или Alt. Esc отменяет ввод. Клавиши работают и при скрытом окне Marvin."
+        }
+        Repeater {
+            model:[
+                ["mediaHotkey","Открыть или скрыть плеер"],
+                ["mediaNext","Следующий трек"],
+                ["mediaPrevious","Предыдущий трек"],
+                ["mediaToggle","Воспроизведение / пауза"],
+                ["mediaLouder","Громче"],
+                ["mediaQuieter","Тише"],
+                ["mediaMute","Включить / выключить звук"]
+            ]
+            delegate:Column {
+                id:entry
+                required property var modelData
+                readonly property string field:modelData[0]
+                readonly property string chord:s.prefs[field]||""
+                readonly property bool recording:panel.media.recording===field
+                width:parent.width;spacing:5
+                Flow {
+                    width:parent.width;spacing:8
+                    MediaText {
+                        height:36;width:parent.width<510?parent.width:parent.width-controls.width-8
+                        px:15;text:entry.modelData[1];fontSizeMode:Text.HorizontalFit;minimumPixelSize:12
+                    }
+                    Row {
+                        id:controls;spacing:6
+                        MediaButton {
+                            objectName:entry.field+"Bind";width:170;height:36;chosen:entry.recording
+                            Accessible.name:entry.modelData[1]+", "+caption.text
+                            MediaText {
+                                id:caption;anchors.centerIn:parent;width:parent.width-12;color:parent.ink
+                                horizontalAlignment:Text.AlignHCenter;px:15;fontSizeMode:Text.HorizontalFit;minimumPixelSize:11
+                                text:entry.recording?"Нажмите…":entry.chord||"Не назначено"
+                            }
+                            onClicked:{forceActiveFocus();panel.media.record(entry.recording?"":entry.field)}
+                            onActiveFocusChanged:if(!activeFocus&&entry.recording)panel.media.record("")
+                            Keys.priority:Keys.BeforeItem
+                            Keys.onPressed:e=>{
+                                if(!entry.recording)return
+                                e.accepted=true
+                                if(e.key===Qt.Key_Escape){panel.media.record("");return}
+                                if(e.isAutoRepeat||[Qt.Key_Control,Qt.Key_Alt,Qt.Key_Shift,Qt.Key_Meta].includes(e.key))return
+                                panel.media.capture(e.key,e.modifiers)
+                            }
+                        }
+                        MediaButton {
+                            objectName:entry.field+"Clear";width:98;height:36;px:14;text:"Отключить"
+                            enabled:!!entry.chord;opacity:enabled?1:.45
+                            Accessible.name:"Отключить назначение · "+entry.modelData[1]
+                            onClicked:panel.media.assign(entry.field,"")
+                        }
+                    }
+                }
+                MediaText {
+                    visible:!!text;width:parent.width;px:14;wrapMode:Text.Wrap;color:Theme.danger
+                    text:panel.media.shortcutErrors[entry.field]||""
+                }
+            }
+        }
+        Action { text:"Готово";onClicked:shortcuts.close() }
+    }
     Sheet {
         id:confirm;objectName:"clearMusicDialog";preferredWidth:520
         MediaText { px:23;strong:true;width:parent.width;wrapMode:Text.Wrap;text:"Удалить историю музыки?" }

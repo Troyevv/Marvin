@@ -174,7 +174,7 @@ class Session:
         source = self.source
         info = source.get_playback_info()
         action = cmd.action
-        if action in ("volume", "mute"):
+        if action in ("volume", "mute", "volume_up", "volume_down", "toggle_mute"):
             self.checked = 0
             if (not self.device or sum(s.source_app_user_model_id.casefold() == self.app.casefold()
                                        for s in self.service.manager.get_sessions()) != 1):
@@ -215,7 +215,8 @@ class Media:
     collecting = False
     record_from = 0
 
-    def __init__(self, store, dirty=None):
+    def __init__(self, store, dirty=None, local_game=None):
+        self.local_game = local_game
         self.dirty = dirty
         self.store = store
         self.sessions = []
@@ -224,6 +225,9 @@ class Media:
         self.pinned = ""
         self.games = {}
         self.view = {}
+
+    def current_game(self):
+        return (self.local_game and self.local_game()) or games.foreground(self.games)
 
     def start(self):
         self.task = asyncio.create_task(asyncio.to_thread(self.worker))
@@ -320,6 +324,9 @@ class Media:
                 status = None
                 info[session.id] = None
             if status == "PLAYING":
+                # A paused player may not have had a render stream when selected.
+                if session.id not in self.playing and session.device is None:
+                    session.checked = 0
                 playing.add(session.id)
             elif status in (None, "CHANGING") and session.id in self.playing:
                 # A transient read failure must not look like a new start
@@ -364,7 +371,7 @@ class Media:
                     continue
         info = self.playback()
         view = {}
-        game = games.foreground(self.games) if self.sessions else None
+        game = self.current_game() if self.sessions else None
         def publish_selection():
             sources = [dict(id=s.id, label=s.label, title=s.track.get("title",""))
                        for s in self.sessions]
