@@ -13,7 +13,7 @@ from marvin.core.models import now
 from .descriptor import DESCRIPTOR
 from .source import journal_directory
 from .game import GameData
-from .projections import advance
+from .projections import advance, advance_page
 from .queries import Queries
 
 class EDGPT(Module):
@@ -167,7 +167,6 @@ class EDGPT(Module):
         A Status change must not pay for the other sidecars, directory
         inventory, reporting or MCP. Never move the full scan deadline.
         """
-        from .collector import sidecar
         from .status_watch import StatusWatch, stamp
         from .terminal import publish
 
@@ -184,11 +183,10 @@ class EDGPT(Module):
                 return
             change = None
             old = c.received_ns, c.status_health[1]
-            c.status_health = self.store.run(sidecar, c.source, self.source, c)
+            projecting = c.read_status(advance_page)
             if old == (c.received_ns, c.status_health[1]) and c.checked_ns:
                 continue
             self.available, self.revision, self.last_observation = c.status_health
-            projecting = self.store.run(advance)
             publish(self, reset=bool(projecting))
             if projecting:
                 return

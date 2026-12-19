@@ -197,6 +197,15 @@ def until(check, timeout=30):
 
 def timed_panel(*args):
     from marvin.ui.panel import RuntimePanel,run_panel
+    from marvin.core.flight_feed import FlightFeed
+    receive=FlightFeed.receive
+    ipc_times={}
+    def timed_receive(*a,**kw):
+        msg=receive(*a,**kw)
+        if msg:
+            ipc_times[msg["serial"]]=time.perf_counter_ns()
+        return msg
+    FlightFeed.receive=timed_receive
     original=RuntimePanel.__init__
     def start(panel,*a,**kw):
         original(panel,*a,**kw)
@@ -216,10 +225,10 @@ def timed_panel(*args):
             if m:
                 series.append(dict(t=p.get("source_time"),q=p.get("quality"),distance=p.get("nearest"),
                                    vehicle=p.get("transport"),receive=int(m["received_ns"]),
-                                   publish=int(m["enqueue_ns"]),ipc=int(m["dequeue_ns"]),apply=time.monotonic_ns()))
+                                   serial=m["serial"],ipc=ipc_times[m["serial"]],apply=time.perf_counter_ns()))
         def swapped():
             if series and "frame" not in series[-1] and not terminal.awaiting_frame:
-                series[-1]["frame"]=time.monotonic_ns()
+                series[-1]["frame"]=time.perf_counter_ns()
         terminal.readingChanged.connect(changed)
         field.frameSwapped.connect(swapped)
         def flush():
@@ -248,9 +257,22 @@ def observed_runtime():
             timer[data.get("ScanType")]=time.monotonic_ns()
         return data
     journal.parse=timed
+    from marvin.edgpt import collector
+    marks, sends = {}, {}
+    decode=collector.parse
+    def observed_status(raw):
+        data=decode(raw)
+        if data and data.get("event")=="Status":
+            marks[data["timestamp"]]=time.perf_counter_ns()
+        return data
+    collector.parse=observed_status
     send=FlightFeed.send
     def output(feed,*a,**kw):
+        sent=time.perf_counter_ns()
         result=send(feed,*a,**kw)
+        sends[str(feed.sequence)]=sent
+        if timer.get("Analyse"):
+            (profile/"source-motion.json").write_text(json.dumps([marks,sends]))
         if timer and result:
             (profile/"journal-clocks.json").write_text(json.dumps(timer),encoding="utf8")
         return result
@@ -873,9 +895,9 @@ def exercise(root, profile_name, mode, output):
                 packet=dict(position,timestamp=t,event='Status',Flags=(1<<21)|((1<<vehicle) if vehicle else 0),
                             Flags2=17 if not vehicle else 0,Longitude=math.degrees((distance+.5)/1000000))
                 raw=json.dumps(packet)
-                changes[t]=dict(start=time.monotonic_ns(),desired=distance)
+                changes[t]=dict(start=time.perf_counter_ns(),desired=distance)
                 (logs / "Status.json").write_text(raw,encoding="utf-8")
-                changes[t]["close"]=time.monotonic_ns()
+                changes[t]["close"]=time.perf_counter_ns()
             measure_processes("motion",lambda: gui.GetForegroundWindow()==hwnd and named(field_suffix))
             move(535)
             time.sleep(6.6)
@@ -897,6 +919,10 @@ def exercise(root, profile_name, mode, output):
 
             time.sleep(.25)
             series=json.loads((profile/"field-motion.json").read_text())
+            marks,sends=json.loads((profile/"source-motion.json").read_text())
+            for e in series:
+                if e['t'] in marks:
+                    e.update(receive=marks[e['t']],publish=sends[e["serial"]])
             (output/(profile_name+"-motion.json")).write_text(json.dumps(dict(writes=changes,events=series)))
             journal_times=json.loads((profile/"journal-clocks.json").read_text())
             clocks=[json.loads(line) for line in (profile/"field-clocks.jsonl").read_text().splitlines()]
