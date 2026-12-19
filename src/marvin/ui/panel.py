@@ -159,6 +159,7 @@ class RuntimePanel(QObject):
         self.dot_data = {}
         self.dot_proposals = {}
         self.dot_read_failed = False
+        self.deferred_dot_read = None
         self.dot_saving = False
         self.dot_sending = False
         self.last_briefing_notice = ""
@@ -360,6 +361,11 @@ class RuntimePanel(QObject):
 
     @Slot(str, str, "QVariantMap")
     def dotAction(self, action, key, changes):
+        # The panel may be spawned before instance.json is published. Coalesce
+        # only reads until the existing status channel confirms readiness.
+        if action == "read" and self.snapshot.get("modules") is None:
+            self.deferred_dot_read = (key, changes)
+            return
         if action in {"read", "initiative_page"} and getattr(self, "window", None) and self.window.property("initiativePendingOnly"):
             changes = {**changes, "pending_only": True}
         if action in {"request","connect_initiative"}:
@@ -828,8 +834,12 @@ class RuntimePanel(QObject):
         if "onboarding" in data and data["onboarding"].get("revision", 0) < recent_progress.get("revision", 0):
             data["onboarding"] = recent_progress
         if data != self.snapshot:
+            deferred = getattr(self, "deferred_dot_read", None) if self.snapshot.get("modules") is None else None
+            self.deferred_dot_read = None
             self.snapshot = data
             self.changed.emit()
+            if deferred and self.window.isVisible() and self.window.visibility() != QQuickWindow.Visibility.Minimized:
+                self.dotAction("read", *deferred)
             if data.get("connection_timing"):
                 self.record_connection()
             if self.tray:

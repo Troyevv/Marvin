@@ -116,8 +116,20 @@ def exercise():
                         panel.dot_saving = False
                     callback(panel.dot_data)
 
+            # Startup and a selection can precede IPC publication. A probe
+            # nonce is not readiness, and subsequent status updates must not replay.
+            panel.request = Mock()
+            window.showNormal()
+            panel.dotAction("read", "", {})
+            panel.dotAction("read", "yesterday", {})
+            panel.display({"nonce": "probe"})
+            panel.request.assert_not_called()
+            for _ in range(2):
+                panel.display({"modules": [{"name": "dot", "state": "running"}]})
+            panel.request.assert_called_once()
+            assert panel.request.call_args.args[:2] == ("dot_panel", {
+                "action": "read", "key": "yesterday", "changes": {}})
             panel.request = reply
-            panel.display({"modules": [{"name": "dot", "state": "running"}]})
             panel.dot_data = {
                 "preferences": Preferences().model_dump(),
                 "events": [],

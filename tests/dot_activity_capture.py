@@ -15,6 +15,7 @@ import traceback
 from unittest.mock import patch
 
 from PySide6.QtCore import QCoreApplication, QPointF
+from PySide6.QtGui import QWindow
 from PySide6.QtWidgets import QApplication
 from marvin import runtime
 from marvin.core.config import prepare_profile
@@ -69,6 +70,30 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None, media
                 for m in panel.snapshot.get("modules", [])
             ),
         )
+        win.go("modules", "dot", 0)
+        wait("ошибка первого чтения", lambda: panel.dot_read_failed and "dot-read" not in panel.pending)
+        assert not panel.dot_data
+        monitor = visual_item(win, "dotMonitoring")
+
+        def content():
+            return next(child for child in monitor.childItems() if child.inherits("QQuickLoader"))
+
+        assert not content().isVisible()
+        (out / "available").touch()
+        # The normal visible-page refresh must repair the first read without a click.
+        wait("восстановление Dot", lambda: panel.dot_data.get("enabled") and not panel.dot_read_failed)
+        for theme in ("marvin", "covas"):
+            panel.preference("assistant", theme)
+            for index in range(5):
+                click(win, "dotTab" + str(index))
+                wait("содержимое вкладки", lambda: monitor.property("tab") == index and
+                     content().isVisible() and content().property("item") is not None and content().height() > 0)
+            settle()
+            assert win.grabWindow().save(str(out / (theme + "-recovered.png")))
+        panel.hideCenter()
+        wait("скрытие центра", lambda: not win.isVisible() or win.visibility() == QWindow.Visibility.Minimized)
+        panel.reveal()
+        wait("повторное открытие", lambda: win.isVisible() and win.visibility() != QWindow.Visibility.Minimized and not panel.dot_read_failed)
         panel.grantPolicy("dot_events", "session")
         win.go("overview", "", 0)
         wait("локальное одобрение", lambda: panel.dot_data.get("pending_url") == URL
@@ -295,8 +320,25 @@ async def run(profile, port, out):
                     )
                     assert not result.isError, result
 
+    start_ipc = runtime.ipc.Server.start
+
+    def publish(server):
+        # Subscribers rely on Probe.check seeing a live panel as soon as the
+        # endpoint is published. Management.active cannot serialize MCP calls.
+        assert server.handler.__self__.windows.is_alive()
+        start_ipc(server)
+
+    dot_panel = runtime.Management.dot_panel
+
+    async def temporarily_unavailable(manager, command):
+        if command.action == "read" and not (out / "available").exists():
+            raise ValueError("runtime_busy")
+        return await dot_panel(manager, command)
+
     requests = None
     with (
+        patch.object(runtime.ipc.Server, "start", publish),
+        patch.object(runtime.Management, "dot_panel", temporarily_unavailable),
         patch.object(runtime, "run_panel", operate),
         patch.object(runtime, "create_server", gateway),
     ):

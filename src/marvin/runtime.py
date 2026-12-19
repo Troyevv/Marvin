@@ -113,6 +113,7 @@ class Management:
         self.components = Components(profile)
         self.settings = load(profile)
         self.last_prune = 0
+        self.dot_read_failure = None
         self.closing = False
         self.maintenance = False
         self.active_requests = 0
@@ -549,10 +550,27 @@ class Management:
             self.requests.reset()
         elif cmd.action == "forget_briefing":
             briefings.reset()
-        data = await asyncio.to_thread(
-            self.dot.local_snapshot, cmd.key if cmd.action == "read" else None,
-            steam=self.registry.modules.get("steam") if self.registry.modules["dot"].state == "running" else None,
-        )
+        stage = "local_snapshot"
+        try:
+            data = await asyncio.to_thread(
+                self.dot.local_snapshot, cmd.key if cmd.action == "read" else None,
+                steam=self.registry.modules.get("steam") if self.registry.modules["dot"].state == "running" else None,
+            )
+            stage = "projection"
+            result = await self.dot_projection(cmd, data)
+        except Exception as exc:
+            # Validation errors can contain private inputs. Never log the exception text.
+            failure = (stage, type(exc).__name__)
+            if self.dot_read_failure != failure:
+                logger.warning("dot_panel stage=%s code=%s", *failure)
+                self.dot_read_failure = failure
+            raise
+        self.dot_read_failure = None
+        return result
+
+    async def dot_projection(self, cmd, data):
+        briefings = self.requests.briefings
+        engine = self.requests.proactive
         ed = self.registry.modules.get("edgpt")
         data["sources"] = {
             "steam": data["steam"]["state"],
@@ -1291,6 +1309,8 @@ async def run(profile, headless, port):
                 # is available. Probe replies intentionally contain no modules.
                 windows.focus.set()
             if not candidate:
+                # A published endpoint also signals that saved permissions can be
+                # checked against a live panel process (Probe.check).
                 if not headless:
                     await asyncio.to_thread(windows.open)
                 await asyncio.to_thread(ipc_server.start)
