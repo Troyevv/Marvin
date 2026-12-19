@@ -277,20 +277,25 @@ async def run(output, seconds):
                         event="Status", Flags=1<<21, Flags2=17, Latitude=0,
                         Longitude=angle, PlanetRadius=1000000)
             (source/"Status.json").write_text(json.dumps(snap),encoding="utf8")
-        position(0)
         kind, data = event("Log")
         initial = [dict(event="LoadGame", FID="F-TEST", Commander="Pilot", Ship="python", ShipID=42),
                    dict(event="Location", StarSystem="Sol", SystemAddress=1, StarPos=[0,0,0]),
                    dict(event="Scan", **site, Landable=True, Radius=1000000, PlanetClass="Icy body"),
                    dict(event=kind, **data)]
         with (source/"Journal.backend-audit.log").open("a", encoding="utf8") as journal:
-            for row in initial:
+            for row in initial[:-1]:
                 journal.write(json.dumps(dict(timestamp=datetime.now(timezone.utc).isoformat(),**row))+"\n")
+        # Status is sampled before the journal on each collector pass.
+        # Establish the save and body before the first on-foot fix.
+        await asyncio.sleep(4)
+        position(0)
+        with (source/"Journal.backend-audit.log").open("a", encoding="utf8") as journal:
+            journal.write(json.dumps(dict(timestamp=datetime.now(timezone.utc).isoformat(),**initial[-1]))+"\n")
         expected_events = len(initial)
         async def positions():
             while True:
                 dt = time.monotonic()-started
-                if dt>3 and dt % 60 < 48:
+                if dt>7 and dt % 60 < 48:
                     position(math.degrees((330+290*math.sin(dt/3))/1e6))
                 await asyncio.sleep(.5)
         movement = asyncio.create_task(positions())
@@ -321,6 +326,10 @@ async def run(output, seconds):
             if status.get("ui_pid") != ui_pid:
                 raise AssertionError(f"panel identity changed during measured loop: {ui_pid} -> {status.get('ui_pid')}")
             verify_ui(output, ui_pid, started)
+            if tick == 16:
+                data = [json.loads(r) for r in (output/f"ui-{ui_pid}.jsonl").read_text().splitlines() if '"terminal"' in r]
+                assert any(d["field"] and d["state"]=="fresh" and d["timings"] for d in data), "live field missing"
+                assert any(d["command"] for d in data) and any(d["state"]=="stale" for d in data)
             if tick and tick % 12 == 0:
                 proof = await asyncio.to_thread(verify_collector, profile, source, expected_events)
                 records.write(json.dumps(dict(kind="collector", at=stamp, **proof)) + "\n")
