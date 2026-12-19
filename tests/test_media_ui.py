@@ -179,9 +179,14 @@ class MediaUI(unittest.TestCase):
         self.assertNotIn("mediaPrevious", restarted.media.key.active)
 
     def test_first_media_frame(self):
-        if __name__ != "__main__":
-            subprocess.run([sys.executable, __file__, "MediaUI.test_first_media_frame"], check=True,
-                           env=dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software"))
+        # Keep the native routing suite's first window and Qt caches pristine.
+        # Direct Windows CI runs must retain the windows platform plugin.
+        case = "MediaUI.test_first_media_frame"
+        if __name__ != "__main__" or case not in sys.argv:
+            env = os.environ.copy()
+            if __name__ != "__main__":
+                env.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software")
+            subprocess.run([sys.executable, __file__, case], check=True, env=env)
             return
         from PySide6.QtGui import QImage
         from PySide6.QtTest import QSignalSpy
