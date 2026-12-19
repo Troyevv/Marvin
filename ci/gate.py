@@ -5,13 +5,12 @@ from pathlib import Path
 from pr_base import git
 
 def expected_jobs(plan):
-    visuals = set(plan["visuals"])
     return {
-        "scope": True, "server": plan["server"], "updater": plan["updater"], "runtime": plan["code"], "policy-compatibility": plan["full"],
-        "first-opening": "shared" in visuals, "dpi": "shared" in visuals, "response-windows": "dot" in visuals,
-        "external-overlay": "dot" in visuals, "desktop": "desktop" in visuals, "cockpit": plan["cockpit"],
-        "portable": plan["system"] or plan["frame"], "package": plan["package"],
+        "scope": True, "server": plan["server"], "updater": plan["updater"],
+        "runtime": bool(plan["platforms"]), "ui": plan["ui"],
+        "portable": plan["package"], "package": plan["package"],
     }
+
 
 def verify(needs):
     if needs["scope"]["result"] != "success":
@@ -52,8 +51,7 @@ def check_tree(revision, tree, base, event):
 
 def full_profile(scope):
     from pr_scope import plan
-    return (json.loads(scope["plan"]) == plan([])
-            and json.loads(scope["clients"]) == ["0.0.13", "0.0.21"])
+    return json.loads(scope["plan"]) == plan([])
 
 
 if __name__ == "__main__":

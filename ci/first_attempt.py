@@ -4,7 +4,14 @@ from collections import Counter
 import json
 
 from timing import api, pages, seconds
-from timing_series import distribution
+from math import ceil
+from statistics import median
+
+
+def distribution(values):
+    ordered = sorted(values)
+    if ordered:
+        return dict(n=len(ordered), p50=median(ordered), p95=ordered[ceil(.95 * len(ordered)) - 1])
 
 
 def sample(run, jobs, cancellation=None, cache=None):
@@ -25,10 +32,7 @@ def sample(run, jobs, cancellation=None, cache=None):
         if name not in ("scope", "build / package", "prepare"):
             deps.append("scope")
         if name.startswith("portable /"):
-            if (release and "build / package" not in rows) or "dpi" in rows:
-                deps.append("package / package")
-            elif name == "portable / windows11":
-                deps.append("portable / package")
+            deps.append("package / package")
         if name == gate:
             deps.extend(n for n in rows if n not in (gate, "publish", "build / package"))
         if name == "publish":

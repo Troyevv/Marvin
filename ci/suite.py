@@ -25,9 +25,15 @@ COMMON = {"test_modular_core", "test_policy_versions", "test_operations", "test_
           "test_observations", "test_policy_crash", "test_runtime",
           "test_windows_updates", "test_release_history", "test_onboarding"}
 
-# These suites need Windows/Qt, but neither a staged MSI nor an official client.
-# On a broad Windows run they share the existing policy runner.
-WINDOWS_SHARD = {"test_system_diagnostics", "test_overlay_geometry", "test_dot_ui"}
+# Windows owns unknown/new desktop tests and all native integration cases.
+# Cross-platform suites run once. Linux also exercises its own transport boundary.
+LINUX = {"test_" + name for name in (
+    "edgpt_atlas edgpt_cockpit edgpt_continuity edgpt_engineering edgpt_expedition edgpt_library "
+    "edgpt_queries edgpt_science edgpt_stations edgpt_surface game_projections flight_state "
+    "steam_performance_data steam_user_experience modular_core observations rich_response "
+    "release_history policy_versions discoveries module_controls dot_channel_registration "
+    "dot_local_monitor server_policy_compatibility").split()}
+BOTH = {"test_gateway_listener", "test_ipc_wait", "test_codex_route_wire", "test_tunnel_client"}
 
 
 def cases(suite):
@@ -54,7 +60,7 @@ def ordinary_analysis_case(test_id):
         "test_file_analysis_security", "test_bootstrap", "test_dev_profiles", "test_r18_integration",
         "test_tunnel_client", "test_profile_relaunch", "test_pr_testing", "test_system_lifecycle",
         "test_native_approval", "test_policy_crash", "test_dot_runtime", "test_pr_launch", "test_pr_preparation", "test_probe", "test_dot",
-        "test_backend_storage_isolation",
+        "test_backend_storage_isolation", "test_system_diagnostics", "test_overlay", "test_dot_ui",
     }
 
 
@@ -89,11 +95,6 @@ if __name__ == "__main__":
     ordinary_count = 0
     if mode == "legacy-wire":
         suite = loader.loadTestsFromNames(WIRE)
-    elif mode == "windows-shard":
-        names = WINDOWS_SHARD
-        if os.getenv("LEGACY_REVISION", "").lower() == "true":
-            names = {name for name in names if (TESTS / (name + ".py")).is_file()}
-        suite = loader.loadTestsFromNames(sorted(names))
     elif mode == "events":
         suite = loader.loadTestsFromName(WIRE[5])
     elif mode == "selected-analysis":
@@ -109,15 +110,20 @@ if __name__ == "__main__":
             raise SystemExit("Could not load the exact selected analysis cases")
     elif mode == "runtime":
         plan = json.loads(os.environ["PR_PLAN"])
-        if plan["full"] or "shared" in plan["visuals"]:
-            suite = loader.discover(str(TESTS))
-            if plan["full"] and os.name == "nt":
-                suite = unittest.TestSuite(case for case in cases(suite)
-                                           if case.id().split(".")[0] not in WINDOWS_SHARD)
+        if plan["full"]:
+            files = {path.stem for path in TESTS.glob("test_*.py")}
         else:
             files = COMMON.union(*(DOMAIN_TESTS[d] for d in plan["domains"]))
-            if os.getenv("LEGACY_REVISION", "").lower() == "true":
-                files = {name for name in files if (TESTS / (name + ".py")).is_file()}
+        if "media" in plan["visuals"]:
+            files.discard("test_media_ui")  # Native UI job owns this suite.
+        if os.getenv("LEGACY_REVISION", "").lower() == "true":
+            files = {name for name in files if (TESTS / (name + ".py")).is_file()}
+        if os.name != "nt":
+            files &= LINUX | BOTH
+            suite = loader.loadTestsFromNames(sorted(files) + WIRE)
+        else:
+            if "ubuntu-latest" in plan.get("platforms", []):
+                files -= LINUX
             suite = loader.loadTestsFromNames(sorted(files))
         if os.name == "nt":
             import ctypes

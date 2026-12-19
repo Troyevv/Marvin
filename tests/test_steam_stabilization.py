@@ -1,6 +1,5 @@
 """Regression guarantees for the independent Steam audit, synthetic profiles only."""
 import asyncio
-from contextlib import contextmanager, asynccontextmanager
 import json
 from pathlib import Path
 import threading
@@ -19,75 +18,6 @@ from marvin.core.storage import Store
 class StabilizationTests(unittest.IsolatedAsyncioTestCase):
     asyncSetUp = fixtures.SteamTests.asyncSetUp
     apply = fixtures.SteamTests.apply
-
-    async def test_cancel_closes_actual_transport_before_reusing_slot(self):
-        active = set()
-        started = threading.Event()
-        release = threading.Event()
-        lock = threading.Lock()
-        class Response:
-            status_code = 200
-            headers = {}
-            def iter_bytes(response, size):
-                with lock:
-                    active.add(threading.get_ident())
-                    if len(active) == 2:
-                        started.set()
-                try:
-                    release.wait(3)
-                    yield b'{}'
-                finally:
-                    with lock:
-                        active.discard(threading.get_ident())
-            async def aiter_bytes(response, size):
-                ident = id(asyncio.current_task())
-                active.add(ident)
-                if len(active) == 2:
-                    started.set()
-                try:
-                    while not release.is_set():
-                        await asyncio.sleep(.005)
-                    yield b'{}'
-                finally:
-                    active.discard(ident)
-        @contextmanager
-        def stream(*args, **kwargs):
-            yield Response()
-        @asynccontextmanager
-        async def astream(*args, **kwargs):
-            yield Response()
-        # Both sides use their production HTTP path; only transport I/O is replaced.
-        with patch.object(httpx, 'stream', stream), patch.object(httpx.AsyncClient, 'stream', astream), patch.object(sync, 'INTERVAL', 0):
-            tasks = [asyncio.create_task(self.service.request(self.c, 'store', a, True)) for a in (620,730)]
-            try:
-                self.assertTrue(await asyncio.to_thread(started.wait, 2))
-                for task in tasks:
-                    task.cancel()
-                await asyncio.gather(*tasks, return_exceptions=True)
-                self.assertEqual(len(active), 0, 'cancel returned with unaccounted transport operations')
-            finally:
-                release.set()
-                await asyncio.gather(*tasks, return_exceptions=True)
-                await asyncio.sleep(.02)
-
-    async def test_resource_404_does_not_pause_healthy_game(self):
-        @contextmanager
-        def stream(*args, **kwargs):
-            yield httpx.Response(404, content=b'')
-        @asynccontextmanager
-        async def astream(*args, **kwargs):
-            yield httpx.Response(404, content=b'')
-        with patch.object(httpx, 'stream', stream), patch.object(httpx.AsyncClient, 'stream', astream), patch.object(sync, 'INTERVAL', 0):
-            with self.assertRaisesRegex(ValueError, 'source_unavailable'):
-                await self.service.request(self.c, 'news', 620, True)
-        due = self.db.run(lambda db: db.execute("SELECT due FROM budget WHERE host='web'").fetchone()[0])
-        self.assertLessEqual(due, time.time())
-        row = self.db.run(sync.status, self.c, 'news', 620)
-        self.assertEqual(row['state'], 'unverified')
-        pace = sync.Pace('web')
-        pace.factor = .25
-        pace.observe(.01, sources.Unavailable('unverified', 'resource_unavailable', scope='resource'))
-        self.assertEqual(pace.factor, .25)
 
     async def test_retention_is_indexed_and_not_per_snapshot(self):
         plan = self.db.run(lambda db: list(db.execute('EXPLAIN QUERY PLAN DELETE FROM prices WHERE last_seen<?', (0,))))
@@ -130,6 +60,14 @@ class StabilizationTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(httpx, 'AsyncClient', side_effect=lambda **kw: factory(transport=transport, **kw)), patch.object(sync, 'INTERVAL', 0):
             with self.assertRaisesRegex(ValueError, 'source_unavailable'):
                 await self.service.request(self.c, 'news', 620, True)
+            due = self.db.run(lambda db: db.execute("SELECT due FROM budget WHERE host='web'").fetchone()[0])
+            self.assertLessEqual(due, time.time())
+            row = self.db.run(sync.status, self.c, 'news', 620)
+            self.assertEqual(row['state'], 'unverified')
+            pace = sync.Pace('web')
+            pace.factor = .25
+            pace.observe(.01, sources.Unavailable('unverified', 'resource_unavailable', scope='resource'))
+            self.assertEqual(pace.factor, .25)
             await self.service.request(self.c, 'news', 730, True)
         self.assertEqual(self.db.run(sync.status, self.c, 'news', 730)['state'], 'fresh')
 
@@ -191,28 +129,46 @@ class StabilizationTests(unittest.IsolatedAsyncioTestCase):
     async def test_actual_httpx_stream_is_closed_on_cancel_and_stop(self):
         active = set()
         started = asyncio.Event()
-        factory = httpx.AsyncClient
 
-        class Body(httpx.AsyncByteStream):
-            async def __aiter__(body):
-                active.add(body)
-                if len(active) == 2:
-                    started.set()
-                await asyncio.Event().wait()
-                yield b'{}'
+        closed = asyncio.Event()
+        async def hold(reader, writer):
+            await reader.readuntil(b"\r\n\r\n")
+            active.add(writer)
+            if len(active) == 2:
+                started.set()
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{")
+            await writer.drain()
+            try:
+                await reader.read()
+            except ConnectionResetError:
+                pass
+            finally:
+                writer.close()
+                active.discard(writer)
+                if not active:
+                    closed.set()
 
-            async def aclose(body):
-                active.discard(body)
-
-        transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=Body()))
-        with patch.object(httpx, 'AsyncClient', side_effect=lambda **kw: factory(transport=transport, **kw)), patch.object(sync, 'INTERVAL', 0):
-            tasks = [asyncio.create_task(self.service.request(self.c, 'store', app, True)) for app in (620, 730)]
-            await asyncio.wait_for(started.wait(), 3)
-            await self.service.stop()
-            self.assertFalse(active)
-            self.assertFalse(self.service.requests)
-            self.assertTrue(all(task.cancelled() for task in tasks))
-            self.assertIsNone(self.db.run(sync.status, self.c, 'store', 620))
+        server = await asyncio.start_server(hold, "127.0.0.1", 0)
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/"
+        with patch.object(sources, "STORE", url), patch.object(sync, "INTERVAL", 0):
+            async with server:
+                for mode in ("cancel", "stop"):
+                    started.clear()
+                    closed.clear()
+                    tasks = [asyncio.create_task(self.service.request(self.c, 'store', app, True))
+                             for app in (620, 730)]
+                    await asyncio.wait_for(started.wait(), 3)
+                    if mode == "cancel":
+                        for task in tasks:
+                            task.cancel()
+                        await asyncio.gather(*tasks, return_exceptions=True)
+                    else:
+                        await self.service.stop()
+                    await asyncio.wait_for(closed.wait(), 3)
+                    self.assertFalse(active)
+                    self.assertFalse(self.service.requests)
+                    self.assertTrue(all(task.cancelled() for task in tasks))
+                    self.assertIsNone(self.db.run(sync.status, self.c, 'store', 620))
 
     async def test_stop_joins_inflight_sqlite_transaction_and_rolls_back_stale_result(self):
         from unittest.mock import AsyncMock

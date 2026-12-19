@@ -193,15 +193,24 @@ ApplicationWindow {
                     Txt {
                         Layout.fillWidth: true
                         objectName: "prBuildStatus"
-                        text: win.selected ? win.selected.reason + (win.selected.build
+                        text: win.selected ? "Допуск сборки · " + win.selected.reason + (win.selected.build
                               ? (win.selected.build.revision === win.selected.head ? " · head · " : " · merge · ")
                               + Theme.observationTime(win.selected.build.date) : "") : ""
                         color: win.selected?.ready ? Theme.green : Theme.amber
                     }
                     Txt {
                         Layout.fillWidth: true
-                        visible: !!win.localResult
-                        text: "Локальная приёмка · " + win.localResult
+                        text: "Проверки слияния · " + (win.selected?.mergeStatus || "нет результата")
+                        color: Theme.muted
+                    }
+                    MarvinButton {
+                        visible: !!win.selected?.job
+                        text: "Проверка сборки на GitHub"; variant: "link"; glyph: "arrow-square-out"
+                        onClicked: Qt.openUrlExternally("https://github.com/Troyevv/Marvin/actions/runs/" + win.selected.run + "/job/" + win.selected.job)
+                    }
+                    Txt {
+                        Layout.fillWidth: true
+                        text: "Решение владельца · " + (win.localResult || "не принято")
                         strong: true; color: win.localResult === "Принято" && win.selected?.ready ? Theme.green : Theme.amber
                     }
                     MarvinButton {
@@ -301,7 +310,7 @@ ApplicationWindow {
                 enabled: !!win.selected?.canLaunch && !panel.busy
                 variant: "primary"
                 text: panel.ready ? "Запустить PR #" + win.selected?.pr
-                      : win.selected?.cached && !win.selected.ready ? "Подготовить из кеша" : "Подготовить сборку"
+                      : "Подготовить сборку"
                 onClicked: panel.ready ? panel.confirm() : panel.accept(choice.currentIndex)
             }
             MarvinButton {

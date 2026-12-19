@@ -19,12 +19,7 @@ from marvin.ui.panel import RuntimePanel
 from marvin.ui.preferences import Preferences
 
 
-def close_panel(panel):
-    # Runtime closes without waiting on disk. A temporary profile cannot be
-    # removed until the final atomic appearance.json replacement has finished.
-    panel.close()
-    if panel.preference_write is not None:
-        panel.preference_write.result(timeout=5)
+from control_center_capture import close_panel, loaded_page
 
 
 class MediaUI(unittest.TestCase):
@@ -248,11 +243,8 @@ class MediaUI(unittest.TestCase):
             self.assertTrue(QTest.qWaitForWindowExposed(host.toast))
             host.toast.hide()
             w.go("media", "", 0)
-            shot = frame("#ff00fa")
-            if app.platformName() == "windows" and os.environ.get("GITHUB_ACTIONS") == "true":
-                folder = Path(os.environ["RUNNER_TEMP"])/"media-pages"
-                folder.mkdir(exist_ok=True)
-                self.assertTrue(shot.save(str(folder/f"{theme}-first-shell.png")))
+            loaded_page(w, "MediaPage.qml", "mediaPage")
+            frame("#ff00fa")
             w.showMinimized()
             QTest.qWait(0)
             w.showNormal()
@@ -316,7 +308,7 @@ class MediaUI(unittest.TestCase):
                     import time
                     from control_center_capture import visual_item
                     from PySide6.QtQml import QQmlExpression, qmlContext
-                    page = visual_item(w,"mediaPage")
+                    page = loaded_page(w, "MediaPage.qml", "mediaPage")
                     settled = QQmlExpression(qmlContext(w), w, "!pageEnter.running")
                     deadline = time.monotonic() + 5
                     while not settled.evaluate()[0] and time.monotonic() < deadline:

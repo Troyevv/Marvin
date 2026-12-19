@@ -10,7 +10,6 @@ import socket
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 
 # The portable distribution keeps the optional recorder out of the app's imports.
@@ -20,11 +19,9 @@ if recorder_lib.is_dir():
 
 sys.path.insert(0, str(recorder_lib.parent))
 from frame_target import PanelTarget, first_open_complete, owner
-import imageio_ffmpeg
 import psutil
 import pywintypes
 import win32process
-from PIL import ImageGrab
 import win32api
 import win32con as wc
 import win32gui
@@ -158,28 +155,6 @@ def wait_for_hosted_wsl_prompt():
         until(lambda: not prompts(), 75)
 
 
-def film(path, stop, ready):
-    image = ImageGrab.grab().convert("RGB")
-    size = tuple(value // 2 * 2 for value in image.size)
-    writer = imageio_ffmpeg.write_frames(str(path), size, fps=24, codec="libx264",
-                                         quality=8, macro_block_size=1, ffmpeg_log_level="error")
-    writer.send(None)
-    try:
-        started = time.monotonic()
-        written = 0
-        while not stop.is_set():
-            image = ImageGrab.grab().convert("RGB").crop((0, 0, *size))
-            pixels = image.tobytes()
-            target = max(written + 1, round((time.monotonic() - started) * 24))
-            while written < target:
-                writer.send(pixels)
-                written += 1
-            ready.set()
-            stop.wait(max(0, started + written / 24 - time.monotonic()))
-    finally:
-        writer.close()
-
-
 def check_monitors(target):
     """Check the real HWND against the work area on each attached display."""
     monitors = win32api.EnumDisplayMonitors()
@@ -239,8 +214,6 @@ def record(profile, output, assistant, peer, peer_hwnd):
         process = subprocess.Popen([*command, "--profile", str(profile), "--port", str(port)],
                                    env={**os.environ, "MARVIN_QA_PANEL_TRACE": str(trace_dir)},
                                    creationflags=subprocess.CREATE_NO_WINDOW)
-    stop, ready = threading.Event(), threading.Event()
-    camera = threading.Thread(target=film, args=(output / f"{assistant}.mp4", stop, ready))
     info = {"os": platform.platform(), "monitors": [r[2] for r in win32api.EnumDisplayMonitors()],
             "launch_monotonic_ns": round(started * 1e9)}
     pid = None
@@ -318,8 +291,6 @@ def record(profile, output, assistant, peer, peer_hwnd):
         maximize, minimize = button(1), button(2)
         info["caption_hits"] = {"maximize": hit(maximize), "minimize": hit(minimize)}
         assert info["caption_hits"] == {"maximize": wc.HTMAXBUTTON, "minimize": wc.HTCLIENT}, info
-        camera.start()
-        assert ready.wait(12)
         time.sleep(.7)
         info["minimize_point"] = minimize
         info["under_pointer"] = win32gui.GetWindowText(win32gui.WindowFromPoint(minimize))
@@ -529,9 +500,6 @@ def record(profile, output, assistant, peer, peer_hwnd):
                 info["ui_at_failure"] = "exited"
         raise
     finally:
-        stop.set()
-        if camera.ident:
-            camera.join(15)
         # Keep the same assertion and deadline. Read only the QA child's fixed
         # stage names and stack locations, including on a first-window timeout.
         if pid:

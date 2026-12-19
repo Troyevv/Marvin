@@ -216,11 +216,93 @@ def official(pr):
     return ((pr.get("head") or {}).get("repo") or {}).get("full_name") == REPO
 
 
-def package_for(pr, run, revision):
+ACCEPTANCE = ".github/workflows/r18-acceptance.yml"
+QUALIFIER = "portable / Acceptance Gate · PR Testing"
+CONTROLS = (GATE, PACKAGE, ACCEPTANCE, "ci/installed_candidate.py", "ci/analysis-test-account.ps1",
+            "ci/candidate.py", "packaging", "src/marvin/pr_testing", "src/marvin/updates",
+            "src/marvin/_windows_launcher.py", ".gitattributes")
+
+
+def trusted_tree(pr, build):
+    # Compare the exact two immutable trees. Never take a candidate's own
+    # statement about whether it changed the verifier as evidence.
+    if (pr["number"] != build.pr or not official(pr) or pr["state"] != "open"
+            or pr["head"]["sha"] != build.head or pr["merge_commit_sha"] != build.revision):
+        raise ValueError("PR moved")
+    base = pr["base"]
+    if base["ref"] != "main" or base["repo"]["full_name"] != REPO or not re.fullmatch(SHA, base["sha"]):
+        raise ValueError("Unknown base")
+    merge = github(f"git/commits/{build.revision}")
+    if merge["sha"] != build.revision or [p["sha"] for p in merge["parents"]] != [base["sha"], build.head]:
+        raise ValueError("Stale merge")
+    diff = github(f'compare/{base["sha"]}...{build.revision}')
+    files = diff["files"]
+    if not files or len(files) >= 300 or len(files) != pr["changed_files"]:
+        raise ValueError("Incomplete diff")
+    for item in files:
+        for path in (item["filename"], item.get("previous_filename", "")):
+            if any(path == p or path.startswith(p + "/") for p in CONTROLS):
+                return None
+    return merge["tree"]["sha"]
+
+
+def admission(pr, run, build, row, jobs, assets):
+    if (run["path"] != GATE or run["repository"]["full_name"] != REPO
+            or run["head_branch"] != pr["head"]["ref"] or run["workflow_id"] != 438103892
+            or not any(w["path"] == f"{REPO}/{ACCEPTANCE}@{build.revision}"
+                       and w["sha"] == build.revision and w["ref"] == f"refs/pull/{build.pr}/merge"
+                       for w in run["referenced_workflows"])):
+        return "Не подтверждён источник проверки"
+    checks = [j for j in jobs if j["name"] == QUALIFIER]
+    if not checks:
+        return "Ожидается проверка Setup и возврата"
+    check, = checks
+    producer, = (j for j in jobs if j["name"] == "package / package")
+    for job in (producer, check):
+        if job["run_id"] != build.run or job["head_sha"] != build.head:
+            return "Проверка относится к другой сборке"
+        if state(job) != "success":
+            return "Проверка комплекта · " + CI_STATUS.get(state(job), "нет результата")
+    row["job"] = str(int(check["id"]))
+    steps = [s["name"] for s in check["steps"] if s["conclusion"] == "success"]
+    if f"PR {build.pr} {build.head} {build.revision} portable {build.artifact} {build.checksum[7:]}" not in steps:
+        return "Не совпадают ревизия или SHA-256 Portable"
+    proof, = (s for s in steps if s.startswith("Candidate "))
+    match = re.fullmatch(r"Candidate ([1-9]\d*) ([a-f0-9]{64}) tree ([a-f0-9]{40}) run (\d+)/(\d+)", proof)
+    if not match or int(match[4]) != build.run or not build.attempt <= int(match[5]) <= run["run_attempt"]:
+        return "Не подтверждена попытка проверки"
+    # A partial rerun may inherit a successful job, but must never reuse
+    # evidence after a new package or a failed qualification.
+    if int(match[5]) != run["run_attempt"]:
+        prior, = (j for j in pages(f"actions/runs/{build.run}/attempts/{match[5]}/jobs", "jobs")
+                  if j["name"] == QUALIFIER)
+        if state(prior) != "success" or any(prior[k] != check[k] for k in ("started_at", "completed_at", "steps")):
+            return "Устаревшая проверка"
+    candidate, = (a for a in assets if a["name"] == f"candidate-v{build.release}-attempt-{build.attempt}")
+    if str(candidate["id"]) != match[1]:
+        return "Изменился комплект установки"
+    from datetime import UTC, datetime
+    for asset in (candidate, next(a for a in assets if a["id"] == build.artifact)):
+        origin = asset["workflow_run"]
+        if (asset["expired"] is not False or datetime.fromisoformat(asset["expires_at"]) <= datetime.now(UTC)
+                or origin["id"] != build.run or origin["head_sha"] != build.head
+                or not re.fullmatch("sha256:[0-9a-f]{64}", asset["digest"])
+                or not producer["started_at"] <= asset["created_at"] <= producer["completed_at"]
+                or producer["completed_at"] > check["started_at"]):
+            return "Архив просрочен или изменился"
+    tree = trusted_tree(pr, build)
+    if not tree:
+        return "Изменён механизм допуска. Нужна независимая проверка владельца"
+    if tree != match[3]:
+        return "Изменилось дерево слияния"
+    return ""
+
+
+def package_for(pr, run, revision, jobs, assets):
     number = run["run_number"]
     pattern = re.compile(rf"Marvin-v[0-9.]+-acceptance\.{number}-Windows-x64-attempt-([1-9][0-9]*)")
     candidates = []
-    for item in pages(f'actions/runs/{run["id"]}/artifacts', "artifacts"):
+    for item in assets:
         match = pattern.fullmatch(item["name"])
         if match and int(match[1]) <= run["run_attempt"]:
             candidates.append((int(match[1]), item))
@@ -232,7 +314,7 @@ def package_for(pr, run, revision):
     # GitHub may renumber an inherited packaging job to the latest attempt.
     # Its original execution interval still identifies which archive it made.
     if not item or attempt != run["run_attempt"] or state(run) != "success":
-        job = next((j for j in pages(f'actions/runs/{run["id"]}/jobs?filter=latest', "jobs")
+        job = next((j for j in jobs
                     if j["name"] in ("package / package", "package")), None)
         if job:
             if job.get("run_id", run["id"]) != run["id"] or job.get("head_sha", run["head_sha"]) != run["head_sha"]:
@@ -313,7 +395,11 @@ def selection(pr):
             revision = head
         if run:
             row.update(packageRun=run["id"], packageAttempt=run["run_attempt"])
-            package, build = package_for(pr, run, revision)
+            assets = list(pages(f'actions/runs/{run["id"]}/artifacts', "artifacts"))
+            jobs = list(pages(f'actions/runs/{run["id"]}/jobs?filter=latest', "jobs"))
+            package, build = package_for(pr, run, revision, jobs, assets)
+            merge_job = next((j for j in jobs if j["name"] == "PR gate"), None)
+            row["mergeStatus"] = CI_STATUS.get(state(merge_job) if merge_job else ci, "нет результата")
         else:
             package, build = ("waiting" if ci in WAITING else "missing"), None
     except READ_ERRORS:
@@ -321,8 +407,7 @@ def selection(pr):
         return row
 
     row["package"] = package
-    message = CI_STATUS.get(ci, "статус неизвестен")
-    row["reason"] = f"CI · {message} · " + {
+    row["reason"] = {
         "failed": "сбой упаковки", "missing": "ZIP недоступен", "expired": "срок хранения ZIP истёк",
         "invalid": "неверные данные ZIP или SHA-256", "unknown": "сборка не подтверждена",
         "ready": "ZIP готов", "waiting": "ожидание сборки"
@@ -335,8 +420,18 @@ def selection(pr):
     if build.merge and build.merge != row["currentMerge"]:
         freshness = "previous" if row["currentMerge"] else "unknown"
         row["reason"] += " · " + ("прежняя ревизия" if row["currentMerge"] else "актуальность не подтверждена")
-    ready = (ci == "success" and state(run) == "success" and freshness == "current"
-             and row["prState"] in ("open", "draft"))
+    ready = False
+    if ci not in WAITING | {"failure", "success", "timed_out"}:
+        row["reason"] = "Нет актуального запуска"
+    elif not build.merge:
+        row["reason"] = "Нужна новая проверка объединённой ревизии"
+    elif freshness == "current" and row["prState"] in ("open", "draft"):
+        try:
+            reason = admission(github(f"pulls/{number}"), run, build, row, jobs, assets)
+            ready = not reason
+            row["reason"] = reason or "Подтверждён · ZIP готов"
+        except (StopIteration, *READ_ERRORS):
+            row["reason"] = "Свидетельство допуска неполно или недоступно"
     row.update(build=build.model_dump(), artifactAttempt=build.attempt, expires=build.expires,
                freshness=freshness, ready=ready, canLaunch=ready)
     return row
@@ -363,7 +458,7 @@ def cached_row(build, pr=None):
     return dict(pr=build.pr, title=build.title, head=build.head, merge=build.merge, cached=True,
                 build=build.model_dump(), prState=status, ci="unknown", package="cached",
                 acceptance="unreviewed", freshness="previous" if previous else "unknown",
-                artifactAttempt=build.attempt, canLaunch=True, ready=False,
+                artifactAttempt=build.attempt, canLaunch=False, ready=False,
                 reason=label + (" · прежняя ревизия" if previous else " · актуальность не подтверждена"))
 
 
@@ -485,6 +580,22 @@ def unpack(build, cached, target, transfer=None):
                             payload.update(entry.file_size.to_bytes(8, "big"))
                             copy_stream(source, out, transfer, payload)
                 return payload.hexdigest()
+
+
+def payload_digest(directory):
+    # Rebuild the same framed stream used during extraction, including extra files.
+    payload = hashlib.sha256()
+    for path in sorted(directory.rglob("*"), key=lambda p: p.relative_to(directory).as_posix()):
+        if path.is_symlink() or path.is_junction():
+            raise SelectionChanged("Недопустимая ссылка в Portable")
+        if not path.is_dir():
+            name = path.relative_to(directory).as_posix().encode()
+            payload.update(len(name).to_bytes(8, "big") + name)
+            payload.update(path.stat().st_size.to_bytes(8, "big"))
+            with path.open("rb") as stream:
+                while data := stream.read(1024 * 1024):
+                    payload.update(data)
+    return payload.hexdigest()
 
 
 def prepare(build, root, target, notify, *, cached_only=False, transfer=None):

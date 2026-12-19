@@ -31,6 +31,7 @@ class CatalogSources(unittest.TestCase):
         head, merge = f"{number:040x}", f"{number+50:040x}"
         repo = dict(full_name=artifacts.REPO)
         pr = dict(number=number, title=f"PR {number}", head=dict(sha=head, repo=repo, ref="feature"),
+                  base=dict(ref="main", sha="d"*40, repo=repo), changed_files=1,
                   merge_commit_sha=merge, state="open", draft=number == 1)
         self.prs.append(pr)
         run = dict(id=number, run_number=number, run_attempt=1, event="pull_request", name="PR CI",
@@ -38,19 +39,40 @@ class CatalogSources(unittest.TestCase):
                    conclusion=conclusion, pull_requests=[dict(number=number, head=dict(sha=head))],
                    referenced_workflows=[dict(path=f"{artifacts.REPO}/{artifacts.PACKAGE}@{merge}",
                                               ref=f"refs/pull/{number}/merge", sha=merge)])
+        run.update(repository=repo, head_branch="feature", workflow_id=438103892)
+        run["referenced_workflows"].append(dict(path=f"{artifacts.REPO}/{artifacts.ACCEPTANCE}@{merge}",
+                                                ref=f"refs/pull/{number}/merge", sha=merge))
         self.runs[head] = [run]
         self.jobs[number] = [dict(name="package / package", run_attempt=1, conclusion=package,
                                   status="completed" if package else "queued")]
         self.assets[number] = [dict(id=number+100, name=f"Marvin-v0.1.0-acceptance.{number}-Windows-x64-attempt-1",
                                     digest="sha256:"+"a"*64, size_in_bytes=10, expired=False,
                                     created_at="2026-12-13T10:01:00Z")] if archive else []
+        self.jobs[number][0].update(run_id=number, head_sha=head, started_at="2026-12-13T10:00:00Z",
+                                    completed_at="2026-12-13T10:01:30Z")
+        if archive:
+            portable, = self.assets[number]
+            portable.update(expires_at="2099-12-14T00:00:00Z", workflow_run=dict(id=number, head_sha=head))
+            self.assets[number].append(dict(portable, id=number+200,
+                name=f"candidate-v0.1.0-acceptance.{number}-attempt-1"))
+            self.jobs[number].append(dict(id=900+number, run_id=number, head_sha=head, name=artifacts.QUALIFIER,
+                status="completed", conclusion="success", started_at="2026-12-13T10:02:00Z",
+                completed_at="2026-12-13T10:03:00Z", steps=[
+                    dict(name=f"PR {number} {head} {merge} portable {number+100} {'a'*64}", conclusion="success"),
+                    dict(name=f"Candidate {number+200} {'b'*64} tree {'c'*40} run {number}/1", conclusion="success")]))
         return pr, run
 
     def response(self, path):
         if path.startswith("pulls?"):
             return self.prs
         if path.startswith("pulls/"):
-            return self.closed
+            return getattr(self, "closed", None) or next(pr for pr in self.prs if pr["number"] == int(path.split("/")[1]))
+        if path.startswith("git/commits/"):
+            sha = path.split("/")[-1]
+            return dict(sha=sha, parents=[dict(sha="d"*40), dict(sha=f"{int(sha,16)-50:040x}")],
+                        tree=dict(sha="c"*40))
+        if path.startswith("compare/"):
+            return dict(files=[dict(filename=getattr(self, "changed", "src/marvin/ui/qml/MediaPage.qml"))])
         if path.startswith("actions/runs?"):
             return dict(workflow_runs=self.runs[path.split("head_sha=")[1].split("&")[0]])
         n = int(path.split("/")[2])
@@ -130,7 +152,7 @@ class CatalogSources(unittest.TestCase):
         self.assertEqual([(r["ci"], r["package"]) for r in rows], [
             ("success","ready"), ("queued","waiting"), ("failure","ready"), ("failure","failed"),
             ("success","missing"), ("in_progress","ready"), ("unknown","ready"), ("success","expired")])
-        self.assertEqual([r["pr"] for r in rows if r["canLaunch"]], [1])
+        self.assertEqual([r["pr"] for r in rows if r["canLaunch"]], [1, 3, 6])
         self.assertEqual(rows[0]["prState"], "draft")
         self.assertEqual(rows[0]["freshness"], "current")
         self.assertTrue(all(r["acceptance"] == "unreviewed" for r in rows))
@@ -142,7 +164,7 @@ class CatalogSources(unittest.TestCase):
         self.cache(build)
         self.assets[1][0]["id"] += 1
         row, = artifacts.catalog(self.root)
-        self.assertTrue(row["cached"] and row["ready"])
+        self.assertTrue(row["cached"] and not row["ready"])
         self.assertEqual(row["build"]["artifact"], 102)
         pr["head"]["sha"] = "b"*40
         self.runs["b"*40] = [run]
@@ -162,19 +184,34 @@ class CatalogSources(unittest.TestCase):
 
     def test_separate_head_workflow_and_recheck(self):
         pr, gate = self.add(1)
+        build = artifacts.Build.model_validate(artifacts.selection(pr)["build"])
         gate.pop("referenced_workflows")
         self.runs[gate["head_sha"]].append(dict(gate, id=2, path=artifacts.PACKAGE))
         self.assets[2] = self.assets[1]
         row, = artifacts.catalog(self.root)
-        self.assertTrue(row["ready"])
+        self.assertFalse(row["ready"])
         self.assertIsNone(row["merge"])
-        self.assertEqual(row["build"]["revision"], gate["head_sha"])
-        self.closed = pr
-        build = artifacts.Build.model_validate(row["build"])
-        artifacts.recheck(build)
-        pr["head"]["sha"] = "b" * 40
-        with self.assertRaises(ValueError):
+        with self.assertRaises(artifacts.SelectionChanged):
             artifacts.recheck(build)
+
+    def test_green_admission_with_failed_or_pending_merge_requires_current_trusted_proof(self):
+        for number, result in ((284, "failure"), (288, None)):
+            pr, run = self.add(number, status="completed" if result else "in_progress", conclusion=result)
+            row = artifacts.selection(pr)
+            self.assertTrue(row["ready"], row)
+            build = artifacts.Build.model_validate(row["build"])
+            artifacts.recheck(build)
+            check = self.jobs[number][1]
+            for obj, change in [(check, dict(conclusion="failure")), (check, dict(steps=[])),
+                                (pr, dict(merge_commit_sha="b"*40)), (run, dict(event="workflow_dispatch")),
+                                (self.assets[number][0], dict(expires_at="2020-01-01T00:00:00Z")),
+                                (self.assets[number][0], dict(digest="sha256:" + "f"*64)),
+                                (self.assets[number][1], dict(id=777))]:
+                with self.subTest(change=change), patch.dict(obj, change), self.assertRaises(artifacts.SelectionChanged):
+                    artifacts.recheck(build)
+            for path in (artifacts.GATE, "ci/installed_candidate.py", "src/marvin/pr_testing/isolation.py"):
+                with patch.object(self, "changed", path, create=True), self.assertRaises(artifacts.SelectionChanged):
+                    artifacts.recheck(build)
 
     def test_one_unavailable_run_and_corrupt_local_zip(self):
         self.add(1)
@@ -199,7 +236,7 @@ class CatalogSources(unittest.TestCase):
             self.closed = dict(pr, state=state, draft=False, merged=merged)
             row, = artifacts.catalog(self.root)
             self.assertEqual(row["prState"], expected)
-            self.assertTrue(row["cached"] and row["canLaunch"])
+            self.assertTrue(row["cached"] and not row["canLaunch"])
             self.assertFalse(row["ready"])
         self.api.side_effect = lambda path: [] if path.startswith("pulls?") else self.offline()
         row, = artifacts.catalog(self.root)
@@ -207,7 +244,7 @@ class CatalogSources(unittest.TestCase):
         self.api.side_effect = ConnectionError("offline")
         row, = artifacts.catalog(self.root)
         self.assertEqual((row["prState"],row["ci"],row["freshness"]), ("unknown","unknown","unknown"))
-        self.assertTrue(row["canLaunch"] and not row["ready"])
+        self.assertFalse(row["canLaunch"] or row["ready"])
         self.assertTrue(archive.exists())
 
     def offline(self):
@@ -216,7 +253,7 @@ class CatalogSources(unittest.TestCase):
     def test_partial_rerun_cannot_substitute_an_old_package_after_failed_or_new_packaging(self):
         pr, run = self.add(1)
         run["run_attempt"] = 2
-        job, = self.jobs[1]
+        job = self.jobs[1][0]
         job.update(run_attempt=2, started_at="2026-12-13T10:02:00Z")
         self.assertFalse(artifacts.catalog(self.root)[0]["canLaunch"])
         job.update(started_at="2026-12-13T10:00:00Z", completed_at="2026-12-13T10:01:30Z")
@@ -285,7 +322,9 @@ class AcceptanceTest(unittest.TestCase):
             out.write(package.read_bytes())
         with patch.object(artifacts, 'github', side_effect=download) as api:
             artifacts.prepare(build, self.root, self.root/'a', lambda _: None)
+            before = artifacts.payload_digest(self.root / "a")
             (self.root/'a/Marvin.exe').write_text('changed by candidate')
+            self.assertNotEqual(before, artifacts.payload_digest(self.root / "a"))
             artifacts.prepare(build, self.root, self.root/'b', lambda _: None)
             api.assert_called_once()
         with patch.object(artifacts, 'github', side_effect=ConnectionError('offline')):

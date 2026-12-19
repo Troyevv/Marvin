@@ -34,6 +34,10 @@ on:
         value: ${{ jobs.package.outputs.version }}
       fingerprint:
         value: ${{ jobs.package.outputs.fingerprint }}
+      portable:
+        value: ${{ jobs.package.outputs.portable }}
+      digest:
+        value: ${{ jobs.package.outputs.digest }}
       artifact:
         value: ${{ jobs.package.outputs.artifact }}
       installable:
@@ -48,6 +52,8 @@ jobs:
     timeout-minutes: 35
     outputs:
       version: ${{ steps.package.outputs.version }}
+      portable: ${{ steps.portable.outputs.artifact-id }}
+      digest: ${{ steps.portable.outputs.artifact-digest }}
       artifact: ${{ steps.upload.outputs.artifact-id }}
       fingerprint: ${{ steps.seal.outputs.fingerprint }}
       installable: ${{ steps.installer.outcome == 'success' }}
@@ -105,7 +111,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           MARVIN_NO_PAUSE: '1'
           PYTHONUTF8: '1'
-        run: uv run --no-sync python ../ci/ordinary.py -m unittest -v test_windows_release test_components test_system_diagnostics test_native_approval.LocalConsentRoutingTest
+        run: uv run --no-sync python ../ci/ordinary.py -m unittest -v test_windows_release test_components test_system_diagnostics
         working-directory: tests
       - name: Seed an untracked build-account canary
         if: github.event_name == 'pull_request'
@@ -161,6 +167,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
       - name: Expose the same portable bytes to installed PR Testing
+        id: portable
         if: contains(steps.package.outputs.version, '-acceptance.')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

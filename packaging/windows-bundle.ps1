@@ -1,9 +1,9 @@
 param(
     [Parameter(Mandatory)][string]$Destination,
     [Parameter(Mandatory)][string]$Version,
-    [Parameter(Mandatory)][string]$Revision,
-    [ValidateSet("1.2.158", "1.2.161")][string]$VelopackVersion = "1.2.161"
+    [Parameter(Mandatory)][string]$Revision
 )
+$VelopackVersion = "1.2.161"
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
@@ -55,12 +55,8 @@ try {
 
     $sdk = Join-Path $build 'velopack'
     $sdkArchive = "$sdk.zip"
-    $sdkHashes = @{
-        '1.2.161' = '31de8f2cf05a47bd5328a9f98b0c41aec1582156f6075f1058b26941f7f17c20'
-        '1.2.158' = '63438c5d87b01d93853d0259a0d86eefccea8347914bd84fb58edbb5a71e05da'
-    }
     Invoke-WebRequest "https://github.com/velopack/velopack/releases/download/$VelopackVersion/velopack_libc_$VelopackVersion.zip" -OutFile $sdkArchive
-    if ((Get-FileHash $sdkArchive -Algorithm SHA256).Hash -ine $sdkHashes[$VelopackVersion]) {
+    if ((Get-FileHash $sdkArchive -Algorithm SHA256).Hash -ine '31de8f2cf05a47bd5328a9f98b0c41aec1582156f6075f1058b26941f7f17c20') {
         throw 'Unexpected Velopack SDK digest'
     }
     Expand-Archive -LiteralPath $sdkArchive -DestinationPath $sdk

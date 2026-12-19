@@ -549,7 +549,7 @@ def run_session(first, incoming, token, notify):
         finally:
             stopped.unlink(missing_ok=True)
             RETURN.unlink(missing_ok=True)
-            report = dict(builds=history, result=result, product_ready=restored)
+            report = dict(session=session_id, builds=history, result=result, product_ready=restored)
             try:
                 tx.write(REPORT, report)
             except OSError as exc:
