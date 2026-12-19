@@ -5,6 +5,10 @@ on:
   merge_group:
   workflow_dispatch:
     inputs:
+      gaming_measurements:
+        description: Measure Gaming in a disposable Windows profile (10 min idle, 5 min load)
+        type: boolean
+        default: false
       comparison_base:
         description: Optional base SHA for a scope timing experiment (empty runs full acceptance)
         type: string
@@ -643,6 +647,24 @@ jobs:
             ${{ runner.temp }}/desktop/first-open/*.mp4
             ${{ runner.temp }}/desktop/first-open/*.json
             ${{ runner.temp }}/desktop/dot-performance
+
+  gaming-measurements:
+    if: github.event_name == 'workflow_dispatch' && inputs.gaming_measurements
+    runs-on: windows-latest
+    timeout-minutes: 22
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      MARVIN_NO_PAUSE: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+        with:
+          version: '0.13.9'
+      - run: uv sync --locked --python 3.12.14
+      - run: uv run --no-sync python tests/gaming_measurements.py
 
   dpi:
     needs: scope

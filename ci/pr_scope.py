@@ -43,7 +43,7 @@ DOMAIN_TESTS = {
 
 # Reviewed documentation inputs used outside the documentation tree.
 # Wheel force-includes are added from both Git trees in changed().
-RUNTIME_DOCS = {"docs/design/media/approved", "docs/design/r1.4/identity/approved", "docs/design/r1.4/Marvin_Control_Center.html"}
+RUNTIME_DOCS = {"docs/integration/Marvin-Gaming/tools-v1.json", "docs/design/media/approved", "docs/design/r1.4/identity/approved", "docs/design/r1.4/Marvin_Control_Center.html"}
 ENGINEERING_COMPARISON_INPUTS = {
     f"docs/design/edgpt-flight/implementation/engineering-assistant/testing/{theme}-before.png"
     for theme in ("marvin", "covas")

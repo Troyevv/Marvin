@@ -2,12 +2,13 @@ import json
 import unittest
 
 from gate import verify
-from pr_scope import DOMAIN_TESTS, plan, required_plan
+from pr_scope import DOMAIN_TESTS, document, plan, required_plan
 from suite import ordinary_analysis_case
 
 
 class RoutingTests(unittest.TestCase):
     def test_gaming_inherits_steam_and_has_visual_coverage(self):
+        self.assertFalse(document("docs/integration/Marvin-Gaming/tools-v1.json"))
         self.assertIn("gaming", plan(["src/marvin/steam/activity.py"])["domains"])
         self.assertIn("gaming", plan(["tests/test_gaming_ui.py"])["visuals"])
         self.assertIn("gaming", plan(["src/marvin/ui/qml/GamingPage.qml"])["visuals"])
