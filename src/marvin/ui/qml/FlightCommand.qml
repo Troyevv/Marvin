@@ -99,6 +99,9 @@ Window {
                         spacing:9
                         Glyph { symbol:"edgpt-emblem";color:FlightTheme.ink;Layout.preferredWidth:42;Layout.preferredHeight:42 }
                         ColumnLayout {
+                            // Align the terminal to the emblem and the tab rail
+                            // regardless of the native heading font's leading.
+                            Layout.preferredHeight:command.section==="research"?42:-1
                             spacing:0
                             RowLayout {spacing:5
                                 Txt { text:"EDGPT";size:23;strong:true;font.letterSpacing:1.2;color:FlightTheme.paper }
