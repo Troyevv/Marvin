@@ -56,6 +56,15 @@ ApplicationWindow {
     }
     onReviewingChanged: top()
     onReturningChanged: top()
+    readonly property bool launchFailed: panel.launchFailed
+    onLaunchFailedChanged: {
+        if (launchFailed) {
+            reportText = ""
+            returning = false
+            top()
+            if (visibility === Window.Minimized) showNormal()
+        }
+    }
     readonly property bool problem: !!panel.diagnostic
     onClosing: function(event) {
         panel.reviews.flush()
@@ -148,6 +157,7 @@ ApplicationWindow {
                     Txt {
                         Layout.fillWidth: true
                         text: panel.unconfirmed ? "Возврат пока не подтверждён"
+                              : panel.launchFailed ? "Не удалось запустить сборку"
                               : panel.complete ? "Тест завершён" : "Не удалось подготовить сборку"
                         strong: true; size: 18; color: Theme.danger
                     }
@@ -330,7 +340,7 @@ ApplicationWindow {
                 text: "Технический отчёт"
                 onClicked: panel.report()
             }
-            MarvinButton { visible: panel.complete; text: "Закрыть"; onClicked: win.close() }
+            MarvinButton { visible: panel.complete || panel.launchFailed; text: "Закрыть"; onClicked: win.close() }
         }
     }
 }

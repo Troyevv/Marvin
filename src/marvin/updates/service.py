@@ -560,18 +560,28 @@ class Updates:
                 self.view.update(phase="ready", readyPrompt=False,
                                  message="Перезапуск отложен: " + busy + ". Повторите после завершения.")
                 return
+            with tx.exclude_acceptance():
+                pass
             txn, state = self.prepared
             state["stores"] = list(self.host.jobs.stores)
             state["modules"] = [name for name, module in self.host.registry.modules.items()
                                 if not getattr(module, "registration_error", None)]
             running = {k: v.error for k, v in self.host.registry.modules.items() if v.state == "running"}
             state["running"] = list(running)
+            windows = self.host.windows
+            if windows.is_alive():
+                state["panel"] = windows.current.process.pid
+            else:
+                state.pop("panel", None)
             child = tx.begin(txn, state)
             self.view.update(phase="install", readyPrompt=False, message="Передаём установку")
             await asyncio.to_thread(tx.wait_for_viewer, txn, child)
             self.host.update_exit = (txn, state["nonce"], running)
             self.host.closing = True
             self.host.server.should_exit = True
+        except tx.AcceptanceBusy as busy:
+            self.view.update(phase="ready", readyPrompt=False,
+                             message=f"Перезапуск отложен: {busy}. Закройте окно после возврата и повторите перезапуск.")
         finally:
             if not self.host.closing:
                 self.host.maintenance = False

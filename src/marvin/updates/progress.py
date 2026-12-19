@@ -11,6 +11,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
 
 from marvin.ui import startup_trace
+from marvin.updates import panel_receipt
 from marvin.ui.placement import foreground_screen, present_without_focus
 
 
@@ -38,6 +39,7 @@ class Progress(QObject):
         self.eof.connect(self.complete)
         self.receipt = Path(self.options["receipt"]) if self.options.get("receipt") else None
         self.previous = self.stamp()
+        self.retry_pending = False
 
     def stamp(self):
         try:
@@ -68,17 +70,32 @@ class Progress(QObject):
         self.check_return()
 
     def check_return(self):
-        stamp = self.stamp()
-        if stamp is None or stamp == self.previous:
+        if self.exiting or self.retry_pending:
             return
+        previous = self.previous
         try:
-            data = json.loads(self.receipt.read_bytes())
+            stamp = self.receipt.stat().st_mtime_ns
+            if stamp == self.previous:
+                return
+            # Ignore notifications from our own lock even for invalid JSON.
+            self.previous = stamp
+            data = panel_receipt.read(self.receipt)
             expected = self.options.get("target" if self.phase == "returning" else "current")
             if data.get("version") == expected and data.get("state") in ("visible", "deferred"):
                 startup_trace.mark("viewer.return", state=data["state"])
                 self.finish()
+        except (BlockingIOError, PermissionError):
+            # A replacement can consume the last directory notification.
+            # Coalesce events and keep the original 30 s viewer deadline.
+            self.previous = previous
+            self.retry_pending = True
+            QTimer.singleShot(100, self.retry_return)
         except (OSError, ValueError, AttributeError):
             pass
+
+    def retry_return(self):
+        self.retry_pending = False
+        self.check_return()
 
     def finish(self):
         if not self.exiting:

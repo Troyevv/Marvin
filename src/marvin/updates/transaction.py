@@ -22,7 +22,7 @@ from PySide6.QtCore import QCoreApplication, QLockFile
 from marvin.core.config import prepare_profile
 from marvin.core.storage import SCHEMAS, Store, invalidate_restored_jobs, snapshot
 from marvin.ui import startup_trace
-from .result import diagnostic, error_code
+from .result import diagnostic, error_code, safe_blockers
 from .feed import MANIFEST, UpdateError, check_space, digest, signed_release
 
 LOCAL = Path(os.environ.get("LOCALAPPDATA", Path.home()))
@@ -405,6 +405,32 @@ def previous_package():
     return path, info
 
 
+def remove_preparation(other):
+    if len(other.name) != 32 or not other.is_dir():
+        return
+    ordinary(other)
+    if (other / "profile").exists():
+        return
+    if (other / "rolled-back").exists():
+        # The restored runtime can prepare again before the old coordinator
+        # exits. Keep the marker until its private runner can be removed.
+        runner = other / "runner"
+        if runner.exists():
+            ordinary(runner)
+            if any(p.info["exe"] and Path(p.info["exe"]).is_relative_to(runner)
+                   for p in psutil.process_iter(["exe"])):
+                return
+            try:
+                shutil.rmtree(runner)
+            except PermissionError as error:
+                if getattr(error, "winerror", None) in {5, 32, 33}:
+                    return
+                raise
+    elif not (other / "preparing").exists():
+        return
+    shutil.rmtree(other)
+
+
 def prepare(release, port):
     prepare_profile(WORK)
     with exclusive(WORK / "install.lock"):
@@ -412,9 +438,7 @@ def prepare(release, port):
             raise UpdateError("Сначала завершите восстановление")
         cleanup_retired()
         for other in WORK.iterdir():
-            if (other.is_dir() and len(other.name) == 32 and not (other / "profile").exists()
-                    and ((other / "preparing").exists() or (other / "rolled-back").exists())):
-                shutil.rmtree(other)
+            remove_preparation(other)
         previous, old = previous_package()
         check_space(WORK, size(PROFILE, profile=True) * 2 + release.unpacked + size(CURRENT))
         txn = WORK / uuid.uuid4().hex
@@ -436,10 +460,31 @@ def prepare(release, port):
             raise
 
 
+class AcceptanceBusy(UpdateError):
+    pass
+
+
+@contextmanager
+def exclude_acceptance():
+    from marvin.pr_testing import session
+
+    if not session.ROOT.exists():
+        prepare_profile(session.ROOT)
+    lock = QLockFile(str(session.ROOT / "session.lock"))
+    lock.setStaleLockTime(0)
+    if session.ACTIVE.exists() or not lock.tryLock(0):
+        raise AcceptanceBusy("открыта или завершается приёмка PR")
+    try:
+        yield
+    finally:
+        lock.unlock()
+
+
 def begin(txn, state):
-    with exclusive(WORK / "entry.lock", 45000), exclusive(WORK / "install.lock"):
+    with exclusive(WORK / "entry.lock", 45000), exclude_acceptance(), exclusive(WORK / "install.lock"):
         if JOURNAL.exists():
             raise UpdateError("Обновление уже выполняется")
+        state["members"] = participants(state)
         startup_trace.begin_update()
         startup_trace.mark("update.handoff")
         write(JOURNAL, state)
@@ -631,6 +676,7 @@ def current_version():
 def operation(txn, state, phase, outcome):
     return dict(id=txn.name, previous=state["old"]["version"], target=state["new"].get("version"),
                 channel=state["new"].get("channel"), phase=phase, outcome=outcome, time=time.time(),
+                blockers=safe_blockers(state.get("blockers")),
                 stores=state.get("stores", []), running=state.get("running", []), code=state.get("failure_code", ""))
 
 
@@ -711,6 +757,74 @@ def lock_profile():
     return exclusive(PROFILE / "runtime.lock", 45000)
 
 
+IMAGES = {"runtime": "python/python.exe", "panel": "python/pythonw.exe", "launcher": "Marvin.exe"}
+
+
+def participants(state):
+    members = {"runtime": [state["owner"], state["started"]]}
+    for role, pid in (("launcher", os.getppid()), ("panel", state.get("panel"))):
+        if pid:
+            try:
+                members[role] = [pid, psutil.Process(pid).create_time()]
+            except psutil.Error:
+                pass  # The final image scan is independent of this snapshot.
+    return members
+
+
+def verified(role, pair):
+    from marvin.pr_testing.session import _launch_identity
+
+    try:
+        proc = psutil.Process(pair[0])
+        if (proc.create_time() == pair[1] and Path(proc.exe()).resolve() == CURRENT / IMAGES[role]
+                and _launch_identity(proc.pid) == _launch_identity(os.getpid()) and proc.is_running()):
+            return proc
+    except (psutil.Error, OSError):
+        pass
+    return None
+
+
+class ProcessBlocker(UpdateError):
+    def __init__(self, blockers):
+        super().__init__("Процессы установленной версии ещё работают. Перезапуск отложен.")
+        self.blockers = blockers
+
+
+def current_blockers(members, expired=False):
+    blockers = []
+    # psutil caches Process objects (including image paths) across scans.
+    psutil.process_iter.cache_clear()
+    for proc in psutil.process_iter(["exe", "create_time"], ad_value=None):
+        image = proc.info["exe"]
+        if not image:
+            continue
+        path = Path(image)
+        if not path.is_relative_to(CURRENT):
+            if "~" not in image or not (path := path.resolve()).is_relative_to(CURRENT):
+                continue
+        pair = [proc.pid, proc.info["create_time"]]
+        role = next((name for name, saved in members.items()
+                     if saved == pair and name in IMAGES and verified(name, saved)), "unknown")
+        relative = path.relative_to(CURRENT).as_posix()
+        blockers.append(dict(reason="current_busy", role=role, pid=proc.pid, started=pair[1],
+                             exe=relative, expired=expired))
+        if len(blockers) == 8:
+            break
+    return blockers
+
+
+def wait_for_exit(members):
+    deadline = time.monotonic() + 45
+    while True:
+        expired = time.monotonic() >= deadline
+        blockers = current_blockers(members, expired)
+        if not blockers:
+            return
+        if expired or any(item["role"] == "unknown" for item in blockers):
+            raise ProcessBlocker(blockers)
+        time.sleep(.15)
+
+
 def execute(txn, state):
     root = txn / "runner"
     release = signed_release((CACHE / MANIFEST).read_bytes(), (CACHE / (MANIFEST + ".sig")).read_bytes(),
@@ -720,12 +834,14 @@ def execute(txn, state):
     package = CACHE / release.filename
     if package.stat().st_size != release.size or digest(package) != release.sha256:
         raise UpdateError("Повреждён пакет перед установкой")
-    try:
-        owner = psutil.Process(state["owner"])
-        if owner.create_time() == state["started"]:
+    members = state["members"]
+    if owner := verified("runtime", members["runtime"]):
+        try:
             owner.wait(90)
-    except psutil.NoSuchProcess:
-        pass
+        except psutil.NoSuchProcess:
+            pass
+        except psutil.TimeoutExpired as exc:
+            raise ProcessBlocker(current_blockers(members, True)) from exc
     if not (txn / "stopped").is_file() or read(txn / "stopped").get("nonce") != state["nonce"]:
         raise UpdateError("Старая версия не подтвердила завершение задач. Пакет не применён.")
     with lock_profile():
@@ -737,20 +853,17 @@ def execute(txn, state):
         original = inventory(PROFILE)
         verify_stage(txn / "stage", original)
         write(txn / "profile-inventory.json", original)
-    # All packaged entry points consult the journal before acquiring runtime.lock.
-    # A legacy ZIP can still take the old lock. Verify ownership again before swap.
-    deadline = time.monotonic() + 45
-    while any(p.info["exe"] and Path(p.info["exe"]).is_relative_to(CURRENT)
-              for p in psutil.process_iter(["exe"], ad_value=None)):
-        if time.monotonic() > deadline:
-            raise UpdateError("Старая версия ещё выполняет задачу")
-        time.sleep(.15)
-    record("apply")
+    wait_for_exit(members)
     with locked_package(package):
         if digest(package) != release.sha256:
             raise UpdateError("Пакет изменён перед применением")
         validate_package(package, release)
         archive_updater(package, txn / "new-update.exe")
+        # Validation can take seconds. Scan again before committing to apply,
+        # including unrelated executables that appeared during validation.
+        if blockers := current_blockers(members):
+            raise ProcessBlocker(blockers)
+        record("apply")
         apply(txn / "new-update.exe", package)
     replace_engine(txn / "new-update.exe")
     if current_version() != release.version:
@@ -832,13 +945,10 @@ def finish_commit(txn, state):
     JOURNAL.unlink()
 
 
-def record_error(error, phase):
-    import traceback
-    frames = traceback.extract_tb(error.__traceback__)
+def record_error(error, phase, operation_id=None):
     write(WORK / "error.json", dict(
-        message=str(error), phase=phase, stage=_stage[0], winerror=getattr(error, "winerror", None),
-        operation=getattr(error, "funcname", None),
-        frames=[f"{Path(f.filename).name}:{f.name}:{f.lineno}" for f in frames],
+        phase=phase, stage=_stage[0], operation=operation_id, code=error_code(error),
+        blockers=safe_blockers(getattr(error, "blockers", None)),
     ))
 
 
@@ -880,7 +990,8 @@ def worker():
             state["failure_code"] = error_code(error)
             if _stage[0] == "migrate":
                 state["failure_phase"] = "migrate"
-            record_error(error, state["phase"])
+            state["blockers"] = safe_blockers(getattr(error, "blockers", None))
+            record_error(error, read(JOURNAL)["phase"], txn.name)
             if read(JOURNAL)["phase"] == "commit":
                 raise
         if PROFILE.exists():
@@ -917,13 +1028,13 @@ if __name__ == "__main__":
         try:
             worker()
         except Exception as error:
-            record_error(error, "recovery")
             from marvin._windows_launcher import show_error
             try:
                 journal = read(JOURNAL)
                 op = operation(WORK / journal["id"], journal, journal["phase"], "unknown")
             except (OSError, KeyError, TypeError, ValueError):
                 op = dict(outcome="unknown", time=time.time())
+            record_error(error, "recovery", op.get("id"))
             op["code"] = error_code(error)
             report = diagnostic(op, "Откройте «Восстановление Marvin» из меню «Пуск».")
             show_error("Не удалось завершить восстановление Marvin.\n"

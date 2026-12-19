@@ -54,14 +54,21 @@ DENSE = [
 
 
 def build(root, version, revision):
-    index = VERSIONS.index(version)
+    versions = VERSIONS + ["v0.1.143", "v0.1.146"]
+    index = versions.index(version)
     history, previous = {}, None
-    for earlier in VERSIONS[:index]:
+    for earlier in versions[:index]:
         raw = (root / earlier / notes.ASSET).read_bytes()
         previous = notes.document(notes.decode(raw), "marvin", earlier)
         history[earlier] = notes.checksum(raw)
-    fragments = ITEMS[:index+1] + (DENSE if index >= 3 else [])
-    dates = {tag: f"2026-11-{20+n:02}" for n, tag in enumerate(VERSIONS[:index+1])}
+    items = ITEMS + [
+        fixture("core", "legacy", "important", "Возврат к рабочей версии после приёмки",
+                "Перед обновлением закройте окно завершённой проверки PR."),
+        fixture("core", "return", "fixed", "Окно приёмки закрывается после возврата",
+                "После сохранения оценок подготовленную версию можно установить перезапуском."),
+    ]
+    fragments = items[:index+1] + (DENSE if index >= 3 else [])
+    dates = {tag: f"2026-11-{20+n:02}" for n, tag in enumerate(versions[:index+1])}
     doc = notes.assemble("marvin", version, revision, fragments, history, previous, dates)
     path = root / version / notes.ASSET
     path.parent.mkdir(exist_ok=True, parents=True)
