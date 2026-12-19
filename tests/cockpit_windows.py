@@ -463,7 +463,7 @@ def exercise(root, profile_name, mode, output):
                 includes normal product timers, IPC, collector and native probes;
                 it does not estimate game frame time, GPU load, or a base delta.
                 """
-                if (profile_name, mode) != ("covas", "borderless"):
+                if (profile_name, mode) not in (("covas", "borderless"), ("marvin","windowed")):
                     return
                 assert expected(), f"Wrong state before CPU/RSS sample: {state}"
                 time.sleep(.6)  # Finite reveal motion has settled.
@@ -620,7 +620,7 @@ def exercise(root, profile_name, mode, output):
             until(lambda: not notice(), 15)
             assert not named(" · Command")
             trace("route_expired_with_game_foreground")
-            if (profile_name, mode) == ("covas", "borderless"):
+            if (profile_name, mode) in (("covas", "borderless"), ("marvin","windowed")):
                 plan["Route"][1].update(StarSystem="Altair", SystemAddress=4, StarPos=[1, 4, 2])
                 append_game(plan)
                 window = until(notice, 3)
