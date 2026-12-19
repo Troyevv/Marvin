@@ -673,6 +673,12 @@ jobs:
           Write-Host "Image=$env:ImageOS version=$env:ImageVersion arch=$env:RUNNER_ARCH"
           uv --version
       - run: uv sync --locked --python 3.12.14
+      - name: Capture Gaming in the native Windows panel
+        if: hashFiles('Marvin исходники/tests/test_gaming_ui.py') != ''
+        run: |
+          $env:GAMING_FRAMES = "$env:RUNNER_TEMP/desktop/dpi/gaming"
+          New-Item -ItemType Directory -Force $env:GAMING_FRAMES
+          uv run --no-sync python tests/test_gaming_ui.py
       - name: Capture Windows DPI samples
         if: success() || failure()
         env:

@@ -1,0 +1,587 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls.Basic
+import QtQuick.Dialogs
+import "."
+
+ColumnLayout {
+    id: page
+    objectName: "gamingPage"
+    spacing: 11
+    readonly property bool narrow: width < 530
+    readonly property var mod: shell.modules.find(m => m.name === "gaming") || ({})
+    readonly property bool running: mod.state === "running" && !mod.paused
+    readonly property bool allowed: running && panel.grants.some(g => g.name === "gaming_read" && g.enabled)
+    readonly property bool shown: visible && Window.window?.visible && Window.window.visibility !== Window.Minimized
+    property int tab: 0
+    property int group: 0
+    property int currentPage: 0
+    property int record: -1
+    property string gameId: ""
+    property string sourceId: ""
+    property string viewId: ""
+    property string pinned: ""
+    property string ticket: ""
+    property string action: ""
+    property string notice: ""
+    property bool warning: false
+    property var dataSet: ({})
+    property var filterBy: null
+    property bool editing: false
+    property bool confirming: false
+    readonly property var game: dataSet.game || ({})
+    readonly property var source: dataSet.source || ({})
+    readonly property var job: dataSet.import || ({})
+    readonly property var view: dataSet.view || ({})
+    readonly property var stats: dataSet.sections?.[0]
+    readonly property var focusSection: dataSet.sections?.[1]
+    readonly property bool connected: !!source.source_id
+    readonly property bool activeJob: source.state === "indexing"
+    readonly property bool supported: game.profile_state === "available"
+    readonly property bool hasData: !!dataSet.ref
+    readonly property bool stale: hasData && (dataSet.freshness !== "latest_known" || dataSet.ref.snapshot_id !== dataSet.latest_snapshot?.snapshot_id)
+    readonly property var budgets: [
+        ["compressed","Вход GZIP",256,64,512,"МиБ"],
+        ["expanded","Распакованный поток",1536,256,3072,"МиБ"],
+        ["memory","Память исполнителя",256,128,512,"МиБ"],
+        ["timeout","Время разбора",60,15,180,"с"]
+    ]
+    readonly property var messages: ({
+        incomplete: "Запись не завершена", waiting_for_save: "Ожидание сохранения",
+        unsupported_version: "Формат сохранения не поддерживается", resource_limit: "Достигнут предел обработки",
+        budget_invalid: "Восстановите бюджет обработки", cancelled: "Импорт отменён",
+        source_unavailable: "Источник недоступен", permission_denied: "Доступ отозван",
+        queue_full: "Очередь задач заполнена", paused: "Автообновление приостановлено",
+        ready: "Снимок готов", error: "Ошибка импорта", waiting: "Ожидание снимка",
+        unavailable: "Источник недоступен", indexing: "Разбор сохранения"
+    })
+    function showValue(v) {
+        if (v === null || v === undefined) return "Не указано"
+        if (typeof v === "boolean") return v ? "Да" : "Нет"
+        return typeof v === "number" ? v.toLocaleString(Qt.locale("ru_RU"), "f", 0) : String(v)
+    }
+    function issue(verb, extra) {
+        if (!allowed || (ticket && action !== "read")) return
+        action = verb
+        const args = Object.assign({game_id:gameId, source_id:sourceId}, extra || {})
+        ticket = panel.gamingRequest(verb, args)
+    }
+    function refresh() {
+        if (!shown || !allowed) return
+        issue("read", {group:group, tab:tab, view_id:viewId, page:currentPage, search:search.text,
+                       snapshot_id:tab === 1 ? pinned : "", condition:filterBy})
+    }
+    function resetRows() {
+        record = -1
+        currentPage = 0
+        pinned = ""
+        filterBy = null
+        search.clear()
+    }
+    function selectGame(key, sid) {
+        gameId = key
+        sourceId = sid || ""
+        dataSet = {}
+        viewId = ""
+        editing = confirming = false
+        notice = ""
+        resetRows()
+        refresh()
+    }
+    function switchTab(index) {
+        tab = index
+        record = -1
+        confirming = false
+        notice = ""
+        refresh()
+    }
+    function saveLimits() {
+        const limits = {}
+        for (let i=0; i<budgets.length; ++i) {
+            const input = inputs.itemAt(i).input
+            if (!input.acceptableInput) {
+                notice = "Проверьте пределы поля «" + budgets[i][1] + "»."
+                warning = true
+                input.forceActiveFocus()
+                return
+            }
+            limits[budgets[i][0]] = Number(input.text)
+        }
+        issue("budget", {budget:limits})
+    }
+    onAllowedChanged: {
+        if (!allowed) {
+            dataSet = {}
+            ticket = ""
+            notice = ""
+            sourceId = pinned = ""
+        } else Qt.callLater(refresh)
+    }
+    onShownChanged: if (shown) Qt.callLater(refresh)
+    Component.onCompleted: Qt.callLater(refresh)
+    Timer {
+        running: page.shown && page.allowed && !page.ticket
+        interval: page.activeJob ? 550 : 3000
+        repeat: true
+        onTriggered: page.refresh()
+    }
+    Timer { id: typing; interval: 220; onTriggered: page.refresh() }
+    Connections {
+        target: panel
+        function onGamingResult(id, result) {
+            if (id !== page.ticket || !page.allowed) return
+            page.ticket = ""
+            if (result.error) {
+                page.notice = result.error
+                page.warning = true
+                if (page.action === "read") {
+                    page.dataSet = {}
+                    page.pinned = ""
+                    page.currentPage = 0
+                }
+                return
+            }
+            if (page.action === "read") {
+                if (JSON.stringify(page.dataSet) !== JSON.stringify(result))
+                    page.dataSet = result
+                page.gameId = result.game?.game_id || ""
+                page.sourceId = result.source?.source_id || ""
+                if (page.tab === 1 && result.ref) {
+                    page.pinned = result.ref.snapshot_id
+                    page.viewId = result.view.view_id
+                }
+                return
+            }
+            page.warning = false
+            page.notice = ({budget: "Бюджет сохранён для следующего импорта.", allow:"Каталог разрешён.",
+                revoke:"Доступ отозван.", cancel:"Запрошена отмена.", install:"Установка проверена."})[page.action]
+                || ({unchanged:"Изменений файлов нет", waiting_for_save:"Ожидание сохранения",
+                     queued:"Импорт в очереди", already_running:"Задание выполняется", deferred:"Обработка отложена"})[result.disposition] || ""
+            if (page.action === "allow" || page.action === "revoke") {
+                page.sourceId = result.source_id || ""
+                page.dataSet = {}
+                page.resetRows()
+                page.confirming = page.editing = false
+            }
+            page.refresh()
+        }
+    }
+    component Note: Txt { Layout.fillWidth: true; size: 12; color: Theme.muted }
+    component Title: Txt { Layout.fillWidth: true; size: 15; strong: true }
+    component Box: Card { Layout.fillWidth: true; pad: 13; radius: 9; spacing: 8; border.width: 0 }
+    component Action: MarvinButton { typeSize: 13; implicitHeight: 34; enabled: !page.ticket || page.action === "read" }
+    component Rule: Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
+    RowLayout {
+        Layout.fillWidth: true
+        Action { text: "Модули"; glyph:"caret-left"; variant:"link"; onClicked: shell.go("modules","") }
+        Note { text: "/    Gaming" }
+        Action {
+            visible: !page.running
+            text: page.mod.paused ? "Продолжить" : "Включить модуль"
+            selected: true
+            onClicked: page.mod.paused ? panel.pauseModule("gaming", true) : panel.module("gaming", true)
+        }
+    }
+    GridLayout {
+        Layout.fillWidth: true
+        columns: page.narrow ? 1 : 2
+        RowLayout {
+            Tile { glyph: "gaming"; implicitWidth: 34; implicitHeight: 34 }
+            Title { text: "Marvin Gaming"; size: page.narrow ? 20 : 25 }
+        }
+        Note { Layout.alignment: Qt.AlignRight; horizontalAlignment: Text.AlignRight
+            text: page.dataSet.running?.length ? "Активная игра · " + page.dataSet.running.join(", ") : "" }
+    }
+    Box {
+        visible: !page.allowed
+        Title { text: page.running ? "Разрешение Gaming" : "Gaming выключен" }
+        Note { text: "Разрешите чтение через MCP. Каталоги сохранений и удалённая сверка подключаются отдельно." }
+        GrantRow { Layout.fillWidth: true; grantName: "gaming_read"; visible: page.running }
+    }
+    Tabs {
+        id: tabs
+        visible: page.allowed
+        Layout.fillWidth: true
+        labels: ["Обзор","Данные","Источники"]
+        selected: page.tab
+        tabHeight: 36
+        onPick: index => page.switchTab(index)
+        Keys.onLeftPressed: page.switchTab((page.tab+2)%3)
+        Keys.onRightPressed: page.switchTab((page.tab+1)%3)
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Home || event.key === Qt.Key_End) {
+                page.switchTab(event.key === Qt.Key_Home ? 0 : 2)
+                event.accepted = true
+            }
+        }
+    }
+    Note { visible: !!page.notice; text: page.notice; color: page.warning ? Theme.danger : Theme.green }
+    Note { visible: !!page.dataSet.invalid_profiles; color: Theme.amber
+        text: "Не удалось загрузить профили (" + (page.dataSet.invalid_profiles || 0) + "). Проверьте версию и формат." }
+    RowLayout {
+        visible: page.allowed
+        Layout.fillWidth: true
+        Title { text: page.dataSet.items ? "Обнаруженные игры" : "Получаем список игр…" }
+        Action { visible: page.group > 0; text: "Назад"; onClicked: { page.group--; page.selectGame("") } }
+        Action { visible: page.dataSet.total > (page.group+1)*3; text:"Ещё"; onClicked: { page.group++; page.selectGame("") } }
+    }
+    GridLayout {
+        Layout.fillWidth: true
+        columns: page.narrow ? 1 : 3
+        columnSpacing: 7; rowSpacing: 5
+        uniformCellWidths: true
+        Repeater {
+            model: page.dataSet.items || []
+            Button {
+                id: gameButton
+                required property var modelData
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                implicitHeight: Math.max(page.narrow ? 44 : 56, gameInfo.implicitHeight+12)
+                hoverEnabled: true
+                Accessible.name: modelData.title
+                checked: modelData.game_id === page.gameId
+                onClicked: page.selectGame(modelData.game_id)
+                background: Rectangle {
+                    radius: 6
+                    color: gameButton.down ? Theme.pressed : gameButton.hovered ? Theme.hover : gameButton.checked ? Theme.selected : Theme.surface
+                    border.color: gameButton.checked || gameButton.visualFocus ? Theme.blue : Theme.border
+                    border.width: gameButton.visualFocus ? 2 : 1
+                    Behavior on color { ColorAnimation { duration: Theme.motion(gameButton) } }
+                }
+                contentItem: RowLayout {
+                    spacing: 8
+                    Rectangle {
+                        Layout.preferredWidth: 52; Layout.preferredHeight: 31
+                        radius: 4; color: Theme.raised
+                        Glyph { anchors.centerIn: parent; symbol: "gaming"; color: Theme.blue }
+                        Image { anchors.fill: parent; asynchronous: true; source: gameButton.modelData.cover || ""; fillMode: Image.PreserveAspectCrop; clip: true }
+                    }
+                    ColumnLayout {
+                        id: gameInfo
+                        spacing: 2; Layout.fillWidth: true
+                        Title { text: gameButton.modelData.title; size: 13 }
+                        Note { text: gameButton.modelData.running ? "Запущена" : !gameButton.modelData.installed ? "Профиль доступен" :
+                                gameButton.modelData.profile_state === "missing" ? "Обнаружена · без профиля" : "Установлена"
+                            size: 11; color: gameButton.modelData.running ? Theme.green : Theme.muted }
+                    }
+                }
+            }
+        }
+    }
+    Box {
+        visible: !!page.game.game_id
+        GridLayout {
+            columns: page.narrow ? 1 : 2; Layout.fillWidth: true
+            ColumnLayout {
+                Layout.fillWidth: true; spacing: 2
+                Note { text: "Источник данных"; size: 11 }
+                Title { text: page.source.label || (page.supported ? "Сохранения " + page.game.title : "Профиль не подключён"); size: 14 }
+            }
+            Action {
+                visible: page.supported
+                selected: !page.connected
+                text: !page.connected ? "Разрешить доступ" : page.activeJob ? "Отменить" : "Проверить обновление"
+                onClicked: !page.connected ? page.switchTab(2) : page.issue(page.activeJob ? "cancel":"refresh")
+            }
+        }
+        Choice {
+            visible: (page.dataSet.sources?.length || 0) > 1
+            Layout.fillWidth: true; Layout.minimumWidth: 0
+            model: (page.dataSet.sources || []).map(s=>s.folder)
+            currentIndex: (page.dataSet.sources || []).findIndex(s=>s.id === page.sourceId)
+            onActivated: i => page.selectGame(page.gameId,page.dataSet.sources[i].id)
+        }
+        GridLayout {
+            Layout.fillWidth: true; columns: page.narrow ? 1 : 2; columnSpacing: 14
+            Txt {
+                size: 12
+                text: "●  " + (!page.supported ? "Профиль отсутствует" : !page.connected ? "Нужно разрешение" :
+                    page.messages[page.job.reason] || page.messages[page.source.state] || "Ожидание")
+                color: page.source.state === "error" ? Theme.danger : page.source.state === "ready" ? Theme.green : Theme.amber
+            }
+            Note {
+                text: page.hasData ? "Сохранено " + Theme.observationTime(page.dataSet.ref.saved_at) +
+                    (page.stale ? " · предыдущий снимок" : " · последний доступный сейв") : ""
+            }
+        }
+        Note { visible: page.activeJob; text: page.job.progress_percent == null ? "Подготовка входа…" : page.job.progress_percent + "% · Потоковый разбор" }
+        Rectangle {
+            visible: page.activeJob && page.job.progress_percent != null
+            Layout.fillWidth: true; implicitHeight: 6; radius: 3; color: Theme.raised
+            Rectangle { width: parent.width*(page.job.progress_percent || 0)/100; height: 6; radius: 3; color: Theme.blue }
+        }
+        Note { visible: page.dataSet.ref?.completeness === "partial"; text: "Снимок неполный. Для части полей нет подтверждённых данных."; color:Theme.amber }
+    }
+    ColumnLayout {
+        visible: !!page.game.game_id && page.tab === 0
+        Layout.fillWidth: true; spacing: 9
+        RowLayout {
+            Layout.fillWidth: true
+            Title { text: "Игровое состояние"; size: 20 }
+            Note { horizontalAlignment: Text.AlignRight; text: page.dataSet.ref?.game_version || "" }
+        }
+        Note {
+            visible: !page.hasData
+            text: !page.supported ? "Установка обнаружена. Для чтения сохранений нужен профиль с поддерживаемым декодером." :
+                !page.connected ? "Разрешите каталог сохранений один раз, чтобы Marvin мог обновлять снимок автоматически." :
+                "После первого успешного импорта здесь появятся показатели игры."
+        }
+        GridLayout {
+            Layout.fillWidth: true; columns: page.narrow ? 2 : 4; uniformCellWidths: true; columnSpacing: 7
+            Repeater {
+                model: page.stats?.view.fields || []
+                Box {
+                    required property int index
+                    required property var modelData
+                    border.width: 1; pad: 10; spacing: 2
+                    Note { text: modelData.label + (modelData.unit ? ", " + modelData.unit : "") }
+                    Title { text: page.showValue(page.stats?.rows[0]?.[index]); size: Math.min(26, Math.max(16, page.width*.026))
+                        fontSizeMode: Text.HorizontalFit; minimumPixelSize: 13 }
+                }
+            }
+        }
+        GridLayout {
+            Layout.fillWidth: true; columns: page.narrow ? 1 : 2; columnSpacing: 8
+            Box {
+                visible: !!page.focusSection
+                Layout.fillHeight: true; Layout.preferredWidth: 230
+                Title { text: page.focusSection?.view.title || "" }
+                Note { visible: !page.focusSection?.rows.length; text: "Нет сведений" }
+                Repeater {
+                    model: page.focusSection?.rows[0] || []
+                    Note { required property int index; required property var modelData
+                        color: index ? Theme.muted : Theme.text; size: index ? 12 : 14
+                        text: (index ? page.focusSection.view.fields[index].label+" · " : "") + page.showValue(modelData) }
+                }
+                Item { Layout.fillHeight: true }
+            }
+            Box {
+                Layout.preferredWidth: 200
+                Title { text: "Возможности" }
+                Repeater {
+                    model: ["Снимки","Живая телеметрия","Игровые команды"]
+                    ColumnLayout {
+                        required property int index; required property string modelData
+                        Layout.fillWidth: true
+                        Rule {}
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Note { text: modelData; color: Theme.text }
+                            Note { text: index ? "Недоступны" : !page.supported ? "Профиль недоступен" : page.connected ? "Доступно" : "Нужно разрешение"
+                                color: index ? Theme.muted : Theme.blue; horizontalAlignment: Text.AlignRight }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Box {
+        visible: page.tab === 1 && !!page.game.game_id
+        RowLayout {
+            Layout.fillWidth: true
+            Title { text: "Данные снимка"; size: 20 }
+            Action { visible: page.stale && !page.activeJob; text: "К свежим данным"; onClicked: { page.resetRows(); page.refresh() } }
+        }
+        Note { visible: !page.hasData; text: "Представления появятся после первого успешно разобранного снимка." }
+        GridLayout {
+            visible: page.hasData
+            columns: page.narrow ? 2 : 3; Layout.fillWidth: true; columnSpacing: 6
+            Choice {
+                objectName: "gamingView"
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                Accessible.name: "Представление"
+                model: (page.dataSet.views || []).map(v=>v.title)
+                currentIndex: (page.dataSet.views || []).findIndex(v=>v.id===page.viewId)
+                onActivated: i=>{ page.viewId = page.dataSet.views[i].id; page.resetRows(); page.refresh() }
+            }
+            Entry {
+                id: search
+                objectName: "gamingSearch"
+                Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.columnSpan: page.narrow ? 2 : 1
+                Layout.row: page.narrow ? 1 : 0; Layout.column: page.narrow ? 0 : 1
+                placeholderText: "Поиск по названию или коду"; maximumLength: 128
+                onTextEdited: { page.currentPage = 0; page.record = -1; typing.restart() }
+            }
+            Choice {
+                objectName: "gamingFilter"
+                Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.row: 0; Layout.column: page.narrow ? 1 : 2
+                Accessible.name: "Фильтр"
+                model: ["Все записи"].concat((page.dataSet.choices || []).map(c=>c.label+" · "+page.showValue(c.value)))
+                currentIndex: page.filterBy ? (page.dataSet.choices || []).findIndex(c=>c.field===page.filterBy.field && c.value===page.filterBy.value)+1 : 0
+                onActivated: i=>{
+                    const c = page.dataSet.choices[i-1]
+                    page.filterBy = i ? {field:c.field, op:"eq", value:c.value} : null
+                    page.currentPage = 0
+                    page.record = -1
+                    page.refresh()
+                }
+            }
+        }
+        ColumnLayout {
+            visible: page.hasData
+            Layout.fillWidth: true
+            spacing: 6
+            RowLayout {
+                Layout.fillWidth: true; uniformCellSizes: true
+                Repeater {
+                    model: (page.view.fields || []).slice(0,3)
+                    Note { required property var modelData; required property int index
+                        size: 11; text: modelData.label + (modelData.unit ? ", " + modelData.unit : "")
+                        horizontalAlignment: index === 2 ? Text.AlignRight : Text.AlignLeft }
+                }
+            }
+            Rule {}
+            Repeater {
+                model: page.dataSet.rows || []
+                ColumnLayout {
+                    id: recordLine
+                    required property var modelData; required property int index
+                    Layout.fillWidth: true
+                    RowLayout {
+                        Layout.fillWidth: true; uniformCellSizes: true
+                        Button {
+                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                            objectName: "gamingRow" + recordLine.index
+                            text: page.showValue(recordLine.modelData[0] ?? recordLine.modelData[1])
+                            background: Rectangle { radius: 5; color: parent.hovered || parent.visualFocus ? Theme.hover : "transparent" }
+                            contentItem: Txt { text: parent.text; color: Theme.blue; size: 13; wrapMode: Text.WrapAnywhere }
+                            onClicked: { page.record = recordLine.index; closeRecord.forceActiveFocus() }
+                        }
+                        Repeater {
+                            model: recordLine.modelData.slice(1,3)
+                            Note { required property var modelData; required property int index
+                                text: page.showValue(modelData); color: Theme.text; size: 13
+                                horizontalAlignment: index === 1 ? Text.AlignRight : Text.AlignLeft }
+                        }
+                    }
+                    Rule {}
+                }
+            }
+            Note { visible: !page.dataSet.matches; text: "По фильтру ничего не найдено" }
+            RowLayout {
+                Layout.fillWidth: true
+                Note { text: page.dataSet.matches ? (page.currentPage*4+1)+"–"+Math.min(page.currentPage*4+4,page.dataSet.matches)+" из "+page.dataSet.matches : "0 записей" }
+                Action { text:"Назад"; enabled: page.currentPage>0; onClicked: { page.record=-1; page.currentPage--; page.refresh() } }
+                Action { text:"Далее"; enabled: (page.currentPage+1)*4<page.dataSet.matches; onClicked: { page.record=-1; page.currentPage++; page.refresh() } }
+            }
+        }
+    }
+    Box {
+        visible: page.tab === 1 && page.record >= 0 && !!page.dataSet.rows?.[page.record]
+        border.width: 1
+        RowLayout {
+            Layout.fillWidth: true
+            Title { text: "Подробности записи" }
+            Action { id: closeRecord; text:"Закрыть"; onClicked: page.record = -1 }
+        }
+        Repeater {
+            model: page.record >= 0 ? (page.view.fields || []) : []
+            RowLayout {
+                required property int index; required property var modelData
+                Layout.fillWidth: true
+                Note { text: modelData.label }
+                Note { color: Theme.text; text: page.showValue(page.dataSet.rows?.[page.record]?.[index]) + (modelData.unit ? " " + modelData.unit : "") }
+            }
+        }
+    }
+    FolderDialog {
+        id: picker
+        property bool installation: false
+        title: installation ? "Папка установленной игры" : "Разрешить чтение сохранений в каталоге"
+        onAccepted: page.issue(installation ? "install":"allow", {folder:selectedFolder.toString()})
+    }
+    Box {
+        visible: page.tab === 2 && !!page.game.game_id
+        Title { text: "Источники"; size: 20 }
+        SettingRow {
+            Layout.fillWidth: true; title:"Обнаружение игры"; titleSize: 14; descriptionSize: 12
+            description: page.game.running ? "Запущена" : page.game.installed ? "Установлена" : "Установка не найдена"
+            Action { visible: page.supported; text:"Указать папку игры"; onClicked: { picker.installation = true; picker.open() } }
+        }
+        Rule {}
+        Title { text: "Каталог сохранений"; size: 14 }
+        Note { text: page.dataSet.folder || (page.supported ? "Выберите папку. Чтение ограничено сохранениями этой игры." : "Профиль отсутствует.") }
+        Repeater {
+            model: (page.dataSet.folders || []).filter(p=>!(page.dataSet.sources || []).some(s=>s.folder===p))
+            GridLayout {
+                required property string modelData
+                Layout.fillWidth: true; columns: page.narrow ? 1 : 2
+                Note { text: modelData }
+                Action { text:"Разрешить доступ"; selected: true; onClicked: page.issue("allow",{folder:modelData}) }
+            }
+        }
+        Flow {
+            Layout.fillWidth: true; spacing: 6
+            Action { visible: page.supported; text: page.connected ? "Добавить каталог" : "Выбрать каталог"
+                onClicked: { picker.installation = false; picker.open() } }
+            Action { visible: page.connected; variant:"danger"; text: "Отозвать доступ"; onClicked: page.confirming = true }
+        }
+        Note { visible: page.confirming; text:"Остановить импорт и удалить снимки этого каталога из Marvin? Сохранения игры останутся на месте." }
+        RowLayout {
+            visible: page.confirming
+            Action { text:"Отозвать"; variant:"danger"; onClicked: page.issue("revoke") }
+            Action { text:"Не отзывать"; onClicked: page.confirming = false }
+        }
+        ColumnLayout {
+            Layout.fillWidth: true; visible: page.connected; spacing: 10
+            Rule {}
+            SettingRow {
+                Layout.fillWidth: true; title:"Автоматическое обновление"; titleSize:14; descriptionSize:12
+                description:"Разбор после завершения записи"
+                Switcher { label:"Автоматическое обновление"; checked: !!page.dataSet.automatic
+                    onClicked: page.issue("automatic",{enabled:!page.dataSet.automatic}) }
+            }
+            SettingRow {
+                Layout.fillWidth: true; title:"Удалённая сверка"; titleSize:14; descriptionSize:12
+                description:"Разрешить запрос обновления через MCP"
+                Switcher { label:"Удалённая сверка"; checked: !!page.dataSet.remote
+                    onClicked: page.issue("remote",{enabled:!page.dataSet.remote}) }
+            }
+            Rule {}
+            Action {
+                objectName:"gamingBudget"; text:"Бюджет обработки"; variant:"link"
+                glyph: page.editing ? "caret-down":"caret-right"
+                onClicked: page.editing = !page.editing
+            }
+            GridLayout {
+                visible: page.editing; Layout.fillWidth: true
+                columns: page.narrow ? 1 : 2; columnSpacing: 9; rowSpacing: 8
+                Repeater {
+                    id: inputs
+                    model: page.budgets
+                    ColumnLayout {
+                        required property var modelData
+                        property alias input: editor
+                        Layout.fillWidth: true
+                        Title { text: modelData[1]+", "+modelData[5]; size: 14 }
+                        Entry {
+                            id: editor
+                            objectName:"gamingLimit"+modelData[0]
+                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                            Accessible.name: modelData[1]
+                            text: String(page.dataSet.budget?.[modelData[0]] ?? modelData[2])
+                            color: acceptableInput ? Theme.text : Theme.danger
+                            validator: IntValidator { bottom: modelData[3]; top: modelData[4]; locale:"C" }
+                        }
+                        Note { text: "По умолчанию " + modelData[2] + " · действует " + (page.dataSet.effective?.[modelData[0]] ?? "—")
+                                + " · пределы " + modelData[3] + "–" + modelData[4] }
+                    }
+                }
+            }
+            Flow {
+                visible: page.editing; Layout.fillWidth: true; spacing: 6
+                Action { text: "Сохранить бюджет"; selected:true; onClicked: page.saveLimits() }
+                Action { text:"По умолчанию"; onClicked: {
+                    for (let i=0;i<page.budgets.length;++i) inputs.itemAt(i).input.text = String(page.budgets[i][2])
+                    page.issue("budget",{budget:{}})
+                } }
+            }
+            Note { visible: page.editing; text: page.activeJob ? "Текущий импорт выполняется с прежними пределами." :
+                !page.dataSet.effective ? "Недостаточно свободной памяти или места на диске." :
+                "Изменения применятся к следующему импорту. Действующие пределы учитывают свободную память и место на диске." }
+        }
+        Rule {}
+        GrantRow { Layout.fillWidth: true; grantName:"gaming_read" }
+    }
+}
