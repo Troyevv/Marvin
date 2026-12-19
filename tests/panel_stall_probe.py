@@ -67,7 +67,8 @@ def peer(profile, control):
 
     async def run():
         manager = SimpleNamespace(active=asyncio.Lock(), closing=False, maintenance=False,
-                                  probe_nonce=None, dispatch=dispatch, active_requests=0)
+                                  probe_nonce=None, dispatch=dispatch, active_requests=0,
+                                  readers=set(), status_lock=asyncio.Lock())
         server = ipc.Server(profile, lambda cmd: Management.handle(manager, cmd))
         server.start()
         control.send(True)

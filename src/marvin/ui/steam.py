@@ -205,8 +205,7 @@ class SteamPanel(QObject):
 
         if action == "sync" and fields.get("options", {}).get("foreground") is True:
             key = "steam-primary-" + ticket
-            self.host.pending[key] = done
-            self.primary_pool.start(lambda: self.host.run_ipc(key, call))
+            self.host.schedule(key, call, done, primary=True)
         else:
             self.host.schedule("steam-panel-" + ticket, call, done)
         return ticket

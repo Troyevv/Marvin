@@ -6,13 +6,13 @@ import logging
 import secrets
 import threading
 import time
-from concurrent.futures import TimeoutError as FutureTimeout
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import uuid4
 
 from pydantic import Field
-from PySide6.QtCore import QEventLoop, QObject, Qt, Signal
+from PySide6.QtCore import QEventLoop, QObject, Qt, Signal, QTimer, Slot
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 from .file_plan import Hash, Identifier
@@ -21,6 +21,10 @@ from .station_search import ModuleFilter, ShipName, SystemFilter
 from .catalog import CATALOG
 from .config import CodexRoute, Model, Settings, atomic_write
 
+# Only owner reads without transitions or external effects. Everything else,
+# including new commands and mixed read/write families, defaults to exclusive.
+READ_OPS = frozenset({"status", "audit", "job_get", "task_list", "history", "message_get",
+                      "connection_status", "edgpt_notebook", "game_projection", "system_monitor"})
 LIMIT = 32768
 REPLY_LIMIT = 131072
 # The authenticated panel joins a briefing with two pages of operation plans,
@@ -551,15 +555,19 @@ class Reply(Model):
     error: str | None = None
 
 
-def send(sock, obj, *, reply_limit=REPLY_LIMIT):
+def encode(obj, reply_limit=REPLY_LIMIT):
     data = obj.model_dump_json().encode()
     if len(data) > (reply_limit if isinstance(obj, Reply) else LIMIT):
         raise ValueError("ipc_size")
-    frame = len(data).to_bytes(4, "big") + data
+    return len(data).to_bytes(4, "big") + data
+
+
+def send(sock, obj, *, reply_limit=REPLY_LIMIT, drain=True):
+    frame = encode(obj, reply_limit)
     if sock.write(frame) != len(frame):
         raise ConnectionError("ipc_write")
     sock.flush()
-    while sock.bytesToWrite():
+    while drain and sock.bytesToWrite():
         if not sock.waitForBytesWritten(1500):
             raise ConnectionError("ipc_write")
 
@@ -582,6 +590,85 @@ def receive(sock, model, timeout, *, reply_limit=REPLY_LIMIT):
     return model.model_validate_json(bytes(exact(length)))
 
 
+class Cancellation(QObject):
+    """One lifetime per submission. Only the socket's own worker touches Qt I/O."""
+    wake = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.cancelled = False
+
+    def cancel(self):
+        self.cancelled = True
+        self.wake.emit()
+
+
+# Compound panel work (export, connection trial, artwork) uses the same transport.
+panel_call = ContextVar("panel_call", default=None)
+
+
+def read_frame(sock, model, limit):
+    if sock.bytesAvailable() < 4:
+        return None
+    size = int.from_bytes(sock.peek(4), "big")
+    if not 0 < size <= limit:
+        raise ValueError("ipc_size")
+    if sock.bytesAvailable() < 4 + size:
+        return None
+    return model.model_validate_json(bytes(sock.read(4 + size))[4:])
+
+
+class Client:
+    """One non-reusable exchange, driven by a worker dispatcher, never the GUI."""
+    def __init__(self, cancel, sock):
+        self.cancel = cancel
+        self.sock = sock
+        self.loop = QEventLoop()
+        self.timer = QTimer(self.loop)
+        self.timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self.loop.quit)
+        cancel.wake.connect(self.loop.quit, Qt.ConnectionType.QueuedConnection)
+        for signal in (sock.connected, sock.readyRead, sock.bytesWritten,
+                       sock.errorOccurred, sock.disconnected):
+            signal.connect(self.loop.quit)
+
+    def until(self, ms, check, code="ipc_timeout"):
+        deadline = time.monotonic() + ms / 1000
+        self.timer.start(ms)
+        try:
+            while True:
+                if self.cancel.cancelled:
+                    raise ConnectionError("ipc_cancelled")
+                if time.monotonic() >= deadline:
+                    raise ConnectionError(code)
+                result = check()
+                if result is not None:
+                    return result
+                if self.sock.state() == QLocalSocket.LocalSocketState.UnconnectedState:
+                    raise ConnectionError(code)
+                self.loop.exec()
+        finally:
+            self.timer.stop()
+
+    def exchange(self, endpoint, make_request, limit):
+        sock = self.sock
+        if self.cancel.cancelled:
+            raise ConnectionError("ipc_cancelled")
+        sock.connectToServer(endpoint.name)
+        self.until(1500, lambda: True if sock.state() == QLocalSocket.LocalSocketState.ConnectedState
+                   else None, "runtime_unavailable")
+        hello = self.until(3000, lambda: read_frame(sock, Hello, LIMIT))
+        item = make_request(hello)
+        frame = encode(item)
+        if self.cancel.cancelled:
+            raise ConnectionError("ipc_cancelled")
+        if sock.write(frame) != len(frame):
+            raise ConnectionError("ipc_write")
+        self.until(1500, lambda: True if not sock.bytesToWrite() else None, "ipc_write")
+        return item, self.until(12000, lambda: read_frame(sock, Reply, limit))
+
+
 def request(profile: Path, op, **fields):
     endpoint = Endpoint.model_validate_json((profile / "instance.json").read_bytes())
     if op not in {"status", "shutdown"} and endpoint.registry != CATALOG.fingerprint:
@@ -589,24 +676,31 @@ def request(profile: Path, op, **fields):
     sock = QLocalSocket()
     reply_limit = DOT_REPLY_LIMIT if op == "dot_panel" else REPLY_LIMIT
     sock.setReadBufferSize(reply_limit + 4)
-    try:
-        sock.connectToServer(endpoint.name)
-        if not sock.waitForConnected(1500):
-            raise ConnectionError("runtime_unavailable")
-        hello = receive(sock, Hello, 3)
+
+    def make_request(hello):
         if not secrets.compare_digest(
             hello.proof, proof(endpoint, "server", hello.nonce)
         ):
             raise ConnectionError("instance_changed")
-        item = Request(
+        return Request(
             version=1,
             nonce=hello.nonce,
             proof=proof(endpoint, "client", hello.nonce),
             id=uuid4().hex,
             command={"op": op, **fields},
         )
-        send(sock, item)
-        reply = receive(sock, Reply, 12, reply_limit=reply_limit)
+
+    try:
+        cancel = panel_call.get()
+        if cancel is not None:
+            item, reply = Client(cancel, sock).exchange(endpoint, make_request, reply_limit)
+        else:
+            sock.connectToServer(endpoint.name)
+            if not sock.waitForConnected(1500):
+                raise ConnectionError("runtime_unavailable")
+            item = make_request(receive(sock, Hello, 3))
+            send(sock, item)
+            reply = receive(sock, Reply, 12, reply_limit=reply_limit)
         if reply.id != item.id:
             raise ValueError("ipc_correlation")
         if reply.error:
@@ -631,6 +725,133 @@ def remove_endpoint(path):
 
 class _Wakeup(QObject):
     stop = Signal()
+    done = Signal(object)
+
+
+class _Peer(QObject):
+    """Single-use server connection. All calls, including release, run on the listener."""
+    def __init__(self, owner, sock):
+        super().__init__(owner)
+        self.owner, self.sock = owner, sock
+        sock.setParent(self)
+        self.nonce = uuid4().hex
+        self.item = self.future = None
+        self.sending = self.closed = False
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self.timer.timeout.connect(self.timeout)
+        sock.setReadBufferSize(LIMIT + 4)
+        sock.readyRead.connect(self.read)
+        sock.bytesWritten.connect(self.written)
+        sock.disconnected.connect(self.close)
+        sock.errorOccurred.connect(self.close)
+
+    def start(self):
+        self.timer.start(2000)
+        data = encode(Hello(version=1, nonce=self.nonce,
+                            proof=proof(self.owner.server.endpoint, "server", self.nonce)))
+        if self.sock.write(data) != len(data):
+            self.close()
+        elif self.sock.bytesAvailable():
+            self.read()
+
+    @Slot()
+    def read(self):
+        if self.closed or self.item is not None:
+            return
+        server = self.owner.server
+        try:
+            item = read_frame(self.sock, Request, LIMIT)
+            if item is None:
+                return
+            if (item.nonce != self.nonce or server.stop_event.is_set() or
+                    not secrets.compare_digest(item.proof, proof(server.endpoint, "client", self.nonce))):
+                self.close()
+                return
+            self.item = item
+            if len(self.owner.pending) >= 12:
+                self.reply(error="runtime_busy")
+                return
+            self.timer.start(10000)
+            self.future = asyncio.run_coroutine_threadsafe(server.handler(item.command), server.loop)
+            self.owner.pending[self.future] = self
+            self.future.add_done_callback(server._wakeup.done.emit)
+        except (ValueError, RuntimeError, OSError):
+            self.close()
+
+    @Slot()
+    def timeout(self):
+        if self.future is not None and not self.sending:
+            self.reply(error="runtime_request_pending")
+        else:
+            self.close()
+
+    def reply(self, result=None, error=None):
+        if self.sending or self.closed:
+            return
+        self.sending = True
+        self.timer.start(1500)
+        try:
+            reply = Reply(version=1, id=self.item.id, result=result, error=error)
+            if isinstance(self.item.command, DotCommand):
+                self.owner.server.send_dot_reply(self.sock, reply)
+            else:
+                send(self.sock, reply, drain=False)
+            self.written()
+        except (ValueError, OSError):
+            self.close()
+
+    @Slot()
+    def written(self):
+        if self.sending and not self.closed and not self.sock.bytesToWrite():
+            self.close()
+
+    @Slot()
+    def close(self):
+        if self.closed:
+            return
+        self.closed = True
+        self.timer.stop()
+        self.owner.peers.discard(self)
+        if self.future is not None and self.future in self.owner.pending:
+            # A disconnect cannot undo an admitted mutation. Retain its slot until
+            # the owner finishes, but never send a late result to another socket.
+            self.owner.pending[self.future] = None
+        self.sock.disconnectFromServer()
+        self.deleteLater()
+
+
+class _Listener(QObject):
+    def __init__(self, server, qt_server):
+        super().__init__(qt_server)
+        self.server = server
+        self.peers = set()
+        self.pending = {}
+        server._wakeup.done.connect(self.completed, Qt.ConnectionType.QueuedConnection)
+
+    def accept(self, sock):
+        if len(self.peers) >= 12:
+            sock.abort()
+            sock.deleteLater()
+            return
+        peer = _Peer(self, sock)
+        self.peers.add(peer)
+        peer.start()
+
+    @Slot(object)
+    def completed(self, future):
+        peer = self.pending.pop(future, None)
+        if peer is None:
+            return
+        try:
+            result = future.result()
+        except ValueError as exc:
+            peer.reply(error=str(exc)[:180])
+        except Exception:
+            peer.reply(error="runtime_error")
+        else:
+            peer.reply(result)
 
 
 class Server:
@@ -642,6 +863,7 @@ class Server:
         self._wakeup = _Wakeup()
         self.listening = threading.Event()
         self.ready = threading.Event()
+        self.outstanding = ()
         self.failure = None
         self.dot_failure = None
         self.thread = threading.Thread(target=self.run, name="local-ipc")
@@ -666,13 +888,13 @@ class Server:
         # Size and serialization failures happen before the first byte is written.
         # Return a correlated error instead of closing a successful handshake silently.
         try:
-            send(sock, reply, reply_limit=DOT_REPLY_LIMIT)
+            send(sock, reply, reply_limit=DOT_REPLY_LIMIT, drain=False)
         except ValueError as exc:
             code = "ipc_size" if str(exc) == "ipc_size" else "ipc_encoding"
             if self.dot_failure != code:
                 logger.warning("dot_panel stage=encode code=%s", code)
                 self.dot_failure = code
-            send(sock, Reply(version=1, id=reply.id, error=code))
+            send(sock, Reply(version=1, id=reply.id, error=code), drain=False)
         except OSError:
             if self.dot_failure != "ipc_write":
                 logger.warning("dot_panel stage=send code=ipc_write")
@@ -702,6 +924,7 @@ class Server:
             atomic_write(
                 self.profile / "instance.json", self.endpoint.model_dump_json().encode()
             )
+            listener = _Listener(self, server)
             self.ready.set()
             while not self.stop_event.is_set():
                 if not server.hasPendingConnections():
@@ -710,44 +933,13 @@ class Server:
                 sock = server.nextPendingConnection()
                 if sock is None:
                     continue
-                try:
-                    sock.setReadBufferSize(LIMIT + 4)
-                    nonce = uuid4().hex
-                    hello = Hello(
-                        version=1,
-                        nonce=nonce,
-                        proof=proof(self.endpoint, "server", nonce),
-                    )
-                    send(sock, hello)
-                    item = receive(sock, Request, 2)
-                    if item.nonce != hello.nonce or not secrets.compare_digest(
-                        item.proof, proof(self.endpoint, "client", hello.nonce)
-                    ):
-                        continue
-                    future = asyncio.run_coroutine_threadsafe(
-                        self.handler(item.command), self.loop
-                    )
-                    try:
-                        result = future.result(10)
-                        reply = Reply(version=1, id=item.id, result=result)
-                    except FutureTimeout:
-                        reply = Reply(
-                            version=1, id=item.id, error="runtime_request_pending"
-                        )
-                    except ValueError as exc:
-                        reply = Reply(version=1, id=item.id, error=str(exc)[:180])
-                    except Exception:  # noqa: BLE001 - isolate a failed management request
-                        reply = Reply(version=1, id=item.id, error="runtime_error")
-                    if isinstance(item.command, DotCommand):
-                        self.send_dot_reply(sock, reply)
-                    else:
-                        send(sock, reply)
-                except (OSError, ValueError):
-                    pass
-                finally:
-                    sock.disconnectFromServer()
-                    sock.setParent(None)
-                    del sock
+                listener.accept(sock)
+                # Process completions, timeouts and deferred deletion even when
+                # new clients arrive faster than the listener can accept them.
+                idle.processEvents()
+            for peer in tuple(listener.peers):
+                peer.close()
+            self.outstanding = tuple(listener.pending)
         except Exception as exc:
             self.failure = exc  # Propagate worker startup/serving errors to start() or close().
         finally:
@@ -764,5 +956,8 @@ class Server:
     async def close(self):
         self._stop()
         await asyncio.to_thread(self.thread.join)
+        if self.outstanding:
+            await asyncio.gather(*(asyncio.wrap_future(f) for f in self.outstanding),
+                                 return_exceptions=True)
         if self.failure:
             raise RuntimeError("Ошибка завершения локального IPC") from self.failure

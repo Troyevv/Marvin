@@ -121,6 +121,8 @@ class Management:
         self.pr_exit = None
         self.update_exit = None
         self.active = asyncio.Lock()
+        self.readers = set()
+        self.status_lock = asyncio.Lock()
         self.transitions = {}
         self.trial = None
         self.trial_cancel = threading.Event()
@@ -633,13 +635,32 @@ class Management:
             raise ValueError("runtime_busy")
         if self.closing or self.maintenance and cmd.op not in {"status", "update_action"}:
             raise ValueError("runtime_stopping")
+        # FIFO admission. A writer keeps the gate while draining previous
+        # reads. Concurrent status builders could both prune, so serialize them.
         async with self.active:
             if self.closing or self.maintenance and cmd.op not in {"status", "update_action"}:
                 raise ValueError("runtime_stopping")
+            if cmd.op not in ipc.READ_OPS:
+                if self.readers:
+                    await asyncio.wait(self.readers)
+                if self.closing or self.maintenance and cmd.op != "update_action":
+                    raise ValueError("runtime_stopping")
+                return await self.dispatch(cmd)
+            done = asyncio.get_running_loop().create_future()
+            self.readers.add(done)
+        try:
+            if cmd.op == "status":
+                async with self.status_lock:
+                    if self.closing:
+                        raise ValueError("runtime_stopping")
+                    return await self.dispatch(cmd)
             return await self.dispatch(cmd)
+        finally:
+            self.readers.remove(done)
+            done.set_result(None)
 
     def update_blocker(self, *, owns_request=False):
-        if (self.active.locked() and not owns_request) or self.transitions or self.active_requests:
+        if (self.active.locked() and not owns_request) or getattr(self, "readers", None) or self.transitions or self.active_requests:
             return "активный запрос Marvin"
         if self.trial and not self.trial.done():
             return "проверка подключения Marvin"
@@ -1332,6 +1353,8 @@ async def run(profile, headless, port):
             await serving
             # A caller timeout must not tear down storage while its native operation is in flight.
             async with management.active:
+                if management.readers:
+                    await asyncio.wait(management.readers)
                 await asyncio.gather(*(task for _, _, task in management.transitions.values()))
 
     # AsyncExitStack has completed all provider stops, worker joins and Store.close.

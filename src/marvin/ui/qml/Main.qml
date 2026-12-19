@@ -290,6 +290,7 @@ ApplicationWindow {
             if (dest === page) return;
             mediaNavigation = mainLoader.item.navigation();
         }
+        panel.pageChanged(dest);
         page = dest;
         categoryScroll.stop();
         briefingTail = 0;

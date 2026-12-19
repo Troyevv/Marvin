@@ -143,7 +143,7 @@ class RuntimePanel(QObject):
         self.app.setQuitOnLastWindowClosed(False)
         # QLocalSocket needs a Qt-owned worker thread, including on UI relaunch.
         self.ipc_pool = QThreadPool(self)
-        self.ipc_pool.setMaxThreadCount(1)
+        self.ipc_pool.setMaxThreadCount(3)
         self.ipc_pool.setExpiryTimeout(-1)
         self.export_worker = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="panel-export"
@@ -155,6 +155,7 @@ class RuntimePanel(QObject):
         self.desktop_observed_at = ""
         self.desktop_filter = ""
         self.pending = {}
+        self.calls, self.queue, self.running = {}, [], {}
         self.completed.connect(self.finish, Qt.ConnectionType.QueuedConnection)
         self.dot_data = {}
         self.dot_proposals = {}
@@ -516,23 +517,66 @@ class RuntimePanel(QObject):
     def clearError(self):
         self.error("")
 
-    def schedule(self, key, fn, callback=None, *, priority=0):
+    def schedule(self, key, fn, callback=None, *, priority=0, operation=None, primary=False):
         if key in self.pending or self.closed:
             return
         self.pending[key] = callback
-        if key != "export" and not key.startswith("steam-cover-"):
-            self.ipc_pool.start(lambda: self.run_ipc(key, fn), priority)
+        # Reserve space for termination even under a storm of unique page tickets.
+        if len(self.pending) > 64 and key not in {"shutdown", "disconnect"}:
+            result = Future()
+            result.set_exception(ValueError("Очередь запросов заполнена. Повторите действие."))
+            self.finish(key, result, None)
             return
-        job = self.export_worker.submit(fn)
-        job.add_done_callback(lambda done: self.completed.emit(key, done, None))
+        token = ipc.Cancellation()
+        self.calls[key] = token
+        if key == "export" or key.startswith("steam-cover-"):
+            self.export_worker.submit(self.run_ipc, key, fn, token)
+        elif primary:
+            self.steam_host.primary_pool.start(lambda: self.run_ipc(key, fn, token))
+        else:
+            self.queue.append((key, fn, operation, priority, token))
+            self.dispatch_queue()
 
-    def run_ipc(self, key, fn):
+    def dispatch_queue(self):
+        # Only a contiguous read prefix may overlap. Never start a later read
+        # across a queued mutation, even when a status slot is free.
+        while self.queue and not self.closed:
+            if any(op not in ipc.READ_OPS for op in self.running.values()):
+                break
+            for index, (key, fn, op, priority, token) in enumerate(self.queue):
+                if op not in ipc.READ_OPS:
+                    if self.running:
+                        return
+                    break
+                if op == "status" or sum(x != "status" for x in self.running.values()) < 2:
+                    break
+            else:
+                return
+            del self.queue[index]
+            self.running[token] = op
+            self.ipc_pool.start(lambda k=key, f=fn, t=token: self.run_ipc(k, f, t), priority)
+
+    def run_ipc(self, key, fn, token):
         result = Future()
+        context = ipc.panel_call.set(token)
         try:
-            result.set_result(fn())
+            if token.cancelled:
+                result.cancel()
+            else:
+                result.set_result(fn())
         except Exception as exc:
             result.set_exception(exc)
-        self.completed.emit(key, result, None)
+        finally:
+            ipc.panel_call.reset(context)
+        self.completed.emit(key, result, token)
+
+    @Slot(str)
+    def pageChanged(self, page):
+        for key in list(self.calls):
+            if key == "history-page" or key.startswith(("notebook-", "tasks-")):
+                self.calls.pop(key).cancel()
+                self.pending.pop(key, None)
+        self.queue = [row for row in self.queue if not row[-1].cancelled]
 
     @Slot(str, str, "QVariantMap")
     def serverRequest(self, ticket, operation, fields):
@@ -556,11 +600,19 @@ class RuntimePanel(QObject):
         if trusted:
             args["panel_token"] = self.token
         self.schedule(
-            key or op, lambda: ipc.request(self.profile, op, **args), callback
+            key or op, lambda: ipc.request(self.profile, op, **args), callback, operation=op
         )
 
     @Slot(str, object, object)
-    def finish(self, key, future, unused):
+    def finish(self, key, future, token):
+        if self.closed:
+            return
+        if token is not None:
+            self.running.pop(token, None)
+            self.dispatch_queue()
+            if token is not self.calls.get(key):
+                return
+            self.calls.pop(key)
         callback = self.pending.pop(key, None)
         if key in {"dot-request","dot-connect_initiative"}:
             self.dot_sending = False
@@ -2571,6 +2623,11 @@ class RuntimePanel(QObject):
         self.preference_worker.shutdown(wait=True)
         self.closed = True
         self.timer.stop()
+        for token in self.calls.values():
+            token.cancel()
+        self.calls.clear()
+        self.pending.clear()
+        self.queue.clear()
         self.access.configure(set())
         self.app.removeNativeEventFilter(self.hotkey)
         self.hotkey.close()
