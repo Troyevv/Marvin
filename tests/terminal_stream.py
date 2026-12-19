@@ -17,7 +17,7 @@ def wait(ms):
     loop.exec()
 
 from marvin.edgpt.terminal import position_observed, publish
-from test_edgpt_surface import cockpit, example, fix
+from test_edgpt_surface import cockpit, event, example, fix
 
 
 def distribution(values):
@@ -60,7 +60,13 @@ def stream(panel, feed, *, scheduled=False):
     try:
         sample.clock = datetime.now(UTC) - timedelta(seconds=5)
         sample.append(*example())
-        fix(sample, 0, "Log")
+        if scheduled:
+            # Distinct Status positions one second before and after ScanOrganic.
+            fix(sample, 0)
+            sample.append(event("Log"))
+            fix(sample, 1.7)
+        else:
+            fix(sample, 0, "Log")
         feed(sample.page()["flight"])
         publish(module)
         wait_for(lambda: field.isVisible() and terminal.latencies)
@@ -68,6 +74,7 @@ def stream(panel, feed, *, scheduled=False):
         # Independently time-box the two scenarios. Each exercises a real
         # watchdog interval and starts with its own clean sampler and feed.
         if scheduled:
+            assert terminal.packet.get("nearest") == 1
             with ThreadPoolExecutor(max_workers=1) as pool:
                 stats = live_loop(sample, terminal, field, pool, wait_for)
             print(json.dumps(stats), flush=True)

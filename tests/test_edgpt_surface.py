@@ -172,7 +172,7 @@ class Surface(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(b["separation"]["reason"], "missing_sample_position")
         self.assertEqual(b["cycles"][0]["distance_m"], 500)
 
-    def test_ambiguous_fixes_and_dateline(self):
+    def test_equal_timestamp_prefers_last_fix_before_scan_and_dateline(self):
         from marvin.edgpt.surface import distance
 
         self.assertAlmostEqual(
@@ -181,9 +181,42 @@ class Surface(unittest.IsolatedAsyncioTestCase):
             places=5,
         )
         f = self.f
-        fix(f, 0, "Log")
-        fix(f, 800, timestamp=f.clock.isoformat())
-        self.assertEqual(self.body()["separation"]["reason"], "missing_sample_position")
+        stamp = (f.clock + timedelta(seconds=2)).isoformat()
+        fix(f, 4, timestamp=stamp)
+        fix(f, 0, "Log", timestamp=stamp)
+        fix(f, 1.5, timestamp=stamp)
+        fix(f, 535.5)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 535)
+
+    def test_scan_between_two_fixes_keeps_preceding_position_in_srv(self):
+        f = self.f
+        fix(f, 0)
+        f.append(event("Log"))
+        fix(f, 1.7)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 1)
+        fix(f, 535.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 535)
+        rebuild(f.store)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 535)
+        fix(f, 485.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 485)
+
+    def test_closer_later_fix_beats_earlier_fix(self):
+        f = self.f
+        fix(f, 0)
+        f.clock += timedelta(seconds=1)
+        f.append(event("Log"))
+        fix(f, 2)
+        fix(f, 535.5)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 533)
+
+    def test_nearest_eligible_fix_ignores_invalid_and_other_body(self):
+        f = self.f
+        fix(f, 0)
+        fix(f, 4, "Log", BodyName="Other")
+        fix(f, 5, Flags=0)
+        fix(f, 535.5)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 535)
 
     def test_position_validation(self):
         f = self.f
@@ -388,7 +421,9 @@ class Surface(unittest.IsolatedAsyncioTestCase):
 
     def test_measurement_unknown_when_not_on_planet(self):
         fix(self.f, 0, "Log", Flags2=1)
-        fix(self.f, 700)
+        # No eligible on-foot fix in the scan window. The SRV can only
+        # supply the current position.
+        fix(self.f, 700, Flags=(1 << 21) | (1 << 26), Flags2=0)
         self.assertEqual(self.body()["separation"]["reason"], "missing_sample_position")
 
     def test_status_does_not_recalculate_planet_rules(self):
