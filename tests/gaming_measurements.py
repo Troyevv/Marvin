@@ -181,6 +181,156 @@ async def measure(root, idle=600, stress=300):
             store.close()
 
 
+# These fixtures stay outside the repository. Hosted measurements use the
+# existing online-test switch, pin content and never extract or run downloads.
+HEAVY = {
+    "eu5": ("debug-1.0.eu5", 115786251, "f3f331616e622bc7be8234206394128f9cab95c592a3b6d6d7d4d251d8f643cd"),
+    "vic3": (
+        "egalitarian_melted4.v3",
+        92837720,
+        "7173228efe0bc8562eb8324e8731775786b75300e1b53a442b19a148c9a23fb0",
+    ),
+}
+
+
+def fetch_g10(directory):
+    import hashlib
+    from urllib.request import Request, urlopen
+
+    for game, (name, size, digest) in HEAVY.items():
+        check = hashlib.sha256()
+        request = Request(
+            f"https://cdn-dev.pdx.tools/{game}-saves/{name}",
+            headers={"User-Agent": "Marvin-G10/1.0 (+https://github.com/Troyevv/Marvin)"},
+        )
+        with urlopen(request, timeout=40) as response:
+            with (directory / name).open("xb") as target:
+                while chunk := response.read(1024**2):
+                    size -= len(chunk)
+                    if size < 0:
+                        raise ValueError("G10 size")
+                    check.update(chunk)
+                    target.write(chunk)
+        if size or check.hexdigest() != digest:
+            raise ValueError("G10 digest")
+
+
+async def exercise_g10(case, corpus=None, heavy_only=False):
+    """Read immutable public samples or small synthetic equivalents via Jobs and MCP."""
+    from decimal import Decimal
+    import shutil
+    import psutil
+    from test_gaming import paradox_saves
+
+    samples = {
+        "eu4": ("ita2.eu4.melt", "country", "treasury", "1202.387"),
+        "eu5": (HEAVY["eu5"][0], "population", "size", "0.19134"),
+        "ck3": ("Jarl_Ivar_of_the_Isles_867_01_01.ck3", "titles", "key", "d_western_isles"),
+        "stellaris": ("mid.sav", "resources", "amount", "19202.87476"),
+        "vic3": (HEAVY["vic3"][0], "prices", "price", "16.2659"),
+        "hoi4": ("1.10-normal-text.hoi4", "divisions", "id", "51:621"),
+    }
+    synthetic = paradox_saves()
+
+    async def publish(source, name, data):
+        path = source.root / ("sample" + source.profile.suffix)
+        staged = source.root / "sample.tmp"
+        if corpus:
+            await asyncio.to_thread(shutil.copyfile, corpus / name, staged)
+        else:
+            staged.write_bytes(data)
+        os.utime(staged, (1704067200, 1704067200))
+        existing = set(psutil.Process().children())
+        staged.replace(path)
+        old = source.latest
+        start = clock()
+        await case.command("refresh", source_id=source.id)
+        peak = 0
+        async with asyncio.timeout(80):
+            while source.task or (source.latest == old and not source.failure):
+                if source.stage == "decoding":
+                    for child in set(psutil.Process().children()) - existing:
+                        try:
+                            info = child.memory_info()
+                            peak = max(peak, getattr(info, "peak_wset", info.rss))
+                        except psutil.Error:
+                            pass
+                await asyncio.sleep(0.075)
+        case.assertIsNone(source.failure, (name, source.failure, source.detail))
+        case.assertNotEqual(source.latest, old)
+        case.assertEqual(source.latest["saved_at"], "2024-01-01T00:00:00+00:00")
+        print(
+            "G10",
+            name if corpus else source.profile.game_id,
+            source.latest["game_version"],
+            "publish_s",
+            round(clock() - start, 2),
+            "sampled_child_MiB",
+            round(peak / 1024**2, 1),
+            flush=True,
+        )
+        return dict(source_id=source.id, snapshot_id=source.latest["snapshot_id"])
+
+    async with case.connect() as peer:
+
+        async def call(name, **args):
+            result = await peer.call_tool("gaming_" + name, args)
+            case.assertFalse(result.isError, result.structuredContent)
+            return result.structuredContent["data"]
+
+        async def rows(ref, view, **kwargs):
+            result = await call("query_view", **ref, view_id=view, **kwargs)
+            case.assertEqual(result["snapshot_id"], ref["snapshot_id"])
+            return [{cell["field_id"]: cell["value"] for cell in row["cells"]} for row in result["items"]]
+
+        async def compare(first, second):
+            left, right = [(await rows(ref, "campaign"))[0] for ref in (first, second)]
+            if not left["comparison_key"] or left["comparison_key"] != right["comparison_key"]:
+                raise ValueError("incompatible_campaign")
+            a, b = [(await rows(ref, "country"))[0] for ref in (first, second)]
+            case.assertEqual(a["tag"], b["tag"])
+            case.assertEqual(Decimal(b["treasury"]) - Decimal(a["treasury"]), Decimal("27.319"))
+            before, after = [await rows(ref, "wars", limit=50) for ref in (first, second)]
+            added = [war for war in after if war["id"] not in {w["id"] for w in before}]
+            case.assertEqual(len(added), 1)
+            if corpus:
+                case.assertEqual(
+                    (added[0]["attacker"], added[0]["defender"], added[0]["start"]),
+                    ("ZIM", "ZAN", "1528.7.2"),
+                )
+            print("G10 EU4", left["date"], right["date"], "treasury +27.319, wars +1", flush=True)
+
+        for game, (name, view, field, value) in samples.items():
+            if heavy_only and game not in HEAVY:
+                continue
+            source = await case.allow(game, game)
+            ref = await publish(source, name, synthetic[game])
+            listed = (await call("list_games", game_id=game))["items"][0]
+            case.assertIn(source.id, [s["source_id"] for s in listed["sources"]])
+            case.assertTrue((await call("get_overview", **ref))["sections"])
+            case.assertIn(view, [v["view_id"] for v in (await call("list_views", **ref))["views"]])
+            condition = dict(field=field, op="eq", value=value)
+            result = await rows(ref, view, filters=[condition])
+            case.assertEqual(result[0][field], value)
+            panel = await case.command("read", game_id=game, **ref, tab=1, view_id=view, condition=condition)
+            case.assertEqual(panel["matches"], len(result))
+            case.assertTrue(panel["rows"] and panel["sections"])
+            if game == "eu4":
+                changed = synthetic[game].replace(b"1202.387", b"1229.706").replace(b"1528.7.1", b"1528.8.1")
+                changed += b" active_war={name=second original_attacker=ABC original_defender=ITA history={1528.7.2={add_attacker=ABC}}}"
+                later = await publish(source, "ita2_later.eu4.melt", changed)
+                await compare(ref, later)
+                other = await publish(source, "eng-txt.eu4", changed.replace(b"alpha", b"beta"))
+                with case.assertRaisesRegex(ValueError, "incompatible_campaign"):
+                    await compare(later, other)
+            elif game == "eu5" and corpus:
+                case.assertEqual(
+                    (await rows(ref, "world"))[0], dict(countries=2264, locations=28578, groups=94722)
+                )
+            elif game == "vic3" and corpus:
+                case.assertEqual((await rows(ref, "market"))[0], dict(id="51", owner="155"))
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         asyncio.run(measure(Path(tmp)))

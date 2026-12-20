@@ -34,7 +34,8 @@ class GamingUI(unittest.TestCase):
                          QT_QUICK_BACKEND="software"),
             )
             return
-        from test_gaming import save
+        from test_gaming import paradox_saves, save
+        from marvin.gaming.paradox import decode as decode_paradox
 
         self.app = QApplication.instance() or QApplication([])
         profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -189,9 +190,11 @@ class GamingUI(unittest.TestCase):
                         self.assertEqual(value("mainLoader.item.activeJob"), state == "indexing")
                         self.assertEqual(value("mainLoader.item.hasData"), state != "empty")
                         self.assertEqual(value("mainLoader.item.stale"), state in ("indexing", "error"))
-                    for reason, text, detail in (
-                        ("unsupported_version", "Версия сохранения", "10.00 · 123456"),
-                        ("unsupported_format", "Формат сохранения", "GZIP"),
+                    for reason, text, detail, code in (
+                        ("unsupported_version", "Версия сохранения", "10.00 · 123456", None),
+                        ("unsupported_format", "Формат сохранения", "GZIP", "invalid_gzip"),
+                        ("unsupported_format", "Формат сохранения", "Бинарный", "binary_tokens"),
+                        ("unsupported_format", "Формат сохранения", "ZIP", "invalid_zip"),
                     ):
                         data = ready.copy()
                         for key in ("ref", "latest_snapshot", "sections"):
@@ -202,7 +205,7 @@ class GamingUI(unittest.TestCase):
                         if reason == "unsupported_version":
                             data["detected_version"] = detail
                         else:
-                            data["limit_reason"] = "invalid_gzip"
+                            data["limit_reason"] = code
                         value("mainLoader.item.switchTab(0)")
                         QTest.qWait(80)
                         status = visual(window.contentItem(), "gamingImportStatus")
@@ -218,6 +221,24 @@ class GamingUI(unittest.TestCase):
                 if width == 470:
                     self.assertEqual((window.width(), window.height()), (width, height))
                 self.assertEqual(frame.deviceIndependentSize().toSize(), window.size())
+        # The same page renders the actual descriptors of each new profile.
+        profiles = load(profile)[0]
+        for key, raw in paradox_saves().items():
+            game = profiles[key]
+            snapshot = decode_paradox(io.BytesIO(raw), game, 1)
+            view = snapshot["views"][1]
+            data = dict(ready, game=dict(games[0], game_id=key, title=game.title),
+                        sections=snapshot["sections"], ref=dict(ref, game_version=snapshot["version"]),
+                        view=view, views=[dict(id=view["view_id"], title=view["title"])],
+                        rows=snapshot["rows"][view["view_id"]], matches=len(snapshot["rows"][view["view_id"]]))
+            data = json.loads(json.dumps(data))
+            value("mainLoader.item.switchTab(0)")
+            QTest.qWait(80)
+            self.assertEqual(value("mainLoader.item.focusSection.rows[0][0]"), snapshot["rows"]["campaign"][0][1])
+            value("mainLoader.item.switchTab(1)")
+            QTest.qWait(80)
+            self.assertEqual(value("mainLoader.item.viewId"), view["view_id"])
+            self.assertTrue(visual(window.contentItem(), "gamingRow0").isVisible())
         access.set_grant("gaming_read", False)
         panel.sync_grants()
         QTest.qWait(40)

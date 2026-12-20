@@ -15,7 +15,7 @@ def configure(service, cmd):
             scope = FileScope(service.repo.directory)
             token = scope.select(cmd.folder)
             path = scope.current(token)[0]
-            if not any((path / name).is_file() for name in profile.binaries):
+            if not profile.has_binary(path):
                 raise ValueError("invalid_argument")
             service.repo.execute(
                 "INSERT OR REPLACE INTO installations VALUES(?,?)", profile.game_id, str(path)

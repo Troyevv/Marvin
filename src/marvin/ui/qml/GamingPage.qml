@@ -42,7 +42,7 @@ ColumnLayout {
     readonly property bool hasData: !!dataSet.ref
     readonly property bool stale: hasData && (dataSet.freshness !== "latest_known" || dataSet.ref.snapshot_id !== dataSet.latest_snapshot?.snapshot_id)
     readonly property var budgets: [
-        ["compressed","Вход GZIP",256,64,512,"МиБ"],
+        ["compressed","Входной файл",256,64,512,"МиБ"],
         ["expanded","Распакованный поток",1536,256,3072,"МиБ"],
         ["memory","Память исполнителя",256,128,512,"МиБ"],
         ["timeout","Время разбора",60,15,180,"с"]
@@ -51,6 +51,9 @@ ColumnLayout {
         incomplete: "Запись не завершена", waiting_for_save: "Ожидание сохранения",
         unsupported_format: "Формат сохранения не поддерживается",
         invalid_gzip: "Файл GZIP повреждён или имеет другой формат",
+        invalid_zip: "Архив ZIP повреждён или имеет неподдерживаемую структуру",
+        binary_tokens: "Бинарный режим не поддерживается. Выберите текстовое сохранение",
+        missing_fields: "В сохранении нет обязательных данных для снимка",
         invalid_xml: "Некорректная структура XML",
         queued: "В очереди на импорт", stabilizing: "Проверка завершения записи",
         copying: "Чтение сохранения", decoding: "Разбор сохранения", publishing: "Сохранение снимка",

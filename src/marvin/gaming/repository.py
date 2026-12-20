@@ -1,5 +1,6 @@
 """Gaming owns the grants, decisions and immutable snapshot pointers in its Store."""
 
+from datetime import datetime, UTC
 import json
 from pathlib import Path
 from uuid import uuid4
@@ -153,6 +154,9 @@ class Repository:
                 ref = json.loads(saved[0])
             else:
                 projection = json.loads(body)
+                if projection.get("saved_from_file"):
+                    modified = json.loads(stamp)["modified_ns"]
+                    projection["saved"] = datetime.fromtimestamp(modified / 1e9, UTC).isoformat()
                 limits = sorted({item for view in projection["views"] for item in view["limitations"]})
                 ref = SnapshotRef(
                     source_id=source.id,

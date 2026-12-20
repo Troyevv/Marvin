@@ -101,7 +101,7 @@ def discover(profiles, manual, folders=None, processes=None):
         if (
             key in profiles
             and path.is_dir()
-            and any((path / name).is_file() for name in profiles[key].binaries)
+            and profiles[key].has_binary(path)
         ):
             installed[path] = key
             games[key]["installed"] = True

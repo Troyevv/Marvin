@@ -11,6 +11,7 @@ import psutil
 
 from .projection import MAX_OUTPUT, Projection, field, table
 from .adapters import BUILTINS
+from . import paradox
 
 MIB = 1024**2
 VERSION = "xml-v1.1"
@@ -150,7 +151,7 @@ def decode(stream, profile, expanded, progress=lambda: None, detected=lambda lab
     return adapter.finish()
 
 
-DECODERS = {"xml-v1": decode}
+DECODERS = {"xml-v1": decode, "jomini-v1": paradox.decode}
 
 
 def worker(path, profile, budget, percent, output):
@@ -180,6 +181,9 @@ def worker(path, profile, budget, percent, output):
         message = b"invalid_gzip"
     except ValueError as exc:
         message = {
+            "binary_tokens": b"binary_tokens",
+            "invalid_zip": b"invalid_zip",
+            "missing_fields": b"missing_fields",
             "resource_limit": b"projection",
             "resource_limit:expanded": b"expanded",
             "unsupported_version": b"unsupported_version",

@@ -115,7 +115,8 @@ def copy_input(source, candidate, directory, check):
             else "disk"
         )
         raise ValueError("resource_limit")
-    digest = hashlib.sha256((source.profile.fingerprint + VERSION).encode())
+    revision = VERSION if source.profile.decoder == "xml-v1" else source.profile.decoder
+    digest = hashlib.sha256((source.profile.fingerprint + revision).encode())
     check()
     with source.scope.pinned(name, source.token) as path, open_file(path) as stream:
         source.counts["open"] += 1
@@ -162,7 +163,7 @@ def run_decoder(source, path, check):
                     source.detected = result[8:].decode("utf-8")
                     continue
                 code = result.decode("ascii")
-                if code in {"invalid_gzip", "invalid_xml"}:
+                if code in {"invalid_gzip", "invalid_xml", "invalid_zip", "binary_tokens", "missing_fields"}:
                     source.detail = code
                     raise ValueError("unsupported_format")
                 if code in {"expanded", "memory", "projection"}:

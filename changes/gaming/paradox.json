@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "id": "gaming.paradox",
+  "component": "gaming",
+  "category": "new",
+  "title": "Сохранения шести игр Paradox в Gaming",
+  "detail": "Выберите папку сохранений Europa Universalis IV или V, Crusader Kings III, Stellaris, Victoria 3 или Hearts of Iron IV. В зависимости от игры Marvin покажет страны, армии, рынки, титулы, владения и войны. Доступны проверенные текстовые версии, в том числе в архивах EU4, CK3 и Stellaris. Для бинарных сохранений Marvin объяснит причину отказа. Установка игры для чтения не требуется.",
+  "pr": 294
+}
