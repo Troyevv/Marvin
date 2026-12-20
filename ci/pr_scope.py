@@ -8,20 +8,22 @@ import subprocess
 import tomllib
 from urllib.parse import unquote, urlsplit
 
-UI_DOMAINS = {"steam", "media", "edgpt", "system", "desktop", "dot", "codex"}
+UI_DOMAINS = {"gaming", "steam", "media", "edgpt", "system", "desktop", "dot", "codex"}
 DOMAINS = UI_DOMAINS | {"server"}
 # Consumers of data, events and provider contracts in the current monolith.
 CONSUMERS = {
-    "steam": {"dot", "media"},
+    "steam": {"dot", "media", "gaming"},
+    "gaming": set(),
     "media": set(),
     "server": set(),
-    "edgpt": {"dot"}, "system": {"dot"}, "desktop": {"codex", "dot"},
+    "edgpt": {"dot"}, "system": {"dot", "gaming"}, "desktop": {"codex", "dot"},
     "codex": {"dot", "desktop"}, "dot": {"codex"},
 }
-UI_TESTS = {"test_steam", "test_steam_stabilization", "test_steam_performance_data", "test_steam_user_experience", "test_media_ui", "test_dot_ui", "test_dot_companion", "test_overlay_geometry",
+UI_TESTS = {"test_gaming_ui", "test_steam", "test_steam_stabilization", "test_steam_performance_data", "test_steam_user_experience", "test_media_ui", "test_dot_ui", "test_dot_companion", "test_overlay_geometry",
             "test_desktop_visual_geometry", "test_control_center", "test_startup_landing",
             "test_flight_host", "test_flight_input", "test_flight_hotkey_settings"}
 DOMAIN_TESTS = {
+    "gaming": {"test_gaming", "test_gaming_ui"},
     "steam": {"test_steam", "test_steam_stabilization", "test_steam_performance_data", "test_steam_user_experience"},
     "media": {"test_media", "test_media_ui"},
     "server": set(),  # Discovered in tests/server against the separate Linux wheel.
@@ -84,6 +86,10 @@ def plan(paths, protected=()):
         if name.startswith("packaging/server/deploy/"):
             domains.add("server")
             continue
+        if name == "tests/gaming_measurements.py":
+            # The long measurement is opt-in. Run the module's actual assertions here.
+            domains.add("gaming")
+            continue
         if name in {"tests/native_snapshot_windows.py", "tests/file_analysis_acceptance.py",
                     "tests/system_volume_acceptance.py", "tests/installed_system_cost.py"}:
             domains.add("system")
@@ -110,7 +116,7 @@ def plan(paths, protected=()):
                     full = True
                 continue
             if domain == "ui":
-                pages = {"SteamPage.qml": "steam", "MediaPage.qml": "media", "GameplayPage.qml": "edgpt", "EdSources.qml": "edgpt",
+                pages = {"GamingPage.qml": "gaming", "SteamPage.qml": "steam", "MediaPage.qml": "media", "GameplayPage.qml": "edgpt", "EdSources.qml": "edgpt",
                          "DesktopPage.qml": "desktop", "CodexPage.qml": "codex",
                          "DotDiscoveries.qml": "dot", "DotRequests.qml": "dot"}
                 if path.parent == PurePosixPath("src/marvin/ui/qml") and path.name in pages:

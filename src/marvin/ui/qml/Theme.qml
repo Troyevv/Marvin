@@ -122,6 +122,7 @@ QtObject {
                     backup: "Резервная копия",
                     system_file_analysis: "Анализ файлов",
                     system_disk_scan: "Прежний анализ файлов",
+                    gaming_import: "Импорт игрового сохранения",
                     edgpt_import: "Импорт журналов Elite Dangerous",
                     verify_storage: "Проверка хранилищ",
                     operation: "Системная операция"

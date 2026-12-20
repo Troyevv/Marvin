@@ -92,7 +92,9 @@ class WireHarness(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.profile = Path(temp.name)
+        # Mirror Runtime.main before constructing stores. On Windows TEMP may
+        # be a short DOS alias, which is deliberately rejected by open_file.
+        self.profile = Path(temp.name).resolve(strict=True)
         listener = socket.socket()
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -121,7 +123,7 @@ class WireHarness(unittest.IsolatedAsyncioTestCase):
             for store in stores.values():
                 self.addCleanup(store.close)
             jobs = Jobs(stores, self.profile)
-            self.registry = Registry(stores, EventBus(), self.access)
+            self.registry = Registry(stores, EventBus(), self.access, jobs)
             await self.registry.change("system", True)
             self.ops = Operations(
                 stores["core"],
@@ -367,7 +369,7 @@ class RuntimeJobWireTest(WireHarness):
                     if answer.structuredContent["data"]["state"] == "succeeded":
                         break
                     await asyncio.sleep(0.03)
-            self.assertEqual(answer.structuredContent["data"]["checkpoint"], 7)
+            self.assertEqual(answer.structuredContent["data"]["checkpoint"], 8)
             self.access.configure(set())
             self.assertTrue(
                 (

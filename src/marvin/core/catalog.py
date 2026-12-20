@@ -23,7 +23,7 @@ DESKTOP = Manifest("desktop", 1, ("capture_targets", "single_screenshot"), built
 
 def compose():
     manifests = [CORE, SYSTEM, DESKTOP, MEDIA]
-    for name in ("edgpt", "dot", "codex", "steam"):
+    for name in ("edgpt", "dot", "codex", "steam", "gaming"):
         try:
             provider = import_module(f"marvin.{name}.descriptor")
             Catalog((*manifests, provider.DESCRIPTOR))
