@@ -41,6 +41,7 @@ class OverlayGeometryTests(unittest.TestCase):
                 "adaptiveReopen",
                 "typing",
                 "typingRestore",
+                "assistant",
             ):
                 run = subprocess.run(
                     [sys.executable, __file__, stage, temp],
@@ -107,6 +108,46 @@ def exercise(stage, directory):
         QTest.mouseRelease(w, button, modifier, position(key, fractions[-1]))
 
     try:
+        if stage == "assistant":
+            host = p.game_assistant
+            calls = []
+            def request(action, callback, **fields):
+                calls.append(action)
+                if action == "open":
+                    callback(dict(generation="a"*32, reasons=dict(codex="", dot=""),
+                                  windows=[dict(id="b"*32, name="Game", active=True)]))
+            host.request = request
+            p.preference("animations", False)
+            p.preference("gameAssistantAnchor", 8)
+            p.preference("gameAssistantScale", 150)
+            p.preference("gameAssistantSeconds", 0)
+            host.toggle()
+            QTest.qWait(50)
+            assert calls == ["open"]
+            click(host.composer, "gameRoute")
+            QTest.qWait(50)
+            popup = next(win for win in app.topLevelWindows() if win.isVisible()
+                         and win.type() == Qt.WindowType.Popup)
+            QTest.mouseClick(popup, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                             QPointF(popup.width()/2, popup.height()*.75).toPoint())
+            QTest.qWait(70)
+            field = host.composer.findChild(QObject, "gameQuestion")
+            assert host.state["route"] == "dot" and field.property("activeFocus")
+            QTest.keyClick(host.composer, Qt.Key.Key_A)
+            QTest.keyClick(host.composer, Qt.Key.Key_Return)
+            QTest.qWait(20)
+            assert calls.count("submit") == 1 and not host.composer.isVisible()
+            host.started(dict(stage="waiting", revision=1, done=False, sent=True))
+            assert not host.card.isVisible()
+            host.update_turn(dict(stage="done", revision=2, done=True, text="Проверка"))
+            QTest.qWait(50)
+            assert host.card.isVisible() and host.card.width() == round(407*1.5)
+            assert host.card.geometry().bottomRight() == host.card_area().bottomRight()
+            host.hide()
+            assert not host.card.isVisible()
+            host.toggle()
+            assert host.card.isVisible() and calls.count("submit") == 1
+            return
         assert not any(child.property("realOverlay") for child in pop.contentItem().childItems()), (
             "An unused answer card blocked the initial control center"
         )

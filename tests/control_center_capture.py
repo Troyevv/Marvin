@@ -710,14 +710,8 @@ def launch(profile, port):
                                        "native-desktop", str(profile), *args, **kwargs)
                 return await spawn(binary, *args, **kwargs)
 
-            from test_gaming import synthetic
-            from desktop_windows import dot_peer
-            # The disposable Qt game runs under the test interpreter. Bind only this
-            # isolated profile to it, using the existing declarative Gaming adapter.
-            profiles = profile / "gaming-profiles"
-            profiles.mkdir(exist_ok=True)
-            spec = synthetic() | {"binaries": [Path(sys.executable).name]}
-            (profiles / "synthetic.json").write_text(json.dumps(spec), encoding="utf-8")
+            from desktop_windows import dot_peer, prepare_game
+            prepare_game(profile, Path(os.environ["MARVIN_FIXTURE_SAVES"]), Path(sys.executable).name)
             with (dot_peer(port), patch("marvin.codex.app_server.AppServer.locate", return_value=sys.executable),
                   patch("marvin.codex.app_server.elevated", return_value=False),
                   patch("asyncio.create_subprocess_exec", peer)):

@@ -4,6 +4,8 @@ import QtQuick.Controls.Basic
 
 Window {
     id: host
+    FontLoader { id: typography; source: "../art/Manrope.ttf" }
+    readonly property string typeface: typography.status === FontLoader.Ready ? typography.name : Theme.family
     required property bool editing
     property int availableHeight: 620
     property bool expanded: false
@@ -76,7 +78,9 @@ Window {
         onTriggered: gameAssistant.hide()
     }
     component Copy: Text {
-        font.family: Theme.family
+        font.family: host.typeface
+        property int emphasis: 500
+        font.variableAxes: ({ "wght": emphasis })
         font.pixelSize: Math.round(14 * host.unit)
         color: host.ink
         textFormat: Text.PlainText
@@ -119,7 +123,12 @@ Window {
         focus: true
         modal: false
         y: -height - 10
-        onClosed: if (host.visible && !leave.running) question.forceActiveFocus()
+        onClosed: Qt.callLater(() => {
+            if (!host.visible || !host.active || leave.running || context.visible || routes.visible) return
+            // A native popup may retain keyboard focus until after its hide event.
+            if (!question.activeFocus) host.requestActivate()
+            question.forceActiveFocus()
+        })
         background: Rectangle {
             color: Qt.tint(host.deep,Qt.alpha(host.accent,.06))
             radius: 16
@@ -153,6 +162,7 @@ Window {
         height: host.editing ? host.barHeight : host.height
         y: host.height-height + (host.editing ? 9 : -6)*(1-host.reveal)
         radius: host.editing ? (Theme.warm ? 18 : 32) : (Theme.warm ? 14 : 22)*host.unit
+        x: host.editing ? 0 : -9*(1-host.reveal)
         scale: host.editing ? 1 : .955+.045*host.reveal*host.fade
         opacity: host.fade*host.reveal
         transform: Scale {
@@ -178,6 +188,21 @@ Window {
                 GradientStop { position: 1; color: "transparent" }
             }
         }
+        // The glints only exist during the finite entrance and dismissal.
+        Repeater {
+            model: host.editing && (enter.running || leave.running) ? 14 : 0
+            Rectangle {
+                required property int index
+                readonly property real t: host.reveal*host.fade
+                width: Theme.warm ? 5 : 2
+                height: Theme.warm ? 1 : 2
+                radius: 1
+                color: host.accent
+                opacity: .84*Math.sin(Math.PI*t)
+                x: body.width*(.5 + (index%2 ? 1 : -1)*(.18 + (index%5)*.064)*t)
+                y: body.height*(.5 + Math.sin(index*13)*.38*t)
+            }
+        }
         RowLayout {
             id: composer
             visible: host.editing
@@ -193,7 +218,18 @@ Window {
                 implicitWidth: host.small ? 34 : 43
                 implicitHeight: implicitWidth
                 padding: 4
-                contentItem: Mark { rotation: -32*(1-host.reveal) }
+                contentItem: Mark {
+                    rotation: -32*(1-host.reveal)
+                    Repeater {
+                        model: 6
+                        Rectangle {
+                            required property int index
+                            anchors.centerIn: parent
+                            width: 15 + index*8; height: width; radius: width/2
+                            color: host.accent; opacity: .048 - index*.006; z: -1
+                        }
+                    }
+                }
                 onClicked: context.open()
             }
             TextField {
@@ -203,10 +239,10 @@ Window {
                 Layout.minimumWidth: 10
                 Layout.fillHeight: true
                 padding: 0
-                font.family: Theme.family
+                font.family: host.typeface
                 font.pixelSize: host.small ? 16 : 19
-                font.weight: Font.Medium
-                font.letterSpacing: -.24
+                font.variableAxes: ({ "wght": 510 })
+                font.letterSpacing: -.28
                 color: host.ink
                 placeholderTextColor: "#d1ddea"
                 placeholderText: host.v.conversation ? "Уточните ответ…" : host.width < 345 ? "Ваш вопрос…" : "Спросите об игре…"
@@ -230,7 +266,7 @@ Window {
                 implicitHeight: 36
                 contentItem: RowLayout {
                     spacing: 4
-                    Copy { text: host.name; font.pixelSize: 15; font.weight: Font.DemiBold; color: host.accent }
+                    Copy { text: host.name; font.pixelSize: 15; emphasis: 660; color: host.accent }
                     Glyph { symbol: "caret-down"; color: host.accent; implicitWidth: 12; implicitHeight: 12 }
                 }
                 onClicked: routes.open()
@@ -248,10 +284,10 @@ Window {
                     border.color: send.visualFocus ? "white" : "#44daeaff"
                     Behavior on color { ColorAnimation { duration: host.motion && host.visible ? 125 : 0 } }
                 }
-                contentItem: Copy {
-                    text: "↵"; font.pixelSize: 21; font.weight: Font.DemiBold
+                padding: 8
+                contentItem: Glyph {
+                    symbol: "assistant-enter"
                     color: send.enabled ? host.deep : host.ink
-                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                 }
                 onClicked: gameAssistant.submit(question.text)
             }
@@ -269,6 +305,11 @@ Window {
                         width: parent.width; height: 41
                         hint: modelData
                         contentItem: RowLayout {
+                            Glyph {
+                                implicitWidth: 18; implicitHeight: 18
+                                symbol: index ? "assistant-dot" : "assistant-sol"
+                                color: selected.visible ? host.accent : host.ink
+                            }
                             Copy { Layout.fillWidth: true; text: modelData; color: selected.visible ? host.accent : host.ink }
                             Glyph { id: selected; implicitWidth: 17; implicitHeight: 17; symbol: "check"; visible: index === Number(host.dot); color: host.accent }
                         }
@@ -283,7 +324,7 @@ Window {
             padding: 14
             contentItem: ColumnLayout {
                 spacing: 10
-                Copy { text: "Окно игры"; font.weight: Font.DemiBold }
+                Copy { text: "Окно игры"; emphasis: 660 }
                 Choice {
                     Layout.fillWidth: true
                     model: host.v.windows?.map(w => w.name) || []
@@ -322,11 +363,11 @@ Window {
                 Layout.fillWidth: true
                 text: host.name
                 leftPadding: 4*host.unit
-                color: host.accent; font.weight: Font.Bold
+                color: host.accent; emphasis: 700
             }
             Action {
                 objectName: "gameFollow"
-                symbol: host.v.done ? "note-pencil" : "x"
+                symbol: host.v.done ? "assistant-follow" : "x"
                 hint: host.v.done ? "Уточнить · " + panel.preferences.gameAssistantKey : "Отменить запрос"
                 onClicked: host.v.done ? gameAssistant.open(true) : gameAssistant.cancel()
             }
@@ -356,7 +397,6 @@ Window {
                     width: parent.width
                     text: host.v.text || ""
                     font.pixelSize: Math.round(17*host.unit)
-                    font.weight: Font.Medium
                     font.letterSpacing: -.19
                     lineHeight: 1.28
                 }

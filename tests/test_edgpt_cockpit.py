@@ -208,27 +208,69 @@ class Flight(unittest.TestCase):
         self.assertFalse(bounty["instrument"]["readings"])
 
     def test_assistant_current_route_and_source_epoch(self):
-        from marvin.edgpt.live import assistant_context
+        import asyncio
+        from marvin.core.ipc import AssistantCommand
+        from marvin.desktop.assistant import Assistant, Turn
+        from marvin.desktop.contracts import ByWindow
+        from marvin.desktop.service import DesktopCapture
+        from marvin.desktop.targets import bind
+        from marvin.edgpt.module import EDGPT
+        from marvin.edgpt.tools import register
         from marvin.mcp.access import LocalAccess
+        from marvin.mcp.probe import Probe, create_server
+        from test_desktop_capture import fixture, W
+
         self.append(("NavRoute", {"Route": self.route_stops()}))
         access = LocalAccess()
         access.module("edgpt", True)
-        access.configure({"edgpt_game"})
-        self.module.game_process = SimpleNamespace(pid=31)
-        self.module.probe = SimpleNamespace(access=access)
-        self.module.revision = 42
-        self.module.read_cockpit = self.tracker.read
-        self.assertIsNone(assistant_context(self.module, 32))
-        _, text, guard = assistant_context(self.module, 31)
-        self.assertIn("edgpt_get_navigation", text["tools"])
-        self.assertIn("edgpt_get_engineering_plan", text["tools"])
-        self.assertEqual(text["source_type"], "journal")
-        self.assertNotIn("route", text)
-        guard()
-        access.configure(set())
-        access.configure({"edgpt_game"})
-        with self.assertRaises(ValueError):
-            guard()
+        access.module("codex", True)
+        grants = {"edgpt_game", "codex", "desktop_capture"}
+        access.configure(grants)
+        panel = SimpleNamespace(panel_token="a"*64, process=SimpleNamespace(is_alive=lambda: True))
+        probe = Probe(None, panel, access)
+        module = EDGPT(self.store, None, self.logs, probe=probe)
+        module.game_process = SimpleNamespace(pid=9)
+        module.state, module.available, module.game_running = "running", True, True
+        module.revision = 42
+        self.assertIsNone(module.assistant_context("elitedangerous64.exe", 32))
+        gateway = create_server(probe)
+        register(gateway, module)
+        owner = Assistant(DesktopCapture(panel, probe.check), {
+            "edgpt": module, "codex": SimpleNamespace(state="running", assistant_account="test")
+        }, None, gateway)
+        state = fixture()
+        state.windows[0] = state.windows[0].model_copy(update={"process":"EliteDangerous64.exe"})
+
+        async def exercise():
+            cmd = AssistantCommand(op="game_assistant", action="submit", generation="b"*32,
+                                   window_id=W, panel_token=panel.panel_token, question="Какой маршрут?")
+            bound = bind(ByWindow(kind="window", window_id=W), state)
+            turn = owner.turn = Turn(owner, cmd, bound, probe.check("desktop_capture"), "test")
+            await turn.gather_context()
+            info = turn.context()["game"]
+            self.assertIn("edgpt_get_navigation", info["tools"])
+            self.assertIn("edgpt_get_engineering_plan", info["tools"])
+            self.assertNotIn("edgpt_change_engineering_plan", info["tools"])
+            self.assertEqual(info["source_type"], "journal")
+            self.assertNotIn("route", info)
+            with self.assertRaises(ValueError):
+                await turn.query("edgpt_get_navigation", {})
+            turn.transferred()
+            with self.assertRaises(ValueError):
+                await turn.query("edgpt_get_navigation", {"scope": "other"})
+            with self.assertRaises(ValueError):
+                await turn.query("edgpt_change_engineering_plan", {})
+            data = json.loads(await turn.query("edgpt_get_navigation", {}))["data"]
+            self.assertEqual(data["scope"], info["scope"])
+            self.assertIn("route", json.dumps(data["rows"]).lower())
+            science = json.loads(await turn.query("edgpt_get_exploration", {"view":"science"}))
+            self.assertEqual(science["data"]["scope"], info["scope"])
+            access.configure(grants - {"edgpt_game"})
+            access.configure(grants)
+            with self.assertRaises(ValueError):
+                await turn.query("edgpt_get_navigation", {})
+
+        asyncio.run(exercise())
 
     def test_flight_snapshot_restores_route_without_replaying_notifications(self):
         stops = self.route_stops()
