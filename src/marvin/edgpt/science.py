@@ -108,6 +108,20 @@ def read_system(db, base, session):
             summary["source_time"] = row["source_time"]
             sources["system"] = row["seq"]
 
+    for row in db.execute(
+        """SELECT details,action,ordering,o.source_time FROM game_history h
+           JOIN observations o ON o.seq=h.seq WHERE h.edition=? AND h.scope=?
+           AND h.section='visits' AND h.object=? AND h.action IN ('Touchdown','Disembark')
+           ORDER BY ordering""", (*base, address)
+    ):
+        data = json.loads(row["details"])
+        bid = body_id(data.get("BodyID"))
+        if bid not in facts or ("SystemAddress" in data and uid(data["SystemAddress"]) != address):
+            continue
+        if ((row["action"] == "Touchdown" and data.get("PlayerControlled") is True)
+                or (row["action"] == "Disembark" and data.get("OnPlanet") is True
+                    and not data.get("OnStation"))):
+            facts[bid]["times"][row["action"]] = row["source_time"]
     active = surface.cycles(db, base, session, address, start, facts, sources)
     total = count(found.get("Count", found.get("BodyCount", discovery.get("BodyCount"))))
     progress = number(discovery.get("Progress"))
@@ -131,6 +145,8 @@ def read_system(db, base, session):
                     summary["surface_revision"] = cycle["revision"]
             bodies.append(body)
     recommend(bodies)
+    all_bodies = bodies
+    bodies = [b for b in bodies if b["signals"] or b["genera"] or b["observations"]]
     summary["bio_bodies"] = len(bodies)
     if not uncertain_signals and bodies and all(b["signals"] is not None for b in bodies):
         summary["signals"] = sum(b["signals"] for b in bodies)
@@ -139,7 +155,7 @@ def read_system(db, base, session):
         summary["state"] = "partial"
     elif not bodies and state == "complete":
         summary.update(signals=0, state="empty")
-    return summary, bodies, sources, active
+    return summary, all_bodies, sources, active
 
 
 def describe(bid, facts, address):
@@ -179,7 +195,7 @@ def describe(bid, facts, address):
                 None,
             )
             break
-    if not (signals or genera or observations):
+    if not (signals is not None or genera or observations or fss or dss or complete or scan.get("Landable") is True):
         return
     body = local_body(scan, facts["time"])
     if body and body.kind == "star":

@@ -51,7 +51,34 @@ def diagnostic(db, source, name, message):
         )
 
 
-def sidecar(db, source, path):
+def open_snapshot(path):
+    if os.name != "nt" or path.name != "Status.json":
+        return path.open("rb")
+    # The default Windows CRT reader denies deletion. Even a short read at
+    # a notification boundary must not prevent the game's next replacement.
+    import ctypes
+    import msvcrt
+    import pywintypes
+    import win32con
+    import win32file
+
+    share = win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE | win32con.FILE_SHARE_DELETE
+    try:
+        handle = win32file.CreateFile(str(path), win32con.GENERIC_READ, share, None,
+                                      win32con.OPEN_EXISTING, win32con.FILE_ATTRIBUTE_NORMAL, None)
+    except pywintypes.error as exc:
+        raise ctypes.WinError(exc.winerror) from exc
+    raw = handle.Detach()
+    try:
+        fd = msvcrt.open_osfhandle(raw, os.O_RDONLY | os.O_BINARY)
+    except BaseException:
+        import win32api
+        win32api.CloseHandle(raw)
+        raise
+    return os.fdopen(fd, "rb")
+
+
+def sidecar(db, source, path, collector=None, retry_partial=False):
     old = db.execute(
         "SELECT * FROM sidecars WHERE source=? AND name=?", (source, path.name)
     ).fetchone()
@@ -65,7 +92,7 @@ def sidecar(db, source, path):
         # Equal size and timestamps do not imply equal bytes on Windows.
         if info.st_size > MAX_RECORD:
             raise InputError("Превышен предел размера снимка")
-        with path.open("rb") as stream:
+        with open_snapshot(path) as stream:
             raw = stream.read(info.st_size + 1)
             if (
                 len(raw) != info.st_size
@@ -78,6 +105,8 @@ def sidecar(db, source, path):
             data = parse(raw)
             if not data:
                 raise InputError("Пустой снимок")
+            if collector is not None and path.name == "Status.json":
+                collector.received_ns = time.monotonic_ns()
             latest = db.execute(
                 """INSERT INTO observations(kind,source,filename,event,source_time,observed_at,raw)
                    VALUES('snapshot',?,?,?,?,?,?)""",
@@ -94,6 +123,10 @@ def sidecar(db, source, path):
     except FileNotFoundError:
         status = "missing"
     except (ValueError, OSError, RecursionError) as exc:
+        # A truncate notification can precede the writer's first bytes.
+        # Leave both the stored reading and the live feed alone until rechecked.
+        if retry_partial and (info is None or info.st_size <= MAX_RECORD):
+            return None
         status = str(exc)[:180]
     if not old or (old["signature"], old["status"], old["latest"]) != (
         stamp,
@@ -121,6 +154,25 @@ def sidecar(db, source, path):
             (observed, source, path.name),
         )
     if path.name == "Status.json":
+        if collector is not None:
+            checked = time.monotonic_ns()
+            # A slow check expires the HUD watchdog until the next successful
+            # read. It does not change the identity of an intact source.
+            if status != "ok" or collector.status_stamp != stamp:
+                collector.continuous_seq = None
+            if status == "ok" and latest is not None and (not old or old["latest"] != latest):
+                collector.continuous_seq = latest
+                point = (data.get("BodyName"), data.get("Latitude"), data.get("Longitude"))
+                if point != collector.point:
+                    collector.point = point
+                    collector.moved_at = field(data, "timestamp")
+            collector.status_stamp = stamp
+            collector.checked_ns = checked if status == "ok" else 0
+        # Only the ephemeral reading may precede the durable write barrier.
+        # Journal, session and sample transitions still require a commit.
+        if (collector is not None and collector.on_status and status == "ok"
+                and latest is not None and (not old or old["latest"] != latest)):
+            collector.on_status(db, latest)
         available = info is not None and stamp is not None
         values = (
             int(available),
@@ -153,6 +205,11 @@ def file_error(db, source, name, error):
 class Collector:
     def __init__(self, store, directory):
         self.store, self.directory = store, directory
+        # No persisted snapshot can establish continuity on a new process.
+        self.received_ns = self.checked_ns = 0
+        self.continuous_seq = self.status_stamp = None
+        self.point = self.moved_at = None
+        self.on_status = None
         self.source, self.import_id = store.run(self.register)
         self.done = self.total = 0
         self.complete = False
@@ -314,17 +371,33 @@ class Collector:
             self.watch_since = time.time()
         self.last_scan = now()
 
+    def read_status(self, project=None):
+        path = self.directory / "Status.json"
+
+        def ingest(db, retry):
+            health = sidecar(db, self.source, path, self, retry)
+            # Publish the durable observation and its index in one FULL
+            # commit. There is no second disk flush before the next change.
+            more = project(db) if project and health and db.in_transaction else False
+            return health, more
+
+        health, more = self.store.run(ingest, self.on_status is not None)
+        if health is None:
+            # One retry outside the store lock, only for an unreadable write.
+            # Deletion and complete snapshots (including invalid flags) never wait.
+            time.sleep(.008)
+            health, more = self.store.run(ingest, False)
+        self.status_health = health
+        return more
+
     def tick(self, interval):
         clock = time.monotonic()
         if clock - self.last_sidecars >= interval:
             for name in SIDECARS:
-                result = self.store.run(
-                    sidecar,
-                    self.source,
-                    self.directory / name,
-                )
-                if result:
-                    self.status_health = result
+                if name == "Status.json":
+                    self.read_status()
+                else:
+                    self.store.run(sidecar, self.source, self.directory / name, self)
             self.last_sidecars = time.monotonic()
             if clock - self.last_heartbeat >= 30:
                 self.heartbeat()

@@ -63,6 +63,7 @@ Window {
     NumberAnimation { id:opening;target:command;property:"exposure";from:0;to:1;duration:Theme.warm?440:300;easing.type:Easing.BezierSpline;easing.bezierCurve:[.2,.8,.2,1,1,1] }
     Shortcut { sequence:"Escape";context:Qt.WindowShortcut;enabled:command.visible;onActivated:{
         if(command.section==="encyclopedia" && page.item && page.item.form){page.item.restore();page.item.form=""}
+        else if(command.section==="research" && page.item && page.item.closeDialog())return
         else panel.cancelFlightCommand()
     } }
     Item {
@@ -97,13 +98,19 @@ Window {
                     RowLayout {
                         spacing:9
                         Glyph { symbol:"edgpt-emblem";color:FlightTheme.ink;Layout.preferredWidth:42;Layout.preferredHeight:42 }
-                        ColumnLayout {
-                            spacing:0
-                            RowLayout {spacing:5
-                                Txt { text:"EDGPT";size:23;strong:true;font.letterSpacing:1.2;color:FlightTheme.paper }
-                                Txt { text:Theme.profile.toUpperCase();size:23;strong:true;font.letterSpacing:1.2;color:FlightTheme.ink }
+                        Item {
+                            // A nested layout propagates Segoe UI's minimum height
+                            // past the emblem. Reserve the reference title box.
+                            implicitWidth:heading.implicitWidth
+                            implicitHeight:command.section==="research"?42:heading.implicitHeight
+                            ColumnLayout {
+                                id:heading;anchors.centerIn:parent;spacing:0
+                                RowLayout {spacing:5
+                                    Txt { text:"EDGPT";size:23;strong:true;font.letterSpacing:1.2;color:FlightTheme.paper }
+                                    Txt { text:Theme.profile.toUpperCase();size:23;strong:true;font.letterSpacing:1.2;color:FlightTheme.ink }
+                                }
+                                Txt { visible:content.width>530;text:"COMMAND / БОРТОВОЙ ПОМОЩНИК";size:12;font.letterSpacing:1.45;color:FlightTheme.bright }
                             }
-                            Txt { visible:content.width>530;text:"COMMAND / БОРТОВОЙ ПОМОЩНИК";size:12;font.letterSpacing:1.45;color:FlightTheme.bright }
                         }
                     }
                     FlightTabs {
@@ -177,6 +184,15 @@ Window {
                     visible:command.sourceExpanded
                     Layout.fillWidth:true;spacing:5
                     Txt { text:"Игра → локальная телеметрия EDGPT. Время наблюдения: "+Theme.observationTime(command.flight.source_time);size:14;color:FlightTheme.muted;Layout.fillWidth:true }
+                    RowLayout {
+                        visible:command.section==="research"
+                        Layout.fillWidth:true
+                        Txt {
+                            Layout.fillWidth:true;size:13;color:FlightTheme.bright
+                            text:"Journal · Status.json · EDEXO. * Известная часть. ×5 — только при премии за первооткрытие."
+                        }
+                        FlightButton {text:"В журнал EDGPT";typeSize:12;onClicked:panel.openFlightSectionDetail("research")}
+                    }
                     Txt { visible:command.section==="encyclopedia";text:"Journal содержит только локальные наблюдения. Spansh доступен по запросу с локального разрешения. Даты и ограничения приведены в досье.";size:14;color:FlightTheme.bright;Layout.fillWidth:true }
                     Txt { visible:command.section==="navigation";text:"Маршрут: "+Theme.observationTime((command.flight.route || {}).source_time)+"  ·  Подтверждённый переход: "+Theme.observationTime((command.flight.route || {}).progress_time);size:14;color:FlightTheme.muted;Layout.fillWidth:true }
                     Txt { visible:command.section==="navigation";text:"Выбор системы и масштаб меняют только просмотр. Маршрут в игре остаётся под вашим управлением.";size:14;color:FlightTheme.bright;Layout.fillWidth:true }
@@ -198,10 +214,9 @@ Window {
     }
     Component {
         id:sciencePage
-        FlightScience {
-            flight:command.flight;ui:command.ui
+        TerminalCommand {
             Component.onCompleted:{
-                selected=command.fromAtlas
+                exo.activate(command.fromAtlas)
                 command.fromAtlas=""
             }
             onAtlasRequested:query=>{

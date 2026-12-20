@@ -48,6 +48,8 @@ def qt_journal(f, run):
     panel.view = f.initial["flight"]
     panel.ui["section"] = "research"
     engine = QQmlApplicationEngine()
+    from covas_visual import bind_terminal
+    terminal = bind_terminal(engine, panel)
     engine.rootContext().setContextProperty("panel", panel)
     engine.load(QUrl.fromLocalFile(str(Path(__file__).resolve().parents[1] /
                                       "src/marvin/ui/qml/FlightCommand.qml")))
@@ -77,6 +79,7 @@ def qt_journal(f, run):
         assert not command.grabWindow().isNull()
         return round((time.perf_counter()-start)*1000, 2)
 
+    measure("terminalResults")
     print("Qt open", measure("expeditionTab"), flush=True)
     assert panel.stations.trip["systems"] == 1000
     for label, buttons in (("stop", ("tripStop1", "tripStop3")),

@@ -16,7 +16,7 @@ import httpx
 import psutil
 
 
-def drive(channel, access, profile, focus, shutdown, token, opened=None, media_dirty=None):
+def drive(channel, access, profile, focus, shutdown, token, opened=None, media_dirty=None, flight_feed=None):
     faulthandler.enable()
     faulthandler.dump_traceback_later(20)
     from PySide6.QtTest import QSignalSpy, QTest
@@ -26,7 +26,7 @@ def drive(channel, access, profile, focus, shutdown, token, opened=None, media_d
     from control_center_capture import click, visual_item
 
     app = QApplication([])
-    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened, media_dirty)
+    panel = RuntimePanel(channel, access, profile, focus, shutdown, token, opened, media_dirty, flight_feed)
     stage = os.environ["MARVIN_POLICY_TEST"]
     try:
         window = panel.window

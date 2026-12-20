@@ -371,10 +371,17 @@ class Cockpit:
         with game.read() as (db, c):
             directory, session = current_session(self.module, db, c)
             result["revision"] = c["revision"]
-            result["flight"] = snapshot(self.module, db, c, session, directory)
+            from . import terminal
+            if cmd.view == "cockpit":
+                result["flight"] = snapshot(self.module, db, c, session, directory)
+            elif not session:
+                return {"error":"scope_changed"}
             if not session:
                 return result
             scope = session["scope"]
+            if cmd.view != "cockpit":
+                context = terminal.digest([directory, scope, session["id"]])
+                return terminal.page(self.module, db, c, session, context, cmd)
             key = hashlib.sha256(
                 json.dumps(
                     [directory, scope, session["id"], c["active"], c["replay_revision"]]
@@ -387,9 +394,13 @@ class Cockpit:
                 or cmd.after < c["replay_revision"]
                 or cmd.after > c["revision"],
             )
-            summary, bodies, _ = game.science(db, c, scope, session["id"], now)
-            research = science.cockpit(summary, bodies)
-            result["flight"]["science"] = research
+            fallback = not getattr(self.module, "flight_feed", None) and result["flight"]["active"]
+            summary, bodies, _ = game.science(db, c, scope, session["id"], now,
+                                             field_context=result["flight"]["context"] if fallback else None)
+            for body in bodies:
+                if "field" in body:
+                    result["flight"]["exobiology"] = body.pop("field")
+            result["flight"]["science"] = research = science.cockpit(summary, bodies)
             # Status snapshots alone never require a new expedition read.
             result["flight"]["journal_key"] = f"{session['last_seq']}/{c['replay_revision']}"
             if cmd.dashboard:

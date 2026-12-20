@@ -14,7 +14,7 @@ from .surface import moment
 # Use query_history_action. Never read unscoped raw events or use the sale station as the origin.
 ACTIONS = {
     "sessions": ("NewCommander", "LoadGame", "Shutdown", "ClearSavedGame", "DamagedRecord"),
-    "visits": ("Location", "CarrierJump", "FSDJump", "Docked", "Touchdown", "LeaveBody"),
+    "visits": ("Location", "CarrierJump", "FSDJump", "Docked", "Touchdown", "Liftoff", "Disembark", "LeaveBody"),
     "exploration": ("FSSDiscoveryScan", "FSSAllBodiesFound", "FSSBodySignals", "SAASignalsFound",
                     "SAAScanComplete", "Scan", "ScanOrganic", "SellOrganicData"),
     "combat": ("Died",),
@@ -34,7 +34,7 @@ def events(db, base):
             continue
         action = r["action"]
         stamp = moment(r["source_time"])
-        if stamp and action in ("ScanOrganic", "Died", "FSDJump", "CarrierJump"):
+        if stamp and action in ("ScanOrganic", "SellOrganicData", "Died", "FSDJump", "CarrierJump"):
             key = stamp, action, r["details"]
             if key in seen:
                 continue
@@ -197,6 +197,19 @@ def read(db, control, scope, bounds=None):
                            bodies={}, events=[])
             stops.append(current)
         event = dict(seq=seq, trip_id=trip, stop_id=current["id"], action=action, time=when)
+        if action == "SellOrganicData":
+            event["station"] = text(data.get("StationName"))
+            event["market_id"] = uid(data.get("MarketID"))
+        if action in ("FSSDiscoveryScan", "FSSAllBodiesFound"):
+            event["survey_complete"] = action == "FSSAllBodiesFound" or data.get("Progress") == 1
+        if action in ("FSSBodySignals", "SAASignalsFound"):
+            from .science import biological
+            event["bio"] = biological(data)
+        if action == "Touchdown":
+            event["controlled"] = data.get("PlayerControlled") is True
+        if action == "Disembark":
+            event["surface"] = data.get("OnPlanet") is True and not data.get("OnStation")
+            event["srv"] = data.get("SRV") is True
         bid = body_id(data.get("Body") if action == "ScanOrganic" else data.get("BodyID"))
         if action in ("Docked", "Location", "CarrierJump", "FSDJump"):
             # A station or arrival star is not a surveyed planet.
@@ -264,12 +277,6 @@ def read(db, control, scope, bounds=None):
             if isinstance(genera, list):
                 event["genera"] = [s for v in genera[:4] if isinstance(v, dict)
                                    and (s := text(v.get("Genus_Localised")))]
-        elif action == "FSSBodySignals":
-            signals = data.get("Signals")
-            if isinstance(signals, list):
-                event["bio"] = next((v.get("Count") for v in signals if isinstance(v, dict)
-                    and v.get("Type") == "$SAA_SignalType_Biological;"
-                    and type(v.get("Count")) is int and v["Count"] >= 0), None)
         current["events"].append(event)
     if "incomplete_journal" in issues:
         for found in findings.values():
