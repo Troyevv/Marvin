@@ -86,11 +86,12 @@ h2,h3,p { margin: 0 }
 .hint { color: var(--ink); font-size: 12px; line-height: 1.33; margin-top: 6px; overflow-wrap: anywhere }
 .viz { position: relative; display: grid; place-items: center; width: 100%; height: 224px; min-width: 0; pointer-events: none; overflow: hidden; contain: paint }
 .viz canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.hud[data-art="granted"] .viz, .hud[data-art="grant-unknown"] .viz { height: 243px }
+.hud[data-art="granted"] .viz { height: 243px }
 .authorization { position: relative; text-align: center; color: var(--state); padding-bottom: 3px; display: flex; flex-direction: column; align-items: center; }
+.badge-value { display: flex; align-items: baseline; gap: 5px }
+.badge-value small { color: var(--state); font: 650 18px var(--mono) }
 .pad-label { font-size: 10px; line-height: 1; letter-spacing: .23em; }
 .pad { font-size: clamp(58px, 7.5vw, 106px); font-weight: 650; line-height: 1.01; letter-spacing: -.09em; padding-inline-end: .1em; margin-top: 4px; font-variant-numeric: tabular-nums; text-shadow: 0 0 28px color-mix(in srgb, currentColor 32%, transparent) }
-.hud[data-art="grant-unknown"] .pad { font-size: 53px; opacity: .72 }
 .hud[data-art="cruise"] .instrument-body { grid-template-columns: minmax(0,1fr) 56%; }
 .hud[data-art="arrive"] .instrument-body { grid-template-columns: 46% minmax(0,1fr); }
 .hud[data-art="arrive"] .hud-copy { grid-area: 1 / 2; padding-inline: 5px 18px; }
@@ -116,7 +117,6 @@ h2,h3,p { margin: 0 }
 .pad-class { display: inline-flex; gap: 7px; align-items: baseline; padding-inline-start: 11px; border-inline-start: 1px solid rgb(var(--accent-rgb) / .17) }
 .pad-class b { color: var(--accent); font: 600 11px var(--mono) }
 .pad-class strong { color: var(--ink); font: 600 14px var(--mono) }
-.no-hud { color: var(--muted); border-block: 1px solid var(--edge); padding: 10px; background: #0c151dcc; text-align: center }
 .diagnostics { padding: 0 16px; color: var(--muted); font-size: 12px; }
 .diagnostics summary { cursor: pointer; min-height: 38px; padding: 10px 0; }
 .source-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 1px 0 14px; }
@@ -127,9 +127,10 @@ h2,h3,p { margin: 0 }
 .rail-top select { padding: 8px; width: 100%; min-height: 38px; }
 .steps { list-style: none; margin: 0; padding: 10px 12px; max-height: 354px; overflow: auto; scrollbar-color: var(--edge) var(--panel); }
 .steps li + li { margin-top: 3px }
-.steps button { display: grid; grid-template-columns: 26px 1fr; align-items: center; width: 100%; min-height: 37px; text-align: left;
+.steps button { display: grid; grid-template-columns: 26px 1fr 9px; gap: 3px; align-items: center; width: 100%; min-height: 37px; text-align: left;
   padding: 5px 7px; border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 13px }
 .steps button[aria-current="step"] { color: var(--ink); border-color: rgb(var(--accent-rgb) / .32); background: rgb(var(--accent-rgb) / .08); box-shadow: inset 2px 0 var(--accent) }
+.steps button[data-has-advice]::after { content: ""; width: 5px; height: 5px; justify-self: center; background: var(--accent); transform: rotate(45deg); opacity: .69 }
 .phase-index { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--edge); font-size: 9px }
 [data-theme="covas"] .phase-index { border-radius: 2px }
 .steps [aria-current="step"] .phase-index { background: var(--accent); border-color: var(--accent); color: var(--panel); font-weight: 700 }
@@ -142,9 +143,13 @@ h2,h3,p { margin: 0 }
 .command { min-height: 526px; padding: 28px; background: radial-gradient(ellipse at 70% 8%, rgb(var(--accent-rgb) / .09), transparent 57%), var(--panel); border-block: 1px solid var(--edge); --state: var(--accent) }
 .command h2 { margin: 4px 0 3px; font-size: clamp(26px, 4vw, 48px); line-height: 1.09; letter-spacing: -.04em; font-weight: 650; overflow-wrap: anywhere }
 .command .eyebrow { color: var(--accent); }
-.command-status { margin-top: 18px; padding: 10px 12px; border-inline-start: 2px solid var(--state); background: rgb(var(--accent-rgb) / .04); }
-.command-status h3 { font-size: 18px; color: var(--state) }
-.command-status p { color: var(--ink); margin-top: 3px }
+.command-state { margin: 15px 0 0; color: var(--muted); font-size: 13px }
+.action-list { list-style: none; margin: 0; padding: 0; }
+.action-list li { border-inline-start: 2px solid var(--state); padding: 6px 10px; background: rgb(var(--accent-rgb) / .04); }
+.action-list li + li { margin-top: 5px }
+.action-list strong { color: var(--state); display: block; font-size: 14px; }
+.action-list span { color: var(--muted); font-size: 12px; display: block; overflow-wrap: anywhere }
+.command-section .evidence-heading { margin-top: 16px }
 .command-split { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; margin-top: 20px }
 .command-section { min-width: 0; }
 .command-section h3 { font-size: 15px; margin-bottom: 7px }
@@ -179,10 +184,12 @@ h2,h3,p { margin: 0 }
   .instrument-body { min-height: 188px; grid-template-columns: minmax(0, 1fr) 46%; }
   .hud[data-art="route"] .instrument-body { grid-template-columns: minmax(0, 1fr) 49% }
   .hud[data-art="request"] .instrument-body { grid-template-columns: minmax(0, 1fr) 43%; }
-  .viz,.hud[data-art="granted"] .viz,.hud[data-art="grant-unknown"] .viz { height: 164px }
+  .viz,.hud[data-art="granted"] .viz { height: 164px }
   .hud h2 { font-size: 17px } .hero { font-size: clamp(16px, 5vw, 22px) } .hint { font-size: 11px }
   .reading { padding-inline-start: 7px; margin-top: 12px }
-  .pad { font-size: clamp(40px, 13vw, 60px) } .pad-label { font-size: 8px; letter-spacing: .13em }
+  .pad { font-size: clamp(40px, 13vw, 60px) } .badge-value small { font-size: 13px } .badge-value { display: flex; align-items: baseline; gap: 5px }
+.badge-value small { color: var(--state); font: 650 18px var(--mono) }
+.pad-label { font-size: 8px; letter-spacing: .13em }
   .command { padding: 16px } .command-split, .source-grid { grid-template-columns: 1fr; gap: 14px }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; scroll-behavior: auto !important } }
@@ -215,13 +222,12 @@ h2,h3,p { margin: 0 }
           <div class="instrument-body">
             <div class="hud-copy" id="hudReading"></div>
             <div class="viz"><canvas id="hudVisual" aria-hidden="true"></canvas><div class="authorization" id="authorization" hidden>
-              <span class="pad-label">ПЛОЩАДКА</span><strong class="pad" id="pad"></strong>
+              <span class="pad-label" id="badgeLabel"></span><div class="badge-value"><strong class="pad" id="pad"></strong><small id="badgeUnit"></small></div>
             </div></div>
           </div>
           <div class="hud-foot" id="hudFacts"></div>
         </div></div>
       </article>
-      <p class="no-hud" id="noHud" hidden></p>
     </div>
     <section class="command" id="command" aria-label="Command" hidden></section>
     <details class="diagnostics">
@@ -247,78 +253,251 @@ h2,h3,p { margin: 0 }
 <script>
 "use strict";
 const byId = id => document.getElementById(id);
-const station = { name: "Allied Solace", system: "Sun Wen", type: "Мегакорабль" };
-const other = { name: "Carrier City", system: "Sun Wen", type: "Тип пока неизвестен" };
-const outpost = { name: "Fowler Orbital", system: "Sun Wen", type: "Аванпост" };
-const settlement = { name: "Wells Agricultural Assembly", system: "Sun Wen", type: "Планетарное поселение" };
-const planet = { name: "Sun Wen 2 A", system: "Sun Wen", type: "Спутник" };
-const pads = ["Площадки", "S 4 · M 2 · L 1"];
-const access = ["Стыковка", "Разрешение получено"];
-const sampleServices = ["Услуги", "Дозаправка · Ремонт"];
-const observation = (stage, source, headline, note, extra = {}) => ({stage, source, headline, note, target: station, art: "target", channel: "НАВИГАЦИЯ", ...extra});
+const port = (id, name, type) => ({id, name, type, system: "Sun Wen"});
+const solace = port("solace", "Allied Solace", "Мегакорабль");
+const fowler = port("fowler", "Fowler Orbital", "Аванпост");
+const wells = port("wells", "Wells Agricultural Assembly", "Поселение");
 
-const selected = observation("Цель выбрана", "Status.Destination", "Цель выбрана", "Выбранная в Elite Dangerous цель подтверждена.",
-  {target: {...station, type: "Тип пока неизвестен"}, behavior: "Текущая цель. Тип и паспорт появятся при подтверждённом совпадении."});
-const cruise = observation("Суперкруиз", "SupercruiseEntry · Status.Flags", "Суперкруиз", "Следуйте к выбранной цели по приборам корабля.",
-  {target: selected.target, art: "cruise", behavior: "Показан режим полёта. Момент безопасного выхода определяет игра."});
-const exit = observation("Выход у станции", "SupercruiseExit · SupercruiseDestinationDrop", "Выход у цели", "Стыковку можно запросить из панели контактов в игре.",
-  {art: "arrive", hint: "Панель контактов", behavior: "Выход сопоставлен с целью. Доступность запроса и расстояние определяет игра.", channel: "ПОДЛЁТ"});
-const requested = observation("Запрос передан", "DockingRequested", "Запрос передан", "Ожидайте решение диспетчера.",
-  {art: "request", hint: "Ожидаем ответ", facts: [pads], behavior: "Состав площадок известен. Ожидание без обратного отсчёта.", channel: "СТЫКОВКА"});
-const granted = observation("Площадка назначена", "DockingGranted.LandingPad", "Площадка назначена", "Следуйте к площадке по указателям игры.",
-  {art: "granted", headlineHud: "Допуск получен", pad: "01", facts: [pads], detail: [access], behavior: "01 — значение LandingPad. Геометрию, занятость и срок допуска показывает игра.", channel: "СТЫКОВКА"});
-const docked = observation("Стыковка подтверждена", "Docked", "Пристыкованы", "Стыковка подтверждена бортовым журналом.",
-  {art: "docked", headlineHud: "Стыковка завершена", tone: "success", facts: [sampleServices], detail: [["Фракция", "Sun Wen Holdings"], ["Экономика", "Индустриальная"]], behavior: "Услуги и профиль получены из тестового Docked этой станции.", channel: "СТЫКОВКА"});
-const undocked = observation("Отстыковка", "Undocked", "Отстыковка подтверждена", "Вы покинули площадку Allied Solace.",
-  {art: "release", headlineHud: "Отстыковка", behavior: "Назначение площадки снято. Последний визит доступен в Command.", channel: "ВЫЛЕТ"});
-const retry = observation("Запрос повторён", "DockingRequested", "Запрос передан", "Ожидайте решение по новой заявке.",
-  {art: "request", hint: "Ожидаем ответ", facts: [pads], behavior: "Повторный запрос начинает новую заявку. Старый номер площадки уже снят.", channel: "СТЫКОВКА"});
-const outcome = (stage, source, note, hint) => observation(stage, source, stage, note,
-  {channel: "СТЫКОВКА", art: "exception", hint, tone: "warn", behavior: "Действующее назначение очищено. Повторный запрос выполняется в игре."});
+const phases = {
+  select: {label: "Цель выбрана", source: "Status.Destination", art: "target"},
+  cruise: {label: "Суперкруиз", source: "SupercruiseEntry · Status", art: "cruise"},
+  arrive: {label: "Выход у цели", source: "SupercruiseExit · DestinationDrop", art: "arrive"},
+  request: {label: "Запрос передан", source: "DockingRequested", art: "request"},
+  grant: {label: "Допуск выдан", source: "DockingGranted", art: "granted"},
+  cancelled: {label: "Запрос отменён", source: "DockingCancelled", art: "request"},
+  timeout: {label: "Допуск истёк", source: "DockingTimeout", art: "request"},
+  docked: {label: "Корабль в порту", source: "Docked", art: "docked"},
+  undocked: {label: "Корабль вышел из порта", source: "Undocked", art: "release"},
+  missing: {label: "Источник недоступен", source: "Контроль свежести Status", art: "target"},
+  route: {label: "Межзвёздный маршрут", source: "NavRoute · FSDJump", art: "route"}
+};
+const event = (phase, target, details = {}) => ({phase, target, ...phases[phase], ...details});
+const data = (station, fields) => ({station: station.id, current: true, ...fields});
+const tradePurpose = {station: fowler.id, kind: "sell", commodity: "Палладий", amount: 12};
+const buyPurpose = {station: fowler.id, kind: "buy", commodity: "Бериллий", amount: 14};
+const guidance = {station: solace.id, name: solace.name, active: true};
+const missions = [
+  {id: "courier", target: solace.id, stage: "handover", kind: "courier", expiry: "14:32 UTC", time: "soon", active: true},
+  {id: "delivery", target: solace.id, stage: "objective", kind: "delivery", name: "Потребительские товары",
+    handed: 16, required: 24, active: true},
+  {id: "another", target: fowler.id, stage: "handover", kind: "courier", active: true}
+];
+const delivered = missions.map(item => item.id === "delivery" ? {...item, handed: 24, stage: "handover"} : item);
+const completed = delivered.map(item => item.target === solace.id ? {...item, active: false} : item);
+const fuel = {main: 4.1, capacity: 32, low: true, fresh: true};
+const tradeHistory = data(fowler, {commodity: "Палладий", demand: 20, price: 12800, current: false, seen: "18 декабря"});
+const tradeMarket = data(fowler, {commodity: "Палладий", demand: 5, price: 11940});
+const plan = {state: "active", focused: true, ownShip: true, station: wells.id, revision: 3, missing: 3, item: "Сырьё", trader: "raw"};
+const memo = data(wells, {allowed: true, related: true, title: "Обмен сырья для плана FSD", date: "18 декабря", verification: "личная запись"});
 
 const scenarios = [
-  {name: "Полёт до станции", initial: 5, steps: [
-    observation("Ожидание цели", "Status · цели нет", "Цель не выбрана", "Выберите объект в панели навигации Elite Dangerous.",
-      {target: null, hidden: true, behavior: "В Command доступна подсказка. Пассивный HUD освобождён."}),
-    selected, cruise, exit, requested, granted, docked, undocked]},
-  {name: "Отказ, отмена и истечение", initial: 0, steps: [exit, requested,
-    outcome("В стыковке отказано", "DockingDenied · NoSpace", "Нет свободной площадки. Повторите запрос позже.", "Нет свободной площадки"),
-    retry, granted, outcome("Заявка отменена", "DockingCancelled", "Назначение площадки снято."),
-    retry, granted, outcome("Допуск истёк", "DockingTimeout", "Запросите стыковку снова в игре.", "Повторите запрос в игре"), retry, granted]},
-  {name: "Смена цели и посадка на тело", initial: 0, steps: [selected, cruise,
-    observation("Другая цель", "Status.Destination", "Цель изменена", "Тип объекта станет известен после подтверждения.", {target: other, behavior: "Данные прежней станции очищены."}),
-    observation("Цель снята", "Status · подтверждённый сброс", "Цель не выбрана", "Выберите объект в панели навигации.", {target: null, hidden: true, behavior: "Старая цель и её карточка сняты."}),
-    observation("Выбран спутник", "Status.Destination · Scan.BodyID", "Цель выбрана", "Спутник определён по журналу.", {target: planet}),
-    observation("Выход у спутника", "SupercruiseExit · BodyType=Planet", "Выход у цели", "Следуйте указателям игры для посадки.", {target: planet, art: "arrive", channel: "ПОДЛЁТ", behavior: "Подтверждён объект. Стыковочная заявка здесь отсутствует."}),
-    observation("Корабль сел", "Touchdown · PlayerControlled", "Посадка подтверждена", "Корабль на поверхности.", {target: planet, art: "docked", headlineHud: "На поверхности", tone: "success"})]},
-  {name: "Паспорт станции и поселение", initial: 0, steps: [
-    observation("Известный аванпост", "Status.Destination · локальный журнал", "Цель выбрана", "Последний визит доступен в Command.",
-      {target: outpost, facts: [["От звезды ввода", "28 св. с."]], detail: [["Последний визит", "15 декабря · журнал"], ["Услуги на момент визита", "Дозаправка"], ["Связанные миссии", "1 цель сдачи · срок 21:00 UTC"]],
-       behavior: "Расстояние от звезды и услуги взяты из прошлого визита. Миссия связана с этой станцией по подтверждённой идентичности."}),
-    observation("Выбрано поселение", "Status.Destination · локальный журнал", "Цель выбрана", "Объект определён по журналу.", {target: settlement, behavior: "Паспорт аванпоста и его миссия очищены."}),
-    observation("Планетарный подлёт", "ApproachBody · Status.Flags2.GlideMode", "Планирование", "Следуйте к поселению по указателям игры.", {target: settlement, art: "cruise", behavior: "Фаза планирования получена из свежего флага игры."}),
-    observation("Стыковка в поселении", "DockingRequested", "Запрос передан", "Ожидайте решение диспетчера.", {target: settlement, art: "request", hint: "Ожидаем ответ", channel: "СТЫКОВКА", behavior: "Заявка относится к поселению. Число площадок пока неизвестно."}),
-    observation("Допуск без номера", "DockingGranted · LandingPad отсутствует", "Стыковка разрешена", "Номер площадки не получен. Проверьте его в игре.", {target: settlement, art: "grant-unknown", hint: "Сверьте номер в игре", channel: "СТЫКОВКА", behavior: "Показан подтверждённый допуск. Числового поля нет."})]},
-  {name: "Маршрут и финальный прыжок", initial: 0, steps: [
-    observation("Маршрут активен", "NavRoute · FSDJump", "Следующая система", "Далее · LHS 3447",
-      {target: {name: "Sun Wen", system: "Текущая система · Ekonir", type: "Межзвёздный маршрут"}, route: "active", art: "route", hint: "Далее · LHS 3447", behavior: "Активный маршрут сохранён. Локальная цель доступна в Command."}),
-    observation("Локальная цель и маршрут", "Status.Destination · NavRoute", "Следующая система", "Далее · LHS 3447",
-      {target: {name: "Sun Wen", system: "Текущая система · Ekonir", type: "Межзвёздный маршрут"}, route: "active", art: "route", hint: "Далее · LHS 3447", local: "Fowler Orbital · Ekonir", behavior: "Локальный выбор не отменяет маршрут и не считается финальным прыжком."}),
-    observation("Финальный FSDJump", "FSDJump · SystemAddress совпал", "В системе назначения", "Межзвёздный маршрут завершён.",
-      {target: {name: "Sun Wen", system: "Sun Wen", type: "Межзвёздный маршрут"}, route: "arrived", art: "route", tone: "success", behavior: "Прибытие подтверждено прыжком. Станционный заход ещё не начался."}),
-    {...selected, routeMemory: "Прибытие в Sun Wen подтверждено"}, {...cruise, routeMemory: "Прибытие в Sun Wen подтверждено"}, exit, requested, granted, docked]},
-  {name: "Риск, потеря данных и рестарт", initial: 0, steps: [selected,
-    observation("SCO и низкое топливо", "Status.Flags · Flags2 · FuelMain", "Низкий запас топлива", "Отключите SCO в игре и проверьте остаток.",
-      {target: selected.target, facts: [["Основной бак", "4,1 т"], ["SCO", "Активен"]], channel: "ПРЕДУПРЕЖДЕНИЕ", tone: "warn", art: "exception", hint: "Отключите SCO в игре", behavior: "Флаги подтверждены тестовым Status. Прогноз расхода отсутствует."}),
-    observation("Перегрев", "Status.Flags.OverHeating", "Перегрев", "Снизьте нагрузку и проверьте температуру в игре.",
-      {target: selected.target, channel: "ПРЕДУПРЕЖДЕНИЕ", tone: "danger", art: "exception", hint: "Снизьте нагрузку", behavior: "Перегрев получен из флага. Процент температуры отсутствует."}),
-    cruise, exit, requested, granted,
-    observation("Источник недоступен", "Истёк контроль чтения источника", "Последнее наблюдение", "Текущий статус допуска неизвестен.",
-      {stale: true, hidden: true, detail: [["История", "Было назначение 01 · текущее неизвестно"]], behavior: "Пассивный HUD скрывает номер. Command сохраняет последнее наблюдение."}),
-    observation("Свежий сеанс после рестарта", "Location · Status подтверждены", "В обычном пространстве", "Для стыковки требуется актуальное подтверждение.",
-      {target: selected.target, hidden: true, behavior: "Историческое разрешение не всплывает после восстановления."}),
-    {...retry, resetTrace: true}, granted]}
+  {name: "Сдача миссий и доставка", initial: 5, steps: [
+    event("select", solace, {label: "Две задачи у цели", missions}),
+    event("cruise", solace, {label: "Приближается срок сдачи", missions, urgent: true}),
+    event("arrive", solace, {missions, urgent: true}),
+    event("request", solace, {missions, urgent: true}),
+    event("grant", solace, {missions, urgent: true, pad: "01"}),
+    event("docked", solace, {label: "Действия в порту", missions, urgent: true}),
+    event("docked", solace, {label: "Поставка зачтена", source: "CargoDepot", missions: delivered, urgent: true}),
+    event("docked", solace, {label: "Миссии сданы", source: "MissionCompleted", missions: completed}),
+    event("undocked", solace, {missions: completed})
+  ]},
+  {name: "Остановка плана и другая станция", initial: 1, steps: [
+    event("select", solace, {guide: guidance}),
+    event("arrive", fowler, {guide: guidance, label: "Другая станция в той же системе"}),
+    event("request", fowler, {guide: guidance}),
+    event("grant", fowler, {guide: guidance, pad: "04"}),
+    event("select", solace, {guide: guidance, label: "Цель исправлена"}),
+    event("arrive", fowler, {guide: {...guidance, active: false}, label: "С сопровождением на паузе"})
+  ]},
+  {name: "Топливо и подтверждённая услуга", initial: 1, steps: [
+    event("select", solace),
+    event("cruise", solace, {fuel, label: "Низкий запас · услуга из истории", service: data(solace, {refuel: true, current: false, seen: "18 декабря"})}),
+    event("arrive", solace, {fuel, service: data(solace, {refuel: true, current: false, seen: "18 декабря"})}),
+    event("docked", solace, {fuel, label: "Заправка подтверждена", service: data(solace, {refuel: true})}),
+    event("docked", solace, {fuel: {...fuel, main: 32, low: false}, label: "Бак пополнен", source: "RefuelAll · Status"}),
+    event("missing", solace, {fuel, stale: true, service: data(solace, {refuel: true})}),
+    event("undocked", solace)
+  ]},
+  {name: "Размер корабля и площадки", initial: 1, steps: [
+    event("select", fowler, {hull: "L", pads: data(fowler, {L: 0, current: false, seen: "18 декабря"})}),
+    event("request", fowler, {hull: "L", pads: data(fowler, {S: 4, M: 2, L: 0}), label: "Площадок L нет"}),
+    event("request", fowler, {hull: "L", pads: data(fowler, {S: 4, M: 2, L: 0}), label: "Отказ по размеру", source: "DockingDenied · TooLarge"}),
+    event("select", solace, {hull: "L", pads: data(fowler, {S: 4, M: 2, L: 0}), label: "Смена станции"}),
+    event("request", solace, {hull: "L", pads: data(solace, {S: 4, M: 2, L: 1}), label: "На станции есть площадка L"}),
+    event("grant", solace, {pad: "01"})
+  ]},
+  {name: "Продажа и закупка груза", initial: 1, steps: [
+    event("cruise", fowler, {trade: tradePurpose, market: tradeHistory, label: "В кэше только прошлый рынок"}),
+    event("docked", fowler, {trade: tradePurpose, market: tradeHistory, service: data(fowler, {market: true}), label: "Пора проверить рынок"}),
+    event("docked", fowler, {trade: tradePurpose, market: tradeMarket, label: "Получен свежий снимок рынка", source: "Market · Market.json"}),
+    event("docked", fowler, {trade: buyPurpose, market: tradeMarket, hold: {capacity: 24, occupied: 19, fresh: true}, label: "Новая цель · закупка"}),
+    event("grant", fowler, {trade: buyPurpose, hold: {capacity: 24, occupied: 14, fresh: true}, pad: "03", label: "Пересчитан свободный трюм"}),
+    event("docked", fowler, {trade: buyPurpose, hold: {capacity: 24, occupied: 8, fresh: true}, label: "Трюм подготовлен"}),
+    event("docked", fowler, {trade: buyPurpose, market: data(fowler,{commodity:"Бериллий", stock: 0, price: 2450}), label: "Товара сейчас нет в снимке", source: "Market · Market.json"})
+  ]},
+  {name: "Инженерный план и Galaxy Knowledge", initial: 1, steps: [
+    event("select", wells, {plan, memo, service: data(wells, {trader:"raw", current:false, seen:"18 декабря"})}),
+    event("arrive", wells, {plan, memo, service: data(wells, {trader:"raw", current:false, seen:"18 декабря"}), label: "Проверка известной услуги"}),
+    event("docked", wells, {plan, memo, service: data(wells, {trader:"raw"}), label: "Нужный тип торговца подтверждён", source: "MaterialTrade.TraderType · MarketID"}),
+    event("docked", wells, {plan: {...plan, missing:0, revision:4}, memo, service: data(wells, {trader:"raw"}), label: "Дефицит закрыт"}),
+    event("docked", wells, {plan:{...plan,state:"paused"}, memo, service: data(wells, {trader:"raw"}), label: "План поставлен на паузу"}),
+    event("docked", wells, {plan, memo:{...memo, allowed:false}, label: "Заметки отключены"})
+  ]},
+  {name: "Обычный заход · HUD свободен", initial: 2, steps: [
+    event("select", solace), event("cruise", solace), event("arrive", solace),
+    event("request", solace), event("grant", solace, {pad:"01"}), event("cancelled", solace),
+    event("request", solace), event("grant", solace, {pad:"03"}), event("timeout", solace),
+    event("request", solace), event("grant", solace, {pad:"02"}), event("docked", solace), event("undocked", solace)
+  ]},
+  {name: "Существующий межзвёздный маршрут", initial: 0, steps: [
+    event("route", solace, {route:"active", label:"Маршрут активен"}),
+    event("route", solace, {route:"active", label:"Локальный выбор · маршрут сохранён"}),
+    event("route", solace, {route:"arrived", label:"Финальный FSDJump", source:"FSDJump · SystemAddress совпал"}),
+    event("select", solace, {routeMemory:"Межзвёздное прибытие подтверждено"}),
+    event("cruise", solace), event("arrive", solace)
+  ]}
 ];
+
+const action = (key, title, reason, priority, options = {}) => ({key, title, reason, priority, ...options});
+const sameStation = (step, fact) => fact && step.target?.id === fact.station;
+const portPhase = (step) => ["arrive", "request", "grant", "docked"].includes(step.phase);
+const planningPhase = (step) => ["select", "cruise", "arrive"].includes(step.phase);
+const amount = new Intl.NumberFormat("ru-RU", {maximumFractionDigits: 1});
+const tonnes = value => amount.format(value) + " т";
+
+function missionActions(step) {
+  const relevant = (step.missions || []).filter(m => m.active && m.target === step.target?.id && m.time !== "expired");
+  if (!relevant.length) return [];
+  const ready = relevant.filter(m => m.stage === "handover");
+  const delivery = relevant.find(m => m.stage === "objective" && m.kind === "delivery" && m.handed < m.required);
+  const nearest = ready.find(m => m.time === "soon");
+  const rows = [];
+  if (step.phase === "docked") {
+    if (ready.length) rows.push(action("handover", ready.length === 1 ? "Сдайте миссию" : "Сдайте миссии",
+      nearest ? "Ближайший срок · " + nearest.expiry : ready.length + " к сдаче в этом порту", 25, {tone: "success"}));
+    if (delivery) {
+      const remaining = delivery.required - delivery.handed;
+      rows.push(action("delivery", "Передайте груз по контракту",
+        "К доставке ещё " + remaining + " ед. · зачтено " + delivery.handed + " из " + delivery.required, 35,
+        {short: "Доставить ещё " + remaining + " ед."}));
+    }
+  } else if (planningPhase(step)) {
+    if (nearest && step.urgent) rows.push(action("deadline", "Сдача до " + nearest.expiry, "Миссия сдаётся на этой станции", 24, {tone:"warn"}));
+    else if (ready.length && delivery) rows.push(action("mission-stop", "Сдача и доставка", "Два действия на одной остановке", 42));
+  }
+  return rows;
+}
+
+function routeAction(step) {
+  if (!step.guide?.active || sameStation(step, step.guide) || step.phase === "docked") return null;
+  return action("different-port", "Смените станцию", "Выбранная остановка · " + step.guide.name, 12, {tone:"warn"});
+}
+
+function padAction(step) {
+  if (!sameStation(step, step.pads) || !step.pads.current || !["S", "M", "L"].includes(step.hull)) return null;
+  const allowed = "SML".slice("SML".indexOf(step.hull));
+  if (![...allowed].every(size => step.pads[size] === 0)) return null;
+  return action("pad-mismatch", "Нужна площадка " + step.hull,
+    "Для этого корабля у станции нет подходящей площадки", 10, {tone:"warn"});
+}
+
+function fuelAction(step) {
+  const {fuel, service} = step;
+  if (!fuel?.fresh || !fuel.low) return null;
+  const known = sameStation(step, service) && service.refuel;
+  if (!known) return null;
+  const left = amount.format(fuel.main) + " из " + tonnes(fuel.capacity);
+  if (known && service.current && step.phase === "docked") {
+    return action("refuel", "Заправьтесь перед вылетом", "В основном баке · " + left, 9, {tone:"warn"});
+  }
+  return action("fuel-local", "Проверьте заправку",
+    service.seen ? "Заправка отмечена " + service.seen + " · бак " + left : "В основном баке · " + left, 13, {tone:"warn"});
+}
+
+function tradeAction(step) {
+  const {trade, hold, market, service} = step;
+  if (!sameStation(step, trade)) return null;
+  if (trade.kind === "buy" && hold?.fresh) {
+    const free = hold.capacity - hold.occupied;
+    if (free < trade.amount) {
+      return action("cargo-space", "Освободите место в трюме",
+        "Свободно " + tonnes(free) + " · закупка " + tonnes(trade.amount), 15,
+        {tone:"warn", badge:{label:"ОСВОБОДИТЬ",value:amount.format(trade.amount - free),unit:"т"}});
+    }
+  }
+  if (step.phase !== "docked") return null;
+  if (sameStation(step, market) && market.current && market.commodity === trade.commodity) {
+    if (trade.kind === "sell" && Number.isFinite(market.demand) && market.demand < trade.amount) {
+      return action("demand", "Спрос ниже цели", "Снимок рынка · " + trade.commodity.toLowerCase() + " · " +
+        tonnes(market.demand) + " при цели " + tonnes(trade.amount), 32, {tone:"warn"});
+    }
+    if (trade.kind === "buy" && market.stock === 0) return action("no-stock", "Проверьте другой рынок",
+      "В свежем снимке нет товара: " + trade.commodity.toLowerCase(), 28, {tone:"warn"});
+  }
+  if (sameStation(step, service) && service.market && service.current) {
+    return action("open-market", "Откройте товарный рынок", "Проверьте спрос и цену: " + trade.commodity.toLowerCase(), 38);
+  }
+  return null;
+}
+
+function engineeringAction(step) {
+  const {plan, service} = step;
+  if (!sameStation(step, plan) || plan.state !== "active" || !plan.focused || !plan.ownShip || !(plan.missing > 0) ||
+      !portPhase(step) || !sameStation(step, service) || plan.trader !== service.trader) return null;
+  const deficit = plan.item + " · дефицит " + plan.missing + " ед.";
+  if (!service.current) return action("verify-trader", "Проверьте торговца сырьём",
+    "Тип отмечен " + service.seen + " · " + deficit.toLowerCase(), 38);
+  if (step.phase !== "docked") return null;
+  return action("review-exchange", "Сверьте условия обмена", deficit + " по выбранному плану", 30);
+}
+
+function contextFor(step) {
+  if (step.stale || !step.target) return {actions: [], facts: []};
+  const actions = [routeAction(step), padAction(step), fuelAction(step), tradeAction(step), engineeringAction(step),
+    ...missionActions(step)].filter(Boolean).sort((a,b) => a.priority - b.priority);
+  const facts = [];
+  if (sameStation(step, step.market) && !step.market.current) {
+    facts.push(["Рынок из истории", step.market.commodity + " · " + step.market.seen + " · снимок прошлого визита"]);
+  }
+  if (sameStation(step, step.market) && step.market.current && step.market.commodity === step.trade?.commodity) {
+    const market = step.market;
+    const metric = Number.isFinite(market.demand) ? "спрос " + tonnes(market.demand) : "остаток " + tonnes(market.stock);
+    facts.push(["Снимок рынка", market.commodity + " · " + metric + " · " + amount.format(market.price) + " CR/т"]);
+  }
+  if (step.hull) facts.push(["Размер корабля", step.hull]);
+  if (sameStation(step, step.pads)) {
+    const sizes = ["S", "M", "L"].filter(size => Number.isInteger(step.pads[size])).map(size => size + " " + step.pads[size]);
+    facts.push(step.pads.current ? ["Площадки", sizes.join(" · ")] :
+      ["Площадки из истории", sizes.join(" · ") + " · наблюдение " + step.pads.seen]);
+  }
+  if (step.hold?.fresh) facts.push(["Свободный трюм", tonnes(step.hold.capacity - step.hold.occupied)]);
+  if (sameStation(step, step.memo) && step.memo.allowed && step.memo.related) {
+    facts.push(["Galaxy Knowledge", step.memo.title + " · " + step.memo.verification + " · " + step.memo.date]);
+  }
+  return {actions, facts};
+}
+
+function playbackSteps(steps) {
+  let lastKey;
+  let previousContext;
+  return steps.map(step => {
+    const context = contextFor(step);
+    const candidate = context.actions[0];
+    const currentContext = step.target?.id;
+    if (currentContext !== previousContext || step.phase === "undocked") lastKey = undefined;
+    previousContext = currentContext;
+    if (step.route) {
+      return {...step, context, hud: {title: step.route === "arrived" ? "Система достигнута" : "Далее · LHS 3447",
+        reason: "Существующий межзвёздный HUD", tone: step.route === "arrived" ? "success" : "normal"}};
+    }
+    const key = candidate && [candidate.key, candidate.title, candidate.reason, candidate.badge?.value].join("|");
+    const isNew = key && lastKey !== key;
+    if (key) lastKey = key;
+    return {...step, context, hud: isNew ? candidate : null};
+  });
+}
+scenarios.forEach(scenario => { scenario.steps = playbackSteps(scenario.steps); });
 
 const motion = matchMedia("(prefers-reduced-motion: reduce)");
 const themeStyle = () => getComputedStyle(document.documentElement);
@@ -526,8 +705,8 @@ function requestArt(ctx, t, warm) {
   }
 }
 
-function grantedArt(ctx, t, warm, isUnknown) {
-  // A flat access credential with no pad layout, reference grid or control cues.
+function grantedArt(ctx, t, warm) {
+  // A flat instrument frame for a derived action value.
   const separation = (1 - t) * 22;
   const cut = warm ? 22 : 13;
   trace(ctx, chamfer(0, 0, 88, 76, cut), {alpha: .32 + .3 * t, fill: .055, closed: true});
@@ -540,8 +719,7 @@ function grantedArt(ctx, t, warm, isUnknown) {
     trace(ctx, [[72,85],[97,85],[106,76],[106,38]], {alpha: .74, width: 1.2});
     trace(ctx, [[113,-22],[128,-22],[134,-16],[134,16],[128,22],[113,22]], {alpha: .49});
     for (const y of [-13,-5,3,11]) trace(ctx, [[119,y],[127,y]], {alpha: .55});
-    const latch = isUnknown ? .25 : .98;
-    segmentGlow(ctx, [[106,-25],[106,25]], latch * (.6 + .4 * t), 2);
+    segmentGlow(ctx, [[106,-25],[106,25]], .6 + .4 * t, 2);
     ctx.restore();
   }
   segmentGlow(ctx, [[-25,-76],[25,-76]], .82, 2);
@@ -636,8 +814,7 @@ const artwork = {
   cruise: [760, cruiseArt],
   arrive: [550, arrivalArt],
   request: [790, requestArt],
-  granted: [620, (ctx, t, warm) => grantedArt(ctx, t, warm, false)],
-  "grant-unknown": [620, (ctx, t, warm) => grantedArt(ctx, t, warm, true)],
+  granted: [620, grantedArt],
   docked: [720, dockedArt],
   target: [420, targetArt],
   exception: [420, exceptionArt],
@@ -650,7 +827,7 @@ function prepareGauge(step) {
   if (!frame) return null;
   const {ctx, width, height} = frame;
   const art = step.art;
-  const scale = Math.min(width / 302, height / (art === "granted" || art === "grant-unknown" ? 205 : 198));
+  const scale = Math.min(width / 302, height / (art === "granted" ? 205 : 198));
   const color = getComputedStyle(byId("hud")).getPropertyValue("--state").trim();
   const warm = document.documentElement.dataset.theme === "covas";
   return (ratio) => {
@@ -685,7 +862,7 @@ let padMotion;
 function animateGauge(step, animate) {
   cancelAnimationFrame(frame);
   frame = 0;
-  if (view !== "hud" || step.hidden || document.hidden) return;
+  if (view !== "hud" || !step.hud || document.hidden) return;
   const draw = prepareGauge(step);
   if (!draw) return;
   if (!animate || motion.matches) {
@@ -706,14 +883,14 @@ function animateGauge(step, animate) {
 function changeMotion(step, rightToLeft) {
   copyMotion?.cancel();
   padMotion?.cancel();
-  if (motion.matches || step.hidden || view !== "hud" || document.hidden) return;
+  if (motion.matches || !step.hud || view !== "hud" || document.hidden) return;
   const transform = rightToLeft ? "translateX(11px)" : "translateY(7px)";
   const copy = step.art === "docked" ? byId("hudReading").querySelector(".reading") : byId("hudReading");
   copyMotion = copy.animate(
     [{opacity: .44, transform}, {opacity: 1, transform: "none"}],
     {duration: rightToLeft ? 265 : 235, easing: "cubic-bezier(.15,.75,.22,1)"}
   );
-  if (step.pad) {
+  if (step.hud?.badge) {
     padMotion = byId("pad").animate(
       [{opacity: .64, transform: "scale(.94)"}, {opacity: 1, transform: "scale(1.035)", offset: .62}, {opacity: 1, transform: "none"}],
       {duration: 455, easing: "ease-out"}
@@ -724,55 +901,67 @@ function changeMotion(step, rightToLeft) {
 function updateStage({animate = false} = {}) {
   const step = scenarios[scenarioIndex].steps[stepIndex];
   const subject = step.target;
+  const {hud: advice, context} = step;
   const hud = byId("hud");
-  hud.hidden = Boolean(step.hidden);
+  hud.hidden = !advice;
   hud.dataset.art = step.art;
-  hud.dataset.tone = step.tone || "normal";
-  byId("noHud").hidden = !step.hidden;
-  byId("noHud").textContent = step.stale ? "Источник недоступен" : step.headline;
+  hud.dataset.tone = advice?.tone || "normal";
+  byId("surfaceName").textContent = view === "command" ? "Command · Навигация" : advice ? "Пассивный HUD" : "HUD скрыт";
   byId("sourceHealth").dataset.stale = Boolean(step.stale);
   byId("sourceHealth").textContent = step.stale ? "Источник недоступен" : "Тестовые данные";
-  byId("hudChannel").textContent = step.channel;
+  byId("hudChannel").textContent = step.route ? "МАРШРУТ" : advice?.tone === "warn" ? "ВНИМАНИЕ" : "КОНТЕКСТ ВИЗИТА";
 
   const routeFacts = step.route ? [
     ["Выполнено", step.route === "arrived" ? "4 из 4" : "2 из 4"], ["Осталось", step.route === "arrived" ? "0" : "2"]
   ] : [];
-  const facts = [...(step.facts || []), ...routeFacts];
-  const header = subject ? subject.name : step.headline;
-  const sub = subject ? [subject.system, subject.type].join(" · ") : "Текущая система · Sun Wen";
-  // Markup below interpolates only constants from the bundled fixtures.
-  const title = (subtitle) => '<h2>' + header + '</h2><p class="subject">' + subtitle + '</p>';
-  const hudSubtitle = subject?.type === "Тип пока неизвестен" ? subject.system : sub;
-  byId("hudReading").innerHTML =
-    '<div class="identity">' + title(hudSubtitle) + '</div><div class="reading"><p class="hero">' +
-    (step.headlineHud || step.headline) + '</p>' + (step.hint ? '<p class="hint">' + step.hint + '</p>' : '') + '</div>';
-  byId("authorization").hidden = !step.pad && step.art !== "grant-unknown";
-  byId("pad").textContent = step.pad || "—";
-  byId("hudFacts").innerHTML = facts.map(([key, value]) => key === "Площадки"
-    ? '<span>Площадки</span>' + value.split(' · ').map(item => {
-      const [size, count] = item.split(' ');
-      return '<span class="pad-class"><b>' + size + '</b><strong>' + count + '</strong></span>';
-    }).join('')
-    : '<span class="stat">' + key + ' <strong>' + value + '</strong></span>').join('');
+  const title = '<h2>' + (subject?.name || "Цель неизвестна") + '</h2><p class="subject">' +
+    (subject ? subject.system + ' · ' + subject.type : '') + '</p>';
+  // The text and structured data below come only from the local prototype fixtures.
+  const reasonInFoot = advice && step.art === "docked";
+  byId("hudReading").innerHTML = advice ?
+    '<div class="identity">' + title + '</div><div class="reading"><p class="hero">' +
+    advice.title + '</p>' + (reasonInFoot ? '' : '<p class="hint">' + advice.reason + '</p>') + '</div>' : '';
+  const badge = advice?.badge;
+  byId("authorization").hidden = !badge;
+  byId("badgeLabel").textContent = badge?.label || "";
+  byId("pad").textContent = badge?.value || "";
+  byId("badgeUnit").textContent = badge?.unit || "";
+  const hudFacts = routeFacts.slice();
+  if (reasonInFoot) hudFacts.push(["", advice.reason]);
+  if (advice && context.actions[1] && (reasonInFoot || advice.key === "deadline")) {
+    hudFacts.push(["Также", context.actions[1].short || context.actions[1].title]);
+  } else if (advice && ["verify-trader", "review-exchange"].includes(advice.key) &&
+             sameStation(step, step.memo) && step.memo.allowed && step.memo.related) {
+    hudFacts.push(["Личная заметка", step.memo.title]);
+  }
+  byId("hudFacts").innerHTML = hudFacts.map(([key, value]) =>
+    '<span class="stat">' + key + ' <strong>' + value + '</strong></span>').join('');
 
-  const observed = scenarios[scenarioIndex].steps.slice(0, stepIndex + 1);
-  const from = Math.max(observed.findLastIndex(item => item.resetTrace), 0);
-  const history = observed.slice(from).map((item, index) => ({...item, ordinal: from + index + 1})).slice(-4).reverse();
-  const commandFacts = [...(subject ? [["Тип объекта", subject.type]] : []), ...(step.pad ? [["Площадка", step.pad]] : []), ...facts, ...(step.detail || [])];
+  const observed = scenarios[scenarioIndex].steps.slice(Math.max(0, stepIndex - 3), stepIndex + 1);
+  const history = observed.map((item, index) => ({...item, ordinal: stepIndex - observed.length + index + 2})).reverse();
   const command = byId("command");
-  command.dataset.tone = step.tone || "normal";
-  command.innerHTML = '<div class="eyebrow">COMMAND / НАВИГАЦИЯ</div>' + title(sub) +
-    '<div class="command-status"><h3>' + step.headline + '</h3><p>' + step.note + '</p></div>' +
+  command.dataset.tone = advice?.tone || "normal";
+  const evidence = [...(subject ? [["Тип объекта", subject.type]] : []), ...(step.pad ? [["Площадка в игре", step.pad]] : []),
+    ...routeFacts, ...context.facts, ...(step.routeMemory ? [["Маршрут", step.routeMemory]] : [])];
+  command.innerHTML = '<div class="eyebrow">COMMAND / НАВИГАЦИЯ</div>' + title +
+    '<p class="command-state">' + step.label + '</p>' +
     (step.route ? '<canvas class="routemap" aria-label="Тестовая проекция межзвёздного маршрута"></canvas>' : '') +
-    (step.local || step.routeMemory ? '<div class="route-context"><strong>' + (step.local ? 'Внутрисистемная цель' : 'Межзвёздный маршрут') + '</strong> · ' + (step.local || step.routeMemory) + '</div>' : '') +
-    '<div class="command-split"><section class="command-section"><h3>Сведения о цели</h3>' +
-      (commandFacts.length ? '<dl class="facts">' + commandFacts.map(([key,value]) => '<div><dt>' + key + '</dt><dd>' + value + '</dd></div>').join('') + '</dl>' :
-        '<p class="subject">Подтверждённые сведения появятся после выбора цели.</p>') + '</section>' +
+    '<div class="command-split"><section class="command-section"><h3>Действия по цели</h3>' +
+      (context.actions.length ? '<ol class="action-list">' + context.actions.map(item => '<li><strong>' +
+        item.title + '</strong><span>' + item.reason + '</span></li>').join('') + '</ol>' :
+        '<p class="subject">' + (step.stale ? 'Актуальный контекст недоступен.' : 'Сейчас дополнительных действий нет.') + '</p>') +
+      '<h3 class="evidence-heading">Контекст и источники</h3>' +
+      (evidence.length ? '<dl class="facts">' + evidence.map(([key,value]) => '<div><dt>' + key +
+        '</dt><dd>' + value + '</dd></div>').join('') + '</dl>' : '<p class="subject">Подтверждённых сведений пока нет.</p>') + '</section>' +
     '<section class="command-section"><h3>Наблюдения сеанса</h3><ol class="timeline">' +
-      history.map(item => '<li><time>Шаг ' + String(item.ordinal).padStart(2, '0') + '</time><b>' + item.source + '</b></li>').join('') + '</ol></section></div>';
+      history.map(item => '<li><time>Шаг ' + String(item.ordinal).padStart(2, '0') + '</time><b>' +
+        item.source + '</b></li>').join('') + '</ol></section></div>';
   if (step.route && view === "command") drawCommandRoute(command.querySelector("canvas"), step.route === "arrived");
   byId("observation").textContent = step.source;
-  byId("behavior").textContent = step.behavior || "Показаны сведения из выбранного наблюдения.";
+  byId("behavior").textContent = step.stale ? "Показ скрыт при потере актуального источника." : advice ?
+    (step.route ? "Существующий маршрут остаётся видимым." : advice.reason) :
+    context.actions.length ? "Подсказка уже показана. Текущие действия доступны в Command." :
+    "Событие принято. Дополнительной подсказки для HUD нет.";
 
   for (const [index, button] of [...byId("steps").querySelectorAll("button")].entries()) {
     if (index === stepIndex) {
@@ -815,7 +1004,11 @@ function rebuildSteps() {
     number.className = "phase-index";
     number.setAttribute("aria-hidden", "true");
     number.textContent = String(index + 1).padStart(2, "0");
-    button.append(number, document.createTextNode(step.stage));
+    button.append(number, document.createTextNode(step.label));
+    if (step.hud) {
+      button.dataset.hasAdvice = "true";
+      button.setAttribute("aria-label", step.label + " · есть индикация HUD");
+    }
     button.onclick = () => { stop(); selectStep(index); };
     li.append(button);
     return li;
@@ -827,7 +1020,6 @@ function setView(nextView) {
   view = nextView;
   byId("scene").hidden = view !== "hud";
   byId("command").hidden = view !== "command";
-  byId("surfaceName").textContent = view === "hud" ? "Пассивный HUD" : "Command · Навигация";
   byId("hudButton").setAttribute("aria-pressed", view === "hud");
   byId("commandButton").setAttribute("aria-pressed", view === "command");
   drawSky();
