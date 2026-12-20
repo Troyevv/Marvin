@@ -56,6 +56,8 @@ class Gaming(Module):
         self.repo = Repository(self.store)
         root = self.repo.directory
         self.profiles, self.errors = profiles.load(root / "gaming-profiles")
+        from .connections import Connections
+        self.connections = Connections(self.store, self.access)
         self.sources = self.repo.restore(self.profiles)
         self.games, self.live = {}, set()
         self.manual = {k: Path(v) for k, v in self.repo.execute("SELECT game,root FROM installations")}

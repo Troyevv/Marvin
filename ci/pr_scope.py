@@ -23,7 +23,7 @@ UI_TESTS = {"test_gaming_ui", "test_steam", "test_steam_stabilization", "test_st
             "test_desktop_visual_geometry", "test_control_center", "test_startup_landing",
             "test_flight_host", "test_flight_input", "test_flight_hotkey_settings"}
 DOMAIN_TESTS = {
-    "gaming": {"test_gaming", "test_gaming_ui"},
+    "gaming": {"test_gaming_platform", "test_gaming", "test_gaming_ui"},
     "steam": {"test_steam", "test_steam_stabilization", "test_steam_performance_data", "test_steam_user_experience"},
     "media": {"test_media", "test_media_ui"},
     "server": set(),  # Discovered in tests/server against the separate Linux wheel.

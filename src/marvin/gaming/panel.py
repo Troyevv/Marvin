@@ -7,6 +7,8 @@ from .read import capabilities, filtered, status
 
 
 def configure(service, cmd):
+    if cmd.action in ("connect", "permit", "disconnect"):
+        return service.connections.configure(cmd)
     if cmd.action in ("allow", "install"):
         profile = service.profiles.get(cmd.game_id)
         if not profile or not cmd.folder:
@@ -94,6 +96,8 @@ def command(service, cmd):
     if cmd.action != "read":
         return configure(service, cmd)
     reply = dict(catalog_revision=service.catalog_revision)
+    if cmd.tab == 2:
+        reply["connections"] = service.connections.panel()
     game = service.games.get(cmd.game_id)
     if cmd.catalog_offset or not game or cmd.catalog_revision != service.catalog_revision:
         if service.catalog_cards is None:

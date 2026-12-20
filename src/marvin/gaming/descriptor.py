@@ -1,3 +1,4 @@
+from marvin.core.observations import OUTBOX_SCHEMA
 from marvin.core.contract import Manifest, Permission
 
 READ = "gaming_read"
@@ -27,6 +28,24 @@ SCHEMA = (
         (
             "ALTER TABLE sources ADD COLUMN detected TEXT",
             "ALTER TABLE sources ADD COLUMN detail TEXT",
+        ),
+        (
+            """CREATE TABLE connections(
+                id TEXT PRIMARY KEY, game TEXT NOT NULL, adapter TEXT NOT NULL, target TEXT NOT NULL,
+                permit TEXT NOT NULL, epoch TEXT NOT NULL, checkpoint TEXT, UNIQUE(game,adapter,target))""",
+            """CREATE VIEW gaming_registry AS
+                SELECT id,game,'save' AS adapter,profile AS binding FROM sources
+                UNION ALL SELECT id,game,adapter,target FROM connections""",
+            """CREATE TABLE live_facts(
+                source TEXT, stream_epoch TEXT, position INTEGER, branch TEXT, subject TEXT,
+                kind TEXT, occurred INTEGER, body TEXT NOT NULL,
+                PRIMARY KEY(source,stream_epoch,position))""",
+            "CREATE INDEX live_history ON live_facts(source,branch,occurred)",
+            """CREATE TABLE live_state(
+                source TEXT, subject TEXT, body TEXT NOT NULL, PRIMARY KEY(source,subject))""",
+            """CREATE TABLE live_anchor(
+                source TEXT, subject TEXT, body TEXT NOT NULL, PRIMARY KEY(source,subject))""",
+            OUTBOX_SCHEMA,
         ),
     ),
 )

@@ -179,6 +179,9 @@ class Store:
                     # A backup cannot authorize a different root, profile or file identity.
                     # Keep history only for scopes that still exist in the current profile.
                     with stage:
+                        from marvin.gaming.connections import restore_connections
+
+                        restore_connections(stage, self.db)
                         stage.execute("DELETE FROM decisions")
                         stage.execute("DELETE FROM installations")
                         match = "SELECT id,game,profile,root,identity FROM sources"

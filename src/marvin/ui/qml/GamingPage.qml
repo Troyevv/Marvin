@@ -33,6 +33,9 @@ ColumnLayout {
     property var filterBy: null
     property bool editing: false
     property bool confirming: false
+    property string expandedStream: ""
+    property string removingStream: ""
+    property bool addingStream: false
     readonly property var game: dataSet.game || ({})
     readonly property var source: dataSet.source || ({})
     readonly property var job: dataSet.import || ({})
@@ -195,8 +198,13 @@ ColumnLayout {
                 }
                 return
             }
+            if (page.action === "connect") {
+                page.addingStream = false
+                page.expandedStream = result.source_id
+            }
+            if (page.action === "disconnect") page.removingStream = page.expandedStream = ""
             page.warning = false
-            page.notice = ({budget: "Бюджет сохранён для следующего импорта.", allow:"Чтение сохранений разрешено.",
+            page.notice = ({connect:"Подключение добавлено.", disconnect:"Доступ отозван.", budget: "Бюджет сохранён для следующего импорта.", allow:"Чтение сохранений разрешено.",
                 revoke:"Доступ отозван.", cancel:"Запрошена отмена.", install:"Установка проверена."})[page.action]
                 || ({unchanged:"Изменений файлов нет", waiting_for_save:"Ожидание сохранения",
                      queued:"Импорт в очереди", already_running:"Задание выполняется", deferred:"Обработка отложена"})[result.disposition] || ""
@@ -675,6 +683,80 @@ ColumnLayout {
             Layout.fillWidth: true; title:"Обнаружение игры"; titleSize: 14; descriptionSize: 12
             description: page.gameStatus(page.game)
             Action { visible: page.supported; text:"Указать папку игры"; onClicked: page.chooseFolder(true) }
+        }
+        Rule {}
+        SettingRow {
+            Layout.fillWidth: true; title:"Потоки данных"; titleSize:14; descriptionSize:12
+            description:"Все игры · сбор и локальный просмотр. Выдача через MCP включается отдельно."
+            Action { text:page.addingStream ? "Отмена" : "Подключить"; onClicked:page.addingStream = !page.addingStream }
+        }
+        ColumnLayout {
+            Layout.fillWidth:true; visible:page.addingStream
+            Choice {
+                id:driver
+                Layout.fillWidth:true; Layout.minimumWidth:0
+                model:["Журнал","Телеметрия","Внешний источник","Guild Wars 2 · сборка"]
+            }
+            Note { visible:driver.currentIndex !== 3; text:"Код игры, идентификатор поставщика и поток из интерфейса игры" }
+            Entry { id:gameKey; visible:driver.currentIndex !== 3; Layout.fillWidth:true; text:page.gameId; Accessible.name:"Код игры" }
+            Entry { id:providerKey; visible:driver.currentIndex !== 3; Layout.fillWidth:true; placeholderText:"Поставщик"; Accessible.name:"Поставщик" }
+            Entry { id:streamKey; visible:driver.currentIndex !== 3; Layout.fillWidth:true; text:"main"; Accessible.name:"Поток" }
+            Note { text:driver.currentIndex === 3 ? "Запрашивать номер сборки у ArenaNet не чаще раза в час."
+                        : driver.currentIndex === 2 ? "HTTPS или HTTP на 127.0.0.1. Ключ задаётся в окружении Marvin."
+                        : "Полный путь к журналу JSONL или NDJSON. Marvin будет читать только этот файл." }
+            Entry { id:location; visible:driver.currentIndex !== 3; Layout.fillWidth:true; Accessible.name:"Адрес или путь" }
+            Action {
+                text:"Разрешить сбор"; selected:true
+                enabled:driver.currentIndex === 3 || !!(gameKey.text && providerKey.text && streamKey.text && location.text)
+                onClicked:page.issue("connect",{game_id:gameKey.text,producer:providerKey.text,stream:streamKey.text,
+                    folder:location.text,adapter:["journal","telemetry","producer","api"][driver.currentIndex]})
+            }
+        }
+        Repeater {
+            model:page.dataSet.connections || []
+            ColumnLayout {
+                id:line
+                required property var modelData
+                readonly property var point:modelData.point
+                Layout.fillWidth:true
+                Rule {}
+                SettingRow {
+                    Layout.fillWidth:true; title:line.modelData.title+" · "+line.modelData.game; titleSize:14; descriptionSize:12
+                    description:line.modelData.producer+" / "+line.modelData.stream+" · "+
+                        (({paused:"Сбор приостановлен",waiting:"Ожидание данных",ready:"Подключено",gap:"Разрыв истории",
+                           stale:"Устарело",incompatible:"Несовместимый формат",limited:"Пауза по лимиту",
+                           denied:"Нет доступа"})[line.modelData.status] || "Нет связи")
+                    Action { text:page.expandedStream === line.modelData.id ? "Свернуть" : "Подробнее"
+                        onClicked:{page.expandedStream = page.expandedStream === line.modelData.id ? "" : line.modelData.id; page.removingStream=""} }
+                }
+                ColumnLayout {
+                    visible:page.expandedStream === line.modelData.id; Layout.fillWidth:true
+                    Note { text:"Бюджет · 128 записей / 256 КиБ за запрос · до 4096 событий" }
+                    Note { visible:line.modelData.rights.local
+                        text:line.point.observed ? "Кампания "+(line.point.campaign || "неизвестна")+" · ветка "+(line.point.branch || "неизвестна")
+                              +" · сеанс "+(line.point.session || "неизвестен")+"\nПоследнее наблюдение · "+new Date(line.point.observed).toLocaleString()
+                              +(line.point.gap ? " · есть разрыв" : "") : "Нет подтверждённых данных" }
+                    Repeater {
+                        model:["collect","local","external","notify","refresh"].concat(line.modelData.actions)
+                        SettingRow {
+                            id: permissionRow; required property string modelData
+                            Layout.fillWidth:true; titleSize:14
+                            title:({collect:"Сбор",local:"Локальный просмотр",external:"Выдача через MCP",
+                                notify:"Значимые события",refresh:"Удалённая сверка",priority:"Планы смены приоритета",pause:"Планы паузы"})[modelData]
+                            Switcher { label:permissionRow.title; checked:!!line.modelData.rights[modelData]
+                                onClicked:page.issue("permit",{source_id:line.modelData.id,right:modelData,enabled:!line.modelData.rights[modelData]}) }
+                        }
+                    }
+                    Action { visible:page.removingStream !== line.modelData.id; variant:"danger"; text:"Отозвать доступ"
+                        onClicked:page.removingStream=line.modelData.id }
+                    Note { visible:page.removingStream === line.modelData.id; text:"Удалить историю и остановить сбор для этого подключения?" }
+                    Flow {
+                        Layout.fillWidth:true; spacing:6; visible:page.removingStream === line.modelData.id
+                        Action { variant:"danger"; text:"Удалить"; onClicked:page.issue("disconnect",{source_id:line.modelData.id}) }
+                        Action { text:"Отмена"; onClicked:page.removingStream="" }
+                    }
+                }
+            }
         }
         Rule {}
         Title { text: "Каталог сохранений"; size: 14 }
