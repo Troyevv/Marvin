@@ -183,6 +183,7 @@ class RuntimePanel(QObject):
         self.station_panel = StationPanel(self)
         self.flight_host = None
         self.flight_hotkey_capturing = False
+        self.assistant_key_capture = False
         self.flight_hotkey_capture_error = ""
         self.gameplay = Gameplay(self)
         self.gameplay_detail_section = 0
@@ -229,6 +230,9 @@ class RuntimePanel(QObject):
         self.media_host = MediaHost(self)
         self.steam_host = SteamPanel(self)
         self.engine = QQmlApplicationEngine()
+        from .assistant import AssistantHost
+        self.game_assistant = AssistantHost(self)
+        self.engine.rootContext().setContextProperty("gameAssistant", self.game_assistant)
         self.engine.addImageProvider("steam", self.steam_host.covers)
         self.engine.addImageProvider("media", self.media_host.covers)
         from .terminal import Terminal
@@ -561,7 +565,10 @@ class RuntimePanel(QObject):
         token.page_read = (key.startswith(("notebook-", "tasks-")) or key == "history-page"
                            or (key.startswith("inspect-") and operation in {"game_projection", "system_monitor"}))
         self.calls[key] = token
-        if key == "export" or key.startswith("steam-cover-"):
+        if operation == "game_assistant":
+            # A pending stream read cannot serialize cancellation or panel writes.
+            self.ipc_pool.start(lambda: self.run_ipc(key, fn, token), 1)
+        elif key == "export" or key.startswith("steam-cover-"):
             self.export_worker.submit(self.run_ipc, key, fn, token)
         elif primary:
             self.steam_host.primary_pool.start(lambda: self.run_ipc(key, fn, token))
@@ -748,6 +755,13 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key.startswith("assistant-"):
+                if callback:
+                    from marvin.desktop.assistant import error_message
+                    phase = "response" if key.startswith("assistant-watch") else (
+                        "capture" if key.startswith("assistant-open") else "send")
+                    callback({"error": error_message(str(exc), phase)[2]})
+                return
             if key == "terminal-page":
                 callback({"error":"unavailable"})
                 return
@@ -2190,6 +2204,9 @@ class RuntimePanel(QObject):
         if key == "gameplayHotkey":
             self.setFlightHotkey(value)
             return
+        if key == "gameAssistantKey" and value == self.prefs.gameAssistantKey:
+            self.game_assistant.install_shortcut(value)
+            return
         try:
             changes = {key: value}
             if key == "gameplayCorner":
@@ -2221,7 +2238,9 @@ class RuntimePanel(QObject):
             self.flightHotkeyErrorChanged.emit()
 
     @Slot()
-    def beginFlightHotkeyCapture(self):
+    @Slot(bool)
+    def beginFlightHotkeyCapture(self, assistant=False):
+        self.assistant_key_capture = assistant
         self._flight_capture_error()
         if not self.flight_hotkey_capturing:
             self.flight_hotkey_capturing = True
@@ -2232,6 +2251,7 @@ class RuntimePanel(QObject):
     def cancelFlightHotkeyCapture(self):
         if self.flight_hotkey_capturing:
             self.flight_hotkey_capturing = False
+            self.assistant_key_capture = False
             self.window.removeEventFilter(self)
             self.flightHotkeyCapturingChanged.emit()
 
@@ -2265,7 +2285,8 @@ class RuntimePanel(QObject):
                    Qt.Key.Key_Meta, Qt.Key.Key_AltGr}:
             return ""
         try:
-            value = normalize_hotkey(QKeySequence(key | modifiers).toString(QKeySequence.SequenceFormat.PortableText))
+            chord = QKeySequence(key | modifiers).toString(QKeySequence.SequenceFormat.PortableText)
+            value = normalize_hotkey(chord, allow_function=self.assistant_key_capture)
         except ValueError as exc:
             self._flight_capture_error(str(exc))
             return ""
@@ -2390,6 +2411,9 @@ class RuntimePanel(QObject):
         if old == updated:
             return True
         if old.gameplayHotkey != updated.gameplayHotkey and not self._try_flight_hotkey(updated.gameplayHotkey):
+            return False
+        if (old.gameAssistantKey != updated.gameAssistantKey
+                and not self.game_assistant.install_shortcut(updated.gameAssistantKey)):
             return False
         self.prefs = updated
         if (updated.petPresentation != "pet" or not updated.animations
@@ -2901,6 +2925,7 @@ class RuntimePanel(QObject):
             self.pulse.stop()
             self.heartbeat.publish("closing", self.section, self.hwnd)
         self.steam_host.leave()
+        self.game_assistant.close()
         self.media_host.close()
         self.cancelFlightHotkeyCapture()
         if self.flight_host:

@@ -8,7 +8,7 @@
 
 ## Marvin Gaming
 
-[#267](https://github.com/Troyevv/Marvin/issues/267) · По отдельному поручению владельца общая инфраструктура и X4 из [#268](https://github.com/Troyevv/Marvin/issues/268) реализуются в [Draft PR #288](https://github.com/Troyevv/Marvin/pull/288). [Этапы G01–G08](docs/integration/Marvin-Gaming/IMPLEMENTATION.md) требуют приёмки установленной версии. [#269](https://github.com/Troyevv/Marvin/issues/269), [#270](https://github.com/Troyevv/Marvin/issues/270) и [#271](https://github.com/Troyevv/Marvin/issues/271) остаются отдельными этапами.
+[#267](https://github.com/Troyevv/Marvin/issues/267) · Общая инфраструктура и X4 из #288 и шесть игр Paradox из #294 вошли в main. #269 исключён из активного плана. Нативный игровой ассистент [#271](https://github.com/Troyevv/Marvin/issues/271) с Codex Sol и Dot проходит [приёмку G11](docs/ACCEPTANCE.md#игровой-ассистент--g11).
 
 ## Stabilization — надёжность поставленных функций
 

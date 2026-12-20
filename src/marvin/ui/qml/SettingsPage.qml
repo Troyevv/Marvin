@@ -10,7 +10,6 @@ ColumnLayout {
         Layout.fillWidth: true
         title: "Настройки"
         subtitle: "Подключение, разрешения, окно ответов и хранение данных."
-
     }
     MarvinButton {
         objectName: "openOnboarding"

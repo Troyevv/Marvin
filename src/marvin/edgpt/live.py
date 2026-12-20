@@ -561,3 +561,45 @@ class Cockpit:
             "more_history": len(rows) > consumed,
             "next_history": cmd.history_offset + consumed,
         }
+
+
+def assistant_context(module, pid):
+    """Resolve the current Live session without preparing a dashboard or a report."""
+    from .queries import SECTION_TOOLS
+
+    process = module.game_process
+    if not process or process.pid != pid:
+        return None
+    access = module.probe.access
+    generation = access.generation("edgpt_game")
+    with module.game.read() as (db, control):
+        directory, session = current_session(module, db, control)
+        if not session or session["closed"] or module.game_running is not True:
+            return None
+        scope = session["scope"]
+        context = module.game.scope_context(db, control, scope, session["id"])
+        if not module.game.session_live(context, {"game_running": True}):
+            return None
+        current = module.game.envelope(db, control)["up_to_date"]
+        stamp = module.revision
+        info = dict(game_id="elite_dangerous", available=True, source_type="journal",
+                    scope=scope, session_id=session["id"], snapshot_id=control["revision"],
+                    source_time=context["source_time"], freshness="live" if current else "projection_pending",
+                    views=list(SECTION_TOOLS) + ["science", "expedition", "engineering"],
+                    tools=list(SECTION_TOOLS.values()) + ["edgpt_list_engineering_plans",
+                          "edgpt_get_engineering_plan", "edgpt_get_engineering_options"])
+
+    def guard():
+        if (module.state != "running" or module.game_process != process or not module.available
+                or module.game_running is not True or access.generation("edgpt_game") != generation):
+            raise ValueError("permission_denied")
+        if module.revision != stamp:
+            # New telemetry within the same flight is expected between tool calls.
+            with module.game.read() as (db, latest):
+                folder, active = current_session(module, db, latest)
+                if (folder != directory or not active or active["closed"]
+                        or active["scope"] != scope or active["id"] != session["id"]):
+                    raise ValueError("permission_denied")
+
+    guard()
+    return (generation, directory, scope, session["id"]), info, guard

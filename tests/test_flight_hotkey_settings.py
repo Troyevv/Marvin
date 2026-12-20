@@ -28,6 +28,12 @@ class FlightHotkeySettingsTests(unittest.TestCase):
         self.assertEqual(Preferences.model_validate_json(new.model_dump_json()), new)
         with self.assertRaises(ValueError):
             Preferences(gameplayHotkey="F10")
+        for key in ("F", "Shift", "W", "F12", "Shift+F8", "Space", "Alt"):
+            with self.assertRaises(ValueError):
+                Preferences(gameAssistantKey=key)
+        for key in ("F1", "F8", "F24", "Ctrl+Shift+F8"):
+            profile = Preferences(gameAssistantKey=key, gameAssistantRoute="dot")
+            self.assertEqual(Preferences.model_validate_json(profile.model_dump_json()), profile)
 
     def test_key_capture_conflict_reset_and_saved_restart(self):
         with tempfile.TemporaryDirectory() as directory:

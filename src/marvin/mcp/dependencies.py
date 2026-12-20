@@ -17,6 +17,7 @@ class CallPermissions:
     modules: set[str] = field(default_factory=set)
     active: bool = True
     publication: Callable[[], None] | None = None
+    delivered: Callable[[], None] | None = None
 
     def verify(self, check):
         # Workers created via to_thread inherit the call context. The shared policy
@@ -73,11 +74,12 @@ def track_grants(access, primary, admitted):
 _delivery = ContextVar("marvin_delivery", default=None)
 
 
-def before_publication(check):
+def before_publication(check, *, delivered=None):
     call = _current_call.get()
     if call is None or not call.active or call.publication is not None:
         raise ValueError("permission_denied")
     call.publication = check
+    call.delivered = delivered
 
 
 @contextmanager
@@ -93,6 +95,12 @@ def delivery_checks():
 async def verify_delivery(checks):
     for check in checks:
         await asyncio.to_thread(check)
+
+
+def delivery_complete(checks):
+    for check in checks:
+        if callback := getattr(check, "delivered", None):
+            callback()
 
 
 async def bind_publication(call, gateway):
@@ -114,8 +122,10 @@ async def bind_publication(call, gateway):
         if request is not None and tunnel is not None and not tunnel.current_transport(tag):
             raise ValueError("permission_denied")
 
+    verify.delivered = call.delivered
     if checks is None:  # In-process Gateway, after FastMCP result conversion.
         await asyncio.to_thread(verify)
+        delivery_complete([verify])
     else:
         checks.append(verify)
 
@@ -151,6 +161,9 @@ class PublicationGuard:
                     await send({"type": "http.response.body", "body": b""})
                     return
                 await send(start)
+                await send(message)
+                delivery_complete(checks)
+                return
             await send(message)
 
         await self.app(scope, receive, guarded)

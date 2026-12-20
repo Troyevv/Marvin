@@ -506,6 +506,16 @@ class Decision(Model):
     start_session: bool = False
 
 
+class AssistantCommand(RetryComponent):
+    op: Literal["game_assistant"]
+    action: Literal["open", "availability", "submit", "watch", "cancel", "reset"]
+    generation: Id | None = None
+    window_id: Id | None = None
+    route: Literal["codex", "dot"] = "codex"
+    question: str = Field("", max_length=4096)
+    revision: int = Field(0, ge=0)
+
+
 class StopCommandSession(Model):
     op: Literal["command_session_stop"]
     id: Id
@@ -514,6 +524,7 @@ class StopCommandSession(Model):
 
 Command = Annotated[
     Basic
+    | AssistantCommand
     | Configure
     | UpdateAction
     | ServerMode

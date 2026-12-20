@@ -309,3 +309,32 @@ def read(service, name, query, output, *, delivery=True):
         raise ValueError("resource_limit")
     guard()
     return result
+
+
+def assistant_context(service, process):
+    """Only discovery metadata. The recipient chooses fields, rows and filters via MCP."""
+    with service.lock:
+        matches = [s for s in service.sources.values()
+                   if process in {b.casefold() for b in s.profile.binaries}]
+        if len(matches) != 1 or not matches[0].latest:
+            return None
+        source = matches[0]
+        generation = service.authorize(source)
+        snapshot = source.latest["snapshot_id"]
+        freshness = status(source)["freshness"]
+
+    def guard():
+        service.authorize(source, generation)
+        if not source.latest or source.latest["snapshot_id"] != snapshot:
+            raise ValueError("permission_denied")
+
+    selector = m.Snapshot(source_id=source.id, snapshot_id=snapshot)
+    available = read(service, "gaming_list_views", selector, m.Views, delivery=False)
+    ref = available.data.snapshot
+    info = dict(game_id=source.profile.game_id, available=True, source_type="save",
+                source_id=source.id, snapshot_id=snapshot, source_time=ref.saved_at,
+                observed_at=ref.observed_at, freshness=freshness, completeness=ref.completeness,
+                views=[v.view_id for v in available.data.views],
+                tools=["gaming_get_source_status", "gaming_list_views", "gaming_query_view", "gaming_get_overview"])
+    guard()
+    return (generation, source.id, snapshot), info, guard

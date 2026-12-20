@@ -57,7 +57,7 @@ class DesktopCapture:
                 child.close()
             rx.close()
 
-    async def deliver(self, target, recipient: VisionRecipient, *, progress=None):
+    async def deliver(self, target, recipient: VisionRecipient, *, progress=None, local_turn=None):
         def stage(name):
             self.phase = name
             if progress is not None:
@@ -68,7 +68,7 @@ class DesktopCapture:
         async with self.lock:
             epoch = self.check("desktop_capture")
             start = time.monotonic()
-            deadline = start + 38
+            deadline = local_turn.deadline if local_turn is not None else start + 38
             destination = recipient.destination
             entry = {
                 "requested_at": now(),
@@ -96,25 +96,30 @@ class DesktopCapture:
                     source_id=bound.source_id, target=bound.label, geometry=geometry,
                     bounds=box.model_dump(), kind=bound.kind
                 )
-                stage("consent")
-                recheck()
-                allowed = await asyncio.to_thread(
-                    self.panel.call,
-                    "desktop_capture",
-                    epoch,
-                    {
-                        "target": bound.label,
-                        "geometry": geometry,
-                        "recipient": destination.label,
-                        "source_id": bound.source_id,
-                    },
-                )
+                if local_turn is not None:
+                    # Only the authenticated panel can mint this single-use decision.
+                    allowed = local_turn.consume(bound, recipient, destination, epoch)
+                else:
+                    stage("consent")
+                    recheck()
+                    allowed = await asyncio.to_thread(
+                        self.panel.call,
+                        "desktop_capture",
+                        epoch,
+                        {
+                            "target": bound.label,
+                            "geometry": geometry,
+                            "recipient": destination.label,
+                            "source_id": bound.source_id,
+                        },
+                    )
                 approved_at = time.monotonic()
                 if allowed is not True:
                     raise ValueError("permission_denied")
                 stage("capturing")
                 recheck()
-                verify(bound, await self.inventory(bool(bound.window)))
+                if local_turn is None:
+                    verify(bound, await self.inventory(bool(bound.window)))
                 png, stamps, metrics = await self.acquire(
                     bound, epoch, min(deadline, time.monotonic() + 8)
                 )

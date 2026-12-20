@@ -17,6 +17,10 @@ from .projections import advance, advance_page
 from .queries import Queries
 
 class EDGPT(Module):
+    def assistant_context(self, process, pid):
+        from .live import assistant_context
+        return assistant_context(self, pid)
+
     def register_tools(self, gateway):
         from marvin.mcp.operation_tools import register_edgpt
         from .tools import register

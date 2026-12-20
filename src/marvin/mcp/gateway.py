@@ -252,6 +252,17 @@ class Gateway(FastMCP):
         data = await binding.spec.handler(inputs)
         return binding.response(data, self.device_id)
 
+    def read_tool_spec(self, name, grant):
+        """One enabled read-only tool, using the same schema as tools/list."""
+        if self.grants.get(name) != grant:
+            return None
+        tool = self._tool_manager.get_tool(name)
+        if tool is None or not tool.annotations or not tool.annotations.readOnlyHint:
+            return None
+        from mcp.types import Tool
+        schema = self.input_schema(Tool(name=name, inputSchema=tool.parameters))
+        return dict(type="function", name=name, description=tool.description, inputSchema=schema)
+
     async def list_tools(self):
         if self.device_id is not None:
             if provider := self.probe.workflow_provider:

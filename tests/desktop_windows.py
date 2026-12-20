@@ -21,11 +21,124 @@ def visual_code(png):
     return decode(raw, image.width, image.height, image.width * 3)
 
 
+def prepare_game(profile, binary):
+    """Bind the observed Qt game process before enabling its disposable adapter."""
+    from test_gaming import synthetic
+    from marvin.gaming.profiles import load
+
+    profiles = profile / "gaming-profiles"
+    profiles.mkdir()
+    spec = synthetic() | {"binaries": [binary]}
+    (profiles / "synthetic.json").write_text(json.dumps(spec), encoding="utf-8")
+    games, errors = load(profiles)
+    assert not errors and "synthetic" in games, errors
+
+
+def dot_peer(port):
+    """Only the disposable subscription and remote viewer are synthetic."""
+    import httpx
+    from unittest.mock import patch
+    from marvin.desktop.assistant import Assistant
+    from marvin.dot.events import Subscription
+
+    import secrets
+    transport = secrets.token_hex(32)
+
+    def send(sub, body, key, check):
+        try:
+            return handle(body["data"], check)
+        except Exception as exc:
+            print("G11 Dot peer failed", type(exc).__name__, flush=True)
+            raise ValueError("delivery") from exc
+
+    def handle(invitation, check):
+        assert invitation["game_assistant"] and "png" not in invitation
+        auth = {k: invitation[k] for k in ("request_id", "device_id", "reply_token")}
+
+        def invoke(name, **args):
+            check()
+            with httpx.Client(trust_env=False, timeout=10) as http:
+                response = http.post(f"http://127.0.0.1:{port}/mcp",
+                    headers={"Accept":"application/json, text/event-stream", "x-marvin-transport": transport},
+                    json={"jsonrpc":"2.0", "id":1, "method":"tools/call",
+                          "params":{"name":name, "arguments":args}})
+                print("G11 Dot", name, response.status_code, flush=True)
+                reply = response.json()["result"]
+                assert not reply["isError"], reply.get("structuredContent", {}).get("code")
+                return reply
+
+        reply = invoke("desktop_get_screenshot", target=invitation["target"],
+                       response_format="with_metadata", dot_request=auth)
+        code = visual_code(base64.b64decode(reply["content"][-1]["data"], validate=True))
+        context = reply["structuredContent"]["data"]["game_assistant"]
+        follow = "урожай" in invitation["text"]
+        assert len(context["history"]) == int(follow)
+        if follow:
+            game = context["game"]
+            assert "gaming_query_view" in game["tools"] and "harvest" in game["views"]
+            assert "corn" not in json.dumps(context)
+            page = invoke("gaming_query_view", source_id=game["source_id"],
+                          snapshot_id=game["snapshot_id"], view_id="harvest", limit=1)
+            cells = page["structuredContent"]["data"]["items"][0]["cells"]
+            value = next(c["value"] for c in cells if c["field_id"] == "yield")
+            code += " / " + str(int(value))
+        extra = {}
+        if follow:
+            extra["rich_response"] = {"version": 1, "blocks": [
+                {"type": "metrics", "items": [{"label": "Урожай", "value": int(value), "unit": "т"}]}]}
+        invoke("dot_answer_request", **auth, answer=code, **extra)
+        return 202, b""
+
+    original = Assistant.recipient
+
+    def recipient(assistant, route, epoch):
+        requests = assistant.requests
+        if route == "dot" and requests and not requests.sub and requests.service:
+            # Supply an isolated tunnel identity. The real Gateway must verify the hop.
+            tunnel = assistant.desktop.panel.tunnel
+            assert tunnel.child is None
+            tunnel.transport_tag = transport
+            stamp = requests.permission_generation()
+            requests.sub = Subscription("test", "https://example.org/callback", bytes(32),
+                                        stamp, time.time()+300)
+            requests.sender = send
+        return original(assistant, route, epoch)
+    return patch.object(Assistant, "recipient", recipient)
+
+
 def run(panel, out, spin, wait, call, remote, click):
     import win32api
     import win32con
     import win32gui
 
+    from PySide6.QtTest import QTest
+    from PySide6.QtCore import QObject, QEvent
+    from marvin.ui.preferences import Preferences
+
+    host, center = panel.game_assistant, panel.window
+    assert host.shortcut.active == "Ctrl+Shift+F8", host.error
+    center.show()
+    center.go("modules", "gaming", 0)
+    wait(center.isExposed)
+    click(center, "openAssistantSettings")
+    click(center, "gameAssistantRoute-dot")
+    click(center, "gameAssistantShortcut")
+    assert panel.flightHotkeyCapturing
+    QTest.keyClick(center, Qt.Key.Key_F7, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+    assert host.shortcut.active == "Ctrl+Shift+F7", host.error
+    click(center, "gameAssistantShortcut")
+    panel.captureRegisteredFlightHotkey(panel.prefs.gameplayHotkey)
+    assert host.error and host.shortcut.active == "Ctrl+Shift+F7"
+    def persisted():
+        if not panel.prefs_path.exists():
+            return False
+        saved = Preferences.model_validate_json(panel.prefs_path.read_bytes())
+        return saved.gameAssistantKey == "Ctrl+Shift+F7" and saved.gameAssistantRoute == "dot"
+    wait(persisted)
+    click(center, "gameAssistantSingle")
+    assert host.shortcut.active == panel.prefs.gameAssistantKey == "F8", host.error
+    print("G11 Gaming: shortcut, registration conflict, saved default and single F8", flush=True)
+    center.go("overview", "", 0)
     panel.consent.setColor(QColor("#13f7a1"))
     panel.grant("desktop_capture", True)
     panel.grant("desktop_metadata", True)
@@ -240,6 +353,165 @@ def run(panel, out, spin, wait, call, remote, click):
     codex_frame(target, "cancel")
     text = call("codex_start_task", {"idempotency_key": "after-native", "prompt": "Return fixture text"})
     wait(lambda: call("codex_get_task", {"task_id": text["task_id"]})["state"] == "succeeded")
+    # Real hotkey, panel IPC, overlay, WGC and independent marker decoders.
+    import secrets
+    if not panel.access.enabled("dot"):
+        panel.module("dot", True)
+        wait(lambda: panel.access.enabled("dot"))
+    panel.grant("dot_events", True)
+    wait(lambda: not panel.access_pending)
+    import os
+    from pathlib import Path
+    # A virtual environment can launch a different image from sys.executable.
+    # Match the actual child HWND owner as reported by Desktop.
+    assert not panel.access.enabled("gaming")
+    prepare_game(panel.profile, window["process"])
+    wait(lambda: not panel.busy)
+    panel.module("gaming", True)
+    wait(lambda: panel.access.enabled("gaming"))
+    panel.grant("gaming_read", True)
+    panel.grant("jobs", True)
+    wait(lambda: not panel.access_pending)
+
+    from marvin.core import ipc
+    saves = Path(os.environ["MARVIN_FIXTURE_SAVES"])
+
+    def gaming(action, **fields):
+        return ipc.request(panel.profile, "gaming", panel_token=panel.token, action=action, **fields)
+
+    source = gaming("allow", folder=str(saves), game_id="synthetic")["source_id"]
+    amount = 100 + secrets.randbelow(900)
+    (saves / "file.garden").write_text(
+        '<garden><meta><version>7</version></meta><beds>'
+        f'<bed plant="corn"><tons>{amount}</tons></bed></beds></garden>')
+    gaming("refresh", source_id=source)
+
+    # Wait for the ordinary Jobs import via authenticated local IPC. No remote
+    # access to the source is necessary for preparing the test.
+    def imported():
+        data = gaming("read", game_id="synthetic", source_id=source)
+        return data.get("latest_snapshot") and data["freshness"] == "latest_known"
+
+    wait(imported)
+
+    class GameKeys(QObject):
+        def eventFilter(self, watched, event):
+            if event.type() == QEvent.Type.KeyPress:
+                pressed.append(event.key())
+            return False
+
+    pressed = []
+    observer = GameKeys()
+    panel.fixture.installEventFilter(observer)
+    # A modifier may already have reached the game. Keep focus there
+    # until release, even if the primary key was released first.
+    panel.preference("gameAssistantKey", "Ctrl+Shift+F7")
+    assert host.shortcut.active == "Ctrl+Shift+F7"
+    focus_fixture()
+    held = []
+    try:
+        for key in (win32con.VK_CONTROL, win32con.VK_SHIFT, win32con.VK_F7):
+            win32api.keybd_event(key, 0, 0, 0)
+            held.append(key)
+        wait(lambda: host.shortcut.pending is not None, 1)
+        win32api.keybd_event(held.pop(), 0, win32con.KEYEVENTF_KEYUP, 0)
+        spin(0.06)
+        assert host.shortcut.pending and win32gui.GetForegroundWindow() == hwnd
+        assert Qt.Key.Key_Shift in pressed and Qt.Key.Key_F7 not in pressed, pressed
+    finally:
+        for key in reversed(held):
+            win32api.keybd_event(key, 0, win32con.KEYEVENTF_KEYUP, 0)
+    wait(lambda: host.composer and host.composer.isActive())
+    assert not any(win32api.GetAsyncKeyState(k) & 0x8000 for k in held)
+    host.hide()
+    wait(lambda: not host.composer.isVisible() and not host.closing)
+    panel.preference("gameAssistantKey", "F8")
+    assert host.shortcut.active == "F8"
+    print("G11 chord: Shift delivered, F7 reserved, focus moved after release", flush=True)
+
+    for route, theme in (("codex", "marvin"), ("dot", "covas")):
+        panel.preference("assistant", theme)
+        for index in range(2):
+            marker = secrets.token_hex(4).upper()
+            panel.fixture.setProperty("code", marker)
+            focus_fixture()
+            if index:
+                assert win32gui.GetForegroundWindow() == hwnd
+                click(host.card, "gameFollow")
+            else:
+                if host.last:
+                    # Reopen the previous result, then start a new conversation.
+                    host.toggle()
+                    wait(host.card.isVisible)
+                    assert not host.card.isActive() and win32gui.GetForegroundWindow() == hwnd
+                pressed.clear()
+                win32api.keybd_event(win32con.VK_F8, 0, 0, 0)
+                try:
+                    wait(lambda: host.shortcut.pending is not None, 1)
+                    assert win32gui.GetForegroundWindow() == hwnd
+                finally:
+                    win32api.keybd_event(win32con.VK_F8, 0, win32con.KEYEVENTF_KEYUP, 0)
+            wait(lambda: host.composer and host.composer.isVisible() and host.composer.isActive())
+            assert host.target() == wid
+            if not index:
+                assert Qt.Key.Key_F8 not in pressed and Qt.Key.Key_Shift not in pressed, pressed
+                assert not any(win32api.GetAsyncKeyState(k) & 0x8000 for k in
+                               (win32con.VK_F8, win32con.VK_SHIFT, win32con.VK_CONTROL))
+                assert host.shortcut.pending is None
+            if route == "codex" and not index:
+                assert host.state["route"] == "dot"  # New conversation uses the saved default.
+            host.select(host.state["index"], route)
+            assert panel.prefs.gameAssistantRoute == "dot"
+            assert not host.state["reasons"][route], host.state["reasons"]
+            question = host.composer.findChild(QObject, "gameQuestion")
+            assert question.property("activeFocus")
+            if index:
+                wait(lambda: host.composer.property("reveal") == 1)
+                question.setProperty("text", "Какой маркер и какой урожай?")
+            else:
+                QTest.keyClick(host.composer, Qt.Key.Key_A)
+            start = time.monotonic()
+            if index:
+                click(host.composer, "gameSend")
+            else:
+                QTest.keyClick(host.composer, Qt.Key.Key_Return)
+            assert win32gui.GetForegroundWindow() == hwnd, "Game must regain focus on submit"
+            released = round(1000 * (time.monotonic()-start))
+            assert not host.card.isVisible()
+            wait(lambda: not host.composer.isVisible())
+            try:
+                wait(lambda: host.state.get("done") or panel.dialog.get("kind") == "capture", 25)
+            except AssertionError as exc:
+                raise AssertionError((route, index, host.state["stage"], host.state["sent"])) from exc
+            assert win32gui.GetForegroundWindow() == hwnd, "Reply stole focus"
+            assert panel.dialog.get("kind") != "capture"
+            failure = panel.profile / "fixture-failure"
+            assert host.state["stage"] == "done", (
+                route, index, host.state.get("text"), host.state.get("details"),
+                failure.read_text() if failure.exists() else None,
+            )
+            assert host.state["details"].startswith("Gaming"), host.state["details"]
+            if route == "codex":
+                assert ("gaming_query_view" in host.state["details"]) == bool(index)
+            assert host.card.isVisible() and not host.card.isActive()
+            expected = marker + (f" / {amount}" if index else "")
+            assert host.state["text"] == expected
+            assert host.card.findChild(QObject, "gameResponse").property("markdown") == expected
+            from control_center_capture import visual_item
+            assert expected in visual_item(host.card, "responseText-0").property("text")
+            if index:
+                assert host.state["rich"]["blocks"][0]["items"][0]["value"] == amount
+                assert visual_item(host.card, "responseBlock-1").isVisible()
+                print("G11", route, "MCP value rendered as a metric", flush=True)
+            elapsed = round(1000 * (time.monotonic()-start))
+            measurements.append(dict(provider=route, question=index, elapsed_ms=elapsed, focus_ms=released, verified=True))
+            print("G11", route, index, "marker verified in", elapsed, "ms, focus", released, "ms", flush=True)
+            if index:
+                host.hide()
+                wait(lambda: not host.card.isVisible())
+    panel.fixture.removeEventFilter(observer)
+    gaming("revoke", source_id=source)
+    panel.grant("gaming_read", False)
     # A different window from the same PID covers every pixel of the selected one.
     cover = QWidget(
         None,

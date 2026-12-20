@@ -128,6 +128,68 @@ class CapturePolicy(IsolatedAsyncioTestCase):
         self.gateway = create_server(self.probe)
         self.args = {"target": {"kind": "foreground_window"}}
 
+    async def test_assistant_error_stages_and_private_diagnostics(self):
+        from marvin.core.ipc import AssistantCommand
+        from marvin.desktop.assistant import Assistant, Turn
+        from unittest.mock import patch
+
+        self.access.module("codex", True)
+        self.access.configure({"desktop_capture", "codex"})
+        self.panel.panel_token = "a" * 64
+        sol = Mock(state="running", assistant_account="owner")
+        sol.sol_account.return_value = "owner"
+        assistant = Assistant(self.service, {"codex": sol}, None)
+        self.addAsyncCleanup(assistant.close)
+        async def submit():
+            cmd = AssistantCommand(op="game_assistant", action="open", panel_token=self.panel.panel_token)
+            offer = await assistant.command(cmd)
+            await assistant.command(cmd.model_copy(update=dict(action="submit", question="private question",
+                                                               generation=offer["generation"], window_id=W)))
+            await assistant.turn.task
+            return assistant.turn
+
+        async def send(turn):
+            await turn.capture()
+            await turn.gather_context()
+            if phase == "context":
+                with patch.object(turn, "context", side_effect=ValueError("private source")):
+                    turn.prompt()
+            if phase == "auth":
+                raise ValueError("codex_login")
+            if phase == "send":
+                raise ValueError("codex_transport")
+            turn.transferred()
+            raise ValueError("codex_protocol")
+
+        sol.ask_sol = send
+        for phase, expected in (("capture", "захватить кадр"), ("context", "игрового контекста"),
+                                ("auth", "Войдите в Codex"), ("send", "отправить запрос"),
+                                ("response", "получить ответ")):
+            self.service.acquire.side_effect = ValueError("private path") if phase == "capture" else None
+            with self.assertLogs("marvin.desktop.assistant", "WARNING") as logs:
+                turn = await submit()
+            self.assertEqual(turn.stage, "error")
+            self.assertEqual(turn.sent, phase == "response")
+            self.assertIn(expected, turn.text)
+            self.assertIn("phase=" + phase, logs.output[-1])
+            self.assertNotIn("private", turn.text + str(logs.output))
+            self.assertIsNone(turn.frame)
+
+        async def without_context(turn):
+            await turn.capture()
+            await turn.gather_context()
+            self.assertIn('"available":false', turn.prompt())
+            turn.transferred()
+            return "answer"
+
+        sol.ask_sol = without_context
+        with patch.object(Turn, "read_source", side_effect=TimeoutError()):
+            turn = await submit()
+        self.assertEqual(turn.stage, "done")
+        self.assertIn("Контекст", turn.view()["contextNote"])
+        self.assertEqual(self.service.acquire.await_count, 6)
+        self.panel.call.assert_not_called()
+
     async def test_skipped_windows_are_partial(self):
         self.service.inventory.return_value = fixture().model_copy(update={"skipped_windows": 2})
         reply = await self.gateway.call_tool("desktop_list_windows", {})
@@ -137,6 +199,16 @@ class CapturePolicy(IsolatedAsyncioTestCase):
     async def test_response_modes_catalogue_and_private_history(self):
         schemas = {t.name: t for t in await self.gateway.list_tools()}
         self.assertIn("desktop_list_displays", schemas)
+        from pathlib import Path
+        import json
+        import jsonschema
+        from marvin.core.event_schema import REQUEST
+        published = json.loads((Path(__file__).resolve().parents[1] /
+            "docs/integration/Marvin-Gaming/assistant-mcp.json").read_text(encoding="utf-8"))
+        contract = published["desktop_get_screenshot"]
+        self.assertEqual(contract["inputSchema"], schemas["desktop_get_screenshot"].inputSchema)
+        self.assertEqual(published["event"], REQUEST)
+        jsonschema.validate(contract["example"], contract["inputSchema"])
         self.assertNotIn(
             "source", schemas["desktop_get_screenshot"].inputSchema["properties"]
         )

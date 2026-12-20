@@ -839,6 +839,86 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         await channel.tick()
         self.assertEqual(channel.snapshot()["state"], "expired")
 
+    async def test_assistant_dot_once_and_only_after_publication(self):
+        from unittest.mock import AsyncMock
+        from marvin.core.ipc import AssistantCommand
+        from marvin.desktop.service import DesktopCapture
+        from marvin.desktop.assistant import Assistant
+        from marvin.mcp.dependencies import delivery_checks, verify_delivery, delivery_complete
+        from test_desktop_capture import fixture, W
+
+        self.access.configure({"desktop_capture", "dot_events"})
+        self.window.panel_token = "a"*64
+        desktop = self.probe.desktop = DesktopCapture(self.window, self.probe.check)
+        desktop.inventory = AsyncMock(return_value=fixture())
+        desktop.acquire = AsyncMock()
+        assistant = desktop.assistant = Assistant(desktop, {}, self.requests)
+        self.addAsyncCleanup(assistant.close)
+        self.mcp = create_server(self.probe, dot=self.dot, requests=self.requests)
+        self.requests.sub = Subscription("sub", "https://example.org/callback", bytes(32),
+                                         self.probe.check("dot_events"), time.time()+300)
+        self.enterContext(patch("marvin.desktop.windows.inventory", return_value=(fixture(), {}, {})))
+        sent = asyncio.Queue()
+        loop = asyncio.get_running_loop()
+        def send(sub, body, key, check):
+            check()
+            loop.call_soon_threadsafe(sent.put_nowait, body["data"])
+            return 202, b""
+        self.requests.sender = send
+        async def command(action, **fields):
+            return await assistant.command(AssistantCommand(op="game_assistant", panel_token=self.window.panel_token,
+                                                             action=action, route="dot", **fields))
+
+        for index in range(3):
+            generation = (await command("open"))["generation"]
+            self.assertEqual(desktop.acquire.await_count, index)
+            marker = f"png-{index}".encode()
+            desktop.acquire.return_value = (marker, [datetime.now(UTC)], {})
+            await command("submit", window_id=W, generation=generation, question="Какой маркер?")
+            data = await asyncio.wait_for(sent.get(), 3)
+            self.assertEqual(set(data), {"device_id","request_id","reply_token","text","target","game_assistant"})
+            auth = {k:data[k] for k in ("device_id","request_id","reply_token")}
+            args = dict(target=data["target"], dot_request=auth, response_format="with_metadata")
+            turn = assistant.turn
+            await asyncio.gather(*self.requests.jobs)
+            self.assertEqual(turn.stage, "accepted")
+            self.assertFalse(desktop.lock.locked())
+            async def claim(**fields):
+                return await self.mcp.call_tool("desktop_get_screenshot", args | fields)
+            self.assertTrue((await claim(target={"kind":"primary"})).isError)
+            self.assertTrue((await claim(dot_request=auth | {"reply_token":"a"*43})).isError)
+            self.assertTrue((await claim(response_format="image")).isError)
+            self.assertEqual((await self.call("dot_answer_request", **auth, answer="early"))["code"], "permission_denied")
+            if index == 2:
+                await command("cancel", generation=generation)
+            else:
+                with delivery_checks() as checks:
+                    result = await claim()
+                self.assertFalse(result.isError, result.structuredContent)
+                self.assertEqual(base64.b64decode(result.content[-1].data), marker)
+                self.assertEqual(len(result.structuredContent["data"]["game_assistant"]["history"]), index)
+                self.assertTrue((await claim()).isError)
+                await verify_delivery(checks)
+                self.assertFalse(turn.sent)
+                delivery_complete(checks)
+                self.assertTrue(turn.sent)
+                rich = {"version": 1, "blocks": [{"type": "progress", "label": "Запас", "value": 73}]}
+                answer = await self.call("dot_answer_request", **auth, rich_response=rich,
+                                         **({"answer": "Ответ 0"} if not index else {}))
+                self.assertEqual(answer["state"], "answered")
+            await asyncio.wait_for(turn.task, 3)
+            self.assertIsNone(turn.frame)
+            self.assertTrue((await claim()).isError)
+            self.assertEqual((await self.call("dot_answer_request", **auth, answer="late"))["code"], "permission_denied")
+            self.assertEqual(turn.stage, "done" if index < 2 else "cancelled")
+            if index < 2:
+                self.assertEqual(turn.view()["rich"], rich)
+                self.assertEqual(turn.view()["richOnly"], bool(index))
+                self.assertEqual(turn.text, "Ответ 0" if not index else "Запас: 73%")
+        self.window.call.assert_not_called()
+        self.assertEqual(desktop.acquire.await_count, 3)
+        self.assertEqual(self.store.run(lambda db: db.execute("SELECT COUNT(*) FROM requests").fetchone()[0]), 0)
+
     async def test_async_answer_history_timing_and_durable_delivery(self):
         from marvin.dot.events import Subscription
         from marvin.ui.formatting import dot_response_blocks
