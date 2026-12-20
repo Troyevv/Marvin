@@ -51,7 +51,7 @@ class CrusaderKings(Campaign):
     def title(self, key, row):
         holder = row.get("holder")
         if holder and holder != "4294967295":
-            self.add("titles", identifier(key), row.need("key"), identifier(holder))
+            self.add("titles", identifier(key), row.get("key"), identifier(holder))
             self.main.add(holder)
 
     def war(self, key, row):
@@ -92,10 +92,12 @@ class CrusaderKings(Campaign):
         return self.finish(
             None,
             "ruler",
-            (field("player", "Правитель"), self.people[player].need("first_name")),
+            (field("player", "Правитель"), self.people[player].get("first_name")),
             (
                 field("titles", "Свои титулы", "integer"),
-                sum(holder == player for _, _, holder in self.rows["titles"]),
+                sum(holder == player for _, _, holder in self.rows["titles"])
+                if self.rows["titles"]
+                else None,
             ),
             (field("characters", "Персонажи", "integer"), len(self.rows["characters"])),
             (field("wars", "Войны", "integer"), len(self.rows["wars"])),

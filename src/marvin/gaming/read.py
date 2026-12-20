@@ -8,6 +8,7 @@ from marvin.core.models import now
 from marvin.mcp.dependencies import before_publication
 from marvin.mcp.results import Result
 from . import models as m
+from .imports import FORMAT_DETAILS
 
 
 def capabilities(allowed, supported=True):
@@ -281,6 +282,12 @@ def read(service, name, query, output, *, delivery=True):
                 snapshot_id=snap, view_id=query.view_id, view_schema_version=view["view_schema_version"]
             )
     limits = list(ref.get("limitations", []))
+    if (
+        name == "gaming_get_source_status"
+        and source.failure == "unsupported_format"
+        and source.detail in FORMAT_DETAILS
+    ):
+        limits.append(source.detail)
     if source and (not ref or status(source)["freshness"] != "latest_known" or ref != source.latest):
         limits.append("last_known" if ref else "snapshot_unavailable")
     result = Result[output](

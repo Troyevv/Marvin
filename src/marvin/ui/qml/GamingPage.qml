@@ -59,7 +59,7 @@ ColumnLayout {
         invalid_xml: "Некорректная структура XML",
         queued: "В очереди на импорт", stabilizing: "Проверка завершения записи",
         copying: "Чтение сохранения", decoding: "Разбор сохранения", publishing: "Сохранение снимка",
-        unsupported_version: "Версия сохранения не поддерживается",
+        unsupported_version: "Версия контейнера сохранения не поддерживается",
         resource_limit: "Достигнут предел обработки",
         budget_invalid: "Восстановите бюджет обработки", cancelled: "Импорт отменён",
         source_unavailable: "Источник недоступен", permission_denied: "Доступ отозван",
@@ -88,6 +88,7 @@ ColumnLayout {
     }
     function issue(verb, extra) {
         if (!allowed || (ticket && action !== "read")) return
+        if (verb !== "read") notice = ""
         action = verb
         const args = Object.assign({game_id:gameId, source_id:sourceId}, extra || {})
         ticket = panel.gamingRequest(verb, args)
@@ -177,6 +178,7 @@ ColumnLayout {
                 return
             }
             if (page.action === "read") {
+                if (page.dataSet.ref && result.ref?.snapshot_id !== page.dataSet.ref.snapshot_id) page.notice = ""
                 if (result.items) {
                     page.catalog = result.items
                     page.catalogRevision = result.catalog_revision || ""
@@ -412,7 +414,7 @@ ColumnLayout {
         Note {
             visible: page.job.reason === "resource_limit" && !!page.dataSet.limit_reason
             text: "Достигнут предел · " + (({memory:"память", disk:"свободное место", timeout:"время разбора",
-                expanded:"распакованный поток", compressed:"размер входа", projection:"размер представления"})[page.dataSet.limit_reason] || "")
+                expanded:"распакованный поток", compressed:"размер входа", projection:"размер представления", catalog:"больше 4096 объектов в каталоге сохранений"})[page.dataSet.limit_reason] || "")
             color: Theme.amber
         }
         Note {
@@ -430,7 +432,32 @@ ColumnLayout {
             Layout.fillWidth: true; implicitHeight: 6; radius: 3; color: Theme.raised
             Rectangle { width: parent.width*(page.job.progress_percent || 0)/100; height: 6; radius: 3; color: Theme.blue }
         }
-        Note { visible: page.dataSet.ref?.completeness === "partial"; text: "Снимок неполный. Для части полей нет подтверждённых данных."; color:Theme.amber }
+        Note {
+            objectName: "gamingCompatibility"
+            visible: page.hasData
+            readonly property bool verified: !page.dataSet.ref?.limitations?.includes("version_unverified")
+            text: "Версия снимка " + (page.dataSet.ref?.game_version || "") +
+                  (verified ? " · проверена" : " · структура совместима, версия не проверена")
+            color: verified ? Theme.muted : Theme.amber
+        }
+        Note {
+            objectName: "gamingCoverage"
+            visible: page.dataSet.ref?.completeness === "partial"
+            color: Theme.amber
+            text: {
+                const reasons = page.dataSet.ref?.limitations || []
+                const notes = []
+                if (page.dataSet.missing_fields?.length)
+                    notes.push("Нет данных для полей «" + page.dataSet.missing_fields.join("», «") + "».")
+                if (page.dataSet.empty_sections?.length)
+                    notes.push("Нет записей в разделах «" + page.dataSet.empty_sections.join("», «") + "».")
+                if (reasons.includes("wallet_missing")) notes.push("Не указан баланс кошелька.")
+                if (reasons.includes("balance_missing")) notes.push("Не указан баланс счёта станции.")
+                if (reasons.includes("comparison_unavailable")) notes.push("Сравнение кампаний недоступно.")
+                if (reasons.includes("unresolved_holder_or_participant")) notes.push("Часть персонажей не найдена.")
+                return "Снимок неполный. " + (notes.join(" ") || "Для части записей не удалось подтвердить связи.")
+            }
+        }
     }
     ColumnLayout {
         objectName: "gamingOverview"
@@ -457,7 +484,7 @@ ColumnLayout {
                     required property var modelData
                     border.width: 1; pad: 10; spacing: 2
                     Note { text: modelData.label + (modelData.unit ? ", " + modelData.unit : "") }
-                    Title { text: page.showValue(page.stats?.rows[0]?.[index]); size: Math.min(26, Math.max(16, page.width*.026))
+                    Title { objectName: "gamingMetric-" + index; text: page.showValue(page.stats?.rows[0]?.[index]); size: Math.min(26, Math.max(16, page.width*.026))
                         fontSizeMode: Text.HorizontalFit; minimumPixelSize: 13 }
                 }
             }

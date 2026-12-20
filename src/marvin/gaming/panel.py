@@ -156,6 +156,15 @@ def command(service, cmd):
     ref, projection = service.repo.projection(source.id, snapshot)
     reply["ref"] = ref
     reply["sections"] = projection["sections"][:2]
+    missing = {item for item in ref["limitations"] if item.startswith("missing.")}
+    labels = []
+    for view in (projection["sections"][0]["view"], *projection["views"]):
+        prefix = "missing." + view["view_id"] + "."
+        for field in view["fields"]:
+            if prefix + field["field_id"] in missing and field["label"] not in labels:
+                labels.append(field["label"])
+    reply["missing_fields"] = labels
+    reply["empty_sections"] = [v["title"] for v in projection["views"] if "no_records" in v["limitations"]]
     if cmd.tab == 1:
         views = projection["views"]
         view = next((v for v in views if v["view_id"] == cmd.view_id), views[0])

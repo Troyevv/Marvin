@@ -142,9 +142,17 @@ class DecoderTests(unittest.TestCase):
         self.assertEqual(previous["version"], "8.00 · 580735")
         self.assertEqual(current["version"], "9.00 · 611726")
         self.assertEqual(previous["rows"], current["rows"])
+        self.assertTrue(previous["version_verified"] and current["version_verified"])
         for version in ("700", "801", "1000"):
-            with self.assertRaisesRegex(ValueError, "^unsupported_version$"):
-                decode(io.BytesIO(save(version=version)), profile, 1)
+            other = decode(io.BytesIO(save(version=version)), profile, 1)
+            self.assertFalse(other["version_verified"])
+            self.assertEqual(other["rows"], current["rows"])
+        no_wallet = gzip.decompress(save()).replace(b' money="30"', b"")
+        partial = decode(io.BytesIO(gzip.compress(no_wallet)), profile, 1)
+        self.assertIsNone(partial["sections"][0]["rows"][0][3])
+        self.assertIn(
+            "wallet_missing", next(v for v in partial["views"] if v["view_id"] == "finances")["limitations"]
+        )
 
     def test_installations_without_adapter_and_launcher(self):
         with tempfile.TemporaryDirectory() as d:
@@ -222,6 +230,7 @@ class DecoderTests(unittest.TestCase):
                 dict(folder="SavedGames", root=[]),
                 dict(memory=500),
                 dict(schema_version=2),
+                dict(save_depth=4),
             ):
                 (Path(d).resolve(strict=True) / "invalid.json").write_text(json.dumps(synthetic() | change))
                 self.assertEqual(load(Path(d).resolve(strict=True))[1], ["invalid.json"])
@@ -270,7 +279,7 @@ class GamingWire(WireHarness):
         with patch("marvin.gaming.discovery.libraries", return_value=[]):
             s = await self.allow()
             other = await self.allow(name="other")
-            old = s.profile.model_copy(update={"version": "1.0", "versions": ["900"]})
+            old = s.profile.model_copy(update={"version": "1.0", "versions": ["900"], "save_depth": 0})
             await self.command("budget", source_id=s.id, budget={"memory": 192})
             await self.registry.change("gaming", False)
             path = s.root / "manual.xml.gz"
@@ -325,7 +334,12 @@ class GamingWire(WireHarness):
         corrupt = save()
         async with self.connect() as peer:
             for body, reason, detail, version in (
-                (save(version="1000"), "unsupported_version", None, "10.00 · 611726"),
+                (
+                    gzip.compress(gzip.decompress(save(version="1000")).replace(b"universe", b"old")),
+                    "unsupported_format",
+                    None,
+                    "10.00 · 611726",
+                ),
                 (b"not gzip", "unsupported_format", "invalid_gzip", None),
                 (gzip.compress(b"<savegame><info></savegame>"), "unsupported_format", "invalid_xml", None),
                 (corrupt[:-8] + bytes(8), "unsupported_format", "invalid_gzip", None),
@@ -338,7 +352,9 @@ class GamingWire(WireHarness):
                 self.assertEqual(panel["detected_version"], version)
                 self.assertEqual(panel["limit_reason"], detail)
                 restored = self.g.repo.restore(self.g.profiles)[source.id]
-                self.assertEqual((restored.failure, restored.detail, restored.detected), (reason, detail, version))
+                self.assertEqual(
+                    (restored.failure, restored.detail, restored.detected), (reason, detail, version)
+                )
                 self.assertIsNone(source.latest)
                 self.assertEqual(self.g.refresh(source, automatic=True)["reason"], reason)
                 status = await peer.call_tool("gaming_get_source_status", args)
@@ -346,6 +362,64 @@ class GamingWire(WireHarness):
                 result = await peer.call_tool("gaming_get_overview", args)
                 self.assertTrue(result.isError)
                 self.assertEqual(result.structuredContent["code"], reason)
+
+    async def test_nested_campaigns_and_structural_compatibility(self):
+        samples = paradox_saves(newer=True) | {"x4": save(version="801")}
+        async with self.connect() as peer:
+            for game, data in samples.items():
+                with self.subTest(game=game):
+                    if game == "eu4":
+                        data = data.replace(b"treasury", b"absent")
+                    source = await self.allow(game, game)
+                    folder = source.root / "_-123456789"
+                    folder.mkdir()
+                    path = folder / ("2200.01.01" + source.profile.suffix)
+                    path.write_bytes(data)
+                    (folder / ("auto_tmp" + source.profile.suffix)).write_bytes(b"unfinished")
+                    if os.name != "nt":
+                        source.dirty = True
+                    await self.wait_for(lambda: not source.task and (source.latest or source.rejected))
+                    self.assertIsNone(source.failure, (game, source.detail))
+                    self.assertTrue(source.changed({folder.name}))
+                    self.assertTrue(source.changed(None))
+                    self.assertFalse(source.changed({"/".join(["a"] * (1 + source.profile.save_depth))}))
+                    reply = await peer.call_tool("gaming_get_overview", dict(source_id=source.id))
+                    self.assertFalse(reply.isError)
+                    ref = reply.structuredContent["data"]["snapshot"]
+                    self.assertIn("version_unverified", ref["limitations"])
+                    status = await self.command("read", game_id=game, source_id=source.id)
+                    self.assertEqual(status["ref"], ref)
+                    if game == "eu4":
+                        self.assertIsNone(status["sections"][0]["rows"][0][0])
+                        self.assertIn("missing.country.treasury", ref["limitations"])
+                        self.assertIn("Казна", status["missing_fields"])
+                    if game == "stellaris":
+                        self.assertEqual(ref["game_version"], "4.6.2")
+                    self.assertEqual(
+                        (await self.command("refresh", source_id=source.id))["disposition"], "unchanged"
+                    )
+                    self.assertEqual(path.read_bytes(), data)
+                    self.assertEqual(source.counts["decode"], 1)
+
+    async def test_campaign_boundary_and_existing_grant(self):
+        source = await self.allow("stellaris")
+        await self.registry.change("gaming", False)
+        legacy = source.profile.model_copy(update={"save_depth": 0, "versions": ["4.0.1"]})
+        self.g.repo.execute("UPDATE sources SET profile=? WHERE id=?", legacy.binding, source.id)
+        source = self.g.repo.restore(self.g.profiles)[source.id]
+        path = source.root / "campaign" / "branch" / "too-deep"
+        path.mkdir(parents=True)
+        (path / "latest.sav").write_bytes(b"excluded")
+        self.assertIsNone(source.candidate())
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "save.sav").write_bytes(b"outside")
+        if os.name != "nt":
+            (source.root / "link").symlink_to(outside, target_is_directory=True)
+            self.assertIsNone(source.candidate())
+        os.link(outside / "save.sav", path.parent / "hard.sav")
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            source.candidate()
 
     async def test_real_gateway_catalogue_pages_and_revocation(self):
         s = await self.allow()
@@ -685,9 +759,11 @@ def sav(meta, state, *, zipped=False):
     return header + data + (archive(gamestate=data + state.encode()) if zipped else state.encode())
 
 
-def paradox_saves():
+def paradox_saves(*, newer=False):
     stellar = 'version="Corona Borealis v4.6.1" date="2264.06.07" '
-    return {
+    if newer:
+        stellar = stellar.replace("4.6.1", "4.6.2")
+    samples = {
         "eu4": (
             b'EU4txt\ndate=1528.7.1 player="ITA" savegame_version={ first=1 second=29 third=6 forth=0 } '
             b"campaign_id=alpha countries={ ITA={ treasury=1202.387 manpower=19.491 "
@@ -707,7 +783,9 @@ def paradox_saves():
             "war_name={name=WAR} start_date=1336.1.1}}} played_country={country=7}",
         ),
         "ck3": sav(
-            'meta_data={meta_date=867.1.1 version="1.0.2" meta_player_name=Ivar meta_title_name=Isles} ',
+            'meta_data={meta_date=867.1.1 version="1.0.2" meta_player_name=Ivar meta_title_name=Isles} '.replace(
+                "1.0.2", "1.0.3" if newer else "1.0.2"
+            ),
             "date=867.1.1 living={6437={first_name=Ivar birth=820.2.7}} "
             "landed_titles={landed_titles={370={key=d_western_isles holder=6437}}} "
             "wars={active_wars={0={name=test start_date=867.1.1 casus_belli={attacker=6437 defender=22}}}} "
@@ -734,6 +812,16 @@ def paradox_saves():
             b"ITA={diplomacy={active_relations={ETH={war_relation={first=ITA second=ETH start_date=1936.1.1.12}}}}}}"
         ),
     }
+
+    if newer:
+        for key, before, after in [
+            ("eu4", b"third=6", b"third=7"),
+            ("eu5", b"1.0.0", b"1.0.1"),
+            ("vic3", b"1.7.1", b"1.7.2"),
+            ("hoi4", b"1.10.3", b"1.10.4"),
+        ]:
+            samples[key] = samples[key].replace(before, after)
+    return samples
 
 
 class ParadoxTests(unittest.TestCase):
@@ -777,7 +865,7 @@ class ParadoxTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "binary_tokens"):
                 self.project(game, data)
         for data, reason in (
-            (eu4.replace(b"treasury", b"unknown"), "missing_fields"),
+            (eu4.replace(b"player=", b"unknown="), "missing_fields"),
             (eu4.replace(b"19.491", b"NaN"), "unsupported_format"),
             (eu4.replace(b"first=1", b"first=1 first=2"), "unsupported_format"),
             (eu4 + b"x={" * 129 + b"}" * 129, "resource_limit"),
@@ -790,7 +878,9 @@ class ParadoxTests(unittest.TestCase):
                 self.project("eu4", data)
         detected = []
         with self.assertRaisesRegex(ValueError, "unsupported_version"):
-            self.project("eu4", eu4.replace(b"second=29", b"second=60"), detected=detected.append)
+            self.project("eu5", paradox_saves()["eu5"].replace(b"SAV01", b"SAV99"))
+        newer = self.project("eu4", eu4.replace(b"second=29", b"second=60"), detected=detected.append)
+        self.assertFalse(newer["version_verified"])
         self.assertEqual(detected, ["1.60.6.0"])
         with self.assertRaises(EOFError):
             self.project("eu4", eu4[:-1])
@@ -812,8 +902,15 @@ class ParadoxTests(unittest.TestCase):
         self.assertIn("campaign_id_missing", missing["views"][-1]["limitations"])
         with self.assertRaisesRegex(ValueError, "missing_fields"):
             self.project("hoi4", data["hoi4"].replace(b"id=621", b"id=211", 1))
+        no_id = self.project("hoi4", data["hoi4"].replace(b"id=621", b"legacy=621"))
+        self.assertIsNone(no_id["rows"]["divisions"][0][0])
+        self.assertIn("missing.divisions.id", no_id["views"][1]["limitations"])
         with self.assertRaisesRegex(ValueError, "missing_fields"):
-            self.project("vic3", data["vic3"].replace(b"goods=", b"other="))
+            self.project("eu4", header + b"countries={ITA={future_field=1}}")
+        missing = self.project("vic3", data["vic3"].replace(b"goods=", b"other="))
+        self.assertFalse(missing["rows"]["prices"])
+        self.assertIsNone(missing["sections"][0]["rows"][0][-1])
+        self.assertIn("missing.metrics.goods", missing["views"][0]["limitations"])
         with self.assertRaisesRegex(ValueError, "missing_fields"):
             self.project("eu5", data["eu5"].replace(b"played_country=", b"unused="))
         with self.assertRaisesRegex(ValueError, "missing_fields"):

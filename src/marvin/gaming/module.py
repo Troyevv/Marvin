@@ -171,7 +171,7 @@ class Gaming(Module):
                                     source.watch = DirectoryWatch(root)
                                 source.dirty = True
                             changes = source.watch.changes()
-                            if changes is None or changes:
+                            if source.changed(changes):
                                 source.dirty = True
                         if source.task:
                             row = self.jobs.provider_request(JOB, source.task)
@@ -208,11 +208,20 @@ class Gaming(Module):
             elif not source.budget:
                 disposition, reason = "deferred", "budget_invalid"
             else:
-                candidate = source.candidate()
+                try:
+                    candidate = source.candidate()
+                except ValueError as exc:
+                    if str(exc) != "resource_limit":
+                        raise
+                    candidate = None
+                    reason = "resource_limit"
                 source.observed = now()
                 stamp = candidate[1].model_dump_json() if candidate else None
                 source.verified = False
-                if not stamp:
+                if reason:
+                    source.failure, source.detail = reason, "catalog"
+                    disposition = "deferred"
+                elif not stamp:
                     source.failure = "waiting_for_save"
                     disposition = "waiting_for_save"
                 elif source.stamp == stamp:

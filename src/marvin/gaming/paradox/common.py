@@ -21,6 +21,12 @@ def identifier(value):
     return value
 
 
+def unit_id(record):
+    if not record or record.get("type") is None or record.get("id") is None:
+        return None
+    return identifier(record.get("type")) + ":" + identifier(record.get("id"))
+
+
 def tag(value):
     require(isinstance(value, str) and re.fullmatch("[A-Z0-9_]{3,8}", value), "missing_fields")
     return value
@@ -69,8 +75,11 @@ class Campaign(Projection):
 
     def add(self, view, *values):
         super().add(view, *values)
-        if None in values:
-            self.partial(view, "not_recorded")
+        if view == "campaign" or None not in values:
+            return
+        for column, value in zip(self.views[view].fields, values, strict=True):
+            if value is None:
+                self.partial(view, f"missing.{view}.{column.field_id}")
 
     def finish(self, identity, primary, *metrics):
         game = self.profile.game_id
@@ -80,6 +89,9 @@ class Campaign(Projection):
         for view in self.views:
             if view != "campaign" and not self.rows[view]:
                 self.partial(view, "no_records")
+        for descriptor, value in metrics:
+            if value is None:
+                self.partial(primary, "missing.metrics." + descriptor.field_id)
         partial = any(v.limitations for v in self.views.values())
         # A client can join only compatible snapshots. Never use row offsets,
         # dates, file names or display names as cross-revision identity.

@@ -54,10 +54,12 @@ class Stellaris(Campaign):
         player = identifier(root.at("player//country"))
         state = self.countries[player]
         self.add("empire", state.at("name/key"), player)
-        for _, planet in state.need("owned_planets"):
+        planets = state.get("owned_planets")
+        fleets = state.at("fleets_manager/owned_fleets")
+        for _, planet in planets or []:
             self.add("holdings", identifier(planet), *self.systems.get(planet, (None, None)))
-        for _, entry in state.at("fleets_manager/owned_fleets") or []:
-            key = identifier(entry.need("fleet"))
+        for _, entry in fleets or []:
+            key = identifier(entry.get("fleet")) if entry.get("fleet") is not None else None
             fleet = self.fleets.get(key)
             if fleet is None:
                 self.add("fleets", key, None, None, None, None)
@@ -72,14 +74,23 @@ class Stellaris(Campaign):
                 number(fleet.get("military_power")),
             )
         resources = state.at("modules/standard_economy_module/resources")
-        require(resources, "missing_fields")
-        for key, amount in resources:
+        require(planets is not None or fleets is not None or resources, "missing_fields")
+        for key, amount in resources or []:
             self.add("resources", key, number(amount))
         return self.finish(
             root.at("galaxy/name"),
             "empire",
-            (field("energy", "Энергия", "decimal"), number(resources.get("energy"))),
-            (field("minerals", "Минералы", "decimal"), number(resources.get("minerals"))),
-            (field("holdings", "Владения", "integer"), len(self.rows["holdings"])),
-            (field("fleets", "Флоты и базы", "integer"), len(self.rows["fleets"])),
+            (field("energy", "Энергия", "decimal"), number(resources.get("energy")) if resources else None),
+            (
+                field("minerals", "Минералы", "decimal"),
+                number(resources.get("minerals")) if resources else None,
+            ),
+            (
+                field("holdings", "Владения", "integer"),
+                len(self.rows["holdings"]) if planets is not None else None,
+            ),
+            (
+                field("fleets", "Флоты и базы", "integer"),
+                len(self.rows["fleets"]) if fleets is not None else None,
+            ),
         )

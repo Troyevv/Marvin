@@ -89,6 +89,7 @@ def decode(stream, profile, expanded, progress=lambda: None, detected=lambda lab
     version = profile.version_path.split("/")
     found = False
     checked = False
+    verified = False
     text = ""
     parser = expat.ParserCreate()
     parser.StartDoctypeDeclHandler = parser.EntityDeclHandler = parser.ExternalEntityRefHandler = reject
@@ -110,13 +111,12 @@ def decode(stream, profile, expanded, progress=lambda: None, detected=lambda lab
                 check(attrs["version"])
 
     def check(value):
-        nonlocal checked
+        nonlocal checked, verified
         if not re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", value):
             reject()
         adapter.version = adapter.version_label(value)
         detected(adapter.version)
-        if value not in profile.versions:
-            raise ValueError("unsupported_version")
+        verified = value in profile.versions
         checked = True
 
     def data(value):
@@ -148,7 +148,7 @@ def decode(stream, profile, expanded, progress=lambda: None, detected=lambda lab
     parser.Parse(b"", True)
     if not found or not checked:
         reject()
-    return adapter.finish()
+    return adapter.finish() | {"version_verified": verified}
 
 
 DECODERS = {"xml-v1": decode, "jomini-v1": paradox.decode}

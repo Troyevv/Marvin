@@ -1,5 +1,5 @@
 from ..projection import field, table
-from .common import Campaign, fingerprint, identifier, number, tag
+from .common import Campaign, fingerprint, identifier, number, tag, unit_id
 from .text import require
 
 
@@ -54,10 +54,14 @@ class HeartsOfIron(Campaign):
     def country(self, key, row):
         for _, relation in row.at("diplomacy/active_relations") or []:
             for war in relation.many("war_relation"):
-                a, b, date = tag(war.need("first")), tag(war.need("second")), war.need("start_date")
+                a, b, date = war.get("first"), war.get("second"), war.get("start_date")
+                if a is not None:
+                    tag(a)
+                if b is not None:
+                    tag(b)
                 self.add(
                     "wars",
-                    fingerprint(a, b, date),
+                    fingerprint(a, b, date) if a and b and date else None,
                     a,
                     b,
                     date,
@@ -67,18 +71,23 @@ class HeartsOfIron(Campaign):
         if key != self.player:
             return
         require(not self.rows["country"])
+        require(row, "missing_fields")
         self.add(
             "country",
             key,
-            row.need("capital"),
+            row.get("capital"),
             number(row.get("stability")),
             number(row.get("war_support")),
             count(row.get("num_ships")),
         )
-        for unit in row.need("units").many("division"):
+        self.units = row.get("units")
+        if self.units is None:
+            self.partial("divisions", "units_missing")
+            return
+        for unit in self.units.many("division"):
             ids = unit.many("id")
-            require(ids and all(item == ids[0] for item in ids), "missing_fields")
-            uid = identifier(ids[0].need("type")) + ":" + identifier(ids[0].need("id"))
+            require(all(item == ids[0] for item in ids), "missing_fields")
+            uid = unit_id(ids[0]) if ids else None
             self.add(
                 "divisions",
                 uid,
@@ -93,7 +102,10 @@ class HeartsOfIron(Campaign):
         return self.finish(
             meta.get("game_unique_id"),
             "country",
-            (field("divisions", "Дивизии", "integer"), len(self.rows["divisions"])),
+            (
+                field("divisions", "Дивизии", "integer"),
+                len(self.rows["divisions"]) if self.units is not None else None,
+            ),
             *zip(self.views["country"].fields[2:], self.rows["country"][0][2:]),
         )
 

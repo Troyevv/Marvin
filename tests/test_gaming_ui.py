@@ -145,57 +145,8 @@ class GamingUI(unittest.TestCase):
             panel.changed.emit()
             panel.sync_grants(blocking=True)
 
-        def query(expr):
-            q = QQmlExpression(qmlContext(window), window, expr)
-            value, _ = q.evaluate()
-            self.assertFalse(q.hasError(), q.error().toString())
-            return value
-
-        def wait(predicate, label):
-            deadline = time.monotonic() + 12
-            while not predicate():
-                if time.monotonic() >= deadline:
-                    self.fail((label, window.property("page"), query("mainLoader.item?.notice")))
-                QTest.qWait(8)
-
-        def visual(name, item=None):
-            item = item or window.contentItem()
-            if item.objectName() == name and item.isVisible():
-                return item
-            for child in item.childItems():
-                if child.isVisible() and (result := visual(name, child)) is not None:
-                    return result
-
-        def click(name):
-            wait(lambda: visual(name), name)
-            QTest.qWait(40)
-            control = visual(name)
-            scroll = visual("pageScroll")
-            if scroll and not name.startswith("nav-") and "-option-" not in name:
-                point = control.mapToItem(scroll, 0, 0)
-                if point.y() < 0 or point.y() + control.height() > scroll.height():
-                    scroll.setProperty(
-                        "contentY",
-                        min(
-                            scroll.property("contentHeight") - scroll.height(),
-                            scroll.property("contentY") + point.y() - 15,
-                        ),
-                    )
-                    QTest.qWait(40)
-            center = control.mapToScene(control.boundingRect().center()).toPoint()
-            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, center)
-            QTest.qWait(30)
-
         update()
-        window.setProperty("firstExposure", False)
-        window.setProperty("booting", False)
-        panel.preference("animations", False)
-        window.resize(1150, 850)
-        window.show()
-        window.requestActivate()
-        panel.preference("assistant", theme)
-        self.assertEqual(panel.prefs.assistant, theme)
-        QTest.qWait(120)
+        query, wait, visual, click = self.controls(panel, theme)
         window.go("overview", "", 0)
         click("overview-modules")
         wait(lambda: query("mainLoader.item?.shown !== undefined"), "overview catalogue")
@@ -278,6 +229,70 @@ class GamingUI(unittest.TestCase):
             self.app.platformName(),
             f"{total} games, IPC, picker, EU4 snapshot, revoke, suggestion OK",
             flush=True,
+        )
+
+    def controls(self, panel, theme):
+        window = panel.window
+
+        def query(expr):
+            q = QQmlExpression(qmlContext(window), window, expr)
+            value, _ = q.evaluate()
+            self.assertFalse(q.hasError(), q.error().toString())
+            return value
+
+        def wait(predicate, label):
+            deadline = time.monotonic() + 12
+            while not predicate():
+                if time.monotonic() >= deadline:
+                    self.fail((label, window.property("page"), query("mainLoader.item?.notice")))
+                QTest.qWait(8)
+
+        def visual(name, item=None):
+            item = item or window.contentItem()
+            if item.objectName() == name and item.isVisible():
+                return item
+            for child in item.childItems():
+                if child.isVisible() and (result := visual(name, child)) is not None:
+                    return result
+
+        def click(name):
+            wait(lambda: visual(name), name)
+            QTest.qWait(40)
+            control = visual(name)
+            scroll = visual("pageScroll")
+            if scroll and not name.startswith("nav-") and "-option-" not in name:
+                point = control.mapToItem(scroll, 0, 0)
+                if point.y() < 0 or point.y() + control.height() > scroll.height():
+                    scroll.setProperty(
+                        "contentY",
+                        min(
+                            scroll.property("contentHeight") - scroll.height(),
+                            scroll.property("contentY") + point.y() - 15,
+                        ),
+                    )
+                    QTest.qWait(40)
+            center = control.mapToScene(control.boundingRect().center()).toPoint()
+            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, center)
+            QTest.qWait(30)
+
+        window.setProperty("firstExposure", False)
+        window.setProperty("booting", False)
+        panel.preference("animations", False)
+        window.resize(1150, 850)
+        window.show()
+        window.requestActivate()
+        panel.preference("assistant", theme)
+        self.assertEqual(panel.prefs.assistant, theme)
+        QTest.qWait(120)
+        return query, wait, visual, click
+
+    @unittest.skipUnless(os.name == "nt" and os.getenv("MARVIN_TEST_LIVE_DOWNLOAD"), "Windows originals")
+    def test_originals(self):
+        subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("gaming_originals.py"))],
+            env=dict(os.environ, QT_QPA_PLATFORM="windows", QT_QUICK_BACKEND="software"),
+            check=True,
+            timeout=540,
         )
 
     def test_access(self):
@@ -468,7 +483,7 @@ class GamingUI(unittest.TestCase):
                         self.assertEqual(value("mainLoader.item.hasData"), state != "empty")
                         self.assertEqual(value("mainLoader.item.stale"), state in ("indexing", "error"))
                     for reason, text, detail, code in (
-                        ("unsupported_version", "Версия сохранения", "10.00 · 123456", None),
+                        ("unsupported_version", "Версия контейнера", "SAV99", None),
                         ("unsupported_format", "Формат сохранения", "GZIP", "invalid_gzip"),
                         ("unsupported_format", "Формат сохранения", "Бинарный", "binary_tokens"),
                         ("unsupported_format", "Формат сохранения", "ZIP", "invalid_zip"),
@@ -500,18 +515,35 @@ class GamingUI(unittest.TestCase):
                 self.assertEqual(frame.deviceIndependentSize().toSize(), window.size())
         # The same page renders the actual descriptors of each new profile.
         profiles = load(profile)[0]
-        for key, raw in paradox_saves().items():
+        for key, raw in paradox_saves(newer=True).items():
             game = profiles[key]
             snapshot = decode_paradox(io.BytesIO(raw), game, 1)
             view = snapshot["views"][1]
-            data = dict(ready, game=dict(games[0], game_id=key, title=game.title),
-                        sections=snapshot["sections"], ref=dict(ref, game_version=snapshot["version"]),
-                        view=view, views=[dict(id=view["view_id"], title=view["title"])],
-                        rows=snapshot["rows"][view["view_id"]], matches=len(snapshot["rows"][view["view_id"]]))
+            data = dict(
+                ready,
+                game=dict(games[0], game_id=key, title=game.title),
+                sections=snapshot["sections"],
+                ref=dict(
+                    ref,
+                    game_version=snapshot["version"],
+                    limitations=["version_unverified"],
+                    completeness="partial",
+                ),
+                view=view,
+                views=[dict(id=view["view_id"], title=view["title"])],
+                rows=snapshot["rows"][view["view_id"]],
+                matches=len(snapshot["rows"][view["view_id"]]),
+            )
             data = json.loads(json.dumps(data))
             value("mainLoader.item.switchTab(0)")
             QTest.qWait(80)
-            self.assertEqual(value("mainLoader.item.focusSection.rows[0][0]"), snapshot["rows"]["campaign"][0][1])
+            self.assertFalse(snapshot["version_verified"])
+            compatibility = visual(window.contentItem(), "gamingCompatibility")
+            self.assertIn("структура совместима", compatibility.property("text"))
+            self.assertIn(snapshot["version"], compatibility.property("text"))
+            self.assertEqual(
+                value("mainLoader.item.focusSection.rows[0][0]"), snapshot["rows"]["campaign"][0][1]
+            )
             value("mainLoader.item.switchTab(1)")
             QTest.qWait(80)
             self.assertEqual(value("mainLoader.item.viewId"), view["view_id"])

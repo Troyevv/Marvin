@@ -10,7 +10,6 @@ from marvin.system.file_scope import FileScope
 
 from .imports import Budget, Source
 from .models import SnapshotRef
-from .profiles import PREDECESSORS
 
 
 class Repository:
@@ -32,16 +31,16 @@ class Repository:
             binding = profile.binding
             if binding != row["profile"]:
                 stored = row["profile"]
-                rules, _, revision = stored.partition(":")
-                same_rules = rules == binding.partition(":")[0] and len(revision) == 64
-                if not same_rules and stored not in (profile.fingerprint, PREDECESSORS.get(profile.fingerprint)):
+                if not profile.accepts_binding(stored):
                     continue
                 # Reconsider the same candidate once after expanding compatibility.
                 # Preserve pauses, resource refusals, scope identity and the last good snapshot.
                 row = dict(row)
                 if stored != profile.fingerprint:
                     row["stamp"] = None
-                    if row["failure"] == "unsupported_version":
+                    if row["failure"] == "unsupported_version" or (
+                        row["failure"] == "unsupported_format" and row["detail"] == "missing_fields"
+                    ):
                         row.update(rejected=None, failure=None, limited=None, detected=None, detail=None)
                 self.execute(
                     """UPDATE sources SET profile=?,stamp=?,rejected=?,failure=?,limited=?,detected=?,detail=?
@@ -158,6 +157,9 @@ class Repository:
                     modified = json.loads(stamp)["modified_ns"]
                     projection["saved"] = datetime.fromtimestamp(modified / 1e9, UTC).isoformat()
                 limits = sorted({item for view in projection["views"] for item in view["limitations"]})
+                partial = bool(limits)
+                if not projection.get("version_verified", True):
+                    limits.append("version_unverified")
                 ref = SnapshotRef(
                     source_id=source.id,
                     snapshot_id=uuid4().hex,
@@ -167,7 +169,7 @@ class Repository:
                     game_version=projection["version"],
                     profile_version=source.profile.version,
                     limitations=limits,
-                    completeness="partial" if limits else "complete",
+                    completeness="partial" if partial else "complete",
                 ).model_dump()
                 db.execute(
                     "INSERT INTO snapshots VALUES(?,?,?,?,?)",

@@ -180,6 +180,8 @@ class Adapter(Projection):
                 else:
                     asset["commander"] = parent["code"]
                     children[parent["code"]].add(asset["code"])
+        if self.wallet is None:
+            self.partial("finances", "wallet_missing")
         self.add("finances", "Кошелёк", None, self.wallet, None)
         for a in self.assets.values():
             code, name = a["code"], a["name"]

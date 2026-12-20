@@ -1,5 +1,5 @@
 from ..projection import field, table
-from .common import Campaign, fingerprint, identifier, number, tag
+from .common import Campaign, fingerprint, number, tag, unit_id
 from .text import require
 
 
@@ -50,10 +50,11 @@ class EuropaIV(Campaign):
 
     def country(self, key, data):
         require(not self.rows["country"])
-        self.add("country", key, number(data.need("treasury")), number(data.need("manpower")))
+        require(data, "missing_fields")
+        self.add("country", key, number(data.get("treasury")), number(data.get("manpower")))
         for kind, view, unit in (("army", "armies", "regiment"), ("navy", "fleets", "ship")):
             for force in data.many(kind):
-                uid = identifier(force.at("id/type")) + ":" + identifier(force.at("id/id"))
+                uid = unit_id(force.get("id"))
                 self.add(view, uid, force.get("name"), force.get("location"), len(force.many(unit)))
 
     def war(self, _, war):

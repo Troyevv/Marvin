@@ -50,7 +50,6 @@ def decode(stream, profile, expanded, progress=lambda: None, detected=lambda lab
             meta = parse([header], fields, encoding=adapter.encoding)
         adapter.version = version_label(meta.at(profile.version_path))
         detected(adapter.version)
-        require(adapter.version in profile.versions, "unsupported_version")
         adapter.date = meta.at(profile.metadata)
         require(
             isinstance(adapter.date, str)
@@ -75,6 +74,6 @@ def decode(stream, profile, expanded, progress=lambda: None, detected=lambda lab
                 meta = root
             else:
                 require(root.at(profile.metadata) is None and root.at(profile.version_path) is None)
-            return adapter.project(meta, root)
+            return adapter.project(meta, root) | {"version_verified": adapter.version in profile.versions}
         except (AttributeError, TypeError, LookupError) as exc:
             raise ValueError("missing_fields") from exc

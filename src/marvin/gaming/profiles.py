@@ -56,10 +56,13 @@ class Profile(Model):
     compression: Literal["gzip", "plain", "auto"]
     metadata: Selector
     version_path: Selector
+    # Evidence from tested saves, not an allow-list of release numbers.
     versions: list[Id] = Field(min_length=1, max_length=20)
     records: list[Record] = Field(max_length=10)
     projection: Name = "records"
     binary_folder: Name | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    save_depth: int = Field(0, ge=0, le=3, exclude_if=lambda depth: depth == 0)
 
     def has_binary(self, path):
         if self.binary_folder:
@@ -124,6 +127,20 @@ class Profile(Model):
         # decoder, file rule or game change always requires a new decision.
         stable = self.model_dump_json(exclude={"version", "versions"})
         return hashlib.sha256(stable.encode()).hexdigest() + ":" + self.fingerprint
+
+    def accepts_binding(self, stored):
+        rules, _, revision = stored.partition(":")
+        # A bundled source already grants the pinned folder and its descendants.
+        # Only migrate the original flat traversal, never arbitrary file rules.
+        candidates = [self]
+        if self.projection != "records" and self.save_depth:
+            candidates.append(self.model_copy(update={"save_depth": 0}))
+        return any(
+            (len(revision) == 64 and rules == profile.binding.partition(":")[0])
+            or stored == profile.fingerprint
+            or stored == PREDECESSORS.get(profile.fingerprint)
+            for profile in candidates
+        )
 
     @property
     def fingerprint(self):

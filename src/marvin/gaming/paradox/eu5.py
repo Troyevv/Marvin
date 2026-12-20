@@ -139,22 +139,22 @@ class EuropaV(Campaign):
         for key, (definition, gold, stability) in self.countries.items():
             self.add("countries", key, tags.get(key), definition)
             if key == player:
-                require(tags.get(key) and gold is not None, "missing_fields")
+                require(tags.get(key), "missing_fields")
                 self.add("country", tags[key], key, number(gold), number(stability))
-        require(self.rows["country"] and self.locations and self.groups, "missing_fields")
+        require(self.rows["country"], "missing_fields")
         for key, (owner, market, rank, goods, dev, groups) in self.locations.items():
             if owner == player:
                 self.add("locations", key, owner, market, rank, goods, number(dev))
                 for group in groups:
                     kind, size = self.groups.get(group, (None, None))
                     self.add("population", identifier(group), key, kind, number(size))
-        self.add("world", len(self.countries), len(self.locations), len(self.groups))
+        self.add("world", len(self.countries), len(self.locations) or None, len(self.groups) or None)
         return self.finish(
             meta.at(self.metadata),
             "country",
             (self.views["country"].fields[2], self.rows["country"][0][2]),
             *(
-                (field(k, label, "integer"), len(self.rows[k]))
+                (field(k, label, "integer"), len(self.rows[k]) if self.rows[k] else None)
                 for k, label in (("locations", "Локации"), ("population", "Группы"), ("markets", "Рынки"))
             ),
         )
