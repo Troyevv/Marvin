@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 import unittest
 from datetime import timedelta
 
@@ -82,6 +83,20 @@ def event(stage, **fields):
         Variant="$Codex_Ent_Fonticulus_06_M_Name;",
         ScanType=stage,
     ) | fields
+
+
+def replace_status(temp, path):
+    # Windows MoveFileEx (Path.replace) rejects an open destination even
+    # with FILE_SHARE_DELETE. ReplaceFileW allows the in-flight reader to
+    # finish on the old snapshot. After simulated loss there is no target.
+    if os.name != "nt" or not path.exists():
+        temp.replace(path)
+        return
+    import ctypes
+
+    replace = ctypes.WinDLL("kernel32", use_last_error=True).ReplaceFileW
+    if not replace(str(path), str(temp), None, 0, None, None):
+        raise ctypes.WinError(ctypes.get_last_error())
 
 
 def fix(f, metres, stage=None, *, taxon=None, **extra):
@@ -172,7 +187,7 @@ class Surface(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(b["separation"]["reason"], "missing_sample_position")
         self.assertEqual(b["cycles"][0]["distance_m"], 500)
 
-    def test_ambiguous_fixes_and_dateline(self):
+    def test_equal_timestamp_prefers_last_fix_before_scan_and_dateline(self):
         from marvin.edgpt.surface import distance
 
         self.assertAlmostEqual(
@@ -181,9 +196,133 @@ class Surface(unittest.IsolatedAsyncioTestCase):
             places=5,
         )
         f = self.f
-        fix(f, 0, "Log")
-        fix(f, 800, timestamp=f.clock.isoformat())
-        self.assertEqual(self.body()["separation"]["reason"], "missing_sample_position")
+        stamp = (f.clock + timedelta(seconds=2)).isoformat()
+        fix(f, 4, timestamp=stamp)
+        fix(f, 0, "Log", timestamp=stamp)
+        fix(f, 1.5, timestamp=stamp)
+        fix(f, 535.5)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 535)
+
+    def test_scan_between_two_fixes_keeps_preceding_position_in_srv(self):
+        f = self.f
+        fix(f, 0)
+        f.append(event("Log"))
+        fix(f, 1.7)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 1)
+        fix(f, 535.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 535)
+        rebuild(f.store)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 535)
+        fix(f, 485.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 485)
+
+    def test_closer_later_fix_beats_earlier_fix(self):
+        f = self.f
+        fix(f, 0)
+        f.clock += timedelta(seconds=1)
+        f.append(event("Log"))
+        fix(f, 2)
+        fix(f, 535.5)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 533)
+
+    def test_same_time_codex_entry_cannot_move_sample_across_threshold(self):
+        f = self.f
+        stamp = (f.clock + timedelta(seconds=2)).isoformat()
+        fix(f, 0, timestamp=stamp)
+        scan = event("Log")
+        entry = dict(SystemAddress=1, BodyID=2, Name=scan[1]["Variant"],
+                     Latitude=0, Longitude=math.degrees(3 / 1000000))
+        f.append(("CodexEntry", entry), scan)
+        initial = self.body()["separation"]["nearest_m"]
+        fix(f, 501.5)
+        packet = f.page()["flight"]["exobiology"]
+        self.assertEqual((initial, packet["nearest_m"], packet["ready"], packet["remaining_m"]),
+                         (0, 501, True, 0))
+
+    def test_codex_entry_alone_cannot_locate_sample(self):
+        f = self.f
+        scan = event("Log")
+        entry = dict(SystemAddress=1, BodyID=2, Name=scan[1]["Variant"], Latitude=0, Longitude=0)
+        f.append(("CodexEntry", entry), scan)
+        fix(f, 501.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+        self.assertEqual(self.body()["separation"], {"reason": "missing_sample_position"})
+
+    def test_scan_with_sparse_status_prefers_nearest_fix_over_matching_codex(self):
+        f = self.f
+        fix(f, 0)
+        f.clock += timedelta(seconds=8)
+        scan = event("Log")
+        entry = dict(SystemAddress=1, BodyID=2, Name=scan[1]["Variant"],
+                     Latitude=0, Longitude=math.degrees(5 / 1000000))
+        f.append(("CodexEntry", entry), scan)
+        f.clock += timedelta(seconds=6)
+        fix(f, 14)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 0)
+        fix(f, 535.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 521)
+        rebuild(f.store)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 521)
+
+    def test_sparse_status_without_matching_codex_uses_nearest_fix(self):
+        f = self.f
+        fix(f, 0)
+        f.clock += timedelta(seconds=8)
+        scan = event("Log")
+        entry = dict(SystemAddress=1, BodyID=2, Name=scan[1]["Variant"],
+                     Latitude=0, Longitude=math.degrees(5 / 1000000))
+        wrong = (dict(BodyID=3), dict(SystemAddress=2), dict(Name="other"), dict(Latitude=91))
+        f.append(*[("CodexEntry", entry | change) for change in wrong], scan)
+        f.clock += timedelta(seconds=6)
+        fix(f, 14)
+        fix(f, 535.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 521)
+
+    def test_first_field_can_start_while_stationary_and_survive_second_scan(self):
+        from datetime import datetime
+        from unittest.mock import Mock, patch
+        from marvin.edgpt.terminal import publish
+
+        f = self.f
+        m = f.module
+        m.game_process, m.flight_feed = Mock(), Mock()
+        m.collector, m.last_field = f.collector, None
+        fix(f, 0)
+        first = f.clock.isoformat()
+        f.clock += timedelta(seconds=20)
+        f.append(event("Log"))
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return f.clock
+
+        with patch("datetime.datetime", Clock):
+            publish(m)
+            self.assertEqual(m.last_field["nearest_m"], 0)
+            self.assertEqual(m.last_field["source_time"], first)
+            # The next on-foot observation is at the next sampling site.
+            f.clock += timedelta(minutes=2)
+            fix(f, 535.5)
+            publish(m)
+            self.assertEqual(m.last_field["nearest_m"], 535)
+            f.clock += timedelta(seconds=78)
+            f.scan()
+            publish(m)
+            self.assertEqual((m.last_field["quality"], m.last_field["nearest_m"]), ("held", 535))
+            f.append(event("Sample"))
+            publish(m)
+            self.assertEqual([p["metres"] for p in m.last_field["distances_m"]], [535, 0])
+            fix(f, 545.75, Flags=(1 << 21) | (1 << 26), Flags2=0)
+            publish(m)
+            self.assertEqual(m.last_field["nearest_m"], 10)
+
+    def test_nearest_eligible_fix_ignores_invalid_and_other_body(self):
+        f = self.f
+        fix(f, 0)
+        fix(f, 4, "Log", BodyName="Other")
+        fix(f, 5, Flags=0)
+        fix(f, 535.5)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 535)
 
     def test_position_validation(self):
         f = self.f
@@ -388,7 +527,9 @@ class Surface(unittest.IsolatedAsyncioTestCase):
 
     def test_measurement_unknown_when_not_on_planet(self):
         fix(self.f, 0, "Log", Flags2=1)
-        fix(self.f, 700)
+        # No eligible on-foot fix in the scan window. The SRV can only
+        # supply the current position.
+        fix(self.f, 700, Flags=(1 << 21) | (1 << 26), Flags2=0)
         self.assertEqual(self.body()["separation"]["reason"], "missing_sample_position")
 
     def test_status_does_not_recalculate_planet_rules(self):
@@ -432,3 +573,382 @@ class Upgrade(unittest.TestCase):
             self.assertEqual(backup.execute("pragma user_version").fetchone()[0], 6)
         with self.assertRaises(ValueError):
             Store(root, "edgpt", schemas=old)
+
+
+class TerminalPages(unittest.TestCase):
+    def setUp(self):
+        self.f = cockpit.Flight()
+        self.addCleanup(self.f.doCleanups)
+        self.f.setUp()
+        self.f.append(*example())
+        self.context = self.f.page()["flight"]["context"]
+
+    def read(self, view="planets", **fields):
+        cmd = self.f.cmd.model_copy(update=dict(view=view, context=self.context, **fields))
+        return self.f.tracker.read(cmd, self.f.clock)
+
+    def test_explicit_zero_unknown_and_large_paging(self):
+        self.f.append(*(survey(i)[0] for i in range(10, 68)))
+        row = survey(10)[1][1]
+        row["Signals"][0]["Count"] = 0
+        self.f.append(("FSSBodySignals", row))
+        first = self.read()
+        second = self.read(offset=first["cursor"], page_revision=first["revision"])
+        rows = {b["id"]:b for b in first["rows"] + second["rows"]}
+        self.assertEqual(len(rows), 61)
+        self.assertEqual(rows["10"]["bio"], 0)
+        self.assertIsNone(rows["11"]["bio"])
+        self.assertIsNone(first["system"]["progress"])
+        self.assertIsNone(rows["11"]["forecast"]["upper"])
+        self.f.append(("SAAScanComplete", dict(SystemAddress=1, BodyID=11)))
+        self.assertEqual(self.read(page_revision=first["revision"])["error"], "stale_page")
+        self.context = "different"
+        self.assertEqual(self.read()["error"], "scope_changed")
+
+    def test_distinct_footfall_and_visits(self):
+        def planet():
+            return next(b for b in self.read()["rows"] if b["id"] == "2")
+        body = dict(SystemAddress=1, BodyID=2)
+        self.f.append(survey(2, WasFootfalled=True)[0], ("Touchdown", dict(body, PlayerControlled=False)),
+                      ("Disembark", dict(body, OnStation=True, OnPlanet=True)))
+        p = planet()
+        self.assertEqual((p["first_footfall"],p["landed"],p["foot"]), (True,"absent","absent"))
+        self.f.append(("Disembark", dict(body, OnPlanet=True, SRV=True)))
+        self.assertEqual(planet()["foot"], "seen")
+        self.assertEqual(planet()["landed"], "absent")
+        self.f.append(("Touchdown", dict(body, PlayerControlled=True)))
+        self.f.module.game = GameData(self.f.store)
+        self.assertEqual(planet()["landed"], "seen")
+        self.assertIn("Disembark", [e["event"] for e in self.read("journal")["rows"]])
+
+    def test_boundaries_and_same_body(self):
+        f = self.f
+        fix(f, 0, "Log")
+        f.append(("ApproachBody", dict(SystemAddress=1, BodyID=2)))
+        for d, ready, left in [(412.5,False,88), (499.99,False,1), (500,True,0), (500.01,True,0), (0,False,500)]:
+            fix(f, d)
+            packet = f.page()["flight"]["exobiology"]
+            self.assertEqual((packet["ready"], packet["remaining_m"]), (ready,left))
+            self.assertEqual(packet["nearest_probe_id"], packet["distances_m"][0]["probe_id"])
+            self.assertNotIn("Latitude", json.dumps(packet))
+        fix(f, 600, "Sample")
+        fix(f, 700)
+        p = f.page()["flight"]["exobiology"]
+        self.assertEqual(p["nearest_probe_id"],p["distances_m"][1]["probe_id"])
+        fix(f, 1200, "Sample")
+        self.assertEqual(f.page()["flight"]["exobiology"]["quality"],"analysis")
+        self.assertEqual(self.read("sets")["expedition_summary"]["partial_samples"],3)
+        f.append(event("Analyse"))
+        self.assertIsNone(f.page()["flight"].get("exobiology"))
+        self.assertEqual(self.read("sets")["expedition_summary"]["aboard"],1804100)
+
+    def test_movement_does_not_wait_for_journal_inventory(self):
+        from datetime import UTC, datetime
+        from unittest.mock import Mock, patch
+        from marvin.edgpt.terminal import position_observed, publish
+
+        f = self.f
+        f.clock = datetime.now(UTC) - timedelta(seconds=3)
+        f.module.flight_feed = Mock()
+        f.module.collector = f.collector
+        f.module.last_field = None
+        f.collector.on_status = lambda db, seq: position_observed(f.module, db, seq)
+        fix(f, 0, "Log")
+        publish(f.module)
+        self.assertEqual(f.module.last_field["count"], 1)
+        f.module.flight_feed.reset_mock()
+        from marvin.edgpt import collector
+        read = collector.sidecar
+        discover = f.collector.discover
+
+        def before_commit(db, source, path, owner, retry_partial=False):
+            result = read(db, source, path, owner, retry_partial)
+            if path.name == "Status.json":
+                self.assertTrue(db.in_transaction)
+                f.module.flight_feed.send.assert_called_once()
+            return result
+
+        def inventory(db, *args):
+            # An unrelated directory traversal can take longer than a frame
+            # budget. The new fix must already be public before that work.
+            f.module.flight_feed.send.assert_called_once()
+            packet, stamp = f.module.flight_feed.send.call_args.args
+            self.assertEqual(stamp, f.collector.received_ns)
+            self.assertEqual((packet["nearest_m"], packet["remaining_m"]), (412, 88))
+            return discover(db, *args)
+
+        with patch.object(collector, "sidecar", before_commit), patch.object(f.collector, "discover", inventory):
+            fix(f, 412.5)
+        publish(f.module)
+        f.module.flight_feed.send.assert_called_once()
+
+    def test_field_slot_contention_and_pending_journal(self):
+        from datetime import UTC, datetime
+        from unittest.mock import Mock
+        from marvin.edgpt.terminal import position_observed, publish
+
+        f = self.f
+        f.clock = datetime.now(UTC) - timedelta(seconds=3)
+        f.module.flight_feed = Mock()
+        send = f.module.flight_feed.send
+        f.module.collector = f.collector
+        f.module.last_field = None
+        f.collector.on_status = lambda db, seq: position_observed(f.module, db, seq)
+        fix(f, 0, "Log")
+        send.assert_not_called()  # A Status alone cannot start a cycle.
+        publish(f.module)
+        cycle = f.module.last_field["cycle_id"]
+        send.reset_mock()
+        send.side_effect = [False, True]
+        fix(f, 413.5)
+        self.assertFalse(send.call_args.kwargs["wait"])
+        self.assertEqual(f.module.last_field["nearest_m"], 0)
+        publish(f.module)
+        self.assertTrue(send.call_args.kwargs["wait"])
+        self.assertEqual(f.module.last_field["nearest_m"], 413)
+        self.assertEqual(f.module.last_field["cycle_id"], cycle)
+        send.reset_mock(side_effect=True)
+        with f.file.open("a", encoding="utf-8") as journal:
+            journal.write(json.dumps(dict(event="LeaveBody", SystemAddress=1, BodyID=2,
+                                          timestamp=f.clock.isoformat())) + "\n")
+        while f.collector.tick(0):
+            pass
+        fix(f, 600)
+        send.assert_not_called()  # Unprojected LeaveBody must win.
+        publish(f.module)
+        self.assertIsNone(send.call_args.args[0])
+        self.assertIsNone(f.module.last_field)
+
+    def test_held_position_requires_continuous_source_and_process(self):
+        from datetime import UTC, datetime
+        from unittest.mock import Mock, patch
+        from marvin.edgpt.terminal import publish
+
+        f = self.f
+        m = f.module
+        m.game_process, m.flight_feed = Mock(), Mock()
+        m.collector, m.last_field = f.collector, None
+        f.clock = datetime.now(UTC) - timedelta(seconds=3)
+        fix(f, 0, "Log")
+        fix(f, 535.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+        publish(m)
+        first = m.last_field
+        self.assertEqual((first["nearest_m"], first["quality"]), (535, "fresh"))
+        fix(f, 535.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+        publish(m)
+        latest = m.last_field
+        self.assertEqual(latest["position_changed_at"], first["position_changed_at"])
+        self.assertNotEqual(latest["source_time"], first["source_time"])
+
+        class Later(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return f.clock + timedelta(seconds=7)
+
+        with patch("datetime.datetime", Later):
+            f.scan()
+            publish(m)
+            self.assertEqual(m.last_field["quality"], "held")
+            self.assertEqual(m.last_field["observation_seq"], latest["observation_seq"])
+            self.assertEqual(m.last_field["nearest_m"], 535)
+            self.assertTrue(m.last_field["ready"])
+            m.game_process.is_running.return_value = False
+            publish(m)
+            self.assertIsNone(m.last_field)
+            m.game_process.is_running.return_value = True
+            publish(m)
+            self.assertEqual(m.last_field["quality"], "stale")
+            self.assertIsNone(m.last_field["ready"])
+
+    def test_status_replacement_during_collector_read(self):
+        from marvin.edgpt.collector import open_snapshot
+
+        path = self.f.module.source
+        temp = path.with_suffix(".tmp")
+        previous = b'{"event":"Status","Longitude":1}'
+        current = b'{"event":"Status","Longitude":2}'
+        path.write_bytes(previous)
+        temp.write_bytes(current)
+        with open_snapshot(path) as reader:
+            replace_status(temp, path)
+            self.assertEqual(path.read_bytes(), current)
+            self.assertEqual(reader.read(), previous)
+            self.assertFalse(temp.exists())
+
+    def test_science_and_hud_hold_the_same_fix_only_while_confirmed(self):
+        from datetime import UTC, datetime
+        from unittest.mock import Mock
+        from marvin.core.modules import EventBus
+        from marvin.edgpt.module import EDGPT
+        from marvin.edgpt.terminal import publish
+
+        f = self.f
+        m = EDGPT(f.store, EventBus(), f.logs)
+        m.game_running, m.game_process = True, Mock()
+        m.collector, m.flight_feed = f.collector, Mock()
+        f.clock = datetime.now(UTC) - timedelta(minutes=2)
+        fix(f, 0, "Log")
+        fix(f, 535.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+
+        def verify(expected):
+            publish(m)
+            page = m.queries.page("exploration", "", None, 10, view="science")
+            body = next(r["value"] for r in page["rows"] if r["key"] == "2")
+            self.assertEqual(body["separation"].get("nearest_m"), expected)
+            self.assertEqual(m.last_field["nearest_m"], expected)
+
+        verify(535)
+        f.collector.checked_ns -= 10_000_000_000
+        verify(None)
+        f.scan()
+        verify(535)
+        m.source.unlink()
+        f.scan()
+        verify(None)
+
+    def test_inflight_status_read_does_not_block_game_deletion(self):
+        from marvin.edgpt.collector import open_snapshot
+
+        path = self.f.module.source
+        path.write_bytes(b'{"event":"Status"}')
+        with open_snapshot(path) as stream:
+            path.unlink()
+            self.assertEqual(stream.read(), b'{"event":"Status"}')
+        self.assertFalse(path.exists())
+
+    def test_status_and_projection_share_a_single_durable_commit(self):
+        from marvin.edgpt.projections import advance_page
+        f = self.f
+        fix(f, 0, "Log")
+        path = f.module.source
+        data = json.loads(path.read_bytes())
+        path.write_text(json.dumps(dict(data, Longitude=0.024)))
+        trace = []
+        f.store.db.set_trace_callback(trace.append)
+        try:
+            self.assertFalse(f.collector.read_status(advance_page))
+        finally:
+            f.store.db.set_trace_callback(None)
+        self.assertEqual(trace.count("COMMIT"), 1)
+        with f.store.reader() as db:
+            rev, latest = db.execute(
+                "SELECT revision, (SELECT max(seq) FROM observations) FROM projection_control"
+            ).fetchone()
+        self.assertEqual(rev, latest)
+        self.assertEqual(rev, f.collector.continuous_seq)
+
+    def test_status_notification_during_truncate_never_resets_arc(self):
+        from datetime import UTC, datetime
+        from unittest.mock import Mock, patch
+        from marvin.edgpt.collector import parse
+        from marvin.edgpt.terminal import publish
+
+        f = self.f
+        m = f.module
+        m.collector, m.last_field = f.collector, None
+        m.game_process, m.flight_feed = Mock(), Mock()
+        f.clock = datetime.now(UTC) - timedelta(seconds=3)
+        fix(f, 0, "Log")
+        fix(f, 426.5)
+        publish(m)
+        f.collector.on_status = Mock()
+        next_fix = json.loads(m.source.read_bytes())
+        next_fix.update(Longitude=math.degrees(430.5 / 1000000), timestamp=datetime.now(UTC).isoformat())
+
+        def finish_write(raw):
+            if not raw:
+                m.source.write_text(json.dumps(next_fix))
+            return parse(raw)
+
+        m.source.write_bytes(b"")
+        with patch("marvin.edgpt.collector.parse", finish_write):
+            f.scan()
+        publish(m)
+        self.assertEqual((m.last_field["quality"], m.last_field["nearest_m"]), ("fresh", 430))
+        f.collector.on_status.assert_called_once()
+        m.source.write_bytes(b"{")
+        f.scan()
+        publish(m)
+        self.assertEqual(m.last_field["quality"], "missing")
+        self.assertIsNone(m.last_field["ready"])
+
+    def test_rewriting_old_bytes_does_not_verify_stationary_position(self):
+        from datetime import UTC, datetime
+        from unittest.mock import Mock
+        from marvin.edgpt.terminal import publish
+
+        f = self.f
+        m = f.module
+        m.game_process, m.flight_feed = Mock(), Mock()
+        m.collector, m.last_field = f.collector, None
+        f.clock = datetime.now(UTC) - timedelta(seconds=3)
+        fix(f, 0, "Log")
+        fix(f, 535.5)
+        publish(m)
+        seq = m.last_field["observation_seq"]
+        self.assertIsNotNone(m.last_field["checked_ns"])
+        replacement = m.source.with_suffix(".tmp")
+        replacement.write_bytes(m.source.read_bytes())
+        replacement.replace(m.source)
+        f.scan()
+        publish(m)
+        self.assertEqual(m.last_field["observation_seq"], seq)
+        self.assertNotIn("checked_ns", m.last_field)
+        self.assertIsNone(f.collector.continuous_seq)
+        fix(f, 545, Flags=0)
+        publish(m)
+        self.assertEqual(m.last_field["quality"], "invalid")
+        self.assertIsNone(m.last_field["ready"])
+
+    def test_bullaris_late_sample_and_unattributed_cargo_on_replay(self):
+        from test_edgpt_expedition import SALE, scan
+
+        f = self.f
+        taxon = dict(Genus=BACT, Species="$Codex_Ent_Bacterial_10_Name;",
+                     Species_Localised="Bacterium Bullaris", Variant="$Codex_Ent_Bacterial_10_A_Name;")
+        fix(f, 0, "Log", taxon=taxon)
+        self.assertEqual(f.page()["flight"]["exobiology"]["threshold_m"], 500)
+        fix(f, 612, "Sample", taxon=taxon)
+        f.append(event("Analyse", **taxon))
+        f.append(event("Sample", **taxon))
+        self.assertIsNone(f.page()["flight"].get("exobiology"))
+        ledger = self.read("sets")["expedition_summary"]
+        public = Queries(f.module.game).page("exploration", "", None, 50, view="expedition")
+        summary = next(r["value"] for r in public["rows"] if r["kind"] == "expedition_summary")
+        self.assertEqual((ledger["aboard_base_cr"], ledger["unfinished_sets"]), (1152500, 0))
+        self.assertEqual((summary["base_cr"], summary["maximum_cr"]), (ledger["aboard"], 5762500))
+
+        f.append(scan(body=3), scan(body=4))
+        f.append(("SellOrganicData", dict(MarketID=11, BioData=[SALE])))
+        ledger = self.read("sales")["expedition_summary"]
+        self.assertEqual((ledger["sold"], ledger["aboard"], ledger["aboard_unknown"]), (12077500, 1152500, 2))
+        self.assertIsNone(ledger["aboard_base_cr"])
+        f.append(("Died", {}))
+        ledger = self.read("sets")["expedition_summary"]
+        self.assertEqual((ledger["sold"], ledger["aboard"], ledger["aboard_unknown"]), (12077500, None, 3))
+        rebuild(f.store)
+        f.module.game = GameData(f.store)
+        self.assertEqual(self.read("sets")["expedition_summary"], ledger)
+
+    def test_receipt_with_no_lines_does_not_confirm_zero(self):
+        self.f.append(("SellOrganicData", dict(MarketID=11, BioData=[])))
+        page = self.read("sales")
+        summary = page["expedition_summary"]
+        self.assertEqual(summary["sold_unknown"], 1)
+        self.assertIsNone(summary["sold"])
+        self.assertIsNone(summary["earned_cr"])
+        self.assertIsNone(summary["bonus"])
+        self.assertFalse(page["rows"])
+
+    def test_receipt_identity_partial_bonus_and_gap(self):
+        from test_edgpt_expedition import SALE
+        receipt = ("SellOrganicData",dict(MarketID=11, BioData=[SALE]))
+        self.f.append(receipt, receipt)
+        partial = dict(SALE)
+        del partial["Bonus"]
+        self.f.append(("SellOrganicData",dict(MarketID=12, BioData=[partial])))
+        page = self.read("sales")
+        self.assertEqual(len(page["rows"]), 2)
+        summary = page["expedition_summary"]
+        self.assertEqual((summary["sold"],summary["sold_unknown"]), (SALE["Bonus"]+SALE["Value"],1))
+        self.assertIsNone(summary["earned_cr"])

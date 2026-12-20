@@ -109,7 +109,11 @@ class RoutingTests(unittest.TestCase):
         for path in ("src/marvin/ui/flight.py", "src/marvin/ui/qml/FlightCommand.qml",
                      "src/marvin/ui/flight_hotkey.py", "src/marvin/ui/qml/FlightHotkeySetting.qml",
                      "tests/test_flight_host.py", "tests/test_flight_input.py", "tests/test_flight_hotkey_settings.py",
-                     "tests/covas_hotkey_windows.py"):
+                     "src/marvin/core/flight_feed.py", "src/marvin/edgpt/status_watch.py",
+                     "src/marvin/edgpt/surface.py", "src/marvin/edgpt/terminal.py",
+                     "src/marvin/ui/terminal.py", "src/marvin/ui/qml/TerminalHud.qml",
+                     "src/marvin/ui/qml/TerminalCommand.qml", "tests/terminal_stream.py",
+                     "tests/cockpit_windows.py", "tests/covas_hotkey_windows.py"):
             self.assertTrue(plan([path])["ui"])
             self.assertTrue(plan([path])["cockpit"])
         self.assertTrue(plan(["src/marvin/ui/qml/ConnectionPage.qml"])["ui"])

@@ -165,7 +165,7 @@ def observed_runtime():
 
     async def observe(manager, cmd):
         value = await dispatch(manager, cmd)
-        if cmd.op == "edgpt_cockpit":
+        if cmd.op == "edgpt_cockpit" and cmd.view == "cockpit":
             flight = value.get("flight") or {}
             primary = flight.get("primary") or {}
             route = flight.get("route") or {}
@@ -366,9 +366,10 @@ def exercise(root, profile_name, mode, output):
             other_hwnd = until(lambda: fixture_window(other, OTHER_TITLE))
             assert gui.GetForegroundWindow() == hwnd, "The background fixture stole focus on show"
             trace("fixtures_ready")
-            def append_game(*records):
+            def append_game(*records, status=None):
                 stamp = datetime.now(UTC).isoformat()
-                (logs / "Status.json").write_text(json.dumps({"timestamp": stamp, "event": "Status", "Flags": 0}), encoding="utf-8")
+                snapshot = {"timestamp": stamp, "event": "Status", "Flags": 0}
+                (logs / "Status.json").write_text(json.dumps(snapshot | (status or {})), encoding="utf-8")
                 with file.open("a", encoding="utf-8") as out:
                     for event in records:
                         out.write(json.dumps(dict(timestamp=stamp, **event)) + "\n")
@@ -640,6 +641,63 @@ def exercise(root, profile_name, mode, output):
             trace("pending_hotkey_cancelled_on_foreground_change")
             focus_fixture(other_hwnd, hwnd)
             assert not named(" · HUD")
+
+            # Exercise the actual inherited feed, not the command's polling path.
+            # The input recipient is still the declared Windows fixture above.
+            from test_edgpt_surface import event
+            import math
+            site = dict(BodyName="Sol 2", BodyID=2, SystemAddress=1)
+            position = dict(site, Flags=1<<21, Flags2=17, Latitude=0, Longitude=0, PlanetRadius=1000000)
+            field_suffix = " · HUD экзобиологии"
+            def organic(stage):
+                kind, data = event(stage)
+                return dict(data, event=kind)
+
+            started = time.monotonic()
+            append_game(dict(site, event="Scan", Landable=True, Radius=1000000, PlanetClass="Icy body"),
+                        organic("Log"), status=position)
+            instrument = until(lambda: named(field_suffix), 6)
+            trace("field_log", file_to_visible_ms=round((time.monotonic()-started)*1000))
+            assert not named(" · Command") and not named(" · HUD")
+            style = gui.GetWindowLong(instrument, win32con.GWL_EXSTYLE)
+            assert style & win32con.WS_EX_TRANSPARENT and style & win32con.WS_EX_NOACTIVATE
+            append_game(status=dict(position, Longitude=math.degrees(412.5/1000000)))
+            time.sleep(1.6)
+
+            def check_field(stage):
+                window = named(field_suffix)
+                assert window and gui.GetForegroundWindow() == hwnd
+                rect = gui.GetWindowRect(window)
+                trace("field_" + stage, rect=rect)
+                assert rect[0] < rect[2] and rect[1] < rect[3]
+                return rect
+
+            bounds = check_field("412")
+            passive_input(((bounds[0]+bounds[2])//2, (bounds[1]+bounds[3])//2), wheel=True)
+            command = open_command()
+            assert not named(field_suffix)
+            keys.chord(win32con.VK_CONTROL, win32con.VK_F10)
+            closed_command(command)
+            until(lambda: named(field_suffix), 3)
+            focus_fixture(hwnd, other_hwnd)
+            until(lambda: not named(field_suffix), 3)
+            focus_fixture(other_hwnd, hwnd)
+            until(lambda: named(field_suffix), 3)
+            # Both themes must keep the passive HUD past the freshness deadline.
+            time.sleep(5.2)
+            check_field("stationary")
+            (logs / "Status.json").unlink()
+            time.sleep(.5)
+            check_field("unavailable")
+            append_game(status=dict(position, Flags=(1<<21)|(1<<26), Flags2=0, Longitude=math.degrees(535.5/1000000)))
+            time.sleep(1.6)
+            check_field("srv")
+            time.sleep(5.5)
+            check_field("srv-stationary")
+            started = time.monotonic()
+            append_game(organic("Analyse"), status=position)
+            until(lambda: not named(field_suffix), 5)
+            trace("field_analyse", file_to_hide_ms=round((time.monotonic()-started)*1000))
 
             # Pausing the owner cancels an admitted hotkey. Passive mouse input
             # still completes normally in the game, including the old HUD area.

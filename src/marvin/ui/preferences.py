@@ -25,6 +25,11 @@ class Preferences(Model):
     mediaGames: bool = True
     mediaPalette: Literal[0, 1, 2] = 0
     mediaScreen: str = Field("", max_length=256)
+    exoEnabled: bool = True
+    exoScale: int = Field(100, ge=75, le=150, multiple_of=5)
+    exoOpacity: int = Field(95, ge=45, le=100, multiple_of=5)
+    exoCorner: Literal[0, 1, 2, 3] = 0
+    exoSound: bool = False
     gameplayEnabled: bool = True
     gameplayQuiet: bool = False
     gameplaySeconds: Literal[3, 5, 10] = 5

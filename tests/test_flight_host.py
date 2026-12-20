@@ -27,7 +27,7 @@ class FlightHostTests(unittest.TestCase):
             ]
             (root / "screens.json").write_text(json.dumps({"screens": screens}), encoding="utf-8")
             for profile in ("marvin", "covas"):
-                for scenario in ("compact", "hud_cards", "science", "stations", "navigation", "lifecycle", "hotkey_context", "geometry", "small_client", "answers"):
+                for scenario in ("compact", "hud_cards", "science", "stream", "scheduled", "stations", "navigation", "lifecycle", "hotkey_context", "geometry", "small_client", "answers"):
                     with self.subTest(profile=profile, scenario=scenario):
                         directory = root / (profile + "-" + scenario)
                         directory.mkdir()
@@ -152,7 +152,10 @@ def exercise(scenario, profile, directory):
         return host
 
     with patch("marvin.ui.panel.FlightHost", fixture_host), patch.object(RuntimePanel, "tick", lambda self: None):
-        panel = RuntimePanel(Mock(), LocalAccess(), directory, Mock(), Mock(), "")
+        from marvin.core.flight_feed import FlightFeed
+        import multiprocessing
+        channel = FlightFeed(multiprocessing.get_context("spawn")) if scenario in ("stream", "scheduled") else None
+        panel = RuntimePanel(Mock(), LocalAccess(), directory, Mock(), Mock(), "", flight_feed=channel)
     panel.timer.stop()
     panel.prefs = panel.prefs.model_copy(update={"assistant": profile, "animations": False})
     panel.apply_identity()
@@ -201,7 +204,7 @@ def exercise(scenario, profile, directory):
         assert area.contains(window.geometry()), (window.objectName(), window.geometry(), area)
 
     def no_flight_windows():
-        assert not any(window.isVisible() for window in (hud, command))
+        assert not any(window.isVisible() for window in (hud, command, host.field))
 
     try:
         for name in ("flightHudWindow", "flightCommandWindow"):
@@ -301,11 +304,23 @@ def exercise(scenario, profile, directory):
             finally:
                 clock.doCleanups()
 
+        elif scenario in ("stream", "scheduled"):
+            from terminal_stream import stream
+            stream(panel, feed, scheduled=scenario == "scheduled")
+
         elif scenario == "science":
             from test_edgpt_science import cockpit, example
             sample = cockpit.Flight()
             try:
                 sample.setUp()
+                from marvin.ui.terminal import prepare
+
+                def terminal_page(fields, accept):
+                    page = sample.tracker.read(sample.cmd.model_copy(update=fields), sample.clock)
+                    if fields["view"] == "signals":
+                        prepare(page["rows"])
+                    accept(page)
+                panel.terminal.fetch = terminal_page
                 sample.append(*example())
                 reply = sample.page()
                 feed(reply["flight"])
@@ -316,7 +331,7 @@ def exercise(scenario, profile, directory):
                 open_by_toggle()
                 panel.selectFlightSection("research")
                 settle()
-                click(command, "scienceGuide")
+                click(command, "terminalTrack")
                 settle()
                 assert panel.flight.ui["science_body"] == "2"
                 assert host.toggle()
@@ -332,17 +347,70 @@ def exercise(scenario, profile, directory):
                 panel.gameplay.enqueue(packet["cards"])
                 host.update()
                 settle()
-                assert hud.isVisible() and desktop.foreground_id == desktop.target.hwnd
-                assert "Fonticulua digitos" in find(hud, "flightHudTitle").property("text")
+                field = host.field
+                assert field.isVisible() and not hud.isVisible() and desktop.foreground_id == desktop.target.hwnd
+                assert field.flags() & Qt.WindowType.WindowTransparentForInput
+                assert field.flags() & Qt.WindowType.WindowDoesNotAcceptFocus
+                assert "Fonticulua digitos" in find(field, "terminalHudSpecies").property("text")
+                fix(sample, 412.5)
+                feed(sample.page()["flight"])
+                assert find(field,"terminalHudMeasure").property("text") == "412"
+                assert find(field,"terminalHudRemaining").property("text") == "88 м"
+                from datetime import UTC, datetime
+                scope, session = panel.flight.scope
+                panel.flight.admit([dict(scope=scope, session=session, title="Проверка предупреждения",
+                    category="warnings", level=0, live=True, semantic_key="fixture-warning",
+                    effective_at=datetime.now(UTC).isoformat(),
+                    instrument=dict(kind="scan", value="1", caption="ВНИМАНИЕ", state="Тест"))], duration=5)
+                host.update()
+                settle()
+                assert field.isVisible() and hud.isVisible()
+                assert not field.geometry().intersects(hud.geometry())
+                panel.flight.suppress("fixture warning ended")
+                host.update()
+                for screen in app.screens():
+                    desktop.move(screen=screen)
+                    host.sync()
+                    settle()
+                    assert field.screen() == screen and field.isVisible()
+                    within(field, desktop.target.area)
+                desktop.move(screen=app.screens()[0])
+                host.sync()
+                panel.prefs = panel.prefs.model_copy(update={"exoSound": True})
+                # Simulate several crossings of the same threshold without
+                # advancing the journal clock into the future.
+                reading = panel.terminal.packet
+                with patch.object(panel.app, "beep") as beep:
+                    for _ in range(2):
+                        panel.terminal.apply_reading(dict(reading, nearest_m=500, ready=True,
+                                                          fraction=1, remaining_m=0))
+                        panel.terminal.apply_reading(reading)
+                    beep.assert_called_once()
+                fix(sample, 500, Flags=0)
+                feed(sample.page()["flight"])
+                assert field.isVisible() and not panel.terminal.packet["ready"]
+                assert panel.terminal.packet["last"]["value"] == 412
+                snapshot = sample.page()["flight"]
+                feed(dict(snapshot, active=False, reason="source_unavailable"))
+                assert field.isVisible() and panel.terminal.packet["ready"] is None
+                panel.flight.disconnect()
+                host.update()
+                assert not field.isVisible()
+                feed(snapshot)
+                assert field.isVisible()
                 open_by_toggle()
                 panel.selectFlightSection("research")
                 settle()
-                assert find(command, "sampleProgress").property("text") == "1 из 3 образцов"
-                assert find(command, "sampleProgress").isVisible()
+                assert not field.isVisible()
+                click(command,"terminalSamples")
+                settle()
+                assert find(command, "terminalSampleCount").property("text") == "1 / 3"
+                assert find(command, "terminalSampleCount").isVisible()
                 assert host.toggle()
                 settle()
                 sample.append(("FSDJump",dict(SystemAddress=2,StarSystem="Another")))
                 feed(sample.page()["flight"])
+                assert not field.isVisible()
                 assert "science_body" not in panel.flight.ui
                 no_flight_windows()
             finally:
@@ -804,7 +872,7 @@ def exercise(scenario, profile, directory):
             settle()
             assert hud.isVisible() and desktop.restores == []
 
-        failures = [message for message in messages if "Flight" in message and any(
+        failures = [message for message in messages if ("Flight" in message or "Terminal" in message) and any(
             reason in message for reason in ("ReferenceError", "TypeError", "Unable to assign", "is not a function", "Binding loop detected"))]
         assert not failures, "\n".join(failures)
     finally:
