@@ -1,6 +1,5 @@
 """Owner-only binding and live permits. No capabilities come from game data."""
 
-from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
@@ -13,27 +12,11 @@ from pydantic import Field, model_validator
 from marvin.core.config import Model
 
 from .models import Id, Key
-from .domain import EFFECTS
+from .adapters import ADAPTERS, EFFECTS
 
 MAX_CONNECTIONS = 16
 MAX_STREAMS = 16
 PER_CONNECTION = 8
-
-
-@dataclass(frozen=True)
-class Adapter:
-    title: str
-    transport: str
-    actions: tuple[str, ...] = ()
-
-
-ADAPTERS = {
-    "save": Adapter("Сохранение", "jobs"),
-    "journal": Adapter("Журнал", "lines"),
-    "telemetry": Adapter("Телеметрия", "lines"),
-    "api": Adapter("Guild Wars 2", "gw2"),
-    "producer": Adapter("Внешний источник", "private", tuple(EFFECTS)),
-}
 
 
 class Target(Model, frozen=True):
@@ -133,7 +116,9 @@ class Connections:
             item = Binding(id=row["id"], game=row["game"], adapter=row["adapter"],
                            target=Target.model_validate_json(row["target"]),
                            permit=Permit.model_validate_json(row["permit"]), epoch=row["epoch"])
-            if item.adapter not in ADAPTERS or item.adapter == "save" or item.target.version != 1:
+            if (item.adapter not in ADAPTERS or item.driver.transport == "jobs" or item.target.version != 1
+                    or item.driver.transport == "api" and (item.target.stream not in item.driver.feeds
+                        or (item.game,item.target.producer) != (item.driver.game,item.driver.producer))):
                 raise ValueError("unsupported_version")
             self.items[item.id] = item
 
@@ -147,6 +132,7 @@ class Connections:
     def authorize(self, item, right, generation=None):
         stamp = self.access.generation(self.grant)
         if (not self.active or self.items.get(item.id) is not item or not item.permit.allows(right)
+                or right in EFFECTS and right not in item.driver.commands
                 or generation is not None and generation != stamp):
             raise ValueError("permission_denied")
         return stamp
@@ -177,11 +163,10 @@ class Connections:
         elif driver.transport == "private":
             endpoint(location)
         else:
-            from .gw2 import INTERVALS
-            stream = "build" if stream == "main" else stream
-            if stream not in INTERVALS:
+            stream = driver.default_stream if stream == "main" else stream
+            if stream not in driver.feeds:
                 raise ValueError("invalid_argument")
-            game, producer, location = "gw2", "arena", ""
+            game, producer, location = driver.game, driver.producer, ""
         return Binding(id=uuid4().hex, game=game, adapter=adapter, epoch=uuid4().hex,
                        target=Target(producer=producer, stream=stream, location=location, identity=identity),
                        permit=Permit(collect=True, local=True))
@@ -191,7 +176,9 @@ class Connections:
         fresh = []
         if cmd.action == "connect":
             streams = cmd.streams or [cmd.stream]
-            if len(streams) > PER_CONNECTION or len(streams) > 1 and cmd.adapter not in ("api","producer"):
+            driver = ADAPTERS.get(cmd.adapter)
+            if (not driver or len(streams) > PER_CONNECTION
+                    or len(streams) > 1 and driver.transport not in ("api","private")):
                 raise ValueError("invalid_argument")
             for name in streams:
                 item = self.bind(cmd.game_id, cmd.adapter, cmd.folder, cmd.producer, name)
@@ -280,8 +267,8 @@ class Connections:
             return status, True
         verified = self.confirmed.get(item.id, point.observed)
         age = (datetime.now(UTC) - datetime.fromisoformat(verified)).total_seconds()
-        from .gw2 import INTERVALS
-        if not 0 <= age <= (2*INTERVALS[item.target.stream] if item.adapter == "api" else 60):
+        feed = item.driver.feeds.get(item.target.stream)
+        if not 0 <= age <= (2*feed.seconds if feed else 60):
             return "stale", True
         return status, False
 
@@ -299,6 +286,7 @@ class Connections:
                                               (item.id,)):
                         facts.append(summary(RECORD.validate_json(body)))
                 yield dict(id=item.id, source_id=item.source, game=item.game, title=item.driver.title,
+                           label=item.driver.feeds[item.target.stream].title if item.driver.feeds else item.game,
                            producer=item.target.producer, stream=item.target.stream,
                            status=status, rights=item.permit.public(), actions=list(item.driver.actions),
                            labels={name:EFFECTS[name][1] for name in item.driver.actions},

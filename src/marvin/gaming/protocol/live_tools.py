@@ -15,7 +15,7 @@ from .domain import Entity, Event, Fact, RECORD
 
 class Catalogue(Model):
     game_id: Id | None = None
-    kind: Literal["journal", "telemetry", "api", "producer"] | None = None
+    kind: Key | None = None
     campaign: Key | None = None
     branch: Key | None = None
 

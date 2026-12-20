@@ -24,7 +24,7 @@ from marvin.core.observations import drain_outbox
 from .connections import endpoint
 from .models import Id, Key
 from .stream import Batch, Position, current, ingest
-from .domain import Effect, Fact, SCHEMAS
+from .domain import Effect, Fact
 
 LIMIT = 256 * 1024
 
@@ -217,7 +217,7 @@ async def private(client, registry, item, generation):
         raise ValueError("stale_target")
     if hello.streams is not None and hello.stream not in hello.streams:
         raise ValueError("stale_target")
-    if set(hello.schemas).difference(SCHEMAS):
+    if set(hello.schemas).difference(item.driver.schemas):
         raise ValueError("unsupported_version")
     if hello.first > hello.last + 1:
         raise ValueError("gap")
@@ -255,16 +255,16 @@ def retry_after(value):
         return 60
 
 
-async def gw2(client, registry, item, generation):
+async def api(client, registry, item, generation):
     registry.authorize(item, "collect", generation)
-    from .gw2 import BASE, PATHS, update
-    async with client.stream("GET", BASE+PATHS[item.target.stream],
+    feed = item.driver.feeds[item.target.stream]
+    async with client.stream("GET", feed.url,
                              headers={"Accept-Encoding":"identity"}) as response:
         raw = await receive(response)
-    return await asyncio.to_thread(update, registry, item, generation, raw)
+    return await asyncio.to_thread(item.driver.update, registry, item, generation, raw)
 
 
-READERS = {"private": private, "gw2": gw2}
+READERS = {"private": private, "api": api}
 
 
 class Supervisor:
@@ -360,7 +360,7 @@ class Supervisor:
                         changed = await asyncio.to_thread(lines, registry, item, generation)
                     else:
                         if not client:
-                            client = await asyncio.to_thread(httpx.AsyncClient, trust_env=driver == "gw2",
+                            client = await asyncio.to_thread(httpx.AsyncClient, trust_env=driver == "api",
                                                               follow_redirects=False, timeout=20)
                         async with asyncio.timeout(25):
                             changed = await READERS[driver](client, registry, item, generation)
@@ -373,10 +373,9 @@ class Supervisor:
                     delay = 0.01 if changed else min(3, max(0.25, delay * 1.5))
                     if driver == "lines":
                         delay = min(delay, 0.75)
-                    if driver == "gw2":
-                        from .gw2 import INTERVALS
-                        delay = INTERVALS[item.target.stream]
-                    self.not_before[item.id] = time.monotonic() + (delay if driver == "gw2" else 0.01 if changed else 0.25)
+                    if driver == "api":
+                        delay = item.driver.feeds[item.target.stream].seconds
+                    self.not_before[item.id] = time.monotonic() + (delay if driver == "api" else 0.01 if changed else 0.25)
                 except (ValueError, TypeError, RecursionError, OSError, httpx.HTTPError, pysqlite3.Error) as exc:
                     registry.health[item.id] = {"gap":"gap", "permission_denied":"denied",
                         "unsupported_version":"incompatible", "resource_limit":"limited"}.get(str(exc), "error")

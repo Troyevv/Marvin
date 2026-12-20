@@ -3,15 +3,12 @@
 from datetime import datetime
 import json
 
-from .domain import Entity, Fact, RECORD
-from .stream import Batch, checkpoint, ingest
-
-PATHS = {"build":"build", "market":"commerce/prices?ids=19721,19750,19701", "wvw":"wvw/matches/2-1"}
-INTERVALS = {"build":3600, "market":120, "wvw":60}
-BASE = "https://api.guildwars2.com/v2/"
+from . import standard
 
 
 def project(stream, raw):
+    from .domain import Entity, Fact
+
     data = json.loads(raw)
     if stream == "build":
         if type(data["id"]) is not int or data["id"] < 0:
@@ -51,6 +48,9 @@ def project(stream, raw):
 
 
 def update(registry, item, generation, raw):
+    from .domain import RECORD
+    from .stream import Batch, checkpoint, ingest
+
     try:
         campaign, rows = project(item.target.stream, raw)
     except (KeyError, IndexError, TypeError, OverflowError) as exc:
@@ -81,3 +81,16 @@ def update(registry, item, generation, raw):
                                                for i,r in enumerate(rows,1)])
     ingest(registry,item,generation,batch,expected=point)
     return True
+
+
+def adapter():
+    from .adapters import Adapter, Feed
+    base = "https://api.guildwars2.com/v2/"
+    return Adapter("Guild Wars 2", "api", game="gw2", producer="arena", default_stream="build",
+        hint="Торговые заявки каждые 2 мин, матч WvW 2-1 каждую минуту, сборка раз в час.",
+        entities={model:standard.ENTITIES[model] for model in (standard.Quote,standard.Score,standard.Objective)},
+        feeds={
+            "market": Feed("Торговый пост",base+"commerce/prices?ids=19721,19750,19701",120),
+            "wvw": Feed("Матч WvW 2-1",base+"wvw/matches/2-1",60),
+            "build": Feed("Сборка",base+"build",3600),
+        }, update=update)

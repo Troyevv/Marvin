@@ -97,6 +97,8 @@ def command(service, cmd):
         return configure(service, cmd)
     reply = dict(catalog_revision=service.catalog_revision)
     if cmd.tab == 2:
+        from .protocol.adapters import choices
+        reply["adapters"] = choices()
         reply["connections"] = service.connections.panel()
     game = service.games.get(cmd.game_id)
     if cmd.catalog_offset or not game or cmd.catalog_revision != service.catalog_revision:

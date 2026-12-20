@@ -9,7 +9,7 @@ from pydantic import Field, model_validator
 from marvin.core.config import Model
 from marvin.core.models import now
 from marvin.core.observations import Observation, enqueue
-from .domain import Event, Position, Record
+from .domain import Event, Entity, Position, Record
 from .models import Key
 
 WINDOW = 24576
@@ -112,6 +112,10 @@ def ingest(registry, item, generation, batch, *, actions=(), continuation=None, 
     sid = item.id
     if (batch.game, batch.producer, batch.stream) != (item.game, item.target.producer, item.target.stream):
         raise ValueError("stale_target")
+    for record in batch.records:
+        if ((isinstance(record,Entity) and type(record.data) not in item.driver.entities)
+                or (isinstance(record,Event) and type(record.data) not in item.driver.events)):
+            raise ValueError("unsupported_version")
     observed = now()
     allowed = sorted(set(item.driver.actions).intersection(actions))
     lease = registry.lease() if item.permit.notify else ""

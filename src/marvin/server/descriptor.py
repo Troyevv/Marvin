@@ -2,7 +2,7 @@
 
 from marvin.core.contract import Catalog, Manifest, Permission
 from marvin.core.schema import CORE_SCHEMA
-from .gaming_protocol.schema import SCHEMA as GAMING_SCHEMA
+from marvin.gaming.descriptor import SCHEMA as GAMING_SCHEMA
 
 
 CATALOG = Catalog((

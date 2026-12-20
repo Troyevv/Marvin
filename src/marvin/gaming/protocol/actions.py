@@ -67,8 +67,8 @@ class Status(Model):
 ACTIONS = {
     "list_actions": (Discover, Offer, "Discover permitted actions for this world. Empty if unavailable."),
     "prepare_action": (Prepare, Status, "Prepare one effect for local owner approval. Requires operations and "
-        "the named action permit. Use the current view_revision. priority sets subject priority 0..9, pause "
-        "sets paused=1 or running=0. dispatch uses arguments with destination and quantity (1..10000). Same key and intent returns the original plan. TTL 300 seconds. "
+        "the named action permit. Use the current view_revision and the arguments_schema from list_actions. "
+        "Same key and intent returns the original plan. TTL 300 seconds. "
         "Conflict on key reuse, stale_target after world change. No approval or effect here."),
     "get_action": (Lookup, Status, "Read scoped operation, expiry in Unix seconds and authoritative receipt "
         "when available. accepted is not applied. For needs_review only look up the receipt, never retry the effect."),

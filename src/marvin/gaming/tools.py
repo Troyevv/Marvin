@@ -95,7 +95,7 @@ def register(gateway, service):
 def register_live(gateway, service):
     from marvin.mcp.probe import READ, WRITE
     from marvin.core.models import now
-    from marvin.server.gaming_protocol.live_tools import SPECS, HELP, execute
+    from marvin.gaming.protocol.live_tools import SPECS, HELP, execute
 
     def install(name, model, output, description):
         async def handler(**kwargs):
@@ -120,6 +120,6 @@ def register_live(gateway, service):
         gateway.guarded("gaming_read", annotations=WRITE if name.startswith(("prepare", "request")) else READ,
                         description=description + HELP)(handler)
 
-    from marvin.server.gaming_protocol.actions import ACTIONS
+    from marvin.gaming.protocol.actions import ACTIONS
     for name, spec in (SPECS | ACTIONS).items():
         install(name, *spec)

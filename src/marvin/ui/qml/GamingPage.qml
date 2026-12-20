@@ -695,22 +695,26 @@ ColumnLayout {
             Choice {
                 id:driver
                 Layout.fillWidth:true; Layout.minimumWidth:0
-                model:["Журнал","Телеметрия","Внешний источник","Guild Wars 2 · рынок, WvW и сборка"]
+                readonly property string catalog: JSON.stringify(page.dataSet.adapters || [])
+                readonly property var choices: JSON.parse(catalog)
+                readonly property var entry: choices[currentIndex] || ({})
+                readonly property bool api: entry.transport === "api"
+                model: choices.map(a=>a.title)
             }
-            Note { visible:driver.currentIndex !== 3; text:"Код игры, идентификатор поставщика и поток из интерфейса игры" }
-            Entry { id:gameKey; visible:driver.currentIndex !== 3; Layout.fillWidth:true; text:page.gameId; Accessible.name:"Код игры" }
-            Entry { id:providerKey; objectName:"gamingProducer"; visible:driver.currentIndex !== 3; Layout.fillWidth:true; placeholderText:"Поставщик"; Accessible.name:"Поставщик" }
-            Entry { id:streamKey; visible:driver.currentIndex !== 3; Layout.fillWidth:true; text:"main"; Accessible.name:"Поток" }
-            Note { text:driver.currentIndex === 3 ? "Три потока ArenaNet · торговые заявки каждые 2 мин, матч WvW 2-1 каждую минуту, сборка раз в час."
-                        : driver.currentIndex === 2 ? "Укажите до 8 потоков через запятую. HTTPS или HTTP на 127.0.0.1. Ключ задаётся в окружении Marvin."
+            Note { visible:!driver.api; text:"Код игры, идентификатор поставщика и поток из интерфейса игры" }
+            Entry { id:gameKey; visible:!driver.api; Layout.fillWidth:true; text:page.gameId; Accessible.name:"Код игры" }
+            Entry { id:providerKey; objectName:"gamingProducer"; visible:!driver.api; Layout.fillWidth:true; placeholderText:"Поставщик"; Accessible.name:"Поставщик" }
+            Entry { id:streamKey; visible:!driver.api; Layout.fillWidth:true; text:"main"; Accessible.name:"Поток" }
+            Note { text:driver.api ? driver.entry.hint
+                        : driver.entry.transport === "private" ? "Укажите до 8 потоков через запятую. HTTPS или HTTP на 127.0.0.1. Ключ задаётся в окружении Marvin."
                         : "Полный путь к журналу JSONL или NDJSON. Marvin будет читать только этот файл." }
-            Entry { id:location; objectName:"gamingLocation"; visible:driver.currentIndex !== 3; Layout.fillWidth:true; Accessible.name:"Адрес или путь" }
+            Entry { id:location; objectName:"gamingLocation"; visible:!driver.api; Layout.fillWidth:true; Accessible.name:"Адрес или путь" }
             Action {
                 objectName:"gamingConnect"; text:"Разрешить сбор"; selected:true
-                enabled:driver.currentIndex === 3 || !!(gameKey.text && providerKey.text && streamKey.text && location.text)
-                onClicked:page.issue("connect",{game_id:gameKey.text,producer:providerKey.text,
-                    streams:driver.currentIndex === 3 ? ["market","wvw","build"] : streamKey.text.split(",").map(s=>s.trim()),
-                    folder:location.text,adapter:["journal","telemetry","producer","api"][driver.currentIndex]})
+                enabled:!!driver.entry.id && (driver.api || !!(gameKey.text && providerKey.text && streamKey.text && location.text))
+                onClicked:page.issue("connect",{game_id:gameKey.text,producer:driver.api ? "" : providerKey.text,
+                    streams:driver.api ? driver.entry.streams : streamKey.text.split(",").map(s=>s.trim()),
+                    folder:driver.api ? "" : location.text,adapter:driver.entry.id})
             }
         }
         Repeater {
@@ -722,8 +726,7 @@ ColumnLayout {
                 Layout.fillWidth:true
                 Rule {}
                 SettingRow {
-                    Layout.fillWidth:true; title:line.modelData.title+" · "+(line.modelData.game==="gw2" ?
-                        ({market:"Торговый пост",wvw:"Матч WvW 2-1",build:"Сборка"})[line.modelData.stream] || line.modelData.stream : line.modelData.game); titleSize:14; descriptionSize:12
+                    Layout.fillWidth:true; title:line.modelData.title+" · "+(line.modelData.label || line.modelData.game); titleSize:14; descriptionSize:12
                     description:line.modelData.producer+" / "+line.modelData.stream+" · "+
                         (({paused:"Сбор приостановлен",waiting:"Ожидание данных",ready:"Подключено",gap:"Разрыв истории",
                            stale:"Устарело",incompatible:"Несовместимый формат",limited:"Пауза по лимиту",

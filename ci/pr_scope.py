@@ -101,7 +101,7 @@ def plan(paths, protected=()):
         if path.parts[:2] == ("src", "marvin") and len(path.parts) >= 4:
             shipped = True
             domain = path.parts[2]
-            if name.startswith("src/marvin/server/gaming_protocol/"):
+            if name.startswith("src/marvin/gaming/protocol/"):
                 domains.update(("gaming","server"))
                 full = True
                 continue

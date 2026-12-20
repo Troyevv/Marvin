@@ -12,16 +12,16 @@ from marvin.core.config import Model
 from marvin.core.modules import Module
 from marvin.core.operations import GamingPlan
 from marvin.core.storage import Store
-from marvin.server.gaming_protocol.actions import Actions, ACTIONS
-from marvin.server.gaming_protocol.collect import Supervisor
-from marvin.server.gaming_protocol.connections import Connections
-from marvin.server.gaming_protocol.live_tools import SPECS, HELP, execute
+from marvin.gaming.protocol.actions import Actions, ACTIONS
+from marvin.gaming.protocol.collect import Supervisor
+from marvin.gaming.protocol.connections import Connections
+from marvin.gaming.protocol.live_tools import SPECS, HELP, execute
 from marvin.mcp.groups import ProviderTool
 from .operations import OwnerDecision
 
 
 class Setup(Model):
-    adapter: Literal["journal", "telemetry", "api", "producer"] | None = None
+    adapter: str | None = Field(None, max_length=64)
     producer: str = Field("", max_length=64)
     stream: str = Field("main", max_length=64)
     streams: list[str] = Field(default_factory=list, max_length=8)

@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator, StrictBool, StrictInt
 
 from marvin.core.config import Model
-from marvin.server.gaming_protocol.models import Id, Key, Number, Timestamp
+from marvin.gaming.protocol.models import Id, Key, Number, Timestamp
 
 Text = Annotated[str, Field(max_length=256)]
 Value = Text | Number | bool | None

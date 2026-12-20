@@ -7,7 +7,7 @@ import unittest
 
 from marvin.core.ipc import GamingRequest
 from marvin.core.storage import Store
-from marvin.server.gaming_protocol.connections import Connections
+from marvin.gaming.protocol.connections import Connections
 from marvin.gaming.descriptor import SCHEMA
 from marvin.mcp.access import LocalAccess
 
@@ -100,9 +100,9 @@ import asyncio
 import json
 from unittest.mock import patch
 
-from marvin.server.gaming_protocol.collect import lines
-from marvin.server.gaming_protocol.live_tools import Query, History, execute
-from marvin.server.gaming_protocol.stream import Batch, current, ingest, replay
+from marvin.gaming.protocol.collect import lines
+from marvin.gaming.protocol.live_tools import Query, History, execute
+from marvin.gaming.protocol.stream import Batch, current, ingest, replay
 from test_probe import WireHarness
 
 
@@ -149,7 +149,7 @@ class Flow(Profile):
         item = self.grant(self.grant(self.bind()), "notify")
         generation = self.registry.authorize(item, "collect")
         write = lambda b: ingest(self.registry, item, generation, b)
-        with patch("marvin.server.gaming_protocol.stream.compact", side_effect=ValueError("crash")), self.assertRaises(ValueError):
+        with patch("marvin.gaming.protocol.stream.compact", side_effect=ValueError("crash")), self.assertRaises(ValueError):
             write(batch())
         self.assertIsNone(current(self.registry, item))
         self.assertEqual(replay(self.store.db, item.id), {})
@@ -159,7 +159,7 @@ class Flow(Profile):
         changed.records[0] = changed.records[0].model_copy(update={"value":42})
         with self.assertRaisesRegex(ValueError, "conflict"):
             write(changed)
-        with patch("marvin.server.gaming_protocol.stream.WINDOW", 3):
+        with patch("marvin.gaming.protocol.stream.WINDOW", 3):
             self.grant(item, "notify", False)
             with self.assertRaisesRegex(ValueError, "permission_denied"):
                 write(batch(4))
@@ -214,10 +214,79 @@ class LiveWire(WireHarness):
 
 
 class Contract(unittest.TestCase):
+    def test_adapter_declarations_are_portable(self):
+        # Compile an extra trusted descriptor in an isolated interpreter before
+        # composing any wire models. No plugin path or dynamic product loading.
+        import subprocess
+        import sys
+        subprocess.run([sys.executable, "-c", """
+import sys
+from typing import Literal
+from marvin.core.config import Model
+from marvin.gaming.protocol import adapters as a
+
+class Meter(Model):
+    schema_id: Literal["test.meter.v1"]
+    available: bool
+
+class Params(Model):
+    enabled: bool
+
+class SetMeter(Model):
+    effect: Literal["set_meter"]
+    subject: str
+    arguments: Params
+
+class Reading(Model):
+    schema_id: Literal["test.reading.v1"]
+    origin: str
+
+def label(row):
+    return str(row.available)
+
+a.ADAPTERS["sample"] = a.Adapter("Test","private", {Meter:label}, (Reading,),
+    {"set_meter":(SetMeter,"Test",lambda step: str(step.arguments.enabled))})
+a.ADAPTERS["feed"] = a.Adapter("Test","api", {Meter:label}, game="sample", producer="provider",
+    feeds={"main":a.Feed("Test","https://example.invalid/values",30)}, update=lambda *args: False)
+a.ENTITIES,a.EVENTS,a.EFFECTS = a.compile_catalogue(a.ADAPTERS)
+from marvin.gaming.protocol import domain, collect, actions
+from marvin.gaming.protocol.stream import Batch
+from marvin.gaming.protocol.connections import Connections
+
+assert not any(n=="marvin.server" or n.startswith("marvin.server.") for n in sys.modules)
+item=Connections.bind(None,"","feed")
+assert item.game=="sample" and item.driver.feeds[item.target.stream].seconds==30
+assert any(c["id"]=="feed" for c in a.choices())
+assert "test.meter.v1" in str(Batch.model_json_schema())
+assert "test.reading.v1" in str(Batch.model_json_schema())
+assert "set_meter" in str(collect.ActionRequest.model_json_schema())
+step=domain.EFFECT.validate_python({"effect":"set_meter","subject":"a","arguments":{"enabled":True}})
+assert domain.describe(step).endswith("True")
+assert isinstance(actions.Prepare(source_id="a",view_revision="1"*32,idempotency_key="k",
+                                  **step.model_dump()).arguments,Params)
+"""], check=True, timeout=30)
+
+    def test_adapter_rejects_duplicate_or_unsafe_registration(self):
+        from marvin.gaming.protocol.adapters import ADAPTERS, Adapter, Feed, compile_catalogue
+        from marvin.gaming.protocol.standard import Stock
+        from typing import Literal
+        from marvin.core.config import Model
+        class Duplicate(Model):
+            schema_id: Literal["inventory.stock.v1"]
+            other: bool
+        with self.assertRaisesRegex(ValueError,"schema_conflict"):
+            compile_catalogue(ADAPTERS | {"other":Adapter("test","lines",{Duplicate:str})})
+        with self.assertRaisesRegex(ValueError,"invalid_adapter"):
+            compile_catalogue({"other":Adapter("test","api",game="x",producer="peer",
+                feeds={"main":Feed("test","http://example.invalid",10)},update=lambda *args:False)})
+        with self.assertRaisesRegex(ValueError,"action_conflict"):
+            compile_catalogue({"other":Adapter("test","private",commands={"external":(Stock,"Test",str)})})
+
+
     def test_exchange(self):
         import jsonschema
-        from marvin.server.gaming_protocol.collect import REQUESTS, Hello
-        from marvin.server.gaming_protocol.actions import Receipt
+        from marvin.gaming.protocol.collect import REQUESTS, Hello
+        from marvin.gaming.protocol.actions import Receipt
 
         def load(name):
             path = Path(__file__).parents[1] / "docs/integration/Marvin-Gaming" / (name+"-v1.json")
@@ -238,7 +307,7 @@ class Contract(unittest.TestCase):
 
 class Domain(Profile):
     def test_multiple_streams_typed_history_and_withdrawal(self):
-        from marvin.server.gaming_protocol.live_tools import Catalogue
+        from marvin.gaming.protocol.live_tools import Catalogue
         r = self.registry
         opts = dict(adapter="producer", producer="peer", game_id="example",
                     folder="https://example.invalid", streams=["inventory","events"])
@@ -277,7 +346,7 @@ class Domain(Profile):
         self.assertFalse(self.store.db.execute("SELECT 1 FROM live_facts").fetchone())
 
     def test_match_and_market(self):
-        from marvin.server.gaming_protocol.gw2 import update
+        from marvin.gaming.protocol.gw2 import update
         r = self.registry
         sid = r.configure(command("connect",adapter="api",streams=["market","wvw"]))["source_id"]
         teams = dict(red=101,green=103,blue=121)
@@ -313,7 +382,7 @@ class Network(Profile):
         import hmac
         import os
         import httpx
-        from marvin.server.gaming_protocol.collect import private, retry_after
+        from marvin.gaming.protocol.collect import private, retry_after
         key = "a"*32
         self.enterContext(patch.dict(os.environ, MARVIN_GAMING_peer=key))
         item = self.bind("producer", folder="https://example.invalid")
@@ -380,8 +449,8 @@ class ActionWire(WireHarness):
     async def test_owner_and_receipt(self):
         import hmac
         import os
-        from marvin.server.gaming_protocol.live_tools import SPECS
-        from marvin.server.gaming_protocol.actions import ACTIONS
+        from marvin.gaming.protocol.live_tools import SPECS
+        from marvin.gaming.protocol.actions import ACTIONS
         import jsonschema
         key = "x"*32
         self.enterContext(patch.dict(os.environ,MARVIN_GAMING_peer=key))
