@@ -196,6 +196,19 @@ jobs:
           name: edgpt-277-stages
           path: ${{ runner.temp }}/trace/
           retention-days: 7
+  status-replace:
+    if: contains(github.event.head_commit.message, '[status-replace]')
+    runs-on: windows-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          version: '0.13.9'
+      - run: uv sync --locked --python 3.12.14
+      - run: uv run --no-sync python tests/status_replace_probe.py
   sample:
     if: contains(github.event.head_commit.message, '[sample]')
     runs-on: windows-latest
