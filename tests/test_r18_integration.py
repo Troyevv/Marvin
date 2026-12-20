@@ -96,6 +96,9 @@ class IntegratedProfile(unittest.TestCase):
             gaming = {"gaming_list_games", "gaming_get_source_status", "gaming_get_overview",
                       "gaming_list_views", "gaming_query_view", "gaming_request_refresh"}
             self.assertEqual({name for name in catalogue if name.startswith("gaming_")}, gaming)
+            live = {"marvin_gaming_" + suffix for suffix in ("list_sources", "query_state", "query_history")}
+            self.assertEqual({name for name in catalogue if name.startswith("marvin_gaming_")}, live)
+            gaming |= live
             self.assertIn("codex_analyze_screenshot", catalogue)
             initiative = {"dot_request_file_analysis","dot_get_discovery_scope","dot_begin_research","dot_complete_research","dot_investigate_event","dot_propose_probe_operation","dot_get_delegation_availability",
                           "dot_delegate_event","dot_get_delegation","dot_cancel_delegation",

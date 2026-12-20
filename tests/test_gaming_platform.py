@@ -71,3 +71,110 @@ class Rights(Profile):
         restored = Connections(self.store, self.access)
         self.assertEqual(list(restored.items), [b.id])
         self.assertFalse(any(restored.items[b.id].permit.model_dump().values()))
+
+
+import asyncio
+import json
+from unittest.mock import patch
+
+from marvin.gaming.collect import lines
+from marvin.gaming.live_tools import Query, History, execute
+from marvin.gaming.stream import Batch, current, ingest, replay
+from test_probe import WireHarness
+
+
+def batch(end=2, count=2, **changes):
+    values = dict(version=1, producer="peer", stream="main", game="example", campaign="world",
+                  branch="one", session="run", stream_epoch=1, revision=end,
+                  through=end, snapshot=False, complete=True, records=[
+                      dict(version=1, subject=f"k{n}", position=n, occurred_ms=None,
+                           kind="transition", value=n, unit="count")
+                      for n in range(end-count+1, end+1)])
+    return Batch(**(values | changes))
+
+
+class Flow(Profile):
+    def test_partial_rotation_gap_and_branch(self):
+        item = self.grant(self.bind())
+        file = Path(item.target.location)
+        generation = self.registry.authorize(item, "collect")
+        read = lambda: lines(self.registry, item, generation)
+        file.write_text(batch().model_dump_json())
+        self.assertFalse(read())
+        self.assertIsNone(current(self.registry, item))
+        with file.open("a") as out:
+            out.write("\n")
+        read()
+        old = current(self.registry, item)
+        file.rename(file.with_suffix(".old"))
+        file.write_text(batch().model_dump_json()+"\n")
+        read()
+        self.assertEqual(current(self.registry, item).view_revision, old.view_revision)
+        with self.assertRaisesRegex(ValueError, "gap"):
+            ingest(self.registry, item, generation, batch(5))
+        ingest(self.registry, item, generation, batch(5, snapshot=True, branch="two"))
+        self.assertTrue(current(self.registry, item).gap)
+        with self.assertRaises(ValueError):
+            ingest(self.registry, item, generation, batch(6,1))
+        history = execute(self.registry, History(source_id=item.id, branch="one"), delivery=False)
+        self.assertEqual([r.position for r in history.items], [1,2])
+        self.assertEqual(set(replay(self.store.db, item.id)), {"k4","k5"})
+
+    def test_transaction_replay_and_delivery(self):
+        self.registry.publisher = lambda obs: None
+        item = self.grant(self.grant(self.bind()), "notify")
+        generation = self.registry.authorize(item, "collect")
+        write = lambda b: ingest(self.registry, item, generation, b)
+        with patch("marvin.gaming.stream.compact", side_effect=ValueError("crash")), self.assertRaises(ValueError):
+            write(batch())
+        self.assertIsNone(current(self.registry, item))
+        self.assertEqual(replay(self.store.db, item.id), {})
+        self.assertEqual(write(batch()), write(batch()))
+        self.assertEqual(self.store.db.execute("SELECT COUNT(*) FROM observation_outbox").fetchone()[0], 2)
+        changed = batch()
+        changed.records[0] = changed.records[0].model_copy(update={"value":42})
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            write(changed)
+        with patch("marvin.gaming.stream.WINDOW", 3):
+            self.grant(item, "notify", False)
+            with self.assertRaisesRegex(ValueError, "permission_denied"):
+                write(batch(4))
+            item = self.registry.items[item.id]
+            write(batch(4))
+            self.assertEqual(len(replay(self.store.db, item.id)), 4)
+            self.assertEqual(current(self.registry, item).earliest, 2)
+
+
+class LiveWire(WireHarness):
+    runtime_jobs = True
+
+    async def test_stream(self):
+        await self.registry.change("gaming", True)
+        self.addAsyncCleanup(self.registry.change, "gaming", False)
+        self.access.configure({"gaming_read", "jobs"})
+        registry = self.registry.modules["gaming"].connections
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        file = folder / "test.jsonl"
+        file.write_text(batch(snapshot=True).model_dump_json()+"\n")
+        sid = registry.configure(command("connect", adapter="journal", producer="peer",
+                                  game_id="example", folder=str(file)))["source_id"]
+        async with self.connect() as peer:
+            async def call(name, **args):
+                reply = await peer.call_tool("marvin_gaming_"+name,args)
+                self.assertFalse(reply.isError, reply.content)
+                return reply.structuredContent["data"]
+            self.assertFalse((await call("list_sources"))["items"])
+            registry.configure(command("permit",source_id=sid,right="external",enabled=True))
+            async with asyncio.timeout(6):
+                while not current(registry,registry.items[sid]):
+                    await asyncio.sleep(.05)
+            first = await call("query_state",source_id=sid,limit=1)
+            self.assertEqual(first["items"][0]["value"], 1)
+            self.assertNotIn(str(folder), json.dumps(first))
+            item = registry.items[sid]
+            ingest(registry,item,registry.authorize(item,"collect"),batch(3,1))
+            self.assertTrue((await peer.call_tool("marvin_gaming_query_state",
+                dict(source_id=sid,limit=1,cursor=first["next_cursor"]))).isError)
+            self.assertEqual(len((await call("query_history",source_id=sid,after_position=2))["items"]),1)
+            registry.configure(command("disconnect",source_id=sid))
+            self.assertTrue((await peer.call_tool("marvin_gaming_query_state",dict(source_id=sid))).isError)

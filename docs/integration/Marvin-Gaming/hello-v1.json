@@ -1,0 +1,95 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "title": "Version",
+      "type": "integer"
+    },
+    "producer": {
+      "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+      "title": "Producer",
+      "type": "string"
+    },
+    "game": {
+      "title": "Game",
+      "type": "string"
+    },
+    "game_version": {
+      "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+      "title": "Game Version",
+      "type": "string"
+    },
+    "producer_version": {
+      "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+      "title": "Producer Version",
+      "type": "string"
+    },
+    "stream": {
+      "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+      "title": "Stream",
+      "type": "string"
+    },
+    "stream_epoch": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Stream Epoch",
+      "type": "integer"
+    },
+    "first": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "First",
+      "type": "integer"
+    },
+    "last": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Last",
+      "type": "integer"
+    },
+    "session": {
+      "anyOf": [
+        {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Session"
+    },
+    "facts_version": {
+      "title": "Facts Version",
+      "type": "integer"
+    },
+    "actions": {
+      "items": {
+        "enum": [
+          "priority",
+          "pause"
+        ],
+        "type": "string"
+      },
+      "maxItems": 2,
+      "title": "Actions",
+      "type": "array"
+    }
+  },
+  "required": [
+    "version",
+    "producer",
+    "game",
+    "game_version",
+    "producer_version",
+    "stream",
+    "stream_epoch",
+    "first",
+    "last",
+    "session",
+    "facts_version",
+    "actions"
+  ],
+  "title": "Hello",
+  "type": "object"
+}

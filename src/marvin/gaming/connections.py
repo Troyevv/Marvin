@@ -98,6 +98,8 @@ class Connections:
         self.cursors = {}
         self.changed = None
         self.active = True
+        self.publisher = None
+        self.operations = None
         rows = store.run(lambda db: db.execute("SELECT * FROM connections").fetchall())
         for row in rows:
             item = Binding(id=row["id"], game=row["game"], adapter=row["adapter"],
@@ -178,6 +180,17 @@ class Connections:
                 self.changed(item.id)
             return {"source_id": item.id}
 
+    def lease(self):
+        from hashlib import sha256
+        return sha256(str(self.access.grant_identity(self.grant)).encode()).hexdigest()[:24]
+
+    def check_event(self, kind, subject):
+        sid, permit, epoch, lease = subject.split(".")
+        item = self.items.get(sid)
+        if not item or item.epoch != permit or not item.permit.notify or self.lease() != lease:
+            raise ValueError("permission_denied")
+        self.authorize(item, "external")
+
     def panel(self):
         with self.lock:
             if not self.items:
@@ -190,5 +203,5 @@ class Connections:
                                    producer=item.target.producer, stream=item.target.stream,
                                    status=self.health.get(item.id, "waiting") if item.permit.collect else "paused",
                                    rights=item.permit.model_dump(), actions=list(item.driver.actions),
-                                   point=point))
+                                   point={k:point.get(k) for k in ("observed","campaign","branch","session","gap")}))
             return result

@@ -1,0 +1,112 @@
+{
+  "hello": {
+    "version": 1,
+    "producer": "peer",
+    "game": "example",
+    "game_version": "1",
+    "producer_version": "1",
+    "stream": "main",
+    "stream_epoch": 1,
+    "first": 1,
+    "last": 3,
+    "session": "run",
+    "facts_version": 1,
+    "actions": [
+      "priority"
+    ]
+  },
+  "snapshot": {
+    "campaign": "world",
+    "branch": "one",
+    "session": "run",
+    "version": 1,
+    "game": "example",
+    "producer": "peer",
+    "stream": "main",
+    "stream_epoch": 1,
+    "revision": 2,
+    "through": 2,
+    "snapshot": true,
+    "complete": true,
+    "records": [
+      {
+        "version": 1,
+        "position": 1,
+        "subject": "k1",
+        "kind": "transition",
+        "value": 1,
+        "unit": "count",
+        "occurred_ms": null
+      },
+      {
+        "version": 1,
+        "position": 2,
+        "subject": "k2",
+        "kind": "transition",
+        "value": 2,
+        "unit": "count",
+        "occurred_ms": null
+      }
+    ]
+  },
+  "changes": {
+    "campaign": "world",
+    "branch": "one",
+    "session": "run",
+    "version": 1,
+    "game": "example",
+    "producer": "peer",
+    "stream": "main",
+    "stream_epoch": 1,
+    "revision": 3,
+    "through": 3,
+    "snapshot": false,
+    "complete": true,
+    "records": [
+      {
+        "version": 1,
+        "position": 3,
+        "subject": "k3",
+        "kind": "transition",
+        "value": 3,
+        "unit": "count",
+        "occurred_ms": null
+      }
+    ]
+  },
+  "ack": 3,
+  "recovery": {
+    "campaign": "world",
+    "branch": "one",
+    "session": "run",
+    "version": 1,
+    "game": "example",
+    "producer": "peer",
+    "stream": "main",
+    "stream_epoch": 1,
+    "revision": 9,
+    "through": 9,
+    "snapshot": true,
+    "complete": true,
+    "records": [
+      {
+        "version": 1,
+        "position": 8,
+        "subject": "k8",
+        "kind": "transition",
+        "value": 8,
+        "unit": "count",
+        "occurred_ms": null
+      },
+      {
+        "version": 1,
+        "position": 9,
+        "subject": "k9",
+        "kind": "transition",
+        "value": 9,
+        "unit": "count",
+        "occurred_ms": null
+      }
+    ]
+  }
+}

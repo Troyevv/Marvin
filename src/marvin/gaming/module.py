@@ -51,6 +51,8 @@ class Gaming(Module):
         from .tools import register
 
         register(gateway, self)
+        from .live_tools import register_live
+        register_live(gateway, self)
 
     def initialize(self):
         self.repo = Repository(self.store)
@@ -84,11 +86,19 @@ class Gaming(Module):
         self.loop = asyncio.get_running_loop()
         await asyncio.to_thread(self.initialize)
         await super().start()
+        from .collect import Supervisor
+
+        self.connections.publisher = self.publish_observation
+        self.supervisor = Supervisor(self.connections)
         self.observer = asyncio.create_task(self.observe())
+
+    def authorize_observation(self, kind, subject):
+        self.connections.check_event(kind, subject)
 
     async def stop(self):
         await super().stop()
         if self.observer:
+            await self.supervisor.close()
             self.observer.cancel()
             await asyncio.gather(self.observer, return_exceptions=True)
             self.observer = None

@@ -1,0 +1,269 @@
+"""One cancellable reader per enabled binding. Never hold a Store during I/O."""
+
+import asyncio
+from contextlib import contextmanager
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import stat
+from uuid import uuid4
+
+import httpx
+import pysqlite3
+from pydantic import Field
+
+from marvin.core.config import Model
+from marvin.core.observations import drain_outbox
+from .connections import endpoint
+from .models import Key
+from .stream import Action, Batch, Position, current, ingest
+
+LIMIT = 256 * 1024
+
+
+@contextmanager
+def journal(store, item):
+    path = Path(item.target.location)
+    if os.name == "nt":
+        from marvin.system.file_scope import FileScope, open_file
+        scope = FileScope(store.path.parent)
+        scope.entries[item.id] = path.parent, item.target.identity
+        with scope.pinned(path.name, item.id) as leaf, open_file(leaf) as stream:
+            yield stream
+    else:
+        directory = os.open(path.anchor, os.O_DIRECTORY)
+        try:
+            for name in path.parts[1:-1]:
+                child = os.open(name, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+                os.close(directory)
+                directory = child
+            info = os.fstat(directory)
+            if (info.st_dev, info.st_ino) != item.target.identity:
+                raise ValueError("stale_target")
+            fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+            with os.fdopen(fd, "rb") as stream:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise ValueError("permission_denied")
+                yield stream
+        finally:
+            os.close(directory)
+
+
+def suffix(stream, offset):
+    stream.seek(max(0, offset - 256))
+    return hashlib.sha256(stream.read(min(offset, 256))).hexdigest()
+
+
+def batch_from(raw):
+    if len(raw) > LIMIT:
+        raise ValueError("resource_limit")
+    data = json.loads(raw)
+    if not isinstance(data, dict) or data.get("version") != 1:
+        raise ValueError("unsupported_version")
+    if any(len(json.dumps(f).encode()) > 4096 for f in data.get("records") or []):
+        raise ValueError("resource_limit")
+    return Batch.model_validate(data)
+
+
+def lines(registry, item, generation):
+    registry.authorize(item, "collect", generation)
+    point = current(registry, item)
+    with journal(registry.store, item) as stream:
+        info = os.fstat(stream.fileno())
+        file_id = f"{info.st_dev}.{info.st_ino}"
+        offset = 0
+        if (point and point.file_id == file_id and info.st_size >= point.offset
+                and suffix(stream, point.offset) == point.prefix):
+            offset = point.offset
+        stream.seek(offset)
+        raw = stream.readline(LIMIT + 1)
+        if len(raw) > LIMIT:
+            raise ValueError("resource_limit")
+        if not raw.endswith(b"\n"):
+            return False
+        end = stream.tell()
+        digest = suffix(stream, end)
+    batch = batch_from(raw)
+    ingest(registry, item, generation, batch, expected=point,
+           continuation=dict(offset=end, file_id=file_id, prefix=digest))
+    return True
+
+
+class Hello(Model):
+    version: int
+    producer: Key
+    game: str
+    game_version: Key
+    producer_version: Key
+    stream: Key
+    stream_epoch: Position
+    first: Position
+    last: Position
+    session: Key | None
+    facts_version: int
+    actions: list[Action] = Field(max_length=2)
+
+
+def signed(item, route, payload):
+    target = item.target
+    key = os.environ.get("MARVIN_GAMING_" + target.producer, "").encode()
+    if len(key) < 32:
+        raise ValueError("permission_denied")
+    nonce = uuid4().hex
+    body = json.dumps(dict(version=1, producer=target.producer, game=item.game,
+                           stream=target.stream, nonce=nonce, **payload), separators=(",", ":")).encode()
+
+    def signature(direction, data):
+        prefix = f"{direction}\n{route}\n{nonce}\n".encode()
+        return hmac.digest(key, prefix + data, "sha256").hex()
+
+    request = dict(url=endpoint(target.location) + "/v1/" + route, content=body,
+                   headers={"Content-Type": "application/json", "Accept-Encoding": "identity",
+                            "X-Gaming-Signature": signature("request", body)})
+
+    def verify(response, raw):
+        if not hmac.compare_digest(response.headers.get("X-Gaming-Signature", ""), signature("response", raw)):
+            raise ValueError("stale_target")
+        return raw
+
+    return request, verify
+
+
+async def receive(response):
+    response.raise_for_status()
+    if response.headers.get("content-encoding", "identity") != "identity":
+        raise ValueError("unsupported_format")
+    raw = bytearray()
+    async for chunk in response.aiter_raw():
+        if len(raw) + len(chunk) > LIMIT:
+            raise ValueError("resource_limit")
+        raw.extend(chunk)
+    return bytes(raw)
+
+
+async def private(client, registry, item, generation):
+    async def request(route, **data):
+        registry.authorize(item, "collect", generation)
+        options, verify = signed(item, route, data)
+        async with client.stream("POST", **options) as response:
+            return verify(response, await receive(response))
+
+    point = await asyncio.to_thread(current, registry, item)
+    hello = Hello.model_validate_json(await request("hello"))
+    if hello.version != 1 or hello.facts_version != 1:
+        raise ValueError("unsupported_version")
+    if (hello.game, hello.producer, hello.stream) != (item.game, item.target.producer, item.target.stream):
+        raise ValueError("stale_target")
+    same = point and point.stream_epoch == hello.stream_epoch
+    if point and (hello.stream_epoch < point.stream_epoch or same and hello.last < point.position):
+        raise ValueError("stale_target")
+    snapshot = not same or point.position + 1 < hello.first or hello.session != point.session
+    raw = await request("snapshot" if snapshot else "changes", epoch=hello.stream_epoch,
+                        ack=point.position if same else None, limit=128, wait_seconds=0 if snapshot else 15)
+    batch = batch_from(raw)
+    if (batch.stream_epoch != hello.stream_epoch or batch.session != hello.session
+            or batch.snapshot != snapshot or batch.through < hello.first - 1):
+        raise ValueError("gap")
+    updated = await asyncio.to_thread(ingest, registry, item, generation, batch,
+                                      actions=hello.actions, expected=point)
+    return updated != point
+
+
+READERS = {"private": private}
+
+
+class Supervisor:
+    def __init__(self, registry):
+        self.registry = registry
+        self.loop = asyncio.get_running_loop()
+        self.tasks = {}
+        self.delivery = None
+        self.pending = asyncio.Event()
+        registry.changed = lambda sid: self.loop.call_soon_threadsafe(self.sync, sid)
+        for sid in registry.items:
+            self.sync(sid)
+
+    def sync(self, sid):
+        if not self.registry.active:
+            return
+        old = self.tasks.get(sid)
+        if old:
+            old.cancel()
+            return
+        item = self.registry.items.get(sid)
+        if item and item.permit.collect:
+            task = asyncio.create_task(self.run(item))
+            self.tasks[sid] = task
+            task.add_done_callback(lambda done: self.finished(sid, done))
+        if self.registry.publisher and item and item.permit.notify:
+            if not self.delivery:
+                self.delivery = asyncio.create_task(self.deliver())
+            self.pending.set()
+
+    def finished(self, sid, done):
+        self.tasks.pop(sid, None)
+        if done.cancelled():
+            self.sync(sid)
+        elif done.exception():
+            self.registry.health[sid] = "error"
+
+    async def close(self):
+        self.registry.active = False
+        tasks = [*self.tasks.values()] + ([self.delivery] if self.delivery else [])
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def deliver(self):
+        registry = self.registry
+
+        def publish(event):
+            try:
+                registry.check_event(event.kind, event.subject_id)
+            except ValueError:
+                raise ValueError("expired") from None
+            return registry.publisher(event)
+
+        while registry.active:
+            await self.pending.wait()
+            self.pending.clear()
+            try:
+                if await asyncio.to_thread(drain_outbox, registry.store, publish) == 32:
+                    self.pending.set()
+            except (ValueError, pysqlite3.Error):
+                await asyncio.sleep(10)
+                self.pending.set()
+
+    async def run(self, item):
+        registry = self.registry
+        driver = item.driver.transport
+        delay = 0.25
+        client = None
+        try:
+            while registry.active and registry.items.get(item.id) is item:
+                try:
+                    generation = registry.authorize(item, "collect")
+                    if driver == "lines":
+                        changed = await asyncio.to_thread(lines, registry, item, generation)
+                    else:
+                        if not client:
+                            client = await asyncio.to_thread(httpx.AsyncClient, trust_env=False,
+                                                              follow_redirects=False, timeout=20)
+                        async with asyncio.timeout(25):
+                            changed = await READERS[driver](client, registry, item, generation)
+                    registry.authorize(item, "collect", generation)
+                    registry.health[item.id] = "ready"
+                    if changed and item.permit.notify:
+                        self.pending.set()
+                    delay = 0.01 if changed else min(3, max(0.25, delay * 1.5))
+                except (ValueError, TypeError, RecursionError, OSError, httpx.HTTPError, pysqlite3.Error) as exc:
+                    registry.health[item.id] = {"gap":"gap", "permission_denied":"denied",
+                        "unsupported_version":"incompatible", "resource_limit":"limited"}.get(str(exc), "error")
+                    delay = min(60, max(1, delay * 2))
+                await asyncio.sleep(delay)
+        finally:
+            if client:
+                await client.aclose()

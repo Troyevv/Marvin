@@ -1,4 +1,5 @@
-from marvin.core.observations import OUTBOX_SCHEMA
+from marvin.core.observations import OUTBOX_SCHEMA, EventKind, Facts
+from .models import Key, Number
 from marvin.core.contract import Manifest, Permission
 
 READ = "gaming_read"
@@ -38,6 +39,7 @@ SCHEMA = (
                 UNION ALL SELECT id,game,adapter,target FROM connections""",
             """CREATE TABLE live_facts(
                 source TEXT, stream_epoch TEXT, position INTEGER, branch TEXT, subject TEXT,
+                campaign TEXT, session TEXT, segment TEXT,
                 kind TEXT, occurred INTEGER, body TEXT NOT NULL,
                 PRIMARY KEY(source,stream_epoch,position))""",
             "CREATE INDEX live_history ON live_facts(source,branch,occurred)",
@@ -50,10 +52,17 @@ SCHEMA = (
     ),
 )
 
+class Transition(Facts):
+    subject: Key
+    value: Number
+    unit: Key
+
+
 DESCRIPTOR = Manifest(
     "gaming",
     1,
-    ("snapshots",),
+    ("snapshots", "streams"),
+    event_kinds=(EventKind("gaming.transition", "games", READ, ("point",), Transition, True),),
     schema=SCHEMA,
     default_enabled=False,
     provider="marvin.gaming.module",

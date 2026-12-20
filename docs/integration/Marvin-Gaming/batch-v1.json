@@ -1,0 +1,178 @@
+{
+  "$defs": {
+    "Fact": {
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "position": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Position",
+          "type": "integer"
+        },
+        "subject": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Subject",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "measurement",
+            "transition"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "value": {
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "title": "Value",
+          "type": "integer"
+        },
+        "unit": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Unit",
+          "type": "string"
+        },
+        "occurred_ms": {
+          "anyOf": [
+            {
+              "maximum": 253402300799999,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Occurred Ms"
+        }
+      },
+      "required": [
+        "version",
+        "position",
+        "subject",
+        "kind",
+        "value",
+        "unit",
+        "occurred_ms"
+      ],
+      "title": "Fact",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "campaign": {
+      "anyOf": [
+        {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Campaign"
+    },
+    "branch": {
+      "anyOf": [
+        {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Branch"
+    },
+    "session": {
+      "anyOf": [
+        {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Session"
+    },
+    "version": {
+      "const": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "game": {
+      "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+      "title": "Game",
+      "type": "string"
+    },
+    "producer": {
+      "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+      "title": "Producer",
+      "type": "string"
+    },
+    "stream": {
+      "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+      "title": "Stream",
+      "type": "string"
+    },
+    "stream_epoch": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Stream Epoch",
+      "type": "integer"
+    },
+    "revision": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "through": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Through",
+      "type": "integer"
+    },
+    "snapshot": {
+      "title": "Snapshot",
+      "type": "boolean"
+    },
+    "complete": {
+      "title": "Complete",
+      "type": "boolean"
+    },
+    "records": {
+      "items": {
+        "$ref": "#/$defs/Fact"
+      },
+      "maxItems": 128,
+      "title": "Records",
+      "type": "array"
+    }
+  },
+  "required": [
+    "campaign",
+    "branch",
+    "session",
+    "version",
+    "game",
+    "producer",
+    "stream",
+    "stream_epoch",
+    "revision",
+    "through",
+    "snapshot",
+    "complete",
+    "records"
+  ],
+  "title": "Batch",
+  "type": "object"
+}
