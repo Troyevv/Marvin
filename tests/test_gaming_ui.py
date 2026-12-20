@@ -231,6 +231,14 @@ class GamingUI(unittest.TestCase):
         visual("gamingLocation").setProperty("text", str(file))
         click("gamingConnect")
         wait(lambda: query("mainLoader.item.dataSet.connections?.[0]?.facts?.[0]?.value===125"), "journal")
+        with file.open("a") as out:
+            out.write(json.dumps(dict(version=1, producer="example", game="eu4", stream="main",
+                campaign="world", branch="line", session="game", stream_epoch=1, revision=2, through=2,
+                snapshot=False, complete=True, records=[dict(version=1,position=2,kind="entity",subject="stock",
+                occurred_ms=None,data=dict(schema_id="inventory.stock.v1",item="ore",location="dock",
+                                            count=42,reserved=False))]))+"\n")
+            out.flush()
+            wait(lambda: query("mainLoader.item.dataSet.connections?.[0]?.facts?.[1]?.value.includes('42')"), "stock")
         click("gamingPermit-external")
         wait(lambda: query("mainLoader.item.dataSet.connections?.[0]?.rights.external===true"), "external")
         click("gamingPermit-local")
@@ -243,7 +251,7 @@ class GamingUI(unittest.TestCase):
             "Gaming access",
             theme,
             self.app.platformName(),
-            f"{total} games, IPC, picker, EU4 snapshot, revoke, suggestion OK",
+            f"{total} games, IPC, picker, EU4 snapshot, journal, typed stock, rights, revoke, suggestion OK",
             flush=True,
         )
 

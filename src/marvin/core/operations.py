@@ -52,9 +52,12 @@ class Plan(Model, frozen=True):
 
 
 class GamingStep(Model, frozen=True):
-    effect: Literal["priority", "pause"]
+    # Immutable adapter intent. Validation and rendering belong to Gaming.
+    effect: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
     subject: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
-    value: Annotated[int, Field(ge=0, le=9)]
+    arguments_json: str = Field("", max_length=4096)
+    description: str = Field("", max_length=512)
+    value: int | None = None  # Read plans already stored by the initial v5 preview.
 
 
 class GamingPlan(Model, frozen=True):

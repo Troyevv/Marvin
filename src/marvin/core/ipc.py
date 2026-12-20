@@ -254,7 +254,8 @@ class GamingRequest(Model):
     adapter: Literal["journal", "telemetry", "api", "producer"] | None = None
     producer: str = Field("", max_length=64)
     stream: str = Field("main", max_length=64)
-    right: Literal["collect", "local", "external", "refresh", "notify", "priority", "pause"] | None = None
+    streams: list[str] = Field(default_factory=list, max_length=8)
+    right: str | None = Field(None, max_length=64)
     game_id: str = Field("", max_length=128)
     source_id: str = Field("", max_length=128)
     snapshot_id: str = Field("", max_length=128)

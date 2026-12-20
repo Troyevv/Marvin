@@ -135,7 +135,7 @@ class RoutingTests(unittest.TestCase):
             self.assertTrue(route["code"] and route["server"])
             self.assertFalse(route["full"] or route["ui"])
         for path in ("src/marvin/core/storage.py", "src/marvin/mcp/access.py", "packaging/server/pyproject.toml",
-                     "src/marvin/server/schema.py", ".github/workflows/runtime.yml"):
+                     "src/marvin/server/schema.py", "src/marvin/server/gaming_protocol/stream.py", ".github/workflows/runtime.yml"):
             route = plan([path])
             self.assertTrue(route["full"] and route["server"])
             self.assertNotIn("server", route["visuals"])

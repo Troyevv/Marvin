@@ -184,14 +184,64 @@
   },
   "action": {
     "$defs": {
-      "GamingStep": {
+      "Dispatch": {
         "additionalProperties": false,
         "properties": {
           "effect": {
-            "enum": [
-              "priority",
-              "pause"
-            ],
+            "const": "dispatch",
+            "title": "Effect",
+            "type": "string"
+          },
+          "subject": {
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+            "title": "Subject",
+            "type": "string"
+          },
+          "arguments": {
+            "$ref": "#/$defs/Shipment"
+          }
+        },
+        "required": [
+          "effect",
+          "subject",
+          "arguments"
+        ],
+        "title": "Dispatch",
+        "type": "object"
+      },
+      "Pause": {
+        "additionalProperties": false,
+        "properties": {
+          "effect": {
+            "const": "pause",
+            "title": "Effect",
+            "type": "string"
+          },
+          "subject": {
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+            "title": "Subject",
+            "type": "string"
+          },
+          "value": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Value",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "effect",
+          "subject",
+          "value"
+        ],
+        "title": "Pause",
+        "type": "object"
+      },
+      "Priority": {
+        "additionalProperties": false,
+        "properties": {
+          "effect": {
+            "const": "priority",
             "title": "Effect",
             "type": "string"
           },
@@ -212,7 +262,29 @@
           "subject",
           "value"
         ],
-        "title": "GamingStep",
+        "title": "Priority",
+        "type": "object"
+      },
+      "Shipment": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+            "title": "Destination",
+            "type": "string"
+          },
+          "quantity": {
+            "maximum": 10000,
+            "minimum": 1,
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "destination",
+          "quantity"
+        ],
+        "title": "Shipment",
         "type": "object"
       }
     },
@@ -287,7 +359,26 @@
         "type": "integer"
       },
       "effect": {
-        "$ref": "#/$defs/GamingStep"
+        "discriminator": {
+          "mapping": {
+            "dispatch": "#/$defs/Dispatch",
+            "pause": "#/$defs/Pause",
+            "priority": "#/$defs/Priority"
+          },
+          "propertyName": "effect"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/Priority"
+          },
+          {
+            "$ref": "#/$defs/Pause"
+          },
+          {
+            "$ref": "#/$defs/Dispatch"
+          }
+        ],
+        "title": "Effect"
       }
     },
     "required": [

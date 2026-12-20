@@ -6,6 +6,19 @@
           "pattern": "^[a-zA-Z0-9_-]{1,64}$",
           "title": "Source Id",
           "type": "string"
+        },
+        "stream": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stream"
         }
       },
       "required": [
@@ -419,6 +432,19 @@
               ],
               "title": "Earliest"
             },
+            "earliest_epoch": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Earliest Epoch"
+            },
             "observed": {
               "anyOf": [
                 {
@@ -459,10 +485,7 @@
             },
             "actions": {
               "items": {
-                "enum": [
-                  "priority",
-                  "pause"
-                ],
+                "pattern": "^[a-zA-Z0-9_-]{1,64}$",
                 "type": "string"
               },
               "title": "Actions",
@@ -495,6 +518,7 @@
             "stream_epoch",
             "position",
             "earliest",
+            "earliest_epoch",
             "observed",
             "committed",
             "status",
@@ -571,6 +595,19 @@
           "title": "Source Id",
           "type": "string"
         },
+        "stream": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stream"
+        },
         "subject": {
           "anyOf": [
             {
@@ -583,6 +620,19 @@
           ],
           "default": null,
           "title": "Subject"
+        },
+        "schema_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema Id"
         },
         "direction": {
           "default": "asc",
@@ -623,6 +673,284 @@
     },
     "outputSchema": {
       "$defs": {
+        "Capture": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_id": {
+              "const": "match.capture.v1",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "previous": {
+              "enum": [
+                "Red",
+                "Green",
+                "Blue",
+                "Neutral"
+              ],
+              "title": "Previous",
+              "type": "string"
+            },
+            "owner": {
+              "enum": [
+                "Red",
+                "Green",
+                "Blue",
+                "Neutral"
+              ],
+              "title": "Owner",
+              "type": "string"
+            },
+            "map_id": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Map Id",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "schema_id",
+            "previous",
+            "owner",
+            "map_id"
+          ],
+          "title": "Capture",
+          "type": "object"
+        },
+        "EntityRow": {
+          "additionalProperties": false,
+          "properties": {
+            "campaign": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign"
+            },
+            "branch": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch"
+            },
+            "session": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session"
+            },
+            "stream_epoch": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Stream Epoch",
+              "type": "integer"
+            },
+            "version": {
+              "const": 1,
+              "title": "Version",
+              "type": "integer"
+            },
+            "position": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Position",
+              "type": "integer"
+            },
+            "subject": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "occurred_ms": {
+              "anyOf": [
+                {
+                  "maximum": 253402300799999,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Occurred Ms"
+            },
+            "kind": {
+              "const": "entity",
+              "title": "Kind",
+              "type": "string"
+            },
+            "data": {
+              "discriminator": {
+                "mapping": {
+                  "inventory.stock.v1": "#/$defs/Stock",
+                  "market.quote.v1": "#/$defs/Quote",
+                  "match.objective.v1": "#/$defs/Objective",
+                  "match.score.v1": "#/$defs/Score"
+                },
+                "propertyName": "schema_id"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Quote"
+                },
+                {
+                  "$ref": "#/$defs/Score"
+                },
+                {
+                  "$ref": "#/$defs/Objective"
+                },
+                {
+                  "$ref": "#/$defs/Stock"
+                }
+              ],
+              "title": "Data"
+            }
+          },
+          "required": [
+            "campaign",
+            "branch",
+            "session",
+            "stream_epoch",
+            "version",
+            "position",
+            "subject",
+            "occurred_ms",
+            "kind",
+            "data"
+          ],
+          "title": "EntityRow",
+          "type": "object"
+        },
+        "EventRow": {
+          "additionalProperties": false,
+          "properties": {
+            "campaign": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign"
+            },
+            "branch": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch"
+            },
+            "session": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session"
+            },
+            "stream_epoch": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Stream Epoch",
+              "type": "integer"
+            },
+            "version": {
+              "const": 1,
+              "title": "Version",
+              "type": "integer"
+            },
+            "position": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Position",
+              "type": "integer"
+            },
+            "subject": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "occurred_ms": {
+              "anyOf": [
+                {
+                  "maximum": 253402300799999,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Occurred Ms"
+            },
+            "kind": {
+              "const": "event",
+              "title": "Kind",
+              "type": "string"
+            },
+            "data": {
+              "discriminator": {
+                "mapping": {
+                  "inventory.transfer.v1": "#/$defs/Transfer",
+                  "match.capture.v1": "#/$defs/Capture"
+                },
+                "propertyName": "schema_id"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Capture"
+                },
+                {
+                  "$ref": "#/$defs/Transfer"
+                }
+              ],
+              "title": "Data"
+            }
+          },
+          "required": [
+            "campaign",
+            "branch",
+            "session",
+            "stream_epoch",
+            "version",
+            "position",
+            "subject",
+            "occurred_ms",
+            "kind",
+            "data"
+          ],
+          "title": "EventRow",
+          "type": "object"
+        },
         "Metadata": {
           "properties": {
             "source": {
@@ -692,6 +1020,206 @@
             "limitations"
           ],
           "title": "Metadata",
+          "type": "object"
+        },
+        "MetricRow": {
+          "additionalProperties": false,
+          "properties": {
+            "campaign": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign"
+            },
+            "branch": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch"
+            },
+            "session": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session"
+            },
+            "stream_epoch": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Stream Epoch",
+              "type": "integer"
+            },
+            "version": {
+              "const": 1,
+              "title": "Version",
+              "type": "integer"
+            },
+            "position": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Position",
+              "type": "integer"
+            },
+            "subject": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "occurred_ms": {
+              "anyOf": [
+                {
+                  "maximum": 253402300799999,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Occurred Ms"
+            },
+            "kind": {
+              "enum": [
+                "measurement",
+                "transition"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "value": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "title": "Value",
+              "type": "integer"
+            },
+            "unit": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Unit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "campaign",
+            "branch",
+            "session",
+            "stream_epoch",
+            "version",
+            "position",
+            "subject",
+            "occurred_ms",
+            "kind",
+            "value",
+            "unit"
+          ],
+          "title": "MetricRow",
+          "type": "object"
+        },
+        "Objective": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_id": {
+              "const": "match.objective.v1",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "map_id": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Map Id",
+              "type": "integer"
+            },
+            "category": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Category",
+              "type": "string"
+            },
+            "owner": {
+              "enum": [
+                "Red",
+                "Green",
+                "Blue",
+                "Neutral"
+              ],
+              "title": "Owner",
+              "type": "string"
+            },
+            "last_flipped": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Flipped"
+            },
+            "capture_points": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Capture Points"
+            }
+          },
+          "required": [
+            "schema_id",
+            "map_id",
+            "category",
+            "owner",
+            "last_flipped",
+            "capture_points"
+          ],
+          "title": "Objective",
+          "type": "object"
+        },
+        "Order": {
+          "additionalProperties": false,
+          "properties": {
+            "quantity": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Quantity",
+              "type": "integer"
+            },
+            "unit_price": {
+              "description": "Copper per item",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Unit Price",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "quantity",
+            "unit_price"
+          ],
+          "title": "Order",
           "type": "object"
         },
         "Origin": {
@@ -825,6 +1353,19 @@
               ],
               "title": "Earliest"
             },
+            "earliest_epoch": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Earliest Epoch"
+            },
             "observed": {
               "anyOf": [
                 {
@@ -865,10 +1406,7 @@
             },
             "actions": {
               "items": {
-                "enum": [
-                  "priority",
-                  "pause"
-                ],
+                "pattern": "^[a-zA-Z0-9_-]{1,64}$",
                 "type": "string"
               },
               "title": "Actions",
@@ -901,6 +1439,7 @@
             "stream_epoch",
             "position",
             "earliest",
+            "earliest_epoch",
             "observed",
             "committed",
             "status",
@@ -929,7 +1468,17 @@
             },
             "items": {
               "items": {
-                "$ref": "#/$defs/Record"
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MetricRow"
+                  },
+                  {
+                    "$ref": "#/$defs/EntityRow"
+                  },
+                  {
+                    "$ref": "#/$defs/EventRow"
+                  }
+                ]
               },
               "title": "Items",
               "type": "array"
@@ -956,114 +1505,191 @@
           "title": "Page",
           "type": "object"
         },
-        "Record": {
+        "Quote": {
           "additionalProperties": false,
           "properties": {
-            "version": {
-              "const": 1,
-              "title": "Version",
-              "type": "integer"
-            },
-            "position": {
-              "maximum": 9007199254740991,
-              "minimum": 0,
-              "title": "Position",
-              "type": "integer"
-            },
-            "subject": {
-              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-              "title": "Subject",
+            "schema_id": {
+              "const": "market.quote.v1",
+              "title": "Schema Id",
               "type": "string"
             },
-            "kind": {
+            "item_id": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Item Id",
+              "type": "integer"
+            },
+            "tradable": {
+              "title": "Tradable",
+              "type": "boolean"
+            },
+            "buys": {
+              "$ref": "#/$defs/Order"
+            },
+            "sells": {
+              "$ref": "#/$defs/Order"
+            }
+          },
+          "required": [
+            "schema_id",
+            "item_id",
+            "tradable",
+            "buys",
+            "sells"
+          ],
+          "title": "Quote",
+          "type": "object"
+        },
+        "Score": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_id": {
+              "const": "match.score.v1",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "team": {
               "enum": [
-                "measurement",
-                "transition"
+                "Red",
+                "Green",
+                "Blue",
+                "Neutral"
               ],
-              "title": "Kind",
+              "title": "Team",
               "type": "string"
             },
-            "value": {
-              "maximum": 9007199254740991,
-              "minimum": -9007199254740991,
-              "title": "Value",
-              "type": "integer"
-            },
-            "unit": {
-              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-              "title": "Unit",
-              "type": "string"
-            },
-            "occurred_ms": {
-              "anyOf": [
-                {
-                  "maximum": 253402300799999,
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Occurred Ms"
-            },
-            "campaign": {
-              "anyOf": [
-                {
-                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Campaign"
-            },
-            "branch": {
-              "anyOf": [
-                {
-                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Branch"
-            },
-            "session": {
-              "anyOf": [
-                {
-                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Session"
-            },
-            "stream_epoch": {
+            "world_id": {
               "maximum": 9007199254740991,
               "minimum": 0,
-              "title": "Stream Epoch",
+              "title": "World Id",
+              "type": "integer"
+            },
+            "score": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Score",
+              "type": "integer"
+            },
+            "kills": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Kills",
+              "type": "integer"
+            },
+            "deaths": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Deaths",
+              "type": "integer"
+            },
+            "victory_points": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Victory Points",
+              "type": "integer"
+            },
+            "start": {
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)$",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)$",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "schema_id",
+            "team",
+            "world_id",
+            "score",
+            "kills",
+            "deaths",
+            "victory_points",
+            "start",
+            "end"
+          ],
+          "title": "Score",
+          "type": "object"
+        },
+        "Stock": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_id": {
+              "const": "inventory.stock.v1",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "location": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Location",
+              "type": "string"
+            },
+            "item": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Item",
+              "type": "string"
+            },
+            "count": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Count",
+              "type": "integer"
+            },
+            "reserved": {
+              "title": "Reserved",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "schema_id",
+            "location",
+            "item",
+            "count",
+            "reserved"
+          ],
+          "title": "Stock",
+          "type": "object"
+        },
+        "Transfer": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_id": {
+              "const": "inventory.transfer.v1",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "item": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Item",
+              "type": "string"
+            },
+            "origin": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Origin",
+              "type": "string"
+            },
+            "destination": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Destination",
+              "type": "string"
+            },
+            "quantity": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Quantity",
               "type": "integer"
             }
           },
           "required": [
-            "version",
-            "position",
-            "subject",
-            "kind",
-            "value",
-            "unit",
-            "occurred_ms",
-            "campaign",
-            "branch",
-            "session",
-            "stream_epoch"
+            "schema_id",
+            "item",
+            "origin",
+            "destination",
+            "quantity"
           ],
-          "title": "Record",
+          "title": "Transfer",
           "type": "object"
         }
       },
@@ -1115,6 +1741,19 @@
           "title": "Source Id",
           "type": "string"
         },
+        "stream": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stream"
+        },
         "subject": {
           "anyOf": [
             {
@@ -1127,6 +1766,19 @@
           ],
           "default": null,
           "title": "Subject"
+        },
+        "schema_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema Id"
         },
         "direction": {
           "default": "asc",
@@ -1203,7 +1855,9 @@
             {
               "enum": [
                 "measurement",
-                "transition"
+                "transition",
+                "entity",
+                "event"
               ],
               "type": "string"
             },
@@ -1252,6 +1906,284 @@
     },
     "outputSchema": {
       "$defs": {
+        "Capture": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_id": {
+              "const": "match.capture.v1",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "previous": {
+              "enum": [
+                "Red",
+                "Green",
+                "Blue",
+                "Neutral"
+              ],
+              "title": "Previous",
+              "type": "string"
+            },
+            "owner": {
+              "enum": [
+                "Red",
+                "Green",
+                "Blue",
+                "Neutral"
+              ],
+              "title": "Owner",
+              "type": "string"
+            },
+            "map_id": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Map Id",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "schema_id",
+            "previous",
+            "owner",
+            "map_id"
+          ],
+          "title": "Capture",
+          "type": "object"
+        },
+        "EntityRow": {
+          "additionalProperties": false,
+          "properties": {
+            "campaign": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign"
+            },
+            "branch": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch"
+            },
+            "session": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session"
+            },
+            "stream_epoch": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Stream Epoch",
+              "type": "integer"
+            },
+            "version": {
+              "const": 1,
+              "title": "Version",
+              "type": "integer"
+            },
+            "position": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Position",
+              "type": "integer"
+            },
+            "subject": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "occurred_ms": {
+              "anyOf": [
+                {
+                  "maximum": 253402300799999,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Occurred Ms"
+            },
+            "kind": {
+              "const": "entity",
+              "title": "Kind",
+              "type": "string"
+            },
+            "data": {
+              "discriminator": {
+                "mapping": {
+                  "inventory.stock.v1": "#/$defs/Stock",
+                  "market.quote.v1": "#/$defs/Quote",
+                  "match.objective.v1": "#/$defs/Objective",
+                  "match.score.v1": "#/$defs/Score"
+                },
+                "propertyName": "schema_id"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Quote"
+                },
+                {
+                  "$ref": "#/$defs/Score"
+                },
+                {
+                  "$ref": "#/$defs/Objective"
+                },
+                {
+                  "$ref": "#/$defs/Stock"
+                }
+              ],
+              "title": "Data"
+            }
+          },
+          "required": [
+            "campaign",
+            "branch",
+            "session",
+            "stream_epoch",
+            "version",
+            "position",
+            "subject",
+            "occurred_ms",
+            "kind",
+            "data"
+          ],
+          "title": "EntityRow",
+          "type": "object"
+        },
+        "EventRow": {
+          "additionalProperties": false,
+          "properties": {
+            "campaign": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign"
+            },
+            "branch": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch"
+            },
+            "session": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session"
+            },
+            "stream_epoch": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Stream Epoch",
+              "type": "integer"
+            },
+            "version": {
+              "const": 1,
+              "title": "Version",
+              "type": "integer"
+            },
+            "position": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Position",
+              "type": "integer"
+            },
+            "subject": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "occurred_ms": {
+              "anyOf": [
+                {
+                  "maximum": 253402300799999,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Occurred Ms"
+            },
+            "kind": {
+              "const": "event",
+              "title": "Kind",
+              "type": "string"
+            },
+            "data": {
+              "discriminator": {
+                "mapping": {
+                  "inventory.transfer.v1": "#/$defs/Transfer",
+                  "match.capture.v1": "#/$defs/Capture"
+                },
+                "propertyName": "schema_id"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Capture"
+                },
+                {
+                  "$ref": "#/$defs/Transfer"
+                }
+              ],
+              "title": "Data"
+            }
+          },
+          "required": [
+            "campaign",
+            "branch",
+            "session",
+            "stream_epoch",
+            "version",
+            "position",
+            "subject",
+            "occurred_ms",
+            "kind",
+            "data"
+          ],
+          "title": "EventRow",
+          "type": "object"
+        },
         "Metadata": {
           "properties": {
             "source": {
@@ -1321,6 +2253,206 @@
             "limitations"
           ],
           "title": "Metadata",
+          "type": "object"
+        },
+        "MetricRow": {
+          "additionalProperties": false,
+          "properties": {
+            "campaign": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign"
+            },
+            "branch": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch"
+            },
+            "session": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session"
+            },
+            "stream_epoch": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Stream Epoch",
+              "type": "integer"
+            },
+            "version": {
+              "const": 1,
+              "title": "Version",
+              "type": "integer"
+            },
+            "position": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Position",
+              "type": "integer"
+            },
+            "subject": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "occurred_ms": {
+              "anyOf": [
+                {
+                  "maximum": 253402300799999,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Occurred Ms"
+            },
+            "kind": {
+              "enum": [
+                "measurement",
+                "transition"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "value": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "title": "Value",
+              "type": "integer"
+            },
+            "unit": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Unit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "campaign",
+            "branch",
+            "session",
+            "stream_epoch",
+            "version",
+            "position",
+            "subject",
+            "occurred_ms",
+            "kind",
+            "value",
+            "unit"
+          ],
+          "title": "MetricRow",
+          "type": "object"
+        },
+        "Objective": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_id": {
+              "const": "match.objective.v1",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "map_id": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Map Id",
+              "type": "integer"
+            },
+            "category": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Category",
+              "type": "string"
+            },
+            "owner": {
+              "enum": [
+                "Red",
+                "Green",
+                "Blue",
+                "Neutral"
+              ],
+              "title": "Owner",
+              "type": "string"
+            },
+            "last_flipped": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Flipped"
+            },
+            "capture_points": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Capture Points"
+            }
+          },
+          "required": [
+            "schema_id",
+            "map_id",
+            "category",
+            "owner",
+            "last_flipped",
+            "capture_points"
+          ],
+          "title": "Objective",
+          "type": "object"
+        },
+        "Order": {
+          "additionalProperties": false,
+          "properties": {
+            "quantity": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Quantity",
+              "type": "integer"
+            },
+            "unit_price": {
+              "description": "Copper per item",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Unit Price",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "quantity",
+            "unit_price"
+          ],
+          "title": "Order",
           "type": "object"
         },
         "Origin": {
@@ -1454,6 +2586,19 @@
               ],
               "title": "Earliest"
             },
+            "earliest_epoch": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Earliest Epoch"
+            },
             "observed": {
               "anyOf": [
                 {
@@ -1494,10 +2639,7 @@
             },
             "actions": {
               "items": {
-                "enum": [
-                  "priority",
-                  "pause"
-                ],
+                "pattern": "^[a-zA-Z0-9_-]{1,64}$",
                 "type": "string"
               },
               "title": "Actions",
@@ -1530,6 +2672,7 @@
             "stream_epoch",
             "position",
             "earliest",
+            "earliest_epoch",
             "observed",
             "committed",
             "status",
@@ -1558,7 +2701,17 @@
             },
             "items": {
               "items": {
-                "$ref": "#/$defs/Record"
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MetricRow"
+                  },
+                  {
+                    "$ref": "#/$defs/EntityRow"
+                  },
+                  {
+                    "$ref": "#/$defs/EventRow"
+                  }
+                ]
               },
               "title": "Items",
               "type": "array"
@@ -1585,114 +2738,191 @@
           "title": "Page",
           "type": "object"
         },
-        "Record": {
+        "Quote": {
           "additionalProperties": false,
           "properties": {
-            "version": {
-              "const": 1,
-              "title": "Version",
-              "type": "integer"
-            },
-            "position": {
-              "maximum": 9007199254740991,
-              "minimum": 0,
-              "title": "Position",
-              "type": "integer"
-            },
-            "subject": {
-              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-              "title": "Subject",
+            "schema_id": {
+              "const": "market.quote.v1",
+              "title": "Schema Id",
               "type": "string"
             },
-            "kind": {
+            "item_id": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Item Id",
+              "type": "integer"
+            },
+            "tradable": {
+              "title": "Tradable",
+              "type": "boolean"
+            },
+            "buys": {
+              "$ref": "#/$defs/Order"
+            },
+            "sells": {
+              "$ref": "#/$defs/Order"
+            }
+          },
+          "required": [
+            "schema_id",
+            "item_id",
+            "tradable",
+            "buys",
+            "sells"
+          ],
+          "title": "Quote",
+          "type": "object"
+        },
+        "Score": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_id": {
+              "const": "match.score.v1",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "team": {
               "enum": [
-                "measurement",
-                "transition"
+                "Red",
+                "Green",
+                "Blue",
+                "Neutral"
               ],
-              "title": "Kind",
+              "title": "Team",
               "type": "string"
             },
-            "value": {
-              "maximum": 9007199254740991,
-              "minimum": -9007199254740991,
-              "title": "Value",
-              "type": "integer"
-            },
-            "unit": {
-              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-              "title": "Unit",
-              "type": "string"
-            },
-            "occurred_ms": {
-              "anyOf": [
-                {
-                  "maximum": 253402300799999,
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Occurred Ms"
-            },
-            "campaign": {
-              "anyOf": [
-                {
-                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Campaign"
-            },
-            "branch": {
-              "anyOf": [
-                {
-                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Branch"
-            },
-            "session": {
-              "anyOf": [
-                {
-                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Session"
-            },
-            "stream_epoch": {
+            "world_id": {
               "maximum": 9007199254740991,
               "minimum": 0,
-              "title": "Stream Epoch",
+              "title": "World Id",
+              "type": "integer"
+            },
+            "score": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Score",
+              "type": "integer"
+            },
+            "kills": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Kills",
+              "type": "integer"
+            },
+            "deaths": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Deaths",
+              "type": "integer"
+            },
+            "victory_points": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Victory Points",
+              "type": "integer"
+            },
+            "start": {
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)$",
+              "title": "Start",
+              "type": "string"
+            },
+            "end": {
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)$",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          "required": [
+            "schema_id",
+            "team",
+            "world_id",
+            "score",
+            "kills",
+            "deaths",
+            "victory_points",
+            "start",
+            "end"
+          ],
+          "title": "Score",
+          "type": "object"
+        },
+        "Stock": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_id": {
+              "const": "inventory.stock.v1",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "location": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Location",
+              "type": "string"
+            },
+            "item": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Item",
+              "type": "string"
+            },
+            "count": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Count",
+              "type": "integer"
+            },
+            "reserved": {
+              "title": "Reserved",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "schema_id",
+            "location",
+            "item",
+            "count",
+            "reserved"
+          ],
+          "title": "Stock",
+          "type": "object"
+        },
+        "Transfer": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_id": {
+              "const": "inventory.transfer.v1",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "item": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Item",
+              "type": "string"
+            },
+            "origin": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Origin",
+              "type": "string"
+            },
+            "destination": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Destination",
+              "type": "string"
+            },
+            "quantity": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Quantity",
               "type": "integer"
             }
           },
           "required": [
-            "version",
-            "position",
-            "subject",
-            "kind",
-            "value",
-            "unit",
-            "occurred_ms",
-            "campaign",
-            "branch",
-            "session",
-            "stream_epoch"
+            "schema_id",
+            "item",
+            "origin",
+            "destination",
+            "quantity"
           ],
-          "title": "Record",
+          "title": "Transfer",
           "type": "object"
         }
       },
@@ -1743,6 +2973,19 @@
           "pattern": "^[a-zA-Z0-9_-]{1,64}$",
           "title": "Source Id",
           "type": "string"
+        },
+        "stream": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stream"
         }
       },
       "required": [
@@ -1754,6 +2997,37 @@
     },
     "outputSchema": {
       "$defs": {
+        "Capability": {
+          "additionalProperties": false,
+          "properties": {
+            "effect": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Effect",
+              "type": "string"
+            },
+            "title": {
+              "title": "Title",
+              "type": "string"
+            },
+            "schema_version": {
+              "const": 1,
+              "default": 1,
+              "title": "Schema Version",
+              "type": "integer"
+            },
+            "arguments_schema": {
+              "title": "Arguments Schema",
+              "type": "string"
+            }
+          },
+          "required": [
+            "effect",
+            "title",
+            "arguments_schema"
+          ],
+          "title": "Capability",
+          "type": "object"
+        },
         "Metadata": {
           "properties": {
             "source": {
@@ -1831,6 +3105,13 @@
             "origin": {
               "$ref": "#/$defs/Origin"
             },
+            "capabilities": {
+              "items": {
+                "$ref": "#/$defs/Capability"
+              },
+              "title": "Capabilities",
+              "type": "array"
+            },
             "expires_in_seconds": {
               "const": 300,
               "default": 300,
@@ -1839,7 +3120,8 @@
             }
           },
           "required": [
-            "origin"
+            "origin",
+            "capabilities"
           ],
           "title": "Offer",
           "type": "object"
@@ -1975,6 +3257,19 @@
               ],
               "title": "Earliest"
             },
+            "earliest_epoch": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Earliest Epoch"
+            },
             "observed": {
               "anyOf": [
                 {
@@ -2015,10 +3310,7 @@
             },
             "actions": {
               "items": {
-                "enum": [
-                  "priority",
-                  "pause"
-                ],
+                "pattern": "^[a-zA-Z0-9_-]{1,64}$",
                 "type": "string"
               },
               "title": "Actions",
@@ -2051,6 +3343,7 @@
             "stream_epoch",
             "position",
             "earliest",
+            "earliest_epoch",
             "observed",
             "committed",
             "status",
@@ -2107,11 +3400,26 @@
   "marvin_gaming_prepare_action": {
     "inputSchema": {
       "properties": {
-        "effect": {
-          "enum": [
-            "priority",
-            "pause"
+        "source_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "stream": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
           ],
+          "default": null,
+          "title": "Stream"
+        },
+        "effect": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
           "title": "Effect",
           "type": "string"
         },
@@ -2121,15 +3429,48 @@
           "type": "string"
         },
         "value": {
-          "maximum": 9,
-          "minimum": 0,
-          "title": "Value",
-          "type": "integer"
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
         },
-        "source_id": {
-          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-          "title": "Source Id",
-          "type": "string"
+        "arguments": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "destination": {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "title": "Destination",
+                  "type": "string"
+                },
+                "quantity": {
+                  "maximum": 10000,
+                  "minimum": 1,
+                  "title": "Quantity",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "destination",
+                "quantity"
+              ],
+              "title": "Shipment",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "view_revision": {
           "pattern": "^[0-9a-f]{32}$",
@@ -2143,10 +3484,9 @@
         }
       },
       "required": [
+        "source_id",
         "effect",
         "subject",
-        "value",
-        "source_id",
         "view_revision",
         "idempotency_key"
       ],
@@ -2156,14 +3496,11 @@
     },
     "outputSchema": {
       "$defs": {
-        "GamingStep": {
+        "Dispatch": {
           "additionalProperties": false,
           "properties": {
             "effect": {
-              "enum": [
-                "priority",
-                "pause"
-              ],
+              "const": "dispatch",
               "title": "Effect",
               "type": "string"
             },
@@ -2172,19 +3509,16 @@
               "title": "Subject",
               "type": "string"
             },
-            "value": {
-              "maximum": 9,
-              "minimum": 0,
-              "title": "Value",
-              "type": "integer"
+            "arguments": {
+              "$ref": "#/$defs/Shipment"
             }
           },
           "required": [
             "effect",
             "subject",
-            "value"
+            "arguments"
           ],
-          "title": "GamingStep",
+          "title": "Dispatch",
           "type": "object"
         },
         "Metadata": {
@@ -2258,6 +3592,62 @@
           "title": "Metadata",
           "type": "object"
         },
+        "Pause": {
+          "additionalProperties": false,
+          "properties": {
+            "effect": {
+              "const": "pause",
+              "title": "Effect",
+              "type": "string"
+            },
+            "subject": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "value": {
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Value",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "effect",
+            "subject",
+            "value"
+          ],
+          "title": "Pause",
+          "type": "object"
+        },
+        "Priority": {
+          "additionalProperties": false,
+          "properties": {
+            "effect": {
+              "const": "priority",
+              "title": "Effect",
+              "type": "string"
+            },
+            "subject": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "value": {
+              "maximum": 9,
+              "minimum": 0,
+              "title": "Value",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "effect",
+            "subject",
+            "value"
+          ],
+          "title": "Priority",
+          "type": "object"
+        },
         "Receipt": {
           "additionalProperties": false,
           "properties": {
@@ -2304,6 +3694,28 @@
           "title": "Receipt",
           "type": "object"
         },
+        "Shipment": {
+          "additionalProperties": false,
+          "properties": {
+            "destination": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Destination",
+              "type": "string"
+            },
+            "quantity": {
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Quantity",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "destination",
+            "quantity"
+          ],
+          "title": "Shipment",
+          "type": "object"
+        },
         "Status": {
           "additionalProperties": false,
           "properties": {
@@ -2327,7 +3739,26 @@
               "type": "integer"
             },
             "effect": {
-              "$ref": "#/$defs/GamingStep"
+              "discriminator": {
+                "mapping": {
+                  "dispatch": "#/$defs/Dispatch",
+                  "pause": "#/$defs/Pause",
+                  "priority": "#/$defs/Priority"
+                },
+                "propertyName": "effect"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Priority"
+                },
+                {
+                  "$ref": "#/$defs/Pause"
+                },
+                {
+                  "$ref": "#/$defs/Dispatch"
+                }
+              ],
+              "title": "Effect"
             },
             "state": {
               "title": "State",
@@ -2422,6 +3853,19 @@
           "title": "Source Id",
           "type": "string"
         },
+        "stream": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stream"
+        },
         "operation_id": {
           "pattern": "^[0-9a-f]{32}$",
           "title": "Operation Id",
@@ -2438,14 +3882,11 @@
     },
     "outputSchema": {
       "$defs": {
-        "GamingStep": {
+        "Dispatch": {
           "additionalProperties": false,
           "properties": {
             "effect": {
-              "enum": [
-                "priority",
-                "pause"
-              ],
+              "const": "dispatch",
               "title": "Effect",
               "type": "string"
             },
@@ -2454,19 +3895,16 @@
               "title": "Subject",
               "type": "string"
             },
-            "value": {
-              "maximum": 9,
-              "minimum": 0,
-              "title": "Value",
-              "type": "integer"
+            "arguments": {
+              "$ref": "#/$defs/Shipment"
             }
           },
           "required": [
             "effect",
             "subject",
-            "value"
+            "arguments"
           ],
-          "title": "GamingStep",
+          "title": "Dispatch",
           "type": "object"
         },
         "Metadata": {
@@ -2540,6 +3978,62 @@
           "title": "Metadata",
           "type": "object"
         },
+        "Pause": {
+          "additionalProperties": false,
+          "properties": {
+            "effect": {
+              "const": "pause",
+              "title": "Effect",
+              "type": "string"
+            },
+            "subject": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "value": {
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Value",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "effect",
+            "subject",
+            "value"
+          ],
+          "title": "Pause",
+          "type": "object"
+        },
+        "Priority": {
+          "additionalProperties": false,
+          "properties": {
+            "effect": {
+              "const": "priority",
+              "title": "Effect",
+              "type": "string"
+            },
+            "subject": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "value": {
+              "maximum": 9,
+              "minimum": 0,
+              "title": "Value",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "effect",
+            "subject",
+            "value"
+          ],
+          "title": "Priority",
+          "type": "object"
+        },
         "Receipt": {
           "additionalProperties": false,
           "properties": {
@@ -2586,6 +4080,28 @@
           "title": "Receipt",
           "type": "object"
         },
+        "Shipment": {
+          "additionalProperties": false,
+          "properties": {
+            "destination": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Destination",
+              "type": "string"
+            },
+            "quantity": {
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Quantity",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "destination",
+            "quantity"
+          ],
+          "title": "Shipment",
+          "type": "object"
+        },
         "Status": {
           "additionalProperties": false,
           "properties": {
@@ -2609,7 +4125,26 @@
               "type": "integer"
             },
             "effect": {
-              "$ref": "#/$defs/GamingStep"
+              "discriminator": {
+                "mapping": {
+                  "dispatch": "#/$defs/Dispatch",
+                  "pause": "#/$defs/Pause",
+                  "priority": "#/$defs/Priority"
+                },
+                "propertyName": "effect"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Priority"
+                },
+                {
+                  "$ref": "#/$defs/Pause"
+                },
+                {
+                  "$ref": "#/$defs/Dispatch"
+                }
+              ],
+              "title": "Effect"
             },
             "state": {
               "title": "State",

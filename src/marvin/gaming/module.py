@@ -54,7 +54,7 @@ class Gaming(Module):
             self.jobs.register_handler(JOB, self.run, inspect=self.inspect)
 
     def bind_operations(self, operations):
-        from .actions import Actions
+        from marvin.server.gaming_protocol.actions import Actions
         self.actions = Actions(self, operations)
 
     def assistant_context(self, process, pid):
@@ -71,7 +71,7 @@ class Gaming(Module):
         self.repo = Repository(self.store)
         root = self.repo.directory
         self.profiles, self.errors = profiles.load(root / "gaming-profiles")
-        from .connections import Connections
+        from marvin.server.gaming_protocol.connections import Connections
         self.connections = Connections(self.store, self.access, file_scope=FileScope)
         self.connections.open_file = open_journal
         self.sources = self.repo.restore(self.profiles)
@@ -100,7 +100,7 @@ class Gaming(Module):
         self.loop = asyncio.get_running_loop()
         await asyncio.to_thread(self.initialize)
         await super().start()
-        from .collect import Supervisor
+        from marvin.server.gaming_protocol.collect import Supervisor
 
         if self.jobs.operations and not hasattr(self, "actions"):
             self.bind_operations(self.jobs.operations)

@@ -1,5 +1,191 @@
 {
   "$defs": {
+    "Capture": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "match.capture.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "previous": {
+          "enum": [
+            "Red",
+            "Green",
+            "Blue",
+            "Neutral"
+          ],
+          "title": "Previous",
+          "type": "string"
+        },
+        "owner": {
+          "enum": [
+            "Red",
+            "Green",
+            "Blue",
+            "Neutral"
+          ],
+          "title": "Owner",
+          "type": "string"
+        },
+        "map_id": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Map Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema_id",
+        "previous",
+        "owner",
+        "map_id"
+      ],
+      "title": "Capture",
+      "type": "object"
+    },
+    "Entity": {
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "position": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Position",
+          "type": "integer"
+        },
+        "subject": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Subject",
+          "type": "string"
+        },
+        "occurred_ms": {
+          "anyOf": [
+            {
+              "maximum": 253402300799999,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Occurred Ms"
+        },
+        "kind": {
+          "const": "entity",
+          "title": "Kind",
+          "type": "string"
+        },
+        "data": {
+          "discriminator": {
+            "mapping": {
+              "inventory.stock.v1": "#/$defs/Stock",
+              "market.quote.v1": "#/$defs/Quote",
+              "match.objective.v1": "#/$defs/Objective",
+              "match.score.v1": "#/$defs/Score"
+            },
+            "propertyName": "schema_id"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Quote"
+            },
+            {
+              "$ref": "#/$defs/Score"
+            },
+            {
+              "$ref": "#/$defs/Objective"
+            },
+            {
+              "$ref": "#/$defs/Stock"
+            }
+          ],
+          "title": "Data"
+        }
+      },
+      "required": [
+        "version",
+        "position",
+        "subject",
+        "occurred_ms",
+        "kind",
+        "data"
+      ],
+      "title": "Entity",
+      "type": "object"
+    },
+    "Event": {
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "position": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Position",
+          "type": "integer"
+        },
+        "subject": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Subject",
+          "type": "string"
+        },
+        "occurred_ms": {
+          "anyOf": [
+            {
+              "maximum": 253402300799999,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Occurred Ms"
+        },
+        "kind": {
+          "const": "event",
+          "title": "Kind",
+          "type": "string"
+        },
+        "data": {
+          "discriminator": {
+            "mapping": {
+              "inventory.transfer.v1": "#/$defs/Transfer",
+              "match.capture.v1": "#/$defs/Capture"
+            },
+            "propertyName": "schema_id"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Capture"
+            },
+            {
+              "$ref": "#/$defs/Transfer"
+            }
+          ],
+          "title": "Data"
+        }
+      },
+      "required": [
+        "version",
+        "position",
+        "subject",
+        "occurred_ms",
+        "kind",
+        "data"
+      ],
+      "title": "Event",
+      "type": "object"
+    },
     "Fact": {
       "additionalProperties": false,
       "properties": {
@@ -19,6 +205,19 @@
           "title": "Subject",
           "type": "string"
         },
+        "occurred_ms": {
+          "anyOf": [
+            {
+              "maximum": 253402300799999,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Occurred Ms"
+        },
         "kind": {
           "enum": [
             "measurement",
@@ -37,11 +236,65 @@
           "pattern": "^[a-zA-Z0-9_-]{1,64}$",
           "title": "Unit",
           "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "position",
+        "subject",
+        "occurred_ms",
+        "kind",
+        "value",
+        "unit"
+      ],
+      "title": "Fact",
+      "type": "object"
+    },
+    "Objective": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "match.objective.v1",
+          "title": "Schema Id",
+          "type": "string"
         },
-        "occurred_ms": {
+        "map_id": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Map Id",
+          "type": "integer"
+        },
+        "category": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Category",
+          "type": "string"
+        },
+        "owner": {
+          "enum": [
+            "Red",
+            "Green",
+            "Blue",
+            "Neutral"
+          ],
+          "title": "Owner",
+          "type": "string"
+        },
+        "last_flipped": {
           "anyOf": [
             {
-              "maximum": 253402300799999,
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Flipped"
+        },
+        "capture_points": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
               "minimum": 0,
               "type": "integer"
             },
@@ -49,19 +302,229 @@
               "type": "null"
             }
           ],
-          "title": "Occurred Ms"
+          "title": "Capture Points"
         }
       },
       "required": [
-        "version",
-        "position",
-        "subject",
-        "kind",
-        "value",
-        "unit",
-        "occurred_ms"
+        "schema_id",
+        "map_id",
+        "category",
+        "owner",
+        "last_flipped",
+        "capture_points"
       ],
-      "title": "Fact",
+      "title": "Objective",
+      "type": "object"
+    },
+    "Order": {
+      "additionalProperties": false,
+      "properties": {
+        "quantity": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Quantity",
+          "type": "integer"
+        },
+        "unit_price": {
+          "description": "Copper per item",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Unit Price",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "quantity",
+        "unit_price"
+      ],
+      "title": "Order",
+      "type": "object"
+    },
+    "Quote": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "market.quote.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "item_id": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Item Id",
+          "type": "integer"
+        },
+        "tradable": {
+          "title": "Tradable",
+          "type": "boolean"
+        },
+        "buys": {
+          "$ref": "#/$defs/Order"
+        },
+        "sells": {
+          "$ref": "#/$defs/Order"
+        }
+      },
+      "required": [
+        "schema_id",
+        "item_id",
+        "tradable",
+        "buys",
+        "sells"
+      ],
+      "title": "Quote",
+      "type": "object"
+    },
+    "Score": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "match.score.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "team": {
+          "enum": [
+            "Red",
+            "Green",
+            "Blue",
+            "Neutral"
+          ],
+          "title": "Team",
+          "type": "string"
+        },
+        "world_id": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "World Id",
+          "type": "integer"
+        },
+        "score": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Score",
+          "type": "integer"
+        },
+        "kills": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Kills",
+          "type": "integer"
+        },
+        "deaths": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Deaths",
+          "type": "integer"
+        },
+        "victory_points": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Victory Points",
+          "type": "integer"
+        },
+        "start": {
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)$",
+          "title": "Start",
+          "type": "string"
+        },
+        "end": {
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)$",
+          "title": "End",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_id",
+        "team",
+        "world_id",
+        "score",
+        "kills",
+        "deaths",
+        "victory_points",
+        "start",
+        "end"
+      ],
+      "title": "Score",
+      "type": "object"
+    },
+    "Stock": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "inventory.stock.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "location": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Location",
+          "type": "string"
+        },
+        "item": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Item",
+          "type": "string"
+        },
+        "count": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Count",
+          "type": "integer"
+        },
+        "reserved": {
+          "title": "Reserved",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schema_id",
+        "location",
+        "item",
+        "count",
+        "reserved"
+      ],
+      "title": "Stock",
+      "type": "object"
+    },
+    "Transfer": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "inventory.transfer.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "item": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Item",
+          "type": "string"
+        },
+        "origin": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Origin",
+          "type": "string"
+        },
+        "destination": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Destination",
+          "type": "string"
+        },
+        "quantity": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "title": "Quantity",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema_id",
+        "item",
+        "origin",
+        "destination",
+        "quantity"
+      ],
+      "title": "Transfer",
       "type": "object"
     }
   },
@@ -151,7 +614,26 @@
     },
     "records": {
       "items": {
-        "$ref": "#/$defs/Fact"
+        "discriminator": {
+          "mapping": {
+            "entity": "#/$defs/Entity",
+            "event": "#/$defs/Event",
+            "measurement": "#/$defs/Fact",
+            "transition": "#/$defs/Fact"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/Fact"
+          },
+          {
+            "$ref": "#/$defs/Entity"
+          },
+          {
+            "$ref": "#/$defs/Event"
+          }
+        ]
       },
       "maxItems": 128,
       "title": "Records",

@@ -8,11 +8,16 @@ from threading import RLock
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from marvin.core.config import Model
 
 from .models import Id, Key
+from .domain import EFFECTS
+
+MAX_CONNECTIONS = 16
+MAX_STREAMS = 16
+PER_CONNECTION = 8
 
 
 @dataclass(frozen=True)
@@ -26,8 +31,8 @@ ADAPTERS = {
     "save": Adapter("Сохранение", "jobs"),
     "journal": Adapter("Журнал", "lines"),
     "telemetry": Adapter("Телеметрия", "lines"),
-    "api": Adapter("Guild Wars 2 · сборка", "gw2"),
-    "producer": Adapter("Внешний источник", "private", ("priority", "pause")),
+    "api": Adapter("Guild Wars 2", "gw2"),
+    "producer": Adapter("Внешний источник", "private", tuple(EFFECTS)),
 }
 
 
@@ -37,6 +42,7 @@ class Target(Model, frozen=True):
     location: str = Field(max_length=1024, repr=False)
     identity: tuple[int, int] | None = None
     version: int = 1
+    connection: Key | None = None
 
 
 class Permit(Model, frozen=True):
@@ -45,8 +51,23 @@ class Permit(Model, frozen=True):
     external: bool = False
     notify: bool = False
     refresh: bool = False
-    priority: bool = False
-    pause: bool = False
+    effects: list[Key] = Field(default_factory=list, max_length=32)
+
+    @model_validator(mode="before")
+    @classmethod
+    def previous(cls, data):
+        if isinstance(data, dict) and ("priority" in data or "pause" in data):
+            data = dict(data)
+            data["effects"] = [name for name in ("priority","pause") if data.pop(name,False)]
+        return data
+
+    def allows(self, right):
+        if right in EFFECTS:
+            return right in self.effects
+        return right != "effects" and right in Permit.model_fields and getattr(self,right)
+
+    def public(self):
+        return self.model_dump(exclude={"effects"}) | {name:True for name in self.effects}
 
 
 class Binding(Model, frozen=True):
@@ -56,6 +77,10 @@ class Binding(Model, frozen=True):
     target: Target
     permit: Permit
     epoch: Key
+
+    @property
+    def source(self):
+        return self.target.connection or self.id
 
     @property
     def driver(self):
@@ -112,9 +137,16 @@ class Connections:
                 raise ValueError("unsupported_version")
             self.items[item.id] = item
 
+    def resolve(self, source, stream=None):
+        matches = [i for i in tuple(self.items.values()) if i.source == source
+                   and (stream is None or i.target.stream == stream)]
+        if len(matches) > 1:
+            raise ValueError("invalid_argument")
+        return matches[0] if matches else None
+
     def authorize(self, item, right, generation=None):
         stamp = self.access.generation(self.grant)
-        if (not self.active or self.items.get(item.id) is not item or not getattr(item.permit, right)
+        if (not self.active or self.items.get(item.id) is not item or not item.permit.allows(right)
                 or generation is not None and generation != stamp):
             raise ValueError("permission_denied")
         return stamp
@@ -145,36 +177,67 @@ class Connections:
         elif driver.transport == "private":
             endpoint(location)
         else:
-            game, producer, location, stream = "gw2", "arena", "", "build"
+            from .gw2 import INTERVALS
+            stream = "build" if stream == "main" else stream
+            if stream not in INTERVALS:
+                raise ValueError("invalid_argument")
+            game, producer, location = "gw2", "arena", ""
         return Binding(id=uuid4().hex, game=game, adapter=adapter, epoch=uuid4().hex,
                        target=Target(producer=producer, stream=stream, location=location, identity=identity),
                        permit=Permit(collect=True, local=True))
 
     def configure(self, cmd):
         generation = self.access.generation(self.grant)
-        fresh = None
+        fresh = []
         if cmd.action == "connect":
-            fresh = self.bind(cmd.game_id, cmd.adapter, cmd.folder, cmd.producer, cmd.stream)
+            streams = cmd.streams or [cmd.stream]
+            if len(streams) > PER_CONNECTION or len(streams) > 1 and cmd.adapter not in ("api","producer"):
+                raise ValueError("invalid_argument")
+            for name in streams:
+                item = self.bind(cmd.game_id, cmd.adapter, cmd.folder, cmd.producer, name)
+                if fresh:
+                    item = item.model_copy(update={"target":item.target.model_copy(update={"connection":fresh[0].id})})
+                fresh.append(item)
         with self.lock:
-            item = fresh or self.items.get(cmd.source_id)
-            if not self.active or not item or self.access.generation(self.grant) != generation:
+            if not self.active or self.access.generation(self.grant) != generation:
                 raise ValueError("permission_denied")
             if fresh:
-                if len(self.items) >= 16:
+                if (len({i.source for i in self.items.values()}) >= MAX_CONNECTIONS
+                        or len(self.items) + len(fresh) > MAX_STREAMS):
                     raise ValueError("resource_limit")
-                if any(i.game == item.game and i.adapter == item.adapter and i.target == item.target
-                       for i in self.items.values()):
-                    raise ValueError("conflict")
-                self.store.run(lambda db: db.execute("INSERT INTO connections VALUES(?,?,?,?,?,?,NULL)",
-                    (item.id, item.game, item.adapter, item.target.model_dump_json(),
-                     item.permit.model_dump_json(), item.epoch)))
+                def identity(i):
+                    return i.game, i.adapter, i.target.model_copy(update={"connection":None})
+                known = {identity(i) for i in self.items.values()}
+                for item in fresh:
+                    if identity(item) in known:
+                        raise ValueError("conflict")
+                    known.add(identity(item))
+                self.store.run(lambda db: db.executemany("INSERT INTO connections VALUES(?,?,?,?,?,?,NULL)",
+                    [(i.id, i.game, i.adapter, i.target.model_dump_json(), i.permit.model_dump_json(), i.epoch)
+                     for i in fresh]))
+                changed = fresh
             elif cmd.action == "disconnect":
-                self.store.run(erase, item.id)
-                del self.items[item.id]
-            elif cmd.action == "permit" and cmd.right in Permit.model_fields and type(cmd.enabled) is bool:
-                if cmd.right in ("priority", "pause") and cmd.right not in item.driver.actions:
+                changed = [i for i in self.items.values() if i.source == cmd.source_id]
+                if not changed:
+                    raise ValueError("permission_denied")
+                self.store.run(lambda db: [erase(db, i.id) for i in changed])
+            elif cmd.action == "permit" and type(cmd.enabled) is bool:
+                stream = cmd.stream if "stream" in cmd.model_fields_set else None
+                item = self.resolve(cmd.source_id, stream)
+                if not item:
+                    raise ValueError("permission_denied")
+                if cmd.right in item.driver.actions:
+                    effects = set(item.permit.effects)
+                    (effects.add if cmd.enabled else effects.discard)(cmd.right)
+                    permit = item.permit.model_copy(update={"effects":sorted(effects)})
+                elif cmd.right in ("collect","local","external","notify","refresh"):
+                    if cmd.right == "notify" and not self.publisher:
+                        raise ValueError("unsupported")
+                    permit = item.permit.model_copy(update={cmd.right:cmd.enabled})
+                else:
                     raise ValueError("unsupported")
-                permit = item.permit.model_copy(update={cmd.right: cmd.enabled})
+                if permit == item.permit:
+                    return {"source_id":item.source}
                 item = item.model_copy(update=dict(permit=permit, epoch=uuid4().hex))
 
                 def update(db):
@@ -182,17 +245,21 @@ class Connections:
                                (permit.model_dump_json(), item.epoch, item.id))
                     db.execute("DELETE FROM observation_outbox WHERE source_id GLOB ?", (item.id + ".*",))
                 self.store.run(update)
+                changed = [item]
             else:
                 raise ValueError("invalid_argument")
-            if cmd.action != "disconnect":
-                self.items[item.id] = item
             self.cursors.clear()
-            self.health.pop(item.id, None)
-            self.confirmed.pop(item.id, None)
-            self.offered.pop(item.id, None)
-            if self.changed:
-                self.changed(item.id)
-            return {"source_id": item.id}
+            for item in changed:
+                if cmd.action == "disconnect":
+                    del self.items[item.id]
+                else:
+                    self.items[item.id] = item
+                self.health.pop(item.id, None)
+                self.confirmed.pop(item.id, None)
+                self.offered.pop(item.id, None)
+                if self.changed:
+                    self.changed(item.id)
+            return {"source_id":changed[0].source}
 
     def lease(self):
         from hashlib import sha256
@@ -213,12 +280,14 @@ class Connections:
             return status, True
         verified = self.confirmed.get(item.id, point.observed)
         age = (datetime.now(UTC) - datetime.fromisoformat(verified)).total_seconds()
-        if not 0 <= age <= (7200 if item.adapter == "api" else 60):
+        from .gw2 import INTERVALS
+        if not 0 <= age <= (2*INTERVALS[item.target.stream] if item.adapter == "api" else 60):
             return "stale", True
         return status, False
 
     def panel(self):
-        from .stream import checkpoint, Fact
+        from .stream import checkpoint
+        from .domain import RECORD, summary
 
         def read(db):
             for item in self.items.values():
@@ -228,11 +297,11 @@ class Connections:
                 if point:
                     for (body,) in db.execute("SELECT body FROM live_state WHERE source=? ORDER BY subject LIMIT 4",
                                               (item.id,)):
-                        fact = Fact.model_validate_json(body)
-                        facts.append(dict(subject=fact.subject, value=fact.value, unit=fact.unit))
-                yield dict(id=item.id, game=item.game, title=item.driver.title,
+                        facts.append(summary(RECORD.validate_json(body)))
+                yield dict(id=item.id, source_id=item.source, game=item.game, title=item.driver.title,
                            producer=item.target.producer, stream=item.target.stream,
-                           status=status, rights=item.permit.model_dump(), actions=list(item.driver.actions),
+                           status=status, rights=item.permit.public(), actions=list(item.driver.actions),
+                           labels={name:EFFECTS[name][1] for name in item.driver.actions},
                            facts=facts, point=point.model_dump(include={
                                "observed", "campaign", "branch", "session", "gap", "complete", "position"
                            }) if point else {})

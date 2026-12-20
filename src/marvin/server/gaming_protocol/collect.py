@@ -19,11 +19,12 @@ from pydantic import Field
 
 from marvin.core.config import Model
 from marvin.core.models import now
-from marvin.core.operations import Digest, GamingStep, Id as OperationId
+from marvin.core.operations import Digest, Id as OperationId
 from marvin.core.observations import drain_outbox
 from .connections import endpoint
 from .models import Id, Key
-from .stream import Action, Batch, Position, current, ingest
+from .stream import Batch, Position, current, ingest
+from .domain import Effect, Fact, SCHEMAS
 
 LIMIT = 256 * 1024
 
@@ -119,7 +120,9 @@ class Hello(Model):
     last: Position
     session: Key | None
     facts_version: int
-    actions: list[Action] = Field(max_length=2)
+    actions: list[Key] = Field(max_length=32)
+    schemas: list[Id] = Field(default_factory=list, max_length=32)
+    streams: list[Key] | None = Field(None, max_length=32)
 
 
 class Request(Model):
@@ -153,7 +156,7 @@ class ActionRequest(ReceiptRequest):
     session: Key
     revision: Position
     expires: Position
-    effect: GamingStep
+    effect: Effect
 
 
 REQUESTS = {"hello": Request, "snapshot": SnapshotRequest, "changes": ChangesRequest,
@@ -212,6 +215,10 @@ async def private(client, registry, item, generation):
         raise ValueError("unsupported_version")
     if (hello.game, hello.producer, hello.stream) != (item.game, item.target.producer, item.target.stream):
         raise ValueError("stale_target")
+    if hello.streams is not None and hello.stream not in hello.streams:
+        raise ValueError("stale_target")
+    if set(hello.schemas).difference(SCHEMAS):
+        raise ValueError("unsupported_version")
     if hello.first > hello.last + 1:
         raise ValueError("gap")
     registry.authorize(item, "collect", generation)
@@ -227,6 +234,8 @@ async def private(client, registry, item, generation):
     raw = await request("snapshot" if snapshot else "changes", epoch=hello.stream_epoch,
                         ack=point.position if same else None, limit=128, wait_seconds=0 if snapshot else 15)
     batch = batch_from(raw)
+    if any(not isinstance(f, Fact) and f.data.schema_id not in hello.schemas for f in batch.records):
+        raise ValueError("unsupported_version")
     if (batch.stream_epoch != hello.stream_epoch or batch.session != hello.session
             or (snapshot and not batch.snapshot) or batch.through < hello.first - 1):
         raise ValueError("gap")
@@ -236,10 +245,6 @@ async def private(client, registry, item, generation):
     if updated.position >= hello.last:
         registry.offered[item.id] = (sorted(set(hello.actions).intersection(item.driver.actions)), generation)
     return updated != point
-
-
-class Build(Model):
-    id: Position
 
 
 def retry_after(value):
@@ -252,19 +257,11 @@ def retry_after(value):
 
 async def gw2(client, registry, item, generation):
     registry.authorize(item, "collect", generation)
-    async with client.stream("GET", "https://api.guildwars2.com/v2/build",
+    from .gw2 import BASE, PATHS, update
+    async with client.stream("GET", BASE+PATHS[item.target.stream],
                              headers={"Accept-Encoding":"identity"}) as response:
-        build = Build.model_validate_json(await receive(response))
-    point = await asyncio.to_thread(current, registry, item)
-    if point and point.revision == build.id:
-        return False
-    position = point.position + 1 if point else 1
-    batch = Batch(version=1, game="gw2", producer="arena", stream="build", stream_epoch=1,
-                  revision=build.id, through=position, campaign=None, branch=None, session=None,
-                  snapshot=True, complete=False, records=[dict(version=1, position=position,
-                  subject="build", kind="measurement", value=build.id, unit="version", occurred_ms=None)])
-    await asyncio.to_thread(ingest, registry, item, generation, batch, expected=point)
-    return True
+        raw = await receive(response)
+    return await asyncio.to_thread(update, registry, item, generation, raw)
 
 
 READERS = {"private": private, "gw2": gw2}
@@ -377,7 +374,8 @@ class Supervisor:
                     if driver == "lines":
                         delay = min(delay, 0.75)
                     if driver == "gw2":
-                        delay = 3600
+                        from .gw2 import INTERVALS
+                        delay = INTERVALS[item.target.stream]
                     self.not_before[item.id] = time.monotonic() + (delay if driver == "gw2" else 0.01 if changed else 0.25)
                 except (ValueError, TypeError, RecursionError, OSError, httpx.HTTPError, pysqlite3.Error) as exc:
                     registry.health[item.id] = {"gap":"gap", "permission_denied":"denied",

@@ -9,7 +9,8 @@ from pydantic import Field
 from marvin.core.config import Model
 from marvin.mcp.dependencies import before_publication
 from .models import Id, Key
-from .stream import Action, Fact, Position, World, checkpoint
+from .stream import Position, World, checkpoint
+from .domain import Entity, Event, Fact, RECORD
 
 
 class Catalogue(Model):
@@ -21,6 +22,7 @@ class Catalogue(Model):
 
 class Select(Model):
     source_id: Key
+    stream: Key | None = None
 
 
 class Refresh(Select):
@@ -34,6 +36,7 @@ class Requested(Model):
 
 class Query(Select):
     subject: Key | None = None
+    schema_id: Id | None = None
     direction: Literal["asc", "desc"] = "asc"
     limit: int = Field(20, ge=1, le=40)
     cursor: Key | None = None
@@ -43,7 +46,7 @@ class History(Query):
     branch: Key | None = None
     stream_epoch: Position | None = None
     after_position: Position | None = None
-    kind: Literal["measurement", "transition"] | None = None
+    kind: Literal["measurement", "transition", "entity", "event"] | None = None
     since_ms: Position | None = None
     until_ms: Position | None = None
 
@@ -60,13 +63,14 @@ class Origin(World):
     stream_epoch: Position | None
     position: Position | None
     earliest: Position | None
+    earliest_epoch: Position | None
     observed: str | None
     committed: str | None
     status: str
     gap: bool
     stale: bool
     complete: bool
-    actions: list[Action]
+    actions: list[Key]
     views: list[Literal["state.v1", "history.v1"]]
 
 
@@ -74,17 +78,29 @@ class Sources(Model):
     items: list[Origin]
 
 
-class Record(Fact):
+class Provenance(Model):
     campaign: Key | None
     branch: Key | None
     session: Key | None
     stream_epoch: Position
 
 
+class MetricRow(Fact, Provenance):
+    pass
+
+
+class EntityRow(Entity, Provenance):
+    pass
+
+
+class EventRow(Event, Provenance):
+    pass
+
+
 class Page(Model):
     view: Literal["state.v1", "history.v1"]
     origin: Origin
-    items: list[Record]
+    items: list[MetricRow | EntityRow | EventRow]
     next_cursor: Key | None
 
 
@@ -95,15 +111,15 @@ def origin(registry, item, point):
         offered, generation = registry.offered.get(item.id, ((), None))
         if generation == registry.access.generation(registry.grant):
             actions = offered
-    return Origin(device_id=registry.device, game_id=item.game, source_id=item.id, kind=item.adapter,
+    return Origin(device_id=registry.device, game_id=item.game, source_id=item.source, kind=item.adapter,
                   producer=item.target.producer, stream=item.target.stream,
                   status=status, gap=status == "gap" or bool(point and point.gap), stale=stale,
                   complete=bool(point and point.complete), views=["state.v1", "history.v1"],
                   actions=[action for action in actions
-                           if getattr(item.permit, action)],
+                           if item.permit.allows(action)],
                   **{field:getattr(point, field, None) for field in
                      ("campaign", "branch", "session", "view_revision", "revision", "stream_epoch",
-                      "position", "earliest", "observed", "committed")})
+                      "position", "earliest", "earliest_epoch", "observed", "committed")})
 
 
 def page(registry, item, point, query, generation, db):
@@ -120,7 +136,8 @@ def page(registry, item, point, query, generation, db):
     sql = ("SELECT body,campaign,branch,session,stream_epoch FROM live_facts"
            if history else "SELECT body FROM live_state") + " WHERE source=?"
     params = [item.id]
-    for key, clause in (("subject","subject=?"), ("branch","branch=?"), ("stream_epoch","stream_epoch=?"),
+    for key, clause in (("schema_id","json_extract(body,'$.data.schema_id')=?"),
+                        ("subject","subject=?"), ("branch","branch=?"), ("stream_epoch","stream_epoch=?"),
                         ("after_position","position>?"), ("kind","kind=?"),
                         ("since_ms","occurred>=?"), ("until_ms","occurred<?")):
         value = getattr(query, key, None)
@@ -138,16 +155,24 @@ def page(registry, item, point, query, generation, db):
     records = []
     for row in rows[:query.limit]:
         world = row[1:] if history else (*point.world(), point.stream_epoch)
-        records.append(Record(**Fact.model_validate_json(row[0]).model_dump(), campaign=world[0],
-                              branch=world[1], session=world[2], stream_epoch=int(world[3])))
-    return Page(view=view, origin=origin(registry, item, point), items=records, next_cursor=cursor)
+        fact = RECORD.validate_json(row[0])
+        model = {Fact:MetricRow, Entity:EntityRow, Event:EventRow}[type(fact)]
+        records.append(model(**fact.model_dump(), campaign=world[0], branch=world[1],
+                             session=world[2], stream_epoch=int(world[3])))
+    result = Page(view=view, origin=origin(registry, item, point), items=records, next_cursor=cursor)
+    if len(result.model_dump_json().encode()) > 32000:
+        raise ValueError("resource_limit")
+    return result
 
 
 def execute(registry, query, *, delivery=True):
     generation = registry.access.generation(registry.grant)
     with registry.lock:
-        items = tuple(item for item in registry.items.values() if item.permit.external
-                      and (isinstance(query, Catalogue) or item.id == query.source_id))
+        if isinstance(query, Catalogue):
+            items = tuple(i for i in registry.items.values() if i.permit.external)
+        else:
+            item = registry.resolve(query.source_id,query.stream)
+            items = (item,) if item and item.permit.external else ()
     if not items and not isinstance(query, Catalogue):
         raise ValueError("permission_denied")
 
@@ -171,7 +196,7 @@ def execute(registry, query, *, delivery=True):
 
     if isinstance(query, Refresh):
         registry.refresh(items[0])
-        data = Requested(source_id=items[0].id)
+        data = Requested(source_id=items[0].source)
     elif isinstance(query, (Catalogue, Query)):
         with registry.lock:
             data = registry.store.run(select)
@@ -187,10 +212,10 @@ SPECS = {
     "request_refresh": (Refresh, Requested, "Wake an enabled collector subject to rate limits. Requires refresh permit. Calls may coalesce."),
     "list_sources": (Catalogue, Sources, "List up to 16 explicitly shared streams. Filters use exact IDs. "
                      "Compare sources only with proven common world keys. Positions are local to stream epochs."),
-    "query_state": (Query, Page, "Latest numeric value and unit per subject in the active world, sorted by subject."),
+    "query_state": (Query, Page, "Latest metrics and typed entities in the active world, sorted by subject. Filter by schema_id."),
     "query_history": (History, Page, "Retained facts in ingestion order. Filter positions within stream_epoch, "
                       "UTC milliseconds since inclusive and until exclusive. Check gap and earliest before inferring absence."),
 }
-HELP = (" Requires gaming_read and local external permission. Reads use committed projections. Times UTC, occurred_ms "
+HELP = (" Requires gaming_read and local external permission. Use source_id and stream from list_sources. Reads use committed projections. Times UTC, occurred_ms "
         "is Unix milliseconds or null if unknown. For pages repeat the same query with next_cursor within 600 s. "
         "Restart on cursor_expired. Errors include permission_denied, invalid_argument, source_unavailable, resource_limit.")

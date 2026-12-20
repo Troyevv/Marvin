@@ -6,13 +6,13 @@ from typing import Literal
 from uuid import uuid4
 
 import httpx
-from pydantic import Field
 
 from marvin.core.config import Model
-from marvin.core.operations import GamingPlan, GamingStep, Id, Digest, canonical, sha
+from marvin.core.operations import GamingPlan, GamingStep, Id, Digest, canonical
 from .collect import receive, signed
 from .live_tools import Select, Origin, origin
-from .models import Key
+from .models import Key, Number
+from .domain import EFFECT, EFFECTS, Effect, Arguments, describe
 from .stream import Position, current
 
 
@@ -20,12 +20,24 @@ class Discover(Select):
     pass
 
 
+class Capability(Model):
+    effect: Key
+    title: str
+    schema_version: Literal[1] = 1
+    arguments_schema: str
+
+
 class Offer(Model):
     origin: Origin
+    capabilities: list[Capability]
     expires_in_seconds: Literal[300] = 300
 
 
-class Prepare(Select, GamingStep):
+class Prepare(Select):
+    effect: Key
+    subject: Key
+    value: Number | None = None
+    arguments: Arguments | None = None
     view_revision: Id
     idempotency_key: Key
 
@@ -46,7 +58,7 @@ class Status(Model):
     operation_id: Id
     digest: Digest
     expires: int
-    effect: GamingStep
+    effect: Effect
     state: str
     error: str | None
     receipt: Receipt | None
@@ -56,11 +68,20 @@ ACTIONS = {
     "list_actions": (Discover, Offer, "Discover permitted actions for this world. Empty if unavailable."),
     "prepare_action": (Prepare, Status, "Prepare one effect for local owner approval. Requires operations and "
         "the named action permit. Use the current view_revision. priority sets subject priority 0..9, pause "
-        "sets paused=1 or running=0. Same key and intent returns the original plan. TTL 300 seconds. "
+        "sets paused=1 or running=0. dispatch uses arguments with destination and quantity (1..10000). Same key and intent returns the original plan. TTL 300 seconds. "
         "Conflict on key reuse, stale_target after world change. No approval or effect here."),
     "get_action": (Lookup, Status, "Read scoped operation, expiry in Unix seconds and authoritative receipt "
         "when available. accepted is not applied. For needs_review only look up the receipt, never retry the effect."),
 }
+
+
+def decode(step):
+    if not step.arguments_json:
+        return EFFECT.validate_python(dict(effect=step.effect, subject=step.subject, value=step.value))
+    typed = EFFECT.validate_json(step.arguments_json)
+    if (typed.effect, typed.subject, describe(typed)) != (step.effect, step.subject, step.description):
+        raise ValueError("conflict")
+    return typed
 
 
 class Actions:
@@ -73,7 +94,7 @@ class Actions:
 
     def inspect(self, plan):
         registry = self.host.connections
-        item = registry.items.get(plan.source_id)
+        item = registry.resolve(plan.source_id, plan.stream)
         if (not item or item.epoch != plan.permit or registry.device != plan.device_id
                 or (item.game, item.target.producer, item.target.stream) != (plan.game, plan.producer, plan.stream)):
             raise ValueError("permission_denied")
@@ -90,22 +111,24 @@ class Actions:
         registry.access.require(self.operation_grant, epoch)
         registry.authorize(item, "collect")
         point = current(registry, item)
-        step = plan.steps[0]
+        step = decode(plan.steps[0])
         if (not point or point.view_revision != plan.view_revision or point.revision != plan.revision
                 or point.world() != (plan.campaign, plan.branch, plan.session)
-                or point.stream_epoch != plan.stream_epoch or step.effect not in origin(registry,item,point).actions
-                or step.effect == "pause" and step.value > 1):
+                or point.stream_epoch != plan.stream_epoch or step.effect not in origin(registry,item,point).actions):
             raise ValueError("stale_target")
 
     def request(self, item, query):
         reg = self.host.connections
         epoch = reg.access.require(self.operation_grant)
         if isinstance(query, Discover):
-            return Offer(origin=origin(reg, item, current(reg, item)))
+            info = origin(reg, item, current(reg, item))
+            return Offer(origin=info, capabilities=[Capability(effect=name, title=EFFECTS[name][1],
+                arguments_schema=canonical(EFFECTS[name][0].model_json_schema())) for name in info.actions])
         if isinstance(query, Prepare):
-            step = GamingStep(effect=query.effect, subject=query.subject, value=query.value)
-            if step.effect == "pause" and step.value > 1:
-                raise ValueError("invalid_argument")
+            typed = EFFECT.validate_python(query.model_dump(
+                include={"effect","subject","value","arguments"}, exclude_none=True))
+            step = GamingStep(effect=typed.effect, subject=typed.subject,
+                              arguments_json=canonical(typed.model_dump()), description=describe(typed))
             reg.authorize(item, step.effect)
 
             def build(oid, profile, expires):
@@ -114,7 +137,7 @@ class Actions:
                     raise ValueError("stale_target")
                 return GamingPlan(operation_id=oid, profile=profile, device_id=reg.device,
                     instance_id=self.instance, grants=(self.operation_grant, reg.grant),
-                    policy_epoch=epoch, expires=expires, source_id=item.id, permit=item.epoch,
+                    policy_epoch=epoch, expires=expires, source_id=item.source, permit=item.epoch,
                     game=item.game, producer=item.target.producer, stream=item.target.stream,
                     stream_epoch=point.stream_epoch, campaign=point.campaign, branch=point.branch,
                     session=point.session, revision=point.revision, view_revision=point.view_revision,
@@ -132,17 +155,17 @@ class Actions:
                 receipt = asyncio.run(self.exchange(op.plan, "receipt", lambda: self.inspect(op.plan)))
             except (OSError, ValueError, httpx.HTTPError):
                 pass
-        return Status(source_id=item.id, operation_id=op.plan.operation_id, expires=op.plan.expires,
-                      digest=op.digest, effect=op.plan.steps[0], state=op.state, error=op.error, receipt=receipt)
+        return Status(source_id=item.source, operation_id=op.plan.operation_id, expires=op.plan.expires,
+                      digest=op.digest, effect=decode(op.plan.steps[0]), state=op.state, error=op.error, receipt=receipt)
 
     async def exchange(self, plan, route, authorize):
         item = self.inspect(plan)
-        digest = sha(canonical(plan.model_dump(mode="json")))
+        digest = self.ops.get(plan.operation_id).digest
         payload = dict(operation_id=plan.operation_id, digest=digest)
         if route == "action":
             payload.update(epoch=plan.stream_epoch, campaign=plan.campaign, branch=plan.branch,
                            session=plan.session, revision=plan.revision, expires=plan.expires,
-                           effect=plan.steps[0].model_dump())
+                           effect=decode(plan.steps[0]).model_dump())
         options, verify = signed(item, route, payload)
         async with asyncio.timeout(5), httpx.AsyncClient(trust_env=False, timeout=4) as client:
             authorize()

@@ -101,6 +101,10 @@ def plan(paths, protected=()):
         if path.parts[:2] == ("src", "marvin") and len(path.parts) >= 4:
             shipped = True
             domain = path.parts[2]
+            if name.startswith("src/marvin/server/gaming_protocol/"):
+                domains.update(("gaming","server"))
+                full = True
+                continue
             if domain in DOMAINS:
                 if domain == "media" and path.name in {"service.py", "audio.py", "games.py", "palette.py", "history.py"}:
                     visuals.add("media")

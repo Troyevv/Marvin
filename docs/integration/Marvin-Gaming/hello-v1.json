@@ -65,15 +65,38 @@
     },
     "actions": {
       "items": {
-        "enum": [
-          "priority",
-          "pause"
-        ],
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$",
         "type": "string"
       },
-      "maxItems": 2,
+      "maxItems": 32,
       "title": "Actions",
       "type": "array"
+    },
+    "schemas": {
+      "items": {
+        "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+        "type": "string"
+      },
+      "maxItems": 32,
+      "title": "Schemas",
+      "type": "array"
+    },
+    "streams": {
+      "anyOf": [
+        {
+          "items": {
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+            "type": "string"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Streams"
     }
   },
   "required": [

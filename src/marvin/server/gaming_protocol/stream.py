@@ -1,7 +1,7 @@
 """One ordered stream per binding. File offsets never identify worlds."""
 
-from datetime import datetime, UTC, timedelta
-from typing import Annotated, Literal
+from datetime import datetime, timedelta
+from typing import Literal
 from uuid import uuid4
 
 from pydantic import Field, model_validator
@@ -9,21 +9,12 @@ from pydantic import Field, model_validator
 from marvin.core.config import Model
 from marvin.core.models import now
 from marvin.core.observations import Observation, enqueue
-from .models import Key, Number
+from .domain import Event, Position, Record
+from .models import Key
 
-Position = Annotated[int, Field(ge=0, le=2**53-1)]
-Action = Literal["priority", "pause"]
-WINDOW = 4096
-
-
-class Fact(Model, frozen=True):
-    version: Literal[1]
-    position: Position
-    subject: Key
-    kind: Literal["measurement", "transition"]
-    value: Number
-    unit: Key
-    occurred_ms: Annotated[int, Field(ge=0, le=253402300799999)] | None
+WINDOW = 24576
+OUTBOX_LIMIT = 4096
+MAX_KEYS = 1024
 
 
 class World(Model, frozen=True):
@@ -51,12 +42,14 @@ class Batch(World, frozen=True):
     through: Position
     snapshot: bool
     complete: bool
-    records: list[Fact] = Field(max_length=128)
+    records: list[Record] = Field(max_length=128)
 
     @model_validator(mode="after")
     def ordered(self):
         if any(f.position != n for n, f in enumerate(self.records, self.through-len(self.records)+1)):
             raise ValueError("gap")
+        if self.snapshot and any(isinstance(f, Event) for f in self.records):
+            raise ValueError("invalid_snapshot")
         if self.snapshot and len({f.subject for f in self.records}) != len(self.records):
             raise ValueError("conflict")
         return self
@@ -71,9 +64,11 @@ class Point(World, frozen=True):
     observed: str
     committed: str
     earliest: Position
+    earliest_epoch: Position | None = None
+    retained: Position | None = None
     gap: bool
     complete: bool
-    actions: list[Action]
+    actions: list[Key]
     # Private file continuation, excluded from all public projections.
     offset: int = 0
     file_id: str = ""
@@ -94,18 +89,22 @@ def current(registry, item):
 
 def replay(db, sid):
     state = dict(db.execute("SELECT subject,body FROM live_anchor WHERE source=?", (sid,)))
-    state.update(db.execute("SELECT subject,body FROM live_facts WHERE source=? AND segment=(SELECT json_extract(checkpoint,'$.segment') FROM connections WHERE id=?) ORDER BY rowid", (sid,sid)))
+    state.update(db.execute("SELECT subject,body FROM live_facts WHERE source=? AND kind!='event' AND segment=(SELECT json_extract(checkpoint,'$.segment') FROM connections WHERE id=?) ORDER BY rowid", (sid,sid)))
     return state
 
 
-def compact(db, sid, segment):
-    cutoff = db.execute("SELECT rowid FROM live_facts WHERE source=? ORDER BY rowid DESC LIMIT 1 OFFSET ?",
-                        (sid, WINDOW)).fetchone()
-    if cutoff:
+def compact(db, sid, segment, retained):
+    # The count commits with the checkpoint. Seek only across the discarded prefix.
+    if retained > WINDOW:
+        cutoff = db.execute("SELECT rowid FROM live_facts WHERE source=? ORDER BY rowid LIMIT 1 OFFSET ?",
+                            (sid, retained - WINDOW - 1)).fetchone()
+        if not cutoff:
+            raise ValueError("conflict")
         db.execute("""INSERT OR REPLACE INTO live_anchor SELECT source,subject,body FROM live_facts
-                      WHERE source=? AND rowid<=? AND segment=? ORDER BY rowid""", (sid, cutoff[0], segment))
+                      WHERE source=? AND rowid<=? AND segment=? AND kind!='event' ORDER BY rowid""", (sid, cutoff[0], segment))
         db.execute("DELETE FROM live_facts WHERE source=? AND rowid<=?", (sid, cutoff[0]))
-    return db.execute("SELECT position FROM live_facts WHERE source=? ORDER BY rowid LIMIT 1", (sid,)).fetchone()
+    return db.execute("SELECT position,stream_epoch FROM live_facts WHERE source=? ORDER BY rowid LIMIT 1",
+                      (sid,)).fetchone()
 
 
 def ingest(registry, item, generation, batch, *, actions=(), continuation=None, expected=None):
@@ -158,13 +157,18 @@ def ingest(registry, item, generation, batch, *, actions=(), continuation=None, 
             for table in ("live_state", "live_anchor"):
                 db.execute(f"DELETE FROM {table} WHERE source=?", (sid,))
         segment = uuid4().hex if batch.snapshot or not old else old.segment
+        retained = old.retained if old else 0
+        if retained is None:
+            retained = db.execute("SELECT count(*) FROM live_facts WHERE source=?", (sid,)).fetchone()[0]
         for fact, body in encoded:
             if not batch.snapshot and old and fact.position <= old.position:
                 continue
+            retained += 1
             db.execute("INSERT INTO live_facts VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                        (sid, str(batch.stream_epoch), fact.position, batch.branch,
                         fact.subject, batch.campaign, batch.session, segment, fact.kind, fact.occurred_ms, body))
-            db.execute("INSERT OR REPLACE INTO live_state VALUES(?,?,?)", (sid, fact.subject, body))
+            if not isinstance(fact, Event):
+                db.execute("INSERT OR REPLACE INTO live_state VALUES(?,?,?)", (sid, fact.subject, body))
             if (not batch.snapshot and fact.kind == "transition" and item.permit.notify
                     and item.permit.external and registry.publisher):
                 timestamp = datetime.fromisoformat(observed)
@@ -174,16 +178,17 @@ def ingest(registry, item, generation, batch, *, actions=(), continuation=None, 
                     position=fact.position, observed_at=timestamp, expires_at=timestamp+timedelta(minutes=5),
                     historical=False, transition="point",
                     facts=dict(subject=fact.subject, value=fact.value, unit=fact.unit)))
-        if db.execute("SELECT count(*) FROM live_state WHERE source=?", (sid,)).fetchone()[0] > 1024:
+        if db.execute("SELECT count(*) FROM live_state WHERE source=?", (sid,)).fetchone()[0] > MAX_KEYS:
             raise ValueError("resource_limit")
         if db.execute("SELECT count(*) FROM observation_outbox WHERE source_id GLOB ? AND status='pending'",
-                      (sid + ".*",)).fetchone()[0] > WINDOW:
+                      (sid + ".*",)).fetchone()[0] > OUTBOX_LIMIT:
             raise ValueError("resource_limit")
         db.execute("DELETE FROM observation_outbox WHERE source_id GLOB ? AND status!='pending'", (sid+".*",))
-        first = compact(db, sid, segment)
+        first = compact(db, sid, segment, retained)
         point = Point(segment=segment, campaign=batch.campaign, branch=batch.branch, session=batch.session,
                       position=batch.through, stream_epoch=batch.stream_epoch, revision=batch.revision,
                       view_revision=uuid4().hex, observed=observed, committed=now(),
+                      retained=min(WINDOW,retained), earliest_epoch=int(first[1]) if first else batch.stream_epoch,
                       earliest=first[0] if first else batch.through, gap=gap,
                       complete=batch.complete and (batch.snapshot or bool(old and old.complete)),
                       actions=allowed, **(continuation or {}))

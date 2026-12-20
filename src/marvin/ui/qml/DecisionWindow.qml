@@ -164,8 +164,7 @@ Window {
                     id:gameDecision
                     Txt { Layout.fillWidth:true; strong:true; text:"Игровое действие · "+(dialog.plan.game || "") }
                     Fact { Layout.fillWidth:true; label:"Изменение"; glyph:"gaming"
-                        value:(gameDecision.effect.effect === "pause" ? (gameDecision.effect.value ? "Приостановить" : "Продолжить")
-                              : "Установить приоритет "+gameDecision.effect.value)+" · "+(gameDecision.effect.subject || "") }
+                        value:gameDecision.effect.description || (gameDecision.effect.effect+" · "+gameDecision.effect.subject+" · "+gameDecision.effect.value) }
                     Fact { Layout.fillWidth:true; label:"Устройство · источник · поток"; glyph:"link"
                         value:[dialog.plan.device_id,dialog.plan.producer,dialog.plan.stream].join(" · ") }
                     Fact { Layout.fillWidth:true; label:"Кампания · ветка · сеанс"; glyph:"gaming"
