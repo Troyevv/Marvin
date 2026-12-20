@@ -28,26 +28,47 @@ def dot_peer(port):
     from marvin.desktop.assistant import Assistant
     from marvin.dot.events import Subscription
 
+    import secrets
+    transport = secrets.token_hex(32)
+
     def send(sub, body, key, check):
-        invitation = body["data"]
+        try:
+            return handle(body["data"], check)
+        except Exception as exc:
+            print("G11 Dot peer failed", type(exc).__name__, flush=True)
+            raise ValueError("delivery") from exc
+
+    def handle(invitation, check):
         assert invitation["game_assistant"] and "png" not in invitation
         auth = {k: invitation[k] for k in ("request_id", "device_id", "reply_token")}
 
         def invoke(name, **args):
             check()
             with httpx.Client(trust_env=False, timeout=10) as http:
-                reply = http.post(f"http://127.0.0.1:{port}/mcp",
-                    headers={"Accept":"application/json, text/event-stream"},
+                response = http.post(f"http://127.0.0.1:{port}/mcp",
+                    headers={"Accept":"application/json, text/event-stream", "x-marvin-transport": transport},
                     json={"jsonrpc":"2.0", "id":1, "method":"tools/call",
-                          "params":{"name":name, "arguments":args}}).json()["result"]
+                          "params":{"name":name, "arguments":args}})
+                print("G11 Dot", name, response.status_code, flush=True)
+                reply = response.json()["result"]
                 assert not reply["isError"], reply.get("structuredContent", {}).get("code")
                 return reply
 
         reply = invoke("desktop_get_screenshot", target=invitation["target"],
                        response_format="with_metadata", dot_request=auth)
         code = visual_code(base64.b64decode(reply["content"][-1]["data"], validate=True))
-        pairs = reply["structuredContent"]["data"]["game_assistant"]["history"]
-        assert len(pairs) == int(invitation["text"] == "b")
+        context = reply["structuredContent"]["data"]["game_assistant"]
+        follow = "урожай" in invitation["text"]
+        assert len(context["history"]) == int(follow)
+        if follow:
+            game = context["game"]
+            assert "gaming_query_view" in game["tools"] and "harvest" in game["views"]
+            assert "corn" not in json.dumps(context)
+            page = invoke("gaming_query_view", source_id=game["source_id"],
+                          snapshot_id=game["snapshot_id"], view_id="harvest", limit=1)
+            cells = page["structuredContent"]["data"]["items"][0]["cells"]
+            value = next(c["value"] for c in cells if c["field_id"] == "yield")
+            code += " / " + str(int(value))
         invoke("dot_answer_request", **auth, answer=code)
         return 202, b""
 
@@ -56,6 +77,10 @@ def dot_peer(port):
     def recipient(assistant, route, epoch):
         requests = assistant.requests
         if route == "dot" and requests and not requests.sub and requests.service:
+            # Supply an isolated tunnel identity. The real Gateway must verify the hop.
+            tunnel = assistant.desktop.panel.tunnel
+            assert tunnel.child is None
+            tunnel.transport_tag = transport
             stamp = requests.permission_generation()
             requests.sub = Subscription("test", "https://example.org/callback", bytes(32),
                                         stamp, time.time()+300)
@@ -295,6 +320,31 @@ def run(panel, out, spin, wait, call, remote, click):
         wait(lambda: panel.access.enabled("dot"))
     panel.grant("dot_events", True)
     wait(lambda: not panel.access_pending)
+    import os
+    from pathlib import Path
+    if not panel.access.enabled("gaming"):
+        wait(lambda: not panel.busy)
+        panel.module("gaming", True)
+        wait(lambda: panel.access.enabled("gaming"))
+    panel.grant("gaming_read", True)
+    panel.grant("jobs", True)
+    wait(lambda: not panel.access_pending)
+
+    def gaming(action, **fields):
+        result = []
+        panel.request("gaming", dict(action=action, **fields), result.append, key="gaming-test", trusted=True)
+        wait(lambda: result)
+        assert not result[0].get("error"), result[0].get("error")
+        return result[0]
+
+    saves = Path(os.environ["MARVIN_FIXTURE_SAVES"])
+    source = gaming("allow", folder=str(saves), game_id="synthetic")["source_id"]
+    amount = 100 + secrets.randbelow(900)
+    (saves / "file.garden").write_text(
+        '<garden><meta><version>7</version></meta><beds>'
+        f'<bed plant="corn"><tons>{amount}</tons></bed></beds></garden>')
+    gaming("refresh", source_id=source)
+    wait(lambda: call("gaming_get_source_status", {"source_id": source})["latest_snapshot"])
     for route, theme in (("codex", "marvin"), ("dot", "covas")):
         panel.preference("assistant", theme)
         for index in range(2):
@@ -302,8 +352,14 @@ def run(panel, out, spin, wait, call, remote, click):
             panel.fixture.setProperty("code", marker)
             focus_fixture()
             if index:
+                assert win32gui.GetForegroundWindow() == hwnd
                 click(host.card, "gameFollow")
             else:
+                if host.last:
+                    # Reopen the previous result, then start a new conversation.
+                    host.toggle()
+                    wait(host.card.isVisible)
+                    assert not host.card.isActive() and win32gui.GetForegroundWindow() == hwnd
                 chord = [win32con.VK_CONTROL, win32con.VK_SHIFT, win32con.VK_F8]
                 for key in chord:
                     win32api.keybd_event(key, 0, 0, 0)
@@ -315,23 +371,38 @@ def run(panel, out, spin, wait, call, remote, click):
             assert not host.state["reasons"][route], host.state["reasons"]
             question = host.composer.findChild(QObject, "gameQuestion")
             assert question.property("activeFocus")
-            QTest.keyClick(host.composer, Qt.Key.Key_B if index else Qt.Key.Key_A)
+            if index:
+                wait(lambda: host.composer.property("reveal") == 1)
+                question.setProperty("text", "Какой маркер и какой урожай?")
+            else:
+                QTest.keyClick(host.composer, Qt.Key.Key_A)
             start = time.monotonic()
             if index:
                 click(host.composer, "gameSend")
             else:
                 QTest.keyClick(host.composer, Qt.Key.Key_Return)
-            assert not host.composer.isVisible()
-            wait(lambda: host.state.get("done") or panel.dialog.get("kind") == "capture", 25)
+            assert win32gui.GetForegroundWindow() == hwnd, "Game must regain focus on submit"
+            released = round(1000 * (time.monotonic()-start))
+            assert not host.card.isVisible()
+            wait(lambda: not host.composer.isVisible())
+            try:
+                wait(lambda: host.state.get("done") or panel.dialog.get("kind") == "capture", 25)
+            except AssertionError as exc:
+                raise AssertionError((route, index, host.state["stage"], host.state["sent"])) from exc
+            assert win32gui.GetForegroundWindow() == hwnd, "Reply stole focus"
             assert panel.dialog.get("kind") != "capture"
             assert host.state["stage"] == "done", host.state.get("text")
             assert host.card.isVisible() and not host.card.isActive()
-            assert host.state["text"] == marker
+            expected = marker + (f" / {amount}" if index else "")
+            assert host.state["text"] == expected
+            assert host.card.findChild(QObject, "gameResponse").property("text") == expected
             elapsed = round(1000 * (time.monotonic()-start))
-            measurements.append(dict(provider=route, question=index, elapsed_ms=elapsed, verified=True))
-            print("G11", route, index, "marker verified in", elapsed, "ms", flush=True)
+            measurements.append(dict(provider=route, question=index, elapsed_ms=elapsed, focus_ms=released, verified=True))
+            print("G11", route, index, "marker verified in", elapsed, "ms, focus", released, "ms", flush=True)
             if index:
                 host.hide()
+                wait(lambda: not host.card.isVisible())
+    gaming("revoke", source_id=source)
     # A different window from the same PID covers every pixel of the selected one.
     cover = QWidget(
         None,

@@ -151,7 +151,13 @@ for line in sys.stdin:
             if type(params["ephemeral"]) is not bool or scenario == "bad-thread-params":
                 emit({"id": call["id"], "error": {"code": -32600, "message": "fixture-private-data"}})
                 continue
-            assert params["environments"] == [] and params["dynamicTools"] == []
+            assert params["environments"] == []
+            tools = {t["name"]: t for t in params["dynamicTools"]}
+            if tools:
+                assert scenario in ("assistant", "native-desktop") and params["ephemeral"]
+                assert all(t["type"] == "function" for t in tools.values())
+                assert set(tools) == {"gaming_list_views", "gaming_query_view",
+                                      "gaming_get_source_status", "gaming_get_overview"}
         else:
             assert params["threadId"] == thread and params["excludeTurns"]
         result = {
@@ -242,6 +248,21 @@ for line in sys.stdin:
                     code = decode(bytes(rgb.constBits()), rgb.width(), rgb.height(), rgb.bytesPerLine())
                 else:
                     (path / "assistant-input").write_text(params["input"][0]["text"], encoding="utf-8")
+                prompt = params["input"][0]["text"]
+                if "урожай" in prompt:
+                    info = json.loads(prompt.split("\n")[1])["game"]
+                    assert "corn" not in prompt and info["views"] == ["harvest"]
+                    assert "gaming_query_view" in tools and "gaming_query_view" in info["tools"]
+                    emit({"id": 920, "method": "item/tool/call", "params": dict(address,
+                        tool="gaming_query_view", callId="harvest", arguments={
+                            "source_id":info["source_id"], "snapshot_id":info["snapshot_id"],
+                            "view_id":"harvest", "limit":1})})
+                    receipt = json.loads(next(sys.stdin))
+                    assert receipt["id"] == 920 and receipt["result"]["success"]
+                    page = json.loads(receipt["result"]["contentItems"][0]["text"])
+                    cells = page["data"]["items"][0]["cells"]
+                    value = next(c["value"] for c in cells if c["field_id"] == "yield")
+                    code += " / " + str(int(value))
                 answer = code
                 event("item/started", dict(address, item={"type":"agentMessage", "id":"msg", "phase":"final_answer"}))
                 event("item/agentMessage/delta", dict(address, itemId="msg", delta=code))

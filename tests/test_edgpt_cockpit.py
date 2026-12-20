@@ -218,10 +218,12 @@ class Flight(unittest.TestCase):
         self.module.probe = SimpleNamespace(access=access)
         self.module.revision = 42
         self.module.read_cockpit = self.tracker.read
-        self.assertIsNone(assistant_context(self.module, 32, "Куда лететь?"))
-        _, text, guard = assistant_context(self.module, 31, "Куда лететь?")
-        self.assertIn("далее B", text)
-        self.assertIn("прыжков 7", text)
+        self.assertIsNone(assistant_context(self.module, 32))
+        _, text, guard = assistant_context(self.module, 31)
+        self.assertIn("edgpt_get_navigation", text["tools"])
+        self.assertIn("edgpt_get_engineering_plan", text["tools"])
+        self.assertEqual(text["source_type"], "journal")
+        self.assertNotIn("route", text)
         guard()
         access.configure(set())
         access.configure({"edgpt_game"})

@@ -32,7 +32,7 @@ Card {
         Layout.fillWidth: true
         title: "Глобальная клавиша"
         description: settings.recording ? "Ctrl или Alt и основная клавиша. Esc отменяет запись." :
-            gameAssistant.shortcutError || "Открывает строку над игрой. Повторное нажатие во время захвата отменяет запрос."
+            gameAssistant.shortcutError || "Открывает строку над игрой. Повторите сочетание, чтобы отменить запрос, вернуть скрытый ответ или уточнить видимый."
         MarvinButton {
             objectName: "gameAssistantShortcut"
             text: settings.recording ? "Нажмите сочетание…" : panel.preferences.gameAssistantKey
@@ -51,8 +51,50 @@ Card {
     }
     Txt {
         Layout.fillWidth: true
-        text: "Enter или «Отправить» передаёт вопрос, один свежий кадр выбранного окна и доступные данные игры. Сменить окно и получателя можно в строке."
+        text: "Enter или «Отправить» передаёт вопрос, один свежий кадр выбранного окна и доступные данные игры. Нажмите на знак слева для выбора окна или на имя справа для смены получателя."
         color: Theme.muted
+    }
+    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
+    Txt { text: "Карточка ответа"; strong: true; size: 17 }
+    SettingRow {
+        Layout.fillWidth: true
+        title: "Положение"
+        Choice {
+            objectName: "gameAssistantAnchor"
+            model: ["Слева сверху","Сверху по центру","Справа сверху","Слева по центру","По центру",
+                    "Справа по центру","Слева снизу","Снизу по центру","Справа снизу"]
+            currentIndex: panel.preferences.gameAssistantAnchor
+            onActivated: index => panel.preference("gameAssistantAnchor",index)
+        }
+    }
+    Repeater {
+        model: [["Масштаб","gameAssistantScale",75,150,5],["Непрозрачность фона","gameAssistantOpacity",45,100,1]]
+        RowLayout {
+            required property var modelData
+            Layout.fillWidth: true
+            Txt { Layout.fillWidth: true; text: modelData[0]; strong: true }
+            RangeControl {
+                objectName: modelData[1]
+                Layout.preferredWidth: Math.min(196,settings.width*.32)
+                from: modelData[2]; to: modelData[3]; stepSize: modelData[4]
+                value: panel.preferences[modelData[1]]
+                Accessible.name: modelData[0]
+                onMoved: panel.preference(modelData[1], Math.round(value))
+            }
+            Txt { Layout.preferredWidth: 48; text: panel.preferences[modelData[1]] + " %" }
+        }
+    }
+    SettingRow {
+        Layout.fillWidth: true
+        title: "Время показа"
+        description: "Отсчёт начинается после полного ответа и приостанавливается при наведении."
+        Choice {
+            objectName: "gameAssistantSeconds"
+            readonly property var seconds: [5,10,15,30,60,0]
+            model: seconds.map(n => n ? n + " с" : "До закрытия")
+            currentIndex: seconds.indexOf(panel.preferences.gameAssistantSeconds)
+            onActivated: index => panel.preference("gameAssistantSeconds",seconds[index])
+        }
     }
     RowLayout {
         MarvinButton { text: "Открыть строку"; onClicked: gameAssistant.open(false) }

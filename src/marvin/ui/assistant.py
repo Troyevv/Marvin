@@ -9,6 +9,7 @@ from PySide6.QtGui import QKeySequence
 from PySide6.QtQml import QQmlComponent
 
 from .flight_hotkey import parse_hotkey
+from .placement import anchor_point
 
 
 class Shortcut(QAbstractNativeEventFilter):
@@ -66,8 +67,12 @@ class AssistantHost(QObject):
         self.opening = self.running = self.hidden = self.cancelling = False
         self.submitted = False
         self.origin = None
+        self.last = None
+        self.closing = False
+        panel.preferencesChanged.connect(self.reposition)
 
     view = Property("QVariantMap", lambda s: s.state, notify=changed)
+    answer = Property("QVariantMap", lambda s: s.last or {}, notify=changed)
     availability = Property("QVariantMap", lambda s: s.reasons, notify=settingsChanged)
     shortcutError = Property(str, lambda s: s.error, notify=settingsChanged)
 
@@ -86,7 +91,7 @@ class AssistantHost(QObject):
 
     def request(self, action, callback, **fields):
         self.panel.request("game_assistant", dict(action=action, **fields), callback,
-                           key="assistant-" + action, trusted=True)
+                           key="assistant-" + action + fields.get("generation", ""), trusted=True)
 
     @Slot()
     def refresh(self):
@@ -105,54 +110,90 @@ class AssistantHost(QObject):
         self.composer, self.card = [component.createWithInitialProperties({"editing": editing})
                                    for editing in (True, False)]
 
+        self.card.heightChanged.connect(self.move_card)
+
+    def area(self):
+        if self.origin and self.origin.screen in self.panel.app.screens():
+            return self.origin.area
+        return self.panel.app.primaryScreen().availableGeometry()
+
+    def card_area(self):
+        area = self.area()
+        edge = min(42, max(8, round(area.width() * .03)), area.height() // 10)
+        return area.adjusted(edge, edge, -edge, -edge)
+
+    def move_card(self):
+        self.card.setPosition(anchor_point(self.card_area(), self.card.size(), self.panel.prefs.gameAssistantAnchor))
+
     def position(self, surface):
-        area = self.panel.app.primaryScreen().availableGeometry()
-        if self.origin:
-            area = self.origin.area
+        area = self.area()
+        if self.origin and self.origin.screen in self.panel.app.screens():
             surface.setScreen(self.origin.screen)
-        margin = 8 if area.width() <= 520 else 17
-        surface.setWidth(min(600, area.width() - 2*margin))
-        surface.setProperty("availableHeight", max(180, area.height() - 2*margin))
-        surface.setPosition(area.x() + margin, area.y() + margin)
+        if surface is self.card:
+            area = self.card_area()
+            scale = self.panel.prefs.gameAssistantScale / 100
+            surface.setWidth(min(round(407 * scale), area.width()))
+            surface.setProperty("availableHeight", min(area.height(), max(210, round(area.height()*.48))))
+            self.move_card()
+        else:
+            surface.setWidth(min(664, area.width() - 24))
+            surface.setProperty("availableHeight", area.height()-12)
+            surface.setPosition(area.x() + (area.width()-surface.width())//2,
+                                area.y() + max(6, area.height()-surface.height()-round(area.height()*.13)))
+
+    def reposition(self):
+        if self.card and self.card.isVisible():
+            self.position(self.card)
 
     @Slot()
     def toggle(self):
         if self.running:
-            if self.state["stage"] == "capture":
-                self.cancel()
-            else:
-                self.hidden = False
-                self.show_card()
+            self.cancel()
+        elif self.opening or self.closing:
+            return
         elif self.composer and self.composer.isVisible():
             self.hide()
+        elif self.card and self.card.isVisible():
+            self.open(True)
+        elif self.last and not self.state["draft"] and (
+                not self.origin or self.native.foreground() == self.origin.hwnd and self.native.same_process(self.origin)):
+            self.show_card()
         else:
-            self.open(False)
+            self.open(bool(self.state["draft"] and self.target()))
 
     @Slot(bool)
     def open(self, follow):
-        if self.opening or self.running:
+        if self.opening or self.running or self.closing:
             return
         self.opening = True
-        self.create()
-        self.card.hide()
         if self.shortcut.identifier:
             from .flight_windows import NativeDesktop
             self.native = NativeDesktop(self.panel.app)
             self.origin = self.native.game(any_process=True)
+        self.create()
+        self.card.hide()
         previous = self.target()
         def received(data):
             self.opening = False
+            if self.origin and (self.native.foreground() != self.origin.hwnd
+                                or not self.native.same_process(self.origin)):
+                return  # Do not activate over an application selected during the IPC round trip.
             choices = [w for w in data.get("windows", []) if not self.panel.desktop_filter
                        or w["id"] == self.panel.desktop_filter]
             index = next((i for i, w in enumerate(choices) if follow and w["id"] == previous),
                          -1 if follow or not choices or not choices[0]["active"] else 0)
             same = index >= 0 and choices[index]["id"] == previous
-            if not same and not follow:
-                self.state.update(draft="", route=self.panel.prefs.gameAssistantRoute)
-            self.state.update(data, windows=choices, index=index, stage="edit",
+            if not follow:
+                self.last = None
+                self.state.update(draft="" if not same else self.state["draft"],
+                                  route=self.panel.prefs.gameAssistantRoute)
+            elif not same:
+                self.last = None
+            self.state.update(data, windows=choices, index=index, stage="edit", done=False,
                               conversation=same and data.get("conversation", False),
                               warning=data.get("error", ""))
             self.changed.emit()
+            self.composer.setFlag(Qt.WindowType.WindowTransparentForInput, False)
             self.position(self.composer)
             self.composer.show()
             self.composer.requestActivate()
@@ -165,6 +206,7 @@ class AssistantHost(QObject):
 
     @Slot()
     def reset(self):
+        self.last = None
         self.state["conversation"] = False
         self.changed.emit()
         if self.state.get("generation"):
@@ -182,19 +224,33 @@ class AssistantHost(QObject):
     def draft(self, text):
         self.state["draft"] = text
 
+    def dismiss_input(self):
+        # Release keyboard and pointer before the first exit frame. No nested event loop.
+        self.closing = True
+        if self.origin:
+            self.native.restore(self.origin, self.composer, any_process=True)
+        self.composer.setFlag(Qt.WindowType.WindowTransparentForInput, True)
+        self.composer.dismiss()
+
     @Slot()
     def hide(self):
         self.hidden = True
-        if self.origin and self.composer.isVisible():
-            self.native.restore(self.origin, self.composer, any_process=True)
-        self.composer.hide()
-        self.card.hide()
+        if self.composer.isVisible() and not self.closing:
+            self.dismiss_input()
+        if self.card.isVisible():
+            self.card.dismiss()
+
+    @Slot()
+    def dismissed(self):
+        self.closing = False
+        if self.running and not self.submitted:
+            QTimer.singleShot(0, self.after_hide)
 
     @Slot(str)
     def submit(self, text):
         text = text.strip()
         route = self.state["route"]
-        if (self.running or not self.composer.isVisible() or not text or not self.target()
+        if (self.running or self.closing or not self.composer.isVisible() or not text or not self.target()
                 or self.state["reasons"].get(route) or route == "dot" and len(text) > 500):
             return
         if self.panel.desktop_filter and self.panel.desktop_filter != self.target():
@@ -204,10 +260,10 @@ class AssistantHost(QObject):
         self.running = True
         self.state.update(draft=text, question=text, stage="capture", done=False, sent=False,
                           text="", details="", stamp="", revision=0)
-        self.hide()
+        self.last = None
         self.hidden = self.cancelling = self.submitted = False
         self.changed.emit()
-        QTimer.singleShot(0, self.after_hide)
+        self.dismiss_input()
 
     def after_hide(self):
         if self.composer.isVisible() or self.card.isVisible() or self.cancelling:
@@ -220,7 +276,7 @@ class AssistantHost(QObject):
         self.submitted = True
         self.update_turn(data)
         if self.running and self.cancelling:
-            self.cancel()
+            self.stop_turn()
 
     def show_card(self):
         self.position(self.card)
@@ -237,9 +293,14 @@ class AssistantHost(QObject):
         self.running = not data.get("done")
         if data.get("stage") == "done":
             self.state.update(draft="", conversation=True)
-        self.changed.emit()
-        if not self.hidden and self.state["stage"] != "capture" and not self.card.isVisible():
-            self.show_card()
+        # Sol may have actual answer text before completion. Transport stages are silent.
+        if not self.running or (data.get("stage") == "stream" and data.get("text", "").strip()):
+            self.last = {key: self.state.get(key) for key in (
+                "stage", "text", "route", "question", "details", "sent", "stamp", "done")}
+            self.last["window"] = self.state["windows"][self.state["index"]]["name"]
+            self.changed.emit()
+            if not self.hidden and not self.card.isVisible():
+                self.show_card()
         if self.running:
             QTimer.singleShot(16 if data.get("stage") == "stream" else 0, self.watch)
 
@@ -250,14 +311,24 @@ class AssistantHost(QObject):
 
     @Slot()
     def cancel(self):
+        if not self.running or self.cancelling:
+            return
         self.cancelling = True
-        if self.running and self.submitted:
-            self.request("cancel", self.update_turn, generation=self.state["generation"])
+        if self.submitted:
+            self.stop_turn()
+
+    def stop_turn(self):
+        # The outstanding watch receives the terminal revision, even on cancellation.
+        self.request("cancel", None, generation=self.state["generation"])
 
     def close(self):
         self.panel.app.removeNativeEventFilter(self.shortcut)
         self.shortcut.close()
         if self.composer:
-            self.hide()
+            self.running = False
+            if self.origin and self.composer.isVisible():
+                self.native.restore(self.origin, self.composer, any_process=True)
+            self.composer.hide()
+            self.card.hide()
             self.composer.deleteLater()
             self.card.deleteLater()

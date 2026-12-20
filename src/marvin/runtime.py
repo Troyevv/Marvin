@@ -1322,7 +1322,7 @@ async def run(profile, headless, port):
         management.dot, management.requests = dot, requests
         from .desktop.assistant import Assistant
         management.assistant = windows.desktop.assistant = Assistant(
-            windows.desktop, registry.modules, requests
+            windows.desktop, registry.modules, requests, gateway
         )
         stack.push_async_callback(management.assistant.close)
         management.catalogue.bind(stores["core"], gateway, management.switch_mode)

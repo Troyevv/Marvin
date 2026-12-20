@@ -710,7 +710,14 @@ def launch(profile, port):
                                        "native-desktop", str(profile), *args, **kwargs)
                 return await spawn(binary, *args, **kwargs)
 
+            from test_gaming import synthetic
             from desktop_windows import dot_peer
+            # The disposable Qt game runs under the test interpreter. Bind only this
+            # isolated profile to it, using the existing declarative Gaming adapter.
+            profiles = profile / "gaming-profiles"
+            profiles.mkdir(exist_ok=True)
+            spec = synthetic() | {"binaries": [Path(sys.executable).name]}
+            (profiles / "synthetic.json").write_text(json.dumps(spec), encoding="utf-8")
             with (dot_peer(port), patch("marvin.codex.app_server.AppServer.locate", return_value=sys.executable),
                   patch("marvin.codex.app_server.elevated", return_value=False),
                   patch("asyncio.create_subprocess_exec", peer)):
@@ -749,7 +756,9 @@ if __name__ == "__main__":
             ELITE_JOURNAL_DIR=str(Path(tmp) / "Journal"),
         )
         phase("runtime.enter")
-        launch(Path(tmp), port)
+        with tempfile.TemporaryDirectory() as saves:
+            os.environ["MARVIN_FIXTURE_SAVES"] = str(Path(saves).resolve(strict=True))
+            launch(Path(tmp), port)
         phase("runtime.return")
     if not (dest / "verified.txt").exists():
         raise SystemExit(
