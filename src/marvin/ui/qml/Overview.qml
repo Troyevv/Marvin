@@ -62,7 +62,7 @@ ColumnLayout {
                             index === 1 ? (count ? "В работе" : "Свободно") : (count ? "Нужно решение" : "Нет запросов")
                 accent: index === 2 ? Theme.amber : Theme.blue
                 highlighted: index > 0 && count > 0
-                onClicked: index === 2 ? overview.openDot(0,true) : shell.go(modelData,"",1)
+                onClicked: index === 2 ? overview.openDot(0,true) : shell.go(modelData, "", index === 1 ? 1 : 0)
             }
         }
     }

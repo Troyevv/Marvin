@@ -245,7 +245,8 @@ class GamingRequest(Model):
     folder: str = Field("", max_length=1024, repr=False)
     enabled: bool | None = None
     budget: dict[str, int] | None = None
-    group: int = Field(0, ge=0, le=10000)
+    catalog_revision: str = Field("", max_length=32)
+    catalog_offset: int = Field(0, ge=0)
     tab: int = Field(0, ge=0, le=2)
     page: int = Field(0, ge=0, le=7500)
     search: str = Field("", max_length=128)

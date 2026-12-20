@@ -631,14 +631,40 @@ class RuntimePanel(QObject):
         self.queue = [row for row in self.queue if not row[-1].cancelled]
         self.dispatch_queue()
 
+    @Slot(str, result=QUrl)
+    def gamingFolderUrl(self, folder):
+        return QUrl.fromLocalFile(folder)
+
     @Slot(str, "QVariantMap", result=str)
     def gamingRequest(self, action, fields):
         ticket = uuid4().hex
         if fields.get("folder", "").startswith("file:"):
             fields["folder"] = QUrl(fields["folder"]).toLocalFile()
-        self.request("gaming", dict(fields, action=action),
-                     lambda data: self.gamingResult.emit(ticket, data),
-                     key="gaming-" + ticket, trusted=True)
+        self.gaming_ticket = ticket
+        result = {}
+
+        def receive(data):
+            if self.gaming_ticket != ticket:
+                return
+            if data.get("error"):
+                self.gamingResult.emit(ticket, data)
+                return
+            if result:
+                if data["catalog_revision"] != result["catalog_revision"]:
+                    # Never display a mix of two scans. The normal read timer
+                    # will reconcile the new catalogue.
+                    self.gamingResult.emit(ticket, {"error": "Список игр изменился. Обновляем…"})
+                    return
+                result["items"].extend(data["items"])
+            else:
+                result.update(data)
+            if "items" in result and len(result["items"]) < result["total"]:
+                self.request("gaming", dict(action="read", catalog_offset=len(result["items"])),
+                             receive, key="gaming-" + ticket, trusted=True)
+                return
+            self.gamingResult.emit(ticket, result)
+
+        self.request("gaming", dict(fields, action=action), receive, key="gaming-" + ticket, trusted=True)
         return ticket
 
     @Slot(str, str, "QVariantMap")

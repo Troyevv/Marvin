@@ -56,6 +56,8 @@ class Gaming(Module):
         self.games, self.live = {}, set()
         self.manual = {k: Path(v) for k, v in self.repo.execute("SELECT game,root FROM installations")}
         self.proposals = {}
+        self.catalog_revision = uuid4().hex
+        self.catalog_cards = None
         self.cursors.clear()
         if self.jobs:
             self.jobs.cancel_provider(JOB)
@@ -126,6 +128,9 @@ class Gaming(Module):
         suggestions = {k: discovery.roots(p) for k, p in self.profiles.items()}
         with self.lock:
             if self.state == "running" and self.profiles is profiles and self.manual == manual:
+                if games != self.games or suggestions != self.proposals:
+                    self.catalog_revision = uuid4().hex
+                    self.catalog_cards = None
                 self.games, self.live, self.proposals = games, live, suggestions
 
     async def observe(self):

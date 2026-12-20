@@ -3,7 +3,7 @@
 from marvin.system.file_scope import FileScope
 from . import models as m
 from .imports import Budget, effective
-from .read import filtered, games, status
+from .read import capabilities, filtered, status
 
 
 def configure(service, cmd):
@@ -72,35 +72,57 @@ def configure(service, cmd):
     return {}
 
 
+def game_card(service, game):
+    key = game["game_id"]
+    profile = service.profiles.get(key)
+    installed = game["installed"]
+    # A shipped adapter is not evidence that the game is on this PC.
+    folder = bool(service.proposals.get(key))
+    card = dict(
+        game,
+        detected=installed or game["running"] or folder,
+        profile_state="available" if profile else "missing",
+    )
+    app = profile.app_id if profile else key.removeprefix("steam:")
+    if installed and str(app).isdigit():
+        card["cover"] = f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app}/header.jpg"
+    return card
+
+
 def command(service, cmd):
     generation = service.authorize()
     if cmd.action != "read":
         return configure(service, cmd)
-    catalogue = games(service)
-    offset = cmd.group * 3
-    items = catalogue[offset : offset + 3]
-    for item in items:
-        key = item["game_id"]
-        app = service.profiles[key].app_id if key in service.profiles else key.removeprefix("steam:")
-        if item["installed"] and str(app).isdigit():
-            item["cover"] = (
-                f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app}/header.jpg"
+    reply = dict(catalog_revision=service.catalog_revision)
+    game = service.games.get(cmd.game_id)
+    if cmd.catalog_offset or not game or cmd.catalog_revision != service.catalog_revision:
+        if service.catalog_cards is None:
+            service.catalog_cards = sorted(
+                (game_card(service, row) for row in service.games.values()),
+                key=lambda c: (
+                    not c["running"],
+                    c["profile_state"] != "available",
+                    not c["detected"],
+                    c["title"].casefold(),
+                    c["game_id"],
+                ),
             )
-    game = next((g for g in catalogue if g["game_id"] == cmd.game_id), None)
-    if not game and items:
-        game = items[0]
-    reply = dict(
-        items=items,
-        total=len(catalogue),
-        game=game,
-        running=[g["title"] for g in catalogue if g["running"]][:5],
-        invalid_profiles=len(service.errors),
-    )
+        cards = service.catalog_cards
+        # The panel assembles one catalogue. Keep each authenticated IPC frame
+        # under its existing limit, even with multi-byte Steam titles.
+        start = cmd.catalog_offset
+        reply.update(items=cards[start : start + 80], total=len(cards))
+        if start:
+            return reply
+        if not game and cards:
+            game = service.games[cards[0]["game_id"]]
+    reply.update(game=game_card(service, game) if game else None, invalid_profiles=len(service.errors))
     if not game:
         return reply
     key = game["game_id"]
     reply["folders"] = service.proposals.get(key, [])[:16]
     sources = [s for s in service.sources.values() if s.profile.game_id == key]
+    reply["game"]["capabilities"] = capabilities(bool(sources), key in service.profiles)
     reply["sources"] = [dict(id=s.id, folder=str(s.root)) for s in sources]
     if not sources:
         return reply

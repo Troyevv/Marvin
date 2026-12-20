@@ -2,6 +2,7 @@ import QtQuick
 
 Item {
     id: artwork
+    property string fallbackGlyph: "media-games"
     property string url: ""
     property var large: []
     property var asset: ({})
@@ -92,7 +93,7 @@ Item {
         visible: !painting.ready
         anchors.centerIn: parent
         anchors.horizontalCenterOffset: artwork.shade ? parent.width * .28 : 0
-        symbol: "media-games"
+        symbol: artwork.fallbackGlyph
         width: artwork.hero ? 80 : 24
         height: width
         color: Theme.blue

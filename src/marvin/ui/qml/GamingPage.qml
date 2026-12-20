@@ -15,7 +15,9 @@ ColumnLayout {
     readonly property bool allowed: running && panel.grants.some(g => g.name === "gaming_read" && g.enabled)
     readonly property bool shown: visible && Window.window?.visible && Window.window.visibility !== Window.Minimized
     property int tab: 0
-    property int group: 0
+    property var catalog: []
+    readonly property var liveGames: catalog.filter(g => g.running)
+    property string catalogRevision: ""
     property int currentPage: 0
     property int record: -1
     property string gameId: ""
@@ -70,6 +72,20 @@ ColumnLayout {
         if (typeof v === "boolean") return v ? "Да" : "Нет"
         return typeof v === "number" ? v.toLocaleString(Qt.locale("ru_RU"), "f", 0) : String(v)
     }
+    function gameStatus(g) {
+        const state = g.running ? "Запущена" : g.installed ? "Установлена" :
+                      g.detected ? "Найден каталог" : "Не обнаружена"
+        return state + (g.profile_state === "available" ? " · Есть профиль" : " · Без профиля")
+    }
+    function chooseFolder(installation) {
+        if (!allowed || !supported || picker.visible) return
+        picker.installation = installation
+        picker.gameId = gameId
+        const suggestion = installation ? "" : dataSet.folders?.[0] || dataSet.folder || ""
+        picker.currentFolder = panel.gamingFolderUrl(suggestion)
+        notice = ""
+        picker.open()
+    }
     function issue(verb, extra) {
         if (!allowed || (ticket && action !== "read")) return
         action = verb
@@ -78,7 +94,7 @@ ColumnLayout {
     }
     function refresh() {
         if (!shown || !allowed) return
-        issue("read", {group:group, tab:tab, view_id:viewId, page:currentPage, search:search.text,
+        issue("read", {catalog_revision:catalogRevision, tab:tab, view_id:viewId, page:currentPage, search:search.text,
                        snapshot_id:tab === 1 ? pinned : "", condition:filterBy})
     }
     function resetRows() {
@@ -89,6 +105,7 @@ ColumnLayout {
         search.clear()
     }
     function selectGame(key, sid) {
+        if (ticket && action !== "read") return
         gameId = key
         sourceId = sid || ""
         dataSet = {}
@@ -125,6 +142,10 @@ ColumnLayout {
     }
     onAllowedChanged: {
         if (!allowed) {
+            picker.close()
+            gameSearch.clear()
+            catalog = []
+            catalogRevision = ""
             dataSet = {}
             ticket = ""
             notice = ""
@@ -156,6 +177,11 @@ ColumnLayout {
                 return
             }
             if (page.action === "read") {
+                if (result.items) {
+                    page.catalog = result.items
+                    page.catalogRevision = result.catalog_revision || ""
+                    delete result.items
+                }
                 if (JSON.stringify(page.dataSet) !== JSON.stringify(result))
                     page.dataSet = result
                 page.gameId = result.game?.game_id || ""
@@ -167,7 +193,7 @@ ColumnLayout {
                 return
             }
             page.warning = false
-            page.notice = ({budget: "Бюджет сохранён для следующего импорта.", allow:"Каталог разрешён.",
+            page.notice = ({budget: "Бюджет сохранён для следующего импорта.", allow:"Чтение сохранений разрешено.",
                 revoke:"Доступ отозван.", cancel:"Запрошена отмена.", install:"Установка проверена."})[page.action]
                 || ({unchanged:"Изменений файлов нет", waiting_for_save:"Ожидание сохранения",
                      queued:"Импорт в очереди", already_running:"Задание выполняется", deferred:"Обработка отложена"})[result.disposition] || ""
@@ -200,11 +226,11 @@ ColumnLayout {
         Layout.fillWidth: true
         columns: page.narrow ? 1 : 2
         RowLayout {
-            Tile { glyph: "gaming"; implicitWidth: 34; implicitHeight: 34 }
+            Tile { glyph: page.mod.icon || "gaming"; implicitWidth: 34; implicitHeight: 34 }
             Title { text: "Marvin Gaming"; size: page.narrow ? 20 : 25 }
         }
         Note { Layout.alignment: Qt.AlignRight; horizontalAlignment: Text.AlignRight
-            text: page.dataSet.running?.length ? "Активная игра · " + page.dataSet.running.join(", ") : "" }
+            text: page.liveGames.length ? "Запущено " + page.liveGames.length + " · " + page.liveGames.slice(0,5).map(g=>g.title).join(", ") : "" }
     }
     Box {
         visible: !page.allowed
@@ -230,73 +256,133 @@ ColumnLayout {
             }
         }
     }
-    Note { visible: !!page.notice; text: page.notice; color: page.warning ? Theme.danger : Theme.green }
     Note { visible: !!page.dataSet.invalid_profiles; color: Theme.amber
         text: "Не удалось загрузить профили (" + (page.dataSet.invalid_profiles || 0) + "). Проверьте версию и формат." }
-    RowLayout {
+    GridLayout {
         visible: page.allowed
         Layout.fillWidth: true
-        Title { text: page.dataSet.items ? "Обнаруженные игры" : "Получаем список игр…" }
-        Action { visible: page.group > 0; text: "Назад"; onClicked: { page.group--; page.selectGame("") } }
-        Action { visible: page.dataSet.total > (page.group+1)*3; text:"Ещё"; onClicked: { page.group++; page.selectGame("") } }
+        columns: page.narrow ? 1 : 2
+        columnSpacing: 12
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 2
+            Title { text: "Каталог игр"; size: 17 }
+            Note {
+                objectName: "gamingCatalogStatus"
+                text: !page.catalogRevision ? "Получаем список игр…" :
+                      "Поддерживается " + page.catalog.filter(g=>g.profile_state === "available").length +
+                      "  ·  Обнаружено " + page.catalog.filter(g=>g.detected).length +
+                      "  ·  Установлено " + page.catalog.filter(g=>g.installed).length
+            }
+        }
+        Entry {
+            id: gameSearch
+            objectName: "gamingCatalogSearch"
+            Layout.fillWidth: true; Layout.minimumWidth: 0
+            Layout.maximumWidth: page.narrow ? Infinity : 320
+            placeholderText: "Поиск по названию или коду игры"
+            Accessible.name: placeholderText
+            maximumLength: 128
+            leftPadding: 35; rightPadding: 34
+            Glyph { symbol:"magnifying-glass"; x:10; anchors.verticalCenter:parent.verticalCenter; width:17; height:17 }
+            Action {
+                anchors.right: parent.right; anchors.rightMargin: 5; anchors.verticalCenter: parent.verticalCenter
+                visible: !!gameSearch.text; variant: "link"; glyph: "x"; hint: "Очистить поиск"
+                onClicked: { gameSearch.clear(); gameSearch.forceActiveFocus() }
+            }
+            onTextChanged: gameGrid.positionViewAtBeginning()
+            Keys.onEscapePressed: clear()
+            onAccepted: if (gameGrid.count) page.selectGame(gameGrid.model[0].game_id)
+            Keys.onDownPressed: if (gameGrid.count) { gameGrid.currentIndex = 0; gameGrid.forceActiveFocus() }
+        }
     }
-    GridLayout {
-        Layout.fillWidth: true
-        columns: page.narrow ? 1 : 3
-        columnSpacing: 7; rowSpacing: 5
-        uniformCellWidths: true
-        Repeater {
-            model: page.dataSet.items || []
-            Button {
-                id: gameButton
-                required property var modelData
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                implicitHeight: Math.max(page.narrow ? 44 : 56, gameInfo.implicitHeight+12)
-                hoverEnabled: true
-                Accessible.name: modelData.title
-                checked: modelData.game_id === page.gameId
-                onClicked: page.selectGame(modelData.game_id)
-                background: Rectangle {
-                    radius: 6
-                    color: gameButton.down ? Theme.pressed : gameButton.hovered ? Theme.hover : gameButton.checked ? Theme.selected : Theme.surface
-                    border.color: gameButton.checked || gameButton.visualFocus ? Theme.blue : Theme.border
-                    border.width: gameButton.visualFocus ? 2 : 1
-                    Behavior on color { ColorAnimation { duration: Theme.motion(gameButton) } }
-                }
-                contentItem: RowLayout {
-                    spacing: 8
-                    Rectangle {
-                        Layout.preferredWidth: 52; Layout.preferredHeight: 31
-                        radius: 4; color: Theme.raised
-                        SteamCover { anchors.fill: parent; url: gameButton.modelData.cover || "" }
+    Note { visible: page.allowed && !!page.catalogRevision && !gameGrid.count
+        text: gameSearch.text ? "Ничего не найдено. Измените запрос." : "Нет игр для отображения" }
+    GridView {
+        id: gameGrid
+        objectName: "gamingCatalog"
+        visible: page.allowed && count > 0
+        Layout.fillWidth: true; Layout.minimumWidth: 0
+        readonly property int columns: Math.max(1, Math.floor((width - 12) / 244))
+        cellWidth: Math.floor((width - 12) / columns)
+        cellHeight: 76
+        Layout.preferredHeight: Math.min(page.narrow ? 2 : 3, Math.ceil(count / columns)) * cellHeight
+        clip: true
+        reuseItems: true
+        boundsBehavior: Flickable.StopAtBounds
+        keyNavigationEnabled: true
+        activeFocusOnTab: true
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        model: {
+            const query = gameSearch.text.trim().toLowerCase()
+            return query ? page.catalog.filter(g => (g.title+" "+g.game_id).toLowerCase().includes(query)) : page.catalog
+        }
+        Keys.onReturnPressed: if (currentItem) page.selectGame(currentItem.modelData.game_id)
+        Keys.onSpacePressed: if (currentItem) page.selectGame(currentItem.modelData.game_id)
+        delegate: Button {
+            id: gameButton
+            required property var modelData
+            required property int index
+            objectName: "gamingGame-" + modelData.game_id
+            width: gameGrid.cellWidth - 6; height: gameGrid.cellHeight - 6
+            padding: 8
+            hoverEnabled: true
+            focusPolicy: Qt.ClickFocus
+            Accessible.name: modelData.title + ", " + statusLabel.text
+            checked: modelData.game_id === page.gameId
+            onClicked: { gameGrid.currentIndex = index; page.selectGame(modelData.game_id) }
+            background: Rectangle {
+                radius: 7
+                color: gameButton.down ? Theme.pressed : gameButton.hovered ? Theme.hover : gameButton.checked ? Theme.selected : Theme.surface
+                border.color: gameButton.checked || gameButton.activeFocus ? Theme.blue : Theme.border
+                border.width: gameButton.activeFocus ? 2 : 1
+                Behavior on color { ColorAnimation { duration: Theme.motion(gameButton) } }
+            }
+            contentItem: RowLayout {
+                spacing: 9
+                Rectangle {
+                    Layout.preferredWidth: 46; Layout.preferredHeight: 32
+                    radius: 5; color: Theme.raised
+                    SteamCover {
+                        anchors.fill: parent
+                        url: gameButton.modelData.cover || ""
+                        fallbackGlyph: page.mod.icon || "gaming"
                     }
-                    ColumnLayout {
-                        id: gameInfo
-                        spacing: 2; Layout.fillWidth: true
-                        Title { text: gameButton.modelData.title; size: 13 }
-                        Note { text: gameButton.modelData.running ? "Запущена" : !gameButton.modelData.installed ? "Профиль доступен" :
-                                gameButton.modelData.profile_state === "missing" ? "Обнаружена · без профиля" : "Установлена"
-                            size: 11; color: gameButton.modelData.running ? Theme.green : Theme.muted }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
+                    Title { text: gameButton.modelData.title; size: 13; Layout.minimumWidth: 0
+                        maximumLineCount: 2; elide: Text.ElideRight }
+                    Note {
+                        id: statusLabel
+                        Layout.minimumWidth: 0
+                        text: page.gameStatus(gameButton.modelData)
+                        size: 11; wrapMode: Text.NoWrap; elide: Text.ElideRight
+                        color: gameButton.modelData.running ? Theme.green : Theme.muted
                     }
                 }
             }
+            ToolTip.visible: hovered && (statusLabel.truncated || modelData.title.length > 35)
+            ToolTip.text: modelData.title + " · " + statusLabel.text
+            ToolTip.delay: 500
         }
     }
+    Note { visible: !!page.notice; text: page.notice; color: page.warning ? Theme.danger : Theme.green }
     Box {
         visible: !!page.game.game_id
         GridLayout {
             columns: page.narrow ? 1 : 2; Layout.fillWidth: true
             ColumnLayout {
                 Layout.fillWidth: true; spacing: 2
-                Note { text: "Источник данных"; size: 11 }
-                Title { text: page.source.label || (page.supported ? "Сохранения " + page.game.title : "Профиль не подключён"); size: 14 }
+                Note { text: page.gameStatus(page.game); size: 11 }
+                Title { text: page.source.label || (page.supported ? "Сохранения " + page.game.title : page.game.title || ""); size: 14 }
             }
             Action {
+                objectName: "gamingSourceAction"
                 visible: page.supported
                 selected: !page.connected
-                text: !page.connected ? "Разрешить доступ" : page.activeJob ? "Отменить" : "Проверить обновление"
-                onClicked: !page.connected ? page.switchTab(2) : page.issue(page.activeJob ? "cancel":"refresh")
+                text: page.ticket && page.action === "allow" ? "Проверка папки…" : !page.connected ? "Разрешить доступ" : page.activeJob ? "Отменить" : "Проверить обновление"
+                onClicked: !page.connected ? page.chooseFolder(false) : page.issue(page.activeJob ? "cancel":"refresh")
             }
         }
         Choice {
@@ -357,7 +443,7 @@ ColumnLayout {
         }
         Note {
             visible: !page.hasData
-            text: !page.supported ? "Установка обнаружена. Для чтения сохранений нужен профиль с поддерживаемым декодером." :
+            text: !page.supported ? "Для чтения сохранений нужен профиль с поддерживаемым декодером." :
                 !page.connected ? "Разрешите каталог сохранений один раз, чтобы Marvin мог обновлять снимок автоматически." :
                 page.source.state === "error" ? "Снимок не создан. После устранения причины нажмите «Проверить обновление»." :
                 "После первого успешного импорта здесь появятся показатели игры."
@@ -522,17 +608,24 @@ ColumnLayout {
     }
     FolderDialog {
         id: picker
+        objectName: "gamingFolderDialog"
         property bool installation: false
-        title: installation ? "Папка установленной игры" : "Разрешить чтение сохранений в каталоге"
-        onAccepted: page.issue(installation ? "install":"allow", {folder:selectedFolder.toString()})
+        property string gameId: ""
+        title: (installation ? "Папка игры · " : "Разрешить чтение сохранений · ") + (page.game.title || "")
+        acceptLabel: installation ? "Выбрать" : "Разрешить чтение"
+        onAccepted: {
+            if (!page.allowed || gameId !== page.gameId || !selectedFolder.toString()) return
+            page.issue(installation ? "install" : "allow", {folder:selectedFolder.toString()})
+        }
+        onRejected: if (page.allowed) { page.warning = false; page.notice = "Выбор папки отменён." }
     }
     Box {
         visible: page.tab === 2 && !!page.game.game_id
         Title { text: "Источники"; size: 20 }
         SettingRow {
             Layout.fillWidth: true; title:"Обнаружение игры"; titleSize: 14; descriptionSize: 12
-            description: page.game.running ? "Запущена" : page.game.installed ? "Установлена" : "Установка не найдена"
-            Action { visible: page.supported; text:"Указать папку игры"; onClicked: { picker.installation = true; picker.open() } }
+            description: page.gameStatus(page.game)
+            Action { visible: page.supported; text:"Указать папку игры"; onClicked: page.chooseFolder(true) }
         }
         Rule {}
         Title { text: "Каталог сохранений"; size: 14 }
@@ -543,19 +636,19 @@ ColumnLayout {
                 required property string modelData
                 Layout.fillWidth: true; columns: page.narrow ? 1 : 2
                 Note { text: modelData }
-                Action { text:"Разрешить доступ"; selected: true; onClicked: page.issue("allow",{folder:modelData}) }
+                Action { objectName:"gamingAllowSuggested"; text:"Разрешить доступ"; selected: true; onClicked: page.issue("allow",{folder:modelData}) }
             }
         }
         Flow {
             Layout.fillWidth: true; spacing: 6
             Action { visible: page.supported; text: page.connected ? "Добавить каталог" : "Выбрать каталог"
-                onClicked: { picker.installation = false; picker.open() } }
-            Action { visible: page.connected; variant:"danger"; text: "Отозвать доступ"; onClicked: page.confirming = true }
+                onClicked: page.chooseFolder(false) }
+            Action { objectName:"gamingRevoke"; visible: page.connected; variant:"danger"; text: "Отозвать доступ"; onClicked: page.confirming = true }
         }
         Note { visible: page.confirming; text:"Остановить импорт и удалить снимки этого каталога из Marvin? Сохранения игры останутся на месте." }
         RowLayout {
             visible: page.confirming
-            Action { text:"Отозвать"; variant:"danger"; onClicked: page.issue("revoke") }
+            Action { objectName:"gamingConfirmRevoke"; text:"Отозвать"; variant:"danger"; onClicked: page.issue("revoke") }
             Action { text:"Не отзывать"; onClicked: page.confirming = false }
         }
         ColumnLayout {

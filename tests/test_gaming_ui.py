@@ -1,6 +1,8 @@
-"""Both product themes in the asynchronous Main loader, isolated synthetic transport."""
+"""Both product themes in the asynchronous Main loader, local IPC and synthetic saves."""
 
+import asyncio
 import io
+import multiprocessing as mp
 import json
 import os
 from pathlib import Path
@@ -24,11 +26,285 @@ from marvin.mcp.access import LocalAccess
 from marvin.ui.panel import RuntimePanel
 
 
+def gaming_runtime(profile, access, pipe):
+    # As in production, the Qt IPC listener and panel must have independent interpreters.
+    from PySide6.QtCore import QCoreApplication
+
+    _app = QCoreApplication.instance() or QCoreApplication([])
+    asyncio.run(serve_gaming(profile, access, pipe))
+
+
+async def serve_gaming(profile, access, pipe):
+    from marvin.core import ipc
+    from marvin.core.jobs import Jobs
+    from marvin.core.modules import EventBus, Registry
+    from marvin.core.storage import Store
+    from marvin.ui.formatting import module_rows
+
+    stores = {name: Store(profile, name) for name in ("core", "gaming")}
+    jobs = Jobs(stores, profile)
+    registry = Registry(stores, EventBus(), access, jobs)
+    gaming = registry.modules["gaming"]
+    actions = []
+    folders = []
+
+    async def handle(command):
+        if command.op != "gaming":
+            return {}
+        if command.panel_token != "1" * 64:
+            raise ValueError("permission_denied")
+        actions.append(command.action)
+        return await asyncio.to_thread(gaming.command, command)
+
+    def discovery(profiles, manual):
+        items = {
+            key: dict(game_id=key, title=p.title, installed=False, running=False)
+            for key, p in profiles.items()
+        }
+        for i in range(215):
+            key = "steam:" + str(11000 + i)
+            items[key] = dict(game_id=key, title=f"Game {i}", installed=True, running=i == 10)
+        return items, set()
+
+    def roots(profile):
+        return folders.copy() if profile.game_id == "eu4" else []
+
+    await jobs.start()
+    server = ipc.Server(profile, handle)
+    server.start()
+    try:
+        with (
+            patch("marvin.gaming.discovery.discover", discovery),
+            patch("marvin.gaming.discovery.roots", roots),
+        ):
+            pipe.send(module_rows([m.health() for m in registry.modules.values()]))
+            while (step := await asyncio.to_thread(pipe.recv)) is not None:
+                if step == "enable":
+                    await registry.change("gaming", True)
+                    pipe.send(
+                        (
+                            module_rows([m.health() for m in registry.modules.values()]),
+                            len(gaming.profiles) + 215,
+                        )
+                    )
+                elif step == "state":
+                    pipe.send((len(gaming.sources), actions))
+                else:
+                    folders.append(str(step))
+                    await asyncio.to_thread(gaming.discover)
+                    pipe.send(True)
+    finally:
+        await server.close()
+        await registry.change("gaming", False)
+        await jobs.stop()
+        for store in stores.values():
+            store.close()
+
+
 class GamingUI(unittest.TestCase):
+    def verify_access(self, theme):
+        from PySide6.QtCore import QUrl
+        from test_gaming import paradox_saves
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve(strict=True)
+        profile = root / "marvin"
+        profile.mkdir()
+        access = LocalAccess(profile)
+        ctx = mp.get_context("spawn")
+        pipe, child = ctx.Pipe()
+        runtime = ctx.Process(target=gaming_runtime, args=(profile, access, child))
+        runtime.start()
+        child.close()
+
+        def end():
+            if runtime.is_alive():
+                pipe.send(None)
+            runtime.join(10)
+            if runtime.is_alive():
+                runtime.terminate()
+                runtime.join()
+            pipe.close()
+            self.assertEqual(runtime.exitcode, 0)
+
+        self.addCleanup(end)
+
+        def receive(step=None):
+            if step is not None:
+                pipe.send(step)
+            self.assertTrue(pipe.poll(15), step)
+            return pipe.recv()
+
+        modules = receive()
+        panel = RuntimePanel(Mock(), access, profile, Mock(), Mock(), "1" * 64)
+        self.addCleanup(panel.close)
+        panel.timer.stop()
+        window = panel.window
+
+        def update():
+            panel.snapshot["modules"] = modules
+            panel.changed.emit()
+            panel.sync_grants(blocking=True)
+
+        def query(expr):
+            q = QQmlExpression(qmlContext(window), window, expr)
+            value, _ = q.evaluate()
+            self.assertFalse(q.hasError(), q.error().toString())
+            return value
+
+        def wait(predicate, label):
+            deadline = time.monotonic() + 12
+            while not predicate():
+                if time.monotonic() >= deadline:
+                    self.fail((label, window.property("page"), query("mainLoader.item?.notice")))
+                QTest.qWait(8)
+
+        def visual(name, item=None):
+            item = item or window.contentItem()
+            if item.objectName() == name and item.isVisible():
+                return item
+            for child in item.childItems():
+                if child.isVisible() and (result := visual(name, child)) is not None:
+                    return result
+
+        def click(name):
+            wait(lambda: visual(name), name)
+            QTest.qWait(40)
+            control = visual(name)
+            scroll = visual("pageScroll")
+            if scroll and not name.startswith("nav-") and "-option-" not in name:
+                point = control.mapToItem(scroll, 0, 0)
+                if point.y() < 0 or point.y() + control.height() > scroll.height():
+                    scroll.setProperty(
+                        "contentY",
+                        min(
+                            scroll.property("contentHeight") - scroll.height(),
+                            scroll.property("contentY") + point.y() - 15,
+                        ),
+                    )
+                    QTest.qWait(40)
+            center = control.mapToScene(control.boundingRect().center()).toPoint()
+            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, center)
+            QTest.qWait(30)
+
+        update()
+        window.setProperty("firstExposure", False)
+        window.setProperty("booting", False)
+        panel.preference("animations", False)
+        window.resize(1150, 850)
+        window.show()
+        window.requestActivate()
+        panel.preference("assistant", theme)
+        self.assertEqual(panel.prefs.assistant, theme)
+        QTest.qWait(120)
+        window.go("overview", "", 0)
+        click("overview-modules")
+        wait(lambda: query("mainLoader.item?.shown !== undefined"), "overview catalogue")
+        first = query("mainLoader.item.shown.map(m=>m.name).join(',')")
+        self.assertIn("gaming", first.split(","))
+        click("nav-overview")
+        wait(lambda: visual("overview-modules"), "return")
+        click("nav-modules")
+        wait(lambda: query("mainLoader.item?.shown !== undefined"), "sidebar catalogue")
+        self.assertEqual(first, query("mainLoader.item.shown.map(m=>m.name).join(',')"))
+        self.assertEqual(query("shell.modules.find(m=>m.name==='gaming').icon"), "gaming")
+        modules, total = receive("enable")
+        update()
+        window.go("modules", "gaming", 0)
+        wait(lambda: visual("grant-gaming_read"), "permission")
+        grant = visual("grant-gaming_read")
+        wait(lambda: grant.isEnabled() and query("mainLoader.item.shown===true"), "visible grant")
+        click("grant-gaming_read")
+        click("grant-gaming_read-option-1")
+        wait(lambda: visual("gamingCatalog"), "load catalogue")
+        wait(lambda: visual("gamingCatalog").property("count") == total, "all IPC chunks")
+        self.assertTrue(query("mainLoader.item.catalog.some(g=>g.running && g.profile_state==='missing')"))
+        self.assertTrue(
+            query("mainLoader.item.catalog.some(g=>!g.detected && g.profile_state==='available')")
+        )
+        grid = visual("gamingCatalog")
+        self.assertGreater(grid.property("contentHeight"), grid.height())
+        grid.setProperty("contentY", grid.property("contentHeight") - grid.height())
+        QTest.qWait(60)
+        self.assertTrue(grid.property("atYEnd"))
+        self.assertGreater(grid.property("contentY"), 0)
+        click("gamingCatalogSearch")
+        QTest.keyClick(window, Qt.Key_E)
+        QTest.keyClick(window, Qt.Key_U)
+        QTest.keyClick(window, Qt.Key_4)
+        wait(lambda: grid.property("count") == 1, "search")
+        click("gamingGame-eu4")
+        wait(lambda: query("mainLoader.item.game.game_id==='eu4'"), "selection")
+        click("gamingSourceAction")
+        picker = window.findChild(QObject, "gamingFolderDialog")
+        wait(lambda: picker.property("visible"), "folder dialog")
+        QTest.qWait(80)
+        picker.reject()
+        wait(lambda: not picker.property("visible"), "cancel")
+        self.assertEqual(receive("state")[0], 0)
+        folder = root / ("Сохранения #1 " + theme)
+        folder.mkdir()
+        (folder / "test.eu4").write_bytes(paradox_saves()["eu4"])
+        query("mainLoader.item.switchTab(2)")
+        click("gamingSourceAction")
+        wait(lambda: picker.property("visible"), "folder dialog on Sources")
+        QTest.qWait(80)
+        picker.setProperty("selectedFolder", QUrl.fromLocalFile(str(folder)))
+        picker.accept()
+        wait(lambda: query("mainLoader.item.hasData"), "automatic import")
+        self.assertEqual(query("mainLoader.item.dataSet.folder"), str(folder))
+        self.assertEqual(query("mainLoader.item.stats.rows[0][0]"), "1202.387")
+        count, actions = receive("state")
+        self.assertEqual(count, 1)
+        self.assertNotIn("refresh", actions)
+        click("gamingRevoke")
+        click("gamingConfirmRevoke")
+        wait(lambda: query("!mainLoader.item.ticket && !mainLoader.item.connected"), "remove source")
+        suggestion = root / ("Пустая папка " + theme)
+        suggestion.mkdir()
+        self.assertEqual(receive("state")[0], 0)
+        self.assertTrue(receive(suggestion))
+        query("mainLoader.item.refresh()")
+        wait(lambda: visual("gamingAllowSuggested"), "suggestion")
+        self.assertTrue(query("mainLoader.item.game.detected && !mainLoader.item.game.installed"))
+        click("gamingAllowSuggested")
+        wait(lambda: query("mainLoader.item.connected"), "suggested folder")
+        self.assertEqual(query("mainLoader.item.dataSet.folder"), str(suggestion))
+        access.set_grant("gaming_read", False)
+        panel.sync_grants(blocking=True)
+        wait(lambda: query("!mainLoader.item.connected && !mainLoader.item.catalog.length"), "revocation")
+        print(
+            "Gaming access",
+            theme,
+            self.app.platformName(),
+            f"{total} games, IPC, picker, EU4 snapshot, revoke, suggestion OK",
+            flush=True,
+        )
+
+    def test_access(self):
+        if "GAMING_TEST_THEME" not in os.environ:
+            for theme in ("marvin", "covas"):
+                subprocess.run(
+                    [sys.executable, __file__, "GamingUI.test_access"],
+                    check=True,
+                    timeout=90,
+                    env=dict(
+                        os.environ,
+                        GAMING_TEST_THEME=theme,
+                        QT_QPA_PLATFORM="windows" if os.name == "nt" else "offscreen",
+                        QT_QUICK_BACKEND="software",
+                    ),
+                )
+            return
+        QApplication.setAttribute(Qt.AA_DontUseNativeDialogs)
+        self.app = QApplication.instance() or QApplication([])
+        if os.name == "nt":
+            self.assertEqual(self.app.platformName(), "windows")
+        self.verify_access(os.environ["GAMING_TEST_THEME"])
+
     def test_product_loader(self):
         if __name__ != "__main__":
             subprocess.run(
-                [sys.executable, __file__],
+                [sys.executable, __file__, "GamingUI.test_product_loader"],
                 check=True,
                 env=dict(os.environ, QT_QPA_PLATFORM="windows" if os.name == "nt" else "offscreen",
                          QT_QUICK_BACKEND="software"),
@@ -46,6 +322,7 @@ class GamingUI(unittest.TestCase):
                 title=t,
                 capabilities=capabilities(i == 0),
                 installed=True,
+                detected=True,
                 running=i == 0,
                 profile_state="available" if i < 2 else "missing",
             )
@@ -56,7 +333,7 @@ class GamingUI(unittest.TestCase):
             game=games[0],
             items=games,
             total=3,
-            running=[games[0]["title"]],
+            catalog_revision="sample",
             sources=[dict(id="example", folder="Documents / Games")],
             folder="Documents / Games",
             automatic=True,
