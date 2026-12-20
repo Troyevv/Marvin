@@ -179,6 +179,8 @@ def execute(registry, query, *, delivery=True):
         with registry.lock:
             data = registry.store.run(select)
     else:
+        if not registry.actions:
+            raise ValueError("source_unavailable")
         data = registry.actions.request(items[0], query)
     guard()
     return data
@@ -223,5 +225,6 @@ def register_live(gateway, service):
         gateway.guarded("gaming_read", annotations=WRITE if name.startswith(("prepare", "request")) else READ,
                         description=description + HELP)(handler)
 
-    for name, spec in SPECS.items():
+    from .actions import ACTIONS
+    for name, spec in (SPECS | ACTIONS).items():
         install(name, *spec)

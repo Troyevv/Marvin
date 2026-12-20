@@ -230,3 +230,107 @@ class Network(Profile):
         self.bind("producer",folder="http://127.0.0.1:8089")
         self.assertEqual({row[0] for row in self.store.db.execute("SELECT adapter FROM gaming_registry")},
                          {"save","journal","telemetry","api","producer"})
+
+
+class ActionWire(WireHarness):
+    runtime_jobs = True
+
+    async def test_owner_and_receipt(self):
+        import hmac
+        import os
+        from marvin.gaming.live_tools import SPECS
+        from marvin.gaming.actions import ACTIONS
+        import jsonschema
+        key = "x"*32
+        self.enterContext(patch.dict(os.environ,MARVIN_GAMING_peer=key))
+        exchange = json.loads((Path(__file__).parents[1] / "docs/integration/Marvin-Gaming/exchange-v1.json").read_text())
+        exchange["hello"]["last"] = 2
+        exchange["changes"] = batch(2,0).model_dump()
+        effects = []
+        receipts = {}
+
+        async def handler(reader, writer):
+            try:
+                head = (await reader.readuntil(b"\r\n\r\n")).decode().split("\r\n")
+                route = head[0].split()[1].split("/")[-1]
+                headers = dict(line.lower().split(": ",1) for line in head[1:] if line)
+                body = await reader.readexactly(int(headers["content-length"]))
+                params = json.loads(body)
+                def sign(side, data):
+                    return hmac.digest(key.encode(),f"{side}\n{route}\n{params['nonce']}\n".encode()+data,"sha256").hex()
+                if sign("request",body) != headers["x-gaming-signature"]:
+                    return
+                if route == "action":
+                    if params["revision"] != 2 or params["session"] != "run" or params["branch"] != "one":
+                        return
+                    effects.append(params["operation_id"])
+                    receipts[effects[-1]] = dict(operation_id=effects[-1], digest=params["digest"],
+                                                 status="applied", revision=3)
+                    return  # Drop the response after the effect.
+                result = receipts[params["operation_id"]] if route == "receipt" else exchange[route]
+                raw = json.dumps(result).encode()
+                writer.write(("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\n"
+                              f"X-Gaming-Signature: {sign('response',raw)}\r\nContent-Length: {len(raw)}\r\n\r\n").encode()+raw)
+                await writer.drain()
+            finally:
+                writer.close()
+        server = await asyncio.start_server(handler,"127.0.0.1",0)
+        self.addCleanup(server.close)
+        await self.registry.change("gaming", True)
+        self.addAsyncCleanup(self.registry.change, "gaming", False)
+        self.access.configure({"gaming_read", "operations", "jobs"})
+        registry = self.registry.modules["gaming"].connections
+        sid = registry.configure(command("connect", adapter="producer", producer="peer",
+            game_id="example", folder="http://127.0.0.1:"+str(server.sockets[0].getsockname()[1])))["source_id"]
+        for right in ("priority","external"):
+            registry.configure(command("permit",source_id=sid,right=right,enabled=True))
+        async with asyncio.timeout(8):
+            while registry.health.get(sid) != "ready":
+                await asyncio.sleep(.05)
+        async with self.connect() as peer:
+            contract = {}
+            for tool in (await peer.list_tools()).tools:
+                if tool.name.startswith("marvin_gaming_"):
+                    suffix = tool.name.removeprefix("marvin_gaming_")
+                    sample = {"source_id":"a"*32}
+                    if suffix == "list_sources":
+                        sample = {}
+                    if suffix == "prepare_action":
+                        sample.update(effect="priority", subject="zone",value=4,view_revision="b"*32,idempotency_key="demo")
+                    if suffix == "get_action":
+                        sample.update(operation_id="c"*32)
+                    jsonschema.validate(sample, tool.inputSchema)
+                    (SPECS | ACTIONS)[suffix][0].model_validate(sample)
+                    contract[tool.name] = dict(inputSchema=tool.inputSchema, outputSchema=tool.outputSchema, example=sample)
+            self.assertEqual(len(contract), 7)
+            path = Path(__file__).parents[1] / "docs/integration/Marvin-Gaming/tools-live-v1.json"
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")),contract)
+            async def call(name, **args):
+                reply = await peer.call_tool("marvin_gaming_"+name,dict(source_id=sid,**args))
+                self.assertFalse(reply.isError, reply.content)
+                return reply.structuredContent["data"]
+            offer = (await call("list_actions"))["origin"]
+            self.assertEqual(offer["actions"],["priority"])
+            args = dict(effect="priority",subject="zone",value=4,view_revision=offer["view_revision"],idempotency_key="apply")
+            plan = await call("prepare_action",**args)
+            self.assertEqual(plan,await call("prepare_action",**args))
+            self.assertFalse(effects)
+            oid = plan["operation_id"]
+            self.assertEqual(self.ops.pending()["plan"]["operation_id"],oid)
+            with self.assertRaises(ValueError):
+                self.ops.decide(oid,"0"*64,True)
+            self.ops.decide(oid,plan["digest"],True)
+            self.jobs.wake.set()
+            async with asyncio.timeout(8):
+                while self.ops.get(oid).state in ("approved","running"):
+                    await asyncio.sleep(.05)
+            result = await call("get_action",operation_id=oid)
+            self.assertEqual(result["state"],"succeeded",result)
+            self.assertEqual(result["receipt"]["revision"],3)
+            self.assertEqual(effects,[oid])
+            self.assertEqual((await call("prepare_action",**args))["operation_id"],oid)
+            cancel = await call("prepare_action", **(args | {"idempotency_key":"cancel"}))
+            registry.configure(command("permit",source_id=sid,right="priority",enabled=False))
+            with self.assertRaises(ValueError):
+                self.ops.decide(cancel["operation_id"],cancel["digest"],True)
+            self.assertEqual(effects,[oid])

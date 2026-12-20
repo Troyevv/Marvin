@@ -51,6 +51,41 @@ class Plan(Model, frozen=True):
     reversible: Literal[True] = True
 
 
+class GamingStep(Model, frozen=True):
+    effect: Literal["priority", "pause"]
+    subject: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
+    value: Annotated[int, Field(ge=0, le=9)]
+
+
+class GamingPlan(Model, frozen=True):
+    version: Literal[5] = 5
+    action: Literal["gaming_action"] = "gaming_action"
+    risk: Literal["control"] = "control"
+    elevation: Literal[False] = False
+    reversible: Literal[False] = False
+    rollback_of: None = None
+    operation_id: Id
+    profile: Digest
+    device_id: str
+    instance_id: str
+    grants: tuple[Literal["operations"], Literal["gaming_read"]] | tuple[Literal["server_operations"], Literal["server_gaming"]]
+    policy_epoch: int
+    expires: int
+    source_id: Id
+    permit: Id
+    game: str
+    producer: str
+    stream: str
+    stream_epoch: int
+    campaign: str
+    branch: str
+    session: str
+    revision: int
+    view_revision: Id
+    steps: tuple[GamingStep]
+    idempotency_key: str
+
+
 class Operation(Model):
     plan: Plan | FilePlan | LifecyclePlan | CommandPlan
     digest: Digest
@@ -58,6 +93,11 @@ class Operation(Model):
     error: str | None
     task_id: Id | None
     steps: list[str]
+
+
+class GamingOperation(Operation):
+    # The legacy Operations tools retain their original schemas.
+    plan: GamingPlan
 
 
 def canonical(value):
@@ -77,7 +117,7 @@ def MarkerRegistry():
 
 class Operations:
     safe_errors = SAFE_ERRORS
-    plan_types = {1: Plan, 2: FilePlan, 3: LifecyclePlan, 4: CommandPlan}
+    plan_types = {1: Plan, 2: FilePlan, 3: LifecyclePlan, 4: CommandPlan, 5: GamingPlan}
     operation_type = Operation
 
     def __init__(self, core, system, check, backend=None, *, imported_from=None):
@@ -123,7 +163,10 @@ class Operations:
                 (oid,),
             )
         ]
-        return self.operation_type(
+        result_type = self.operation_type
+        if result_type is Operation and isinstance(plan, GamingPlan):
+            result_type = GamingOperation
+        return result_type(
             plan=plan,
             digest=row["digest"],
             state=row["state"],
@@ -153,6 +196,9 @@ class Operations:
             self._finish(db, row[0], "expired", "expired_plan")
 
     def can_inspect(self, op):
+        if isinstance(op.plan, GamingPlan):
+            # Only the scoped gaming status route can disclose a game intent.
+            return False
         if isinstance(op.plan, Plan):
             return True
         provider = self.providers.get(op.plan.action)
@@ -217,7 +263,9 @@ class Operations:
                 if old["payload"] != canonical(payload):
                     raise ValueError("conflict")
                 previous = self._view(db, old["id"])
-                if not self.can_inspect(previous):
+                if isinstance(previous.plan, GamingPlan) and provider:
+                    self.providers[kind].inspect(previous.plan)
+                elif not self.can_inspect(previous):
                     raise ValueError("permission_denied")
                 return previous
             if (
@@ -415,7 +463,9 @@ class Operations:
                     continue
                 goal = "Откат" if op.plan.rollback_of else "Изменение"
                 hive = "HKLM" if op.plan.elevation else "HKCU"
-                if isinstance(op.plan, FilePlan):
+                if isinstance(op.plan, GamingPlan):
+                    title = "Игровое действие · " + op.plan.game
+                elif isinstance(op.plan, FilePlan):
                     title = f"Файловая операция · {len(op.plan.steps)}"
                 elif isinstance(op.plan, CommandPlan):
                     title = ("Администратор · " if op.plan.elevation else "Команда · ") + op.plan.steps[0].shell

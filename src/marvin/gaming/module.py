@@ -43,6 +43,10 @@ class Gaming(Module):
         if self.jobs:
             self.jobs.register_handler(JOB, self.run, inspect=self.inspect)
 
+    def bind_operations(self, operations):
+        from .actions import Actions
+        self.actions = Actions(self, operations)
+
     def assistant_context(self, process, pid):
         from .read import assistant_context
         return assistant_context(self, process)
@@ -88,6 +92,9 @@ class Gaming(Module):
         await super().start()
         from .collect import Supervisor
 
+        if self.jobs.operations and not hasattr(self, "actions"):
+            self.bind_operations(self.jobs.operations)
+        self.connections.actions = getattr(self, "actions", None)
         self.connections.publisher = self.publish_observation
         self.supervisor = Supervisor(self.connections)
         self.observer = asyncio.create_task(self.observe())

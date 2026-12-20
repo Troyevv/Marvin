@@ -1,0 +1,2695 @@
+{
+  "marvin_gaming_request_refresh": {
+    "inputSchema": {
+      "properties": {
+        "source_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Source Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id"
+      ],
+      "title": "marvin_gaming_request_refreshArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Requested": {
+          "additionalProperties": false,
+          "properties": {
+            "source_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Source Id",
+              "type": "string"
+            },
+            "state": {
+              "const": "requested",
+              "default": "requested",
+              "title": "State",
+              "type": "string"
+            }
+          },
+          "required": [
+            "source_id"
+          ],
+          "title": "Requested",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Requested"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Requested]",
+      "type": "object"
+    },
+    "example": {
+      "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "marvin_gaming_list_sources": {
+    "inputSchema": {
+      "properties": {
+        "game_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Game Id"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "journal",
+                "telemetry",
+                "api",
+                "producer"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kind"
+        },
+        "campaign": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Campaign"
+        },
+        "branch": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch"
+        }
+      },
+      "title": "marvin_gaming_list_sourcesArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Origin": {
+          "additionalProperties": false,
+          "properties": {
+            "campaign": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign"
+            },
+            "branch": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch"
+            },
+            "session": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session"
+            },
+            "device_id": {
+              "title": "Device Id",
+              "type": "string"
+            },
+            "game_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Game Id",
+              "type": "string"
+            },
+            "source_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Source Id",
+              "type": "string"
+            },
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "producer": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Producer",
+              "type": "string"
+            },
+            "stream": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Stream",
+              "type": "string"
+            },
+            "view_revision": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "View Revision"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "stream_epoch": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stream Epoch"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Position"
+            },
+            "earliest": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Earliest"
+            },
+            "observed": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed"
+            },
+            "committed": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Committed"
+            },
+            "status": {
+              "title": "Status",
+              "type": "string"
+            },
+            "gap": {
+              "title": "Gap",
+              "type": "boolean"
+            },
+            "stale": {
+              "title": "Stale",
+              "type": "boolean"
+            },
+            "complete": {
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "actions": {
+              "items": {
+                "enum": [
+                  "priority",
+                  "pause"
+                ],
+                "type": "string"
+              },
+              "title": "Actions",
+              "type": "array"
+            },
+            "views": {
+              "items": {
+                "enum": [
+                  "state.v1",
+                  "history.v1"
+                ],
+                "type": "string"
+              },
+              "title": "Views",
+              "type": "array"
+            }
+          },
+          "required": [
+            "campaign",
+            "branch",
+            "session",
+            "device_id",
+            "game_id",
+            "source_id",
+            "kind",
+            "producer",
+            "stream",
+            "view_revision",
+            "revision",
+            "stream_epoch",
+            "position",
+            "earliest",
+            "observed",
+            "committed",
+            "status",
+            "gap",
+            "stale",
+            "complete",
+            "actions",
+            "views"
+          ],
+          "title": "Origin",
+          "type": "object"
+        },
+        "Sources": {
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Origin"
+              },
+              "title": "Items",
+              "type": "array"
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "title": "Sources",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Sources"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Sources]",
+      "type": "object"
+    },
+    "example": {}
+  },
+  "marvin_gaming_query_state": {
+    "inputSchema": {
+      "properties": {
+        "source_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "subject": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subject"
+        },
+        "direction": {
+          "default": "asc",
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "limit": {
+          "default": 20,
+          "maximum": 40,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cursor"
+        }
+      },
+      "required": [
+        "source_id"
+      ],
+      "title": "marvin_gaming_query_stateArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Origin": {
+          "additionalProperties": false,
+          "properties": {
+            "campaign": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign"
+            },
+            "branch": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch"
+            },
+            "session": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session"
+            },
+            "device_id": {
+              "title": "Device Id",
+              "type": "string"
+            },
+            "game_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Game Id",
+              "type": "string"
+            },
+            "source_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Source Id",
+              "type": "string"
+            },
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "producer": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Producer",
+              "type": "string"
+            },
+            "stream": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Stream",
+              "type": "string"
+            },
+            "view_revision": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "View Revision"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "stream_epoch": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stream Epoch"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Position"
+            },
+            "earliest": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Earliest"
+            },
+            "observed": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed"
+            },
+            "committed": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Committed"
+            },
+            "status": {
+              "title": "Status",
+              "type": "string"
+            },
+            "gap": {
+              "title": "Gap",
+              "type": "boolean"
+            },
+            "stale": {
+              "title": "Stale",
+              "type": "boolean"
+            },
+            "complete": {
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "actions": {
+              "items": {
+                "enum": [
+                  "priority",
+                  "pause"
+                ],
+                "type": "string"
+              },
+              "title": "Actions",
+              "type": "array"
+            },
+            "views": {
+              "items": {
+                "enum": [
+                  "state.v1",
+                  "history.v1"
+                ],
+                "type": "string"
+              },
+              "title": "Views",
+              "type": "array"
+            }
+          },
+          "required": [
+            "campaign",
+            "branch",
+            "session",
+            "device_id",
+            "game_id",
+            "source_id",
+            "kind",
+            "producer",
+            "stream",
+            "view_revision",
+            "revision",
+            "stream_epoch",
+            "position",
+            "earliest",
+            "observed",
+            "committed",
+            "status",
+            "gap",
+            "stale",
+            "complete",
+            "actions",
+            "views"
+          ],
+          "title": "Origin",
+          "type": "object"
+        },
+        "Page": {
+          "additionalProperties": false,
+          "properties": {
+            "view": {
+              "enum": [
+                "state.v1",
+                "history.v1"
+              ],
+              "title": "View",
+              "type": "string"
+            },
+            "origin": {
+              "$ref": "#/$defs/Origin"
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Record"
+              },
+              "title": "Items",
+              "type": "array"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next Cursor"
+            }
+          },
+          "required": [
+            "view",
+            "origin",
+            "items",
+            "next_cursor"
+          ],
+          "title": "Page",
+          "type": "object"
+        },
+        "Record": {
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": 1,
+              "title": "Version",
+              "type": "integer"
+            },
+            "position": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Position",
+              "type": "integer"
+            },
+            "subject": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "measurement",
+                "transition"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "value": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "title": "Value",
+              "type": "integer"
+            },
+            "unit": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Unit",
+              "type": "string"
+            },
+            "occurred_ms": {
+              "anyOf": [
+                {
+                  "maximum": 253402300799999,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Occurred Ms"
+            },
+            "campaign": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign"
+            },
+            "branch": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch"
+            },
+            "session": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session"
+            },
+            "stream_epoch": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Stream Epoch",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "version",
+            "position",
+            "subject",
+            "kind",
+            "value",
+            "unit",
+            "occurred_ms",
+            "campaign",
+            "branch",
+            "session",
+            "stream_epoch"
+          ],
+          "title": "Record",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Page"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Page]",
+      "type": "object"
+    },
+    "example": {
+      "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "marvin_gaming_query_history": {
+    "inputSchema": {
+      "properties": {
+        "source_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "subject": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subject"
+        },
+        "direction": {
+          "default": "asc",
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "limit": {
+          "default": 20,
+          "maximum": 40,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cursor"
+        },
+        "branch": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch"
+        },
+        "stream_epoch": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stream Epoch"
+        },
+        "after_position": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "After Position"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "measurement",
+                "transition"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kind"
+        },
+        "since_ms": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Since Ms"
+        },
+        "until_ms": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Until Ms"
+        }
+      },
+      "required": [
+        "source_id"
+      ],
+      "title": "marvin_gaming_query_historyArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Origin": {
+          "additionalProperties": false,
+          "properties": {
+            "campaign": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign"
+            },
+            "branch": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch"
+            },
+            "session": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session"
+            },
+            "device_id": {
+              "title": "Device Id",
+              "type": "string"
+            },
+            "game_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Game Id",
+              "type": "string"
+            },
+            "source_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Source Id",
+              "type": "string"
+            },
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "producer": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Producer",
+              "type": "string"
+            },
+            "stream": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Stream",
+              "type": "string"
+            },
+            "view_revision": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "View Revision"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "stream_epoch": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stream Epoch"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Position"
+            },
+            "earliest": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Earliest"
+            },
+            "observed": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed"
+            },
+            "committed": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Committed"
+            },
+            "status": {
+              "title": "Status",
+              "type": "string"
+            },
+            "gap": {
+              "title": "Gap",
+              "type": "boolean"
+            },
+            "stale": {
+              "title": "Stale",
+              "type": "boolean"
+            },
+            "complete": {
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "actions": {
+              "items": {
+                "enum": [
+                  "priority",
+                  "pause"
+                ],
+                "type": "string"
+              },
+              "title": "Actions",
+              "type": "array"
+            },
+            "views": {
+              "items": {
+                "enum": [
+                  "state.v1",
+                  "history.v1"
+                ],
+                "type": "string"
+              },
+              "title": "Views",
+              "type": "array"
+            }
+          },
+          "required": [
+            "campaign",
+            "branch",
+            "session",
+            "device_id",
+            "game_id",
+            "source_id",
+            "kind",
+            "producer",
+            "stream",
+            "view_revision",
+            "revision",
+            "stream_epoch",
+            "position",
+            "earliest",
+            "observed",
+            "committed",
+            "status",
+            "gap",
+            "stale",
+            "complete",
+            "actions",
+            "views"
+          ],
+          "title": "Origin",
+          "type": "object"
+        },
+        "Page": {
+          "additionalProperties": false,
+          "properties": {
+            "view": {
+              "enum": [
+                "state.v1",
+                "history.v1"
+              ],
+              "title": "View",
+              "type": "string"
+            },
+            "origin": {
+              "$ref": "#/$defs/Origin"
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Record"
+              },
+              "title": "Items",
+              "type": "array"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next Cursor"
+            }
+          },
+          "required": [
+            "view",
+            "origin",
+            "items",
+            "next_cursor"
+          ],
+          "title": "Page",
+          "type": "object"
+        },
+        "Record": {
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": 1,
+              "title": "Version",
+              "type": "integer"
+            },
+            "position": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Position",
+              "type": "integer"
+            },
+            "subject": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "measurement",
+                "transition"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "value": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "title": "Value",
+              "type": "integer"
+            },
+            "unit": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Unit",
+              "type": "string"
+            },
+            "occurred_ms": {
+              "anyOf": [
+                {
+                  "maximum": 253402300799999,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Occurred Ms"
+            },
+            "campaign": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign"
+            },
+            "branch": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch"
+            },
+            "session": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session"
+            },
+            "stream_epoch": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Stream Epoch",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "version",
+            "position",
+            "subject",
+            "kind",
+            "value",
+            "unit",
+            "occurred_ms",
+            "campaign",
+            "branch",
+            "session",
+            "stream_epoch"
+          ],
+          "title": "Record",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Page"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Page]",
+      "type": "object"
+    },
+    "example": {
+      "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "marvin_gaming_list_actions": {
+    "inputSchema": {
+      "properties": {
+        "source_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Source Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id"
+      ],
+      "title": "marvin_gaming_list_actionsArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Offer": {
+          "additionalProperties": false,
+          "properties": {
+            "origin": {
+              "$ref": "#/$defs/Origin"
+            },
+            "expires_in_seconds": {
+              "const": 300,
+              "default": 300,
+              "title": "Expires In Seconds",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "origin"
+          ],
+          "title": "Offer",
+          "type": "object"
+        },
+        "Origin": {
+          "additionalProperties": false,
+          "properties": {
+            "campaign": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign"
+            },
+            "branch": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch"
+            },
+            "session": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session"
+            },
+            "device_id": {
+              "title": "Device Id",
+              "type": "string"
+            },
+            "game_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Game Id",
+              "type": "string"
+            },
+            "source_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Source Id",
+              "type": "string"
+            },
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "producer": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Producer",
+              "type": "string"
+            },
+            "stream": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Stream",
+              "type": "string"
+            },
+            "view_revision": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "View Revision"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "stream_epoch": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stream Epoch"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Position"
+            },
+            "earliest": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Earliest"
+            },
+            "observed": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed"
+            },
+            "committed": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Committed"
+            },
+            "status": {
+              "title": "Status",
+              "type": "string"
+            },
+            "gap": {
+              "title": "Gap",
+              "type": "boolean"
+            },
+            "stale": {
+              "title": "Stale",
+              "type": "boolean"
+            },
+            "complete": {
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "actions": {
+              "items": {
+                "enum": [
+                  "priority",
+                  "pause"
+                ],
+                "type": "string"
+              },
+              "title": "Actions",
+              "type": "array"
+            },
+            "views": {
+              "items": {
+                "enum": [
+                  "state.v1",
+                  "history.v1"
+                ],
+                "type": "string"
+              },
+              "title": "Views",
+              "type": "array"
+            }
+          },
+          "required": [
+            "campaign",
+            "branch",
+            "session",
+            "device_id",
+            "game_id",
+            "source_id",
+            "kind",
+            "producer",
+            "stream",
+            "view_revision",
+            "revision",
+            "stream_epoch",
+            "position",
+            "earliest",
+            "observed",
+            "committed",
+            "status",
+            "gap",
+            "stale",
+            "complete",
+            "actions",
+            "views"
+          ],
+          "title": "Origin",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Offer"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Offer]",
+      "type": "object"
+    },
+    "example": {
+      "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "marvin_gaming_prepare_action": {
+    "inputSchema": {
+      "properties": {
+        "effect": {
+          "enum": [
+            "priority",
+            "pause"
+          ],
+          "title": "Effect",
+          "type": "string"
+        },
+        "subject": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Subject",
+          "type": "string"
+        },
+        "value": {
+          "maximum": 9,
+          "minimum": 0,
+          "title": "Value",
+          "type": "integer"
+        },
+        "source_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "view_revision": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "View Revision",
+          "type": "string"
+        },
+        "idempotency_key": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Idempotency Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "effect",
+        "subject",
+        "value",
+        "source_id",
+        "view_revision",
+        "idempotency_key"
+      ],
+      "title": "marvin_gaming_prepare_actionArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "GamingStep": {
+          "additionalProperties": false,
+          "properties": {
+            "effect": {
+              "enum": [
+                "priority",
+                "pause"
+              ],
+              "title": "Effect",
+              "type": "string"
+            },
+            "subject": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "value": {
+              "maximum": 9,
+              "minimum": 0,
+              "title": "Value",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "effect",
+            "subject",
+            "value"
+          ],
+          "title": "GamingStep",
+          "type": "object"
+        },
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Receipt": {
+          "additionalProperties": false,
+          "properties": {
+            "operation_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Operation Id",
+              "type": "string"
+            },
+            "digest": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Digest",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "accepted",
+                "applied",
+                "rejected",
+                "unknown"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
+          },
+          "required": [
+            "operation_id",
+            "digest",
+            "status",
+            "revision"
+          ],
+          "title": "Receipt",
+          "type": "object"
+        },
+        "Status": {
+          "additionalProperties": false,
+          "properties": {
+            "source_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Source Id",
+              "type": "string"
+            },
+            "operation_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Operation Id",
+              "type": "string"
+            },
+            "digest": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Digest",
+              "type": "string"
+            },
+            "expires": {
+              "title": "Expires",
+              "type": "integer"
+            },
+            "effect": {
+              "$ref": "#/$defs/GamingStep"
+            },
+            "state": {
+              "title": "State",
+              "type": "string"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            },
+            "receipt": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Receipt"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "source_id",
+            "operation_id",
+            "digest",
+            "expires",
+            "effect",
+            "state",
+            "error",
+            "receipt"
+          ],
+          "title": "Status",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Status"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Status]",
+      "type": "object"
+    },
+    "example": {
+      "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "effect": "priority",
+      "subject": "zone",
+      "value": 4,
+      "view_revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "idempotency_key": "demo"
+    }
+  },
+  "marvin_gaming_get_action": {
+    "inputSchema": {
+      "properties": {
+        "source_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "operation_id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "Operation Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "operation_id"
+      ],
+      "title": "marvin_gaming_get_actionArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "GamingStep": {
+          "additionalProperties": false,
+          "properties": {
+            "effect": {
+              "enum": [
+                "priority",
+                "pause"
+              ],
+              "title": "Effect",
+              "type": "string"
+            },
+            "subject": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "value": {
+              "maximum": 9,
+              "minimum": 0,
+              "title": "Value",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "effect",
+            "subject",
+            "value"
+          ],
+          "title": "GamingStep",
+          "type": "object"
+        },
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Receipt": {
+          "additionalProperties": false,
+          "properties": {
+            "operation_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Operation Id",
+              "type": "string"
+            },
+            "digest": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Digest",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "accepted",
+                "applied",
+                "rejected",
+                "unknown"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
+          },
+          "required": [
+            "operation_id",
+            "digest",
+            "status",
+            "revision"
+          ],
+          "title": "Receipt",
+          "type": "object"
+        },
+        "Status": {
+          "additionalProperties": false,
+          "properties": {
+            "source_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Source Id",
+              "type": "string"
+            },
+            "operation_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Operation Id",
+              "type": "string"
+            },
+            "digest": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Digest",
+              "type": "string"
+            },
+            "expires": {
+              "title": "Expires",
+              "type": "integer"
+            },
+            "effect": {
+              "$ref": "#/$defs/GamingStep"
+            },
+            "state": {
+              "title": "State",
+              "type": "string"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            },
+            "receipt": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Receipt"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "source_id",
+            "operation_id",
+            "digest",
+            "expires",
+            "effect",
+            "state",
+            "error",
+            "receipt"
+          ],
+          "title": "Status",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Status"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Status]",
+      "type": "object"
+    },
+    "example": {
+      "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "operation_id": "cccccccccccccccccccccccccccccccc"
+    }
+  }
+}
