@@ -232,3 +232,42 @@ jobs:
             uv run --no-sync --with pillow==13.0.0 python tests/test_flight_host.py scheduled covas $tmp
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+  replay:
+    if: contains(github.event.head_commit.message, '[replay1019]')
+    permissions:
+      contents: read
+      actions: read
+    runs-on: windows-2022
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: windows
+      QT_QUICK_BACKEND: software
+      MARVIN_NO_PAUSE: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/Troyevv/Marvin/actions/artifacts/17360986092/zip" > verified.zip
+          if ($LASTEXITCODE -or (Get-FileHash verified.zip).Hash -ne 'd27acb89ab2b9578e8b0d2dbf4f60cc6e801623d901fb66c38c57a9f33abc116') {throw 'archive'}
+          python -m zipfile -e verified.zip outer
+          $zip = 'outer/Marvin-v0.1.0-acceptance.1019-Windows-x64.zip'
+          if ((Get-FileHash $zip).Hash -ne '9e60208cff5abea51637a57af8c1af8cdb949087f70d32dbb60a6e06e13e882e') {throw 'payload'}
+          python -m zipfile -e $zip bundle
+          foreach ($rev in 'outer/REVISION.txt','bundle/REVISION.txt') {
+            if ((Get-Content $rev -Raw).Trim() -ne 'b8521b668c3f4fd0ba6c00c165062b5de7cab505') {throw 'revision'}
+          }
+          Get-Content bundle/VERSION.txt
+      - shell: pwsh
+        run: |
+          ./ci/analysis-test-account.ps1 -Python (Resolve-Path bundle/python/python.exe) -Arguments @("-I","-B","tests/replay1019.py","driver") -Writable @("$pwd/audit/result") -TimeoutSeconds 500
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: replay-1019
+          path: audit/result
+          retention-days: 7
