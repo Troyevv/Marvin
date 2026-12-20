@@ -28,6 +28,15 @@ class Select(Model):
     source_id: Key
 
 
+class Refresh(Select):
+    pass
+
+
+class Requested(Model):
+    source_id: Key
+    state: Literal["requested"] = "requested"
+
+
 class Query(Select):
     subject: Key | None = None
     direction: Literal["asc", "desc"] = "asc"
@@ -163,7 +172,10 @@ def execute(registry, query, *, delivery=True):
         item = items[0]
         return page(registry, item, checkpoint(db, item), query, generation, db)
 
-    if isinstance(query, (Catalogue, Query)):
+    if isinstance(query, Refresh):
+        registry.refresh(items[0])
+        data = Requested(source_id=items[0].id)
+    elif isinstance(query, (Catalogue, Query)):
         with registry.lock:
             data = registry.store.run(select)
     else:
@@ -173,13 +185,14 @@ def execute(registry, query, *, delivery=True):
 
 
 SPECS = {
+    "request_refresh": (Refresh, Requested, "Wake an enabled collector subject to rate limits. Requires refresh permit. Calls may coalesce."),
     "list_sources": (Catalogue, Sources, "List up to 16 explicitly shared streams. Filters use exact IDs. "
                      "Compare sources only with proven common world keys. Positions are local to stream epochs."),
     "query_state": (Query, Page, "Latest numeric value and unit per subject in the active world, sorted by subject."),
     "query_history": (History, Page, "Retained facts in ingestion order. Filter positions within stream_epoch, "
                       "UTC milliseconds since inclusive and until exclusive. Check gap and earliest before inferring absence."),
 }
-HELP = (" Requires gaming_read and local external permission. No files or network reads. Times UTC, occurred_ms "
+HELP = (" Requires gaming_read and local external permission. Reads use committed projections. Times UTC, occurred_ms "
         "is Unix milliseconds or null if unknown. For pages repeat the same query with next_cursor within 600 s. "
         "Restart on cursor_expired. Errors include permission_denied, invalid_argument, source_unavailable, resource_limit.")
 
@@ -207,7 +220,7 @@ def register_live(gateway, service):
             inspect.Parameter(k, inspect.Parameter.KEYWORD_ONLY, annotation=f.rebuild_annotation(),
                               default=inspect.Parameter.empty if f.is_required() else f.get_default())
             for k, f in model.model_fields.items()], return_annotation=Result[output])
-        gateway.guarded("gaming_read", annotations=WRITE if name.startswith("prepare") else READ,
+        gateway.guarded("gaming_read", annotations=WRITE if name.startswith(("prepare", "request")) else READ,
                         description=description + HELP)(handler)
 
     for name, spec in SPECS.items():

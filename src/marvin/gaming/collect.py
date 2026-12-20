@@ -8,6 +8,8 @@ import json
 import os
 from pathlib import Path
 import stat
+import time
+from email.utils import parsedate_to_datetime
 from uuid import uuid4
 
 import httpx
@@ -172,7 +174,36 @@ async def private(client, registry, item, generation):
     return updated != point
 
 
-READERS = {"private": private}
+class Build(Model):
+    id: Position
+
+
+def retry_after(value):
+    try:
+        seconds = float(value) if value.isdigit() else parsedate_to_datetime(value).timestamp() - time.time()
+        return max(1, seconds)
+    except (ValueError, TypeError, OverflowError):
+        return 60
+
+
+async def gw2(client, registry, item, generation):
+    registry.authorize(item, "collect", generation)
+    async with client.stream("GET", "https://api.guildwars2.com/v2/build",
+                             headers={"Accept-Encoding":"identity"}) as response:
+        build = Build.model_validate_json(await receive(response))
+    point = await asyncio.to_thread(current, registry, item)
+    if point and point.revision == build.id:
+        return False
+    position = point.position + 1 if point else 1
+    batch = Batch(version=1, game="gw2", producer="arena", stream="build", stream_epoch=1,
+                  revision=build.id, through=position, campaign=None, branch=None, session=None,
+                  snapshot=True, complete=False, records=[dict(version=1, position=position,
+                  subject="build", kind="measurement", value=build.id, unit="version", occurred_ms=None)])
+    await asyncio.to_thread(ingest, registry, item, generation, batch, expected=point)
+    return True
+
+
+READERS = {"private": private, "gw2": gw2}
 
 
 class Supervisor:
@@ -180,11 +211,22 @@ class Supervisor:
         self.registry = registry
         self.loop = asyncio.get_running_loop()
         self.tasks = {}
+        self.not_before = {}
+        self.wakes = {}
+        registry.refresh = self.refresh
         self.delivery = None
         self.pending = asyncio.Event()
         registry.changed = lambda sid: self.loop.call_soon_threadsafe(self.sync, sid)
         for sid in registry.items:
             self.sync(sid)
+
+    def refresh(self, item):
+        self.registry.authorize(item, "refresh")
+        self.registry.authorize(item, "collect")
+        event = self.wakes.get(item.id)
+        if not event:
+            raise ValueError("source_unavailable")
+        self.loop.call_soon_threadsafe(event.set)
 
     def sync(self, sid):
         if not self.registry.active:
@@ -195,6 +237,7 @@ class Supervisor:
             return
         item = self.registry.items.get(sid)
         if item and item.permit.collect:
+            self.wakes[sid] = asyncio.Event()
             task = asyncio.create_task(self.run(item))
             self.tasks[sid] = task
             task.add_done_callback(lambda done: self.finished(sid, done))
@@ -205,6 +248,9 @@ class Supervisor:
 
     def finished(self, sid, done):
         self.tasks.pop(sid, None)
+        self.wakes.pop(sid, None)
+        if sid not in self.registry.items:
+            self.not_before.pop(sid, None)
         if done.cancelled():
             self.sync(sid)
         elif done.exception():
@@ -245,12 +291,15 @@ class Supervisor:
         try:
             while registry.active and registry.items.get(item.id) is item:
                 try:
+                    remaining = self.not_before.get(item.id, 0) - time.monotonic()
+                    if remaining > 0:
+                        await asyncio.sleep(remaining)
                     generation = registry.authorize(item, "collect")
                     if driver == "lines":
                         changed = await asyncio.to_thread(lines, registry, item, generation)
                     else:
                         if not client:
-                            client = await asyncio.to_thread(httpx.AsyncClient, trust_env=False,
+                            client = await asyncio.to_thread(httpx.AsyncClient, trust_env=driver == "gw2",
                                                               follow_redirects=False, timeout=20)
                         async with asyncio.timeout(25):
                             changed = await READERS[driver](client, registry, item, generation)
@@ -259,11 +308,24 @@ class Supervisor:
                     if changed and item.permit.notify:
                         self.pending.set()
                     delay = 0.01 if changed else min(3, max(0.25, delay * 1.5))
+                    if driver == "gw2":
+                        delay = 3600
+                    self.not_before[item.id] = time.monotonic() + (delay if driver == "gw2" else 0.01 if changed else 0.25)
                 except (ValueError, TypeError, RecursionError, OSError, httpx.HTTPError, pysqlite3.Error) as exc:
                     registry.health[item.id] = {"gap":"gap", "permission_denied":"denied",
                         "unsupported_version":"incompatible", "resource_limit":"limited"}.get(str(exc), "error")
                     delay = min(60, max(1, delay * 2))
-                await asyncio.sleep(delay)
+                    if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
+                        delay = max(delay, retry_after(exc.response.headers.get("Retry-After", "")))
+                        registry.health[item.id] = "limited"
+                    self.not_before[item.id] = time.monotonic() + delay
+                wake = self.wakes[item.id]
+                try:
+                    async with asyncio.timeout(delay):
+                        await wake.wait()
+                except TimeoutError:
+                    pass
+                wake.clear()
         finally:
             if client:
                 await client.aclose()

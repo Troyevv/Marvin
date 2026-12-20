@@ -178,3 +178,55 @@ class LiveWire(WireHarness):
             self.assertEqual(len((await call("query_history",source_id=sid,after_position=2))["items"]),1)
             registry.configure(command("disconnect",source_id=sid))
             self.assertTrue((await peer.call_tool("marvin_gaming_query_state",dict(source_id=sid))).isError)
+
+
+class Network(Profile):
+    def test_signed_private_reader_version_and_target(self):
+        import hashlib
+        import hmac
+        import os
+        import httpx
+        from marvin.gaming.collect import private, retry_after
+        key = "a"*32
+        self.enterContext(patch.dict(os.environ, MARVIN_GAMING_peer=key))
+        item = self.bind("producer", folder="https://example.invalid")
+        exchange = json.loads((Path(__file__).parents[1] / "docs/integration/Marvin-Gaming/exchange-v1.json").read_text())
+        requests = []
+        def respond(request):
+            route = request.url.path.split("/")[-1]
+            data = json.loads(request.content)
+            requests.append((route, data.get("ack")))
+            body = json.dumps(exchange[route]).encode()
+            def signature(direction, content):
+                return hmac.digest(key.encode(), f"{direction}\n{route}\n{data['nonce']}\n".encode()+content,
+                                   hashlib.sha256).hex()
+            self.assertEqual(request.headers["X-Gaming-Signature"],signature("request",request.content))
+            return httpx.Response(200,headers={"X-Gaming-Signature":signature("response",body)},
+                                  stream=httpx.ByteStream(body))
+
+        async def run():
+            reg = self.registry
+            async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+                for _ in range(2):
+                    self.assertTrue(await private(client,reg,item,reg.authorize(item,"collect")))
+                self.assertEqual(requests[-1],("changes",2))
+                exchange["hello"]["version"] = 2
+                with self.assertRaisesRegex(ValueError, "unsupported_version"):
+                    await private(client,reg,item,reg.authorize(item,"collect"))
+                exchange["hello"].update(version=1,producer="other")
+                with self.assertRaisesRegex(ValueError, "stale_target"):
+                    await private(client,reg,item,reg.authorize(item,"collect"))
+        asyncio.run(run())
+        self.assertEqual(retry_after("73"), 73)
+        with self.assertRaises(ValueError):
+            self.bind("producer", folder="http://example.invalid")
+
+    def test_concurrent_registry(self):
+        self.store.db.execute("""INSERT INTO sources(id,game,root,identity,profile,budget,backup)
+                                VALUES('old','example','folder','[]','p','{}','{}')""")
+        self.bind("journal")
+        self.bind("telemetry","metrics")
+        self.bind("api")
+        self.bind("producer",folder="http://127.0.0.1:8089")
+        self.assertEqual({row[0] for row in self.store.db.execute("SELECT adapter FROM gaming_registry")},
+                         {"save","journal","telemetry","api","producer"})
