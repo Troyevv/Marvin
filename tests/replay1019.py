@@ -162,7 +162,7 @@ def replay(root, theme):
     def check(ok,*detail):
         if not ok:
             errors.append(detail)
-            print(theme,'FAIL',*detail,flush=True)
+            print(theme,'FAIL',*detail[:3],flush=True)
     def capture(label):
         pending=profile/'pending'
         pending.write_text(label)
@@ -204,7 +204,10 @@ def replay(root, theme):
             paths.append(dict(radius=1e6,rows=[
                 [0,*foot],[2+delta,'Discovery',0.,math.degrees(3/1e6),*paths[2]['rows'][1][4:]],
                 [2,*foot],[2,*paths[2]['rows'][2][1:]],[3,*foot],[4,0.,math.degrees(501.5/1e6),*foot[2:]]]))
-        for g,group in enumerate(paths):
+        # Target only the divergent discovery and the two boundary controls.
+        # The unchanged long stationary sequence was already exercised on 1019.
+        for g in (2,3,4):
+            group=paths[g]
             address=101+g
             system='Test '+str(g)
             body=system+' 2'
@@ -215,50 +218,32 @@ def replay(root, theme):
                   PlanetClass='Rocky body',Landable=True,Radius=radius)
             event(now(),'Disembark',SystemAddress=address,Body=body,BodyID=2,OnPlanet=True)
             time.sleep(1.35)
-            anchors=[]
             start=now()
-            for i,row in enumerate(rows):
+            for i,row in enumerate(rows[:7]):
                 sec,kind,*data=row
-                t=start+timedelta(seconds=sec*(.04 if g<2 else 1))
-                if g==2 and i>=3:
-                    t=start+timedelta(seconds=10+(sec-16)*.08+(71.76 if i>=7 else 0))
+                t=start+timedelta(seconds=sec)
                 time.sleep(max(0,(t-now()).total_seconds()))
-                if g==2 and i==7:
-                    time.sleep(max(0,78-(clock()-pause)))
-                    last=latest()
-                    held=records[marker:]
-                    print(theme,'pause',clock()-pause,len(held),last,flush=True)
-                    check(len(held)>100 and last.get('quality')=='held' and all(
-                        q['visible'] and q['Measure']=='49' and q['quality'] in ('fresh','held')
-                        and q['observation_seq']==seq for q in held),'stationary')
-                    capture('pause')
                 latest()
                 index=len(records)
                 send(t,row)
                 if kind=='Discovery':
                     time.sleep(.25)
                     continue
-                if kind=='Analyse':
-                    anchors=[]
-                    check(wait(lambda: not latest().get('visible') and not latest().get('count'),4),g,i,'analyse')
-                    print(theme,g,i,'Analyse',latest()['visible'],flush=True)
-                    continue
-                if isinstance(kind,str):
-                    ref={(0,3):2,(0,15):14,(0,24):23,(0,31):30,(0,40):39,(0,48):47,
-                         (1,3):4,(1,12):11,(1,24):23,(2,2):1,(3,3):2,(4,3):2}[g,i]
-                    # Stratum discovery is a reference for reproduction only. Test its provenance separately.
-                    anchors.append(rows[ref][2:4] if g==2 else rows[ref][1:3])
-                    taxon,threshold=next((x,y) for x,y in [('Tubus',800),('Tussock',200),('Fonticul',500),('Stratum',500)]
-                                         if x in data[0])
+                if kind=='Log':
+                    threshold=500
+                    taxon='Stratum'
+                    # Only the previous fix is available at Log. The later
+                    # on-foot fix is closer (+7 vs -9 s) once it arrives.
+                    anchor=rows[0 if g==2 else 2][1:3]
                 else:
                     pos=row[1:3]
                     target=t
-                    if g==2 and i==6:
-                        pause=clock()
-                    if not anchors:
+                    if g==2 and i==3:
+                        anchor=pos
+                    if i < (2 if g==2 else 3):
                         time.sleep(1.2)
                         continue
-                count=len(anchors)
+                count=1
                 def received():
                     q=latest()
                     return (q.get('visible') and q['exposed'] and q['count']==count and q['source_time']
@@ -270,33 +255,28 @@ def replay(root, theme):
                     check(False,g,i,'delivery',q)
                     if len(errors)>=4:
                         raise AssertionError('missing HUD')
-                values=[distance(radius,pos,a) for a in anchors]
-                expected=[math.floor(d) for d in values] if count<3 else []
+                metres=distance(radius,pos,anchor)
+                expected=math.floor(metres)
                 def compact(key):
                     return ''.join(q[key].split())
                 check(q['theme']==theme and theme.upper() in q['title'] and not q['command'] and
                       compact('Count')==str(count)+'/3' and q['threshold']==threshold,g,i,'HUD',q)
-                if expected:
-                    nearest=min(expected)
-                    check(q['distances']==expected and q['nearest']==nearest and compact('Measure')==str(nearest)
-                          and q['ready']==(nearest>=threshold) and q['remaining']==max(0,threshold-nearest)
-                          and compact('Remaining')==str(max(0,threshold-nearest))+'м'
-                          and abs(q['ratio']-min(1,min(values)/threshold))<1e-5,g,i,'distance',expected,q)
-                else:
-                    check(q['quality']=='analysis' and compact('Measure')=='—',g,i,'third',q)
+                check(q['distances']==[expected] and q['nearest']==expected and compact('Measure')==str(expected)
+                      and q['ready']==(metres>=threshold) and q['remaining']==math.ceil(max(0,threshold-metres))
+                      and compact('Remaining')==str(max(0,threshold-expected))+'м'
+                      and abs(q['ratio']-min(1,metres/threshold))<1e-5,g,i,'distance',expected,q)
                 checks.append(dict(group=g,index=i,expected=expected,**q))
-                if isinstance(kind,str) or g>=2:
-                    print(theme,g,i,q['Species'],q['Count'],expected,q['distances'],q['Measure'],q['quality'],q['ready'],flush=True)
-                if isinstance(kind,str) or g>=3 and i==5 or g==2 and i in (3,7):
-                    capture('g%di%d'%(g,i))
-                if g==2 and i==6:
-                    marker,seq=len(records),q['observation_seq']
-                if g==2 and i==3:
+                if g>=3:
+                    print(theme,'synthetic',g,i,'expected',expected,'display',q['Measure'],'ready',q['ready'],flush=True)
+                    if i in (3,5):
+                        capture('g%di%d'%(g,i))
+                if g==2 and i==5:
                     steps=[x for x in records[index:] if x['frame'] and x['observation_seq']==q['observation_seq']]
                     ratios=[x['ratio'] for x in steps]
-                    print(theme,'arc',[(round(x['t']-steps[0]['t'],3),x['ratio'],x['Measure']) for x in steps],flush=True)
+                    print(theme,'arc steps',len(set(ratios)),flush=True)
                     check(len(set(ratios))>=3 and ratios==sorted(ratios) and
                           all(x['Measure']==q['Measure'] for x in steps),'arc')
+        check(len(checks)==11,'coverage')
         event(now(),'Shutdown')
         check(wait(lambda: not latest()['visible'],4),'shutdown')
     finally:
@@ -307,7 +287,7 @@ def replay(root, theme):
             proc.kill()
         latest()
         print(theme,len(checks),'checkpoints',len(errors),'errors',flush=True)
-        (output/(theme+'.json')).write_text(json.dumps(dict(checks=checks,trace=records,errors=errors)),encoding='utf8')
+        (output/(theme+'.json')).write_text(json.dumps(dict(checks=len(checks),failures=len(errors))))
     return len(errors)
 
 

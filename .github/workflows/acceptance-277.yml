@@ -233,7 +233,7 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
   replay:
-    if: contains(github.event.head_commit.message, '[replay1019]')
+    if: contains(github.event.head_commit.message, '[anchor1022]')
     permissions:
       contents: read
       actions: read
@@ -252,14 +252,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/Troyevv/Marvin/actions/artifacts/17360986092/zip" > verified.zip
-          if ($LASTEXITCODE -or (Get-FileHash verified.zip).Hash -ne 'd27acb89ab2b9578e8b0d2dbf4f60cc6e801623d901fb66c38c57a9f33abc116') {throw 'archive'}
+          gh api "repos/Troyevv/Marvin/actions/artifacts/17363291974/zip" > verified.zip
+          if ($LASTEXITCODE -or (Get-FileHash verified.zip).Hash -ne 'bcc685a709524196bb41272670c964253140c0cc6b135d839cb6d7c768849247') {throw 'archive'}
           python -m zipfile -e verified.zip outer
-          $zip = 'outer/Marvin-v0.1.0-acceptance.1019-Windows-x64.zip'
-          if ((Get-FileHash $zip).Hash -ne '9e60208cff5abea51637a57af8c1af8cdb949087f70d32dbb60a6e06e13e882e') {throw 'payload'}
+          $zip = 'outer/Marvin-v0.1.0-acceptance.1022-Windows-x64.zip'
+          $sums = Get-Content outer/SHA256SUMS.txt
+          if ($sums.Count -ne 2 -or $sums[0] -ne "$((Get-FileHash $zip).Hash)  $(Split-Path $zip -Leaf)" -or $sums[1] -ne "$((Get-FileHash outer/REVISION.txt).Hash)  REVISION.txt") {throw 'payload'}
+          Get-FileHash $zip | Format-List Hash
           python -m zipfile -e $zip bundle
           foreach ($rev in 'outer/REVISION.txt','bundle/REVISION.txt') {
-            if ((Get-Content $rev -Raw).Trim() -ne 'b8521b668c3f4fd0ba6c00c165062b5de7cab505') {throw 'revision'}
+            if ((Get-Content $rev -Raw).Trim() -ne '7dd2295ac5c7c5f910e597fde4d2886480d571a6') {throw 'revision'}
           }
           Get-Content bundle/VERSION.txt
       - shell: pwsh
@@ -268,6 +270,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: replay-1019
+          name: anchor-1022
           path: audit/result
           retention-days: 7
