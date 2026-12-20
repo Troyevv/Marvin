@@ -127,10 +127,9 @@ h2,h3,p { margin: 0 }
 .rail-top select { padding: 8px; width: 100%; min-height: 38px; }
 .steps { list-style: none; margin: 0; padding: 10px 12px; max-height: 354px; overflow: auto; scrollbar-color: var(--edge) var(--panel); }
 .steps li + li { margin-top: 3px }
-.steps button { display: grid; grid-template-columns: 26px 1fr 9px; gap: 3px; align-items: center; width: 100%; min-height: 37px; text-align: left;
+.steps button { display: grid; grid-template-columns: 26px 1fr; gap: 3px; align-items: center; width: 100%; min-height: 37px; text-align: left;
   padding: 5px 7px; border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 13px }
 .steps button[aria-current="step"] { color: var(--ink); border-color: rgb(var(--accent-rgb) / .32); background: rgb(var(--accent-rgb) / .08); box-shadow: inset 2px 0 var(--accent) }
-.steps button[data-has-advice]::after { content: ""; width: 5px; height: 5px; justify-self: center; background: var(--accent); transform: rotate(45deg); opacity: .69 }
 .phase-index { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--edge); font-size: 9px }
 [data-theme="covas"] .phase-index { border-radius: 2px }
 .steps [aria-current="step"] .phase-index { background: var(--accent); border-color: var(--accent); color: var(--panel); font-weight: 700 }
@@ -205,7 +204,7 @@ h2,h3,p { margin: 0 }
   </div>
 </header>
 <section class="heading" aria-labelledby="page-title">
-  <div><div class="eyebrow">ПРОТОТИП</div><h1 id="page-title">Бортовая навигация</h1></div>
+  <div><div class="eyebrow">ПРОТОТИП</div><h1 id="page-title">Бортовой навигатор</h1></div>
   <div class="tabs" role="group" aria-label="Представление">
     <button id="hudButton" aria-controls="scene" aria-pressed="true">HUD</button>
     <button id="commandButton" aria-controls="command" aria-pressed="false">Command</button>
@@ -253,251 +252,320 @@ h2,h3,p { margin: 0 }
 <script>
 "use strict";
 const byId = id => document.getElementById(id);
-const port = (id, name, type) => ({id, name, type, system: "Sun Wen"});
-const solace = port("solace", "Allied Solace", "Мегакорабль");
-const fowler = port("fowler", "Fowler Orbital", "Аванпост");
-const wells = port("wells", "Wells Agricultural Assembly", "Поселение");
+const unit = new Intl.NumberFormat("ru-RU", {maximumFractionDigits: 1});
+const format = (n, suffix = "") => unit.format(n) + (suffix ? " " + suffix : "");
+const clock = seconds => {
+  const s = Math.max(0, Math.round(seconds));
+  if (s >= 3600) return Math.floor(s / 3600) + " ч " + Math.floor(s / 60) % 60 + " мин";
+  return s >= 60 ? Math.floor(s / 60) + " мин " + s % 60 + " с" : s + " с";
+};
+
+const solace = {key:"solace", name:"Allied Solace", system:"Sun Wen", kind:"Мегакорабль", arrival:1840, source:"Docked · прошлый визит", seen:"18 декабря"};
+const wells = {key:"wells", name:"Wells Agricultural Assembly", system:"Sun Wen", kind:"Поселение", arrival:118, source:"Scan.DistanceFromArrivalLS · родительское тело", body:"sun-wen/3a", gravity:23.53596};
+const sunWen = {key:"sun-wen",name:"Sun Wen",system:"Гиперпространство",kind:"Конечная система"};
+const fowler = {key:"fowler", name:"Fowler Orbital", system:"Sun Wen", kind:"Аванпост", arrival:42, source:"Docked · прошлый визит", seen:"18 декабря"};
 
 const phases = {
-  select: {label: "Цель выбрана", source: "Status.Destination", art: "target"},
-  cruise: {label: "Суперкруиз", source: "SupercruiseEntry · Status", art: "cruise"},
-  arrive: {label: "Выход у цели", source: "SupercruiseExit · DestinationDrop", art: "arrive"},
-  request: {label: "Запрос передан", source: "DockingRequested", art: "request"},
-  grant: {label: "Допуск выдан", source: "DockingGranted", art: "granted"},
-  cancelled: {label: "Запрос отменён", source: "DockingCancelled", art: "request"},
-  timeout: {label: "Допуск истёк", source: "DockingTimeout", art: "request"},
-  docked: {label: "Корабль в порту", source: "Docked", art: "docked"},
-  undocked: {label: "Корабль вышел из порта", source: "Undocked", art: "release"},
-  missing: {label: "Источник недоступен", source: "Контроль свежести Status", art: "target"},
-  route: {label: "Межзвёздный маршрут", source: "NavRoute · FSDJump", art: "route"}
+  route: ["Межзвёздный маршрут", "NavRoute · FSDJump", "route"],
+  target: ["Цель выбрана", "Status.Destination", "target"],
+  cruise: ["Суперкруиз", "SupercruiseEntry · Status", "cruise"],
+  arrive: ["Выход у цели", "SupercruiseExit · DestinationDrop", "arrive"],
+  glide: ["Планетарный подлёт", "ApproachBody · Status.Flags2", "cruise"],
+  request: ["Запрос стыковки", "DockingRequested", "request"],
+  granted: ["Допуск получен", "DockingGranted", "granted"],
+  denied: ["Отказ в стыковке", "DockingDenied", "exception"],
+  cancelled: ["Запрос отменён", "DockingCancelled", "exception"],
+  timeout: ["Допуск истёк", "DockingTimeout", "exception"],
+  docked: ["Корабль у причала", "Docked", "docked"],
+  release: ["Отстыковка", "Undocked · Status", "release"],
+  stale: ["Телеметрия недоступна", "Контроль свежести Status", "target"]
 };
-const event = (phase, target, details = {}) => ({phase, target, ...phases[phase], ...details});
-const data = (station, fields) => ({station: station.id, current: true, ...fields});
-const tradePurpose = {station: fowler.id, kind: "sell", commodity: "Палладий", amount: 12};
-const buyPurpose = {station: fowler.id, kind: "buy", commodity: "Бериллий", amount: 14};
-const guidance = {station: solace.id, name: solace.name, active: true};
-const missions = [
-  {id: "courier", target: solace.id, stage: "handover", kind: "courier", expiry: "14:32 UTC", time: "soon", active: true},
-  {id: "delivery", target: solace.id, stage: "objective", kind: "delivery", name: "Потребительские товары",
-    handed: 16, required: 24, active: true},
-  {id: "another", target: fowler.id, stage: "handover", kind: "courier", active: true}
+const event = (phase, target, details = {}) => {
+  const [label, source, art] = phases[phase];
+  return {phase, target, label, source, art, ...details};
+};
+
+// Synthetic route, actual module constants from EDCD Coriolis data, commit 0db9234b.
+const path = [
+  {name:"Ekonir", xyz:[0,0,0], star:"G"},
+  {name:"LHS 3447", xyz:[21,-6,9], star:"L"},
+  {name:"HIP 21559", xyz:[36,14,16], star:"K"},
+  {name:"HIP 24456", xyz:[56,0,20], star:"T"},
+  {name:"Sun Wen", xyz:[80,8,24], star:"M"}
 ];
-const delivered = missions.map(item => item.id === "delivery" ? {...item, handed: 24, stage: "handover"} : item);
-const completed = delivered.map(item => item.target === solace.id ? {...item, active: false} : item);
-const fuel = {main: 4.1, capacity: 32, low: true, fresh: true};
-const tradeHistory = data(fowler, {commodity: "Палладий", demand: 20, price: 12800, current: false, seen: "18 декабря"});
-const tradeMarket = data(fowler, {commodity: "Палладий", demand: 5, price: 11940});
-const plan = {state: "active", focused: true, ownShip: true, station: wells.id, revision: 3, missing: 3, item: "Сырьё", trader: "raw"};
-const memo = data(wells, {allowed: true, related: true, title: "Обмен сырья для плана FSD", date: "18 декабря", verification: "личная запись"});
+const baseFsd = {opt:1050, mul:.012, exp:2.45, cap:5, variant:"5A · стандартный", known:true};
+const loadout = {dry:405, cargo:14, auxiliary:.46, capacity:32, reserve:3, scoop:true, boost:"none", fsd:baseFsd};
+const jump = (slot, d, fuel, at) => ({slot, d, fuel, at});
+const flights = [jump(1,23.62,1.63,52),jump(2,25.96,2.01,111),jump(3,24.74,2.11,190),jump(4,25.61,2.26,246)];
+const route = (index, main, overrides = {}) => ({
+  path, index, main, loadout, records:flights.slice(0,index), from:0, verified:true, ...overrides
+});
+const timingSamples = [167,188,194,203,220,237,251];
+const portHistory = {key:solace.key, origin:"arrival-star", comparable:true, durations:timingSamples};
+const scoSamples = [
+  {time:0, main:10.4, reservoir:.47}, {time:5, main:9.75, reservoir:.46}, {time:10, main:9.17, reservoir:.46},
+  {time:15, main:8.51, reservoir:.45}, {time:20, main:7.92, reservoir:.44}
+];
+const planetary = {
+  body:wells.body, radius:1480000, waypoint:{lat:-21.42,lon:87.45,port:wells.key},
+  fix:{lat:-20.32,lon:89.32,body:wells.body,fresh:true,hasLatLong:true}
+};
+const dockTelemetry = {exit:272, at:317, request:287, hull:"L", pads:{S:4,M:2,L:1}, pad:"01", refuel:true, own:true, station:solace.key};
+const fowlerTelemetry = {exit:280, at:314, hull:"L", pads:{S:4,M:2,L:0}, own:true, station:fowler.key};
 
 const scenarios = [
-  {name: "Сдача миссий и доставка", initial: 5, steps: [
-    event("select", solace, {label: "Две задачи у цели", missions}),
-    event("cruise", solace, {label: "Приближается срок сдачи", missions, urgent: true}),
-    event("arrive", solace, {missions, urgent: true}),
-    event("request", solace, {missions, urgent: true}),
-    event("grant", solace, {missions, urgent: true, pad: "01"}),
-    event("docked", solace, {label: "Действия в порту", missions, urgent: true}),
-    event("docked", solace, {label: "Поставка зачтена", source: "CargoDepot", missions: delivered, urgent: true}),
-    event("docked", solace, {label: "Миссии сданы", source: "MissionCompleted", missions: completed}),
-    event("undocked", solace, {missions: completed})
-  ]},
-  {name: "Остановка плана и другая станция", initial: 1, steps: [
-    event("select", solace, {guide: guidance}),
-    event("arrive", fowler, {guide: guidance, label: "Другая станция в той же системе"}),
-    event("request", fowler, {guide: guidance}),
-    event("grant", fowler, {guide: guidance, pad: "04"}),
-    event("select", solace, {guide: guidance, label: "Цель исправлена"}),
-    event("arrive", fowler, {guide: {...guidance, active: false}, label: "С сопровождением на паузе"})
-  ]},
-  {name: "Топливо и подтверждённая услуга", initial: 1, steps: [
-    event("select", solace),
-    event("cruise", solace, {fuel, label: "Низкий запас · услуга из истории", service: data(solace, {refuel: true, current: false, seen: "18 декабря"})}),
-    event("arrive", solace, {fuel, service: data(solace, {refuel: true, current: false, seen: "18 декабря"})}),
-    event("docked", solace, {fuel, label: "Заправка подтверждена", service: data(solace, {refuel: true})}),
-    event("docked", solace, {fuel: {...fuel, main: 32, low: false}, label: "Бак пополнен", source: "RefuelAll · Status"}),
-    event("missing", solace, {fuel, stale: true, service: data(solace, {refuel: true})}),
-    event("undocked", solace)
-  ]},
-  {name: "Размер корабля и площадки", initial: 1, steps: [
-    event("select", fowler, {hull: "L", pads: data(fowler, {L: 0, current: false, seen: "18 декабря"})}),
-    event("request", fowler, {hull: "L", pads: data(fowler, {S: 4, M: 2, L: 0}), label: "Площадок L нет"}),
-    event("request", fowler, {hull: "L", pads: data(fowler, {S: 4, M: 2, L: 0}), label: "Отказ по размеру", source: "DockingDenied · TooLarge"}),
-    event("select", solace, {hull: "L", pads: data(fowler, {S: 4, M: 2, L: 0}), label: "Смена станции"}),
-    event("request", solace, {hull: "L", pads: data(solace, {S: 4, M: 2, L: 1}), label: "На станции есть площадка L"}),
-    event("grant", solace, {pad: "01"})
-  ]},
-  {name: "Продажа и закупка груза", initial: 1, steps: [
-    event("cruise", fowler, {trade: tradePurpose, market: tradeHistory, label: "В кэше только прошлый рынок"}),
-    event("docked", fowler, {trade: tradePurpose, market: tradeHistory, service: data(fowler, {market: true}), label: "Пора проверить рынок"}),
-    event("docked", fowler, {trade: tradePurpose, market: tradeMarket, label: "Получен свежий снимок рынка", source: "Market · Market.json"}),
-    event("docked", fowler, {trade: buyPurpose, market: tradeMarket, hold: {capacity: 24, occupied: 19, fresh: true}, label: "Новая цель · закупка"}),
-    event("grant", fowler, {trade: buyPurpose, hold: {capacity: 24, occupied: 14, fresh: true}, pad: "03", label: "Пересчитан свободный трюм"}),
-    event("docked", fowler, {trade: buyPurpose, hold: {capacity: 24, occupied: 8, fresh: true}, label: "Трюм подготовлен"}),
-    event("docked", fowler, {trade: buyPurpose, market: data(fowler,{commodity:"Бериллий", stock: 0, price: 2450}), label: "Товара сейчас нет в снимке", source: "Market · Market.json"})
-  ]},
-  {name: "Инженерный план и Galaxy Knowledge", initial: 1, steps: [
-    event("select", wells, {plan, memo, service: data(wells, {trader:"raw", current:false, seen:"18 декабря"})}),
-    event("arrive", wells, {plan, memo, service: data(wells, {trader:"raw", current:false, seen:"18 декабря"}), label: "Проверка известной услуги"}),
-    event("docked", wells, {plan, memo, service: data(wells, {trader:"raw"}), label: "Нужный тип торговца подтверждён", source: "MaterialTrade.TraderType · MarketID"}),
-    event("docked", wells, {plan: {...plan, missing:0, revision:4}, memo, service: data(wells, {trader:"raw"}), label: "Дефицит закрыт"}),
-    event("docked", wells, {plan:{...plan,state:"paused"}, memo, service: data(wells, {trader:"raw"}), label: "План поставлен на паузу"}),
-    event("docked", wells, {plan, memo:{...memo, allowed:false}, label: "Заметки отключены"})
-  ]},
-  {name: "Обычный заход · HUD свободен", initial: 2, steps: [
-    event("select", solace), event("cruise", solace), event("arrive", solace),
-    event("request", solace), event("grant", solace, {pad:"01"}), event("cancelled", solace),
-    event("request", solace), event("grant", solace, {pad:"03"}), event("timeout", solace),
-    event("request", solace), event("grant", solace, {pad:"02"}), event("docked", solace), event("undocked", solace)
-  ]},
-  {name: "Существующий межзвёздный маршрут", initial: 0, steps: [
-    event("route", solace, {route:"active", label:"Маршрут активен"}),
-    event("route", solace, {route:"active", label:"Локальный выбор · маршрут сохранён"}),
-    event("route", solace, {route:"arrived", label:"Финальный FSDJump", source:"FSDJump · SystemAddress совпал"}),
-    event("select", solace, {routeMemory:"Межзвёздное прибытие подтверждено"}),
-    event("cruise", solace), event("arrive", solace)
-  ]}
+  {name:"Межзвёздный маршрут и резерв", initial:1, steps:[
+    event("route",sunWen,{label:"Построен маршрут",route:route(0,13.5)}),
+    event("route",sunWen,{label:"Резерв ниже цели",route:route(1,11.7)}),
+    event("route",sunWen,{label:"Достигнута звезда класса K",route:route(2,9.62)}),
+    event("route",sunWen,{label:"Дозаправка подтверждена",source:"FuelScoop · Status",route:route(2,16.66,{scooped:7.04})}),
+    event("route",sunWen,{label:"Неизвестны параметры привода",route:route(3,14.45,{loadout:{...loadout,fsd:{...baseFsd,known:false}}})}),
+    event("route",sunWen,{label:"Финальный FSDJump",route:route(4,12.11,{arrived:true,scooped:7.04})}),
+    event("target",solace,{label:"Переход к внутрисистемной цели"})]},
+  {name:"Суперкруиз, история захода и SCO", initial:1, steps:[
+    event("target",solace),
+    event("cruise",solace,{label:"Вылет от звезды ввода",elapsed:24,history:portHistory,main:12.4,capacity:32}),
+    event("cruise",solace,{label:"SCO · окно ещё короткое",sco:true,elapsed:72,samples:scoSamples.slice(0,2),main:9.75,capacity:32,reserve:3}),
+    event("cruise",solace,{label:"Сходящийся расход SCO",sco:true,elapsed:87,samples:scoSamples,main:7.92,capacity:32,reserve:3}),
+    event("cruise",solace,{label:"Наблюдается перегрев",sco:true,overheat:true,elapsed:92,main:7.29,capacity:32,reserve:3}),
+    event("cruise",solace,{label:"SCO отключён · расчёт снят",sco:false,elapsed:96,main:7.14,capacity:32,reserve:3}),
+    event("arrive",solace,{label:"Выход у станции",elapsed:214,confirmed:true,dock:{...dockTelemetry,at:272}})]},
+  {name:"Поселение и планетарный подлёт", initial:2, steps:[
+    event("target",wells),
+    event("glide",wells,{label:"Гравитация известна · координаты неполны",geometry:{...planetary,fix:null}}),
+    event("glide",wells,{label:"Свежая позиция и точка поселения",source:"ApproachSettlement · Status · Scan",geometry:planetary}),
+    event("glide",wells,{label:"Новая точка по тому же телу",source:"Status · подтверждённый контекст тела",geometry:{...planetary,fix:{...planetary.fix,lat:-21.18,lon:87.99}}}),
+    event("glide",wells,{label:"Снимок относится к другому телу",geometry:{...planetary,fix:{...planetary.fix,body:"sun-wen/3b"}}}),
+    event("arrive",wells,{label:"Выход у поселения",elapsed:124,confirmed:true}),
+    event("docked",wells,{label:"Прибытие в поселение",dock:{...dockTelemetry,station:wells.key,at:349,exit:296,refuel:false}})]},
+  {name:"Станция, допуск и отстыковка", initial:2, steps:[
+    event("arrive",solace,{elapsed:208,confirmed:true,dock:{...dockTelemetry,at:272}}),
+    event("request",solace,{dock:{...dockTelemetry,at:287}}),
+    event("granted",solace,{dock:dockTelemetry}),
+    event("docked",solace,{dock:{...dockTelemetry,at:339},elapsed:208,main:7.14,capacity:32,
+      secondary:"В Command доступен контекст 1 связанной миссии."}),
+    event("release",solace,{dock:{...dockTelemetry,at:465},massLocked:true,main:16.4,capacity:32}),
+    event("release",solace,{label:"Масса больше не блокирует FSD",massLocked:false,main:16.4,capacity:32})]},
+  {name:"Размер площадки, отказ и повтор", initial:1, steps:[
+    event("target",fowler),
+    event("request",fowler,{label:"Для корабля L нет площадки",dock:fowlerTelemetry}),
+    event("denied",fowler,{label:"Отказ · корабль велик",source:"DockingDenied · TooLarge",dock:fowlerTelemetry,denial:"TooLarge"}),
+    event("target",solace,{label:"Выбрана другая станция"}),
+    event("request",solace,{dock:{...dockTelemetry,hull:"M",pads:{M:2},at:287}}),
+    event("granted",solace,{dock:{...dockTelemetry,hull:"M",pad:"03"}}),
+    event("cancelled",solace,{dock:{...dockTelemetry,hull:"M"}}),
+    event("request",solace,{dock:{...dockTelemetry,hull:"M",at:357,request:357}}),
+    event("granted",solace,{dock:{...dockTelemetry,hull:"M",pad:"02",at:367,request:357}}),
+    event("timeout",solace,{dock:{...dockTelemetry,hull:"M"}})]},
+  {name:"Смена цели и пропуски телеметрии", initial:1, steps:[
+    event("cruise",solace,{elapsed:87,history:portHistory,main:8.7,capacity:32}),
+    event("target",fowler,{label:"Выбрана другая станция",history:portHistory}),
+    event("stale",fowler,{stale:true,main:8.7,capacity:32}),
+    event("cruise",fowler,{label:"Вернулся подтверждённый Status",elapsed:18,main:8.4,capacity:32}),
+    event("arrive",fowler,{label:"Выход без совпадения с целью",confirmed:false}),
+    event("target",null,{label:"Цель снята"})]}
 ];
 
-const action = (key, title, reason, priority, options = {}) => ({key, title, reason, priority, ...options});
-const sameStation = (step, fact) => fact && step.target?.id === fact.station;
-const portPhase = (step) => ["arrive", "request", "grant", "docked"].includes(step.phase);
-const planningPhase = (step) => ["select", "cruise", "arrive"].includes(step.phase);
-const amount = new Intl.NumberFormat("ru-RU", {maximumFractionDigits: 1});
-const tonnes = value => amount.format(value) + " т";
+const median = values => {
+  const sorted = [...values].sort((a,b) => a-b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
+const distance = (a,b) => Math.hypot(...a.map((value,i) => value - b[i]));
+const pairwise = values => values.slice(1).map((next,i) => [values[i], next]);
+const sum = values => values.reduce((total,x) => total + x, 0);
+const metric = (label,value) => [label,String(value)];
+const finite = value => typeof value === "number" && Number.isFinite(value);
+const positive = value => finite(value) && value > 0;
+const scoopable = star => typeof star === "string" && /^[OBAFGKM]$/.test(star);
 
-function missionActions(step) {
-  const relevant = (step.missions || []).filter(m => m.active && m.target === step.target?.id && m.time !== "expired");
-  if (!relevant.length) return [];
-  const ready = relevant.filter(m => m.stage === "handover");
-  const delivery = relevant.find(m => m.stage === "objective" && m.kind === "delivery" && m.handed < m.required);
-  const nearest = ready.find(m => m.time === "soon");
-  const rows = [];
-  if (step.phase === "docked") {
-    if (ready.length) rows.push(action("handover", ready.length === 1 ? "Сдайте миссию" : "Сдайте миссии",
-      nearest ? "Ближайший срок · " + nearest.expiry : ready.length + " к сдаче в этом порту", 25, {tone: "success"}));
-    if (delivery) {
-      const remaining = delivery.required - delivery.handed;
-      rows.push(action("delivery", "Передайте груз по контракту",
-        "К доставке ещё " + remaining + " ед. · зачтено " + delivery.handed + " из " + delivery.required, 35,
-        {short: "Доставить ещё " + remaining + " ед."}));
-    }
-  } else if (planningPhase(step)) {
-    if (nearest && step.urgent) rows.push(action("deadline", "Сдача до " + nearest.expiry, "Миссия сдаётся на этой станции", 24, {tone:"warn"}));
-    else if (ready.length && delivery) rows.push(action("mission-stop", "Сдача и доставка", "Два действия на одной остановке", 42));
+function predictFuel(remaining, inventory, main, refillAt = -1) {
+  const f = inventory?.fsd;
+  if (!f?.known || ![f.opt, f.exp, f.cap, f.mul, inventory.dry, inventory.capacity].every(positive) ||
+      ![inventory.cargo, inventory.auxiliary, inventory.reserve, main].every(v => finite(v) && v >= 0) ||
+      main > inventory.capacity || inventory.reserve > inventory.capacity || inventory.boost !== "none") return null;
+  let fuel = refillAt === 0 && inventory.scoop && scoopable(remaining[0]?.star) ? inventory.capacity : main;
+  let firstBelowReserve = -1;
+  let consumed = 0;
+  let lowest = main;
+  for (const [i,[start,end]] of pairwise(remaining).entries()) {
+    const mass = inventory.dry + inventory.cargo + inventory.auxiliary + fuel;
+    const demand = f.mul * (distance(start.xyz,end.xyz) * mass / f.opt) ** f.exp;
+    if (demand > f.cap || demand > fuel) return {blocked:i+1, fuel, firstBelowReserve, consumed, lowest};
+    fuel -= demand;
+    consumed += demand;
+    lowest = Math.min(lowest, fuel);
+    if (fuel < inventory.reserve && firstBelowReserve < 0) firstBelowReserve = i+1;
+    if (i+1 === refillAt && scoopable(end.star) && inventory.scoop) fuel = inventory.capacity;
   }
-  return rows;
+  return {blocked:null, fuel, firstBelowReserve, consumed, lowest};
 }
 
-function routeAction(step) {
-  if (!step.guide?.active || sameStation(step, step.guide) || step.phase === "docked") return null;
-  return action("different-port", "Смените станцию", "Выбранная остановка · " + step.guide.name, 12, {tone:"warn"});
+function scopeRoute(active) {
+  const {path,index,records,main,loadout} = active;
+  const left = path.slice(index);
+  const completeGeometry = path.every(stop => stop.xyz?.length === 3 && stop.xyz.every(finite));
+  const remainLy = completeGeometry ? sum(pairwise(left).map(([a,b]) => distance(a.xyz,b.xyz))) : null;
+  const directLy = completeGeometry && left.length ? distance(left[0].xyz,left.at(-1).xyz) : null;
+  const statsValid = records.length === index && records.every((rec,i) => rec.slot === i+1 && finite(rec.d) &&
+    finite(rec.fuel) && rec.d >= 0 && rec.fuel >= 0 && finite(rec.at) && rec.at > (records[i-1]?.at ?? active.from));
+  const summary = statsValid && records.length ? {
+    travelled:sum(records.map(r => r.d)), used:sum(records.map(r => r.fuel)), elapsed:records.at(-1).at - active.from
+  } : null;
+  const forecast = !active.arrived && active.verified && completeGeometry && left.length > 1 ?
+    predictFuel(left,loadout,main) : null;
+  const available = loadout?.scoop ? left.slice(0,-1).flatMap((node,i) => scoopable(node.star) ? [{node,i}] : []) : [];
+  const feasible = forecast ? available.map(({node,i}) => ({node,result:predictFuel(left,loadout,main,i)}))
+    .filter(x => x.result.blocked === null && x.result.firstBelowReserve < 0 && x.result.lowest >= loadout.reserve) : [];
+  return {left,remainLy,directLy,summary,forecast,firstOpportunity:available[0]?.node,firstRefill:feasible[0],lastRefill:feasible.at(-1)};
 }
 
-function padAction(step) {
-  if (!sameStation(step, step.pads) || !step.pads.current || !["S", "M", "L"].includes(step.hull)) return null;
-  const allowed = "SML".slice("SML".indexOf(step.hull));
-  if (![...allowed].every(size => step.pads[size] === 0)) return null;
-  return action("pad-mismatch", "Нужна площадка " + step.hull,
-    "Для этого корабля у станции нет подходящей площадки", 10, {tone:"warn"});
-}
-
-function fuelAction(step) {
-  const {fuel, service} = step;
-  if (!fuel?.fresh || !fuel.low) return null;
-  const known = sameStation(step, service) && service.refuel;
-  if (!known) return null;
-  const left = amount.format(fuel.main) + " из " + tonnes(fuel.capacity);
-  if (known && service.current && step.phase === "docked") {
-    return action("refuel", "Заправьтесь перед вылетом", "В основном баке · " + left, 9, {tone:"warn"});
-  }
-  return action("fuel-local", "Проверьте заправку",
-    service.seen ? "Заправка отмечена " + service.seen + " · бак " + left : "В основном баке · " + left, 13, {tone:"warn"});
-}
-
-function tradeAction(step) {
-  const {trade, hold, market, service} = step;
-  if (!sameStation(step, trade)) return null;
-  if (trade.kind === "buy" && hold?.fresh) {
-    const free = hold.capacity - hold.occupied;
-    if (free < trade.amount) {
-      return action("cargo-space", "Освободите место в трюме",
-        "Свободно " + tonnes(free) + " · закупка " + tonnes(trade.amount), 15,
-        {tone:"warn", badge:{label:"ОСВОБОДИТЬ",value:amount.format(trade.amount - free),unit:"т"}});
-    }
-  }
-  if (step.phase !== "docked") return null;
-  if (sameStation(step, market) && market.current && market.commodity === trade.commodity) {
-    if (trade.kind === "sell" && Number.isFinite(market.demand) && market.demand < trade.amount) {
-      return action("demand", "Спрос ниже цели", "Снимок рынка · " + trade.commodity.toLowerCase() + " · " +
-        tonnes(market.demand) + " при цели " + tonnes(trade.amount), 32, {tone:"warn"});
-    }
-    if (trade.kind === "buy" && market.stock === 0) return action("no-stock", "Проверьте другой рынок",
-      "В свежем снимке нет товара: " + trade.commodity.toLowerCase(), 28, {tone:"warn"});
-  }
-  if (sameStation(step, service) && service.market && service.current) {
-    return action("open-market", "Откройте товарный рынок", "Проверьте спрос и цену: " + trade.commodity.toLowerCase(), 38);
-  }
-  return null;
-}
-
-function engineeringAction(step) {
-  const {plan, service} = step;
-  if (!sameStation(step, plan) || plan.state !== "active" || !plan.focused || !plan.ownShip || !(plan.missing > 0) ||
-      !portPhase(step) || !sameStation(step, service) || plan.trader !== service.trader) return null;
-  const deficit = plan.item + " · дефицит " + plan.missing + " ед.";
-  if (!service.current) return action("verify-trader", "Проверьте торговца сырьём",
-    "Тип отмечен " + service.seen + " · " + deficit.toLowerCase(), 38);
-  if (step.phase !== "docked") return null;
-  return action("review-exchange", "Сверьте условия обмена", deficit + " по выбранному плану", 30);
-}
-
-function contextFor(step) {
-  if (step.stale || !step.target) return {actions: [], facts: []};
-  const actions = [routeAction(step), padAction(step), fuelAction(step), tradeAction(step), engineeringAction(step),
-    ...missionActions(step)].filter(Boolean).sort((a,b) => a.priority - b.priority);
-  const facts = [];
-  if (sameStation(step, step.market) && !step.market.current) {
-    facts.push(["Рынок из истории", step.market.commodity + " · " + step.market.seen + " · снимок прошлого визита"]);
-  }
-  if (sameStation(step, step.market) && step.market.current && step.market.commodity === step.trade?.commodity) {
-    const market = step.market;
-    const metric = Number.isFinite(market.demand) ? "спрос " + tonnes(market.demand) : "остаток " + tonnes(market.stock);
-    facts.push(["Снимок рынка", market.commodity + " · " + metric + " · " + amount.format(market.price) + " CR/т"]);
-  }
-  if (step.hull) facts.push(["Размер корабля", step.hull]);
-  if (sameStation(step, step.pads)) {
-    const sizes = ["S", "M", "L"].filter(size => Number.isInteger(step.pads[size])).map(size => size + " " + step.pads[size]);
-    facts.push(step.pads.current ? ["Площадки", sizes.join(" · ")] :
-      ["Площадки из истории", sizes.join(" · ") + " · наблюдение " + step.pads.seen]);
-  }
-  if (step.hold?.fresh) facts.push(["Свободный трюм", tonnes(step.hold.capacity - step.hold.occupied)]);
-  if (sameStation(step, step.memo) && step.memo.allowed && step.memo.related) {
-    facts.push(["Galaxy Knowledge", step.memo.title + " · " + step.memo.verification + " · " + step.memo.date]);
-  }
-  return {actions, facts};
-}
-
-function playbackSteps(steps) {
-  let lastKey;
-  let previousContext;
-  return steps.map(step => {
-    const context = contextFor(step);
-    const candidate = context.actions[0];
-    const currentContext = step.target?.id;
-    if (currentContext !== previousContext || step.phase === "undocked") lastKey = undefined;
-    previousContext = currentContext;
-    if (step.route) {
-      return {...step, context, hud: {title: step.route === "arrived" ? "Система достигнута" : "Далее · LHS 3447",
-        reason: "Существующий межзвёздный HUD", tone: step.route === "arrived" ? "success" : "normal"}};
-    }
-    const key = candidate && [candidate.key, candidate.title, candidate.reason, candidate.badge?.value].join("|");
-    const isNew = key && lastKey !== key;
-    if (key) lastKey = key;
-    return {...step, context, hud: isNew ? candidate : null};
+function scoConsumption(step) {
+  // Estimate the observed reduction of the combined fuel stock, not engine heat or speed.
+  if (!step.sco || !step.samples || !step.samples.every(s => [s.time,s.main,s.reservoir].every(finite)) ||
+      step.samples.length < 5 || step.samples.at(-1).main !== step.main || step.refill
+      || step.samples.at(-1).time - step.samples[0].time < 18) return null;
+  const rate = pairwise(step.samples).map(([a,b]) => {
+    const dt = b.time - a.time;
+    const balance = a.main + a.reservoir - b.main - b.reservoir;
+    return dt > 0 && dt <= 6 && balance > 0 && b.main <= a.main ? balance / dt : null;
   });
+  if (rate.some(sample => !positive(sample))) return null;
+  const typical = median(rate);
+  if (rate.some(sample => Math.abs(sample - typical) / typical > .25)) return null;
+  return {perMinute:typical*60, remaining:step.main > step.reserve ? (step.main-step.reserve)/typical : null};
 }
-scenarios.forEach(scenario => { scenario.steps = playbackSteps(scenario.steps); });
+
+function surfaceArc(step) {
+  const geo = step.geometry;
+  if (!geo?.fix?.fresh || !geo.fix.hasLatLong || geo.fix.body !== geo.body || geo.body !== step.target.body ||
+      geo.waypoint?.port !== step.target.key || !positive(geo.radius)) return null;
+  const {fix:a,waypoint:b} = geo;
+  if (![a,b].every(p => finite(p.lat) && finite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180)) return null;
+  const rad = x => x * Math.PI / 180;
+  const h = Math.sin(rad(b.lat-a.lat)/2)**2 + Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(rad(b.lon-a.lon)/2)**2;
+  return 2 * geo.radius * Math.asin(Math.sqrt(Math.max(0,Math.min(1,h)))) / 1000;
+}
+
+const reading = (hero, hint, rows, extra = {}) => ({hero,hint,rows,...extra});
+function routeReading(active) {
+  const context = scopeRoute(active);
+  const {remainLy, directLy, summary, forecast, firstOpportunity, firstRefill, lastRefill} = context;
+  const rows = [metric("Прыжки", active.index+" / "+(active.path.length-1))];
+  if (remainLy !== null) rows.push(metric("Осталось по маршруту",format(remainLy,"св. л.")));
+  if (directLy !== null) rows.push(metric("До системы по прямой",format(directLy,"св. л.")));
+  if (summary) {
+    rows.push(metric("Пройдено",format(summary.travelled,"св. л.")), metric("Израсходовано на прыжки",format(summary.used,"т")),
+      metric("От начала до последнего прыжка",clock(summary.elapsed)));
+    if (summary.travelled > 0) rows.push(metric("Факт на 100 св. л.",format(100*summary.used/summary.travelled,"т")));
+  }
+  if (active.scooped) rows.push(metric("Подтверждённая дозаправка",format(active.scooped,"т")));
+  if (firstOpportunity) rows.push(metric("Звезда для забора",firstOpportunity.name+" · "+firstOpportunity.star));
+  if (firstRefill) {
+    rows.push(metric("При полном баке у "+firstRefill.node.name,"≈ "+format(firstRefill.result.fuel,"т")+" на финише"));
+    if (lastRefill.node !== firstRefill.node) rows.push(metric("Последняя подходящая остановка модели",lastRefill.node.name));
+  }
+  const clipped = rows.slice(0,2);
+  if (active.arrived && summary) return reading(format(summary.travelled,"св. л."),"Подтверждённый итог маршрута",rows,
+    {tone:"success",foot:[rows[0],metric("На прыжки",format(summary.used,"т")),metric("Прошло",clock(summary.elapsed))]});
+  if (forecast) {
+    rows.push(metric("Допущение","Только прыжки FSD · подтверждённые характеристики для модели · без фонового расхода"));
+    if (forecast.blocked !== null || forecast.firstBelowReserve >= 0) {
+      const bad = forecast.blocked ?? forecast.firstBelowReserve;
+      rows.push(metric(forecast.blocked !== null ? "Первый недоступный прыжок модели" : "Первое нарушение резерва",active.index+bad));
+      const suggested = firstRefill?.node;
+      const hint = suggested ? (suggested === context.left[0] ? "Пополните здесь · " : "Пополните у ") + suggested.name+" · "+suggested.star :
+        "Без подтверждённой остановки · проверьте маршрут";
+      const outcome = forecast.blocked !== null ? metric("Без дозаправки","Недостаточно на прыжке "+(active.index+bad)) :
+        metric("Без дозаправки на финише","≈ "+format(forecast.fuel,"т"));
+      return reading(forecast.blocked !== null ? "Запаса на маршрут не хватает" : "Резерв под риском",
+        hint,rows,{tone:"warn",foot:[outcome,metric("Резерв",format(active.loadout.reserve,"т"))]});
+    }
+    return reading("≈ "+format(forecast.fuel,"т"),"Модель остатка на финише · без дозаправки",rows,{foot:clipped});
+  }
+  return reading(remainLy === null ? "Маршрут сохранён" : format(remainLy,"св. л."),
+    "Топливный прогноз недоступен",rows,{foot:clipped});
+}
+
+function cruiseReading(step) {
+  const target = step.target;
+  const nominal = finite(target.arrival) ? metric(target.body ? "Тело от звезды ввода" : "От звезды ввода", format(target.arrival,"св. с.")) : null;
+  const rows = [nominal, finite(step.elapsed) ? metric("Прошло в этом этапе",clock(step.elapsed)) : null].filter(Boolean);
+  if (step.history?.key === target.key && step.history.comparable && step.history.origin === "arrival-star" && step.history.durations.length >= 5) {
+    const sample = step.history.durations;
+    rows.push(metric("Прошлые сопоставимые заходы",clock(median(sample))+" · "+sample.length+" наблюдений"));
+    const ordered = [...sample].sort((a,b)=>a-b);
+    rows.push(metric("Средняя половина выборки",clock(median(ordered.slice(0,Math.floor(sample.length/2))))+
+      " — "+clock(median(ordered.slice(Math.ceil(sample.length/2))))));
+  }
+  const rate = scoConsumption(step);
+  if (finite(step.main)) rows.push(metric("Основной бак",format(step.main,"т")));
+  if (rate) rows.push(metric("Наблюдаемый расход",format(rate.perMinute,"т/мин")));
+  if (step.overheat) return reading("Перегрев","Отключите SCO и проверьте состояние в игре",rows,{tone:"danger",foot:rows.slice(-2)});
+  if (finite(rate?.remaining)) return reading("≈ "+clock(Math.round(rate.remaining/5)*5),"До резерва · при прежнем темпе SCO",rows,
+    {tone:rate.remaining<60 ? "warn" : "normal",foot:[metric("Расход",format(rate.perMinute,"т/мин")),metric("Резерв",format(step.reserve,"т"))]});
+  if (step.sco) return reading(format(step.main,"т"),"В основном баке · оценка ещё недоступна",rows,{foot:rows.filter(r=>r!==nominal).slice(0,1)});
+  if (step.phase === "arrive") {
+    return reading(step.confirmed ? "Выход подтверждён" : "Выход не сопоставлен",
+      step.confirmed && finite(step.elapsed) ? "Подлёт занял "+clock(step.elapsed) : "Сверьте выбранный объект",
+      rows,{tone:step.confirmed ? "normal":"warn",foot:nominal?[nominal]:[]});
+  }
+  return reading(nominal ? nominal[1] : "Цель подтверждена",
+    nominal ? nominal[0] : "Данные о расстоянии отсутствуют",rows,{foot:rows.slice(nominal?1:0,3)});
+}
+
+function surfaceReading(step) {
+  const arcKm = surfaceArc(step);
+  const gravity = step.target.gravity;
+  const observed = finite(gravity) ? [metric("Гравитация поверхности",format(gravity/9.80665,"g"))] : [];
+  if (arcKm !== null) {
+    const printed = format(Math.round(arcKm),"км");
+    return reading("≈ "+printed,"По поверхности до поселения",[
+      metric("Дуга на теле",printed),...observed,metric("Входы расчёта","Status + ApproachSettlement · одно тело")
+    ], {tone:gravity/9.80665>=2 ? "warn":"normal",foot:observed});
+  }
+  return reading(observed[0]?.[1] || "Планетарный подлёт",
+    "Гравитация поверхности · дальность пока недоступна",observed,{tone:gravity/9.80665>=2?"warn":"normal"});
+}
+
+function dockReading(step) {
+  const d = step.dock?.own && step.dock.station === step.target.key ? step.dock : null;
+  const rows = [];
+  if (d && finite(d.at) && finite(d.exit) && d.at >= d.exit && step.phase !== "release") {
+    rows.push(metric(step.phase === "docked" ? "От выхода до стыковки" : "С выхода у цели",clock(d.at-d.exit)));
+  }
+  if (d?.hull) rows.push(metric("Размер корабля",d.hull));
+  if (d?.pads) rows.push(metric("Состав площадок",Object.entries(d.pads).map(([size,n])=>size+" "+n).join(" · ")));
+  if (finite(step.main)) rows.push(metric("Основной бак",format(step.main,"т")));
+  const compatible = ["S","M","L"].includes(d?.hull) && d.pads ? [..."SML".slice("SML".indexOf(d.hull))] : [];
+  const noFit = compatible.length && compatible.every(size=>d.pads[size]===0);
+  if (step.phase === "cancelled" || step.phase === "timeout") return reading(phases[step.phase][0],
+    "Прежняя площадка снята · запросите новый допуск в игре", rows.slice(0,1),{tone:"warn"});
+  if (noFit) return reading("Нужна площадка "+d.hull,"Подходящего размера у станции нет",rows,{tone:"warn",foot:rows.slice(0,2)});
+  if (step.phase === "granted" && d?.pad) return reading("Допуск получен","Назначение подтверждено журналом",[
+    ...rows,metric("Назначенная площадка",d.pad)
+  ],{badge:{label:"ПЛОЩАДКА",value:d.pad},foot:rows.slice(0,2)});
+  if (step.phase === "docked") {
+    if (d?.refuel) rows.push(metric("Заправка","Подтверждена при стыковке"));
+    if (finite(step.elapsed)) rows.push(metric("Подлёт в суперкруизе",clock(step.elapsed)));
+    return reading(rows[0]?.[1] || "Пристыкованы", rows[0]?.[0] || "Прибытие подтверждено журналом",
+      rows,{tone:"success",foot:rows.filter((r,i)=>i!==0 && r[0]!=="Размер корабля" && r[0]!=="Состав площадок").slice(0,2)});
+  }
+  if (step.phase === "release") return reading(step.massLocked ? "FSD заблокирован массой":"Корабль отстыкован",
+    step.massLocked ? "Дождитесь снятия блокировки по приборам" : "Сверьте запас перед следующим участком",rows,
+    {foot:rows.filter(r=>r[0]==="Основной бак"),tone:step.massLocked?"warn":"normal"});
+  return reading(step.phase === "denied" ? "Стыковка отклонена" : step.phase === "granted" ? "Допуск получен" : "Запрос передан",
+    d?.hull && compatible.some(size=>d.pads[size]>0) ? "Есть площадки размера "+d.hull+" или больше" : "Размер или назначение уточняется",
+    rows,{foot:rows.slice(0,2)});
+}
+
+function modelFor(step) {
+  if (step.stale || !step.target) return null;
+  if (step.route) return routeReading(step.route);
+  if (step.phase === "glide") return surfaceReading(step);
+  if (["request","granted","denied","cancelled","timeout","docked","release"].includes(step.phase)) return dockReading(step);
+  return cruiseReading(step);
+}
 
 const motion = matchMedia("(prefers-reduced-motion: reduce)");
 const themeStyle = () => getComputedStyle(document.documentElement);
@@ -792,9 +860,15 @@ function releaseArt(ctx, t, warm) {
   trace(ctx, [[-22,0],[22,0]], {alpha:.53,width:1.6});
 }
 
-function drawStarRoute(ctx, t, arrived) {
-  const points = [[-121,29], [-69,-26], [-16,21], [45,-30], [117,-6]];
-  const current = arrived ? 4 : 2;
+function drawStarRoute(ctx, t, plan) {
+  if (!plan.path.every(stop => stop.xyz?.length === 3 && stop.xyz.every(finite))) return;
+  const xs = plan.path.map(node => node.xyz[0]);
+  const ys = plan.path.map(node => node.xyz[1]);
+  const xMiddle = (Math.max(...xs) + Math.min(...xs)) / 2;
+  const yMiddle = (Math.max(...ys) + Math.min(...ys)) / 2;
+  const scale = Math.min(232 / Math.max(1, Math.max(...xs) - Math.min(...xs)), 87 / Math.max(1, Math.max(...ys) - Math.min(...ys)));
+  const points = plan.path.map(({xyz:[x,y]}) => [(x - xMiddle) * scale, (yMiddle - y) * scale]);
+  const current = plan.index;
   for (let i = 1; i < points.length; i++) {
     ctx.setLineDash(i <= current ? [] : [4,5]);
     trace(ctx, [points[i - 1], points[i]], {alpha: i <= current ? .86 : .32, width: i <= current ? 1.8 : 1});
@@ -805,6 +879,8 @@ function drawStarRoute(ctx, t, arrived) {
       arc(ctx, x, y, 14 - 5 * t, 14 - 5 * t, 0, 2 * Math.PI, {alpha: .83, width: 1.4});
     } else if (i === points.length - 1) {
       trace(ctx, polygon(x, y, 8, 8, 4, 0), {alpha: .57, closed: true});
+    } else if (plan.loadout.scoop && i > current && scoopable(plan.path[i].star)) {
+      arc(ctx, x, y, 7, 7, 0, 2 * Math.PI, {alpha: .53});
     }
     disk(ctx, x, y, i === current ? 3.5 : 2.6, i <= current ? 1 : .65);
   });
@@ -819,7 +895,7 @@ const artwork = {
   target: [420, targetArt],
   exception: [420, exceptionArt],
   release: [620, releaseArt],
-  route: [430, (ctx, t, _warm, step) => drawStarRoute(ctx, t, step.route === "arrived")]
+  route: [430, (ctx, t, _warm, step) => drawStarRoute(ctx, t, step.route)]
 };
 
 function prepareGauge(step) {
@@ -841,15 +917,15 @@ function prepareGauge(step) {
   };
 }
 
-function drawCommandRoute(canvas, arrived) {
+function drawCommandRoute(canvas, route) {
   const frame = canvasFrame(canvas);
   if (!frame) return;
   const {ctx, width, height} = frame;
   const scale = Math.min(width / 285, height / 88);
   ctx.translate(width / 2, height / 2);
   ctx.scale(scale, scale);
-  ctx.strokeStyle = ctx.fillStyle = themeStyle().getPropertyValue(arrived ? "--success" : "--accent").trim();
-  drawStarRoute(ctx, 1, arrived);
+  ctx.strokeStyle = ctx.fillStyle = themeStyle().getPropertyValue(route.arrived ? "--success" : "--accent").trim();
+  drawStarRoute(ctx, 1, route);
 }
 let scenarioIndex = 0;
 let stepIndex = scenarios[0].initial;
@@ -862,7 +938,7 @@ let padMotion;
 function animateGauge(step, animate) {
   cancelAnimationFrame(frame);
   frame = 0;
-  if (view !== "hud" || !step.hud || document.hidden) return;
+  if (view !== "hud" || !step.target || step.stale || document.hidden) return;
   const draw = prepareGauge(step);
   if (!draw) return;
   if (!animate || motion.matches) {
@@ -883,14 +959,14 @@ function animateGauge(step, animate) {
 function changeMotion(step, rightToLeft) {
   copyMotion?.cancel();
   padMotion?.cancel();
-  if (motion.matches || !step.hud || view !== "hud" || document.hidden) return;
+  if (motion.matches || !step.target || step.stale || view !== "hud" || document.hidden) return;
   const transform = rightToLeft ? "translateX(11px)" : "translateY(7px)";
   const copy = step.art === "docked" ? byId("hudReading").querySelector(".reading") : byId("hudReading");
   copyMotion = copy.animate(
     [{opacity: .44, transform}, {opacity: 1, transform: "none"}],
     {duration: rightToLeft ? 265 : 235, easing: "cubic-bezier(.15,.75,.22,1)"}
   );
-  if (step.hud?.badge) {
+  if (!byId("authorization").hidden) {
     padMotion = byId("pad").animate(
       [{opacity: .64, transform: "scale(.94)"}, {opacity: 1, transform: "scale(1.035)", offset: .62}, {opacity: 1, transform: "none"}],
       {duration: 455, easing: "ease-out"}
@@ -901,67 +977,58 @@ function changeMotion(step, rightToLeft) {
 function updateStage({animate = false} = {}) {
   const step = scenarios[scenarioIndex].steps[stepIndex];
   const subject = step.target;
-  const {hud: advice, context} = step;
+  const reading = modelFor(step);
   const hud = byId("hud");
-  hud.hidden = !advice;
+  hud.hidden = !reading;
   hud.dataset.art = step.art;
-  hud.dataset.tone = advice?.tone || "normal";
-  byId("surfaceName").textContent = view === "command" ? "Command · Навигация" : advice ? "Пассивный HUD" : "HUD скрыт";
+  hud.dataset.tone = reading?.tone || "normal";
+  byId("surfaceName").textContent = view === "command" ? "Command · Навигация" : reading ? "Бортовой HUD" : "HUD без текущей цели";
   byId("sourceHealth").dataset.stale = Boolean(step.stale);
   byId("sourceHealth").textContent = step.stale ? "Источник недоступен" : "Тестовые данные";
-  byId("hudChannel").textContent = step.route ? "МАРШРУТ" : advice?.tone === "warn" ? "ВНИМАНИЕ" : "КОНТЕКСТ ВИЗИТА";
+  byId("hudChannel").textContent = step.route ? "МАРШРУТ" : step.phase === "glide" ? "ПОВЕРХНОСТЬ" :
+    reading?.tone === "danger" || reading?.tone === "warn" ? "ВНИМАНИЕ" : ({
+      target:"НАЗНАЧЕНИЕ",cruise:"СУПЕРКРУИЗ",arrive:"ПОДЛЁТ",release:"ВЫЛЕТ"
+    }[step.phase] || "СТЫКОВКА");
 
-  const routeFacts = step.route ? [
-    ["Выполнено", step.route === "arrived" ? "4 из 4" : "2 из 4"], ["Осталось", step.route === "arrived" ? "0" : "2"]
-  ] : [];
-  const title = '<h2>' + (subject?.name || "Цель неизвестна") + '</h2><p class="subject">' +
-    (subject ? subject.system + ' · ' + subject.type : '') + '</p>';
-  // The text and structured data below come only from the local prototype fixtures.
-  const reasonInFoot = advice && step.art === "docked";
-  byId("hudReading").innerHTML = advice ?
+  const routeSubtitle = step.route ?
+    (step.route.arrived ? "Маршрут завершён" : "Текущая система · " + step.route.path[step.route.index].name) : "";
+  const title = '<h2>' + (subject?.name || "Цель не подтверждена") + '</h2><p class="subject">' +
+    (routeSubtitle || (subject ? subject.system + ' · ' + subject.kind : '')) + '</p>';
+  // The state, sources and values below come only from the self-contained test fixtures.
+  byId("hudReading").innerHTML = reading ?
     '<div class="identity">' + title + '</div><div class="reading"><p class="hero">' +
-    advice.title + '</p>' + (reasonInFoot ? '' : '<p class="hint">' + advice.reason + '</p>') + '</div>' : '';
-  const badge = advice?.badge;
+    reading.hero + '</p>' + (reading.hint ? '<p class="hint">' + reading.hint + '</p>' : '') + '</div>' : '';
+  const badge = reading?.badge;
   byId("authorization").hidden = !badge;
   byId("badgeLabel").textContent = badge?.label || "";
   byId("pad").textContent = badge?.value || "";
   byId("badgeUnit").textContent = badge?.unit || "";
-  const hudFacts = routeFacts.slice();
-  if (reasonInFoot) hudFacts.push(["", advice.reason]);
-  if (advice && context.actions[1] && (reasonInFoot || advice.key === "deadline")) {
-    hudFacts.push(["Также", context.actions[1].short || context.actions[1].title]);
-  } else if (advice && ["verify-trader", "review-exchange"].includes(advice.key) &&
-             sameStation(step, step.memo) && step.memo.allowed && step.memo.related) {
-    hudFacts.push(["Личная заметка", step.memo.title]);
-  }
-  byId("hudFacts").innerHTML = hudFacts.map(([key, value]) =>
+  byId("hudFacts").innerHTML = (reading?.foot || []).map(([key, value]) =>
     '<span class="stat">' + key + ' <strong>' + value + '</strong></span>').join('');
 
   const observed = scenarios[scenarioIndex].steps.slice(Math.max(0, stepIndex - 3), stepIndex + 1);
   const history = observed.map((item, index) => ({...item, ordinal: stepIndex - observed.length + index + 2})).reverse();
   const command = byId("command");
-  command.dataset.tone = advice?.tone || "normal";
-  const evidence = [...(subject ? [["Тип объекта", subject.type]] : []), ...(step.pad ? [["Площадка в игре", step.pad]] : []),
-    ...routeFacts, ...context.facts, ...(step.routeMemory ? [["Маршрут", step.routeMemory]] : [])];
+  command.dataset.tone = reading?.tone || "normal";
+  const evidence = [...(reading?.rows || [])];
+  if (reading && subject.source) evidence.push(metric("Паспорт назначения",subject.source+(subject.seen ? " · "+subject.seen : "")));
+  if (step.route?.loadout.fsd.known) evidence.push(metric("Модель FSD",step.route.loadout.fsd.variant + " · EDCD Coriolis"));
   command.innerHTML = '<div class="eyebrow">COMMAND / НАВИГАЦИЯ</div>' + title +
     '<p class="command-state">' + step.label + '</p>' +
     (step.route ? '<canvas class="routemap" aria-label="Тестовая проекция межзвёздного маршрута"></canvas>' : '') +
-    '<div class="command-split"><section class="command-section"><h3>Действия по цели</h3>' +
-      (context.actions.length ? '<ol class="action-list">' + context.actions.map(item => '<li><strong>' +
-        item.title + '</strong><span>' + item.reason + '</span></li>').join('') + '</ol>' :
-        '<p class="subject">' + (step.stale ? 'Актуальный контекст недоступен.' : 'Сейчас дополнительных действий нет.') + '</p>') +
-      '<h3 class="evidence-heading">Контекст и источники</h3>' +
-      (evidence.length ? '<dl class="facts">' + evidence.map(([key,value]) => '<div><dt>' + key +
-        '</dt><dd>' + value + '</dd></div>').join('') + '</dl>' : '<p class="subject">Подтверждённых сведений пока нет.</p>') + '</section>' +
+    '<div class="command-split"><section class="command-section"><h3>Навигационные показания</h3>' +
+      (reading ? '<ul class="action-list"><li><strong>' + reading.hero + '</strong><span>' + reading.hint + '</span></li></ul>' :
+        '<p class="subject">' + (step.stale ? 'Текущие показания недоступны.' : 'Цель в игре не подтверждена.') + '</p>') +
+      (evidence.length ? '<h3 class="evidence-heading">Основания расчёта</h3><dl class="facts">' +
+        evidence.map(([key,value]) => '<div><dt>' + key + '</dt><dd>' + value + '</dd></div>').join('') + '</dl>' : '') +
+      (step.secondary ? '<p class="subject evidence-heading">' + step.secondary + '</p>' : '') + '</section>' +
     '<section class="command-section"><h3>Наблюдения сеанса</h3><ol class="timeline">' +
       history.map(item => '<li><time>Шаг ' + String(item.ordinal).padStart(2, '0') + '</time><b>' +
         item.source + '</b></li>').join('') + '</ol></section></div>';
-  if (step.route && view === "command") drawCommandRoute(command.querySelector("canvas"), step.route === "arrived");
+  if (step.route && view === "command") drawCommandRoute(command.querySelector("canvas"), step.route);
   byId("observation").textContent = step.source;
-  byId("behavior").textContent = step.stale ? "Показ скрыт при потере актуального источника." : advice ?
-    (step.route ? "Существующий маршрут остаётся видимым." : advice.reason) :
-    context.actions.length ? "Подсказка уже показана. Текущие действия доступны в Command." :
-    "Событие принято. Дополнительной подсказки для HUD нет.";
+  byId("behavior").textContent = step.stale ? "Текущие оценки сняты при потере источника." :
+    reading ? reading.hint : "Нет подтверждённой цели для текущего среза.";
 
   for (const [index, button] of [...byId("steps").querySelectorAll("button")].entries()) {
     if (index === stepIndex) {
@@ -1005,10 +1072,7 @@ function rebuildSteps() {
     number.setAttribute("aria-hidden", "true");
     number.textContent = String(index + 1).padStart(2, "0");
     button.append(number, document.createTextNode(step.label));
-    if (step.hud) {
-      button.dataset.hasAdvice = "true";
-      button.setAttribute("aria-label", step.label + " · есть индикация HUD");
-    }
+
     button.onclick = () => { stop(); selectStep(index); };
     li.append(button);
     return li;
@@ -1083,7 +1147,7 @@ window.addEventListener("resize", () => {
     drawSky();
     animateGauge(step, false);
   } else if (step.route) {
-    drawCommandRoute(byId("command").querySelector("canvas"), step.route === "arrived");
+    drawCommandRoute(byId("command").querySelector("canvas"), step.route);
   }
 });
 rebuildSteps();
