@@ -61,6 +61,8 @@ class Source:
     generation: int = 0
     limited: Budget | None = None
     remote_epoch: int = 0
+    stage: str | None = None
+    detected: str | None = None
     detail: str | None = None
     retry_at: float = 0
 
@@ -156,7 +158,13 @@ def run_decoder(source, path, check):
                 result = reader.recv_bytes(MAX_OUTPUT)
                 if result.startswith(b"{"):
                     return result
+                if result.startswith(b"version:"):
+                    source.detected = result[8:].decode("utf-8")
+                    continue
                 code = result.decode("ascii")
+                if code in {"invalid_gzip", "invalid_xml"}:
+                    source.detail = code
+                    raise ValueError("unsupported_format")
                 if code in {"expanded", "memory", "projection"}:
                     source.detail = code
                     raise ValueError("resource_limit")

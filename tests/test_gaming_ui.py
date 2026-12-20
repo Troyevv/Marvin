@@ -182,11 +182,37 @@ class GamingUI(unittest.TestCase):
                                 reason="resource_limit" if state == "error" else None,
                             )
                             data["limit_reason"] = "expanded"
+                            if state == "indexing":
+                                data.update(import_stage="decoding", detected_version="8.00 · 580735")
                         value("mainLoader.item.switchTab(0)")
                         QTest.qWait(65)
                         self.assertEqual(value("mainLoader.item.activeJob"), state == "indexing")
                         self.assertEqual(value("mainLoader.item.hasData"), state != "empty")
                         self.assertEqual(value("mainLoader.item.stale"), state in ("indexing", "error"))
+                    for reason, text, detail in (
+                        ("unsupported_version", "Версия сохранения", "10.00 · 123456"),
+                        ("unsupported_format", "Формат сохранения", "GZIP"),
+                    ):
+                        data = ready.copy()
+                        for key in ("ref", "latest_snapshot", "sections"):
+                            data.pop(key)
+                        data["game"] = dict(data["game"], installed=False, running=False)
+                        data["source"] = dict(data["source"], state="error")
+                        data["import"] = dict(reason=reason, progress_percent=None)
+                        if reason == "unsupported_version":
+                            data["detected_version"] = detail
+                        else:
+                            data["limit_reason"] = "invalid_gzip"
+                        value("mainLoader.item.switchTab(0)")
+                        QTest.qWait(80)
+                        status = visual(window.contentItem(), "gamingImportStatus")
+                        info = visual(window.contentItem(), "gamingImportDetail")
+                        self.assertIn(text, status.property("text"))
+                        self.assertIn(detail, info.property("text"))
+                        self.assertFalse(value("mainLoader.item.hasData"))
+                    data = ready
+                    value("mainLoader.item.refresh()")
+                    QTest.qWait(80)
                 frame = window.grabWindow()
                 self.assertFalse(frame.isNull())
                 if width == 470:

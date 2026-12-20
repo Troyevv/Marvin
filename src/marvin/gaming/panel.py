@@ -114,6 +114,10 @@ def command(service, cmd):
         folder=str(source.root),
         automatic=source.automatic,
         limit_reason=source.detail,
+        import_stage=source.stage,
+        detected_version=source.detected if source.task or source.failure in (
+            "unsupported_format", "unsupported_version", "resource_limit", "incomplete"
+        ) else None,
         remote=source.remote,
         budget=(source.budget or Budget()).model_dump(),
         effective=limits.model_dump() if limits else None,

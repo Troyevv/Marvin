@@ -1,4 +1,4 @@
-"""X4 9.00 projection. References are connection IDs, not names or instance codes."""
+"""X4 save projection. References are connection IDs, not names or instance codes."""
 
 from collections import defaultdict
 from datetime import UTC, datetime
@@ -68,21 +68,42 @@ class Adapter(Projection):
         self.links = {}
         self.wallet = None
         self.has_player = False
+        self.has_universe = False
+        self.build = None
         self.mission = None
         self.objective = None
         self.codes = set()
         self.missions = set()
 
+    def version_label(self, value):
+        return f"{value[:-2]}.{value[-2:]} · {self.build}"
+
     def start(self, path, tag, a):
-        if len(path) == 3 and path[1] == "info":
+        if len(path) == 2 and tag == "universe":
+            if self.has_universe:
+                raise ValueError("unsupported_format")
+            self.has_universe = True
+        elif len(path) == 3 and path[1] == "info":
             if tag == "game":
-                if a.get("id") != "X4" or not a.get("build", "").isdigit():
-                    raise ValueError("unsupported_version")
-                self.version = "9.00 · " + a["build"][:12]
+                version, build = a.get("version", ""), a.get("build", "")
+                if (
+                    a.get("id") != "X4"
+                    or not (version.isascii() and version.isdigit() and 3 <= len(version) <= 4)
+                    or not (build.isascii() and build.isdigit() and len(build) <= 12)
+                ):
+                    raise ValueError("unsupported_format")
+                self.build = build
                 self.elapsed = int(float(a["time"])) if "time" in a else None
             elif tag == "save":
-                self.saved = datetime.fromtimestamp(int(a["date"]), UTC).isoformat()
+                if self.saved or "date" not in a:
+                    raise ValueError("unsupported_format")
+                try:
+                    self.saved = datetime.fromtimestamp(int(a["date"]), UTC).isoformat()
+                except (ValueError, OverflowError, OSError):
+                    raise ValueError("unsupported_format") from None
             elif tag == "player":
+                if self.has_player:
+                    raise ValueError("unsupported_format")
                 self.has_player = True
                 self.wallet = amount(a.get("money"))
         elif tag == "component":
@@ -145,8 +166,8 @@ class Adapter(Projection):
             self.mission = self.objective = None
 
     def finish(self):
-        if not (self.has_player and self.version and self.saved):
-            raise ValueError("unsupported_version")
+        if not (self.has_player and self.has_universe and self.version and self.build and self.saved):
+            raise ValueError("unsupported_format")
         children = defaultdict(set)
         for link, (asset, role, peer) in self.links.items():
             reverse = self.links.get(peer)

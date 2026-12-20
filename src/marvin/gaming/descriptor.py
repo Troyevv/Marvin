@@ -24,6 +24,10 @@ SCHEMA = (
             "ALTER TABLE sources ADD COLUMN limited TEXT",
             "ALTER TABLE sources ADD COLUMN remote_epoch INTEGER NOT NULL DEFAULT 0",
         ),
+        (
+            "ALTER TABLE sources ADD COLUMN detected TEXT",
+            "ALTER TABLE sources ADD COLUMN detail TEXT",
+        ),
     ),
 )
 

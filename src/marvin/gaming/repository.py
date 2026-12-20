@@ -9,6 +9,7 @@ from marvin.system.file_scope import FileScope
 
 from .imports import Budget, Source
 from .models import SnapshotRef
+from .profiles import PREDECESSORS
 
 
 class Repository:
@@ -25,8 +26,35 @@ class Repository:
         sources = {}
         for row in rows:
             profile = profiles.get(row["game"])
-            if not profile or profile.fingerprint != row["profile"]:
+            if not profile:
                 continue
+            binding = profile.binding
+            if binding != row["profile"]:
+                stored = row["profile"]
+                rules, _, revision = stored.partition(":")
+                same_rules = rules == binding.partition(":")[0] and len(revision) == 64
+                if not same_rules and stored not in (profile.fingerprint, PREDECESSORS.get(profile.fingerprint)):
+                    continue
+                # Reconsider the same candidate once after expanding compatibility.
+                # Preserve pauses, resource refusals, scope identity and the last good snapshot.
+                row = dict(row)
+                if stored != profile.fingerprint:
+                    row["stamp"] = None
+                    if row["failure"] == "unsupported_version":
+                        row.update(rejected=None, failure=None, limited=None, detected=None, detail=None)
+                self.execute(
+                    """UPDATE sources SET profile=?,stamp=?,rejected=?,failure=?,limited=?,detected=?,detail=?
+                       WHERE id=? AND profile=?""",
+                    binding,
+                    row["stamp"],
+                    row["rejected"],
+                    row["failure"],
+                    row["limited"],
+                    row["detected"],
+                    row["detail"],
+                    row["id"],
+                    stored,
+                )
             scope = FileScope(self.directory)
             root = Path(row["root"])
             token = row["id"]
@@ -54,6 +82,8 @@ class Repository:
                 row["stamp"],
                 row["rejected"],
                 row["failure"] if budget else "budget_invalid",
+                detected=row["detected"],
+                detail=row["detail"],
             )
             sources[token].remote_epoch = row["remote_epoch"]
             if row["limited"]:
@@ -86,7 +116,7 @@ class Repository:
                     profile.game_id,
                     str(root),
                     identity,
-                    profile.fingerprint,
+                    profile.binding,
                     budget.model_dump_json(),
                     budget.model_dump_json(),
                 ),
@@ -140,7 +170,8 @@ class Repository:
                     (ref["snapshot_id"], source.id, digest, json.dumps(ref), body),
                 )
             db.execute(
-                "UPDATE sources SET latest=?,stamp=?,rejected=NULL,failure=NULL,limited=NULL WHERE id=?",
+                """UPDATE sources SET latest=?,stamp=?,rejected=NULL,failure=NULL,limited=NULL,
+                   detected=NULL,detail=NULL WHERE id=?""",
                 (ref["snapshot_id"], stamp, source.id),
             )
             db.execute(
@@ -155,7 +186,7 @@ class Repository:
 
         source.latest = self.store.run(commit)
         source.stamp = stamp
-        source.failure = source.rejected = source.limited = source.detail = None
+        source.failure = source.rejected = source.limited = source.detail = source.detected = None
         source.pending = source.verified = False
         if body is not None:
             source.counts["publish"] += 1

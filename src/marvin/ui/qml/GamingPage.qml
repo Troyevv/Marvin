@@ -49,7 +49,13 @@ ColumnLayout {
     ]
     readonly property var messages: ({
         incomplete: "Запись не завершена", waiting_for_save: "Ожидание сохранения",
-        unsupported_version: "Формат сохранения не поддерживается", resource_limit: "Достигнут предел обработки",
+        unsupported_format: "Формат сохранения не поддерживается",
+        invalid_gzip: "Файл GZIP повреждён или имеет другой формат",
+        invalid_xml: "Некорректная структура XML",
+        queued: "В очереди на импорт", stabilizing: "Проверка завершения записи",
+        copying: "Чтение сохранения", decoding: "Разбор сохранения", publishing: "Сохранение снимка",
+        unsupported_version: "Версия сохранения не поддерживается",
+        resource_limit: "Достигнут предел обработки",
         budget_invalid: "Восстановите бюджет обработки", cancelled: "Импорт отменён",
         source_unavailable: "Источник недоступен", permission_denied: "Доступ отозван",
         queue_full: "Очередь задач заполнена", paused: "Автообновление приостановлено",
@@ -300,8 +306,12 @@ ColumnLayout {
         GridLayout {
             Layout.fillWidth: true; columns: page.narrow ? 1 : 2; columnSpacing: 14
             Txt {
+                objectName: "gamingImportStatus"
                 size: 12
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 text: "●  " + (!page.supported ? "Профиль отсутствует" : !page.connected ? "Нужно разрешение" :
+                    page.activeJob ? (page.messages[page.dataSet.import_stage] || page.messages.indexing) :
                     page.messages[page.job.reason] || page.messages[page.source.state] || "Ожидание")
                 color: page.source.state === "error" ? Theme.danger : page.source.state === "ready" ? Theme.green : Theme.amber
             }
@@ -316,9 +326,18 @@ ColumnLayout {
                 expanded:"распакованный поток", compressed:"размер входа", projection:"размер представления"})[page.dataSet.limit_reason] || "")
             color: Theme.amber
         }
-        Note { visible: page.activeJob; text: page.job.progress_percent == null ? "Подготовка входа…" : page.job.progress_percent + "% · Потоковый разбор" }
+        Note {
+            objectName: "gamingImportDetail"
+            readonly property string versionText: page.dataSet.detected_version ? "Версия " + page.dataSet.detected_version : ""
+            readonly property string reasonText: page.job.reason === "unsupported_format" ?
+                (page.messages[page.dataSet.limit_reason] || "Проверьте структуру и обязательные поля сохранения") : ""
+            readonly property string progressText: page.activeJob && page.job.progress_percent != null &&
+                page.dataSet.import_stage === "decoding" ? page.job.progress_percent + "%" : ""
+            text: [versionText, reasonText, progressText].filter(v => !!v).join(" · ")
+            visible: text.length > 0
+        }
         Rectangle {
-            visible: page.activeJob && page.job.progress_percent != null
+            visible: page.activeJob && page.dataSet.import_stage === "decoding" && page.job.progress_percent != null
             Layout.fillWidth: true; implicitHeight: 6; radius: 3; color: Theme.raised
             Rectangle { width: parent.width*(page.job.progress_percent || 0)/100; height: 6; radius: 3; color: Theme.blue }
         }
@@ -337,6 +356,7 @@ ColumnLayout {
             visible: !page.hasData
             text: !page.supported ? "Установка обнаружена. Для чтения сохранений нужен профиль с поддерживаемым декодером." :
                 !page.connected ? "Разрешите каталог сохранений один раз, чтобы Marvin мог обновлять снимок автоматически." :
+                page.source.state === "error" ? "Снимок не создан. После устранения причины нажмите «Проверить обновление»." :
                 "После первого успешного импорта здесь появятся показатели игры."
         }
         GridLayout {

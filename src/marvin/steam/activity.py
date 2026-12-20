@@ -11,6 +11,8 @@ from uuid import uuid4
 
 import psutil
 
+from marvin.core.game_processes import running_games
+
 from .models import Bucket, Evidence, GameStats, Session, Stats, fact, utc
 from .sync import record, replace_members
 
@@ -81,27 +83,9 @@ def scan(profile, titles=None):
         raise ValueError("invalid_manifest") from None
     live = defaultdict(list)
     boot = round(psutil.boot_time())
-    for proc in psutil.process_iter():
-        try:
-            name = proc.name().lower()
-            if "launcher" in name or name in {
-                "steam.exe",
-                "gameoverlayui.exe",
-                "steamwebhelper.exe",
-                "unitycrashhandler64.exe",
-            }:
-                continue
-            exe = proc.exe()
-            if not exe:
-                continue
-            path = Path(exe).resolve()
-            app = next((paths[d] for d in path.parents if d in paths), None)
-            if not app or not any(p.name().lower() == "steam.exe" for p in proc.parents()):
-                continue
-            identity = f"{boot}:{proc.pid}:{proc.create_time()}"
-            live[app].append(hashlib.sha256(identity.encode()).hexdigest())
-        except (psutil.Error, OSError):
-            continue
+    for app, pid, born in running_games(paths):
+        identity = f"{boot}:{pid}:{born}"
+        live[app].append(hashlib.sha256(identity.encode()).hexdigest())
     if active_account() != profile.steam_id:
         raise ValueError("account_changed")
     return set(paths.values()), live

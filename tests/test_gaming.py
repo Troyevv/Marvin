@@ -15,7 +15,7 @@ from test_probe import WireHarness
 
 from marvin.core.ipc import GamingRequest
 from marvin.gaming.decoder import decode
-from marvin.gaming.discovery import discover
+from marvin.gaming.discovery import discover, roots
 from marvin.gaming.imports import Budget
 from marvin.gaming.profiles import load
 from marvin.gaming.tools import TOOLS
@@ -33,9 +33,9 @@ def memory_worker(*args):
     del allocation
 
 
-def save(money=30):
+def save(money=30, *, version="900", build="611726"):
     return gzip.compress(
-        f"""<savegame><info><game id="X4" version="900" build="611726" time="42"/>
+        f"""<savegame><info><game id="X4" version="{version}" build="{build}" time="42"/>
     <save date="1794007578"/><player money="{money}"/></info><universe>
     <component owner="player" class="ship_m" code="C" id="1"><fleet name="Fleet 1"/>
     <connections><connection connection="subordinates" id="a"><connected connection="b"/></connection></connections>
@@ -120,14 +120,31 @@ class DecoderTests(unittest.TestCase):
         for body in (
             b"<!DOCTYPE savegame><savegame/>",
             b"<savegame/>",
-            gzip.decompress(save()).replace(b"900", b"800"),
+            gzip.decompress(save()).replace(b"X4", b"X3"),
+            gzip.decompress(save()).replace(b"900", b"bad"),
+            gzip.decompress(save()).replace(b' version="900"', b""),
+            gzip.decompress(save()).replace(b'build="611726"', b'build="bad"'),
+            gzip.decompress(save()).replace(b"<player", b"<pilot"),
+            gzip.decompress(save()).replace(b"universe", b"other"),
+            gzip.decompress(save()).replace(b"<player", b"<player/><player"),
         ):
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, "^unsupported_format$"):
                 decode(io.BytesIO(gzip.compress(body)), p, 1)
         with self.assertRaises(EOFError):
             decode(io.BytesIO(save()[:-6]), p, 1)
         with self.assertRaisesRegex(ValueError, "resource_limit"):
             decode(io.BytesIO(save()), p, 0)
+
+    def test_verified_x4_versions(self):
+        profile = load(Path("absent"))[0]["x4"]
+        previous = decode(io.BytesIO(save(version="800", build="580735")), profile, 1)
+        current = decode(io.BytesIO(save()), profile, 1)
+        self.assertEqual(previous["version"], "8.00 · 580735")
+        self.assertEqual(current["version"], "9.00 · 611726")
+        self.assertEqual(previous["rows"], current["rows"])
+        for version in ("700", "801", "1000"):
+            with self.assertRaisesRegex(ValueError, "^unsupported_version$"):
+                decode(io.BytesIO(save(version=version)), profile, 1)
 
     def test_installations_without_adapter_and_launcher(self):
         with tempfile.TemporaryDirectory() as d:
@@ -162,11 +179,47 @@ class DecoderTests(unittest.TestCase):
             procs[0].exe.return_value = str(root / "X4.exe")
             self.assertFalse(discover(*args)[0]["x4"]["running"])
 
+    def test_manual_games_without_steam_and_trusted_folder_names(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve(strict=True)
+            data = synthetic()
+            for field in ("app_id", "folder", "root"):
+                data.pop(field)
+            (root / "manual.json").write_text(json.dumps(data))
+            (root / "saved.json").write_text(json.dumps(
+                data | dict(game_id="another", folder="SavedGames", root=["Garden"])
+            ))
+            profiles, errors = load(root)
+            self.assertEqual(errors, [])
+            self.assertIsNone(profiles["synthetic"].app_id)
+            self.assertEqual(roots(profiles["synthetic"]), [])
+            (root / "Garden").mkdir()
+            with patch("marvin.gaming.discovery.known_folder", return_value=root):
+                self.assertEqual(roots(profiles["another"]), [str(root / "Garden")])
+            exe = root / "garden.exe"
+            exe.touch()
+            proc = Mock(pid=81)
+            proc.exe.return_value = str(exe)
+            proc.name.return_value = exe.name
+            proc.create_time.return_value = 10
+            proc.parents.return_value = []
+            unrelated = Mock()
+            unrelated.name.return_value = "editor.exe"
+            with patch.dict("sys.modules", {"marvin.steam.activity": None}):
+                games, live = discover(profiles, {"synthetic": root}, [], [proc, unrelated])
+            unrelated.exe.assert_not_called()
+            self.assertTrue(games["synthetic"]["installed"])
+            self.assertEqual(live, {("synthetic", 81, 10)})
+            self.assertFalse(games["another"]["installed"])
+
     def test_profile_and_budget_limits(self):
         with tempfile.TemporaryDirectory() as d:
             for change in (
                 dict(root=[".."]),
                 dict(decoder="python"),
+                dict(folder="Unknown"),
+                dict(folder=None),
+                dict(folder="SavedGames", root=[]),
                 dict(memory=500),
                 dict(schema_version=2),
             ):
@@ -212,6 +265,87 @@ class GamingWire(WireHarness):
         async with asyncio.timeout(15):
             while not test():
                 await asyncio.sleep(0.075)
+
+    async def test_x4_existing_grant_reconsiders_rejected_save_without_installation(self):
+        with patch("marvin.gaming.discovery.libraries", return_value=[]):
+            s = await self.allow()
+            other = await self.allow(name="other")
+            old = s.profile.model_copy(update={"version": "1.0", "versions": ["900"]})
+            await self.command("budget", source_id=s.id, budget={"memory": 192})
+            await self.registry.change("gaming", False)
+            path = s.root / "manual.xml.gz"
+            path.write_bytes(save(version="800", build="580735"))
+            stamp = s.candidate()[1].model_dump_json()
+            self.g.repo.execute(
+                "UPDATE sources SET profile=?, rejected=?, failure='unsupported_version' WHERE id=?",
+                old.fingerprint, stamp, s.id,
+            )
+            changed = old.model_copy(update={"suffix": ".other"})
+            self.g.repo.execute("UPDATE sources SET profile=? WHERE id=?", changed.fingerprint, other.id)
+            await self.registry.change("gaming", True)
+            self.access.configure({"gaming_read", "jobs"})
+            await asyncio.to_thread(self.g.discover)
+            self.assertNotIn(other.id, self.g.sources)
+            restored = self.g.get(s.id)
+            await self.wait_for(lambda: restored.latest and not restored.task)
+            self.assertEqual(restored.counts["decode"], 1)
+            self.assertEqual(restored.budget.memory, 192)
+            self.assertFalse(restored.remote)
+            self.assertEqual(restored.stamp, stamp)
+            panel = await self.command("read", game_id="x4", source_id=s.id)
+            self.assertFalse(panel["game"]["installed"])
+            self.assertFalse(panel["game"]["running"])
+            self.assertEqual(panel["ref"]["game_version"], "8.00 · 580735")
+            async with self.connect() as peer:
+                result = await peer.call_tool("gaming_get_overview", {"source_id": s.id})
+                self.assertFalse(result.isError)
+                self.assertEqual(result.structuredContent["data"]["snapshot"], restored.latest)
+
+    async def test_local_profile_revision_cannot_change_selection_or_reenable_automation(self):
+        source = await self.allow("synthetic")
+        await self.command("automatic", source_id=source.id, enabled=False)
+        await self.registry.change("gaming", False)
+        profile = self.profile / "gaming-profiles" / "synthetic.json"
+        revised = synthetic() | dict(version="2", versions=["7", "8"])
+        profile.write_text(json.dumps(revised))
+        profiles, errors = load(profile.parent)
+        self.assertFalse(errors)
+        restored = self.g.repo.restore(profiles)[source.id]
+        self.assertEqual(restored.root, source.root)
+        self.assertEqual(restored.profile.version, "2")
+        self.assertFalse(restored.automatic)
+        self.assertFalse(restored.remote)
+        profile.write_text(json.dumps(revised | dict(suffix=".other")))
+        self.assertNotIn(source.id, self.g.repo.restore(load(profile.parent)[0]))
+
+    async def test_import_error_codes_from_worker_to_gateway(self):
+        source = await self.allow()
+        args = {"source_id": source.id}
+        path = source.root / "manual.xml.gz"
+        corrupt = save()
+        async with self.connect() as peer:
+            for body, reason, detail, version in (
+                (save(version="1000"), "unsupported_version", None, "10.00 · 611726"),
+                (b"not gzip", "unsupported_format", "invalid_gzip", None),
+                (gzip.compress(b"<savegame><info></savegame>"), "unsupported_format", "invalid_xml", None),
+                (corrupt[:-8] + bytes(8), "unsupported_format", "invalid_gzip", None),
+            ):
+                path.write_bytes(body)
+                await self.command("refresh", **args)
+                await self.wait_for(lambda: not source.task)
+                self.assertEqual(source.failure, reason)
+                panel = await self.command("read", game_id="x4", **args)
+                self.assertEqual(panel["detected_version"], version)
+                self.assertEqual(panel["limit_reason"], detail)
+                restored = self.g.repo.restore(self.g.profiles)[source.id]
+                self.assertEqual((restored.failure, restored.detail, restored.detected), (reason, detail, version))
+                self.assertIsNone(source.latest)
+                self.assertEqual(self.g.refresh(source, automatic=True)["reason"], reason)
+                status = await peer.call_tool("gaming_get_source_status", args)
+                self.assertEqual(status.structuredContent["data"]["import"]["reason"], reason)
+                result = await peer.call_tool("gaming_get_overview", args)
+                self.assertTrue(result.isError)
+                self.assertEqual(result.structuredContent["code"], reason)
 
     async def test_real_gateway_catalogue_pages_and_revocation(self):
         s = await self.allow()
@@ -400,6 +534,7 @@ class GamingWire(WireHarness):
         with patch("marvin.gaming.module.run_decoder", blocked):
             await self.command("refresh", **args)
             await self.wait_for(entered.is_set)
+            self.assertEqual((await self.command("read", game_id="x4", **args))["import_stage"], "decoding")
             active = s.active
             await self.command("budget", **args, budget={"memory": 128})
             self.assertEqual(s.active, active)

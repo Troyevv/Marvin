@@ -48,6 +48,9 @@ class Projection:
         self.saved = self.elapsed = self.version = None
         self.count = 0
 
+    def version_label(self, value):
+        return value
+
     def add(self, view, *values):
         self.count += 1
         if self.count > MAX_ROWS:

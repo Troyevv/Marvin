@@ -6,20 +6,15 @@ from pathlib import Path
 import re
 from uuid import UUID
 
-import psutil
-
+from marvin.core.game_processes import running_games
 from marvin.system.file_scope import local_path, is_link, directories
+from .profiles import FOLDERS
 
 
 def known_folder(name):
     if os.name != "nt":
         return Path.home() / name
-    guid = UUID(
-        {
-            "Documents": "fdd39ad0-238f-46af-adb4-6c85480369c7",
-            "LocalLow": "a520a1a4-1780-4ff6-bd18-167343c5af16",
-        }[name]
-    )
+    guid = UUID(FOLDERS[name])
     path = ctypes.c_wchar_p()
     if ctypes.windll.shell32.SHGetKnownFolderPath(
         ctypes.create_string_buffer(guid.bytes_le), 0, None, ctypes.byref(path)
@@ -32,6 +27,8 @@ def known_folder(name):
 
 
 def roots(profile):
+    if not profile.folder:
+        return []
     try:
         parts = profile.root
         base = known_folder(profile.folder)
@@ -82,7 +79,7 @@ def discover(profiles, manual, folders=None, processes=None):
         from marvin.steam.activity import installations
     except ImportError:
         installations = None
-    apps = {p.app_id: p.game_id for p in profiles.values()}
+    apps = {p.app_id: p.game_id for p in profiles.values() if p.app_id is not None}
     games = {k: dict(game_id=k, title=p.title, installed=False, running=False) for k, p in profiles.items()}
     for root in libraries() if folders is None else folders:
         if not installations:
@@ -109,30 +106,9 @@ def discover(profiles, manual, folders=None, processes=None):
             installed[path] = key
             games[key]["installed"] = True
     live = set()
-    for proc in (psutil.process_iter() if processes is None else processes) if installed else ():
-        try:
-            name = proc.name().lower()
-            if "launcher" in name or name in {
-                "steam.exe",
-                "gameoverlayui.exe",
-                "steamwebhelper.exe",
-                "unitycrashhandler64.exe",
-                "crashreporter.exe",
-            }:
-                continue
-            exe = proc.exe()
-            if not exe:
-                continue
-            path = Path(exe).resolve()
-            key = next((installed[parent] for parent in path.parents if parent in installed), None)
-            if not key or path.name.lower() != name:
-                continue
-            if key in profiles and name not in {n.lower() for n in profiles[key].binaries}:
-                continue
-            if key not in profiles and not any(p.name().lower() == "steam.exe" for p in proc.parents()):
-                continue
-            live.add((key, proc.pid, proc.create_time()))
+    if installed:
+        binaries = {key: {b.lower() for b in p.binaries} for key, p in profiles.items()}
+        for key, pid, born in running_games(installed, processes, binaries):
+            live.add((key, pid, born))
             games[key]["running"] = True
-        except (psutil.Error, OSError, ValueError):
-            continue
     return games, live

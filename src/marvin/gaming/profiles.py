@@ -10,10 +10,27 @@ from pydantic import Field, model_validator
 from marvin.core.config import Model
 from marvin.system.file_scope import open_file, is_link, filesystem_errors
 from .models import Id, View
+from .decoder import DECODERS
 
 Name = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z_0-9.-]{0,63}$")]
 Selector = Annotated[str, Field(pattern=r"^[A-Za-z_][\w.-]*(/[A-Za-z_][\w.-]*){0,15}$", max_length=180)]
 BUNDLED = Path(__file__).with_name("x4.json")
+
+# Windows Known Folder IDs. An omitted folder requires a local picker.
+FOLDERS = {
+    "Documents": "fdd39ad0-238f-46af-adb4-6c85480369c7",
+    "LocalLow": "a520a1a4-1780-4ff6-bd18-167343c5af16",
+    "LocalAppData": "f1b32785-6fba-4fcf-9d55-7b8e7f157091",
+    "RoamingAppData": "3eb685db-65f9-4cf6-a03a-e3ef65729f3d",
+    "SavedGames": "4c5c32ff-bb9d-43b0-b5b4-2d72e54eaaa4",
+}
+
+# Only the full digest was stored in acceptance.1013. This bundled profile
+# transition changes just the revision and the tested versions (1.0 -> 1.1).
+PREDECESSORS = {
+    "ac764a60a8a764ca6d579d6e86462165c7b912a8621f7deb80acefe62596268a":
+        "1a5aaa236b003d64bfea00a36ff68f570691e9fdfbd5231f7221f141ce5a02d6",
+}
 
 
 class Record(Model):
@@ -27,13 +44,13 @@ class Profile(Model):
     game_id: Name
     title: Annotated[str, Field(pattern=r"^[^/\\:\x00-\x1f]+(: [^/\\:\x00-\x1f]+)?$", max_length=90)]
     version: Id
-    app_id: int = Field(gt=0, le=4294967295)
+    app_id: int | None = Field(None, gt=0, le=4294967295)
     binaries: list[Name] = Field(min_length=1, max_length=8)
-    folder: Literal["Documents", "LocalLow"]
-    root: list[str] = Field(min_length=1, max_length=6)
+    folder: Name | None = None
+    root: list[str] = Field(default_factory=list, max_length=6)
     suffix: str = Field(pattern=r"^\.[a-z0-9]{1,10}(\.gz)?$")
     temporary: list[Name] = Field(max_length=10)
-    decoder: Literal["xml-v1"]
+    decoder: Name
     compression: Literal["gzip", "plain"]
     metadata: Selector
     version_path: Selector
@@ -43,11 +60,15 @@ class Profile(Model):
 
     @model_validator(mode="after")
     def validate_profile(self):
+        if self.decoder not in DECODERS:
+            raise ValueError("unknown_decoder")
+        if bool(self.root) != bool(self.folder) or (self.folder and self.folder not in FOLDERS):
+            raise ValueError("invalid_root")
         if any(
             part != "*" and not re.fullmatch(r"[\w-][\w .-]{0,62}[\w-]|[\w-]", part) for part in self.root
         ):
             raise ValueError("invalid_root")
-        if self.root.count("*") > 1 or self.root[0] == "*" or self.root[-1] == "*":
+        if self.root.count("*") > 1 or "*" in self.root[:1] + self.root[-1:]:
             raise ValueError("invalid_root")
         if any(
             "://" in s or "\\" in s
@@ -84,6 +105,13 @@ class Profile(Model):
         return self
 
     @property
+    def binding(self):
+        # Only version changes can retain an approved source. A selector,
+        # decoder, file rule or game change always requires a new decision.
+        stable = self.model_dump_json(exclude={"version", "versions"})
+        return hashlib.sha256(stable.encode()).hexdigest() + ":" + self.fingerprint
+
+    @property
     def fingerprint(self):
         return hashlib.sha256(self.model_dump_json().encode()).hexdigest()
 
@@ -102,7 +130,8 @@ def load(directory):
                 raise ValueError("profile_size")
             profile = Profile.model_validate_json(raw)
             if profile.projection != "records" or any(
-                p.game_id == profile.game_id or p.app_id == profile.app_id for p in profiles.values()
+                p.game_id == profile.game_id or (profile.app_id is not None and p.app_id == profile.app_id)
+                for p in profiles.values()
             ):
                 raise ValueError("profile_conflict")
             profiles[profile.game_id] = profile

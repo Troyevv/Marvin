@@ -172,7 +172,7 @@ class Gaming(Module):
                             row = self.jobs.provider_request(JOB, source.task)
                             if row["state"] in ("queued", "running"):
                                 continue
-                            source.task = source.active = source.progress = None
+                            source.task = source.active = source.progress = source.stage = None
                             if row["state"] == "cancelled":
                                 source.failure = "cancelled"
                                 source.rejected = row["plan"][4]
@@ -246,7 +246,8 @@ class Gaming(Module):
                             lambda: self.inspect(plan),
                         )
                         source.active = budget
-                        source.detail = None
+                        source.stage = "queued"
+                        source.detail = source.detected = None
                         source.pending = True
                         source.failure = None
                         self.loop.call_soon_threadsafe(self.jobs.wake.set)
@@ -285,6 +286,7 @@ class Gaming(Module):
         with self.lock:
             source = self.inspect(plan)
             stamp = plan[4]
+            source.stage = "stabilizing"
 
         def check():
             if cancelled.is_set() or source.task != identifier:
@@ -307,11 +309,16 @@ class Gaming(Module):
                 raise ValueError("waiting_for_save")
             final()
             with tempfile.TemporaryDirectory(dir=self.repo.directory, prefix="gaming-stage-") as directory:
+                source.stage = "copying"
                 path, digest = copy_input(source, candidate, directory, check)
                 prior = self.repo.execute(
                     "SELECT id FROM snapshots WHERE source=? AND digest=?", source.id, digest
                 )
-                body = None if prior else run_decoder(source, path, check)
+                body = None
+                if not prior:
+                    source.stage = "decoding"
+                    body = run_decoder(source, path, check)
+                source.stage = "publishing"
                 with self.lock:
                     final()
                     source.verified = True
@@ -326,6 +333,7 @@ class Gaming(Module):
                 "permission_denied",
                 "resource_limit",
                 "incomplete",
+                "unsupported_format",
                 "unsupported_version",
                 "waiting_for_save",
             }:
@@ -336,14 +344,17 @@ class Gaming(Module):
                 if code == "waiting_for_save":
                     source.dirty = True
                     source.retry_at = time.monotonic() + 1
-                elif code in ("resource_limit", "unsupported_version", "incomplete"):
+                elif code in ("resource_limit", "unsupported_format", "unsupported_version", "incomplete"):
                     source.rejected = stamp
                     source.limited = source.active
                     self.repo.execute(
-                        "UPDATE sources SET rejected=?,failure=?,limited=? WHERE id=?",
+                        """UPDATE sources SET rejected=?,failure=?,limited=?,detected=?,detail=?
+                           WHERE id=?""",
                         stamp,
                         code,
                         source.active.model_dump_json(),
+                        source.detected,
+                        source.detail,
                         source.id,
                     )
             raise ValueError(code) from None

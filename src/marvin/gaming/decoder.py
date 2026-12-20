@@ -3,6 +3,7 @@
 import gzip
 import json
 import os
+import re
 import zlib
 from xml.parsers import expat
 
@@ -16,7 +17,7 @@ VERSION = "xml-v1.1"
 
 
 def reject(*args):
-    raise ValueError("unsupported_version")
+    raise ValueError("unsupported_format")
 
 
 class Records(Projection):
@@ -77,7 +78,7 @@ class Records(Projection):
         return self.export()
 
 
-def decode(stream, profile, expanded, progress=lambda: None):
+def decode(stream, profile, expanded, progress=lambda: None, detected=lambda label: None):
     constructor = Records if profile.projection == "records" else BUILTINS.get(profile.projection)
     if constructor is None:
         reject()
@@ -100,16 +101,22 @@ def decode(stream, profile, expanded, progress=lambda: None):
             if found:
                 reject()
             found = True
-        if path == version and "version" in attrs:
-            check(attrs["version"])
         adapter.start(path, tag, attrs)
+        if path == version:
+            if checked:
+                reject()
+            if "version" in attrs:
+                check(attrs["version"])
 
     def check(value):
         nonlocal checked
-        if checked or value not in profile.versions:
+        if not re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", value):
             reject()
+        adapter.version = adapter.version_label(value)
+        detected(adapter.version)
+        if value not in profile.versions:
+            raise ValueError("unsupported_version")
         checked = True
-        adapter.version = value
 
     def data(value):
         nonlocal text
@@ -143,6 +150,9 @@ def decode(stream, profile, expanded, progress=lambda: None):
     return adapter.finish()
 
 
+DECODERS = {"xml-v1": decode}
+
+
 def worker(path, profile, budget, percent, output):
     try:
         process = psutil.Process()
@@ -153,23 +163,30 @@ def worker(path, profile, budget, percent, output):
             def progress():
                 percent.value = min(99, stream.tell() * 100 // size)
 
-            result = decode(stream, profile, budget.expanded, progress)
+            def detected(label):
+                output.send_bytes(b"version:" + label.encode("utf-8"))
+
+            result = DECODERS[profile.decoder](stream, profile, budget.expanded, progress, detected)
         message = json.dumps(result, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
         if len(message) > MAX_OUTPUT:
             raise ValueError("resource_limit")
-    except (MemoryError, OverflowError):
+    except MemoryError:
         message = b"memory"
     except EOFError:
         message = b"incomplete"
     except expat.ExpatError as exc:
-        message = b"incomplete" if exc.code in (3, 5, 6) else b"unsupported_version"
+        message = b"incomplete" if exc.code in (3, 5, 6) else b"invalid_xml"
     except (gzip.BadGzipFile, zlib.error):
-        message = b"unsupported_version"
+        message = b"invalid_gzip"
     except ValueError as exc:
-        message = {"resource_limit": b"projection", "resource_limit:expanded": b"expanded"}.get(
-            str(exc), b"unsupported_version"
-        )
-    except (KeyError, TypeError, OSError, psutil.Error):
-        message = b"unsupported_version"
+        message = {
+            "resource_limit": b"projection",
+            "resource_limit:expanded": b"expanded",
+            "unsupported_version": b"unsupported_version",
+        }.get(str(exc), b"unsupported_format")
+    except (LookupError, TypeError, OverflowError):
+        message = b"unsupported_format"
+    except (OSError, psutil.Error):
+        message = b"source_unavailable"
     output.send_bytes(message)
     output.close()

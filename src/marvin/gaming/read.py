@@ -251,7 +251,7 @@ def read(service, name, query, output, *, delivery=True):
     elif name == "gaming_get_source_status":
         data = status(source)
     else:
-        if not snap and source.failure in ("unsupported_version", "resource_limit"):
+        if not snap and source.failure in ("unsupported_format", "unsupported_version", "resource_limit"):
             raise ValueError(source.failure)
         ref, projection = service.repo.projection(source.id, snap, getattr(query, "cursor", None))
         if name == "gaming_get_overview":
