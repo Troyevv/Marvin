@@ -38,7 +38,9 @@ TOOLS = {
         "Read a bounded page (32 KiB). Use field IDs and operators from gaming_list_views. Filters use AND, "
         "in takes 1-20 homogeneous values, contains is literal, gte/lte compare numbers or UTC timestamps. "
         "Decimals are canonical strings. Stable row_id breaks ties. Repeat identical parameters with next_cursor "
-        "within 10 minutes to stay on the original snapshot. Restart on cursor_expired.",
+        "within 10 minutes to stay on the original snapshot. Restart on cursor_expired. "
+        "When a campaign view exists, compare snapshots only with equal non-null comparison_key, "
+        "matching entity IDs and compatible coverage. Never join revisions by row_id.",
     ),
     "gaming_request_refresh": (
         m.Refresh,

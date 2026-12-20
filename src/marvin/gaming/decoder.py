@@ -11,6 +11,7 @@ import psutil
 
 from .projection import MAX_OUTPUT, Projection, field, table
 from .adapters import BUILTINS
+from . import paradox
 
 MIB = 1024**2
 VERSION = "xml-v1.1"
@@ -88,6 +89,7 @@ def decode(stream, profile, expanded, progress=lambda: None, detected=lambda lab
     version = profile.version_path.split("/")
     found = False
     checked = False
+    verified = False
     text = ""
     parser = expat.ParserCreate()
     parser.StartDoctypeDeclHandler = parser.EntityDeclHandler = parser.ExternalEntityRefHandler = reject
@@ -109,13 +111,12 @@ def decode(stream, profile, expanded, progress=lambda: None, detected=lambda lab
                 check(attrs["version"])
 
     def check(value):
-        nonlocal checked
+        nonlocal checked, verified
         if not re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", value):
             reject()
         adapter.version = adapter.version_label(value)
         detected(adapter.version)
-        if value not in profile.versions:
-            raise ValueError("unsupported_version")
+        verified = value in profile.versions
         checked = True
 
     def data(value):
@@ -147,10 +148,10 @@ def decode(stream, profile, expanded, progress=lambda: None, detected=lambda lab
     parser.Parse(b"", True)
     if not found or not checked:
         reject()
-    return adapter.finish()
+    return adapter.finish() | {"version_verified": verified}
 
 
-DECODERS = {"xml-v1": decode}
+DECODERS = {"xml-v1": decode, "jomini-v1": paradox.decode}
 
 
 def worker(path, profile, budget, percent, output):
@@ -180,6 +181,9 @@ def worker(path, profile, budget, percent, output):
         message = b"invalid_gzip"
     except ValueError as exc:
         message = {
+            "binary_tokens": b"binary_tokens",
+            "invalid_zip": b"invalid_zip",
+            "missing_fields": b"missing_fields",
             "resource_limit": b"projection",
             "resource_limit:expanded": b"expanded",
             "unsupported_version": b"unsupported_version",

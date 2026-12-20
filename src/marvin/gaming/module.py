@@ -56,6 +56,8 @@ class Gaming(Module):
         self.games, self.live = {}, set()
         self.manual = {k: Path(v) for k, v in self.repo.execute("SELECT game,root FROM installations")}
         self.proposals = {}
+        self.catalog_revision = uuid4().hex
+        self.catalog_cards = None
         self.cursors.clear()
         if self.jobs:
             self.jobs.cancel_provider(JOB)
@@ -126,6 +128,9 @@ class Gaming(Module):
         suggestions = {k: discovery.roots(p) for k, p in self.profiles.items()}
         with self.lock:
             if self.state == "running" and self.profiles is profiles and self.manual == manual:
+                if games != self.games or suggestions != self.proposals:
+                    self.catalog_revision = uuid4().hex
+                    self.catalog_cards = None
                 self.games, self.live, self.proposals = games, live, suggestions
 
     async def observe(self):
@@ -166,7 +171,7 @@ class Gaming(Module):
                                     source.watch = DirectoryWatch(root)
                                 source.dirty = True
                             changes = source.watch.changes()
-                            if changes is None or changes:
+                            if source.changed(changes):
                                 source.dirty = True
                         if source.task:
                             row = self.jobs.provider_request(JOB, source.task)
@@ -203,11 +208,20 @@ class Gaming(Module):
             elif not source.budget:
                 disposition, reason = "deferred", "budget_invalid"
             else:
-                candidate = source.candidate()
+                try:
+                    candidate = source.candidate()
+                except ValueError as exc:
+                    if str(exc) != "resource_limit":
+                        raise
+                    candidate = None
+                    reason = "resource_limit"
                 source.observed = now()
                 stamp = candidate[1].model_dump_json() if candidate else None
                 source.verified = False
-                if not stamp:
+                if reason:
+                    source.failure, source.detail = reason, "catalog"
+                    disposition = "deferred"
+                elif not stamp:
                     source.failure = "waiting_for_save"
                     disposition = "waiting_for_save"
                 elif source.stamp == stamp:

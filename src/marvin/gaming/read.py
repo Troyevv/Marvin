@@ -8,6 +8,7 @@ from marvin.core.models import now
 from marvin.mcp.dependencies import before_publication
 from marvin.mcp.results import Result
 from . import models as m
+from .imports import FORMAT_DETAILS
 
 
 def capabilities(allowed, supported=True):
@@ -159,8 +160,11 @@ def filtered(view, values, query, search=""):
         idx, f = fields.get(sort.field, (None, None))
         if not f or not f.sortable:
             raise ValueError("invalid_argument")
+        # Unknown values never outrank measured values, even in a top-N query.
+        descending = sort.direction == "desc"
         selected.sort(
-            key=lambda pair: (pair[1][idx] is None, typed(f, pair[1][idx])), reverse=sort.direction == "desc"
+            key=lambda pair: ((pair[1][idx] is None) != descending, typed(f, pair[1][idx])),
+            reverse=descending,
         )
     return keys, selected, [fields[k][0] for k in keys]
 
@@ -281,6 +285,12 @@ def read(service, name, query, output, *, delivery=True):
                 snapshot_id=snap, view_id=query.view_id, view_schema_version=view["view_schema_version"]
             )
     limits = list(ref.get("limitations", []))
+    if (
+        name == "gaming_get_source_status"
+        and source.failure == "unsupported_format"
+        and source.detail in FORMAT_DETAILS
+    ):
+        limits.append(source.detail)
     if source and (not ref or status(source)["freshness"] != "latest_known" or ref != source.latest):
         limits.append("last_known" if ref else "snapshot_unavailable")
     result = Result[output](

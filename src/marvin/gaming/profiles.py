@@ -1,6 +1,7 @@
-"""Only bounded XML paths and typed fields, no XPath, plugins, URLs or policy."""
+"""Bounded game profiles, no XPath, plugins, URLs or policy."""
 
 import hashlib
+import json
 import re
 from pathlib import Path
 from typing import Annotated, Literal
@@ -11,6 +12,7 @@ from marvin.core.config import Model
 from marvin.system.file_scope import open_file, is_link, filesystem_errors
 from .models import Id, View
 from .decoder import DECODERS
+from .paradox import GAMES
 
 Name = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z_0-9.-]{0,63}$")]
 Selector = Annotated[str, Field(pattern=r"^[A-Za-z_][\w.-]*(/[A-Za-z_][\w.-]*){0,15}$", max_length=180)]
@@ -25,11 +27,12 @@ FOLDERS = {
     "SavedGames": "4c5c32ff-bb9d-43b0-b5b4-2d72e54eaaa4",
 }
 
-# Only the full digest was stored in acceptance.1013. This bundled profile
-# transition changes just the revision and the tested versions (1.0 -> 1.1).
-PREDECESSORS = {
-    "ac764a60a8a764ca6d579d6e86462165c7b912a8621f7deb80acefe62596268a":
-        "1a5aaa236b003d64bfea00a36ff68f570691e9fdfbd5231f7221f141ce5a02d6",
+# Only full digests were stored in the early X4 builds. Bind them to the
+# unchanged file rules of that profile, independently of later view revisions.
+LEGACY_X4_RULES = "220e96bd508da3080bc0e7a9b3c0430037195d5a8fb0c20db2c92ac299c8df8f"
+LEGACY_X4 = {
+    "ac764a60a8a764ca6d579d6e86462165c7b912a8621f7deb80acefe62596268a",
+    "1a5aaa236b003d64bfea00a36ff68f570691e9fdfbd5231f7221f141ce5a02d6",
 }
 
 
@@ -51,15 +54,30 @@ class Profile(Model):
     suffix: str = Field(pattern=r"^\.[a-z0-9]{1,10}(\.gz)?$")
     temporary: list[Name] = Field(max_length=10)
     decoder: Name
-    compression: Literal["gzip", "plain"]
+    compression: Literal["gzip", "plain", "auto"]
     metadata: Selector
     version_path: Selector
+    # Evidence from tested saves, not an allow-list of release numbers.
     versions: list[Id] = Field(min_length=1, max_length=20)
     records: list[Record] = Field(max_length=10)
     projection: Name = "records"
+    binary_folder: Name | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    save_depth: int = Field(0, ge=0, le=3, exclude_if=lambda depth: depth == 0)
+
+    def has_binary(self, path):
+        if self.binary_folder:
+            path = path / self.binary_folder
+            if not path.is_dir() or is_link(path.lstat()):
+                return False
+        return any((path / name).is_file() and not is_link((path / name).lstat()) for name in self.binaries)
 
     @model_validator(mode="after")
     def validate_profile(self):
+        if self.decoder == "jomini-v1" and (self.projection != self.game_id or self.projection not in GAMES or self.records):
+            raise ValueError("invalid_projection")
+        if (self.decoder == "jomini-v1") != (self.compression == "auto"):
+            raise ValueError("invalid_compression")
         if self.decoder not in DECODERS:
             raise ValueError("unknown_decoder")
         if bool(self.root) != bool(self.folder) or (self.folder and self.folder not in FOLDERS):
@@ -111,6 +129,23 @@ class Profile(Model):
         stable = self.model_dump_json(exclude={"version", "versions"})
         return hashlib.sha256(stable.encode()).hexdigest() + ":" + self.fingerprint
 
+    def accepts_binding(self, stored):
+        rules, _, revision = stored.partition(":")
+        # A bundled source already grants the pinned folder and its descendants.
+        # Only migrate the original flat traversal, never arbitrary file rules.
+        candidates = [self]
+        if self.projection != "records" and self.save_depth:
+            candidates.append(self.model_copy(update={"save_depth": 0}))
+        return any(
+            (len(revision) == 64 and rules == profile.binding.partition(":")[0])
+            or stored == profile.fingerprint
+            or (
+                stored in LEGACY_X4
+                and profile.binding.partition(":")[0] == LEGACY_X4_RULES
+            )
+            for profile in candidates
+        )
+
     @property
     def fingerprint(self):
         return hashlib.sha256(self.model_dump_json().encode()).hexdigest()
@@ -119,6 +154,9 @@ class Profile(Model):
 def load(directory):
     builtin = Profile.model_validate_json(BUNDLED.read_bytes())
     profiles = {builtin.game_id: builtin}
+    for item in json.loads(BUNDLED.with_name("paradox").joinpath("profiles.json").read_bytes()):
+        profile = Profile.model_validate(item)
+        profiles[profile.game_id] = profile
     errors = []
     if directory.exists() and is_link(directory.lstat()):
         return profiles, ["invalid_root"]

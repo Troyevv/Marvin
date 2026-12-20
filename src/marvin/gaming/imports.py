@@ -4,7 +4,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 import hashlib
 import multiprocessing as mp
-from pathlib import Path
+import os
+from pathlib import Path, PureWindowsPath
 import shutil
 import time
 
@@ -12,10 +13,13 @@ import psutil
 from pydantic import Field
 
 from marvin.core.config import Model
-from marvin.system.file_scope import FileScope, file_info, open_file, stream_identity
+from marvin.system.file_scope import FileScope, file_info, is_link, open_file, stream_identity
 from .decoder import MIB, VERSION, worker
 from .profiles import Profile
 from .projection import MAX_OUTPUT
+
+
+FORMAT_DETAILS = {"invalid_gzip", "invalid_xml", "invalid_zip", "binary_tokens", "missing_fields"}
 
 
 class Budget(Model, frozen=True):
@@ -80,22 +84,43 @@ class Source:
             return "paused"
         return "ready" if self.latest and not self.pending else "waiting"
 
+    def changed(self, parents):
+        # DirectoryWatch reports relative parent directories, or None on overflow.
+        return parents is None or any(
+            len(PureWindowsPath(p).parts) <= self.profile.save_depth for p in parents
+        )
+
     def candidate(self):
-        with self.scope.pinned(".", self.token, directory=True) as root:
-            latest = None
-            for index, path in enumerate(root.iterdir()):
-                if index >= 4096:
-                    raise ValueError("resource_limit")
-                name = path.name.lower()
-                if not name.endswith(self.profile.suffix) or any(
-                    part in self.profile.temporary for part in name.replace("_", ".").split(".")
-                ):
-                    continue
-                info = file_info(path)
-                item = (info.modified_ns, info.changed_ns, path.name, info)
-                if latest is None or item[:3] > latest[:3]:
-                    latest = item
-            return latest[2:] if latest else None
+        # Keep relative names local. Pin every directory before listing it, and
+        # re-pin the complete path when copying the winning file.
+        pending = [(".", 0)]
+        latest = None
+        remaining = 4096
+        while pending:
+            relative, depth = pending.pop()
+            with (
+                self.scope.pinned(relative, self.token, directory=True) as directory,
+                os.scandir(directory) as entries,
+            ):
+                for entry in entries:
+                    remaining -= 1
+                    if remaining < 0:
+                        raise ValueError("resource_limit")
+                    path = Path(entry.path)
+                    if entry.is_dir(follow_symlinks=False):
+                        if depth < self.profile.save_depth and not is_link(entry.stat(follow_symlinks=False)):
+                            pending.append((str(path.relative_to(self.root)), depth + 1))
+                        continue
+                    name = entry.name.lower()
+                    if not name.endswith(self.profile.suffix) or any(
+                        part in self.profile.temporary for part in name.replace("_", ".").split(".")
+                    ):
+                        continue
+                    info = file_info(path)
+                    item = (info.modified_ns, info.changed_ns, str(path.relative_to(self.root)), info)
+                    if latest is None or item[:3] > latest[:3]:
+                        latest = item
+        return latest[2:] if latest else None
 
     def close(self):
         if self.watch:
@@ -115,7 +140,8 @@ def copy_input(source, candidate, directory, check):
             else "disk"
         )
         raise ValueError("resource_limit")
-    digest = hashlib.sha256((source.profile.fingerprint + VERSION).encode())
+    revision = VERSION if source.profile.decoder == "xml-v1" else source.profile.decoder
+    digest = hashlib.sha256((source.profile.fingerprint + revision).encode())
     check()
     with source.scope.pinned(name, source.token) as path, open_file(path) as stream:
         source.counts["open"] += 1
@@ -162,7 +188,7 @@ def run_decoder(source, path, check):
                     source.detected = result[8:].decode("utf-8")
                     continue
                 code = result.decode("ascii")
-                if code in {"invalid_gzip", "invalid_xml"}:
+                if code in FORMAT_DETAILS:
                     source.detail = code
                     raise ValueError("unsupported_format")
                 if code in {"expanded", "memory", "projection"}:
