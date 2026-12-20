@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 import unittest
 from datetime import timedelta
 
@@ -82,6 +83,20 @@ def event(stage, **fields):
         Variant="$Codex_Ent_Fonticulus_06_M_Name;",
         ScanType=stage,
     ) | fields
+
+
+def replace_status(temp, path):
+    # Windows MoveFileEx (Path.replace) rejects an open destination even
+    # with FILE_SHARE_DELETE. ReplaceFileW allows the in-flight reader to
+    # finish on the old snapshot. After simulated loss there is no target.
+    if os.name != "nt" or not path.exists():
+        temp.replace(path)
+        return
+    import ctypes
+
+    replace = ctypes.WinDLL("kernel32", use_last_error=True).ReplaceFileW
+    if not replace(str(path), str(temp), None, 0, None, None):
+        raise ctypes.WinError(ctypes.get_last_error())
 
 
 def fix(f, metres, stage=None, *, taxon=None, **extra):
@@ -653,6 +668,21 @@ class TerminalPages(unittest.TestCase):
             publish(m)
             self.assertEqual(m.last_field["quality"], "stale")
             self.assertIsNone(m.last_field["ready"])
+
+    def test_status_replacement_during_collector_read(self):
+        from marvin.edgpt.collector import open_snapshot
+
+        path = self.f.module.source
+        temp = path.with_suffix(".tmp")
+        previous = b'{"event":"Status","Longitude":1}'
+        current = b'{"event":"Status","Longitude":2}'
+        path.write_bytes(previous)
+        temp.write_bytes(current)
+        with open_snapshot(path) as reader:
+            replace_status(temp, path)
+            self.assertEqual(path.read_bytes(), current)
+            self.assertEqual(reader.read(), previous)
+            self.assertFalse(temp.exists())
 
     def test_inflight_status_read_does_not_block_game_deletion(self):
         from marvin.edgpt.collector import open_snapshot

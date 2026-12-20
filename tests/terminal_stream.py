@@ -17,7 +17,7 @@ def wait(ms):
     loop.exec()
 
 from marvin.edgpt.terminal import position_observed, publish
-from test_edgpt_surface import cockpit, event, example, fix
+from test_edgpt_surface import cockpit, event, example, fix, replace_status
 
 
 def distribution(values):
@@ -152,7 +152,7 @@ def live_loop(sample, terminal, field, pool, wait_for):
         temp = path.with_suffix(".tmp")
         temp.write_text(json.dumps(packet), encoding="utf-8")
         written[stamp] = time.monotonic_ns()
-        temp.replace(path)
+        replace_status(temp, path)
 
     async def drive():
         await module.start()
