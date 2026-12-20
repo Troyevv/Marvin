@@ -161,6 +161,9 @@ class Link:
                 result = {"request_id": call["request_id"], "error": "permission_denied"}
             if allowed():
                 await self.exchange("reply", result=result)
+                if "error" not in result:
+                    from marvin.mcp.dependencies import delivery_complete
+                    delivery_complete(checks)
         finally:
             if not worker.done():
                 worker.cancel()

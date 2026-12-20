@@ -710,7 +710,14 @@ def launch(profile, port):
                                        "native-desktop", str(profile), *args, **kwargs)
                 return await spawn(binary, *args, **kwargs)
 
-            with (patch("marvin.codex.app_server.AppServer.locate", return_value=sys.executable),
+            from desktop_windows import dot_peer
+            # Output the existing, content-free per-stage measurements.
+            import logging
+            timings = logging.getLogger("marvin.desktop.assistant")
+            timings.setLevel(logging.DEBUG)
+            timings.propagate = False
+            timings.addHandler(logging.StreamHandler())
+            with (dot_peer(port), patch("marvin.codex.app_server.AppServer.locate", return_value=sys.executable),
                   patch("marvin.codex.app_server.elevated", return_value=False),
                   patch("asyncio.create_subprocess_exec", peer)):
                 asyncio.run(runtime.run(profile, False, port))
@@ -742,13 +749,18 @@ if __name__ == "__main__":
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
+        # Mirror Runtime.main and WireHarness. Windows TEMP can be an 8.3
+        # alias, rejected by the normalized handle check on Gaming profiles.
+        profile = Path(tmp).resolve(strict=True)
         os.environ.update(
             MARVIN_CAPTURE_DEST=str(dest),
             MARVIN_CAPTURE_PORT=str(port),
-            ELITE_JOURNAL_DIR=str(Path(tmp) / "Journal"),
+            ELITE_JOURNAL_DIR=str(profile / "Journal"),
         )
         phase("runtime.enter")
-        launch(Path(tmp), port)
+        with tempfile.TemporaryDirectory() as saves:
+            os.environ["MARVIN_FIXTURE_SAVES"] = str(Path(saves).resolve(strict=True))
+            launch(profile, port)
         phase("runtime.return")
     if not (dest / "verified.txt").exists():
         raise SystemExit(

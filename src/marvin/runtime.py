@@ -648,6 +648,9 @@ class Management:
             raise ValueError("runtime_busy")
         if self.closing or self.maintenance and cmd.op not in {"status", "update_action"}:
             raise ValueError("runtime_stopping")
+        # Event waits must never hold the management gate or delay revocation.
+        if cmd.op == "game_assistant":
+            return await self.dispatch(cmd)
         queued = ui_trace.ms()
         async def dispatch():
             ui_trace.mark("admit", queued, depth=len(self.readers))
@@ -682,6 +685,8 @@ class Management:
             done.set_result(None)
 
     def update_blocker(self, *, owns_request=False):
+        if getattr(self, "assistant", None) and self.assistant.busy:
+            return "вопрос игрового ассистента"
         if (self.active.locked() and not owns_request) or getattr(self, "readers", None) or self.transitions or self.active_requests:
             return "активный запрос Marvin"
         if self.trial and not self.trial.done():
@@ -744,6 +749,8 @@ class Management:
                 from .pr_testing.session import retry_allowed
                 if cmd.op != "pr_handoff" or not retry_allowed(cmd.panel_token, self.pr_retry):
                     raise ValueError("permission_denied")
+        if cmd.op == "game_assistant":
+            return await self.assistant.command(cmd)
         if cmd.op.startswith("codex_"):
             codex = self.registry.modules.get("codex")
             if not hasattr(codex, "connection_view"):
@@ -1313,6 +1320,11 @@ async def run(profile, headless, port):
         management.probe_nonce = candidate
         management.maintenance = bool(candidate)
         management.dot, management.requests = dot, requests
+        from .desktop.assistant import Assistant
+        management.assistant = windows.desktop.assistant = Assistant(
+            windows.desktop, registry.modules, requests, gateway
+        )
+        stack.push_async_callback(management.assistant.close)
         management.catalogue.bind(stores["core"], gateway, management.switch_mode)
         if requests:
             requests.proactive.operations = jobs.operations

@@ -80,7 +80,78 @@ class Run:
     task: asyncio.Task | None = None
 
 
+def select_sol(data, preferred=None):
+    if data.get("reason"):
+        raise ValueError(data["reason"])
+    candidates = [m for m in data["models"] if m["image"] and m["id"].lower().endswith("-sol")]
+    selected = [m for m in candidates if m["id"] == preferred] or candidates
+    if len(selected) == 1:
+        row = selected[0]
+        for effort in ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"):
+            if effort in row["efforts"]:
+                return row["id"], effort
+    raise ValueError("codex_model")
+
+
 class Codex(Module):
+    assistant_account = None
+
+    def sol_account(self):
+        if self.reason():
+            raise ValueError(self.reason())
+        if self.active:
+            raise ValueError("busy")
+        select_sol(self.observation, self.selection.get("model"))
+        if not self.assistant_account:
+            raise ValueError("codex_account")
+        return self.assistant_account
+
+    async def ask_sol(self, turn):
+        async with self.lock:
+            if self.sol_account() != turn.identity:
+                raise ValueError("codex_account")
+            self.active = Run(turn.id, turn.id, turn.stop, image=2, task=turn.task)
+
+        async def open_session(client):
+            await client.__aenter__()
+            data = await client.discover()
+            if client.account != turn.identity:
+                raise ValueError("codex_account")
+            model, effort = select_sol(data, self.selection.get("model"))
+            await turn.gather_context()
+            turn.require_available()
+            await client.open_thread(model, image=True, game_tools=turn.tools.values())
+            return model, effort
+
+        try:
+            client = turn.client = self.new_client()
+            setup = asyncio.create_task(open_session(client))
+            capture = asyncio.create_task(turn.capture())
+            try:
+                (model, effort), _ = await asyncio.gather(setup, capture)
+                turn.require_available()
+                frame = turn.take()
+                authorized = AuthorizedFrame(
+                    frame.png, frame.metadata.source_id, frame.metadata.snapshot_id,
+                    turn.stamp, "codex", turn.deadline, turn.require_available, turn.verify_frame,
+                )
+
+                async def accepted():
+                    turn.transferred()
+
+                return await client.run_turn(
+                    turn.prompt, effort, authorized, turn.require_available,
+                    turn.progress, accepted, assistant=True, query=turn.query,
+                )
+            finally:
+                for operation in (setup, capture):
+                    if not operation.done():
+                        operation.cancel()
+                await asyncio.gather(setup, capture, return_exceptions=True)
+                await client.close()
+        finally:
+            self.active = None
+
     def register_tools(self, gateway):
         from .tools import register
         register(gateway, self)
@@ -249,6 +320,7 @@ class Codex(Module):
                 if not data["reason"]:
                     model = self.choose(data, None, None, False)[0]
                     await client.open_thread(model, image=True)
+                    self.assistant_account = getattr(client, "account", None)
                 if self.supervised and not client.failure:
                     self.connection = client
                     keep = True

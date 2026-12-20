@@ -304,7 +304,9 @@ def register(mcp, service, requests, probe):
         """Answer one marvin.request.created event on this device. Copy request_id, device_id
         and the 43-character reply_token from that event into three top-level arguments.
         Include answer (plain text), rich_response (version 1 with blocks), or both.
-        Identical retries return the existing receipt. A different second answer is a conflict.
+        For game_assistant, first retrieve the invited frame via desktop_get_screenshot
+        with dot_request and with_metadata. Only one answer after image delivery is accepted.
+        For ordinary requests identical retries return the existing receipt. A different second answer is a conflict.
         """
         if not answer and rich_response is None:
             raise ArgumentIssue("answer / rich_response", "one_required")

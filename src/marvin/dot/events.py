@@ -863,6 +863,8 @@ class Requests(EventSubscription):
         self.briefings = BriefingRequests(service, check, sender, authority=authority, generation=generation)
         from .proactive import SignificantEvents
         self.proactive = SignificantEvents(service, check, sender, authority=authority, generation=generation)
+        self.game = None
+        self.game_times = []
         # In-flight questions are never resent on a new runtime session.
         def startup(db):
             db.execute(
@@ -904,7 +906,7 @@ class Requests(EventSubscription):
             return await self.briefings.rpc(method, params, check_transport=check_transport)
         return await super().rpc(method, params, check_transport=check_transport)
 
-    async def submit(self, question, *, parent_event_id=None, initiative_setup=False):
+    async def submit(self, question, *, parent_event_id=None, initiative_setup=False, game=None):
         if self.isolated:
             raise ValueError("source_unavailable")
         if not isinstance(question,str) or not 0 < len(question.strip()) <= 500:
@@ -916,6 +918,8 @@ class Requests(EventSubscription):
         self.authorize(sub)
         key, token = uuid4().hex, secrets.token_urlsafe(32)
         created = time.time()
+
+        self.game_times = [t for t in self.game_times if t > created - 60]
 
         def insert(db):
             self.authorize(sub)
@@ -938,9 +942,14 @@ class Requests(EventSubscription):
                 db.execute(
                     "SELECT count(*) FROM requests WHERE created>?", (created - 60,)
                 ).fetchone()[0]
-                >= 3
+                + len(self.game_times) >= 3
             ):
                 raise ValueError("busy")
+            if game:
+                # Assistant conversations and their request bodies are memory-only.
+                game.require_available()
+                self.game_times.append(created)
+                return key
             db.execute(
                 "INSERT INTO requests (id,device,created,expires,state,question,parent_event_id) VALUES (?,?,?,?,?,?,?)",
                 (key, self.device, created, created + 120, "pending", question,parent_event_id),
@@ -955,9 +964,15 @@ class Requests(EventSubscription):
         if saved != key:
             return saved
         self.tokens = {k: v for k, v in self.tokens.items() if v[1] > created}
+        if game:
+            game.require_available()
+            game.key = key
+            self.game = game
         self.tokens[key] = (token, created + 120, sub)
         await asyncio.to_thread(self.service.record, "request.created", key)
-        task = asyncio.create_task(self.deliver(sub, key, question, token, created, parent_event_id))
+        if game:
+            game.require_available()
+        task = asyncio.create_task(self.deliver(sub, key, question, token, created, parent_event_id, game))
         self.jobs.add(task)
         task.add_done_callback(self.jobs.discard)
         return key
@@ -979,9 +994,11 @@ class Requests(EventSubscription):
         if value == "failed":
             self.service.flush_request_results()
 
-    async def deliver(self, sub, key, question, token, created, parent_event_id=None):
+    async def deliver(self, sub, key, question, token, created, parent_event_id=None, game=None):
         def check():
             self.authorize(sub)
+            if game:
+                game.require_available()
             if key not in self.tokens or time.time() >= created + 120:
                 raise ValueError("cancelled")
 
@@ -1009,14 +1026,19 @@ class Requests(EventSubscription):
         }
         if parent_event_id is not None:
             event["data"]["parent_event_id"] = parent_event_id
-        for delay in (0, 1, 4):
+        if game:
+            event["data"].update(game_assistant=True, target=game.target.model_dump())
+        for delay in ((0,) if game else (0, 1, 4)):
             await asyncio.sleep(delay)
             try:
                 status, _ = await asyncio.to_thread(self.send_event, sub, event, key, check_retry if delay else check)
                 self.trace("delivery.http_status", str(status))
                 self.delivery_phase(sub, "registered" if 200 <= status < 300 else "external_error")
                 if 200 <= status < 300:
-                    await asyncio.to_thread(self.state, key, "sent")
+                    if game:
+                        game.webhook(True)
+                    else:
+                        await asyncio.to_thread(self.state, key, "sent")
                     await asyncio.to_thread(
                         self.service.record, "webhook.accepted", key
                     )
@@ -1029,11 +1051,17 @@ class Requests(EventSubscription):
                 continue
             except ValueError:
                 break
-        await asyncio.to_thread(self.state, key, "failed")
+        if game:
+            game.webhook(False)
+        else:
+            await asyncio.to_thread(self.state, key, "failed")
 
     def cancel(self, key):
         self.tokens.pop(key, None)
-        self.state(key, "cancelled")
+        if self.game and self.game.key == key:
+            self.game = None
+        else:
+            self.state(key, "cancelled")
         self.service.record("request.cancel", key)
 
     def started(self, key, device, token):
@@ -1046,7 +1074,7 @@ class Requests(EventSubscription):
             key, device, token, answer, rich.model_dump_json() if rich else None, presentation=presentation
         )
 
-    def _receipt(self, key, device, token, answer, rich, *, starting=False, presentation=None):
+    def credential(self, key, device, token):
         sub = self.sub
         self.authorize(sub)
         credential = self.tokens.get(key)
@@ -1058,6 +1086,18 @@ class Requests(EventSubscription):
             or not hmac.compare_digest(credential[0], token)
         ):
             raise ValueError("permission_denied")
+
+        return credential
+
+    def _receipt(self, key, device, token, answer, rich, *, starting=False, presentation=None):
+        credential = self.credential(key, device, token)
+        sub = credential[2]
+        game = self.game
+        if game and game.key == key:
+            game.require_available()
+            if not starting:
+                game.answer(answer, rich)
+            return Response(request_id=key, state="running" if starting else "answered")
 
         def save(db):
             self.authorize(sub)

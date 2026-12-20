@@ -13,7 +13,8 @@ ColumnLayout {
     readonly property var mod: shell.modules.find(m => m.name === "gaming") || ({})
     readonly property bool running: mod.state === "running" && !mod.paused
     readonly property bool allowed: running && panel.grants.some(g => g.name === "gaming_read" && g.enabled)
-    readonly property bool shown: visible && Window.window?.visible && Window.window.visibility !== Window.Minimized
+    property bool assistantOpen: false
+    readonly property bool shown: !assistantOpen && visible && Window.window?.visible && Window.window.visibility !== Window.Minimized
     property int tab: 0
     property var catalog: []
     readonly property var liveGames: catalog.filter(g => g.running)
@@ -231,11 +232,29 @@ ColumnLayout {
             Tile { glyph: page.mod.icon || "gaming"; implicitWidth: 34; implicitHeight: 34 }
             Title { text: "Marvin Gaming"; size: page.narrow ? 20 : 25 }
         }
-        Note { Layout.alignment: Qt.AlignRight; horizontalAlignment: Text.AlignRight
-            text: page.liveGames.length ? "Запущено " + page.liveGames.length + " · " + page.liveGames.slice(0,5).map(g=>g.title).join(", ") : "" }
+        MarvinButton {
+            objectName: "openAssistantSettings"
+            Layout.alignment: Qt.AlignRight
+            text: page.assistantOpen ? "К играм" : "Игровой ассистент"
+            glyph: page.assistantOpen ? "caret-left" : "gear-six"
+            onClicked: {
+                page.assistantOpen = !page.assistantOpen
+                shell.briefingScroll.contentY = 0
+            }
+        }
+    }
+    Loader {
+        Layout.fillWidth: true
+        active: page.assistantOpen
+        visible: active
+        sourceComponent: Component { AssistantSettings {} }
+    }
+    Note {
+        visible: !page.assistantOpen && page.liveGames.length > 0
+        text: "Запущено " + page.liveGames.length + " · " + page.liveGames.slice(0,5).map(g=>g.title).join(", ")
     }
     Box {
-        visible: !page.allowed
+        visible: !page.assistantOpen && !page.allowed
         Title { text: page.running ? "Разрешение Gaming" : "Gaming выключен" }
         Note { text: "Разрешите чтение через MCP. Каталоги сохранений и удалённая сверка подключаются отдельно." }
         GrantRow { Layout.fillWidth: true; grantName: "gaming_read"; visible: page.running }
@@ -243,7 +262,7 @@ ColumnLayout {
     Tabs {
         id: tabs
         objectName: "gamingTabs"
-        visible: page.allowed
+        visible: !page.assistantOpen && page.allowed
         Layout.fillWidth: true
         labels: ["Обзор","Данные","Источники"]
         selected: page.tab
@@ -258,10 +277,10 @@ ColumnLayout {
             }
         }
     }
-    Note { visible: !!page.dataSet.invalid_profiles; color: Theme.amber
+    Note { visible: !page.assistantOpen && !!page.dataSet.invalid_profiles; color: Theme.amber
         text: "Не удалось загрузить профили (" + (page.dataSet.invalid_profiles || 0) + "). Проверьте версию и формат." }
     GridLayout {
-        visible: page.allowed
+        visible: !page.assistantOpen && page.allowed
         Layout.fillWidth: true
         columns: page.narrow ? 1 : 2
         columnSpacing: 12
@@ -298,12 +317,12 @@ ColumnLayout {
             Keys.onDownPressed: if (gameGrid.count) { gameGrid.currentIndex = 0; gameGrid.forceActiveFocus() }
         }
     }
-    Note { visible: page.allowed && !!page.catalogRevision && !gameGrid.count
+    Note { visible: !page.assistantOpen && page.allowed && !!page.catalogRevision && !gameGrid.count
         text: gameSearch.text ? "Ничего не найдено. Измените запрос." : "Нет игр для отображения" }
     GridView {
         id: gameGrid
         objectName: "gamingCatalog"
-        visible: page.allowed && count > 0
+        visible: !page.assistantOpen && page.allowed && count > 0
         Layout.fillWidth: true; Layout.minimumWidth: 0
         readonly property int columns: Math.max(1, Math.floor((width - 12) / 244))
         cellWidth: Math.floor((width - 12) / columns)
@@ -369,9 +388,9 @@ ColumnLayout {
             ToolTip.delay: 500
         }
     }
-    Note { visible: !!page.notice; text: page.notice; color: page.warning ? Theme.danger : Theme.green }
+    Note { visible: !page.assistantOpen && !!page.notice; text: page.notice; color: page.warning ? Theme.danger : Theme.green }
     Box {
-        visible: !!page.game.game_id
+        visible: !page.assistantOpen && !!page.game.game_id
         GridLayout {
             columns: page.narrow ? 1 : 2; Layout.fillWidth: true
             ColumnLayout {
@@ -464,7 +483,7 @@ ColumnLayout {
     }
     ColumnLayout {
         objectName: "gamingOverview"
-        visible: !!page.game.game_id && page.tab === 0
+        visible: !page.assistantOpen && !!page.game.game_id && page.tab === 0
         Layout.fillWidth: true; spacing: 9
         RowLayout {
             Layout.fillWidth: true
@@ -528,7 +547,7 @@ ColumnLayout {
         }
     }
     Box {
-        visible: page.tab === 1 && !!page.game.game_id
+        visible: !page.assistantOpen && page.tab === 1 && !!page.game.game_id
         RowLayout {
             Layout.fillWidth: true
             Title { text: "Данные снимка"; size: 20 }
@@ -619,7 +638,7 @@ ColumnLayout {
         }
     }
     Box {
-        visible: page.tab === 1 && page.record >= 0 && !!page.dataSet.rows?.[page.record]
+        visible: !page.assistantOpen && page.tab === 1 && page.record >= 0 && !!page.dataSet.rows?.[page.record]
         border.width: 1
         RowLayout {
             Layout.fillWidth: true
@@ -650,7 +669,7 @@ ColumnLayout {
         onRejected: if (page.allowed) { page.warning = false; page.notice = "Выбор папки отменён." }
     }
     Box {
-        visible: page.tab === 2 && !!page.game.game_id
+        visible: !page.assistantOpen && page.tab === 2 && !!page.game.game_id
         Title { text: "Источники"; size: 20 }
         SettingRow {
             Layout.fillWidth: true; title:"Обнаружение игры"; titleSize: 14; descriptionSize: 12

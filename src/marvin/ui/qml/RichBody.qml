@@ -6,6 +6,10 @@ Flickable {
     id: view
     property string markdown: ""
     property int textSize: 16
+    property string typeface: Theme.family
+    property bool compact: false
+    property bool allowLinks: true
+    property bool includeMarkdown: false
     property var dotRequest: null
     property var rich: ({})
     property string streamDetail: ""
@@ -25,7 +29,12 @@ Flickable {
     function colorLinks(html) {
         return html && html.includes("<a ") ? '<style>a { color: ' + Theme.blue + '; }</style>' + html : html;
     }
-    readonly property var blocks: dotRequest?.id ? panel.dotResponseBlocks(rich, markdown, dotRequest) : panel.responseBlocks(rich, markdown)
+    readonly property var blocks: {
+        if (dotRequest?.id) return panel.dotResponseBlocks(rich, markdown, dotRequest)
+        if (includeMarkdown && markdown && rich.blocks?.length)
+            return panel.responseBlocks({}, markdown).concat(panel.responseBlocks(rich, ""))
+        return panel.responseBlocks(rich, markdown)
+    }
     property var readingAnchor: null
     property bool followEnd: false
     function keepEnd() {
@@ -105,12 +114,12 @@ Flickable {
         selectByMouse: true
         persistentSelection: true
         color: Theme.text
-        font.family: Theme.family
+        font.family: view.typeface
         font.pixelSize: view.textSize
         textFormat: TextEdit.RichText
         wrapMode: TextEdit.Wrap
         selectionColor: Theme.highlight
-        onLinkActivated: link => panel.link(link)
+        onLinkActivated: link => { if (view.allowLinks) panel.link(link) }
     }
     component TypedText: Formatted {
         id: paragraph
@@ -139,7 +148,7 @@ Flickable {
     ColumnLayout {
         id: blocksColumn
         width: Math.max(1, view.width - 9)
-        spacing: view.rich.version === 1 ? 18 : 11
+        spacing: view.compact ? 10 : view.rich.version === 1 ? 18 : 11
         Repeater {
             id: delegates
             model: view.blocks.length
@@ -201,6 +210,7 @@ Flickable {
                     id: textBlock
                     TypedText {
                         cursor: block.cut; fraction: block.part
+                        objectName: "responseText-" + block.index
                         text: view.colorLinks(block.modelData.html || "")
                         font.pixelSize: block.modelData.type === "heading" ? view.textSize + Math.max(2, 12 - block.modelData.level * 3) : view.textSize
                         font.weight: block.modelData.type === "heading" ? Font.DemiBold : Font.Normal
@@ -297,6 +307,7 @@ Flickable {
                     ColumnLayout {
                         spacing: 4
                         MarvinButton {
+                            visible: !view.compact
                             text: "Скопировать таблицу"; glyph: "copy"; variant: "link"; typeSize: 12
                             Layout.alignment: Qt.AlignRight
                             onClicked: panel.copy(block.modelData.tsv || "")
@@ -305,7 +316,7 @@ Flickable {
                         Layout.fillWidth: true
                         id: table
                         property var rows: block.modelData.rows
-                        FontMetrics { id: cellMeasure; font.family: Theme.family; font.pixelSize: view.textSize }
+                        FontMetrics { id: cellMeasure; font.family: view.typeface; font.pixelSize: view.textSize }
                         readonly property var cellWidths: {
                             const n = rows?.[0]?.length || 0;
                             if (!n) return [];
