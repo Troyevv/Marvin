@@ -73,3 +73,16 @@ ENGINEERING_PLANS = (
        scope TEXT NOT NULL, key TEXT NOT NULL, digest TEXT NOT NULL, response TEXT NOT NULL,
        PRIMARY KEY(scope,key))""",
 )
+
+ACTIVITY_PLANS = (
+    """CREATE TABLE activity_plans(
+       scope TEXT NOT NULL, revision INTEGER NOT NULL, request TEXT NOT NULL,
+       digest TEXT NOT NULL, content TEXT NOT NULL,
+       PRIMARY KEY(scope,revision), UNIQUE(scope,request)) WITHOUT ROWID""",
+    """CREATE INDEX plan_port ON entities(edition,scope,lower(json_extract(data,'$.StarSystem')),
+       lower(json_extract(data,'$.StationName'))) WHERE section='stations'""",
+    """CREATE INDEX plan_changes ON game_history(edition,scope,seq)
+       WHERE section IN ('missions','visits','stations')""",
+    """CREATE INDEX plan_candidates ON entities(edition,scope,object) WHERE section='missions'
+       AND owner='' AND json_extract(data,'$.status') IN ('active','complete')""",
+)

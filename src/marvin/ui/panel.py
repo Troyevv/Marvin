@@ -133,6 +133,7 @@ class RuntimePanel(QObject):
     connectionChecking = Signal()
     connectionSaved = Signal()
     gamingResult = Signal(str, "QVariantMap")
+    planResult = Signal(str, "QVariantMap")
     engineeringResult = Signal(str, "QVariantMap")
     serverResult = Signal(str, str, "QVariantMap")
     setupMoved = Signal("QVariantMap")
@@ -681,6 +682,14 @@ class RuntimePanel(QObject):
                      key="server-" + ticket, trusted=True)
 
     @Slot(str, "QVariantMap", result=str)
+    def planRequest(self, action, fields):
+        ticket = uuid4().hex
+        self.request("edgpt_plan", dict(fields, action=action),
+                     lambda data: self.planResult.emit(ticket, data),
+                     key="plan-" + ticket, trusted=True)
+        return ticket
+
+    @Slot(str, "QVariantMap", result=str)
     def engineeringRequest(self, action, fields):
         ticket = uuid4().hex
         self.request("edgpt_engineering", dict(fields, action=action),
@@ -747,6 +756,10 @@ class RuntimePanel(QObject):
                             "snapshot_unavailable": "Снимок устарел. Откройте свежие данные.",
                             "resource_limit": "Недостаточно ресурсов для операции."}
                 callback({"error": messages.get(str(exc), "Проверьте доступность Gaming и параметры операции.")})
+                return
+            if key.startswith("plan-"):
+                callback({"error": "Данные изменились. Обновите план и проверьте выбор."
+                          if str(exc) == "conflict" else "Проверьте доступность EDGPT и игровой сессии."})
                 return
             if key.startswith("engineering-"):
                 from marvin.edgpt.engineering import ERRORS

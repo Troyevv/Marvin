@@ -271,6 +271,9 @@ class FlightState:
         elif ((snapshot.get("hud") or {}).get("boundary") != (self.snapshot.get("hud") or {}).get("boundary")
               and any(c.level >= 2 for c in self.transients.values())):
             self.suppress("context")
+        if any(c.card.get("plan_key") and c.card["plan_key"] != snapshot.get("plan_key")
+               for c in self.transients.values()):
+            self.suppress("plan changed")
         science = snapshot.get("science") or {}
         tracked = next((b for b in science.get("bodies", ()) if b["body_id"] == self.ui.get("science_body")), None)
         if self.ui.get("science_body") and ((tracked and tracked["landable"] is not True)
@@ -389,6 +392,8 @@ class FlightState:
             if card.get("science") and (card["science"] != self.snapshot.get("system_address")
                     or (card.get("selected_body") and card["selected_body"] != self.ui.get("science_body"))):
                 continue
+            if card.get("plan_key") and card["plan_key"] != self.snapshot.get("plan_key"):
+                continue
             if category == "navigation" or not card.get("live"):
                 continue
             if (card.get("scope"), card.get("session")) != self.scope:
@@ -422,7 +427,8 @@ class FlightState:
                 log.debug("HUD suppressed manoeuvre %s", category)
                 continue
             previous = next(iter(self.transients.values()), None)
-            if previous and previous.level < level:
+            if previous and (previous.level < level or
+                             (previous.level == level and previous.card.get("plan_key") and not card.get("plan_key"))):
                 log.debug("HUD suppressed priority %s", category)
                 continue
             if (category == "station" and level >= 2 and now < self.guide_until

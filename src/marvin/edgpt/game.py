@@ -71,6 +71,7 @@ class GameData:
         self.live_status = live_status
         self.game_started = None
         self._science = None
+        self._plan_focus = None
         self._expedition = None
         self._expedition_lock = Lock()
 

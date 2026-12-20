@@ -17,6 +17,7 @@ Window {
     property bool engineeringOpen:false
     property bool sourceExpanded:false
     property var scienceAtlas:null
+    property var planTarget:null
     property string fromAtlas:""
     // Keep at most one page for the current flight. Reopening should not
     // instantiate the entire map and its delegates on the hotkey path.
@@ -43,7 +44,7 @@ Window {
         port:{title:"Назначение и посещения",description:"События посещения систем и станций доступны в общей хронологии EDGPT.",action:"Открыть хронологию",note:"Старый снимок станции не подтверждает текущий запас, цену или доступность услуг."},
         ship:{title:"Корабль и оснащение",description:"Текущая известная конфигурация корабля, оборудование и материалы доступны в EDGPT.",action:"Открыть корабль",note:"Состояние оборудования сохраняет время исходного наблюдения."},
         combat:{title:"Подтверждённые боевые события",description:"Награды и подтверждённые боевые события доступны в общей хронологии EDGPT.",action:"Открыть хронологию",note:"Ваучер и выплата различаются; награда не доказывает зачёт конкретной миссии."},
-        advice:{title:"Контекст вашего полёта",description:"В этом Command работает навигация. Личный справочник и сохранённые наблюдения доступны в EDGPT.",action:"Открыть справочник",note:"Управление игровыми планами и предложения по их изменению пока недоступны."}
+        advice:{title:"Контекст вашего полёта",description:"В этом Command работает навигация. Личный справочник и сохранённые наблюдения доступны в EDGPT.",action:"Открыть справочник",note:"Порядок сдачи курьерских заданий и изменения адресов доступны в разделе «Миссии»."}
     })
     width:availableWidth
     height:availableHeight
@@ -167,7 +168,7 @@ Window {
                 Loader {
                     id:page
                     Layout.fillWidth:true;Layout.fillHeight:true
-                    sourceComponent:command.section==="ship" && command.engineeringOpen ? engineeringPage : command.section==="navigation" ? navigationPage : command.section==="encyclopedia" ? stationPage : command.section==="research" ? sciencePage : existingPage
+                    sourceComponent:command.section==="missions" ? planPage : command.section==="ship" && command.engineeringOpen ? engineeringPage : command.section==="navigation" ? navigationPage : command.section==="encyclopedia" ? stationPage : command.section==="research" ? sciencePage : existingPage
                     active:command.loaded
                 }
                 Rectangle { Layout.fillWidth:true;height:1;color:FlightTheme.edge }
@@ -177,6 +178,12 @@ Window {
                     Txt {
                         text:(command.flight.system || "Система неизвестна")+"  ·  "+(command.flight.commander || "Командир не определён")
                         size:14;color:FlightTheme.muted;Layout.fillWidth:true;maximumLineCount:1;elide:Text.ElideRight
+                    }
+                    FlightButton {
+                        visible:command.section==="navigation" || command.section==="advice"
+                        text:command.flight.plan_key?"Проверить план":"План сдачи";glyph:"list-checks"
+                        selected:!!command.flight.plan_key
+                        onClicked:panel.selectFlightSection("missions")
                     }
                     FlightButton { text:"Источники";glyph:"info";typeSize:14;selected:command.sourceExpanded;onClicked:command.sourceExpanded=!command.sourceExpanded }
                 }
@@ -201,9 +208,22 @@ Window {
         }
     }
     Component {
+        id:planPage
+        FlightPlan {
+            flight:command.flight
+            opened:command.visible
+            onDestination:target=>{
+                command.planTarget=target
+                panel.selectFlightSection("encyclopedia")
+            }
+        }
+    }
+    Component {
         id:stationPage
         FlightStations {
             flight:command.flight
+            initialPort:command.planTarget
+            onPortConsumed:command.planTarget=null
             initialAtlas:command.scienceAtlas
             onAtlasConsumed:command.scienceAtlas=null
             onScienceRequested:bodyId=>{

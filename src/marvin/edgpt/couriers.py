@@ -1,0 +1,194 @@
+"""Courier criteria and stop ordering over committed EDGPT projections."""
+import json
+from datetime import datetime
+from functools import cached_property
+
+from .live_cards import label
+from .planning import Outcome, Step, steps_of
+from .player_labels import mission_name
+from .stations import PORTS
+
+
+def instant(value):
+    try:
+        stamp = datetime.fromisoformat(value)
+        return stamp.timestamp() if stamp.tzinfo else None
+    except (ValueError, TypeError, OSError, OverflowError):
+        return None
+
+
+def courier(data):
+    tokens = str(data.get("Name") or "").strip("$;").casefold().split("_")
+    return "courier" in tokens and not data.get("PassengerMission") and not data.get("Commodity")
+
+
+def destination(data):
+    if data.get("NewDestinationSystem") or data.get("NewDestinationStation"):
+        return label(data.get("NewDestinationSystem")), label(data.get("NewDestinationStation"))
+    return label(data.get("DestinationSystem")), label(data.get("DestinationStation"))
+
+
+def review_target(data):
+    system, station = destination(data)
+    return dict(system=system, station=station, name=mission_name(data) or "Доставка данных",
+                expiry=data.get("Expiry") if instant(data.get("Expiry")) is not None else "")
+
+
+class CourierReview:
+    def __init__(self, db, control, flight, plan, now):
+        self.db = db
+        self.base = control["active"], flight["scope"]
+        self.flight = flight
+        self.plan = plan
+        self.now = now.timestamp()
+        self.rules = {"courier": self.check}
+        self.missions = {}
+        self.ports = {}
+        self.redirects = {}
+        self.outcomes = {}
+
+    def mission(self, key):
+        if key not in self.missions:
+            row = self.db.execute("""SELECT data FROM entities WHERE edition=? AND scope=?
+                    AND section='missions' AND owner='' AND object=?""", (*self.base, key)).fetchone()
+            data = json.loads(row[0]) if row else {}
+            # A partial redirect must not inherit the station of a previous leg.
+            if "NewDestinationSystem" in data or "NewDestinationStation" in data:
+                latest = self.db.execute("""SELECT details,seq FROM game_history
+                    WHERE edition=? AND scope=? AND section='missions' AND object=?
+                    AND action='MissionRedirected' ORDER BY ordering DESC LIMIT 1""",
+                    (*self.base, key)).fetchone()
+                if latest:
+                    change = json.loads(latest[0])
+                    self.redirects[key] = latest[1]
+                    for field in ("NewDestinationSystem", "NewDestinationStation"):
+                        data[field] = change.get(field)
+                    if not any(data[k] for k in ("NewDestinationSystem", "NewDestinationStation")):
+                        data["DestinationStation"] = ""
+            self.missions[key] = data
+        return self.missions[key]
+
+    def options(self):
+        rows = self.db.execute("""SELECT object FROM entities WHERE edition=? AND scope=?
+                AND section='missions' AND owner='' AND json_extract(data,'$.status') IN ('active','complete')
+                ORDER BY object LIMIT 64""", self.base)
+        result = []
+        for key, in rows:
+            data = self.mission(key)
+            if courier(data) and len(key) <= 64:
+                target = review_target(data)
+                result.append(dict(key=key, verified=self.check(Step(key, "courier", target)).status == "pending",
+                                   **target))
+        return result
+
+    def port(self, target):
+        identity = target["system"], target["station"]
+        if identity not in self.ports:
+            rows = self.db.execute("""SELECT data FROM entities WHERE edition=? AND scope=?
+                AND section='stations' AND lower(json_extract(data,'$.StarSystem'))=lower(?)
+                AND lower(json_extract(data,'$.StationName'))=lower(?) LIMIT 2""", (*self.base, *identity)).fetchall()
+            station = json.loads(rows[0][0]) if len(rows) == 1 else {}
+            if len(rows) > 1 or (station and station.get("StationType") not in PORTS):
+                result = None
+            else:
+                result = (str(station.get("SystemAddress") or ""), str(station.get("MarketID") or ""))
+            self.ports[identity] = result
+        return self.ports[identity]
+
+    def here(self, target):
+        port = self.port(target)
+        return bool(port and all(port) and port == (self.flight["system_address"], self.flight["docked_market"]))
+
+    def check(self, step):
+        identity = step.key, step.target["system"], step.target["station"]
+        if identity not in self.outcomes:
+            self.outcomes[identity] = self.assess(step)
+        return self.outcomes[identity]
+
+    def assess(self, step):
+        data = self.mission(step.key)
+        if self.plan.get("started") and any(s["key"] == step.key for s in self.plan["steps"]):
+            done = self.db.execute("""SELECT o.source_time FROM game_history h JOIN observations o ON o.seq=h.seq
+                WHERE h.edition=? AND h.scope=? AND h.section='missions' AND h.object=?
+                AND h.action='MissionCompleted' AND h.seq>? ORDER BY h.ordering DESC LIMIT 1""",
+                (*self.base, step.key, self.plan["floor"])).fetchone()
+            # Journal times have second precision. The ingest fence also excludes pre-activation records.
+            if done and (instant(done[0]) or 0) >= int(instant(self.plan["started"])):
+                return Outcome("done", "Сдано", done[0])
+        if data.get("status") in ("failed", "abandoned"):
+            return Outcome("blocked", "Провалена" if data["status"] == "failed" else "Отменена в игре")
+        if data.get("status") not in ("active", "complete") or not courier(data):
+            return Outcome("check", "Проверьте статус в транзакциях")
+        target = review_target(data)
+        if not target["system"] or not target["station"] or self.port(target) is None:
+            return Outcome("check", "Уточните назначение в игре", deadline=target["expiry"])
+        end = instant(target["expiry"])
+        if end is not None and end <= self.now:
+            return Outcome("check", "Срок истёк · исход неизвестен", deadline=target["expiry"])
+        if destination(data) != (step.target["system"], step.target["station"]):
+            return Outcome("blocked", "Новое назначение · " + target["system"] + " / " + target["station"],
+                           alert="redirect" if step.target["system"] and step.target["station"] else "",
+                           deadline=target["expiry"])
+        port = self.port(target)
+        if not all(port):
+            return Outcome("check", "Порт не подтверждён · сверьте в игре", deadline=target["expiry"])
+        fields = dict(deadline=target["expiry"], group="/".join(port))
+        if self.here(target):
+            urgent = end is not None and end - self.now <= 900
+            return Outcome("pending", "Проверьте сдачу перед вылетом", alert="deadline" if urgent and data["status"] == "active" else "", **fields)
+        if self.flight["system_address"] == port[0]:
+            return Outcome("pending", "В системе · проверьте порт", **fields)
+        if port[0] in self.route:
+            return Outcome("pending", "По маршруту", **fields)
+        return Outcome("pending", "Сверьте маршрут" if not self.route else "Вне текущего маршрута", **fields)
+
+    @cached_property
+    def route(self):
+        route = self.flight.get("route") or {}
+        if route.get("status") not in ("plotted", "en_route"):
+            return {}
+        row = self.db.execute("""SELECT data FROM entities WHERE edition=? AND scope=?
+                AND section='navigation' AND owner=? AND object='route'""",
+                (*self.base, self.flight["session"])).fetchone()
+        stops = json.loads(row[0]).get("stops", []) if row else []
+        positions = {}
+        for index, stop in enumerate(stops[route.get("jump_index") or 0:]):
+            positions.setdefault(str(stop.get("SystemAddress") or ""), index)
+        return positions
+
+    def propose(self, operation, keys, pinned):
+        previous = steps_of(self.plan)
+        if operation not in ("start", "revise"):
+            return previous
+        done = []
+        if operation == "revise":
+            done = [step for step in previous if self.check(step).status == "done"]
+        if set(keys).intersection(s.key for s in done):
+            raise ValueError("conflict")
+        if not keys or len(set(keys)) != len(keys) or len(keys) + len(done) > 24:
+            raise ValueError("invalid_argument")
+        groups = {}
+        order = {step.key: i for i, step in enumerate(previous)} if operation == "revise" else {}
+        for key in sorted(keys, key=lambda k: (order.get(k, 24), k)):
+            data = self.mission(key)
+            if not courier(data) or data.get("status") not in ("active", "complete"):
+                raise ValueError("conflict")
+            target = review_target(data)
+            step = Step(key, "courier", target)
+            if self.check(step).status == "pending":
+                group = self.port(target)
+            else:
+                group = (key,)
+            groups.setdefault(group, []).append(step)
+
+        def rank(group):
+            target = group[0].target
+            expiry = min((instant(item.target["expiry"]) or float("inf") for item in group))
+            system = (self.port(target) or ("", ""))[0]
+            return (self.check(group[0]).status != "pending", not any(s.key == pinned for s in group),
+                    expiry > self.now + 900,
+                    not self.here(target), self.route.get(system, float("inf")), -len(group), expiry)
+
+        for group in groups.values():
+            group.sort(key=lambda item: instant(item.target["expiry"]) or float("inf"))
+        return done + [step for group in sorted(groups.values(), key=rank) for step in group]
