@@ -118,7 +118,7 @@ class Codex(Module):
             if client.account != turn.identity:
                 raise ValueError("codex_account")
             model, effort = select_sol(data, self.selection.get("model"))
-            await turn.discovery
+            await turn.gather_context()
             turn.require_available()
             await client.open_thread(model, image=True, game_tools=turn.tools.values())
             return model, effort

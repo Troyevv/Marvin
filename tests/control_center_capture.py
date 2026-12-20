@@ -714,7 +714,7 @@ def launch(profile, port):
             # Output the existing, content-free per-stage measurements.
             import logging
             timings = logging.getLogger("marvin.desktop.assistant")
-            timings.setLevel(logging.INFO)
+            timings.setLevel(logging.DEBUG)
             timings.propagate = False
             timings.addHandler(logging.StreamHandler())
             with (dot_peer(port), patch("marvin.codex.app_server.AppServer.locate", return_value=sys.executable),

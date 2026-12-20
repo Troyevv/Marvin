@@ -246,6 +246,7 @@ class Flight(unittest.TestCase):
                                    window_id=W, panel_token=panel.panel_token, question="Какой маршрут?")
             bound = bind(ByWindow(kind="window", window_id=W), state)
             turn = owner.turn = Turn(owner, cmd, bound, probe.check("desktop_capture"), "test")
+            turn.start_discovery()
             await turn.gather_context()
             info = turn.context()["game"]
             self.assertIn("edgpt_get_navigation", info["tools"])

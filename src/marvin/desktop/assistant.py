@@ -170,6 +170,7 @@ class Turn:
         self.stage, self.text, self.details, self.stamp = "capture", "", "", ""
         self.times = {}
         self.tools = {}
+        self.discovery = None
         self.tool_calls = 0
         process = bound.window.process.casefold()
         self.game_id = "elite_dangerous" if process in ("elitedangerous64.exe", "elitedangerous.exe") else None
@@ -272,18 +273,21 @@ class Turn:
         elite = self.game_id == "elite_dangerous"
         module = self.owner.modules.get("edgpt" if elite else "gaming")
         gateway = self.owner.gateway
+        game_id = self.game_id
         if not gateway or not hasattr(module, "assistant_context") or module.state != "running":
-            return None
+            log.debug("game_assistant source module unavailable")
+            return game_id, None, {}
         grant = "edgpt_game" if elite else "gaming_read"
         self.owner.desktop.check(grant, self.epoch)
         if not elite:
             matches = [p.game_id for p in module.profiles.values()
                        if process in {b.casefold() for b in p.binaries}]
             if len(matches) == 1:
-                self.game_id = matches[0]
+                game_id = matches[0]
         source = module.assistant_context(process, self.bound.window.pid)
         if not source:
-            return None
+            log.debug("game_assistant no unique current source")
+            return game_id, None, {}
         scope, info, guard = source
         tools = {}
         for name in info["tools"]:
@@ -291,20 +295,28 @@ class Turn:
             if spec:
                 tools[name] = spec
         if not tools:
-            return None
+            log.debug("game_assistant no permitted read tools")
+            return game_id, None, {}
         info["tools"] = list(tools)
         guard()
-        return (scope, info, guard), tools
+        return game_id, (scope, info, guard), tools
+
+    def start_discovery(self):
+        self.discovery = asyncio.create_task(asyncio.to_thread(self.read_source))
 
     async def gather_context(self):
+        # Discovery already runs alongside WGC and provider setup. Bound only
+        # the additional wait, and never let a late worker mutate a sent turn.
         try:
-            result = await asyncio.wait_for(asyncio.to_thread(self.read_source), .2)
-            if result:
-                self.source, self.tools = result
+            self.game_id, self.source, self.tools = await asyncio.wait_for(self.discovery, .2)
         except Exception as exc:
-            # Optional metadata must never block the permitted frame-only path.
-            log.debug("game_assistant metadata unavailable (%s)", type(exc).__name__)
-            self.source = None
+            # Never include arguments, window names, file paths or data in diagnostics.
+            trace = exc.__traceback__
+            while trace.tb_next:
+                trace = trace.tb_next
+            log.debug("game_assistant metadata unavailable (%s in %s:%s)",
+                      type(exc).__name__, trace.tb_frame.f_code.co_name, trace.tb_lineno)
+        self.times["context"] = round((time.monotonic() - self.started) * 1000)
 
     async def query(self, name, arguments):
         """Sol requests only advertised local reads, scoped to this frame's source."""
@@ -340,6 +352,7 @@ class Turn:
             try:
                 self.source[2]()
             except ValueError:
+                log.debug("game_assistant source changed before transfer")
                 self.source = None
         scope = (self.panel_token, self.target, self.route, self.identity if self.route == "codex"
                  else (self.identity.id, self.identity.epoch), self.source[0] if self.source else None)
@@ -376,13 +389,13 @@ class Turn:
         if self.route == "codex":
             return await self.owner.modules["codex"].ask_sol(self)
         await self.capture()
-        await self.discovery
+        await self.gather_context()
         self.require_available()
         await self.owner.requests.submit(self.question, game=self)
         return await self.reply
 
     async def run(self):
-        self.discovery = asyncio.create_task(self.gather_context())
+        self.start_discovery()
         work = asyncio.create_task(self.perform())
         stopped = asyncio.create_task(self.stop.wait())
         try:
@@ -420,6 +433,7 @@ class Turn:
                 work.cancel()
             self.discovery.cancel()
             await asyncio.gather(work, stopped, self.discovery, return_exceptions=True)
+            self.discovery = None
             self.tools.clear()
             self.frame = self.client = None
             self.used = True
