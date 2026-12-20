@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="ru" data-theme="marvin">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EDGPT · Подлёт и стыковка</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0a1119; --panel: #0e1923; --scene: #08121d; --edge: #233744;
+  --ink: #edf5f7; --muted: #9eb4bf; --accent: #84e2ed; --rgb: 132,226,237;
+  --success: #a4e8bd; --warn: #ffd18f; --danger: #ffa698;
+  --mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
+  --sans: "Geist", "Segoe UI", system-ui, sans-serif;
+}
+[data-theme="covas"] {
+  --bg: #15100b; --panel: #1d150f; --scene: #180e0a; --edge: #493328;
+  --ink: #fff0dc; --muted: #c9ab91; --accent: #ffba71; --rgb: 255,186,113;
+}
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
+button, select { font: inherit; color: inherit }
+button, select { border: 1px solid var(--edge); background: var(--panel); border-radius: 6px }
+button { cursor: pointer }
+button:hover:not(:disabled), select:hover { border-color: var(--accent) }
+button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+button:disabled { opacity: .48; cursor: default }
+[data-theme="covas"] button, [data-theme="covas"] select { border-radius: 2px }
+main { width: min(1392px, calc(100% - 88px)); margin: 0 auto; padding: 28px 0 42px }
+.mono, .eyebrow, .telemetry, .stamp, .hero-label, .phase-index, .source-status { font-family: var(--mono) }
+.eyebrow, .hero-label { font-size: 11px; letter-spacing: .12em; font-weight: 650 }
+.masthead { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--edge) }
+.brand { display: flex; gap: 12px; align-items: center; color: var(--muted) }
+.brand strong { color: var(--ink); font-size: 15px; letter-spacing: .12em }
+.brand i { width: 23px; height: 23px; border: 1px solid var(--accent); border-radius: 50%; display: grid; place-items: center }
+.brand i::after { content: ""; width: 7px; height: 7px; background: var(--accent); transform: rotate(45deg) }
+[data-theme="covas"] .brand i { border-radius: 1px; transform: rotate(45deg) }
+.theme { display: flex; gap: 3px; border: 1px solid var(--edge); border-radius: 6px; padding: 3px }
+.theme button { padding: 6px 12px; border-color: transparent; background: transparent; font: 11px var(--mono); letter-spacing: .08em }
+.theme [aria-pressed="true"], .tabs [aria-pressed="true"] { color: var(--accent); background: rgba(var(--rgb), .12); border-color: rgba(var(--rgb), .35) }
+.heading { display: flex; justify-content: space-between; align-items: end; gap: 20px; padding: 23px 0 22px }
+h1 { margin: 6px 0 0; font-size: clamp(29px, 4vw, 48px); line-height: 1.07; letter-spacing: -.038em }
+.heading .eyebrow, .rail-top .eyebrow, .source-title { color: var(--accent) }
+.tabs { display: flex; gap: 5px }
+.tabs button { padding: 7px 15px; min-width: 72px }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: 16px; align-items: start }
+.workspace, .rail { border: 1px solid var(--edge); border-radius: 12px; overflow: hidden; background: var(--panel) }
+[data-theme="covas"] .workspace, [data-theme="covas"] .rail { border-radius: 3px }
+.workspace-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 17px; color: var(--muted); font-size: 12px }
+.source-status { color: var(--accent); display: inline-flex; align-items: center; gap: 7px; font-size: 11px; white-space: nowrap }
+.source-status::before { content: ""; width: 6px; height: 6px; background: currentColor; border-radius: 50%; box-shadow: 0 0 9px currentColor }
+.source-status[data-stale="true"] { color: var(--warn) }
+.scene { position: relative; min-height: 510px; display: flex; align-items: center; overflow: hidden; isolation: isolate; background:
+  radial-gradient(ellipse at 70% 48%, rgba(var(--rgb), .14), transparent 49%),
+  radial-gradient(ellipse at 70% 83%, rgba(var(--rgb), .06), transparent 57%), var(--scene);
+  border-block: 1px solid var(--edge) }
+.stars, .orbits { position: absolute; inset: 0; z-index: -1; pointer-events: none }
+.star { position: absolute; width: var(--s); height: var(--s); border-radius: 50%; background: #e8f4ff; opacity: var(--o) }
+.orbits { left: 36%; display: grid; place-items: center; opacity: .66 }
+.orbit-core { position: relative; width: min(84%, 372px); aspect-ratio: 1; border-radius: 50%; border: 1px solid rgba(var(--rgb), .23);
+  display: grid; place-items: center; transform: rotate(-17deg); box-shadow: 0 0 62px rgba(var(--rgb), .045), inset 0 0 60px rgba(var(--rgb), .045) }
+.orbit-core::before, .orbit-core::after { content: ""; position: absolute; inset: 11%; border: 1px solid rgba(var(--rgb), .28); border-radius: 50% }
+.orbit-core::after { inset: -10%; border-style: dashed; opacity: .52 }
+.orbit-core span { width: 55%; aspect-ratio: 1; border: 1px solid rgba(var(--rgb), .4); border-radius: 50%; background: radial-gradient(circle, rgba(var(--rgb), .17), transparent 67%) }
+.orbit-core i, .orbit-core b { position: absolute; width: 114%; height: 1px; background: linear-gradient(90deg, transparent, rgba(var(--rgb), .35), transparent) }
+.orbit-core b { transform: rotate(90deg) }
+.scene[data-group="dock"] .orbit-core span { width: 28%; border-radius: 4px; transform: rotate(45deg); box-shadow: 0 0 34px rgba(var(--rgb), .24) }
+.scene[data-group="dock"] .orbit-core::before { border-style: dashed }
+.scene[data-group="empty"] .orbits { opacity: .31 }
+.scene[data-group="travel"] .orbit-core span, .scene[data-group="dock"] .orbit-core span { animation: scene-light 700ms ease-out both }
+.scene-caption { position: absolute; bottom: 17px; right: 19px; color: var(--muted); font: 10px var(--mono); letter-spacing: .08em }
+@keyframes scene-light { from { opacity: .18; scale: .8 } to { opacity: 1; scale: 1 } }
+.hud { margin: 27px; width: min(413px, calc(100% - 54px)); background: #101f2a; border: 1px solid rgba(var(--rgb), .45);
+  border-radius: 11px; box-shadow: 0 16px 54px #0009; position: relative }
+[data-theme="covas"] .hud { background: #21160f; border-radius: 2px 14px 2px 2px; box-shadow: inset 3px 0 rgba(var(--rgb), .45), 0 16px 54px #0009 }
+.hud-head { display: flex; justify-content: space-between; align-items: center; padding: 9px 14px; color: var(--accent); border-bottom: 1px solid rgba(var(--rgb), .19) }
+.hud-head strong { letter-spacing: .17em }
+.hud-head .telemetry { font-size: 10px; color: var(--muted) }
+.hud-reading { padding: 13px 15px 14px; animation: enter-marvin 250ms ease-out both }
+[data-theme="covas"] .hud-reading { animation: enter-covas 320ms cubic-bezier(.16,.76,.25,1) both }
+@keyframes enter-marvin { from { opacity: .3; transform: translateY(6px) scale(.99) } to { opacity: 1; transform: none } }
+@keyframes enter-covas { from { opacity: .28; clip-path: inset(0 26% 0 0) } to { opacity: 1; clip-path: inset(0) } }
+.subject { color: var(--muted); font-size: 12px; margin: 2px 0 0; overflow-wrap: anywhere }
+h2,h3,p { margin: 0 }
+.hud h2 { font-size: clamp(20px, 3vw, 27px); line-height: 1.13; letter-spacing: -.026em; overflow-wrap: anywhere }
+.hud-body { display: flex; align-items: center; gap: 13px; padding: 15px 0 12px }
+.glyph { display: grid; place-content: center; place-items: center; position: relative; flex: 0 0 63px; height: 63px; color: var(--tone, var(--accent));
+  border: 1px solid rgba(var(--rgb), .38); border-radius: 50%; box-shadow: inset 0 0 20px rgba(var(--rgb), .075) }
+.glyph::after { content: ""; position: absolute; inset: 4px; border: 1px dashed rgba(var(--rgb), .30); border-radius: inherit; pointer-events: none }
+[data-theme="covas"] .glyph { order: 2; border-radius: 2px 11px 2px 2px; margin-left: auto }
+.glyph-generic { display: block; width: 21px; height: 21px; border: 1px solid currentColor; transform: rotate(45deg) }
+[data-group="travel"] .glyph-generic { width: 23px; height: 23px; border-radius: 50%; border-width: 2px; border-bottom-color: transparent; border-right-color: transparent }
+[data-group="error"] .glyph-generic { transform: none; position: relative; width: 20px; height: 20px; border: 0 }
+[data-group="error"] .glyph-generic::before, [data-group="error"] .glyph-generic::after { content: ""; position: absolute; width: 25px; height: 2px; top: 9px; left: -2px; background: currentColor; transform: rotate(45deg) }
+[data-group="error"] .glyph-generic::after { transform: rotate(-45deg) }
+.pad { font: 650 33px/1 var(--mono); letter-spacing: -.09em; padding-right: 3px }
+.hud-granted .glyph { flex-basis: 76px; height: 76px; animation: acknowledge 570ms ease-out both }
+.hud-granted .pad { font-size: 43px }
+@keyframes acknowledge { 45% { box-shadow: 0 0 22px rgba(var(--rgb), .31) } }
+.hero-label { color: var(--tone, var(--accent)); margin-bottom: 4px; letter-spacing: .075em }
+.hud-body p { font-size: 13px; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere }
+[data-tone="success"] { --tone: var(--success) }
+[data-tone="warn"] { --tone: var(--warn) }
+[data-tone="danger"] { --tone: var(--danger) }
+.hud-foot { border-top: 1px solid rgba(var(--rgb), .19); display: flex; flex-wrap: wrap; align-items: center; gap: 5px 13px; padding-top: 9px; color: var(--muted); font-size: 11px }
+.hud-foot strong { color: var(--ink); font-weight: 650 }
+.hud-foot:empty { display: none }
+.routemap { display: block; width: 100%; height: 88px; margin: 8px 0 0 }
+.no-hud { margin: 27px; padding: 10px 12px; border: 1px solid var(--edge); color: var(--muted); background: var(--panel); border-radius: 5px }
+.source-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 13px 17px 15px }
+.source-title { margin-bottom: 3px }
+.source-grid p { overflow-wrap: anywhere; color: var(--muted); font-size: 12px }
+.rail-top { padding: 15px 15px 12px }
+.rail-top label { display: block; font-size: 18px; font-weight: 650; margin: 4px 0 9px }
+.rail-top select { padding: 8px 7px; width: 100% }
+.steps { list-style: none; margin: 0; padding: 0 10px; max-height: 445px; overflow: auto; scrollbar-color: var(--edge) var(--panel) }
+.steps li + li { margin-top: 2px }
+.steps button { display: grid; grid-template-columns: 27px 1fr; align-items: center; width: 100%; min-height: 37px; text-align: left;
+  padding: 5px 7px; border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 13px }
+.steps button[aria-current="step"] { color: var(--ink); border-color: rgba(var(--rgb), .32); background: rgba(var(--rgb), .09) }
+.phase-index { position: relative; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; border: 1px solid var(--edge); font-size: 9px }
+[data-theme="covas"] .phase-index { border-radius: 2px }
+.steps [aria-current="step"] .phase-index { background: var(--accent); border-color: var(--accent); color: var(--scene); font-weight: 700 }
+.controls { display: grid; grid-template-columns: 40px 1fr 40px; gap: 5px; padding: 14px 15px 9px }
+.controls button { min-height: 38px }
+.controls .play { border-color: rgba(var(--rgb), .35); background: rgba(var(--rgb), .09); color: var(--accent) }
+.shortcuts { color: var(--muted); font-size: 11px; margin: 0 15px 14px; display: block }
+.command { min-height: 510px; width: 100%; padding: 26px; background: linear-gradient(133deg, rgba(var(--rgb), .08), transparent 57%), var(--scene); border-block: 1px solid var(--edge) }
+.command h2 { margin: 7px 0 3px; font-size: clamp(24px, 4vw, 38px); line-height: 1.11; letter-spacing: -.03em; overflow-wrap: anywhere }
+.command .eyebrow { color: var(--accent) }
+.command-split { display: grid; grid-template-columns: 1fr .85fr; gap: 21px; margin-top: 18px }
+.command-section { min-width: 0; border-top: 1px solid var(--edge); padding-top: 12px }
+.command-section h3 { font-size: 15px; margin-bottom: 7px }
+.summary { display: flex; gap: 12px; align-items: center; margin: 15px 0; min-height: 44px; color: var(--tone, var(--accent)) }
+.summary p { color: var(--ink) }
+.facts { margin: 0 }
+.facts div { display: grid; grid-template-columns: minmax(87px, .75fr) 1fr; gap: 7px; padding: 7px 0; border-top: 1px solid var(--edge) }
+.facts dt, .timeline time { color: var(--muted); font-size: 12px }
+.facts dd { margin: 0; overflow-wrap: anywhere; font-size: 13px }
+.timeline { list-style: none; margin: 0; padding: 0 }
+.timeline li { display: grid; grid-template-columns: 58px 1fr; gap: 9px; padding: 7px 0; border-top: 1px solid var(--edge); overflow-wrap: anywhere }
+.timeline li:first-child b { color: var(--accent) }
+.timeline b { font-size: 12px; font-weight: 550 }
+.timeline time { font-family: var(--mono); font-size: 10px }
+.route-context { border: 1px solid var(--edge); padding: 8px 10px; margin-top: 11px; font-size: 12px; color: var(--muted) }
+.route-context strong { color: var(--ink) }
+[hidden] { display: none !important }
+@media (max-width: 1040px) { main { width: calc(100% - 44px) } .layout { grid-template-columns: minmax(0,1fr) 264px } }
+@media (max-width: 790px) {
+  main { width: calc(100% - 28px); padding-top: 14px }
+  .layout { grid-template-columns: 1fr } .scene, .command { min-height: 357px }
+  .steps { max-height: 240px }
+}
+@media (max-width: 465px) {
+  .masthead, .heading { align-items: start } .heading { flex-direction: column; gap: 13px }
+  .brand { gap: 5px; flex-wrap: wrap } .brand span { display: none }
+  .scene { min-height: 322px } .orbits { left: 5%; opacity: .37 }
+  .hud { margin: 13px; width: calc(100% - 26px) } .no-hud { margin: 13px }
+  .command { padding: 16px } .command-split, .source-grid { grid-template-columns: 1fr }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; scroll-behavior: auto !important } }
+</style>
+</head>
+<body>
+<main>
+<header class="masthead">
+  <div class="brand"><i aria-hidden="true"></i><strong>EDGPT</strong><span> / Навигация</span></div>
+  <div class="theme" role="group" aria-label="Тема">
+    <button type="button" data-theme-choice="marvin" aria-pressed="true">MARVIN</button>
+    <button type="button" data-theme-choice="covas" aria-pressed="false">COVAS</button>
+  </div>
+</header>
+<section class="heading" aria-labelledby="page-title">
+  <div><div class="eyebrow">ПРОТОТИП · ТЕСТОВЫЙ СЕАНС</div><h1 id="page-title">Подлёт и стыковка</h1></div>
+  <div class="tabs" role="group" aria-label="Представление">
+    <button id="hudButton" aria-controls="scene" aria-pressed="true">HUD</button>
+    <button id="commandButton" aria-controls="command" aria-pressed="false">Command</button>
+  </div>
+</section>
+<div class="layout">
+  <section class="workspace" aria-label="Предварительный просмотр">
+    <div class="workspace-head"><span id="surfaceName">Пассивный HUD</span><span class="source-status" id="sourceHealth">Тестовые данные</span></div>
+    <div id="scene" class="scene">
+      <div class="stars" aria-hidden="true"></div>
+      <div class="orbits" aria-hidden="true"><div class="orbit-core"><span></span><i></i><b></b></div></div>
+      <article id="hud" class="hud" aria-live="polite">
+        <div class="hud-head"><strong class="eyebrow" id="hudTheme">MARVIN</strong><span class="telemetry" id="hudChannel">НАВИГАЦИЯ</span></div>
+        <div id="hudReading"></div>
+      </article>
+      <p class="no-hud" id="noHud" hidden></p>
+      <span class="scene-caption">ФОН ПРЕДПРОСМОТРА</span>
+    </div>
+    <section class="command" id="command" aria-label="Command" hidden></section>
+    <footer class="source-grid" aria-live="off">
+      <div><div class="source-title eyebrow">Наблюдение</div><p id="observation"></p></div>
+      <div><div class="source-title eyebrow">Что показывает HUD</div><p id="behavior"></p></div>
+    </footer>
+  </section>
+  <aside class="rail" aria-label="Управление прототипом">
+    <div class="rail-top"><div class="eyebrow">ВОСПРОИЗВЕДЕНИЕ</div><label for="scenario">Сценарий полёта</label><select id="scenario"></select></div>
+    <ol class="steps" id="steps"></ol>
+    <div class="controls">
+      <button id="previous" type="button" aria-label="Предыдущее наблюдение">←</button>
+      <button id="play" class="play" type="button">▶ Воспроизвести</button>
+      <button id="next" type="button" aria-label="Следующее наблюдение">→</button>
+    </div>
+    <small class="shortcuts">← → переход между наблюдениями</small>
+  </aside>
+</div>
+</main>
+<script>
+"use strict";
+
+const byId = id => document.getElementById(id);
+const station = { name: "Allied Solace", system: "Sun Wen", type: "Мегакорабль" };
+const other = { name: "Carrier City", system: "Sun Wen", type: "Тип пока неизвестен" };
+const outpost = { name: "Fowler Orbital", system: "Sun Wen", type: "Аванпост" };
+const settlement = { name: "Wells Agricultural Assembly", system: "Sun Wen", type: "Планетарное поселение" };
+const planet = { name: "Sun Wen 2 A", system: "Sun Wen", type: "Спутник" };
+const pads = ["Площадки", "S 4 · M 2 · L 1"];
+const access = ["Стыковка", "Разрешение получено"];
+const sampleServices = ["Услуги", "Дозаправка · Ремонт"];
+const observation = (stage, source, headline, note, extra = {}) => ({stage, source, headline, note, target: station, group: "travel", channel: "НАВИГАЦИЯ", ...extra});
+
+const selected = observation("Цель выбрана", "Status.Destination", "Цель выбрана", "Выбранная в Elite Dangerous цель подтверждена.",
+  {target: {...station, type: "Тип пока неизвестен"}, behavior: "Текущая цель. Тип и паспорт появятся при подтверждённом совпадении."});
+const cruise = observation("Суперкруиз", "SupercruiseEntry · Status.Flags", "Суперкруиз", "Следуйте к выбранной цели по приборам корабля.",
+  {target: selected.target, behavior: "Показан режим полёта. Момент безопасного выхода определяет игра."});
+const exit = observation("Выход у станции", "SupercruiseExit · SupercruiseDestinationDrop", "Выход у цели", "Стыковку можно запросить из панели контактов в игре.",
+  {behavior: "Выход сопоставлен с целью. Доступность запроса и расстояние определяет игра.", channel: "ПОДЛЁТ", group: "dock"});
+const requested = observation("Запрос передан", "DockingRequested", "Запрос передан", "Ожидайте решение диспетчера.",
+  {facts: [pads], behavior: "Состав площадок известен. Ожидание без обратного отсчёта.", channel: "СТЫКОВКА", group: "dock"});
+const granted = observation("Площадка назначена", "DockingGranted.LandingPad", "Площадка назначена", "Следуйте к площадке по указателям игры.",
+  {pad: "01", facts: [pads], detail: [access], behavior: "01 — значение LandingPad. Геометрию, занятость и срок допуска показывает игра.", channel: "СТЫКОВКА", group: "dock"});
+const docked = observation("Стыковка подтверждена", "Docked", "Пристыкованы", "Стыковка подтверждена бортовым журналом.",
+  {tone: "success", facts: [sampleServices], detail: [["Фракция", "Sun Wen Holdings"], ["Экономика", "Индустриальная"]], behavior: "Услуги и профиль получены из тестового Docked этой станции.", channel: "СТЫКОВКА", group: "dock"});
+const undocked = observation("Отстыковка", "Undocked", "Отстыковка подтверждена", "Вы покинули площадку Allied Solace.",
+  {behavior: "Назначение площадки снято. Последний визит доступен в Command.", channel: "ВЫЛЕТ", group: "dock"});
+const retry = observation("Запрос повторён", "DockingRequested", "Запрос передан", "Ожидайте решение по новой заявке.",
+  {facts: [pads], behavior: "Повторный запрос начинает новую заявку. Старый номер площадки уже снят.", channel: "СТЫКОВКА", group: "dock"});
+const outcome = (stage, source, note) => observation(stage, source, stage, note,
+  {channel: "СТЫКОВКА", group: "error", tone: "warn", behavior: "Действующее назначение очищено. Повторный запрос выполняется в игре."});
+
+const scenarios = [
+  {name: "Полёт до станции", initial: 5, steps: [
+    observation("Ожидание цели", "Status · цели нет", "Цель не выбрана", "Выберите объект в панели навигации Elite Dangerous.",
+      {target: null, group: "empty", hidden: true, behavior: "В Command доступна подсказка. Пассивный HUD освобождён."}),
+    selected, cruise, exit, requested, granted, docked, undocked]},
+  {name: "Отказ, отмена и истечение", initial: 0, steps: [exit, requested,
+    outcome("В стыковке отказано", "DockingDenied · NoSpace", "Нет свободной площадки. Повторите запрос позже."),
+    retry, granted, outcome("Заявка отменена", "DockingCancelled", "Назначение площадки снято."),
+    retry, granted, outcome("Допуск истёк", "DockingTimeout", "Запросите стыковку снова в игре."), retry, granted]},
+  {name: "Смена цели и посадка на тело", initial: 0, steps: [selected, cruise,
+    observation("Другая цель", "Status.Destination", "Цель изменена", "Тип объекта станет известен после подтверждения.", {target: other, behavior: "Данные прежней станции очищены."}),
+    observation("Цель снята", "Status · подтверждённый сброс", "Цель не выбрана", "Выберите объект в панели навигации.", {target: null, group: "empty", hidden: true, behavior: "Старая цель и её карточка сняты."}),
+    observation("Выбран спутник", "Status.Destination · Scan.BodyID", "Цель выбрана", "Спутник определён по журналу.", {target: planet}),
+    observation("Выход у спутника", "SupercruiseExit · BodyType=Planet", "Выход у цели", "Следуйте указателям игры для посадки.", {target: planet, behavior: "Подтверждён объект. Стыковочная заявка здесь отсутствует."}),
+    observation("Корабль сел", "Touchdown · PlayerControlled", "Посадка подтверждена", "Корабль на поверхности.", {target: planet, tone: "success"})]},
+  {name: "Паспорт станции и поселение", initial: 0, steps: [
+    observation("Известный аванпост", "Status.Destination · локальный журнал", "Цель выбрана", "Последний визит доступен в Command.",
+      {target: outpost, facts: [["От звезды ввода", "28 св. с."]], detail: [["Последний визит", "15 декабря · журнал"], ["Услуги на момент визита", "Дозаправка"], ["Связанные миссии", "1 цель сдачи · срок 21:00 UTC"]],
+       behavior: "Расстояние от звезды и услуги взяты из прошлого визита. Миссия связана с этой станцией по подтверждённой идентичности."}),
+    observation("Выбрано поселение", "Status.Destination · локальный журнал", "Цель выбрана", "Объект определён по журналу.", {target: settlement, behavior: "Паспорт аванпоста и его миссия очищены."}),
+    observation("Планетарный подлёт", "ApproachBody · Status.Flags2.GlideMode", "Планирование", "Следуйте к поселению по указателям игры.", {target: settlement, behavior: "Фаза планирования получена из свежего флага игры."}),
+    observation("Стыковка в поселении", "DockingRequested", "Запрос передан", "Ожидайте решение диспетчера.", {target: settlement, channel: "СТЫКОВКА", group: "dock", behavior: "Заявка относится к поселению. Число площадок пока неизвестно."}),
+    observation("Допуск без номера", "DockingGranted · LandingPad отсутствует", "Стыковка разрешена", "Номер площадки не получен. Проверьте его в игре.", {target: settlement, channel: "СТЫКОВКА", group: "dock", behavior: "Показан подтверждённый допуск. Числового поля нет."})]},
+  {name: "Маршрут и финальный прыжок", initial: 0, steps: [
+    observation("Маршрут активен", "NavRoute · FSDJump", "Следующая система", "Далее · LHS 3447",
+      {target: {name: "Sun Wen", system: "Текущая система · Ekonir", type: "Межзвёздный маршрут"}, route: "active", group: "travel", behavior: "Активный маршрут сохранён. Локальная цель доступна в Command."}),
+    observation("Локальная цель и маршрут", "Status.Destination · NavRoute", "Следующая система", "Далее · LHS 3447",
+      {target: {name: "Sun Wen", system: "Текущая система · Ekonir", type: "Межзвёздный маршрут"}, route: "active", local: "Fowler Orbital · Ekonir", behavior: "Локальный выбор не отменяет маршрут и не считается финальным прыжком."}),
+    observation("Финальный FSDJump", "FSDJump · SystemAddress совпал", "В системе назначения", "Межзвёздный маршрут завершён.",
+      {target: {name: "Sun Wen", system: "Sun Wen", type: "Межзвёздный маршрут"}, route: "arrived", tone: "success", behavior: "Прибытие подтверждено прыжком. Станционный заход ещё не начался."}),
+    {...selected, routeMemory: "Прибытие в Sun Wen подтверждено"}, {...cruise, routeMemory: "Прибытие в Sun Wen подтверждено"}, exit, requested, granted, docked]},
+  {name: "Риск, потеря данных и рестарт", initial: 0, steps: [selected,
+    observation("SCO и низкое топливо", "Status.Flags · Flags2 · FuelMain", "Низкий запас топлива", "Отключите SCO в игре и проверьте остаток.",
+      {target: selected.target, facts: [["Основной бак", "4,1 т"], ["SCO", "Активен"]], channel: "ПРЕДУПРЕЖДЕНИЕ", tone: "warn", group: "error", behavior: "Флаги подтверждены тестовым Status. Прогноз расхода отсутствует."}),
+    observation("Перегрев", "Status.Flags.OverHeating", "Перегрев", "Снизьте нагрузку и проверьте температуру в игре.",
+      {target: selected.target, channel: "ПРЕДУПРЕЖДЕНИЕ", tone: "danger", group: "error", behavior: "Перегрев получен из флага. Процент температуры отсутствует."}),
+    cruise, exit, requested, granted,
+    observation("Источник недоступен", "Истёк контроль чтения источника", "Последнее наблюдение", "Текущий статус допуска неизвестен.",
+      {stale: true, hidden: true, group: "empty", detail: [["История", "Было назначение 01 · текущее неизвестно"]], behavior: "Пассивный HUD скрывает номер. Command сохраняет последнее наблюдение."}),
+    observation("Свежий сеанс после рестарта", "Location · Status подтверждены", "В обычном пространстве", "Для стыковки требуется актуальное подтверждение.",
+      {target: selected.target, hidden: true, group: "empty", behavior: "Историческое разрешение не всплывает после восстановления."}),
+    {...retry, resetTrace: true}, granted]}
+];
+
+let scenarioIndex = 0;
+let stepIndex = scenarios[0].initial;
+let view = "hud";
+let playback = null;
+
+function drawRoute(canvas, arrived) {
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = 380 * ratio;
+  canvas.height = 88 * ratio;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(ratio, ratio);
+  const pts = [[24,60], [106,48], [171,69], [256,24], [352,37]];
+  const ink = getComputedStyle(document.documentElement).getPropertyValue(arrived ? "--success" : "--accent").trim();
+  const current = arrived ? 4 : 2;
+  for (let i = 1; i < pts.length; i++) {
+    ctx.beginPath(); ctx.moveTo(...pts[i - 1]); ctx.lineTo(...pts[i]);
+    ctx.strokeStyle = ink; ctx.globalAlpha = i <= current ? .85 : .35; ctx.lineWidth = i <= current ? 2 : 1;
+    ctx.setLineDash(i <= current ? [] : [4,5]); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  pts.forEach(([x,y], i) => {
+    ctx.beginPath(); ctx.arc(x, y, i === current ? 9 : 4, 0, 2 * Math.PI);
+    ctx.globalAlpha = i <= current || i === 4 ? .93 : .58; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, 2.4, 0, 2 * Math.PI); ctx.fillStyle = ink; ctx.fill();
+  });
+}
+
+function updateStage() {
+  const step = scenarios[scenarioIndex].steps[stepIndex];
+  const subject = step.target;
+  const hud = byId("hud");
+  hud.hidden = Boolean(step.hidden);
+  byId("noHud").hidden = !step.hidden;
+  byId("noHud").textContent = step.stale ? "HUD скрыт · источник недоступен" : "HUD без активной карточки";
+  byId("scene").dataset.group = step.group;
+  byId("sourceHealth").dataset.stale = Boolean(step.stale);
+  byId("sourceHealth").textContent = step.stale ? "Источник недоступен" : "Тестовые данные";
+  byId("hudChannel").textContent = step.channel;
+  const routeFacts = step.route ? [["Выполнено", step.route === "arrived" ? "4 из 4" : "2 из 4"], ["Осталось", step.route === "arrived" ? "0" : "2"]] : [];
+  const facts = [...(step.facts || []), ...routeFacts];
+  const header = subject ? subject.name : step.headline;
+  const sub = subject ? [subject.system, subject.type].join(" · ") : "Текущая система · Sun Wen";
+  // All HTML fragments below interpolate only literals from these bundled fictional fixtures.
+  byId("hudReading").innerHTML =
+    '<div class="hud-reading' + (step.pad ? ' hud-granted' : '') + '" data-tone="' + (step.tone || 'normal') + '">' +
+      '<h2>' + header + '</h2><p class="subject">' + sub + '</p>' +
+      (step.route ? '<canvas class="routemap" aria-label="Тестовая проекция межзвёздного маршрута"></canvas>' : '') +
+      '<div class="hud-body">' + (step.route ? '' : '<div class="glyph"' + (step.pad ? ' role="img" aria-label="Площадка ' + step.pad + '"' : ' aria-hidden="true"') + '>' +
+        (step.pad ? '<span class="pad">' + step.pad + '</span>' : '<i class="glyph-generic"></i>') + '</div>') +
+        '<div><div class="hero-label">' + step.headline + '</div><p>' + step.note + '</p></div>' +
+      '</div><div class="hud-foot">' + facts.map(([key, value]) => '<span>' + key + ' <strong>' + value + '</strong></span>').join('') + '</div></div>';
+  if (step.route) drawRoute(hud.querySelector("canvas"), step.route === "arrived");
+
+  const steps = scenarios[scenarioIndex].steps.slice(0, stepIndex + 1);
+  const from = steps.findLastIndex(item => item.resetTrace);
+  const history = steps.slice(Math.max(from, 0)).map((item, index) => ({...item, ordinal: Math.max(from, 0) + index + 1})).slice(-4).reverse();
+  const commandFacts = [...(subject ? [["Тип объекта", subject.type]] : []), ...(step.pad ? [["Площадка", step.pad]] : []), ...facts, ...(step.detail || [])];
+  byId("command").innerHTML = '<div class="eyebrow">НАВИГАЦИЯ / ТЕКУЩАЯ СИСТЕМА</div>' +
+    '<h2>' + header + '</h2><p class="subject">' + sub + '</p>' +
+    '<div class="summary" data-tone="' + (step.tone || 'normal') + '"><div><div class="hero-label">' + step.headline + '</div><p>' + step.note + '</p></div></div>' +
+    (step.route ? '<canvas class="routemap" aria-label="Тестовая проекция межзвёздного маршрута"></canvas>' : '') +
+    (step.local || step.routeMemory ? '<div class="route-context"><strong>' + (step.local ? 'Внутрисистемная цель' : 'Межзвёздный маршрут') + '</strong> · ' + (step.local || step.routeMemory) + '</div>' : '') +
+    '<div class="command-split"><section class="command-section"><h3>Сведения о цели</h3>' +
+      (commandFacts.length ? '<dl class="facts">' + commandFacts.map(([key,value]) => '<div><dt>' + key + '</dt><dd>' + value + '</dd></div>').join('') + '</dl>' :
+        '<p class="subject">Подтверждённые сведения появятся после выбора цели.</p>') + '</section>' +
+    '<section class="command-section"><h3>Наблюдения сеанса</h3><ol class="timeline">' +
+      history.map(item => '<li><time>Шаг ' + String(item.ordinal).padStart(2, '0') + '</time><b>' + item.source + '</b></li>').join('') + '</ol></section></div>';
+  if (step.route) drawRoute(byId("command").querySelector("canvas"), step.route === "arrived");
+  byId("observation").textContent = step.source;
+  byId("behavior").textContent = step.behavior || "Показаны только сведения из выбранного наблюдения.";
+  for (const [index, button] of [...byId("steps").querySelectorAll("button")].entries()) {
+    if (index === stepIndex) {
+      button.setAttribute("aria-current", "step");
+      const list = byId("steps");
+      if (button.offsetTop < list.offsetTop + list.scrollTop || button.offsetTop + button.offsetHeight > list.offsetTop + list.scrollTop + list.clientHeight) {
+        list.scrollTop = Math.max(0, button.offsetTop - list.offsetTop - list.clientHeight / 2 + button.offsetHeight / 2);
+      }
+    } else button.removeAttribute("aria-current");
+  }
+  byId("previous").disabled = stepIndex === 0;
+  byId("next").disabled = stepIndex === scenarios[scenarioIndex].steps.length - 1;
+}
+
+function stop() {
+  if (playback !== null) window.clearInterval(playback);
+  playback = null;
+  byId("play").textContent = "▶ Воспроизвести";
+}
+
+function selectStep(index) {
+  const last = scenarios[scenarioIndex].steps.length - 1;
+  if (index < 0 || index > last) return;
+  stepIndex = index;
+  updateStage();
+  if (index === last) stop();
+}
+
+function rebuildSteps() {
+  byId("steps").replaceChildren(...scenarios[scenarioIndex].steps.map((step, index) => {
+    const li = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    const number = document.createElement("span");
+    number.className = "phase-index";
+    number.setAttribute("aria-hidden", "true");
+    number.textContent = String(index + 1).padStart(2, "0");
+    button.append(number, document.createTextNode(step.stage));
+    button.onclick = () => { stop(); selectStep(index); };
+    li.append(button);
+    return li;
+  }));
+}
+
+function setView(nextView) {
+  if (view === nextView) return;
+  view = nextView;
+  byId("scene").hidden = view !== "hud";
+  byId("command").hidden = view !== "command";
+  byId("surfaceName").textContent = view === "hud" ? "Пассивный HUD" : "Command · Навигация";
+  byId("hudButton").setAttribute("aria-pressed", view === "hud");
+  byId("commandButton").setAttribute("aria-pressed", view === "command");
+  updateStage();
+}
+
+for (const button of document.querySelectorAll("[data-theme-choice]")) {
+  button.onclick = () => {
+    document.documentElement.dataset.theme = button.dataset.themeChoice;
+    byId("hudTheme").textContent = button.textContent;
+    for (const option of document.querySelectorAll("[data-theme-choice]")) option.setAttribute("aria-pressed", option === button);
+    updateStage();
+  };
+}
+byId("hudButton").onclick = () => setView("hud");
+byId("commandButton").onclick = () => setView("command");
+byId("scenario").replaceChildren(...scenarios.map((scenario, index) => new Option(scenario.name, index)));
+byId("scenario").onchange = event => {
+  stop();
+  scenarioIndex = Number(event.target.value);
+  stepIndex = scenarios[scenarioIndex].initial;
+  rebuildSteps();
+  updateStage();
+};
+byId("previous").onclick = () => { stop(); selectStep(stepIndex - 1); };
+byId("next").onclick = () => { stop(); selectStep(stepIndex + 1); };
+byId("play").onclick = () => {
+  if (playback !== null) { stop(); return; }
+  selectStep(0);
+  byId("play").textContent = "Ⅱ Пауза";
+  playback = window.setInterval(() => selectStep(stepIndex + 1), 2300);
+};
+document.addEventListener("keydown", event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.target.closest("select") || !["ArrowLeft","ArrowRight"].includes(event.key)) return;
+  event.preventDefault();
+  stop();
+  selectStep(stepIndex + (event.key === "ArrowRight" ? 1 : -1));
+});
+document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); });
+
+const stars = document.querySelector(".stars");
+for (let index = 0; index < 106; index++) {
+  const dot = document.createElement("i");
+  dot.className = "star";
+  dot.style.cssText = "left:" + ((index * 619) % 991) / 10 + "%;top:" + ((index * 347) % 997) / 10 +
+    "%;--s:" + (index % 11 === 0 ? 2 : 1) + "px;--o:" + (.16 + ((index * 13) % 62) / 100);
+  stars.append(dot);
+}
+rebuildSteps();
+updateStage();
+</script>
+</body>
+</html>
