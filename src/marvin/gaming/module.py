@@ -43,6 +43,10 @@ class Gaming(Module):
         if self.jobs:
             self.jobs.register_handler(JOB, self.run, inspect=self.inspect)
 
+    def assistant_context(self, process, pid, question):
+        from .read import assistant_context
+        return assistant_context(self, process, question)
+
     def register_tools(self, gateway):
         from .tools import register
 

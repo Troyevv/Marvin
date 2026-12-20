@@ -557,3 +557,72 @@ class Cockpit:
             "more_history": len(rows) > consumed,
             "next_history": cmd.history_offset + consumed,
         }
+
+
+def assistant_context(module, pid, question):
+    """A bounded reading for one unambiguous Live process and commander."""
+    from marvin.core.ipc import CockpitRead
+
+    process = module.game_process
+    if not process or process.pid != pid:
+        return None
+    access = module.probe.access
+    generation = access.generation("edgpt_game")
+    cockpit = module.read_cockpit(CockpitRead(op="edgpt_cockpit", panel_token="0"*64, dashboard=True))
+    flight = cockpit["flight"]
+    if not flight["active"]:
+        return None
+    session = flight["session"]
+    revision = module.revision
+
+    def guard():
+        if (module.state != "running" or module.game_process != process or not module.available
+                or module.revision != revision or access.generation("edgpt_game") != generation):
+            raise ValueError("permission_denied")
+
+    dash = cockpit["dashboard"]
+    route = flight.get("route") or {}
+    lines = [f"EDGPT · журнал Live · {flight['commander']} · {flight['system']} · {flight['location_time']}",
+             f"Цель {dash['target'] or 'не задана'} · маршрут {route.get('destination') or 'не задан'} · "
+             f"далее {route.get('next_system') or 'неизвестно'} · прыжков {route.get('remaining_jumps')} · "
+             f"{route.get('progress_time') or route.get('source_time') or 'нет времени маршрута'}"]
+    ship = module.game.state(flight["scope"], "ships")
+    if ship["session"] != session:
+        return None
+    for item in ship["items"]:
+        if item["kind"] not in ("ships", "instruments"):
+            continue
+        data = item["value"]
+        values = [f"{k} {data[k]}" for k in ("Ship", "ShipName", "HullHealth", "FuelLevel", "FuelCapacity",
+                   "MaxJumpRange", "UnladenMass", "CargoCapacity") if k in data]
+        if values:
+            lines.append("Корабль · " + " · ".join(values) + f" · {item['quality']} · {item['provenance']['source_time']}")
+    if not dash["missions"]:
+        lines.append("Нет сведений об активных миссиях")
+    for mission in dash["missions"][:3]:
+        lines.append("Миссия · " + " · ".join(str(mission[k]) for k in ("title", "detail") if mission.get(k)))
+    q = question.casefold()
+    if any(w in q for w in ("инженер", "материал", "модифик", "улучш", "engineer")):
+        focused = module.engineering.listing(limit=1)["focused_plan_id"]
+        if focused:
+            plan = module.engineering.detail(focused, "materials", limit=20)
+            lines.append(f"Инженерия · {plan['source_time']} · дефицит {plan['deficit']} · "
+                         + ("точно" if plan["exact"] else "только известные требования"))
+            for row in plan["materials"]:
+                if row["deficit"] != 0:
+                    lines.append(f"{row['name']} · запас {row['stock']} · нужно {row['needed']} · нехватка {row['deficit']}")
+        else:
+            lines.append("Инженерный план не выбран")
+    elif any(w in q for w in ("биол", "экзо", "проб", "исслед", "образц", "organic")):
+        field = flight.get("exobiology") or module.last_field or {}
+        lines.append("Экзобиология · " + str(flight.get("science", {}).get("title", "полевые данные")))
+        if isinstance(field, dict) and field.get("context") == flight["context"]:
+            for probe in field.get("distances_m", []):
+                lines.append(f"Проба {probe['ordinal']} · {probe['metres']} м · {probe['quality']}")
+            for k in ("name", "count", "threshold_m", "remaining_m", "ready", "quality", "source_time"):
+                if isinstance(field.get(k), (str, int, float)):
+                    lines.append(f"{k} · {field[k]}")
+        else:
+            lines.append("Нет текущих полевых проб")
+    guard()
+    return (generation, cockpit["context"]), "\n".join(lines), guard

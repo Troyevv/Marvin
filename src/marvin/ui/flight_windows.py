@@ -68,7 +68,7 @@ class NativeDesktop:
             return stamps[0].dwHighDateTime << 32 | stamps[0].dwLowDateTime
         return None
 
-    def game(self, hwnd=None):
+    def game(self, hwnd=None, *, any_process=False):
         hwnd = hwnd or self.foreground()
         try:
             if not hwnd or not gui.IsWindow(hwnd) or not gui.IsWindowVisible(hwnd) or gui.IsIconic(hwnd):
@@ -81,7 +81,7 @@ class NativeDesktop:
                 name, count = ctypes.create_unicode_buffer(32768), wintypes.DWORD(32768)
                 if not self.kernel.QueryFullProcessImageNameW(process, 0, name, ctypes.byref(count)):
                     return None
-                if name.value.rsplit("\\", 1)[-1].casefold() not in {"elitedangerous64.exe", "elitedangerous.exe"}:
+                if not any_process and name.value.rsplit("\\", 1)[-1].casefold() not in {"elitedangerous64.exe", "elitedangerous.exe"}:
                     return None
                 started = self._created(process)
                 if started is None:
@@ -107,9 +107,11 @@ class NativeDesktop:
         except (pywintypes.error, OSError):
             return None
 
-    def restore(self, target, command):
+    def restore(self, target, command, *, any_process=False):
         # Closing a stale/hidden Command must never steal another app's focus.
-        current = self.game(target.hwnd) if target else None
+        if not target:
+            return False
+        current = self.game(target.hwnd, any_process=any_process)
         if current and current.identity == target.identity and self.foreground() == int(command.winId()):
             try:
                 gui.SetForegroundWindow(current.hwnd)

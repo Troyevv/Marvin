@@ -30,13 +30,15 @@ class Preferences(Model):
     exoOpacity: int = Field(95, ge=45, le=100, multiple_of=5)
     exoCorner: Literal[0, 1, 2, 3] = 0
     exoSound: bool = False
+    gameAssistantRoute: Literal["codex", "dot"] = "codex"
+    gameAssistantKey: str = Field("Ctrl+Shift+F8", max_length=64)
     gameplayEnabled: bool = True
     gameplayQuiet: bool = False
     gameplaySeconds: Literal[3, 5, 10] = 5
     gameplayInherit: bool = True
     gameplayHotkey: str = Field("Ctrl+F10", max_length=64)
 
-    @field_validator("gameplayHotkey")
+    @field_validator("gameplayHotkey", "gameAssistantKey")
     @classmethod
     def canonical_gameplay_hotkey(cls, value):
         return normalize_hotkey(value)

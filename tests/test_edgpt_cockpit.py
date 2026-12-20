@@ -207,6 +207,27 @@ class Flight(unittest.TestCase):
         self.assertEqual(bounty["instrument"]["unit"], "Сумма неизвестна")
         self.assertFalse(bounty["instrument"]["readings"])
 
+    def test_assistant_current_route_and_source_epoch(self):
+        from marvin.edgpt.live import assistant_context
+        from marvin.mcp.access import LocalAccess
+        self.append(("NavRoute", {"Route": self.route_stops()}))
+        access = LocalAccess()
+        access.module("edgpt", True)
+        access.configure({"edgpt_game"})
+        self.module.game_process = SimpleNamespace(pid=31)
+        self.module.probe = SimpleNamespace(access=access)
+        self.module.revision = 42
+        self.module.read_cockpit = self.tracker.read
+        self.assertIsNone(assistant_context(self.module, 32, "Куда лететь?"))
+        _, text, guard = assistant_context(self.module, 31, "Куда лететь?")
+        self.assertIn("далее B", text)
+        self.assertIn("прыжков 7", text)
+        guard()
+        access.configure(set())
+        access.configure({"edgpt_game"})
+        with self.assertRaises(ValueError):
+            guard()
+
     def test_flight_snapshot_restores_route_without_replaying_notifications(self):
         stops = self.route_stops()
         self.append(("NavRoute", {"Route": stops}))

@@ -444,6 +444,21 @@ class GamingWire(WireHarness):
         with self.assertRaisesRegex(ValueError, "permission_denied"):
             source.candidate()
 
+    async def test_assistant_published_stock_and_ambiguity(self):
+        source = await self.allow()
+        (source.root / "save_001.xml.gz").write_bytes(save())
+        await self.command("refresh", source_id=source.id)
+        await self.wait_for(lambda: source.latest and not source.task)
+        _, facts, guard = self.g.assistant_context("x4.exe", 1, "Какие запасы?")
+        self.assertIn("Количество 22", facts)
+        self.assertIn(source.latest["snapshot_id"], facts)
+        self.assertNotIn(str(source.root), facts)
+        await self.allow(name="second")
+        self.assertIsNone(self.g.assistant_context("x4.exe", 1, "Какие запасы?"))
+        self.access.configure(set())
+        with self.assertRaises(ValueError):
+            guard()
+
     async def test_real_gateway_catalogue_pages_and_revocation(self):
         s = await self.allow()
         args = dict(source_id=s.id)

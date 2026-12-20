@@ -173,6 +173,56 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         )
         return code
 
+    async def test_assistant_sol_stream_followup_and_interrupt(self):
+        from datetime import UTC, datetime
+        from unittest.mock import AsyncMock
+        from marvin.core.ipc import AssistantCommand
+        from marvin.desktop.service import DesktopCapture
+        from marvin.desktop.assistant import Assistant
+        from test_desktop_capture import fixture, W
+
+        self.scenario = "assistant"
+        self.access.configure({"codex", "desktop_capture"})
+        self.window.panel_token = "a"*64
+        desktop = DesktopCapture(self.window, self.probe.check)
+        desktop.inventory = AsyncMock(return_value=fixture())
+        desktop.acquire = AsyncMock()
+        assistant = Assistant(desktop, {"codex": self.module}, None)
+        self.addAsyncCleanup(assistant.close)
+        await self.module.inspect()
+        async def command(action, **fields):
+            return await assistant.command(AssistantCommand(op="game_assistant", panel_token=self.window.panel_token,
+                                                             action=action, **fields))
+
+        previous = None
+        for index in range(3):
+            data = await command("open")
+            self.assertFalse(data["reasons"]["codex"], data)
+            self.assertEqual(desktop.acquire.await_count, index)
+            code = self.prepare_image()
+            desktop.acquire.return_value = ((self.root / "expected.png").read_bytes(), [datetime.now(UTC)], {})
+            if index == 2:
+                self.scenario = "assistant-wait"
+            await command("submit", generation=data["generation"], question=f"marker {index}", window_id=W)
+            turn = assistant.turn
+            if index == 2:
+                async with asyncio.timeout(6):
+                    while turn.stage != "stream" and not turn.done:
+                        await command("watch", generation=turn.id, revision=turn.revision)
+                self.assertEqual(turn.text, code)
+                await command("cancel", generation=turn.id)
+            await asyncio.wait_for(turn.task, 8)
+            self.assertEqual(turn.stage, "cancelled" if index == 2 else "done", turn.view())
+            self.assertIn("stream", turn.times)
+            self.assertEqual(turn.text, "Генерация остановлена" if index == 2 else code)
+            if previous:
+                self.assertIn(previous, (self.root / "assistant-input").read_text(encoding="utf-8"))
+            previous = code
+            self.assertIsNone(turn.frame)
+        self.assertEqual(desktop.acquire.await_count, 3)
+        self.window.call.assert_not_called()
+        self.assertTrue((self.root / "interrupt").exists())
+
     async def test_png_identity_recipient_and_ephemeral_session(self):
         code = self.prepare_image()
         reply = await self.gateway.call_tool(

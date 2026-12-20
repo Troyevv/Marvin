@@ -117,6 +117,9 @@ for line in sys.stdin:
                 }
             ]
         }
+        if scenario in ("assistant", "assistant-wait", "native-desktop"):
+            result["data"].append(dict(result["data"][0], model="fixture-sol", isDefault=False,
+                supportedReasoningEfforts=[{"reasoningEffort": x} for x in ("high", "low")]))
         if (path / "visual-quota").exists():
             result["data"][0]["supportedReasoningEfforts"] = [
                 {"reasoningEffort": level} for level in ("low", "medium", "high")
@@ -154,7 +157,7 @@ for line in sys.stdin:
         result = {
             "thread": {"id": thread},
             "activePermissionProfile": {"id": "marvin_analysis"},
-            "model": "fixture-model",
+            "model": params["model"] if params["model"] == "fixture-sol" else "fixture-model",
             "modelProvider": "openai",
             "cwd": params["cwd"],
             "sandbox": {"type": "readOnly", "networkAccess": False},
@@ -231,7 +234,20 @@ for line in sys.stdin:
                     else "six pixels",
                 }
             )
-            if set(params["outputSchema"]["required"]) == {"observation"}:
+            if "outputSchema" not in params:
+                assert params["effort"] == "low"
+                if scenario == "native-desktop":
+                    from desktop_marker import decode
+                    rgb = bitmap.convertToFormat(QImage.Format.Format_RGB888)
+                    code = decode(bytes(rgb.constBits()), rgb.width(), rgb.height(), rgb.bytesPerLine())
+                else:
+                    (path / "assistant-input").write_text(params["input"][0]["text"], encoding="utf-8")
+                answer = code
+                event("item/started", dict(address, item={"type":"agentMessage", "id":"msg", "phase":"final_answer"}))
+                event("item/agentMessage/delta", dict(address, itemId="msg", delta=code))
+                if scenario == "assistant-wait":
+                    continue
+            elif set(params["outputSchema"]["required"]) == {"observation"}:
                 observation = "single permitted frame"
                 if scenario == "native-desktop":
                     from desktop_marker import decode
@@ -240,7 +256,7 @@ for line in sys.stdin:
                 answer = json.dumps({"observation": observation})
         event(
             "item/completed",
-            dict(address, item={"type": "agentMessage", "text": answer}),
+            dict(address, item={"id": "msg", "type": "agentMessage", "text": answer}),
         )
         event(
             "turn/completed",

@@ -596,6 +596,7 @@ class AppServer:
                         else:
                             future.set_result(msg["result"])
                 elif msg.get("method") in {
+                    "item/started",
                     "item/agentMessage/delta",
                     "item/completed",
                     "turn/completed",
@@ -878,10 +879,10 @@ class AppServer:
         self.verified_thread = self.thread
         return self.thread
 
-    async def run_turn(self, prompt, effort, frame, check, progress, accepted):
+    async def run_turn(self, prompt, effort, frame, check, progress, accepted, *, assistant=False):
         if not self.thread or self.thread != self.verified_thread:
             raise PolicyFailure("thread.unverified")
-        inputs = [{"type": "text", "text": prompt}]
+        inputs = [{"type": "text", "text": "" if assistant else prompt}]
         params = {
             "threadId": self.thread,
             "input": inputs,
@@ -906,6 +907,7 @@ class AppServer:
                     + (await asyncio.to_thread(base64.b64encode, frame.png)).decode("ascii"),
                 }
             )
+        if frame and not assistant:
             fields = (
                 ["observation", "code"]
                 if frame.source == "marvin_probe_window"
@@ -928,6 +930,8 @@ class AppServer:
             if time.monotonic() >= frame.deadline:
                 raise ValueError("timeout")
         check()
+        if assistant:
+            inputs[0]["text"] = prompt()
         self.report("turn.start")
         self.dispatched = True
         reply = await self.rpc("turn/start", params)
@@ -936,6 +940,7 @@ class AppServer:
         self.report("turn.result")
         partial = final = ""
         item_id = None
+        streaming = None
         while True:
             if self.failure:
                 raise ValueError(self.failure)
@@ -957,7 +962,13 @@ class AppServer:
                 or (data.get("turnId") or data.get("turn", {}).get("id")) != self.turn
             ):
                 continue
-            if method == "item/agentMessage/delta":
+            if assistant and method == "item/started":
+                item = data["item"]
+                if item["type"] == "agentMessage" and item.get("phase") == "final_answer":
+                    streaming = item["id"]
+            elif method == "item/agentMessage/delta":
+                if assistant and (not streaming or streaming != data["itemId"]):
+                    continue
                 if item_id != data["itemId"]:
                     item_id, partial = data["itemId"], ""
                 partial += data["delta"]
@@ -965,6 +976,9 @@ class AppServer:
                     raise ValueError("codex_output")
                 progress(partial)
             elif method == "item/completed" and data["item"]["type"] == "agentMessage":
+                if assistant and (data["item"].get("phase") not in (None, "final_answer")
+                                  or streaming and data["item"].get("id") != streaming):
+                    continue
                 if data["item"].get("phase") == "commentary":
                     continue
                 final = data["item"]["text"]

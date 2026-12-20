@@ -224,7 +224,7 @@ def create_server(
         finding: SteamFinding | None = None,
         dot_request: DotRequestCorrelation | None = None,
     ) -> Result[Receipt]:
-        """Supply message_id, title, source and at least one of content_markdown or rich_response (version 1). Use notification for proactive delivery to an approved category with an expiry. For a significant event, pass initiative copied from event data plus rich_response. Requires dot_proactive, dot_notify and source access. Only one message per event; an identical retry returns its receipt. For a marvin.request.created answer, supply dot_request from its webhook and return the normal reply through the user's popup/history preference. Do not mix delivery modes. Never include reply_token in display content.
+        """Supply message_id, title, source and at least one of content_markdown or rich_response (version 1). Use notification for proactive delivery to an approved category with an expiry. For a significant event, pass initiative copied from event data plus rich_response. Requires dot_proactive, dot_notify and source access. Only one message per event; an identical retry returns its receipt. For a marvin.request.created answer, supply dot_request from its webhook and return the normal reply through the user's popup/history preference. A game_assistant answer goes only to the overlay after retrieving its invited frame. Do not mix delivery modes. Never include reply_token in display content.
         Optional finding requires a Steam initiative already read with dot_investigate_event, a rich_response and current source access.
         Use deal for prices, interesting_update for releases/news, return_to_game or store_recommendation for a supported conclusion.
         The same receipt links one discovery. A different retry conflicts."""
@@ -236,9 +236,12 @@ def create_server(
             if requests is None or notification or initiative or related_task_id or persistent:
                 raise ValueError("invalid_argument")
             epoch = probe.check("dot_events")
+            game = getattr(requests, "game", None)
             await asyncio.to_thread(requests.complete, dot_request.request_id, dot_request.device_id,
                 dot_request.reply_token, content_markdown, rich_response,
                 presentation={"source":source,"title":title})
+            if game and game.key == dot_request.request_id:
+                return result(Receipt(message_id="dot:"+game.key, status="accepted", delivery="queued"), "game_assistant")
             return await asyncio.to_thread(probe.status,epoch,"dot:"+dot_request.request_id,"dot_events")
         payload = {
             "title": title,

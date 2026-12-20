@@ -137,6 +137,16 @@ class CapturePolicy(IsolatedAsyncioTestCase):
     async def test_response_modes_catalogue_and_private_history(self):
         schemas = {t.name: t for t in await self.gateway.list_tools()}
         self.assertIn("desktop_list_displays", schemas)
+        from pathlib import Path
+        import json
+        import jsonschema
+        from marvin.core.event_schema import REQUEST
+        published = json.loads((Path(__file__).resolve().parents[1] /
+            "docs/integration/Marvin-Gaming/assistant-mcp.json").read_text(encoding="utf-8"))
+        contract = published["desktop_get_screenshot"]
+        self.assertEqual(contract["inputSchema"], schemas["desktop_get_screenshot"].inputSchema)
+        self.assertEqual(published["event"], REQUEST)
+        jsonschema.validate(contract["example"], contract["inputSchema"])
         self.assertNotIn(
             "source", schemas["desktop_get_screenshot"].inputSchema["properties"]
         )

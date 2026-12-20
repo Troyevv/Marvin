@@ -21,8 +21,8 @@ ColumnLayout {
     Tabs {
         Layout.fillWidth: true
         compact: settings.width < 820
-        labels: ["Подключение", "Доступ", "Окно ответов", "Данные", "Приложение", "Персонализация"]
-        icons: ["plug", "shield-check", "desktop", "database", "gear-six","monitor"]
+        labels: ["Подключение", "Доступ", "Окно ответов", "Данные", "Приложение", "Персонализация", "Игровой ассистент"]
+        icons: ["plug", "shield-check", "desktop", "database", "gear-six","monitor","desktop"]
         Layout.bottomMargin: settings.width > 820 ? 22 : 28
         selected: shell.settingsTab
         onPick: index => shell.settingsTab = index
@@ -30,8 +30,9 @@ ColumnLayout {
     Loader {
         Layout.fillWidth: true
         Layout.preferredHeight: item ? item.implicitHeight : 0
-        sourceComponent: [connection, access, appearance, storage, application, personalisation][shell.settingsTab]
+        sourceComponent: [connection, access, appearance, storage, application, personalisation, assistantSettings][shell.settingsTab]
     }
+    Component { id: assistantSettings; AssistantSettings {} }
     Component { id: personalisation; Personalisation {} }
     FileDialog {
         id: reportDialog

@@ -228,6 +228,9 @@ class RuntimePanel(QObject):
         self.media_host = MediaHost(self)
         self.steam_host = SteamPanel(self)
         self.engine = QQmlApplicationEngine()
+        from .assistant import AssistantHost
+        self.game_assistant = AssistantHost(self)
+        self.engine.rootContext().setContextProperty("gameAssistant", self.game_assistant)
         self.engine.addImageProvider("steam", self.steam_host.covers)
         self.engine.addImageProvider("media", self.media_host.covers)
         from .terminal import Terminal
@@ -560,7 +563,10 @@ class RuntimePanel(QObject):
         token.page_read = (key.startswith(("notebook-", "tasks-")) or key == "history-page"
                            or (key.startswith("inspect-") and operation in {"game_projection", "system_monitor"}))
         self.calls[key] = token
-        if key == "export" or key.startswith("steam-cover-"):
+        if operation == "game_assistant":
+            # A pending stream read cannot serialize cancellation or panel writes.
+            self.ipc_pool.start(lambda: self.run_ipc(key, fn, token), 1)
+        elif key == "export" or key.startswith("steam-cover-"):
             self.export_worker.submit(self.run_ipc, key, fn, token)
         elif primary:
             self.steam_host.primary_pool.start(lambda: self.run_ipc(key, fn, token))
@@ -739,6 +745,11 @@ class RuntimePanel(QObject):
         try:
             value = future.result()
         except Exception as exc:
+            if key.startswith("assistant-"):
+                if callback:
+                    from marvin.desktop.assistant import ERRORS
+                    callback({"error": ERRORS.get(str(exc), "Связь с Marvin прервана. Проверьте доступность окна.")})
+                return
             if key == "terminal-page":
                 callback({"error":"unavailable"})
                 return
@@ -2888,6 +2899,7 @@ class RuntimePanel(QObject):
             self.pulse.stop()
             self.heartbeat.publish("closing", self.section, self.hwnd)
         self.steam_host.leave()
+        self.game_assistant.close()
         self.media_host.close()
         self.cancelFlightHotkeyCapture()
         if self.flight_host:

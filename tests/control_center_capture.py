@@ -710,7 +710,8 @@ def launch(profile, port):
                                        "native-desktop", str(profile), *args, **kwargs)
                 return await spawn(binary, *args, **kwargs)
 
-            with (patch("marvin.codex.app_server.AppServer.locate", return_value=sys.executable),
+            from desktop_windows import dot_peer
+            with (dot_peer(port), patch("marvin.codex.app_server.AppServer.locate", return_value=sys.executable),
                   patch("marvin.codex.app_server.elevated", return_value=False),
                   patch("asyncio.create_subprocess_exec", peer)):
                 asyncio.run(runtime.run(profile, False, port))

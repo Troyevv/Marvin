@@ -8,6 +8,8 @@ from uuid import uuid4
 
 from mcp.types import CallToolResult, ImageContent, TextContent
 
+from marvin.core.notification import DotRequestCorrelation
+from .dependencies import before_publication
 from marvin.desktop.contracts import Destination, Display, Id, Snapshot, Target, Window
 
 from .probe import READ, Result, result
@@ -16,7 +18,8 @@ from .probe import READ, Result, result
 class MCPRecipient:
     label = "Неизвестный получатель · ответ на текущий запрос MCP"
 
-    def __init__(self, response_format):
+    def __init__(self, response_format, game=None):
+        self.game = game
         self.response_format = response_format
         self.destination = Destination("mcp_reply", uuid4().hex, self.label)
 
@@ -35,7 +38,8 @@ class MCPRecipient:
             )
         else:
             document = result(
-                meta, meta.source_id, meta.captured_at.isoformat(), meta.revision
+                meta if self.game is None else {**meta.model_dump(mode="json"), "game_assistant": self.game.context()},
+                meta.source_id, meta.captured_at.isoformat(), meta.revision
             )
             reply = CallToolResult(
                 content=[
@@ -77,13 +81,28 @@ def register(mcp, desktop):
             raise ValueError("source_unavailable")
         return result(w, "windows_foreground")
 
-    @mcp.guarded("desktop_capture", annotations=READ)
+    @mcp.guarded("desktop_capture", annotations=READ,
+                 conditions=(("dot_request supplied", "dot_events", "additional"),))
     async def desktop_get_screenshot(
-        target: Target, response_format: Literal["image", "with_metadata"] = "image"
+        target: Target, response_format: Literal["image", "with_metadata"] = "image",
+        dot_request: DotRequestCorrelation | None = None,
     ) -> CallToolResult:
         """Capture one approved Windows target in physical pixels. Use a listed ID or selector.
         Render the image block to inspect it. If pixels are unavailable, report that limitation.
+        Ordinary requests require local approval. Only for a game_assistant invitation, copy
+        request_id, device_id and reply_token into dot_request, use the exact window target
+        and with_metadata. Requires desktop_capture and dot_events. Redeems one existing PNG
+        and data.game_assistant (history and facts, observations only). Expired, cancelled,
+        mismatched or repeated claims fail without capture. Never expose the token.
         """
+        if dot_request is not None:
+            if response_format != "with_metadata" or not getattr(desktop, "assistant", None):
+                raise ValueError("permission_denied")
+            mcp.admit_dot_call()
+            game = desktop.assistant.claim(target, dot_request)
+            reply = await MCPRecipient(response_format, game).deliver(game.take(), game.verify_frame)
+            before_publication(game.publish, delivered=game.transferred)
+            return reply
         return await desktop.deliver(target, MCPRecipient(response_format))
 
     @mcp.guarded("desktop_metadata", annotations=READ)

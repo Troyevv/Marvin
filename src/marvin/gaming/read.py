@@ -309,3 +309,73 @@ def read(service, name, query, output, *, delivery=True):
         raise ValueError("resource_limit")
     guard()
     return result
+
+
+def assistant_context(service, process, question):
+    """Use the installed profile and one published snapshot, never a refresh."""
+    import re
+
+    with service.lock:
+        matches = [s for s in service.sources.values()
+                   if process in {b.casefold() for b in s.profile.binaries}]
+        if len(matches) != 1 or not matches[0].latest:
+            return None
+        source = matches[0]
+        generation = service.authorize(source)
+        snapshot = source.latest["snapshot_id"]
+
+    def guard():
+        service.authorize(source, generation)
+        if not source.latest or source.latest["snapshot_id"] != snapshot:
+            raise ValueError("permission_denied")
+
+    selector = dict(source_id=source.id, snapshot_id=snapshot)
+    available = read(service, "gaming_list_views", m.Snapshot(**selector), m.Views, delivery=False)
+    ref = available.data.snapshot
+    views = {v.view_id: v for v in available.data.views}
+    q = question.casefold()
+    if source.profile.game_id == "x4":
+        desired = ("constraints", "production")
+        if re.search("торг|резерв|груз|запас|склад|trade|cargo", q):
+            desired = ("cargo", "trade")
+        elif re.search("приказ|order|флот", q):
+            desired = ("orders", "ships")
+        elif re.search("бюджет|средств|денег", q):
+            desired = ("station_budget", "finances")
+    elif re.search("колони|планет|colony", q):
+        desired = ("budget", "colony_resources")
+    else:
+        desired = ("budget", "budget_items")
+    selected = [k for k in desired if k in views] or list(views)[:2]
+    limits = list(dict.fromkeys(ref.limitations + available.meta.limitations))
+    lines = [f"Gaming · {source.profile.title} · сейв {ref.saved_at or 'время неизвестно'} · ревизия {snapshot}",
+             "Полнота: " + ref.completeness + (" · " + ", ".join(limits) if limits else "")]
+    for key in selected:
+        view = views[key]
+        fields = {f.field_id: f for f in view.fields}
+        filters = []
+        if "resource" in fields:
+            for word, value in (("товар", "consumer_goods"), ("энерг", "energy"), ("минерал", "minerals"),
+                                ("сплав", "alloys"), ("пищ", "food"), ("единств", "unity")):
+                if word in q or value in q:
+                    filters.append(m.Filter(field="resource", op="eq", value=value))
+                    break
+        if "period" in fields:
+            period = "current_month" if "текущ" in q else "last_month"
+            filters.append(m.Filter(field="period", op="eq", value=period))
+        if "code" in fields and (code := re.search(r"\b[A-Za-z]{3}-\d{3}\b", question)):
+            filters.append(m.Filter(field="code", op="eq", value=code[0].upper()))
+        if "ware" in fields and (ware := re.search(r"\b[a-z_]{4,}\b", q)) and ware[0] not in ("cargo", "trade"):
+            filters.append(m.Filter(field="ware", op="contains", value=ware[0]))
+        query = m.Query(**selector, view_id=key, filters=filters, limit=4)
+        page = read(service, "gaming_query_view", query, m.Rows, delivery=False).data
+        lines.append(f"{view.title} · {view.completeness}" + (" · выборка" if page.next_cursor else ""))
+        if not page.items:
+            lines.append("Нет подходящих строк")
+        for row in page.items:
+            line = " · ".join(f"{fields[c.field_id].label} {c.value if c.value is not None else 'нет данных'}"
+                              + (f" {fields[c.field_id].unit}" if fields[c.field_id].unit else "")
+                              for c in row.cells)
+            lines.append(line)
+    guard()
+    return (generation, source.id, snapshot), "\n".join(lines), guard

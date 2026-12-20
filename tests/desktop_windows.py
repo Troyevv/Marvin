@@ -21,6 +21,49 @@ def visual_code(png):
     return decode(raw, image.width, image.height, image.width * 3)
 
 
+def dot_peer(port):
+    """Only the disposable subscription and remote viewer are synthetic."""
+    import httpx
+    from unittest.mock import patch
+    from marvin.desktop.assistant import Assistant
+    from marvin.dot.events import Subscription
+
+    def send(sub, body, key, check):
+        invitation = body["data"]
+        assert invitation["game_assistant"] and "png" not in invitation
+        auth = {k: invitation[k] for k in ("request_id", "device_id", "reply_token")}
+
+        def invoke(name, **args):
+            check()
+            with httpx.Client(trust_env=False, timeout=10) as http:
+                reply = http.post(f"http://127.0.0.1:{port}/mcp",
+                    headers={"Accept":"application/json, text/event-stream"},
+                    json={"jsonrpc":"2.0", "id":1, "method":"tools/call",
+                          "params":{"name":name, "arguments":args}}).json()["result"]
+                assert not reply["isError"], reply.get("structuredContent", {}).get("code")
+                return reply
+
+        reply = invoke("desktop_get_screenshot", target=invitation["target"],
+                       response_format="with_metadata", dot_request=auth)
+        code = visual_code(base64.b64decode(reply["content"][-1]["data"], validate=True))
+        pairs = reply["structuredContent"]["data"]["game_assistant"]["history"]
+        assert len(pairs) == int(invitation["text"] == "b")
+        invoke("dot_answer_request", **auth, answer=code)
+        return 202, b""
+
+    original = Assistant.recipient
+
+    def recipient(assistant, route, epoch):
+        requests = assistant.requests
+        if route == "dot" and requests and not requests.sub and requests.service:
+            stamp = requests.permission_generation()
+            requests.sub = Subscription("test", "https://example.org/callback", bytes(32),
+                                        stamp, time.time()+300)
+            requests.sender = send
+        return original(assistant, route, epoch)
+    return patch.object(Assistant, "recipient", recipient)
+
+
 def run(panel, out, spin, wait, call, remote, click):
     import win32api
     import win32con
@@ -240,6 +283,55 @@ def run(panel, out, spin, wait, call, remote, click):
     codex_frame(target, "cancel")
     text = call("codex_start_task", {"idempotency_key": "after-native", "prompt": "Return fixture text"})
     wait(lambda: call("codex_get_task", {"task_id": text["task_id"]})["state"] == "succeeded")
+    # Real hotkey, panel IPC, overlay, WGC and independent marker decoders.
+    from PySide6.QtTest import QTest
+    from PySide6.QtCore import QObject
+    import secrets
+    host = panel.game_assistant
+    assert host.shortcut.active == "Ctrl+Shift+F8", host.error
+    assert host.shortcut.install(panel.prefs.gameplayHotkey) and host.shortcut.active == "Ctrl+Shift+F8"
+    if not panel.access.enabled("dot"):
+        panel.module("dot", True)
+        wait(lambda: panel.access.enabled("dot"))
+    panel.grant("dot_events", True)
+    wait(lambda: not panel.access_pending)
+    for route, theme in (("codex", "marvin"), ("dot", "covas")):
+        panel.preference("assistant", theme)
+        for index in range(2):
+            marker = secrets.token_hex(4).upper()
+            panel.fixture.setProperty("code", marker)
+            focus_fixture()
+            if index:
+                click(host.card, "gameFollow")
+            else:
+                chord = [win32con.VK_CONTROL, win32con.VK_SHIFT, win32con.VK_F8]
+                for key in chord:
+                    win32api.keybd_event(key, 0, 0, 0)
+                for key in reversed(chord):
+                    win32api.keybd_event(key, 0, win32con.KEYEVENTF_KEYUP, 0)
+            wait(lambda: host.composer and host.composer.isVisible() and host.composer.isActive())
+            assert host.target() == wid
+            host.select(host.state["index"], route)
+            assert not host.state["reasons"][route], host.state["reasons"]
+            question = host.composer.findChild(QObject, "gameQuestion")
+            assert question.property("activeFocus")
+            QTest.keyClick(host.composer, Qt.Key.Key_B if index else Qt.Key.Key_A)
+            start = time.monotonic()
+            if index:
+                click(host.composer, "gameSend")
+            else:
+                QTest.keyClick(host.composer, Qt.Key.Key_Return)
+            assert not host.composer.isVisible()
+            wait(lambda: host.state.get("done") or panel.dialog.get("kind") == "capture", 25)
+            assert panel.dialog.get("kind") != "capture"
+            assert host.state["stage"] == "done", host.state.get("text")
+            assert host.card.isVisible() and not host.card.isActive()
+            assert host.state["text"] == marker
+            elapsed = round(1000 * (time.monotonic()-start))
+            measurements.append(dict(provider=route, question=index, elapsed_ms=elapsed, verified=True))
+            print("G11", route, index, "marker verified in", elapsed, "ms", flush=True)
+            if index:
+                host.hide()
     # A different window from the same PID covers every pixel of the selected one.
     cover = QWidget(
         None,
