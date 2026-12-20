@@ -3,6 +3,18 @@ from .common import Campaign, identifier, number
 from .text import Group, require
 
 
+def database_record(consume):
+    # A vacated database slot is written as id=none. Keep references to
+    # unavailable rows distinguishable from entities with missing fields.
+    def read(self, key, row):
+        identifier(key)
+        if row != "none":
+            require(isinstance(row, Group), "missing_fields")
+            consume(self, key, row)
+
+    return read
+
+
 class EuropaV(Campaign):
     modes = ("sav-text",)
     metadata = "metadata/playthrough_id"
@@ -87,21 +99,24 @@ class EuropaV(Campaign):
             ),
         }
 
+    @database_record
     def country(self, key, row):
         require(key not in self.countries and len(self.countries) < 30000)
-        self.countries[identifier(key)] = (
+        self.countries[key] = (
             row.get("definition"),
             row.at("currency_data/gold"),
             row.at("currency_data/stability"),
         )
 
+    @database_record
     def population(self, key, row):
         require(key not in self.groups and len(self.groups) < 250000, "resource_limit")
-        self.groups[identifier(key)] = row.get("type"), row.get("size")
+        self.groups[key] = row.get("type"), row.get("size")
 
+    @database_record
     def location(self, key, row):
         require(key not in self.locations and len(self.locations) < 60000, "resource_limit")
-        self.locations[identifier(key)] = (
+        self.locations[key] = (
             row.get("owner"),
             row.get("market"),
             row.get("rank"),
@@ -110,21 +125,23 @@ class EuropaV(Campaign):
             tuple(p for _, p in row.at("population/pops") or []),
         )
 
+    @database_record
     def market(self, key, row):
         self.add(
             "markets",
-            identifier(key),
+            key,
             row.get("center"),
             number(row.get("food")),
             number(row.get("capacity")),
             number(row.get("population")),
         )
 
+    @database_record
     def war(self, key, row):
         for _, defender in row.get("original_defenders") or [(None, None)]:
             self.add(
                 "wars",
-                identifier(key),
+                key,
                 row.at("war_name/name"),
                 row.get("original_attacker"),
                 defender,

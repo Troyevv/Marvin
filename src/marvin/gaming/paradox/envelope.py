@@ -119,7 +119,14 @@ def open_save(stream, profile, limit, progress):
     require(re.fullmatch(rb"SAV[\da-fA-F]{20}(?:[\da-fA-F]{8})?\r?\n", header))
     kind = int(header[5:7], 16)
     require(kind not in (1, 3, 5), "binary_tokens")
-    require(header[3:5] == b"01", "unsupported_version")
+    # Jomini uses the same length field for short and extended envelopes.
+    # EU5 since 1.0.8 has eight additional reserved bytes after it.
+    revision = int(header[3:5], 16)
+    reserved = header[23:].rstrip(b"\r\n")
+    require(
+        (revision == 1 and not reserved) or (revision in (2, 3) and reserved == b"00000000"),
+        "unsupported_version",
+    )
     require(kind in (0, 2))
     length = int(header[15:23], 16)
     require(length)

@@ -12,7 +12,7 @@
     "app_id": 3450310, "binaries": ["eu5.exe"], "binary_folder": "binaries", "folder": "Documents",
     "root": ["Paradox Interactive", "Europa Universalis V", "save games"], "save_depth": 2, "suffix": ".eu5",
     "temporary": ["tmp", "temp", "partial", "backup"], "decoder": "jomini-v1", "compression": "auto",
-    "metadata": "metadata/date", "version_path": "metadata/version", "versions": ["1.0.0"],
+    "metadata": "metadata/date", "version_path": "metadata/version", "versions": ["1.0.0", "1.4.9"],
     "projection": "eu5", "records": []
   },
   {

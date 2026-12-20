@@ -43,6 +43,14 @@ CASES = [
     ),
     (
         "eu5",
+        "1.4.9",
+        ["11.73645", 12, 48, 128],
+        "https://cdn-dev.pdx.tools/eu5-saves/debug-1.4.eu5",
+        244080162,
+        "ddee27d13c71417799def870cc07136b52171c24a52e652616f178b02908a155",
+    ),
+    (
+        "eu5",
         "1.4.0",
         None,
         "https://cdn-dev.pdx.tools/eu5-saves/SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5",
@@ -99,11 +107,11 @@ CASES = [
     ),
     (
         "vic3",
-        "1.7.1",
+        "1.14.4",
         None,
-        "https://cdn-dev.pdx.tools/vic3-saves/egalitarian2.v3",
-        7187369,
-        "3c0011c2c207490dc0d207affb28301b686992472cc98433c1319b0081169ac5",
+        "https://raw.githubusercontent.com/MinecraftsholudbeModern/save-games/68fa0dc0fdbe92a423790f58ecfb9a019fc3132e/autosave.v3",
+        28976114,
+        "05cc4b0a4ecc275367f5e105188b799ccb7719f50499e7a9c971ac5718502c41",
     ),
     (
         "hoi4",
@@ -128,7 +136,13 @@ def fetch(sample, cache):
     _, _, _, url, size, digest = sample
     path = cache / url.rsplit("/", 1)[1]
     if not path.exists():
-        request = Request(url, headers={"User-Agent": "Marvin-G10/1.0 (+https://github.com/Troyevv/Marvin)"})
+        request = Request(
+            url,
+            headers={
+                "Accept-Encoding": "identity",
+                "User-Agent": "Marvin-G10/1.0 (+https://github.com/Troyevv/Marvin)",
+            },
+        )
         with urlopen(request, timeout=50) as reader, path.open("xb") as writer:
             while chunk := reader.read(1024**2):
                 if writer.tell() + len(chunk) > size:

@@ -21,6 +21,7 @@
 | EU4 | [1.37.5.0](https://raw.githubusercontent.com/williamplancke/eu4-pve-collection-training/98d4236163367eb08c89685511ab151500880816/data/save_files/mp_Burgundy1500_01_07.eu4) | До запуска | Казна, рекруты, армии, флоты | 67.795, 10.002, 3, 1 |
 | EU4 | [1.37.5.0](https://raw.githubusercontent.com/williamplancke/eu4-pve-collection-training/98d4236163367eb08c89685511ab151500880816/data/save_files/mp_Venice1505_01_01.eu4) | После запуска | Казна, рекруты, армии, флоты | 78.161, 11.197, 5, 2 |
 | EU5 | [1.0.0](https://cdn-dev.pdx.tools/eu5-saves/debug-1.0.eu5) | До запуска | Золото, локации, группы, рынки | 1337.98997, 163, 851, 120 |
+| EU5 | [1.4.9](https://cdn-dev.pdx.tools/eu5-saves/debug-1.4.eu5) | После запуска | Золото, локации, группы, рынки | 11.73645, 12, 48, 128 |
 | EU5 | [1.4.0](https://cdn-dev.pdx.tools/eu5-saves/SP_MLO_1617_04_01_166d38a1-bffb-4182-9e37-9540b0c2ac4f.eu5) | После запуска | Бинарный режим | `binary_tokens`, сохранён предыдущий снимок |
 | CK3 | [1.0.2](https://cdn-dev.pdx.tools/ck3-saves/Jarl_Ivar_of_the_Isles_867_01_01.ck3) | До запуска | Имя, титулы игрока, персонажи, войны | Ivar, 9, 2943, 6 |
 | CK3 | [1.21.2](https://raw.githubusercontent.com/skonester/CK3-Continuum/ac1bcc26536dfacec2fb3e3e9f401c1893b35578/reference-saves/Petty_King_Murchad_of_Munster_1_21_2.ck3) | После запуска | Имя, титулы игрока, персонажи, войны | Murchad, 6, 5972, 4 |
@@ -28,9 +29,11 @@
 | STELLARIS | [4.6.1](https://raw.githubusercontent.com/U-LF/Stellaris-Overseer/010616c8d203ef290852f2deba2078b49e5ac4ba/tests/fixtures/mid_2264_06_07.sav) | После запуска | Энергия, минералы, владения, флоты и базы | 19202.87476, 10747.23608, 6, 195 |
 | VIC3 | [1.1.2](https://cdn-dev.pdx.tools/vic3-saves/chile-debug.v3) | До запуска | Казна, кредит, баланс, цены | 198848.22379, 497210.32445, 1427.68548, 52 |
 | VIC3 | [1.3.2](https://raw.githubusercontent.com/myeon9h/PlanRAG/0bf45ff05acbdc999c0d49f76fbe7ece156e6ef6/data/building/raw/raw1836.v3) | После запуска | Казна, кредит, баланс, цены | 2845898.11714, 13447949.05857, -24829.87531, 52 |
-| VIC3 | [1.7.1](https://cdn-dev.pdx.tools/vic3-saves/egalitarian2.v3) | После запуска | Бинарный режим | `binary_tokens`, сохранён предыдущий снимок |
+| VIC3 | [1.14.4](https://raw.githubusercontent.com/MinecraftsholudbeModern/save-games/68fa0dc0fdbe92a423790f58ecfb9a019fc3132e/autosave.v3) | После запуска | Бинарный режим | `binary_tokens`, сохранён предыдущий снимок |
 | HOI4 | [1.10.3](https://cdn-dev.pdx.tools/hoi4-saves/1.10-normal-text.hoi4) | До запуска | Дивизии, стабильность, поддержка войны, корабли | 74, 0.5, 0.15, 129 |
 | HOI4 | [1.19.3.0.c01a](https://cdn-dev.pdx.tools/hoi4-saves/MAN_1938.hoi4) | После запуска | Дивизии, стабильность, поддержка войны, корабли | 11, 0.6, 0.5, нет данных |
+
+У [оригинала EU5 1.4.9 из PDX Tools](https://github.com/pdx-tools/pdx-tools/commit/0276cbaed3766b0f5a22994096bd390c85bb932e) заголовок SAV0300. В расширенной форме поле длины метаданных находится на прежнем месте, после него идут восемь резервных знаков. Проверяются размер и содержимое расширения. В базе населения запись `id=none` означает свободную ячейку, она не считается группой. Если на неё ссылается локация, в снимке сохраняется идентификатор с неизвестными значениями. Отдельно локально проверен отказ на [бинарном оригинале Victoria 3 версии 1.7.1](https://cdn-dev.pdx.tools/vic3-saves/egalitarian2.v3).
 
 В [tests/gaming_originals.py](../../../tests/gaming_originals.py) закреплены URL, размер и SHA-256. Сценарий Windows запускается через `test_gaming_ui.GamingUI.test_originals` с `MARVIN_TEST_LIVE_DOWNLOAD=1`. Только на одноразовом GitHub Runner используется системная папка документов с новым пустым каталогом Paradox Interactive. Существующий каталог не перезаписывается. Проверяются обнаружение, разрешение через QML, автоматическая публикация Jobs, новый файл во второй кампании, карточки отдельного процесса панели, HTTP MCP и кнопка ручного обновления без дубликата. На Linux для отладки подставляются временные документы и сигнал изменения, поэтому этот режим не подтверждает работу ReadDirectoryChangesW.
 

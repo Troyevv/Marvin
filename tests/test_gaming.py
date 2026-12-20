@@ -853,6 +853,19 @@ class ParadoxTests(unittest.TestCase):
             [r[3] for r in self.project("eu5", paradox_saves()["eu5"])["rows"]["wars"]], ["8", "9"]
         )
 
+    def test_extended_envelope_and_vacant_slots(self):
+        header, body = paradox_saves()["eu5"].split(b"\n", 1)
+        body = body.replace(b"database={1825=", b"database={1=none 1825=")
+        for revision in (b"02", b"03"):
+            data = b"SAV" + revision + header[5:] + b"00000000\r\n" + body
+            rows = self.project("eu5", data)["rows"]
+            self.assertEqual(rows["world"], [(1, 1, 1)])
+            self.assertEqual(rows["population"][0][0], "1825")
+            with self.assertRaisesRegex(ValueError, "missing_fields"):
+                self.project("eu5", data.replace(b"1=none", b"1=unknown"))
+            with self.assertRaisesRegex(ValueError, "unsupported_version"):
+                self.project("eu5", data.replace(b"00000000\r", b"00000001\r"))
+
     def test_refusals(self):
         eu4 = paradox_saves()["eu4"]
         for game, data in (
