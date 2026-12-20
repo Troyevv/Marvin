@@ -28,7 +28,7 @@ DOMAIN_TESTS = {
     "media": {"test_media", "test_media_ui"},
     "server": set(),  # Discovered in tests/server against the separate Linux wheel.
     "edgpt": {"test_edgpt", "test_edgpt_queries", "test_edgpt_engineering", "test_edgpt_continuity", "test_game_projections", "test_edgpt_cockpit",
-              "test_edgpt_session_events", "test_edgpt_stations", "test_edgpt_atlas", "test_edgpt_library", "test_edgpt_science", "test_edgpt_surface", "test_edgpt_expedition", "test_flight_state", "test_flight_host", "test_flight_input",
+              "test_edgpt_plan", "test_edgpt_session_events", "test_edgpt_stations", "test_edgpt_atlas", "test_edgpt_library", "test_edgpt_science", "test_edgpt_surface", "test_edgpt_expedition", "test_flight_state", "test_flight_host", "test_flight_input",
               "test_flight_hotkey_settings"},
     "system": {"test_system_commands", "test_system_diagnostics", "test_system_files", "test_system_lifecycle", "test_system_scan_cost",
                "test_file_analytics", "test_native_file_snapshot", "test_native_directory_scan",
@@ -86,6 +86,10 @@ def plan(paths, protected=()):
         if name.startswith("packaging/server/deploy/"):
             domains.add("server")
             continue
+        if name in {"tests/plan_replay.py", "tests/fixtures/edgpt/plan-visits.json"}:
+            domains.add("edgpt")
+            cockpit = True
+            continue
         if name == "tests/gaming_measurements.py":
             # The long measurement is opt-in. Run the module's actual assertions here.
             domains.add("gaming")
@@ -105,7 +109,7 @@ def plan(paths, protected=()):
                 domains.add(domain)
 
                 cockpit |= domain == "edgpt" and (
-                    path.stem in {"live", "live_cards", "tracking", "player_labels", "page_views", "flight_state",
+                    path.stem in {"live", "live_cards", "plan_live", "planning", "couriers", "tracking", "player_labels", "page_views", "flight_state",
                                   "galaxy", "guidance", "stations", "spansh"}
                     or "locales" in path.parts or "engineering" in path.parts
                 )
@@ -135,7 +139,7 @@ def plan(paths, protected=()):
                 domains.update(owners)
                 if path.stem in UI_TESTS:
                     visuals.update(owners)
-                cockpit |= path.stem in {"test_edgpt_cockpit", "test_flight_host", "test_flight_input",
+                cockpit |= path.stem in {"test_edgpt_cockpit", "test_edgpt_plan", "test_flight_host", "test_flight_input",
                                         "test_flight_hotkey_settings"}
                 continue
         full = True

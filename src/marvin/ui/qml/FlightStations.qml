@@ -26,6 +26,15 @@ Item {
         world_unsupported:"Spansh доступен только в Live",ambiguous_origin:"Неоднозначная система",unknown_origin:"Система не найдена"})
     property string shipFilter:""
     property bool atlasOpen:false
+    property var initialPort:null
+    property var requestedPort:null
+    property string selectedGroup:""
+    readonly property bool planStale:!!selectedGroup && selectedGroup!==flight.plan_group
+    onPlanStaleChanged:if(planStale){
+        form=""
+        notice="Проверьте актуальную остановку в разделе «Миссии»"
+    }
+    signal portConsumed()
     property var initialAtlas:null
     signal atlasConsumed()
     signal scienceRequested(string bodyId)
@@ -75,7 +84,7 @@ Item {
     property bool ready:false
     readonly property bool external:!!state.external
     readonly property string providerNote:(errors[page.provider]||"")+(page.retry_after_s?" · повтор через "+page.retry_after_s+" с":"")
-    readonly property bool canGuide:!!flight.active && !!selected.market_id && selected.eligibility==="eligible"
+    readonly property bool canGuide:!planStale && !!flight.active && !!selected.market_id && selected.eligibility==="eligible"
     function restore(){
         const f=saved
         shipFilter=f.ship||""
@@ -94,11 +103,26 @@ Item {
     }
     Component.onCompleted:{
         restore();ready=true
-        if(initialAtlas){showAtlas(initialAtlas,true);atlasConsumed()}
+        if(initialPort){
+            requestedPort=initialPort
+            origin=requestedPort.system
+            shipFilter="";equipmentFilter=null;trader="";wanted=[];ly="0";ls="";pad="auto"
+            portConsumed()
+            run(false,"",false)
+        } else if(initialAtlas){showAtlas(initialAtlas,true);atlasConsumed()}
         else if(state.phase==="idle") run(false,"",false)
     }
     onStateChanged:{
         if (!ready) return
+        if(requestedPort && state.phase!=="loading"){
+            const target=requestedPort
+            requestedPort=null
+            // The derived items binding can still hold the previous page here.
+            const index=(state.page?.items||[]).findIndex(p=>String(p.market_id)===target.market && String(p.system_address)===target.address)
+            selectedGroup=target.address+"/"+target.market
+            if(index>=0){choice=index;compare=-1}
+            else {selectedGroup="missing";notice="Проверьте "+target.station+" в игре · точного совпадения в выдаче нет"}
+        }
         if(state.phase==="idle") {
             form="";notice=""
             if(shelf && !panel.stations.libraryState.phase) Qt.callLater(function(){if(root.shelf)root.browse(root.shelf)})
@@ -117,6 +141,7 @@ Item {
     }
     Component.onDestruction:if((busy||atlasBusy) && panel)panel.stations.cancel()
     function run(remote,cursor,remember=true){
+        selectedGroup=""
         form="";notice="";choice=0;compare=-1
         const q={origin:origin.trim()||null,services:wanted,trader:trader||null,pad:pad,
             max_ly:ly===""?null:Number(ly),max_ls:ls===""?null:Number(ls),sort:sort}
@@ -135,7 +160,7 @@ Item {
         restore()
         form=name;notice=""
     }
-    function pick(i){ choice=i;form="";notice="";compare=-1 }
+    function pick(i){ selectedGroup="";choice=i;form="";notice="";compare=-1 }
     function copy(i,k){panel.stations.act(i,k);notice=k==="name"?"Станция скопирована":"Система скопирована";clear.restart()}
     function pair(i){
         if(items.length<2)return

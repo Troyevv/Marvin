@@ -247,6 +247,7 @@ def snapshot(module, db, control, session, directory):
         "system_address": str(location.get("SystemAddress") or ""),
         "location_time": (source or {}).get("source_time"),
         "docked_market": str(location.get("MarketID") or "") if location.get("Docked") else "",
+        "vehicle": context["vehicle"],
         "hud": hud_context(db, base, session, location, (source or {}).get("seq", 0)),
         "source_time": (source or {}).get("source_time"),
         "observed_at": (source or {}).get("observed_at"),

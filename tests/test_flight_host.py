@@ -215,7 +215,10 @@ def exercise(scenario, profile, directory):
         assert not command.flags() & Qt.WindowType.WindowDoesNotAcceptFocus
         value = flight_snapshot()
 
-        if scenario == "compact":
+        if scenario == "plan":
+            from plan_replay import replay
+            replay(panel, directory, profile, open_by_toggle)
+        elif scenario == "compact":
             value.update(route=None, primary=None)
             desktop.held = True
             feed(value)
@@ -431,6 +434,12 @@ def exercise(scenario, profile, directory):
                 try:
                     sample.setUp()
                     def request(op, fields, callback=None, **kw):
+                        if op == "edgpt_plan":
+                            from PySide6.QtCore import QTimer
+                            assert kw["trusted"]
+                            reply = sample.f.plan(**fields)
+                            QTimer.singleShot(0, lambda: callback(reply))
+                            return
                         assert op == "edgpt_station_search" and kw["trusted"]
                         cmd = StationSearch(op=op, panel_token="a"*64, **fields)
                         reply = runner.run(sample.g.command(cmd))
@@ -662,6 +671,25 @@ def exercise(scenario, profile, directory):
                     panel.access.configure({"edgpt_game", "edgpt_guidance"})
                     poll(reply)
                     assert guide.target.clipboard == "failed" and app.clipboard().text() == "Keep this"
+                    # The verified port must come from the *new* displayed local
+                    # page, even while QML is propagating the result bindings.
+                    panel.request = request
+                    panel.stations.release()
+                    sample.f.append(sample.f.delivery(111, "Star 2", "Station 2"))
+                    sample.f.plan("apply", **sample.f.draft("111"))
+                    feed(sample.f.page()["flight"])
+                    panel.selectFlightSection("missions")
+                    settle()
+                    click(command, "planDestination")
+                    QTest.qWait(240)
+                    assert panel.stations.filters["origin"] == "Star 2"
+                    assert not panel.stations.external
+                    click(command, "stationGuide")
+                    settle()
+                    click(command, "confirmStation")
+                    settle()
+                    assert guide.target.market_id == str(BIG + 2)
+                    assert sample.f.plan()["current"]["key"] == "111"
                     feed(dict(value, context="other", scope="other"))
                     assert not panel.stations.filters
                 finally:

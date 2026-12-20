@@ -1,0 +1,232 @@
+[
+  {
+    "source": "https://github.com/user-attachments/files/23893141/Journal.2025-12-02T173912.01.zip",
+    "events": [
+      {
+        "event": "FSDJump",
+        "StarSystem": "Shinrarta Dezhra",
+        "SystemAddress": 3932277478106,
+        "StarPos": [
+          55.71875,
+          17.59375,
+          27.15625
+        ]
+      },
+      {
+        "event": "Docked",
+        "StarSystem": "Shinrarta Dezhra",
+        "SystemAddress": 3932277478106,
+        "MarketID": 128666762,
+        "StationName": "Jameson Memorial",
+        "StationType": "Orbis",
+        "LandingPads": {
+          "Small": 17,
+          "Medium": 18,
+          "Large": 9
+        },
+        "DistFromStarLS": 345.373423
+      },
+      {
+        "event": "Undocked",
+        "MarketID": 128666762,
+        "StationName": "Jameson Memorial",
+        "StationType": "Orbis"
+      },
+      {
+        "event": "FSDJump",
+        "StarSystem": "Arque",
+        "SystemAddress": 113573366131,
+        "StarPos": [
+          66.5,
+          38.0625,
+          61.125
+        ]
+      },
+      {
+        "event": "Docked",
+        "StarSystem": "Arque",
+        "SystemAddress": 113573366131,
+        "MarketID": 128679559,
+        "StationName": "Abel Laboratory",
+        "StationType": "CraterPort",
+        "LandingPads": {
+          "Small": 4,
+          "Medium": 4,
+          "Large": 8
+        },
+        "DistFromStarLS": 2381.602451
+      },
+      {
+        "event": "Undocked",
+        "MarketID": 128679559,
+        "StationName": "Abel Laboratory",
+        "StationType": "CraterPort"
+      },
+      {
+        "event": "FSDJump",
+        "StarSystem": "Scorpii Sector CG-X b1-4",
+        "SystemAddress": 9467316020689,
+        "StarPos": [
+          24.625,
+          23.53125,
+          105.75
+        ]
+      },
+      {
+        "event": "FSDJump",
+        "StarSystem": "Giryak",
+        "SystemAddress": 4481899074282,
+        "StarPos": [
+          14.6875,
+          27.65625,
+          108.65625
+        ]
+      },
+      {
+        "event": "Docked",
+        "StarSystem": "Giryak",
+        "SystemAddress": 4481899074282,
+        "MarketID": 128680327,
+        "StationName": "Pater's Memorial",
+        "StationType": "CraterOutpost",
+        "LandingPads": {
+          "Small": 2,
+          "Medium": 3,
+          "Large": 3
+        },
+        "DistFromStarLS": 444.569144
+      },
+      {
+        "event": "Undocked",
+        "MarketID": 128680327,
+        "StationName": "Pater's Memorial",
+        "StationType": "CraterOutpost"
+      },
+      {
+        "event": "FSDJump",
+        "StarSystem": "Laksak",
+        "SystemAddress": 4305444669811,
+        "StarPos": [
+          -21.53125,
+          -6.3125,
+          116.03125
+        ]
+      },
+      {
+        "event": "Docked",
+        "StarSystem": "Laksak",
+        "SystemAddress": 4305444669811,
+        "MarketID": 128676999,
+        "StationName": "Trader's Rest",
+        "StationType": "CraterOutpost",
+        "LandingPads": {
+          "Small": 2,
+          "Medium": 3,
+          "Large": 3
+        },
+        "DistFromStarLS": 199.415186
+      },
+      {
+        "event": "Undocked",
+        "MarketID": 128676999,
+        "StationName": "Trader's Rest",
+        "StationType": "CraterOutpost"
+      }
+    ]
+  },
+  {
+    "source": "https://github.com/user-attachments/files/33913355/Journal.2026-10-24T210945.01.log",
+    "events": [
+      {
+        "event": "FSDJump",
+        "StarSystem": "Crucis Sector NI-T b3-7",
+        "SystemAddress": 16064654091713,
+        "StarPos": [
+          42.625,
+          -19.5625,
+          55.09375
+        ]
+      },
+      {
+        "event": "FSDJump",
+        "StarSystem": "Belanit",
+        "SystemAddress": 2312596621683,
+        "StarPos": [
+          58.09375,
+          3.53125,
+          63.9375
+        ]
+      },
+      {
+        "event": "FSDJump",
+        "StarSystem": "Crucis Sector FW-W c1-25",
+        "SystemAddress": 6955934454498,
+        "StarPos": [
+          66.65625,
+          26.6875,
+          64.34375
+        ]
+      },
+      {
+        "event": "FSDJump",
+        "StarSystem": "Reorte",
+        "SystemAddress": 3107643757282,
+        "StarPos": [
+          75.75,
+          48.75,
+          75.15625
+        ]
+      },
+      {
+        "event": "Docked",
+        "StarSystem": "Reorte",
+        "SystemAddress": 3107643757282,
+        "MarketID": 128160248,
+        "StationName": "Davies High",
+        "StationType": "Orbis",
+        "LandingPads": {
+          "Small": 17,
+          "Medium": 18,
+          "Large": 9
+        },
+        "DistFromStarLS": 373.595565
+      },
+      {
+        "event": "Undocked",
+        "MarketID": 128160248,
+        "StationName": "Davies High",
+        "StationType": "Orbis"
+      },
+      {
+        "event": "FSDJump",
+        "StarSystem": "LTT 5373",
+        "SystemAddress": 1183498375906,
+        "StarPos": [
+          63.03125,
+          11.5625,
+          57.15625
+        ]
+      },
+      {
+        "event": "FSDJump",
+        "StarSystem": "Belanit",
+        "SystemAddress": 2312596621683,
+        "StarPos": [
+          58.09375,
+          3.53125,
+          63.9375
+        ]
+      },
+      {
+        "event": "FSDJump",
+        "StarSystem": "Breggle",
+        "SystemAddress": 22962505665392,
+        "StarPos": [
+          32.53125,
+          -25.15625,
+          42.125
+        ]
+      }
+    ]
+  }
+]

@@ -403,6 +403,8 @@ class Cockpit:
             result["flight"]["science"] = research = science.cockpit(summary, bodies)
             # Status snapshots alone never require a new expedition read.
             result["flight"]["journal_key"] = f"{session['last_seq']}/{c['replay_revision']}"
+            from . import plan_live
+            handled_redirect = plan_live.update(game, db, c, result, cmd, now)
             if cmd.dashboard:
                 result["dashboard"] = self.dashboard(db, base, session, cmd, now, c)
             if (
@@ -410,7 +412,7 @@ class Cockpit:
                 and not result["reset"]
                 and cmd.after >= 0
             ):
-                result["cards"] = self.deadlines(db, base, session, cmd, now)[:12]
+                result["cards"] = (result["cards"] + self.deadlines(db, base, session, cmd, now))[:12]
             if (
                 self.module.state != "running"
                 or cmd.after < 0
@@ -434,6 +436,8 @@ class Cockpit:
                 (*base, session["id"], floor, c["revision"], *ACTIONS, *SECTIONS),
             ).fetchall()
             for row in reversed(rows):
+                if row["action"] == "MissionRedirected" and row["object"] == handled_redirect:
+                    continue
                 if row["action"] == "ScanOrganic":
                     from . import surface
                     change = game.change(db, row)

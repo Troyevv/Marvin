@@ -20,7 +20,7 @@ from marvin.ui.gameplay import Gameplay
 from marvin.ui.preferences import Preferences
 
 
-class Flight(unittest.TestCase):
+class FlightFixture(unittest.TestCase):
     def setUp(self):
         path = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.store = Store(path, "edgpt")
@@ -69,6 +69,30 @@ class Flight(unittest.TestCase):
         )
         return reply
 
+    def plan(self, action="overview", provider=None, **args):
+        from marvin.core.ipc import ActivityRequest
+        from marvin.edgpt.planning import command
+
+        cmd = ActivityRequest(op="edgpt_plan", panel_token="a" * 64, action=action, **args)
+        return command(self.module, cmd, lambda: None, self.clock, provider)
+
+    def draft(self, *selection, operation="start", provider=None):
+        state = self.plan(provider=provider)
+        args = dict(operation=operation, context=state["context"], revision=state["revision"],
+                    selection=list(selection), provider=provider)
+        preview = self.plan("preview", **args)
+        return dict(args, digest=preview["digest"], key=preview["key"])
+
+    @staticmethod
+    def delivery(key, system="A", station="Galileo", **args):
+        return ("MissionAccepted", dict(Name="Mission_Courier", MissionID=key, DestinationSystem=system,
+                                        DestinationStation=station, **args))
+
+    @staticmethod
+    def dock(system="A", address=1, market=7):
+        return ("Docked", dict(StarSystem=system, SystemAddress=address, StationName="Galileo",
+                               StationType="Orbis", MarketID=market))
+
     @staticmethod
     def route_stops(size=8):
         return [
@@ -78,6 +102,8 @@ class Flight(unittest.TestCase):
             for i in range(size)
         ]
 
+
+class Flight(FlightFixture):
     def test_hud_route_repeats_allow_one_fresh_window_per_episode(self):
         from marvin.ui.flight_state import FlightState
 

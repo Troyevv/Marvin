@@ -180,6 +180,18 @@ class CodexConnection(RetryComponent):
     route: CodexRoute
 
 
+class ActivityRequest(RetryComponent):
+    op: Literal["edgpt_plan"]
+    action: Literal["overview", "preview", "apply"]
+    operation: Literal["start", "revise", "pause", "resume", "cancel"] = "start"
+    key: Id | None = None
+    digest: str = Field("", max_length=64)
+    context: str = Field("", max_length=128)
+    pinned: str = Field("", max_length=64)
+    selection: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(default_factory=list, max_length=24)
+    revision: int = Field(0, ge=0)
+
+
 class EngineeringRequest(RetryComponent):
     op: Literal["edgpt_engineering"]
     action: Literal["overview", "options", "detail", "preview", "apply"]
@@ -539,6 +551,7 @@ Command = Annotated[
     | CodexConnection
     | CodexSelection
     | StationSearch
+    | ActivityRequest
     | EngineeringRequest
     | GamingRequest
     | SteamRequest
