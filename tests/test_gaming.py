@@ -135,6 +135,29 @@ class DecoderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "resource_limit"):
             decode(io.BytesIO(save()), p, 0)
 
+    def test_station_queues_are_not_stock(self):
+        profile = load(Path("absent"))[0]["x4"]
+        factory = b"""<component class="production" id="7" macro="refinery">
+            <production state="waitingforresources" cycle="4"><queue ware="metals">
+            <shortage><ware ware="ore" amount="993441"/></shortage></queue></production></component>"""
+        body = gzip.decompress(save()).replace(
+            b'<account id="x"/>', b'<account id="x" amount="18" min="23" max="90"/>' + factory
+        )
+        body = body.replace(b'code="N"/>', b'code="N">' + factory + b"</component>")
+        body = body.replace(
+            b'<fleet name="Fleet 1"/>', b'<orders><failed order="MiningRoutine" time="21.00"/></orders>', 1
+        )
+        rows = decode(io.BytesIO(gzip.compress(body)), profile, 1)["rows"]
+        self.assertEqual(rows["station_budget"], [("P", 18, 23, 90, -5)])
+        self.assertEqual(
+            rows["constraints"], [("P", "7", "metals", "waitingforresources", "shortage", "ore")]
+        )
+        self.assertEqual(
+            rows["production"][0][:7], ("P", "7", "refinery", "metals", None, "waitingforresources", 4)
+        )
+        self.assertEqual(rows["orders"], [("C", "failed", "MiningRoutine", None, "21", None)])
+        self.assertEqual([r[2] for r in rows["cargo"]], [22])
+
     def test_verified_x4_versions(self):
         profile = load(Path("absent"))[0]["x4"]
         previous = decode(io.BytesIO(save(version="800", build="580735")), profile, 1)
@@ -461,7 +484,22 @@ class GamingWire(WireHarness):
             await call("get_source_status", args)
             old = (await call("get_overview", args))["snapshot"]
             self.assertEqual(old["game_elapsed_seconds"], 42)
-            self.assertEqual(len((await call("list_views", args))["views"]), 6)
+            self.assertEqual(
+                {v["view_id"] for v in (await call("list_views", args))["views"]},
+                {
+                    "fleets",
+                    "ships",
+                    "stations",
+                    "finances",
+                    "cargo",
+                    "missions",
+                    "station_budget",
+                    "production",
+                    "constraints",
+                    "trade",
+                    "orders",
+                },
+            )
             query = dict(**args, view_id="ships", limit=1, sort=[dict(field="ship_code", direction="asc")])
             page = await call("query_view", query)
             self.assertEqual(page["items"][0]["cells"][1]["value"], "A")
@@ -766,7 +804,9 @@ def paradox_saves(*, newer=False):
     samples = {
         "eu4": (
             b'EU4txt\ndate=1528.7.1 player="ITA" savegame_version={ first=1 second=29 third=6 forth=0 } '
-            b"campaign_id=alpha countries={ ITA={ treasury=1202.387 manpower=19.491 "
+            b"campaign_id=alpha provinces={-1={name=Rome owner=ITA base_tax=4 base_production=4 base_manpower=3}} "
+            b"countries={ ITA={ treasury=1202.387 manpower=19.491 stability=1 "
+            b"ledger={lastmonthincome=50.419 lastmonthexpense=23.281} "
             b"army={id={type=54 id=11} name=A location=1 regiment={} regiment={}} "
             b"army={id={type=54 id=12} name=B location=1 regiment={}} "
             b"navy={id={type=54 id=13} name=C location=5 ship={}} } } "
@@ -852,6 +892,48 @@ class ParadoxTests(unittest.TestCase):
         self.assertEqual(
             [r[3] for r in self.project("eu5", paradox_saves()["eu5"])["rows"]["wars"]], ["8", "9"]
         )
+
+    def test_colony_identity_and_resource_flows(self):
+        meta = 'version="Corona Borealis v4.6.1" date="2264.06.07" '
+        state = (
+            meta
+            + """
+            player={{country=0}} galaxy={name=alpha}
+            fleet={5={ships={40 41}}} ships={40={fleet=5 hitpoints=95 max_hitpoints=100} 41={fleet=7 hitpoints=88}}
+            country={0={name={key=Test} owned_planets={7 8} fleets_manager={owned_fleets={{fleet=5}}}
+                budget={last_month={income={jobs={food=1.1} trade={food=0.2}}
+                    expenses={ships={food=1.5}} balance={jobs={food=1.1} trade={food=0.2} ships={food=-1.5}}}}}
+                1={budget={last_month={income={trade={food=99}}}}}}
+            colony={7={stability=80 profits={food=-0.2}} 8={stability=55}}
+            planets={planet={7={owner=1} 9={colony=7 owner=0 name={key=Home}} 10={colony=8 owner=1}}}
+            galactic_object={101={name={key=HomeSystem} planet=9} 201={planet=7 planet=10}}
+        """
+        )
+        data = self.project("stellaris", archive(meta=meta, gamestate=state))
+        rows = data["rows"]
+        self.assertEqual(
+            rows["ship_condition"], [("5", "40", None, "95", "100", None, None, None, None, "5")]
+        )
+        self.assertEqual(rows["budget"], [("last_month", "food", "1.3", "1.5", "-0.2")])
+        self.assertEqual(rows["holdings"], [("9", "101", "HomeSystem"), (None, None, None)])
+        self.assertEqual(rows["colonies"][0][:3], ("7", "9", "Home"))
+        self.assertEqual(rows["colony_resources"], [("7", "food", None, None, "-0.2")])
+        self.assertIn(
+            "unresolved_colony", next(v for v in data["views"] if v["view_id"] == "holdings")["limitations"]
+        )
+
+    def test_missing_values_do_not_win_top_queries(self):
+        from marvin.gaming.models import Query
+        from marvin.gaming.paradox.stellaris import Stellaris
+        from marvin.gaming.read import filtered
+
+        view = next(v for v in Stellaris.views if v.view_id == "budget")
+        values = [("last_month", "a", None, None, b) for b in (None, "12", "2", "-1")]
+        for direction, order in [("asc", [3, 2, 1, 0]), ("desc", [1, 2, 3, 0])]:
+            query = Query(
+                source_id="source", view_id="budget", sort=[dict(field="balance", direction=direction)]
+            )
+            self.assertEqual([i for i, _ in filtered(view, values, query)[1]], order)
 
     def test_extended_envelope_and_vacant_slots(self):
         header, body = paradox_saves()["eu5"].split(b"\n", 1)

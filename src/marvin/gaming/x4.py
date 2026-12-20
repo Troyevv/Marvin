@@ -57,7 +57,68 @@ def descriptors():
             field("objective", "Цель"),
             field("tracked", "Отслеживается", "boolean"),
         ),
+        table(
+            "station_budget",
+            "Бюджеты станций",
+            code,
+            credits("balance", "Остаток"),
+            credits("minimum", "Минимум"),
+            credits("maximum", "Максимум"),
+            credits("above_minimum", "Остаток минус минимум"),
+        ),
+        table(
+            "production",
+            "Производственные модули",
+            code,
+            field("module", "Модуль"),
+            field("model", "Модель"),
+            field("product", "Продукт"),
+            field("method", "Метод"),
+            field("state", "Состояние"),
+            field("cycle", "Цикл", "integer"),
+            field("start", "Начало цикла", "decimal", "с игры"),
+            field("end", "Конец цикла", "decimal", "с игры"),
+            field("paused_at", "Пауза", "decimal", "с игры"),
+        ),
+        table(
+            "constraints",
+            "Ограничения очередей",
+            code,
+            field("module", "Модуль"),
+            field("product", "Продукт"),
+            field("state", "Состояние"),
+            field("reason", "Причина"),
+            field("ware", "Товар"),
+        ),
+        table(
+            "trade",
+            "Предложения и резервы станций",
+            code,
+            field("kind", "Тип записи"),
+            field("side", "Сторона станции"),
+            field("ware", "Товар"),
+            field("amount", "Количество", "integer", "ед."),
+            field("price", "Цена", "integer", "ед. цены сейва"),
+        ),
+        table(
+            "orders",
+            "Приказы кораблей и сбои",
+            field("ship_code", "Корабль"),
+            field("kind", "Тип записи"),
+            field("order", "Приказ"),
+            field("state", "Состояние"),
+            field("failed_at", "Время сбоя", "decimal", "с игры"),
+            field("message", "Сообщение игры"),
+        ),
     ]
+
+
+def seconds(value):
+    if value is None:
+        return None
+    if "." in value:
+        value = value.rstrip("0").rstrip(".")
+    return value
 
 
 class Adapter(Projection):
@@ -74,6 +135,39 @@ class Adapter(Projection):
         self.objective = None
         self.codes = set()
         self.missions = set()
+
+    def factory(self, module, path, tag, a):
+        if tag == "production" and path[-2] == "component":
+            module["cycle"] = a
+        elif tag == "queue" and path[-2] == "production":
+            module["queue"] = a
+        elif tag == "ware" and path[-3] == "queue" and path[-2] in ("shortage", "insufficient", "overflow"):
+            self.add(
+                "constraints",
+                module["code"],
+                module["id"],
+                module.get("queue", {}).get("ware"),
+                module.get("cycle", {}).get("state"),
+                path[-2],
+                a.get("ware"),
+            )
+
+    def cycle(self, module):
+        cycle = module.get("cycle", {})
+        queue = module.get("queue", {})
+        if not cycle or not queue:
+            self.partial("production", "cycle_missing")
+        self.add(
+            "production",
+            module["code"],
+            module["id"],
+            module["model"],
+            queue.get("ware"),
+            queue.get("method"),
+            cycle.get("state"),
+            amount(cycle.get("cycle")),
+            *(seconds(cycle.get(k)) for k in ("start", "end", "pause")),
+        )
 
     def version_label(self, value):
         return f"{value[:-2]}.{value[-2:]} · {self.build}"
@@ -115,18 +209,77 @@ class Adapter(Projection):
                     if not code or not a.get("id") or code in self.codes or a["id"] in self.assets:
                         self.partial("stations" if kind == "station" else "ships", "ambiguous_component")
                     else:
-                        asset = dict(code=code, kind=kind, model=a.get("macro"), name=a.get("name"))
+                        asset = dict(
+                            id=a["id"], code=code, kind=kind, model=a.get("macro"), name=a.get("name")
+                        )
                         self.assets[a["id"]] = asset
                         self.codes.add(code)
-            elif self.components and kind in ("storage", "buildstorage"):
+            elif (
+                kind == "production"
+                and self.components
+                and (parent := self.components[-1])
+                and parent["kind"] == "station"
+            ):
+                asset = dict(kind=kind, code=parent["code"], id=a.get("id"), model=a.get("macro"))
+            elif (
+                self.components
+                and kind in ("storage", "buildstorage")
+                and self.components[-1]
+                and self.components[-1]["kind"] != "production"
+            ):
                 asset = self.components[-1]
             self.components.append(asset)
         elif self.components and (asset := self.components[-1]):
-            if tag == "fleet" and path[-2] == "component" and a.get("name"):
+            if asset["kind"] == "production":
+                self.factory(asset, path, tag, a)
+            elif (
+                tag in ("order", "failed")
+                and path[-3:-1] == ["component", "orders"]
+                and asset["kind"] != "station"
+            ):
+                self.add(
+                    "orders",
+                    asset["code"],
+                    tag,
+                    a.get("order"),
+                    a.get("state"),
+                    seconds(a.get("time")),
+                    a.get("message"),
+                )
+            elif asset["kind"] == "station" and (
+                (tag == "trade" and path[-4:-1] == ["trade", "offers", "production"])
+                or (tag == "reservation" and path[-3:-1] == ["trade", "reservations"])
+            ):
+                role = (
+                    "buy"
+                    if a.get("buyer") == asset["id"]
+                    else "sell"
+                    if a.get("seller") == asset["id"]
+                    else None
+                )
+                self.add(
+                    "trade",
+                    asset["code"],
+                    "offer" if tag == "trade" else tag,
+                    role,
+                    a.get("ware"),
+                    amount(a.get("amount")),
+                    amount(a.get("price")),
+                )
+            elif tag == "fleet" and path[-2] == "component" and a.get("name"):
                 asset["fleet"] = a["name"]
             elif tag == "account" and path[-2] == "component":
                 asset["account"] = a.get("id")
                 asset["balance"] = amount(a.get("amount"))
+                if asset["kind"] == "station":
+                    low, high = amount(a.get("min")), amount(a.get("max"))
+                    balance = asset["balance"]
+                    margin = balance - low if low is not None and balance is not None else None
+                    if low is None:
+                        self.partial("station_budget", "missing.station_budget.minimum")
+                    if margin is None:
+                        self.partial("station_budget", "missing.station_budget.above_minimum")
+                    self.add("station_budget", asset["code"], balance, low, high, margin)
             elif tag == "connection" and a.get("connection") in ("commander", "subordinates"):
                 asset["link"] = (a["connection"], a.get("id"), len(path))
             elif tag == "connected" and "link" in asset and asset["link"][2] == len(path) - 1:
@@ -157,7 +310,9 @@ class Adapter(Projection):
 
     def end(self, path, tag):
         if tag == "component":
-            self.components.pop()
+            asset = self.components.pop()
+            if asset and asset["kind"] == "production":
+                self.cycle(asset)
         elif tag == "connection" and self.components and (asset := self.components[-1]):
             if "link" in asset and asset["link"][2] == len(path):
                 asset.pop("link")

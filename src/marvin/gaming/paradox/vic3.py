@@ -1,5 +1,5 @@
 from ..projection import field, table
-from .common import Campaign, database, identifier, number, tag
+from .common import Campaign, database, difference, identifier, number, tag
 from .text import Group, require
 
 
@@ -31,6 +31,41 @@ class Victoria(Campaign):
             field("credit", "Кредитный лимит", "decimal", "£"),
             field("balance", "Баланс", "decimal", "£/нед."),
         ),
+        table(
+            "states",
+            "Инфраструктура штатов",
+            field("id", "Штат"),
+            field("market", "Рынок"),
+            field("capacity", "Инфраструктура", "decimal"),
+            field("usage", "Загрузка", "decimal"),
+            field("spare", "Свободно", "decimal"),
+            field("arable_land", "Пахотные земли", "decimal"),
+        ),
+        table(
+            "industry",
+            "Предприятия штатов игрока",
+            field("id", "Предприятие"),
+            field("state", "Штат"),
+            field("type", "Отрасль"),
+            field("level", "Уровень", "decimal"),
+            field("staffing", "Занятость", "decimal", "ед. сейва"),
+            field("sales", "Продажи", "decimal", "£"),
+            field("inputs", "Сырьё", "decimal", "£"),
+            field("wages", "Зарплаты", "decimal", "£"),
+            field("profit", "Прибыль после резервов", "decimal", "£"),
+            field("reserves", "Резервы", "decimal", "£"),
+            field("wage_subsidies", "Субсидии зарплат", "decimal", "£"),
+            field("balance_subsidies", "Субсидии баланса", "decimal", "£"),
+        ),
+        table(
+            "goods_flows",
+            "Производство и потребление предприятий",
+            field("building", "Предприятие"),
+            field("state", "Штат"),
+            field("flow", "Поток"),
+            field("goods", "Код товара"),
+            field("amount", "Количество", "decimal", "ед."),
+        ),
     )
 
     def selections(self, meta):
@@ -45,7 +80,17 @@ class Victoria(Campaign):
             "market_manager/database/*": ("owner", market),
         }
         self.states, state = database()
-        handlers["states/database/*"] = ("country market", state)
+        handlers["states/database/*"] = (
+            "country market infrastructure infrastructure_usage arable_land",
+            state,
+        )
+        self.buildings, building = database()
+        handlers["building_manager/database/*"] = (
+            "building state level levels staffing active dead goods_sales goods_cost "
+            "salaries profit_after_reserves cash_reserves wage_subsidies balance_subsidies "
+            "input_goods/goods/* output_goods/goods/*",
+            building,
+        )
         return "player_manager/database/*/country previous_played/*/idtype playthrough_id date", handlers
 
     def project(self, meta, root):
@@ -68,6 +113,49 @@ class Victoria(Campaign):
             market = identifier(market)
             owner = self.markets[market].get("owner") if market in self.markets else None
             self.add("market", market, identifier(owner) if owner is not None else None)
+        owned = set()
+        for key, row in self.states.items():
+            if row.get("country") != player:
+                continue
+            owned.add(key)
+            capacity = number(row.get("infrastructure"))
+            usage = number(row.get("infrastructure_usage"))
+            self.add(
+                "states",
+                key,
+                row.get("market"),
+                capacity,
+                usage,
+                difference(capacity, usage),
+                number(row.get("arable_land")),
+            )
+        for key, row in self.buildings.items():
+            state = row.get("state")
+            if state not in owned or row.get("dead") == "yes" or row.get("active") == "no":
+                continue
+            self.add(
+                "industry",
+                key,
+                state,
+                row.get("building"),
+                number(row.get("levels", row.get("level"))),
+                *(
+                    number(row.get(k))
+                    for k in (
+                        "staffing",
+                        "goods_sales",
+                        "goods_cost",
+                        "salaries",
+                        "profit_after_reserves",
+                        "cash_reserves",
+                        "wage_subsidies",
+                        "balance_subsidies",
+                    )
+                ),
+            )
+            for flow in ("input", "output"):
+                for good, amount in row.at(flow + "_goods/goods") or []:
+                    self.add("goods_flows", key, state, flow, identifier(good), number(amount))
         budget = country.get("budget") or Group()
         self.add(
             "budget",

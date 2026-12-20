@@ -27,11 +27,12 @@ FOLDERS = {
     "SavedGames": "4c5c32ff-bb9d-43b0-b5b4-2d72e54eaaa4",
 }
 
-# Only the full digest was stored in acceptance.1013. This bundled profile
-# transition changes just the revision and the tested versions (1.0 -> 1.1).
-PREDECESSORS = {
-    "ac764a60a8a764ca6d579d6e86462165c7b912a8621f7deb80acefe62596268a":
-        "1a5aaa236b003d64bfea00a36ff68f570691e9fdfbd5231f7221f141ce5a02d6",
+# Only full digests were stored in the early X4 builds. Bind them to the
+# unchanged file rules of that profile, independently of later view revisions.
+LEGACY_X4_RULES = "220e96bd508da3080bc0e7a9b3c0430037195d5a8fb0c20db2c92ac299c8df8f"
+LEGACY_X4 = {
+    "ac764a60a8a764ca6d579d6e86462165c7b912a8621f7deb80acefe62596268a",
+    "1a5aaa236b003d64bfea00a36ff68f570691e9fdfbd5231f7221f141ce5a02d6",
 }
 
 
@@ -138,7 +139,10 @@ class Profile(Model):
         return any(
             (len(revision) == 64 and rules == profile.binding.partition(":")[0])
             or stored == profile.fingerprint
-            or stored == PREDECESSORS.get(profile.fingerprint)
+            or (
+                stored in LEGACY_X4
+                and profile.binding.partition(":")[0] == LEGACY_X4_RULES
+            )
             for profile in candidates
         )
 

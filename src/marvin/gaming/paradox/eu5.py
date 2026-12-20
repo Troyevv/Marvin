@@ -1,5 +1,5 @@
 from ..projection import field, table
-from .common import Campaign, identifier, number
+from .common import Campaign, difference, identifier, number
 from .text import Group, require
 
 
@@ -77,6 +77,45 @@ class EuropaV(Campaign):
             field("locations", "Локации", "integer"),
             field("groups", "Группы населения", "integer"),
         ),
+        table(
+            "economy",
+            "Финансы и развитие страны",
+            field("income", "Доход", "decimal", "дукаты"),
+            field("expense", "Расход", "decimal", "дукаты"),
+            field("balance", "Доход минус расход", "decimal", "дукаты"),
+            field("creditworthiness", "Кредитоспособность", "decimal"),
+            field("loan_capacity", "Лимит займов", "decimal", "дукаты"),
+            field("prestige", "Престиж", "decimal"),
+            field("war_exhaustion", "Усталость от войны", "decimal"),
+            field("army_tradition", "Военные традиции", "decimal"),
+            field("research_progress", "Прогресс исследования", "decimal"),
+        ),
+        table(
+            "maintenance",
+            "Содержание за прошлый месяц",
+            field("category", "Статья"),
+            field("amount", "Расход", "decimal", "дукаты"),
+        ),
+        table(
+            "taxes",
+            "Контроль и налоговая база",
+            field("location", "Локация"),
+            field("control", "Контроль", "decimal", "доля"),
+            field("access", "Доступ к рынку", "decimal", "доля"),
+            field("tax", "Налог", "decimal", "дукаты"),
+            field("potential", "Возможный налог", "decimal", "дукаты"),
+            field("gap", "Разница", "decimal", "дукаты"),
+        ),
+        table(
+            "supplies",
+            "Снабжение войск",
+            field("unit", "Соединение"),
+            field("location", "Локация"),
+            field("supply", "Поступление продовольствия", "decimal"),
+            field("consumption", "Потребление", "decimal"),
+            field("storage", "Хранилище", "decimal"),
+            field("attrition", "Истощение", "decimal"),
+        ),
     )
 
     def selections(self, meta):
@@ -85,11 +124,21 @@ class EuropaV(Campaign):
         self.countries = {}
         self.groups = {}
         self.locations = {}
+        self.units = {}
         return "played_country/country countries/tags/*", {
-            "countries/database/*": ("definition currency_data/gold currency_data/stability", self.country),
+            "countries/database/*": (
+                "definition currency_data/gold currency_data/stability currency_data/prestige "
+                "currency_data/war_exhaustion currency_data/army_tradition economy/income economy/expense "
+                "economy/creditworthiness economy/loan_capacity current_research/progress last_month_maintenance/*",
+                self.country,
+            ),
+            "unit_manager/database/*": (
+                "country location food_supply food_consumption food_storage attrition",
+                self.unit,
+            ),
             "population/database/*": ("type size", self.population),
             "locations/locations/*": (
-                "owner market rank raw_material development population/pops/*",
+                "owner market rank raw_material development population/pops/* control market_access tax possible_tax",
                 self.location,
             ),
             "market_manager/database/*": ("center food capacity population", self.market),
@@ -106,7 +155,13 @@ class EuropaV(Campaign):
             row.get("definition"),
             row.at("currency_data/gold"),
             row.at("currency_data/stability"),
+            row,
         )
+
+    @database_record
+    def unit(self, key, row):
+        require(key not in self.units and len(self.units) < 30000, "resource_limit")
+        self.units[key] = row
 
     @database_record
     def population(self, key, row):
@@ -123,6 +178,10 @@ class EuropaV(Campaign):
             row.get("raw_material"),
             row.get("development"),
             tuple(p for _, p in row.at("population/pops") or []),
+            row.get("control"),
+            row.get("market_access"),
+            row.get("tax"),
+            row.get("possible_tax"),
         )
 
     @database_record
@@ -153,15 +212,67 @@ class EuropaV(Campaign):
         names = root.at("countries/tags") or Group()
         tags = dict(names)
         require(len(tags) == len(names))
-        for key, (definition, gold, stability) in self.countries.items():
+        for key, (definition, gold, stability, row) in self.countries.items():
             self.add("countries", key, tags.get(key), definition)
             if key == player:
                 require(tags.get(key), "missing_fields")
                 self.add("country", tags[key], key, number(gold), number(stability))
+                income = number(row.at("economy/income"))
+                expense = number(row.at("economy/expense"))
+                self.add(
+                    "economy",
+                    income,
+                    expense,
+                    difference(income, expense),
+                    *(
+                        number(row.at(k))
+                        for k in (
+                            "economy/creditworthiness",
+                            "economy/loan_capacity",
+                            "currency_data/prestige",
+                            "currency_data/war_exhaustion",
+                            "currency_data/army_tradition",
+                            "current_research/progress",
+                        )
+                    ),
+                )
+                for category, cost in row.get("last_month_maintenance") or []:
+                    self.add("maintenance", category, number(cost))
         require(self.rows["country"], "missing_fields")
-        for key, (owner, market, rank, goods, dev, groups) in self.locations.items():
+        for key, row in self.units.items():
+            if row.get("country") == player:
+                self.add(
+                    "supplies",
+                    key,
+                    row.get("location"),
+                    *(
+                        number(row.get(k))
+                        for k in ("food_supply", "food_consumption", "food_storage", "attrition")
+                    ),
+                )
+        for key, (
+            owner,
+            market,
+            rank,
+            goods,
+            dev,
+            groups,
+            control,
+            access,
+            tax,
+            potential,
+        ) in self.locations.items():
             if owner == player:
                 self.add("locations", key, owner, market, rank, goods, number(dev))
+                self.add(
+                    "taxes",
+                    key,
+                    number(control),
+                    number(access),
+                    number(tax),
+                    number(potential),
+                    difference(potential, tax),
+                )
                 for group in groups:
                     kind, size = self.groups.get(group, (None, None))
                     self.add("population", identifier(group), key, kind, number(size))

@@ -1,5 +1,6 @@
 """Checked cells, campaign identity and overview for the Paradox family."""
 
+from decimal import Decimal, localcontext
 import hashlib
 import re
 
@@ -14,6 +15,14 @@ def number(value):
     if "." in value:
         value = value.rstrip("0").rstrip(".")
     return "0" if value == "-0" else value
+
+
+def difference(left, right):
+    if left is None or right is None:
+        return None
+    with localcontext() as context:
+        context.prec = 40
+        return number(format(Decimal(number(left)) - Decimal(number(right)), "f"))
 
 
 def identifier(value):
@@ -53,6 +62,7 @@ class Campaign(Projection):
     encoding = "utf-8"
     metadata = ""
     views = ()
+    empty_allowed = ()
 
     def __init__(self, profile):
         super().__init__(
@@ -87,7 +97,7 @@ class Campaign(Projection):
         if not key:
             self.partial("campaign", "campaign_id_missing")
         for view in self.views:
-            if view != "campaign" and not self.rows[view]:
+            if view != "campaign" and view not in self.empty_allowed and not self.rows[view]:
                 self.partial(view, "no_records")
         for descriptor, value in metrics:
             if value is None:

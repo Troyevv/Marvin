@@ -448,9 +448,12 @@ ColumnLayout {
                 const reasons = page.dataSet.ref?.limitations || []
                 const notes = []
                 if (page.dataSet.missing_fields?.length)
-                    notes.push("Нет данных для полей «" + page.dataSet.missing_fields.join("», «") + "».")
+                    notes.push("В отдельных записях нет данных для полей «" + page.dataSet.missing_fields.join("», «") + "».")
                 if (page.dataSet.empty_sections?.length)
                     notes.push("Нет записей в разделах «" + page.dataSet.empty_sections.join("», «") + "».")
+                if (reasons.includes("unresolved_ship")) notes.push("У части кораблей не подтверждена принадлежность к флоту.")
+                if (reasons.includes("unresolved_colony")) notes.push("Для части колоний не подтверждена связь с планетой игрока.")
+                if (reasons.includes("cycle_missing")) notes.push("Для части модулей не указан цикл или очередь производства.")
                 if (reasons.includes("wallet_missing")) notes.push("Не указан баланс кошелька.")
                 if (reasons.includes("balance_missing")) notes.push("Не указан баланс счёта станции.")
                 if (reasons.includes("comparison_unavailable")) notes.push("Сравнение кампаний недоступно.")

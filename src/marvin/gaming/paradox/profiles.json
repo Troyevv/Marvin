@@ -1,6 +1,6 @@
 [
   {
-    "schema_version": 1, "game_id": "eu4", "title": "Europa Universalis IV", "version": "1.0",
+    "schema_version": 1, "game_id": "eu4", "title": "Europa Universalis IV", "version": "1.1",
     "app_id": 236850, "binaries": ["eu4.exe"], "folder": "Documents",
     "root": ["Paradox Interactive", "Europa Universalis IV", "save games"], "save_depth": 2, "suffix": ".eu4",
     "temporary": ["tmp", "temp", "partial", "backup"], "decoder": "jomini-v1", "compression": "auto",
@@ -8,7 +8,7 @@
     "projection": "eu4", "records": []
   },
   {
-    "schema_version": 1, "game_id": "eu5", "title": "Europa Universalis V", "version": "1.0",
+    "schema_version": 1, "game_id": "eu5", "title": "Europa Universalis V", "version": "1.1",
     "app_id": 3450310, "binaries": ["eu5.exe"], "binary_folder": "binaries", "folder": "Documents",
     "root": ["Paradox Interactive", "Europa Universalis V", "save games"], "save_depth": 2, "suffix": ".eu5",
     "temporary": ["tmp", "temp", "partial", "backup"], "decoder": "jomini-v1", "compression": "auto",
@@ -16,7 +16,7 @@
     "projection": "eu5", "records": []
   },
   {
-    "schema_version": 1, "game_id": "ck3", "title": "Crusader Kings III", "version": "1.0",
+    "schema_version": 1, "game_id": "ck3", "title": "Crusader Kings III", "version": "1.1",
     "app_id": 1158310, "binaries": ["ck3.exe"], "binary_folder": "binaries", "folder": "Documents",
     "root": ["Paradox Interactive", "Crusader Kings III", "save games"], "save_depth": 2, "suffix": ".ck3",
     "temporary": ["tmp", "temp", "partial", "backup"], "decoder": "jomini-v1", "compression": "auto",
@@ -24,7 +24,7 @@
     "projection": "ck3", "records": []
   },
   {
-    "schema_version": 1, "game_id": "stellaris", "title": "Stellaris", "version": "1.0",
+    "schema_version": 1, "game_id": "stellaris", "title": "Stellaris", "version": "1.1",
     "app_id": 281990, "binaries": ["stellaris.exe"], "folder": "Documents",
     "root": ["Paradox Interactive", "Stellaris", "save games"], "save_depth": 2, "suffix": ".sav",
     "temporary": ["tmp", "temp", "partial", "backup"], "decoder": "jomini-v1", "compression": "auto",
@@ -32,7 +32,7 @@
     "projection": "stellaris", "records": []
   },
   {
-    "schema_version": 1, "game_id": "vic3", "title": "Victoria 3", "version": "1.0",
+    "schema_version": 1, "game_id": "vic3", "title": "Victoria 3", "version": "1.1",
     "app_id": 529340, "binaries": ["victoria3.exe"], "binary_folder": "binaries", "folder": "Documents",
     "root": ["Paradox Interactive", "Victoria 3", "save games"], "save_depth": 2, "suffix": ".v3",
     "temporary": ["tmp", "temp", "partial", "backup"], "decoder": "jomini-v1", "compression": "auto",
@@ -40,7 +40,7 @@
     "projection": "vic3", "records": []
   },
   {
-    "schema_version": 1, "game_id": "hoi4", "title": "Hearts of Iron IV", "version": "1.0",
+    "schema_version": 1, "game_id": "hoi4", "title": "Hearts of Iron IV", "version": "1.1",
     "app_id": 394360, "binaries": ["hoi4.exe"], "folder": "Documents",
     "root": ["Paradox Interactive", "Hearts of Iron IV", "save games"], "save_depth": 2, "suffix": ".hoi4",
     "temporary": ["tmp", "temp", "partial", "backup"], "decoder": "jomini-v1", "compression": "auto",

@@ -160,8 +160,11 @@ def filtered(view, values, query, search=""):
         idx, f = fields.get(sort.field, (None, None))
         if not f or not f.sortable:
             raise ValueError("invalid_argument")
+        # Unknown values never outrank measured values, even in a top-N query.
+        descending = sort.direction == "desc"
         selected.sort(
-            key=lambda pair: (pair[1][idx] is None, typed(f, pair[1][idx])), reverse=sort.direction == "desc"
+            key=lambda pair: ((pair[1][idx] is None) != descending, typed(f, pair[1][idx])),
+            reverse=descending,
         )
     return keys, selected, [fields[k][0] for k in keys]
 

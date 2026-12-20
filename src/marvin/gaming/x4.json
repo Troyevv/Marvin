@@ -1,5 +1,5 @@
 {
-  "schema_version": 1, "game_id": "x4", "title": "X4: Foundations", "version": "1.1",
+  "schema_version": 1, "game_id": "x4", "title": "X4: Foundations", "version": "1.2",
   "app_id": 392160, "binaries": ["X4.exe"], "folder": "Documents",
   "root": ["Egosoft", "X4", "*", "save"], "suffix": ".xml.gz", "save_depth": 1,
   "temporary": ["tmp", "temp", "partial", "backup"],
