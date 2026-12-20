@@ -278,8 +278,15 @@ for line in sys.stdin:
                     value = next(c["value"] for c in cells if c["field_id"] == "yield")
                     code += " / " + str(int(value))
                 answer = code
+                if "урожай" in prompt or "marker 1" in prompt:
+                    assert "```marvin" in prompt
+                    rich = {"version": 1, "blocks": [{"type": "metrics", "items": [
+                        {"label": "Урожай", "value": int(value) if "урожай" in prompt else 42}]}]}
+                    answer += "\n```marvin\n" + json.dumps(rich) + "\n```"
                 event("item/started", dict(address, item={"type":"agentMessage", "id":"msg", "phase":"final_answer"}))
                 event("item/agentMessage/delta", dict(address, itemId="msg", delta=code))
+                if answer != code:
+                    event("item/agentMessage/delta", dict(address, itemId="msg", delta=answer[len(code):]))
                 if scenario == "assistant-wait":
                     continue
             elif set(params["outputSchema"]["required"]) == {"observation"}:

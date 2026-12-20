@@ -35,9 +35,17 @@ Card {
             variant: settings.recording ? "primary" : "normal"
             onClicked: {
                 forceActiveFocus()
-                panel.beginFlightHotkeyCapture()
+                panel.beginFlightHotkeyCapture(true)
             }
             onActiveFocusChanged: if (!activeFocus) panel.cancelFlightHotkeyCapture()
+        }
+        MarvinButton {
+            objectName: "gameAssistantSingle"
+            text: "Только F8"
+            onClicked: {
+                panel.cancelFlightHotkeyCapture()
+                panel.preference("gameAssistantKey", "F8")
+            }
         }
         MarvinButton {
             objectName: "gameAssistantReset"
@@ -53,8 +61,8 @@ Card {
         objectName: "gameAssistantShortcutInfo"
         Layout.fillWidth: true
         readonly property string problem: settings.recording ? panel.flightHotkeyError : gameAssistant.shortcutError
-        text: problem || (settings.recording ? "Нажмите Ctrl или Alt вместе с клавишей. Esc отменяет запись." :
-            "Повторное нажатие отменяет запрос, возвращает скрытый ответ или открывает уточнение.")
+        text: problem || (settings.recording ? "Нажмите F1–F11, F13–F24 или сочетание с Ctrl или Alt. Esc отменяет запись." :
+            "Игра может реагировать на Shift, Ctrl или Alt до вызова строки. Выберите свободную F-клавишу без модификаторов.")
         color: problem ? Theme.amber : Theme.muted
         size: 13
     }

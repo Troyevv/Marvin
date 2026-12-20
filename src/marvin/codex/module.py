@@ -139,14 +139,9 @@ class Codex(Module):
                 async def accepted():
                     turn.transferred()
 
-                def progress(text):
-                    if not turn.stop.is_set():
-                        turn.require_available()
-                        turn.mark("stream", text)
-
                 return await client.run_turn(
                     turn.prompt, effort, authorized, turn.require_available,
-                    progress, accepted, assistant=True, query=turn.query,
+                    turn.progress, accepted, assistant=True, query=turn.query,
                 )
             finally:
                 for operation in (setup, capture):

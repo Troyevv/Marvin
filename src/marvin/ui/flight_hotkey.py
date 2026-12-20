@@ -16,7 +16,7 @@ _NAMES.update({"control": "Ctrl", "return": "Enter", "pgup": "PageUp",
                "pgdown": "PageDown", "ins": "Insert", "del": "Delete", "backtab": "Tab"})
 
 
-def parse_hotkey(value):
+def parse_hotkey(value, *, allow_function=False):
     """Return (modifier mask, virtual key, canonical spelling), or a UI reason."""
     if not isinstance(value, str) or not value.strip():
         raise ValueError("Нажмите сочетание с Ctrl или Alt и основной клавишей.")
@@ -33,7 +33,8 @@ def parse_hotkey(value):
     modifiers, key = names[:-1], names[-1]
     if len(set(modifiers)) != len(modifiers):
         raise ValueError("Каждый модификатор можно указать только один раз.")
-    if not {"Ctrl", "Alt"}.intersection(modifiers):
+    single_function = allow_function and not modifiers and 0x70 <= KEYS[key] <= 0x87
+    if not single_function and not {"Ctrl", "Alt"}.intersection(modifiers):
         raise ValueError("Добавьте Ctrl или Alt: обычные клавиши должны оставаться доступными игре и приложениям.")
     if key == "F12":
         raise ValueError("F12 зарезервирована Windows для отладчика. Выберите другую клавишу.")
@@ -41,8 +42,8 @@ def parse_hotkey(value):
     return sum(MODIFIERS[name] for name in ordered), KEYS[key], "+".join((*ordered, key))
 
 
-def normalize_hotkey(value):
-    return parse_hotkey(value)[2]
+def normalize_hotkey(value, *, allow_function=False):
+    return parse_hotkey(value, allow_function=allow_function)[2]
 
 
 def chord_keys(modifiers, key):

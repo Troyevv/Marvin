@@ -42,7 +42,12 @@ class Preferences(Model):
     gameplayInherit: bool = True
     gameplayHotkey: str = Field("Ctrl+F10", max_length=64)
 
-    @field_validator("gameplayHotkey", "gameAssistantKey")
+    @field_validator("gameAssistantKey")
+    @classmethod
+    def canonical_assistant_hotkey(cls, value):
+        return normalize_hotkey(value, allow_function=True)
+
+    @field_validator("gameplayHotkey")
     @classmethod
     def canonical_gameplay_hotkey(cls, value):
         return normalize_hotkey(value)

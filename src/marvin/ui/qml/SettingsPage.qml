@@ -10,39 +10,27 @@ ColumnLayout {
         Layout.fillWidth: true
         title: "Настройки"
         subtitle: "Подключение, разрешения, окно ответов и хранение данных."
-
     }
-    Flow {
-        Layout.fillWidth: true
-        spacing: 8
-        MarvinButton {
-            objectName: "openOnboarding"
-            text: panel.state.onboarding?.mode === "paused" ? "Продолжить настройку" : "Первоначальная настройка"
-            glyph: "plug"
-            onClicked: shell.go("onboarding")
-        }
-        MarvinButton {
-            objectName: "openAssistantSettings"
-            text: "Горячая клавиша и агент"
-            glyph: "desktop"
-            onClicked: shell.go("settings", "", 6)
-        }
+    MarvinButton {
+        objectName: "openOnboarding"
+        text: panel.state.onboarding?.mode === "paused" ? "Продолжить настройку" : "Первоначальная настройка"
+        glyph: "plug"
+        onClicked: shell.go("onboarding")
     }
     Tabs {
         Layout.fillWidth: true
         compact: settings.width < 820
-        labels: ["Подключение", "Доступ", "Окно ответов", "Данные", "Приложение", "Персонализация", "Игровой ассистент"]
-        icons: ["plug", "shield-check", "desktop", "database", "gear-six","monitor","desktop"]
+        labels: ["Подключение", "Доступ", "Окно ответов", "Данные", "Приложение", "Персонализация"]
+        icons: ["plug", "shield-check", "desktop", "database", "gear-six","monitor"]
         Layout.bottomMargin: settings.width > 820 ? 22 : 28
         selected: shell.settingsTab
-        onPick: index => shell.go("settings", "", index)
+        onPick: index => shell.settingsTab = index
     }
     Loader {
         Layout.fillWidth: true
         Layout.preferredHeight: item ? item.implicitHeight : 0
-        sourceComponent: [connection, access, appearance, storage, application, personalisation, assistantSettings][shell.settingsTab]
+        sourceComponent: [connection, access, appearance, storage, application, personalisation][shell.settingsTab]
     }
-    Component { id: assistantSettings; AssistantSettings {} }
     Component { id: personalisation; Personalisation {} }
     FileDialog {
         id: reportDialog

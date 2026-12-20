@@ -2,12 +2,13 @@
 
 import ctypes
 import os
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QObject, Property, QTimer, QUrl, Signal, Slot, Qt
 from PySide6.QtQml import QQmlComponent
 
-from .flight_hotkey import parse_hotkey
+from .flight_hotkey import chord_keys, parse_hotkey
 from .placement import anchor_point
 
 
@@ -17,9 +18,10 @@ class Shortcut(QAbstractNativeEventFilter):
         self.host = host
         self.identifier = None
         self.active = ""
+        self.pending = None
 
     def install(self, value):
-        modifiers, key, chord = parse_hotkey(value)
+        modifiers, key, chord = parse_hotkey(value, allow_function=True)
         if os.name != "nt" or self.host.panel.app.platformName() != "windows":
             return "Глобальная клавиша доступна в Windows."
         if self.active == chord:
@@ -31,6 +33,7 @@ class Shortcut(QAbstractNativeEventFilter):
         if self.identifier and not api.UnregisterHotKey(None, self.identifier):
             api.UnregisterHotKey(None, new)
             return "Не удалось заменить сочетание. Прежняя клавиша сохранена."
+        self.pending = None
         self.identifier, self.active = new, chord
         return ""
 
@@ -39,7 +42,7 @@ class Shortcut(QAbstractNativeEventFilter):
             from ctypes.wintypes import MSG
             event = MSG.from_address(int(message))
             if event.message == 0x312 and event.wParam == self.identifier:
-                modifiers, key, _ = parse_hotkey(self.active)
+                modifiers, key, _ = parse_hotkey(self.active, allow_function=True)
                 if (event.lParam & 15, (event.lParam >> 16) & 65535) != (modifiers, key):
                     return True, 0
                 panel = self.host.panel
@@ -47,12 +50,31 @@ class Shortcut(QAbstractNativeEventFilter):
                     panel.captureRegisteredFlightHotkey(self.active)
                 elif panel.media_host.capturing:
                     panel.media_host.assign(panel.media_host.capturing, self.active)
-                else:
-                    QTimer.singleShot(0, self.host, self.host.toggle)
+                elif self.pending is None:
+                    # Windows can send modifier DOWN to the game before WM_HOTKEY.
+                    # Let it receive the matching UP before moving focus to Qt.
+                    import win32gui
+                    self.pending = (win32gui.GetForegroundWindow(), chord_keys(modifiers, key), time.monotonic() + 2)
+                    QTimer.singleShot(0, self.host, self.released)
                 return True, 0
         return False, 0
 
+    def released(self):
+        if self.pending is None:
+            return
+        import win32gui
+        from .flight_windows import FlightNative
+        hwnd, keys, deadline = self.pending
+        if hwnd != win32gui.GetForegroundWindow() or time.monotonic() >= deadline:
+            self.pending = None
+        elif FlightNative.down(keys):
+            QTimer.singleShot(16, self.host, self.released)
+        else:
+            self.pending = None
+            self.host.toggle()
+
     def close(self):
+        self.pending = None
         if self.identifier:
             ctypes.windll.user32.UnregisterHotKey(None, self.identifier)
             self.identifier = None
@@ -259,7 +281,7 @@ class AssistantHost(QObject):
             return
         self.running = True
         self.state.update(draft=text, question=text, stage="capture", done=False, sent=False,
-                          text="", details="", contextNote="", stamp="", revision=0)
+                          text="", details="", contextNote="", rich=None, richOnly=False, stamp="", revision=0)
         self.last = None
         self.hidden = self.cancelling = self.submitted = False
         self.changed.emit()
@@ -296,7 +318,8 @@ class AssistantHost(QObject):
         # Sol may have actual answer text before completion. Transport stages are silent.
         if not self.running or (data.get("stage") == "stream" and data.get("text", "").strip()):
             self.last = {key: self.state.get(key) for key in (
-                "stage", "text", "route", "question", "details", "contextNote", "sent", "stamp", "done")}
+                "generation", "stage", "text", "rich", "richOnly", "route", "question",
+                "details", "contextNote", "sent", "stamp", "done")}
             self.last["window"] = self.state["windows"][self.state["index"]]["name"]
             self.changed.emit()
             if not self.hidden and not self.card.isVisible():

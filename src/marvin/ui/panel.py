@@ -182,6 +182,7 @@ class RuntimePanel(QObject):
         self.station_panel = StationPanel(self)
         self.flight_host = None
         self.flight_hotkey_capturing = False
+        self.assistant_key_capture = False
         self.flight_hotkey_capture_error = ""
         self.gameplay = Gameplay(self)
         self.gameplay_detail_section = 0
@@ -2224,7 +2225,9 @@ class RuntimePanel(QObject):
             self.flightHotkeyErrorChanged.emit()
 
     @Slot()
-    def beginFlightHotkeyCapture(self):
+    @Slot(bool)
+    def beginFlightHotkeyCapture(self, assistant=False):
+        self.assistant_key_capture = assistant
         self._flight_capture_error()
         if not self.flight_hotkey_capturing:
             self.flight_hotkey_capturing = True
@@ -2235,6 +2238,7 @@ class RuntimePanel(QObject):
     def cancelFlightHotkeyCapture(self):
         if self.flight_hotkey_capturing:
             self.flight_hotkey_capturing = False
+            self.assistant_key_capture = False
             self.window.removeEventFilter(self)
             self.flightHotkeyCapturingChanged.emit()
 
@@ -2268,7 +2272,8 @@ class RuntimePanel(QObject):
                    Qt.Key.Key_Meta, Qt.Key.Key_AltGr}:
             return ""
         try:
-            value = normalize_hotkey(QKeySequence(key | modifiers).toString(QKeySequence.SequenceFormat.PortableText))
+            chord = QKeySequence(key | modifiers).toString(QKeySequence.SequenceFormat.PortableText)
+            value = normalize_hotkey(chord, allow_function=self.assistant_key_capture)
         except ValueError as exc:
             self._flight_capture_error(str(exc))
             return ""

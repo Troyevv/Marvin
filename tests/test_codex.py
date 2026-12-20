@@ -236,6 +236,9 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(turn.stage, "cancelled" if index == 2 else "done", turn.view())
             self.assertIn("stream", turn.times)
             self.assertEqual(turn.text, "Генерация остановлена" if index == 2 else code)
+            if index == 1:
+                self.assertEqual(turn.view()["rich"]["blocks"][0]["items"][0]["value"], 42)
+                self.assertNotIn("```marvin", str(assistant.history))
             if previous:
                 self.assertIn(previous, (self.root / "assistant-input").read_text(encoding="utf-8"))
             previous = code

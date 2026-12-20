@@ -34,6 +34,10 @@ ColumnLayout {
     function number(v) { return v == null ? "—" : panel.formatNumber(v,6); }
     readonly property bool signedBars: (bars || horizontal) && series.some(s=>s.values.some(v=>v!=null && v<0))
     function valueText(v) { return (signedBars && v>0 ? "+" : "") + number(v) + (v!=null && dataBlock.unit ? " "+dataBlock.unit : ""); }
+    // ToolTip uses AutoText. Keep all model-supplied labels and units inert.
+    function tip(text) {
+        return "<span>" + text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</span>"
+    }
     function tint(c, alpha) { return Qt.rgba(c.r,c.g,c.b,alpha); }
     spacing: 8
     RowLayout {
@@ -226,7 +230,7 @@ ColumnLayout {
             Txt { width:2*ringPlot.r-20; horizontalAlignment:Text.AlignHCenter;size:13;color:Theme.muted;
                 text:ringPlot.chosen<0 ? "Всего" : chart.labels[ringPlot.chosen]; elide:Text.ElideRight; maximumLineCount:1 }
         }
-        ToolTip.visible:ringPlot.chosen>=0;ToolTip.text:ringPlot.chosen<0?"":chart.labels[ringPlot.chosen]+" · "+chart.valueText(ringPlot.weights[ringPlot.chosen])
+        ToolTip.visible:ringPlot.chosen>=0;ToolTip.text:ringPlot.chosen<0?"":chart.tip(chart.labels[ringPlot.chosen]+" · "+chart.valueText(ringPlot.weights[ringPlot.chosen]))
     }
     Repeater {
         model: chart.horizontal ? chart.labels.length : 0
@@ -252,7 +256,7 @@ ColumnLayout {
                     }
                     Txt { text: chart.valueText(line.value); size:chart.textSize-2; horizontalAlignment:Text.AlignRight; Layout.minimumWidth:64 }
                     HoverHandler { id: barHover }
-                    ToolTip.visible: barHover.hovered; ToolTip.text: line.modelData.name+" · "+chart.valueText(line.value)
+                    ToolTip.visible: barHover.hovered; ToolTip.text: chart.tip(line.modelData.name+" · "+chart.valueText(line.value))
                 }
             }
         }

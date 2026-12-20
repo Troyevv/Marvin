@@ -39,6 +39,40 @@ class RichResponseTest(unittest.TestCase):
             lambda: self.now,
         )
 
+    def test_only_tagged_game_visuals_get_extra_transport_space(self):
+        from marvin.codex.app_server import check_output, MAX_TEXT
+        text = "a" * MAX_TEXT
+        wire = text + "\n```marvin\n{}\n```"
+        check_output(wire, True)
+        for value, game in ((wire, False), (text + "a", True), ("a" + wire, True),
+                            (wire + "a" * 16400, True)):
+            with self.assertRaisesRegex(ValueError, "codex_output"):
+                check_output(value, game)
+
+    def test_game_answer_deltas_and_rich_fallback(self):
+        from marvin.desktop.assistant import sol_parts
+        from marvin.ui.formatting import response_blocks
+        summary = "## Маршрут\n\n- **Прыжки**: 2\n- Запас *есть*"
+        data = '{"version":1,"blocks":[{"type":"progress","label":"Запас","value":70}]}'
+        wire = summary + "\n```marvin\n" + data + "\n```"
+        for end in range(len(summary), len(wire) + 1):
+            visible, rich = sol_parts(wire[:end])
+            self.assertEqual(visible.strip(), summary)
+            self.assertIsNone(rich)
+        text, rich = sol_parts(wire, final=True)
+        self.assertEqual(text, summary)
+        self.assertEqual(rich["blocks"][0]["value"], 70)
+        for invalid in (wire[:-3], wire.replace('70', '110'), wire.replace('progress', 'script'),
+                        wire.replace('"version":1', '"version":1,"html":"<img src=x>"')):
+            self.assertEqual(sol_parts(invalid, final=True), (summary, None))
+        prose = summary + "\n\n<img src='file:///sample'><script>bad()</script>\n\n```js\nalert(1)\n```"
+        self.assertEqual(sol_parts(prose, final=True), (prose, None))
+        blocks = response_blocks({}, prose)
+        self.assertEqual([b["type"] for b in blocks], ["heading", "text", "text", "code"])
+        self.assertIn("<strong>", blocks[1]["html"])
+        self.assertNotIn("<img", blocks[2]["html"])
+        self.assertNotIn("<script", blocks[2]["html"])
+
     def test_russian_numbers_across_table_kpis_chart_and_copy(self):
         self.assertEqual(display_number(-12345.75), "−12 345,75")
         self.assertEqual(display_number(-0.0), "0")

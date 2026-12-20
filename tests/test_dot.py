@@ -902,13 +902,19 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(turn.sent)
                 delivery_complete(checks)
                 self.assertTrue(turn.sent)
-                answer = await self.call("dot_answer_request", **auth, answer=f"Ответ {index}")
+                rich = {"version": 1, "blocks": [{"type": "progress", "label": "Запас", "value": 73}]}
+                answer = await self.call("dot_answer_request", **auth, rich_response=rich,
+                                         **({"answer": "Ответ 0"} if not index else {}))
                 self.assertEqual(answer["state"], "answered")
             await asyncio.wait_for(turn.task, 3)
             self.assertIsNone(turn.frame)
             self.assertTrue((await claim()).isError)
             self.assertEqual((await self.call("dot_answer_request", **auth, answer="late"))["code"], "permission_denied")
             self.assertEqual(turn.stage, "done" if index < 2 else "cancelled")
+            if index < 2:
+                self.assertEqual(turn.view()["rich"], rich)
+                self.assertEqual(turn.view()["richOnly"], bool(index))
+                self.assertEqual(turn.text, "Ответ 0" if not index else "Запас: 73%")
         self.window.call.assert_not_called()
         self.assertEqual(desktop.acquire.await_count, 3)
         self.assertEqual(self.store.run(lambda db: db.execute("SELECT COUNT(*) FROM requests").fetchone()[0]), 0)

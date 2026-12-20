@@ -133,6 +133,19 @@ ERRORS = {
 }
 
 
+def check_output(text, assistant):
+    if len(text) <= MAX_TEXT:
+        return
+    if assistant and len(text) <= MAX_TEXT + 16384 + 32:
+        # Only the tagged RichResponse tail gets extra transport space.
+        # The schema checks its own serialized byte budget at completion.
+        from marvin.desktop.assistant import RICH_FENCE
+        match = RICH_FENCE.search(text)
+        if match and len(text[:match.start()].rstrip()) <= MAX_TEXT:
+            return
+    raise ValueError("codex_output")
+
+
 def rpc_error(error):
     if error.get("code") in (-32600, -32602):
         return "codex_rpc_argument"
@@ -1020,8 +1033,7 @@ class AppServer:
                 if item_id != data["itemId"]:
                     item_id, partial = data["itemId"], ""
                 partial += data["delta"]
-                if len(partial) > MAX_TEXT:
-                    raise ValueError("codex_output")
+                check_output(partial, assistant)
                 progress(partial)
             elif method == "item/completed" and data["item"]["type"] == "agentMessage":
                 if assistant and (data["item"].get("phase") not in (None, "final_answer")
@@ -1030,8 +1042,7 @@ class AppServer:
                 if data["item"].get("phase") == "commentary":
                     continue
                 final = data["item"]["text"]
-                if len(final) > MAX_TEXT:
-                    raise ValueError("codex_output")
+                check_output(final, assistant)
             elif method == "error":
                 raise ValueError(rpc_error(data["error"]))
             elif method == "turn/completed":

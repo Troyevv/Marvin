@@ -315,7 +315,8 @@ class FlightNative(QAbstractNativeEventFilter):
                 if any(win32api.GetKeyState(vk) & 0x8000 for vk in (0x5B, 0x5C)):
                     names.append("Win")
                 try:
-                    _, _, candidate = parse_hotkey("+".join((*names, key)))
+                    _, _, candidate = parse_hotkey("+".join((*names, key)),
+                                                   allow_function=getattr(self.host.panel, "assistant_key_capture", False))
                 except ValueError:
                     return False
                 self.host.panel.captureRegisteredFlightHotkey(candidate)

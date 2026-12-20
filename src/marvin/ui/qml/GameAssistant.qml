@@ -29,7 +29,7 @@ Window {
     property real fade: 1
     width: editing ? 664 : 407
     height: Math.min(availableHeight, editing ? barHeight + (notice ? warning.implicitHeight+12 : 0)
-                                              : Math.ceil(header.height + content.implicitHeight + 2*pad + 6*unit))
+                                              : Math.ceil(scroll.y + scroll.naturalHeight + 15*unit))
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | (editing ? 0 : Qt.WindowDoesNotAcceptFocus)
     color: "transparent"
     title: "Игровой ассистент"
@@ -38,7 +38,7 @@ Window {
         leave.stop()
         if (!visible) return
         expanded = false
-        scroll.contentItem.contentY = 0
+        scroll.contentY = 0
         fade = 1
         reveal = motion ? 0 : 1
         if (motion) enter.start()
@@ -378,42 +378,26 @@ Window {
                 onClicked: gameAssistant.hide()
             }
         }
-        ScrollView {
+        RichBody {
             id: scroll
+            objectName: "gameResponse"
             visible: !host.editing
             x: host.pad
             y: header.y+header.height+Math.round(9*host.unit)
             width: parent.width-2*x
             height: Math.max(1,parent.height-y-Math.round(15*host.unit))
-            contentWidth: availableWidth
-            contentHeight: content.implicitHeight
-            clip: true
             opacity: Math.max(0,host.reveal*2-1)
-            Column {
-                id: content
-                width: scroll.availableWidth-6
-                spacing: 10
-                Copy {
-                    objectName: "gameResponse"
-                    width: parent.width
-                    text: host.v.text || ""
-                    font.pixelSize: Math.round(17*host.unit)
-                    font.letterSpacing: -.19
-                    lineHeight: 1.28
-                }
-                Copy {
-                    visible: !!text
-                    width: parent.width; color: "#ffd397"; font.pixelSize: Math.round(13*host.unit)
-                    text: host.v.contextNote || ""
-                }
-                Copy {
-                    visible: host.expanded
-                    width: parent.width; color: "#ccdaeb"; font.pixelSize: Math.round(13*host.unit)
-                    text: [host.v.question,host.v.window,
-                           host.v.sent && host.v.stamp ? "Кадр передан · " + new Date(host.v.stamp).toLocaleTimeString(Qt.locale(),"HH:mm:ss") : "",
-                           host.v.details].filter(Boolean).join("\n")
-                }
-            }
+            typeface: host.typeface
+            textSize: Math.round(17*host.unit)
+            compact: true
+            allowLinks: false
+            includeMarkdown: true
+            messageKey: host.v.generation || ""
+            rich: host.editing ? ({}) : host.v.rich || ({})
+            markdown: host.editing || host.v.richOnly ? "" : host.v.text || ""
+            streamDetail: [host.v.contextNote, host.expanded ? [host.v.question,host.v.window,
+                host.v.sent && host.v.stamp ? "Кадр передан · " + new Date(host.v.stamp).toLocaleTimeString(Qt.locale(),"HH:mm:ss") : "",
+                host.v.details].filter(Boolean).join("\n") : ""].filter(Boolean).join("\n")
         }
     }
 }

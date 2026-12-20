@@ -82,7 +82,11 @@ def dot_peer(port):
             cells = page["structuredContent"]["data"]["items"][0]["cells"]
             value = next(c["value"] for c in cells if c["field_id"] == "yield")
             code += " / " + str(int(value))
-        invoke("dot_answer_request", **auth, answer=code)
+        extra = {}
+        if follow:
+            extra["rich_response"] = {"version": 1, "blocks": [
+                {"type": "metrics", "items": [{"label": "Урожай", "value": int(value), "unit": "т"}]}]}
+        invoke("dot_answer_request", **auth, answer=code, **extra)
         return 202, b""
 
     original = Assistant.recipient
@@ -108,16 +112,15 @@ def run(panel, out, spin, wait, call, remote, click):
     import win32gui
 
     from PySide6.QtTest import QTest
-    from PySide6.QtCore import QObject
+    from PySide6.QtCore import QObject, QEvent
     from marvin.ui.preferences import Preferences
 
     host, center = panel.game_assistant, panel.window
     assert host.shortcut.active == "Ctrl+Shift+F8", host.error
     center.show()
-    center.go("settings", "", 0)
+    center.go("modules", "gaming", 0)
     wait(center.isExposed)
     click(center, "openAssistantSettings")
-    wait(lambda: center.property("settingsTab") == 6)
     click(center, "gameAssistantRoute-dot")
     click(center, "gameAssistantShortcut")
     assert panel.flightHotkeyCapturing
@@ -132,7 +135,9 @@ def run(panel, out, spin, wait, call, remote, click):
         saved = Preferences.model_validate_json(panel.prefs_path.read_bytes())
         return saved.gameAssistantKey == "Ctrl+Shift+F7" and saved.gameAssistantRoute == "dot"
     wait(persisted)
-    print("G11 settings: shortcut, registration conflict and default agent persisted", flush=True)
+    click(center, "gameAssistantSingle")
+    assert host.shortcut.active == panel.prefs.gameAssistantKey == "F8", host.error
+    print("G11 Gaming: shortcut, registration conflict, saved default and single F8", flush=True)
     center.go("overview", "", 0)
     panel.consent.setColor(QColor("#13f7a1"))
     panel.grant("desktop_capture", True)
@@ -388,6 +393,42 @@ def run(panel, out, spin, wait, call, remote, click):
         return data.get("latest_snapshot") and data["freshness"] == "latest_known"
 
     wait(imported)
+
+    class GameKeys(QObject):
+        def eventFilter(self, watched, event):
+            if event.type() == QEvent.Type.KeyPress:
+                pressed.append(event.key())
+            return False
+
+    pressed = []
+    observer = GameKeys()
+    panel.fixture.installEventFilter(observer)
+    # A modifier may already have reached the game. Keep focus there
+    # until release, even if the primary key was released first.
+    panel.preference("gameAssistantKey", "Ctrl+Shift+F7")
+    assert host.shortcut.active == "Ctrl+Shift+F7"
+    focus_fixture()
+    held = []
+    try:
+        for key in (win32con.VK_CONTROL, win32con.VK_SHIFT, win32con.VK_F7):
+            win32api.keybd_event(key, 0, 0, 0)
+            held.append(key)
+        wait(lambda: host.shortcut.pending is not None, 1)
+        win32api.keybd_event(held.pop(), 0, win32con.KEYEVENTF_KEYUP, 0)
+        spin(0.06)
+        assert host.shortcut.pending and win32gui.GetForegroundWindow() == hwnd
+        assert Qt.Key.Key_Shift in pressed and Qt.Key.Key_F7 not in pressed, pressed
+    finally:
+        for key in reversed(held):
+            win32api.keybd_event(key, 0, win32con.KEYEVENTF_KEYUP, 0)
+    wait(lambda: host.composer and host.composer.isActive())
+    assert not any(win32api.GetAsyncKeyState(k) & 0x8000 for k in held)
+    host.hide()
+    wait(lambda: not host.composer.isVisible() and not host.closing)
+    panel.preference("gameAssistantKey", "F8")
+    assert host.shortcut.active == "F8"
+    print("G11 chord: Shift delivered, F7 reserved, focus moved after release", flush=True)
+
     for route, theme in (("codex", "marvin"), ("dot", "covas")):
         panel.preference("assistant", theme)
         for index in range(2):
@@ -403,13 +444,20 @@ def run(panel, out, spin, wait, call, remote, click):
                     host.toggle()
                     wait(host.card.isVisible)
                     assert not host.card.isActive() and win32gui.GetForegroundWindow() == hwnd
-                chord = [win32con.VK_CONTROL, win32con.VK_SHIFT, win32con.VK_F7]
-                for key in chord:
-                    win32api.keybd_event(key, 0, 0, 0)
-                for key in reversed(chord):
-                    win32api.keybd_event(key, 0, win32con.KEYEVENTF_KEYUP, 0)
+                pressed.clear()
+                win32api.keybd_event(win32con.VK_F8, 0, 0, 0)
+                try:
+                    wait(lambda: host.shortcut.pending is not None, 1)
+                    assert win32gui.GetForegroundWindow() == hwnd
+                finally:
+                    win32api.keybd_event(win32con.VK_F8, 0, win32con.KEYEVENTF_KEYUP, 0)
             wait(lambda: host.composer and host.composer.isVisible() and host.composer.isActive())
             assert host.target() == wid
+            if not index:
+                assert Qt.Key.Key_F8 not in pressed and Qt.Key.Key_Shift not in pressed, pressed
+                assert not any(win32api.GetAsyncKeyState(k) & 0x8000 for k in
+                               (win32con.VK_F8, win32con.VK_SHIFT, win32con.VK_CONTROL))
+                assert host.shortcut.pending is None
             if route == "codex" and not index:
                 assert host.state["route"] == "dot"  # New conversation uses the saved default.
             host.select(host.state["index"], route)
@@ -448,13 +496,20 @@ def run(panel, out, spin, wait, call, remote, click):
             assert host.card.isVisible() and not host.card.isActive()
             expected = marker + (f" / {amount}" if index else "")
             assert host.state["text"] == expected
-            assert host.card.findChild(QObject, "gameResponse").property("text") == expected
+            assert host.card.findChild(QObject, "gameResponse").property("markdown") == expected
+            from control_center_capture import visual_item
+            assert expected in visual_item(host.card, "responseText-0").property("text")
+            if index:
+                assert host.state["rich"]["blocks"][0]["items"][0]["value"] == amount
+                assert visual_item(host.card, "responseBlock-1").isVisible()
+                print("G11", route, "MCP value rendered as a metric", flush=True)
             elapsed = round(1000 * (time.monotonic()-start))
             measurements.append(dict(provider=route, question=index, elapsed_ms=elapsed, focus_ms=released, verified=True))
             print("G11", route, index, "marker verified in", elapsed, "ms, focus", released, "ms", flush=True)
             if index:
                 host.hide()
                 wait(lambda: not host.card.isVisible())
+    panel.fixture.removeEventFilter(observer)
     gaming("revoke", source_id=source)
     panel.grant("gaming_read", False)
     # A different window from the same PID covers every pixel of the selected one.
