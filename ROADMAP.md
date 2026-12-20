@@ -10,7 +10,7 @@
 
 [#267](https://github.com/Troyevv/Marvin/issues/267) · Общая инфраструктура и X4 из [#268](https://github.com/Troyevv/Marvin/issues/268) вошли в основную ветку через [PR #288](https://github.com/Troyevv/Marvin/pull/288). [Проверки G01–G08](docs/integration/Marvin-Gaming/IMPLEMENTATION.md) описывают приёмку установленной версии. [#270](https://github.com/Troyevv/Marvin/issues/270) поставляет Paradox отдельным [PR #294](https://github.com/Troyevv/Marvin/pull/294).
 
-[#271](https://github.com/Troyevv/Marvin/issues/271) · Универсальный игровой ассистент Windows с нативным оверлеем, запросом по горячей клавише и однократным захватом при отправке. Gaming и EDGPT добавляют контекст при наличии. Подготовка ассистента независима от поставки Paradox. [ТЗ и G11](docs/integration/Marvin-Gaming/PR-04-Visual.md) · [Архитектура](docs/integration/Marvin-Gaming/ASSISTANT-ARCHITECTURE.md) · [Интерактивный прототип](docs/design/gaming/assistant.html)
+[#271](https://github.com/Troyevv/Marvin/issues/271) · Универсальный игровой ассистент Windows с нативным оверлеем, маршрутом Codex Sol или Dot и одним кадром при каждом запросе. Enter в строке является согласием на захват и отправку. Расширенные представления Gaming и EDGPT добавляют контекст при наличии. Подготовка ассистента независима от поставки Paradox. [ТЗ и G11](docs/integration/Marvin-Gaming/PR-04-Visual.md) · [Архитектура](docs/integration/Marvin-Gaming/ASSISTANT-ARCHITECTURE.md) · [Интерактивный прототип](docs/design/gaming/assistant.html)
 
 RimWorld [#269](https://github.com/Troyevv/Marvin/issues/269) исключён из дальнейшего плана. Критерий G09 снят с активной дорожной карты.
 
