@@ -225,7 +225,29 @@ class Surface(unittest.IsolatedAsyncioTestCase):
         fix(f, 535.5)
         self.assertEqual(self.body()["separation"]["nearest_m"], 533)
 
-    def test_scan_with_sparse_status_uses_matching_journal_position(self):
+    def test_same_time_codex_entry_cannot_move_sample_across_threshold(self):
+        f = self.f
+        stamp = (f.clock + timedelta(seconds=2)).isoformat()
+        fix(f, 0, timestamp=stamp)
+        scan = event("Log")
+        entry = dict(SystemAddress=1, BodyID=2, Name=scan[1]["Variant"],
+                     Latitude=0, Longitude=math.degrees(3 / 1000000))
+        f.append(("CodexEntry", entry), scan)
+        initial = self.body()["separation"]["nearest_m"]
+        fix(f, 501.5)
+        packet = f.page()["flight"]["exobiology"]
+        self.assertEqual((initial, packet["nearest_m"], packet["ready"], packet["remaining_m"]),
+                         (0, 501, True, 0))
+
+    def test_codex_entry_alone_cannot_locate_sample(self):
+        f = self.f
+        scan = event("Log")
+        entry = dict(SystemAddress=1, BodyID=2, Name=scan[1]["Variant"], Latitude=0, Longitude=0)
+        f.append(("CodexEntry", entry), scan)
+        fix(f, 501.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+        self.assertEqual(self.body()["separation"], {"reason": "missing_sample_position"})
+
+    def test_scan_with_sparse_status_prefers_nearest_fix_over_matching_codex(self):
         f = self.f
         fix(f, 0)
         f.clock += timedelta(seconds=8)
@@ -234,12 +256,12 @@ class Surface(unittest.IsolatedAsyncioTestCase):
                      Latitude=0, Longitude=math.degrees(5 / 1000000))
         f.append(("CodexEntry", entry), scan)
         f.clock += timedelta(seconds=6)
-        fix(f, 14.5)
-        self.assertEqual(self.body()["separation"]["nearest_m"], 9)
+        fix(f, 14)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 0)
         fix(f, 535.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
-        self.assertEqual(self.body()["separation"]["nearest_m"], 530)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 521)
         rebuild(f.store)
-        self.assertEqual(self.body()["separation"]["nearest_m"], 530)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 521)
 
     def test_sparse_status_without_matching_codex_uses_nearest_fix(self):
         f = self.f

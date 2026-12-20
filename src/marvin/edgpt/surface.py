@@ -56,25 +56,11 @@ def position(row, body, *, foot):
     return coordinates(data, radius)
 
 
-def anchor(db, sample, body, revision, radius):
+def anchor(db, sample, body, revision):
+    """Locate the sampler from player fixes. CodexEntry describes a discovery."""
     stamp = moment(sample["source_time"])
     if not stamp:
         return
-    # Elite can record the exact discovery in Journal while Status.json
-    # remains unchanged throughout the scan.
-    variant = text(json.loads(sample["details"]).get("Variant"))
-    if variant:
-        for row in db.execute(
-            """SELECT raw FROM observations WHERE source=? AND event='CodexEntry'
-            AND source_time=? AND kind='event' AND session=? AND seq<=?""",
-            (sample["source"], sample["source_time"], sample["session"], revision),
-        ):
-            entry = json.loads(row["raw"])
-            if (entry.get("Name") == variant and body_id(entry.get("BodyID")) == body["body_id"]
-                    and uid(entry.get("SystemAddress")) == body["system_address"]):
-                point = coordinates(entry, radius)
-                if point:
-                    return point
 
     # Walk outwards from the scan using two index seeks. A long flight
     # before the first on-foot fix must not be re-read for every HUD frame.
@@ -125,7 +111,7 @@ def measure(db, body, samples, revision, now, *, continuous_seq=None):
     here = same_session(db, row, last) and position(row, body, foot=False)
     if not here:
         return row, "invalid_status", []
-    points = [anchor(db, s, body, revision, here[2]) for s in samples]
+    points = [anchor(db, s, body, revision) for s in samples]
     if not all(points) or len(set(p[:2] for p in points)) < len(points):
         return row, "missing_sample_position", []
     if not all(math.isclose(p[2], here[2], rel_tol=0.0001) for p in points):
