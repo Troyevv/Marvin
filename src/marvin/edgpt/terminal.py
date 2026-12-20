@@ -258,6 +258,7 @@ def page(module, db, control, session, context, cmd):
 def current_reading(module, db, control, status_seq=None):
     from datetime import UTC, datetime
     from .live import current_session
+    from .status_watch import confirmed_status
 
     directory, session = current_session(module, db, control)
     if not session or session["closed"] or control["target"] is not None:
@@ -267,41 +268,22 @@ def current_reading(module, db, control, status_seq=None):
     if not module.game.session_live(ctx, {"game_running": True}):
         return None
     context = digest([directory, scope, session["id"]])
-    # A heartbeat certifies the source, never a new position. Require an
-    # uninterrupted series of successful reads and a single live process.
-    c, before = module.collector, module.last_field
+    c = module.collector
     process = getattr(module, "game_process", None)
-    checked = c.checked_ns if c and c.continuous_seq and process is not None else 0
-    if checked and not process.is_running():
+    if process is not None and not process.is_running():
+        if c:
+            c.continuous_seq = None
         return None
-    if checked and (time.monotonic_ns() - checked > 5_000_000_000 or c.directory_error):
-        checked = 0
-    same = (checked and before and before.get("checked_ns") and before["context"] == context
-            and before["observation_seq"] == str(c.continuous_seq)
-            and before["quality"] in ("fresh", "held", "unknown_threshold")
-            and 0 <= checked - int(before["checked_ns"]) <= 5_000_000_000)
-    if same and not status_seq:
-        # Even with a resident game process, removal of the session journal
-        # invalidates continuity. Use the actual source file, never a UI path.
-        from .status_watch import stamp
-        journal = db.execute("SELECT filename FROM observations WHERE seq=?",
-                             (session["last_seq"],)).fetchone()
-        if not journal or not journal[0] or not stamp(c.directory / journal[0]):
-            same = False
-            checked = 0
+    seq = confirmed_status(c, db, session, immediate=bool(status_seq)) if process is not None else None
     now = datetime.now(UTC)
-    packet = live(module.game, db, control, session, context, now, status_seq,
-                  c.continuous_seq if same else None)
+    packet = live(module.game, db, control, session, context, now, status_seq, seq)
     if packet and packet["quality"] in ("fresh", "unknown_threshold") and c:
         packet["position_changed_at"] = c.moved_at
-        if checked and packet["observation_seq"] == str(c.continuous_seq):
-            if same and (before["cycle_id"], before["scope_key"], before["count"]) != (
-                    packet["cycle_id"], packet["scope_key"], packet["count"]):
-                return live(module.game, db, control, session, context, now, status_seq)
-            packet["checked_ns"] = str(checked)
-            if same and packet["quality"] == "fresh" and (
+        if seq and packet["observation_seq"] == str(seq):
+            packet["checked_ns"] = str(c.checked_ns)
+            if packet["quality"] == "fresh" and (
                     (now - datetime.fromisoformat(packet["source_time"])).total_seconds() > 5
-                    or checked - c.received_ns > 5_000_000_000):
+                    or c.checked_ns - c.received_ns > 5_000_000_000):
                 packet["quality"] = "held"
     return packet
 
@@ -341,7 +323,7 @@ def deliver(module, packet, *, wait=True):
     before = module.last_field
     if before and packet and (before["scope_key"], before["cycle_id"]) == (packet["scope_key"], packet["cycle_id"]):
         packet["last_known"] = before["last_known"]
-    if packet and packet["quality"] in ("fresh", "unknown_threshold"):
+    if packet and packet["quality"] in ("fresh", "held", "unknown_threshold"):
         packet["last_known"] = dict(value=packet["nearest_m"], utc=packet["source_time"])
     if before and packet and before.get("checked_ns") and packet.get("checked_ns"):
         # A stopped player needs only the independent watchdog heartbeat.

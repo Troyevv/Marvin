@@ -15,6 +15,19 @@ def stamp(path):
         return None
 
 
+def confirmed_status(collector, db, session, *, immediate=False):
+    """The watchdog covers successful source reads, not time since movement."""
+    if (not collector or not collector.continuous_seq or collector.directory_error
+            or time.monotonic_ns() - collector.checked_ns > 5_000_000_000):
+        return None
+    if not immediate:
+        journal = db.execute("SELECT filename FROM observations WHERE seq=?",
+                             (session["last_seq"],)).fetchone()
+        if not journal or not journal[0] or not stamp(collector.directory / journal[0]):
+            return None
+    return collector.continuous_seq
+
+
 class StatusWatch:
     """One outstanding directory read. Reconcile normally even if notifications fail."""
 

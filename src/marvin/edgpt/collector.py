@@ -156,7 +156,9 @@ def sidecar(db, source, path, collector=None, retry_partial=False):
     if path.name == "Status.json":
         if collector is not None:
             checked = time.monotonic_ns()
-            if status != "ok" or collector.status_stamp != stamp or checked - collector.checked_ns > 5_000_000_000:
+            # A slow check expires the HUD watchdog until the next successful
+            # read. It does not change the identity of an intact source.
+            if status != "ok" or collector.status_stamp != stamp:
                 collector.continuous_seq = None
             if status == "ok" and latest is not None and (not old or old["latest"] != latest):
                 collector.continuous_seq = latest

@@ -225,6 +225,75 @@ class Surface(unittest.IsolatedAsyncioTestCase):
         fix(f, 535.5)
         self.assertEqual(self.body()["separation"]["nearest_m"], 533)
 
+    def test_scan_with_sparse_status_uses_matching_journal_position(self):
+        f = self.f
+        fix(f, 0)
+        f.clock += timedelta(seconds=8)
+        scan = event("Log")
+        entry = dict(SystemAddress=1, BodyID=2, Name=scan[1]["Variant"],
+                     Latitude=0, Longitude=math.degrees(5 / 1000000))
+        f.append(("CodexEntry", entry), scan)
+        f.clock += timedelta(seconds=6)
+        fix(f, 14.5)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 9)
+        fix(f, 535.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 530)
+        rebuild(f.store)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 530)
+
+    def test_sparse_status_without_matching_codex_uses_nearest_fix(self):
+        f = self.f
+        fix(f, 0)
+        f.clock += timedelta(seconds=8)
+        scan = event("Log")
+        entry = dict(SystemAddress=1, BodyID=2, Name=scan[1]["Variant"],
+                     Latitude=0, Longitude=math.degrees(5 / 1000000))
+        wrong = (dict(BodyID=3), dict(SystemAddress=2), dict(Name="other"), dict(Latitude=91))
+        f.append(*[("CodexEntry", entry | change) for change in wrong], scan)
+        f.clock += timedelta(seconds=6)
+        fix(f, 14)
+        fix(f, 535.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+        self.assertEqual(self.body()["separation"]["nearest_m"], 521)
+
+    def test_first_field_can_start_while_stationary_and_survive_second_scan(self):
+        from datetime import datetime
+        from unittest.mock import Mock, patch
+        from marvin.edgpt.terminal import publish
+
+        f = self.f
+        m = f.module
+        m.game_process, m.flight_feed = Mock(), Mock()
+        m.collector, m.last_field = f.collector, None
+        fix(f, 0)
+        first = f.clock.isoformat()
+        f.clock += timedelta(seconds=20)
+        f.append(event("Log"))
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return f.clock
+
+        with patch("datetime.datetime", Clock):
+            publish(m)
+            self.assertEqual(m.last_field["nearest_m"], 0)
+            self.assertEqual(m.last_field["source_time"], first)
+            # The next on-foot observation is at the next sampling site.
+            f.clock += timedelta(minutes=2)
+            fix(f, 535.5)
+            publish(m)
+            self.assertEqual(m.last_field["nearest_m"], 535)
+            f.clock += timedelta(seconds=78)
+            f.scan()
+            publish(m)
+            self.assertEqual((m.last_field["quality"], m.last_field["nearest_m"]), ("held", 535))
+            f.append(event("Sample"))
+            publish(m)
+            self.assertEqual([p["metres"] for p in m.last_field["distances_m"]], [535, 0])
+            fix(f, 545.75, Flags=(1 << 21) | (1 << 26), Flags2=0)
+            publish(m)
+            self.assertEqual(m.last_field["nearest_m"], 10)
+
     def test_nearest_eligible_fix_ignores_invalid_and_other_body(self):
         f = self.f
         fix(f, 0)
@@ -683,6 +752,37 @@ class TerminalPages(unittest.TestCase):
             self.assertEqual(path.read_bytes(), current)
             self.assertEqual(reader.read(), previous)
             self.assertFalse(temp.exists())
+
+    def test_science_and_hud_hold_the_same_fix_only_while_confirmed(self):
+        from datetime import UTC, datetime
+        from unittest.mock import Mock
+        from marvin.core.modules import EventBus
+        from marvin.edgpt.module import EDGPT
+        from marvin.edgpt.terminal import publish
+
+        f = self.f
+        m = EDGPT(f.store, EventBus(), f.logs)
+        m.game_running, m.game_process = True, Mock()
+        m.collector, m.flight_feed = f.collector, Mock()
+        f.clock = datetime.now(UTC) - timedelta(minutes=2)
+        fix(f, 0, "Log")
+        fix(f, 535.5, Flags=(1 << 21) | (1 << 26), Flags2=0)
+
+        def verify(expected):
+            publish(m)
+            page = m.queries.page("exploration", "", None, 10, view="science")
+            body = next(r["value"] for r in page["rows"] if r["key"] == "2")
+            self.assertEqual(body["separation"].get("nearest_m"), expected)
+            self.assertEqual(m.last_field["nearest_m"], expected)
+
+        verify(535)
+        f.collector.checked_ns -= 10_000_000_000
+        verify(None)
+        f.scan()
+        verify(535)
+        m.source.unlink()
+        f.scan()
+        verify(None)
 
     def test_inflight_status_read_does_not_block_game_deletion(self):
         from marvin.edgpt.collector import open_snapshot

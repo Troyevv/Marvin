@@ -1,8 +1,9 @@
 """Project the current sampler from ordered Journal evidence, never saved UI state."""
 
+import heapq
 import json
 import math
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from .atlas import body_id
 from .edexo import article, habitat, identify
@@ -18,7 +19,7 @@ def moment(raw):
         pass
 
 
-def position(db, row, sample, body, *, foot):
+def same_session(db, row, sample):
     # Status has no commander. Reject a snapshot unless its adjacent journal
     # context matches the raw session, world, FID and save of the organic event.
     prior = db.execute(
@@ -26,8 +27,17 @@ def position(db, row, sample, body, *, foot):
         WHERE source=? AND kind='event' AND seq<=? ORDER BY seq DESC LIMIT 1""",
         (sample["source"], row["seq"]),
     ).fetchone()
-    if not prior or not prior["session"] or any(prior[k] != sample[k] for k in prior.keys()):
-        return
+    return prior and prior["session"] and all(prior[k] == sample[k] for k in prior.keys())
+
+
+def coordinates(data, radius):
+    lat, lon = data.get("Latitude"), data.get("Longitude")
+    if (type(lat) in (int, float) and type(lon) in (int, float)
+            and -90 <= lat <= 90 and -180 <= lon <= 180 and radius):
+        return math.radians(lat), math.radians(lon), radius
+
+
+def position(row, body, *, foot):
     data = json.loads(row["raw"])
     if not body["name"] or text(data.get("BodyName")) != body["name"]:
         return
@@ -35,54 +45,58 @@ def position(db, row, sample, body, *, foot):
         "SystemAddress" in data and uid(data["SystemAddress"]) != body["system_address"]
     ):
         return
-    lat, lon = data.get("Latitude"), data.get("Longitude")
     flags, extra = data.get("Flags"), data.get("Flags2")
-    if (
-        type(flags) != int
-        or flags < 0
-        or not flags & (1 << 21)
-        or type(lat) not in (int, float)
-        or type(lon) not in (int, float)
-        or not -90 <= lat <= 90
-        or not -180 <= lon <= 180
-    ):
+    if type(flags) != int or flags < 0 or not flags & (1 << 21):
         return
     if foot and (type(extra) != int or extra < 0 or extra & 17 != 17):
         return
     radius = number(data.get("PlanetRadius", body["radius_m"]))
     if not radius or body["radius_m"] and not math.isclose(radius, body["radius_m"], rel_tol=0.0001):
         return
-    return math.radians(lat), math.radians(lon), radius
+    return coordinates(data, radius)
 
 
-def anchor(db, sample, body, revision):
+def anchor(db, sample, body, revision, radius):
     stamp = moment(sample["source_time"])
-    if not stamp or stamp.year in (1, 9999):
+    if not stamp:
         return
-    best = point = None
-    for row in db.execute(
-            """SELECT seq,raw,source_time FROM observations
-        WHERE source=? AND event='Status' AND source_time BETWEEN ? AND ? AND kind='snapshot'
-        AND filename='Status.json' AND seq<=?""",
-            (
-                sample["source"],
-                (stamp - timedelta(seconds=3)).isoformat()[:19],
-                (stamp + timedelta(seconds=3)).isoformat()[:19],
-                revision,
-            ),
-    ):
-        t = moment(row["source_time"])
-        if not t or (delta := abs((t - stamp).total_seconds())) > 2:
-            continue
-        # Elite uses whole seconds. Prefer the earlier fix at equal
-        # distance in game time. Within one second use observation order.
-        after = t > stamp or (t == stamp and row["seq"] > sample["seq"])
-        key = delta, after, row["seq"] if after else -row["seq"]
-        if best is None or key < best:
-            candidate = position(db, row, sample, body, foot=True)
-            if candidate is not None:
-                best, point = key, candidate
-    return point
+    # Elite can record the exact discovery in Journal while Status.json
+    # remains unchanged throughout the scan.
+    variant = text(json.loads(sample["details"]).get("Variant"))
+    if variant:
+        for row in db.execute(
+            """SELECT raw FROM observations WHERE source=? AND event='CodexEntry'
+            AND source_time=? AND kind='event' AND session=? AND seq<=?""",
+            (sample["source"], sample["source_time"], sample["session"], revision),
+        ):
+            entry = json.loads(row["raw"])
+            if (entry.get("Name") == variant and body_id(entry.get("BodyID")) == body["body_id"]
+                    and uid(entry.get("SystemAddress")) == body["system_address"]):
+                point = coordinates(entry, radius)
+                if point:
+                    return point
+
+    # Walk outwards from the scan using two index seeks. A long flight
+    # before the first on-foot fix must not be re-read for every HUD frame.
+    def fixes(op, order):
+        for row in db.execute(
+            f"""SELECT seq,raw,source_time FROM observations INDEXED BY correlate_snapshot
+            WHERE source=? AND event='Status' AND (source_time,seq) {op} (?,?) AND kind='snapshot'
+            AND filename='Status.json' AND seq<=? ORDER BY source_time {order},seq {order}""",
+            (sample["source"], sample["source_time"], sample["seq"], revision),
+        ):
+            t = moment(row["source_time"])
+            if not t:
+                continue
+            if not same_session(db, row, sample):
+                break
+            yield abs(t - stamp), row
+
+    # Stable merge prefers the last fix before the scan on an equal delta.
+    for _, row in heapq.merge(fixes("<", "DESC"), fixes(">", "ASC"), key=lambda item: item[0]):
+        point = position(row, body, foot=True)
+        if point:
+            return point
 
 
 def distance(point, other):
@@ -101,18 +115,17 @@ def measure(db, body, samples, revision, now, *, continuous_seq=None):
         (last["source"], revision),
     ).fetchone()
     t = row and moment(row["source_time"])
-    registered = moment(last["source_time"])
-    if not t or not registered or t < registered:
+    if not t:
         return row, "missing_status", []
-    # Only the private live feed can certify an unchanged, previously
-    # validated observation. Never relax the future or sample boundaries.
+    # ScanOrganic can follow the last movement. Only a live source can
+    # keep that fix valid beyond the normal age for an unverified snapshot.
     age = (now - t).total_seconds()
     if age < -1 or (age > 5 and row["seq"] != continuous_seq):
         return row, "stale_status", []
-    here = position(db, row, last, body, foot=False)
+    here = same_session(db, row, last) and position(row, body, foot=False)
     if not here:
         return row, "invalid_status", []
-    points = [anchor(db, s, body, revision) for s in samples]
+    points = [anchor(db, s, body, revision, here[2]) for s in samples]
     if not all(points) or len(set(p[:2] for p in points)) < len(points):
         return row, "missing_sample_position", []
     if not all(math.isclose(p[2], here[2], rel_tol=0.0001) for p in points):

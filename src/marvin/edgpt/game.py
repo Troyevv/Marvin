@@ -66,8 +66,9 @@ def limit_value(limit):
 
 
 class GameData:
-    def __init__(self, store, collector_health=None):
+    def __init__(self, store, collector_health=None, *, live_status=None):
         self.store, self.collector_health = store, collector_health
+        self.live_status = live_status
         self.game_started = None
         self._science = None
         self._expedition = None
@@ -123,7 +124,9 @@ class GameData:
             def with_position(body):
                 if body["body_id"] != active[0]:
                     return body
-                observation = measure(db, body, active[1], revision, now or datetime.now(UTC))
+                seq = self.live_status(db, self.scope_context(db, control, scope, session)) if self.live_status else None
+                observation = measure(db, body, active[1], revision, now or datetime.now(UTC),
+                                      continuous_seq=seq)
                 row = dict(body, separation=separation(observation))
                 if field_context:
                     from .terminal import instrument

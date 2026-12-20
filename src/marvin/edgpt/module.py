@@ -29,7 +29,8 @@ class EDGPT(Module):
         )
         self.store, self.bus, self.source = store, bus, Path(source) / "Status.json"
         self.game = GameData(store, lambda: {"state": self.state, "game_running": self.game_running,
-                                           "source_available": self.available, "error": self.error})
+                                           "source_available": self.available, "error": self.error},
+                             live_status=self.live_status)
         from .engineering.plans import EngineeringPlans
         self.engineering = EngineeringPlans(self.game)
         self.queries = Queries(self.game)
@@ -87,8 +88,17 @@ class EDGPT(Module):
         self.probe.check("edgpt_game")
         return self.probe.access.grant_identity("edgpt_game")
 
+    def live_status(self, db, session):
+        from .status_watch import confirmed_status
+
+        process = self.game_process
+        if (process is not None and self.game.session_live(session, {"game_running": self.game_running})
+                and process.is_running()):
+            return confirmed_status(self.collector, db, session)
+
     def observe_game(self, force=False):
         if os.name == "nt" and (force or time.monotonic() - self.game_checked > 30):
+            previous = self.game_process
             self.game_checked = time.monotonic()
             try:
                 games = [p for p in psutil.process_iter(["name"])
@@ -98,6 +108,8 @@ class EDGPT(Module):
                 self.game_process = games[0] if len(games) == 1 else None
             except psutil.Error:
                 self.game_process = self.game.game_started = self.game_running = None
+            if self.collector and previous != self.game_process:
+                self.collector.continuous_seq = None
 
     def observe(self):
         self.observe_game()
