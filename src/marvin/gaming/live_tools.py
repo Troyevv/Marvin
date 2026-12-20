@@ -1,8 +1,6 @@
 """Public live surface. All fields are allow-listed. Never expose the private checkpoint."""
 
-import asyncio
 from datetime import datetime, UTC
-import inspect
 import time
 from typing import Literal
 from uuid import uuid4
@@ -10,9 +8,7 @@ from uuid import uuid4
 from pydantic import Field
 
 from marvin.core.config import Model
-from marvin.core.models import now
 from marvin.mcp.dependencies import before_publication
-from marvin.mcp.results import Result
 from .models import Id, Key
 from .stream import Action, Fact, Position, World, checkpoint
 
@@ -197,34 +193,3 @@ SPECS = {
 HELP = (" Requires gaming_read and local external permission. Reads use committed projections. Times UTC, occurred_ms "
         "is Unix milliseconds or null if unknown. For pages repeat the same query with next_cursor within 600 s. "
         "Restart on cursor_expired. Errors include permission_denied, invalid_argument, source_unavailable, resource_limit.")
-
-
-def register_live(gateway, service):
-    from marvin.mcp.probe import READ, WRITE
-
-    def install(name, model, output, description):
-        async def handler(**kwargs):
-            data = await asyncio.to_thread(execute, service.connections, model.model_validate(kwargs))
-            point = getattr(data, "origin", None)
-            limits = [k for k in ("stale", "gap") if point and getattr(point, k)]
-            if point and not point.complete:
-                limits.append("partial")
-            result = Result[output](data=data, meta=dict(source="gaming", source_time=None,
-                observed_at=point.observed if point else None, generated_at=now(),
-                revision=point.view_revision if point else None, completeness="partial" if limits else "complete",
-                limitations=limits))
-            if len(result.model_dump_json().encode()) > 32768:
-                raise ValueError("resource_limit")
-            return result
-
-        handler.__name__ = "marvin_gaming_" + name
-        handler.__signature__ = inspect.Signature([
-            inspect.Parameter(k, inspect.Parameter.KEYWORD_ONLY, annotation=f.rebuild_annotation(),
-                              default=inspect.Parameter.empty if f.is_required() else f.get_default())
-            for k, f in model.model_fields.items()], return_annotation=Result[output])
-        gateway.guarded("gaming_read", annotations=WRITE if name.startswith(("prepare", "request")) else READ,
-                        description=description + HELP)(handler)
-
-    from .actions import ACTIONS
-    for name, spec in (SPECS | ACTIONS).items():
-        install(name, *spec)

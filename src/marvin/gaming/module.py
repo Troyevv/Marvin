@@ -23,6 +23,19 @@ from .imports import copy_input, effective, run_decoder
 from .repository import Repository
 
 
+from contextlib import contextmanager
+
+
+@contextmanager
+def open_journal(store, item):
+    from marvin.system.file_scope import FileScope, open_file
+    path = Path(item.target.location)
+    scope = FileScope(store.path.parent)
+    scope.entries[item.id] = path.parent, item.target.identity
+    with scope.pinned(path.name, item.id) as leaf, open_file(leaf) as stream:
+        yield stream
+
+
 def build(context):
     return Gaming(context)
 
@@ -55,7 +68,7 @@ class Gaming(Module):
         from .tools import register
 
         register(gateway, self)
-        from .live_tools import register_live
+        from .tools import register_live
         register_live(gateway, self)
 
     def initialize(self):
@@ -63,7 +76,9 @@ class Gaming(Module):
         root = self.repo.directory
         self.profiles, self.errors = profiles.load(root / "gaming-profiles")
         from .connections import Connections
-        self.connections = Connections(self.store, self.access)
+        from marvin.system.file_scope import FileScope
+        self.connections = Connections(self.store, self.access, file_scope=FileScope)
+        self.connections.open_file = open_journal
         self.sources = self.repo.restore(self.profiles)
         self.games, self.live = {}, set()
         self.manual = {k: Path(v) for k, v in self.repo.execute("SELECT game,root FROM installations")}

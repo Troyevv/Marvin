@@ -11,7 +11,7 @@ from uuid import uuid4
 from pydantic import Field
 
 from marvin.core.config import Model
-from marvin.system.file_scope import FileScope
+
 from .models import Id, Key
 
 
@@ -90,8 +90,9 @@ def restore_connections(stage, current):
 
 
 class Connections:
-    def __init__(self, store, access, *, grant="gaming_read", device="local"):
+    def __init__(self, store, access, *, grant="gaming_read", device="local", file_scope=None):
         self.store, self.access, self.grant, self.device = store, access, grant, device
+        self.file_scope = file_scope
         self.lock = RLock()
         self.items = {}
         self.health = {}
@@ -125,11 +126,20 @@ class Connections:
             path = Path(location)
             if path.suffix.lower() not in {".jsonl", ".ndjson"}:
                 raise ValueError("invalid_argument")
-            scope = FileScope(self.store.path.parent)
-            token = scope.select(str(path.parent))
-            identity = tuple(scope.identity_for(token))
-            with scope.pinned(path.name, token) as leaf:
-                location = str(leaf)
+            if self.file_scope:
+                scope = self.file_scope(self.store.path.parent)
+                token = scope.select(str(path.parent))
+                identity = tuple(scope.identity_for(token))
+                with scope.pinned(path.name, token) as leaf:
+                    location = str(leaf)
+            else:
+                parent = path.parent
+                if (not path.is_absolute() or path.resolve(strict=True) != path
+                        or path.is_relative_to(self.store.path.parent.resolve())
+                        or path.parts[1] in {"proc","sys","dev","etc","run"}):
+                    raise ValueError("permission_denied")
+                info = parent.stat()
+                identity = (info.st_dev, info.st_ino)
         elif driver.transport == "private":
             endpoint(location)
         else:

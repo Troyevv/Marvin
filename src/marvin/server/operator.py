@@ -68,6 +68,13 @@ def dispatch(reg, uid, command, core=None):
     args = command.get("args")
     if set(command) != {"command", "args"} or type(args) is not dict or type(action) is not str:
         raise ValueError("invalid_argument")
+    if action.startswith("gaming."):
+        if core is None or uid != os.geteuid():
+            raise ValueError("permission_denied")
+        gaming = core.registry.modules.get("gaming")
+        if not gaming or gaming.state != "running":
+            raise ValueError("source_unavailable")
+        return gaming.manage(action.removeprefix("gaming."), args)
     if action.startswith("policy."):
         # A delegated registration operator has no authority over Core policy.
         if core is None or uid != os.geteuid():
@@ -217,6 +224,15 @@ def main():
     parser = argparse.ArgumentParser(description="Права и регистрации Marvin Server")
     parser.add_argument("--socket", type=Path)
     groups = parser.add_subparsers(dest="group", required=True)
+    gaming = groups.add_parser("gaming", help="Игровые подключения и планы").add_subparsers(dest="command", required=True)
+    for name in ("connect", "permit", "disconnect"):
+        gaming.add_parser(name, help="Параметры подключения JSON через stdin")
+    gaming.add_parser("list")
+    for name in ("show", "approve", "deny"):
+        sub = gaming.add_parser(name)
+        sub.add_argument("id")
+        if name != "show":
+            sub.add_argument("--digest", required=True)
     rights = groups.add_parser("policy", help="Права Core от имени пользователя службы")
     actions = rights.add_subparsers(dest="command", required=True)
     actions.add_parser("list", help="Показать права и срок действия")
@@ -247,6 +263,22 @@ def main():
     if opts.group == "operations" and action == "show":
         action = "status"
     try:
+        if opts.group == "gaming":
+            path = opts.socket or POLICY_SOCKET
+            if action in ("connect", "permit", "disconnect"):
+                raw = sys.stdin.buffer.read(LIMIT+1)
+                if len(raw) > LIMIT:
+                    raise ValueError("size_limit")
+                args = _decode(raw)
+            else:
+                args = {} if action == "list" else dict(id=opts.id)
+            if action in ("approve","deny"):
+                preview = exchange(path, "gaming.show", args)
+                if sha(canonical(preview["plan"])) != opts.digest or preview["digest"] != opts.digest:
+                    raise ValueError("conflict")
+                args["digest"] = opts.digest
+            print(json.dumps(exchange(path, "gaming." + action, args), ensure_ascii=False))
+            return
         if opts.group == "policy":
             return policy_command(opts)
         opts.socket = opts.socket or DEFAULT

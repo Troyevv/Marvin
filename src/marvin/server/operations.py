@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from pydantic import Field, TypeAdapter, field_serializer
 
 from marvin.core.config import Model
-from marvin.core.operations import Digest, Id, Operation, Operations, SAFE_ERRORS
+from marvin.core.operations import GamingPlan, Digest, Id, Operation, Operations, SAFE_ERRORS
 from marvin.core.storage import audit
 from .n8n.catalogue import Change, Head, Revision
 from .n8n.manifest import Identifier, Slug
@@ -21,6 +21,7 @@ class Binding(Model, frozen=True):
     grants: (tuple[Literal["server_operations"], Literal["server_service_change"]]
              | tuple[Literal["server_operations"], Literal["server_command"]]
              | tuple[Literal["server_operations"], Literal["server_workflow_change"]]
+             | tuple[Literal["server_operations"], Literal["server_gaming"]]
              | tuple[Literal["server_operations"]])
     policy_epoch: int
     expires: int
@@ -121,7 +122,7 @@ class OwnerDecision(Binding, frozen=True):
 
 
 class ServerOperation(Operation):
-    plan: ServerPlan | RegistrationPlan | WorkflowPlan | ShellPlan | RootPlan
+    plan: ServerPlan | RegistrationPlan | WorkflowPlan | ShellPlan | RootPlan | GamingPlan
 
     def binding(self):
         return dict(self.plan.model_dump(include=set(Binding.model_fields)), digest=self.digest)
@@ -195,7 +196,7 @@ class ServerOperations(Operations):
     operation_type = ServerOperation
 
     def __init__(self, jobs, access, device_id, instance_id):
-        self.plan_types = {1: PlanV1()}
+        self.plan_types = {1: PlanV1(), 5: GamingPlan}
         super().__init__(jobs.core, None, lambda epoch: access.require("server_operations", epoch))
         self.jobs = jobs
         # The locked profile's /proc/self/fd number can change on each open.
@@ -287,6 +288,11 @@ class ServerOperations(Operations):
                 raise ValueError("conflict")
             if isinstance(op.plan, (ShellPlan, WorkflowPlan)):
                 raise ValueError("permission_denied")
+            if isinstance(op.plan, GamingPlan):
+                import os
+                if operator_uid != os.geteuid():
+                    raise ValueError("permission_denied")
+                self.core.run(audit, "gaming.owner_request", f"{operator_uid}:{decision.operation_id}")
             if isinstance(op.plan, RegistrationPlan):
                 self.registration.require_operator(operator_uid)
                 self.core.run(audit, "catalogue.owner_request", f"{operator_uid}:{decision.operation_id}")

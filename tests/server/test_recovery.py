@@ -117,6 +117,7 @@ class RecoveryTests(unittest.TestCase):
 
     def test_full_closes_all_grants_and_invalidates_intent_and_running_jobs(self):
         with open_core(self.profile) as core:
+            core.registry.access.module("gaming", True)
             for grant in CATALOG.owners:
                 core.set_policy(grant, "always")
             op = core.operations.prepare("running", "paused")

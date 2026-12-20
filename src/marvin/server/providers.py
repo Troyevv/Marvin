@@ -12,6 +12,9 @@ if TYPE_CHECKING:
 
 # Public names from §§5–6. The workflow namespace is the only dynamic one.
 _GRANTS = {
+    **{"gaming_" + action: "server_gaming" for action in (
+        "list_sources", "query_state", "query_history", "request_refresh",
+        "list_actions", "prepare_action", "get_action")},
     "get_info": "server_read",
     "run_command": "server_command",
     "confirm_access": "server_command",

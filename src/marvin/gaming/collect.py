@@ -26,13 +26,10 @@ LIMIT = 256 * 1024
 
 
 @contextmanager
-def journal(store, item):
+def journal(registry, item):
     path = Path(item.target.location)
     if os.name == "nt":
-        from marvin.system.file_scope import FileScope, open_file
-        scope = FileScope(store.path.parent)
-        scope.entries[item.id] = path.parent, item.target.identity
-        with scope.pinned(path.name, item.id) as leaf, open_file(leaf) as stream:
+        with registry.open_file(registry.store, item) as stream:
             yield stream
     else:
         directory = os.open(path.anchor, os.O_DIRECTORY)
@@ -73,7 +70,7 @@ def batch_from(raw):
 def lines(registry, item, generation):
     registry.authorize(item, "collect", generation)
     point = current(registry, item)
-    with journal(registry.store, item) as stream:
+    with journal(registry, item) as stream:
         info = os.fstat(stream.fileno())
         file_id = f"{info.st_dev}.{info.st_ino}"
         offset = 0

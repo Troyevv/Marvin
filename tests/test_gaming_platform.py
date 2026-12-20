@@ -41,7 +41,10 @@ class Profile(unittest.TestCase):
         self.access = LocalAccess()
         self.access.module("gaming", True)
         self.access.configure({"gaming_read"})
-        self.registry = Connections(self.store, self.access)
+        from marvin.system.file_scope import FileScope
+        from marvin.gaming.module import open_journal
+        self.registry = Connections(self.store, self.access, file_scope=FileScope)
+        self.registry.open_file = open_journal
 
     def bind(self, adapter="journal", producer="peer", **kw):
         file = self.root / (producer + ".jsonl")
