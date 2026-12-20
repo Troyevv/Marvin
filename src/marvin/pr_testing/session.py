@@ -478,7 +478,8 @@ def restore_product(port, original=None, retry_token=None):
 def run_session(first, incoming, token, notify):
     # A single dialog owns this lock for the entire selection / switch / return.
     offline = local_only(first[1])
-    check_profile(*first)
+    if warning := check_profile(*first):
+        raise StorageError(warning)
     original = _launch_identity(os.getpid()) if tx.installed() else None
     if original is not None and not _same_launch(ipc.request(tx.PROFILE, "status"), original):
         raise LaunchError("Права переключателя и рабочего Marvin не совпадают или не подтверждены. "
@@ -549,7 +550,7 @@ def run_session(first, incoming, token, notify):
         finally:
             stopped.unlink(missing_ok=True)
             RETURN.unlink(missing_ok=True)
-            report = dict(builds=history, result=result, product_ready=restored)
+            report = dict(session=session_id, builds=history, result=result, product_ready=restored)
             try:
                 tx.write(REPORT, report)
             except OSError as exc:

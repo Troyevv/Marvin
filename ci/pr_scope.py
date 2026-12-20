@@ -12,10 +12,11 @@ UI_DOMAINS = {"gaming", "steam", "media", "edgpt", "system", "desktop", "dot", "
 DOMAINS = UI_DOMAINS | {"server"}
 # Consumers of data, events and provider contracts in the current monolith.
 CONSUMERS = {
-    "steam": {"dot", "media", "gaming"}, "gaming": set(),
+    "steam": {"dot", "media", "gaming"},
+    "gaming": set(),
     "media": set(),
     "server": set(),
-    "edgpt": {"dot"}, "system": {"dot"}, "desktop": {"codex", "dot"},
+    "edgpt": {"dot"}, "system": {"dot", "gaming"}, "desktop": {"codex", "dot"},
     "codex": {"dot", "desktop"}, "dot": {"codex"},
 }
 UI_TESTS = {"test_gaming_ui", "test_steam", "test_steam_stabilization", "test_steam_performance_data", "test_steam_user_experience", "test_media_ui", "test_dot_ui", "test_dot_companion", "test_overlay_geometry",
@@ -43,14 +44,9 @@ DOMAIN_TESTS = {
 
 # Reviewed documentation inputs used outside the documentation tree.
 # Wheel force-includes are added from both Git trees in changed().
-RUNTIME_DOCS = {"docs/integration/Marvin-Gaming/tools-v1.json", "docs/design/media/approved", "docs/design/r1.4/identity/approved", "docs/design/r1.4/Marvin_Control_Center.html"}
-ENGINEERING_COMPARISON_INPUTS = {
-    f"docs/design/edgpt-flight/implementation/engineering-assistant/testing/{theme}-before.png"
-    for theme in ("marvin", "covas")
-}
+RUNTIME_DOCS = {"docs/design/media/approved", "docs/design/r1.4/identity/approved", "docs/design/r1.4/Marvin_Control_Center.html"}
 DOCUMENT_MEDIA = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".ico", ".svg", ".pdf", ".mp4", ".webm"}
 DESIGN_EXPORTS = {".zip", ".html", ".css", ".json", ".csv", ".txt"}
-UPDATE_UI = {"Main.qml", "SettingsPage.qml", "UpdateCard.qml", "ReleaseHistory.qml"}
 
 def document(name, protected=()):
     p = PurePosixPath(name)
@@ -74,54 +70,53 @@ def consumers_of(domains):
 
 def plan(paths, protected=()):
     full = not paths
-    packaging = False
-    updater = False
+    shipped = False
     domains = set()
     visuals = set()
-    shared_ui = cockpit = wire = False
+    cockpit = False
     for name in paths:
         path = PurePosixPath(name)
-        if name in ENGINEERING_COMPARISON_INPUTS:
-            domains.add("edgpt")
-            cockpit = True
-            continue
+        if any(name == item or name.startswith(item + "/") for item in protected):
+            return plan([])
         if document(name, protected):
             continue
         # Author-owned fragments are validated on Linux for every PR.
         if path.parts[:1] == ("changes",) and len(path.parts) == 3 and path.suffix == ".json":
             continue
-        if (name == "src/marvin/ui/panel.py" or path.name in UPDATE_UI
-                or path.parts[:3] == ("src", "marvin", "updates")):
-            updater = True
-        if name in {"src/marvin/codex/setup.py", "src/marvin/codex/installation.py"}:
-            full = True
+        if name.startswith("packaging/server/deploy/"):
+            domains.add("server")
+            continue
+        if name == "tests/gaming_measurements.py":
+            # The long measurement is opt-in. Run the module's actual assertions here.
+            domains.add("gaming")
+            continue
         if name in {"tests/native_snapshot_windows.py", "tests/file_analysis_acceptance.py",
                     "tests/system_volume_acceptance.py", "tests/installed_system_cost.py"}:
             domains.add("system")
             continue
-        if name in {"packaging/windows-release.py", "packaging/windows-bundle.ps1",
-                    "packaging/windows-package.ps1", "packaging/windows-acceptance.ps1",
-                    "packaging/windows-smoke.py", "tests/test_windows_release.py"}:
-            packaging = True
-            continue
         if path.parts[:2] == ("src", "marvin") and len(path.parts) >= 4:
+            shipped = True
             domain = path.parts[2]
             if domain in DOMAINS:
+                if domain == "media" and path.name in {"service.py", "audio.py", "games.py", "palette.py", "history.py"}:
+                    visuals.add("media")
+                elif domain != "server":
+                    full = True
                 domains.add(domain)
-                wire |= path.stem in {"tools", "events", "subscriptions", "transport"}
+
                 cockpit |= domain == "edgpt" and (
                     path.stem in {"live", "live_cards", "tracking", "player_labels", "page_views", "flight_state",
                                   "galaxy", "guidance", "stations", "spansh"}
                     or "locales" in path.parts or "engineering" in path.parts
                 )
-                if (path.stem in {"contracts", "descriptor", "file_scope", "app_server", "proxy",
+                if (path.stem in {"policy", "storage", "contracts", "descriptor", "file_scope", "app_server", "proxy",
                                   "callback_route", "delegation", "subscription", "targets"}
                         or "schema" in path.stem or path.suffix == ".sql"
                         or any("migrat" in part for part in path.parts)):
                     full = True
                 continue
             if domain == "ui":
-                pages = {"GamingPage.qml": "gaming", "MediaPage.qml": "media", "GameplayPage.qml": "edgpt", "EdSources.qml": "edgpt",
+                pages = {"GamingPage.qml": "gaming", "SteamPage.qml": "steam", "MediaPage.qml": "media", "GameplayPage.qml": "edgpt", "EdSources.qml": "edgpt",
                          "DesktopPage.qml": "desktop", "CodexPage.qml": "codex",
                          "DotDiscoveries.qml": "dot", "DotRequests.qml": "dot"}
                 if path.parent == PurePosixPath("src/marvin/ui/qml") and path.name in pages:
@@ -129,8 +124,7 @@ def plan(paths, protected=()):
                     domains.add(surface)
                     visuals.add(surface)
                 else:
-                    shared_ui = True
-                    domains.update(UI_DOMAINS)
+                    full = True
                 continue
         if path.parent == PurePosixPath("tests/server") and path.match("test_*.py"):
             domains.add("server")
@@ -145,28 +139,17 @@ def plan(paths, protected=()):
                                         "test_flight_hotkey_settings"}
                 continue
         full = True
-    if full or packaging:
+    if full:
         domains.update(DOMAINS)
+        visuals.update(UI_DOMAINS | {"shared"})
     selected = consumers_of(domains)
-    if shared_ui or full:
-        visuals.update(UI_DOMAINS)
-        visuals.add("shared")
-    code = bool(domains) or full
-    return dict(code=code, updater=updater or full or packaging, full=full or packaging, ui=bool(visuals), visuals=sorted(visuals),
-                frame=packaging or "shared" in visuals,
-                wire=wire or full or packaging, cockpit=cockpit or "edgpt" in visuals,
-                server="server" in selected, system="system" in domains, package=full or packaging, domains=sorted(selected))
-
-def required_plan(paths, protected=()):
-    # A shipped module (including Server) gets the same coverage as main.
-    # Retain selective routes for test-only changes and documentation.
-    if any(name.startswith(("src/", "native/", "packaging/", "assets/", "resources/", "migrations/"))
-           or name in {"pyproject.toml", "uv.lock", "LICENSE"} for name in paths):
-        return plan([])
-    route = plan(paths, protected)
-    if route["system"] or route["frame"]:
-        route["package"] = True
-    return route
+    desktop = shipped or bool(selected - {"server"})
+    system = "system" in domains
+    return dict(code=bool(domains), full=full, updater=full, frame=full, ui=bool(visuals) or cockpit,
+                visuals=sorted(visuals), cockpit=cockpit or "edgpt" in visuals,
+                server="server" in selected, system=system, package=shipped or full or system,
+                domains=sorted(selected), platforms=(["windows-latest", "ubuntu-latest"]
+                if full or system or (desktop and not visuals) else ["windows-latest"] if desktop else []))
 
 
 def changed(base, head, changes=None):
@@ -248,35 +231,23 @@ if __name__ == "__main__":
     revision = os.environ.get("DIFF_HEAD") or "HEAD"
     changes = {}
     paths, protected = changed(base, revision, changes) if base else ([], set())
-    if os.getenv("PR_SHADOW_FILE") and os.getenv("GITHUB_EVENT_NAME") == "pull_request":
-        from concurrent.futures import ThreadPoolExecutor
-        import shadow
-
-        revision = os.environ["GITHUB_SHA"]
-        parents = subprocess.check_output(["git", "show", "-s", "--format=%H %P", "HEAD"],
-                                          text=True).split()
-        # Only the existing plan and clients below are exported to workflow conditions.
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            candidate = pool.submit(shadow.assess, base, revision, changes, protected)
-            result = required_plan(paths, protected)
-            impact = candidate.result()
-            if parents != [revision, base, os.environ["PR_SHADOW_HEAD"]]:
-                # A stale event base cannot justify a narrower profile.
-                impact["reasons"].append("unverified-merge-parents")
-            report = shadow.compare(base, revision, changes, protected, result, impact)
-            Path(os.environ["PR_SHADOW_FILE"]).write_text(json.dumps(report), encoding="utf8")
-    else:
-        result = required_plan(paths, protected)
+    # New product inputs and changes to persistence or access never narrow a run.
+    sources = [name for name in paths if name.startswith("src/")]
+    if sources:
+        patch = subprocess.check_output(["git", "diff", "-U0", "--no-ext-diff", "--no-textconv",
+                                         base, revision, "--", *sources])
+        boundary = re.compile(rb"(?i)(create|alter|drop)\s+table|user_version|migrat|policy|permission|pr_testing|updater")
+        if any(changes[name] != "M" for name in sources) or any(
+                line.startswith(b"Binary files ") or line.startswith((b"+", b"-")) and boundary.search(line)
+                for line in patch.splitlines()):
+            paths = []
+    result = plan(paths, protected)
     if os.getenv("LEGACY_REVISION", "").lower() == "true":
         result["updater"] = Path("packaging/windows-update-test.ps1").is_file()
         result["server"] = Path("packaging/server/pyproject.toml").is_file()
-        # Features introduced after this released revision cannot be exercised on it.
-        for key, workflow in (("cockpit", "edgpt-cockpit"), ("system", "system-diagnostics")):
-            result[key] = Path(f".github/workflows/{workflow}.yml").is_file()
+        result["system"] = Path("tests/system_standard_windows.ps1").is_file()
     if not result["code"]:
         check_documents(paths, revision)
     print(json.dumps(result))
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print("plan=" + json.dumps(result, separators=(",", ":")), file=out)
-        clients = ["0.0.13", "0.0.21"] if result["wire"] or result["ui"] else ["0.0.21"]
-        print("clients=" + json.dumps(clients), file=out)

@@ -305,7 +305,8 @@ def capture_pages(folder, theme, case):
         access = LocalAccess()
         access.module("steam", True)
         panel = RuntimePanel(Mock(), access, Path(tmp), Mock(), Mock(), "a" * 64)
-        stack.callback(panel.close)
+        from control_center_capture import close_panel, loaded_page
+        stack.callback(close_panel, panel)
         panel.timer.stop()
         panel.request = Mock()
         panel.preference("animations", False)
@@ -347,8 +348,7 @@ def capture_pages(folder, theme, case):
             assert item is not None, name
             return item
 
-        wait(360)
-        page = find("steamPage")
+        page = loaded_page(window, "SteamPage.qml", "steamPage")
 
         def press(name):
             button = find(name)
@@ -363,7 +363,9 @@ def capture_pages(folder, theme, case):
             if large:
                 assert window.width() == w and window.height() == h
                 assert (shot.width(), shot.height()) == (1920, 1080)
-            assert shot.save(str(folder / f"{theme}-{name}.png"))
+            assert not shot.isNull()
+            if "--capture" in sys.argv:
+                assert shot.save(str(folder / f"{theme}-{name}.png"))
             assert page.width() <= w and not page.property("warning"), (
                 name,
                 page.property("notice"),
@@ -682,9 +684,6 @@ def capture_pages(folder, theme, case):
             page.go(0)
             snap("Reference")
             page.go(1)
-            for i in range(8):
-                wait(20)
-                assert window.grabWindow().save(str(folder / f"{theme}-Motion{i}.png"))
             snap("ReferenceLibrary")
             window.hide()
             wait(100)

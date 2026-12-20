@@ -140,7 +140,6 @@ def settings(profile_name, output, profile, restart=False):
     import win32con
     import win32gui as gui
     import win32process
-    from PIL import ImageGrab
     from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QObject, QPointF, qInstallMessageHandler
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
@@ -176,7 +175,7 @@ def settings(profile_name, output, profile, restart=False):
                                    screen.availableGeometry().width(), screen.availableGeometry().height()],
          "dpr": screen.devicePixelRatio(), "logical_dpi": screen.logicalDotsPerInch(),
          "physical_dpi": screen.physicalDotsPerInch()} for screen in app.screens()]}
-    trace, owners, checks, screenshots = [], [], [], []
+    trace, owners, checks = [], [], []
     panel = None
     keys = NativeKeys()
     original_cursor = gui.GetCursorPos()
@@ -306,20 +305,16 @@ def settings(profile_name, output, profile, restart=False):
         assert text("flightHotkeyCurrent") == text("flightHotkeyHint") == value, state()
 
     def snap(name):
-        diagnostic("screenshot.begin", name=name)
+        diagnostic("geometry.begin", name=name)
         viewport = reveal_hotkey_setting(panel.window)
         QTest.qWait(80)
-        filename = f"{profile_name}-settings-{name}-native.png"
         hwnd = int(panel.window.winId())
         rect = gui.GetWindowRect(hwnd)
-        image = ImageGrab.grab(bbox=rect, all_screens=True)
-        image.save(output / filename)
-        trace.append({"screenshot": filename, "viewport": viewport,
-                      "window_rect_physical": list(rect), "image_pixels": list(image.size),
+        trace.append({"state": name, "viewport": viewport,
+                      "window_rect_physical": list(rect),
                       "window_dpr": panel.window.devicePixelRatio(), "window_dpi": api.GetDpiForWindow(hwnd),
                       "window_geometry_qt": [panel.window.x(), panel.window.y(), panel.window.width(), panel.window.height()]})
-        screenshots.append(filename)
-        diagnostic("screenshot.saved", name=name)
+        diagnostic("geometry.saved", name=name)
 
     def focus_main_by_title_click():
         # Restart is a new process with no preceding user input. Windows may
@@ -512,7 +507,7 @@ def settings(profile_name, output, profile, restart=False):
                       "scope": "actual RuntimePanel and Win32 registration; IPC/collectors disabled; declared synthetic input only",
                       "registration": "separate process + hidden owner HWND; not mocked",
                       "capture": "real focused QML control + Win32 SendInput; no direct settings setter",
-                      "display": display, "checks": checks, "screenshots": screenshots, "trace": trace}
+                      "display": display, "checks": checks, "trace": trace}
             suffix = "restart" if restart else "journey"
             (output / f"{profile_name}-hotkey-{suffix}.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
             diagnostic("settings.result.saved", complete=success)

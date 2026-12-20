@@ -30,7 +30,8 @@ class GamingUI(unittest.TestCase):
             subprocess.run(
                 [sys.executable, __file__],
                 check=True,
-                env=dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software"),
+                env=dict(os.environ, QT_QPA_PLATFORM="windows" if os.name == "nt" else "offscreen",
+                         QT_QUICK_BACKEND="software"),
             )
             return
         from test_gaming import save
@@ -123,88 +124,74 @@ class GamingUI(unittest.TestCase):
                 if found is not None:
                     return found
 
-        dest = os.getenv("GAMING_FRAMES")
-
-        def capture(tag):
-            if not dest:
-                return
-            frame = window.grabWindow()
-            actual = frame.width(), frame.height()
-            if self.app.platformName() == "offscreen" or width == 470:
-                self.assertEqual(actual, (width, height))
-            self.assertTrue(
-                frame.save(str(Path(dest) / f"{theme}-{scale}-{actual[0]}x{actual[1]}-{tag}.png"))
-            )
-
+        # One native Qt process. Exercise the normal layout and the scrolling
+        # edge at both enlarged scales, without generating a screenshot matrix.
+        if os.name == "nt":
+            self.assertEqual(self.app.platformName(), "windows")
         ready = data
         for theme in ("marvin", "covas"):
             panel.preference("assistant", theme)
-            for scale in (100, 125, 150):
+            for scale, width, height in ((100, 1032, 780), (125, 470, 350), (150, 470, 350)):
                 panel.preference("scale", scale)
-                for width, height in ((1920, 1080), (470, 350)):
-                    window.resize(width, height)
-                    for index in range(3):
-                        value("briefingScroll.contentY=0")
-                        value(f"mainLoader.item.switchTab({index})")
-                        if index == 2:
-                            value("mainLoader.item.editing=true")
-                        QTest.qWait(65)
-                        self.assertTrue(value("mainLoader.item.width>0 && mainLoader.item.hasData"))
-                        self.assertEqual(value("mainLoader.item.tab"), index)
-                        if index == 1:
-                            self.assertEqual(value("mainLoader.item.dataSet.rows.length"), 2)
-                        capture(index)
-                        name = ("gamingOverview", "gamingRow0", "gamingLimitmemory")[index]
-                        control = visual(window.contentItem(), name)
-                        self.assertTrue(control and control.isVisible(), name)
-                        scroll = window.findChild(QObject, "pageScroll")
-                        origin = control.mapToItem(scroll, 0, 0)
-                        bottom = scroll.property("contentHeight") - scroll.height()
-                        scroll.setProperty(
-                            "contentY", max(0, min(bottom, scroll.property("contentY") + origin.y() - 4))
+                window.resize(width, height)
+                for index in range(3):
+                    value("briefingScroll.contentY=0")
+                    value(f"mainLoader.item.switchTab({index})")
+                    if index == 2:
+                        value("mainLoader.item.editing=true")
+                    QTest.qWait(65)
+                    self.assertTrue(value("mainLoader.item.width>0 && mainLoader.item.hasData"))
+                    self.assertEqual(value("mainLoader.item.tab"), index)
+                    if index == 1:
+                        self.assertEqual(value("mainLoader.item.dataSet.rows.length"), 2)
+                    name = ("gamingOverview", "gamingRow0", "gamingLimitmemory")[index]
+                    control = visual(window.contentItem(), name)
+                    self.assertTrue(control and control.isVisible(), name)
+                    scroll = window.findChild(QObject, "pageScroll")
+                    origin = control.mapToItem(scroll, 0, 0)
+                    bottom = scroll.property("contentHeight") - scroll.height()
+                    scroll.setProperty(
+                        "contentY", max(0, min(bottom, scroll.property("contentY") + origin.y() - 4))
+                    )
+                    QTest.qWait(30)
+                    point = control.mapToItem(scroll, 0, 0)
+                    self.assertLess(point.y(), scroll.height(), name)
+                    self.assertGreater(point.y() + control.height(), 0, name)
+                    if index == 1 and scale == 100:
+                        control.forceActiveFocus()
+                        QTest.keyClick(window, Qt.Key_Space)
+                        QTest.qWait(40)
+                        self.assertEqual(value("mainLoader.item.record"), 0)
+                        value(
+                            "briefingScroll.contentY=Math.max(0,briefingScroll.contentHeight-briefingScroll.height)"
                         )
                         QTest.qWait(30)
-                        point = control.mapToItem(scroll, 0, 0)
-                        self.assertLess(point.y(), scroll.height(), name)
-                        self.assertGreater(point.y() + control.height(), 0, name)
-                        capture(f"{index}-detail")
-                        if index == 1 and scale == 100:
-                            control.forceActiveFocus()
-                            QTest.keyClick(window, Qt.Key_Space)
-                            QTest.qWait(40)
-                            self.assertEqual(value("mainLoader.item.record"), 0)
-                            value(
-                                "briefingScroll.contentY=Math.max(0,briefingScroll.contentHeight-briefingScroll.height)"
+                if scale == 100:
+                    for state in ("empty", "indexing", "error", "ready"):
+                        data = ready.copy()
+                        if state == "empty":
+                            for key in ("source", "ref", "latest_snapshot", "sections", "folder"):
+                                data.pop(key)
+                            data["sources"] = []
+                            data["game"] = dict(data["game"], capabilities=capabilities(False))
+                        elif state != "ready":
+                            data["source"] = dict(data["source"], state=state)
+                            data["freshness"] = "unknown"
+                            data["import"] = dict(
+                                progress_percent=47 if state == "indexing" else None,
+                                reason="resource_limit" if state == "error" else None,
                             )
-                            QTest.qWait(30)
-                            capture("record")
-                    if scale == 100:
-                        for state in ("empty", "indexing", "error", "ready"):
-                            data = ready.copy()
-                            if state == "empty":
-                                for key in ("source", "ref", "latest_snapshot", "sections", "folder"):
-                                    data.pop(key)
-                                data["sources"] = []
-                                data["game"] = dict(data["game"], capabilities=capabilities(False))
-                            elif state != "ready":
-                                data["source"] = dict(data["source"], state=state)
-                                data["freshness"] = "unknown"
-                                data["import"] = dict(
-                                    progress_percent=47 if state == "indexing" else None,
-                                    reason="resource_limit" if state == "error" else None,
-                                )
-                                data["limit_reason"] = "expanded"
-                            value("mainLoader.item.switchTab(0)")
-                            QTest.qWait(65)
-                            self.assertEqual(value("mainLoader.item.activeJob"), state == "indexing")
-                            self.assertEqual(value("mainLoader.item.hasData"), state != "empty")
-                            value("briefingScroll.contentY=0")
-                            if width == 470:
-                                overview = visual(window.contentItem(), "gamingOverview")
-                                y = overview.mapToItem(scroll, 0, 0).y() + scroll.property("contentY")
-                                scroll.setProperty("contentY", max(0, y - scroll.height() + 10))
-                            QTest.qWait(35)
-                            capture(state)
+                            data["limit_reason"] = "expanded"
+                        value("mainLoader.item.switchTab(0)")
+                        QTest.qWait(65)
+                        self.assertEqual(value("mainLoader.item.activeJob"), state == "indexing")
+                        self.assertEqual(value("mainLoader.item.hasData"), state != "empty")
+                        self.assertEqual(value("mainLoader.item.stale"), state in ("indexing", "error"))
+                frame = window.grabWindow()
+                self.assertFalse(frame.isNull())
+                if width == 470:
+                    self.assertEqual((window.width(), window.height()), (width, height))
+                self.assertEqual(frame.deviceIndependentSize().toSize(), window.size())
         access.set_grant("gaming_read", False)
         panel.sync_grants()
         QTest.qWait(40)

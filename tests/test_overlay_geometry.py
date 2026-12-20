@@ -69,7 +69,7 @@ def exercise(stage, directory):
     from PySide6.QtCore import QObject, QPointF, Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
-    from control_center_capture import click, visual_item
+    from control_center_capture import click, visual_item, close_panel
     from marvin.mcp.access import LocalAccess
     from marvin.ui.panel import RuntimePanel
     from marvin.ui.preferences import Preferences
@@ -448,7 +448,7 @@ def exercise(stage, directory):
         assert not pop.isVisible()
         (directory / "expected.json").write_text(p.prefs.model_dump_json())
     finally:
-        p.close()
+        close_panel(p)
 
 
 if __name__ == "__main__":

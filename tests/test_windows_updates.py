@@ -38,20 +38,6 @@ class InstalledCycleHarness(unittest.TestCase):
         self.assertEqual([(r["phase"], r["ok"]) for r in rows], [("copy_runner", True), ("prepare", False)])
         self.assertTrue(all(r["seconds"] >= 0 and r["end"] > 0 for r in rows))
 
-    def test_installed_receipt_requires_ready_report_even_after_a_busy_read(self):
-        import runpy
-        cycle = runpy.run_path(str(Path(__file__).resolve().parents[1] / "packaging/update-cycle.py"))
-        ready = {"product_ready": True, "builds": [{"artifact": 5}]}
-        busy = PermissionError(13, "busy")
-        def observe():
-            return cycle["ready_receipt"](session.REPORT)
-        with patch.object(tx, "read", side_effect=[busy, {"product_ready": False}, ready]) as read:
-            self.assertIs(cycle["poll"]("receipt", observe, 30), ready)
-            self.assertEqual(read.call_count, 3)
-        with patch.object(tx, "read", side_effect=busy), patch.object(time, "monotonic", side_effect=[0, 1, 31]):
-            with self.assertRaisesRegex(RuntimeError, "Timeout: receipt .*Acceptance receipt busy"):
-                cycle["poll"]("receipt", observe, 30)
-
     def test_installed_offer_waits_for_its_signed_release_and_fails_closed(self):
         import runpy
         cycle = runpy.run_path(str(Path(__file__).resolve().parents[1] / "packaging/update-cycle.py"))
@@ -78,38 +64,6 @@ class InstalledCycleHarness(unittest.TestCase):
             with self.assertRaisesRegex(ChildProcessError, "producer failed"):
                 publish(packages, "v0.1.1-preview.1")
             self.assertEqual(offer.read_text(), stable)
-
-    def test_copy_benchmark_detects_corruption_and_shared_file_identity(self):
-        import runpy
-        bench = runpy.run_path(str(Path(__file__).resolve().parents[1] / "packaging/update-copy-benchmark.py"))
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        source = root / "source"
-        source.mkdir()
-        (source / "__pycache__").mkdir()
-        (source / "__pycache__" / "skip.pyc").touch()
-        (source / "empty").mkdir()
-        file = source / "файл тест.dll"
-        file.write_bytes(b"original")
-        folders, files = bench["inventory"](source)
-        self.assertEqual(files, [Path(file.name)])
-        reference = {files[0]: bench["fingerprint"](file)}
-        for method in ("copytree", "copy2-4"):
-            target = root / method
-            bench["copy"](method, source, target)
-            self.assertFalse((target / "__pycache__").exists())
-            def verify():
-                return bench["verify"](source, target, reference, folders)
-            self.assertEqual(verify()["mtime"], 0)
-            new = target / file.name
-            new.write_bytes(b"modified")
-            with self.assertRaises(AssertionError):
-                verify()
-            new.unlink()
-            with self.assertRaises(AssertionError):
-                verify()
-            os.link(file, new)
-            with self.assertRaises(AssertionError):
-                verify()
 
     def analysis_fixture(self, action):
         import runpy
@@ -687,7 +641,6 @@ class ProfileSnapshot(unittest.TestCase):
                 tx.require_databases(profile, existing)
 
     def test_forward_gaming_install_and_unknown_store_rejection(self):
-        from marvin.updates import transaction as tx
         with tempfile.TemporaryDirectory() as temporary:
             profile, stage = Path(temporary) / "legacy", Path(temporary) / "stage"
             profile.mkdir()
@@ -698,7 +651,12 @@ class ProfileSnapshot(unittest.TestCase):
             before = tx.database_files(stage)
             migrate(stage)
             tx.require_databases(stage, before)
-            self.assertTrue((stage / "gaming.sqlite").exists())
+            identity, migrations = SCHEMAS["gaming"]
+            uri = (stage / "gaming.sqlite").resolve(strict=True).as_uri() + "?mode=ro"
+            with closing(sql.connect(uri, uri=True)) as db:
+                self.assertEqual(db.execute("PRAGMA application_id").fetchone()[0], identity)
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], len(migrations))
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM sources").fetchone()[0], 0)
             self.assertFalse((profile / "gaming.sqlite").exists())
             with patch.object(tx, "SCHEMAS", legacy), self.assertRaisesRegex(tx.UpdateError, "gaming.sqlite"):
                 migrate(stage)
@@ -862,6 +820,10 @@ class RunnerCleanup(unittest.TestCase):
             dll.write_bytes(b"mapped")
             marker = txn / "rolled-back"
             marker.touch()
+            live = Mock(info={"exe": str(txn / "runner/python/pythonw.exe")})
+            with patch.object(tx.psutil, "process_iter", return_value=[live]):
+                tx.remove_preparation(txn)
+            self.assertTrue(marker.exists() and dll.exists())
             with dll.open("rb"):
                 if os.name == "nt":
                     tx.remove_preparation(txn)

@@ -70,7 +70,7 @@ def exercise():
     from pathlib import Path
     from unittest.mock import Mock, patch
 
-    from control_center_capture import click, visual_item
+    from control_center_capture import click, visual_item, close_panel
     from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, Qt
     from PySide6.QtGui import QImage
     from PySide6.QtTest import QTest
@@ -221,14 +221,23 @@ def exercise():
                     name = "grant-" + grant
                     click(window, name)
                     QTest.qWait(60)
-                    click(window, name + "-option-" + str(index))
-                    # Release the GIL while the policy worker persists the choice.
-                    until = time.monotonic() + 0.06
-                    while panel.access_pending and time.monotonic() < until:
-                        QCoreApplication.processEvents()
-                        time.sleep(.001)
-                    QCoreApplication.processEvents()
-                    assert not panel.access_pending
+                    completed = []
+                    def saved(key, future, _):
+                        if key in (grant, "deny-" + grant):
+                            completed.append(future)
+                    panel.accessDone.connect(saved, Qt.QueuedConnection)
+                    try:
+                        click(window, name + "-option-" + str(index))
+                        until = time.monotonic() + 5
+                        while not completed and time.monotonic() < until:
+                            QTest.qWait(10)
+                        assert completed and not panel.access_pending, (grant, panel.access_pending)
+                        completed[0].result()
+                    finally:
+                        panel.accessDone.disconnect(saved)
+                    persisted = LocalAccess(Path(tmp))
+                    persisted.restore_policy()
+                    assert bool(persisted.permanent[grant].value) == (index == 2)
                     assert visual_item(window, name).property("currentIndex") == index
 
                 choose("steam_library_read", 2)
@@ -600,7 +609,7 @@ def exercise():
                 else:
                     assert not reply.png and reply.error == "permission_denied"
         finally:
-            panel.close()
+            close_panel(panel)
             QCoreApplication.processEvents()
 
 

@@ -49,6 +49,40 @@ class CaptureMarkers(Markers):
         super().apply(plan, step, digest, authorize)
 
 
+def close_panel(panel):
+    panel.close()
+    # Test profiles are deleted immediately. Join the writers even on failure.
+    for worker in (panel.preference_worker, panel.access_worker, panel.export_worker):
+        worker.shutdown(wait=True)
+    if panel.preference_write is not None:
+        panel.preference_write.result()
+
+
+def loaded_page(window, source, name):
+    from PySide6.QtTest import QSignalSpy
+
+    expression = QQmlExpression(qmlContext(window), window,
+        "JSON.stringify([mainLoader.source.toString(), mainLoader.status, "
+        "mainLoader.item && mainLoader.item.objectName, mainLoader.visible, "
+        "mainLoader.status === Loader.Error, mainLoader.status === Loader.Ready])")
+    deadline = time.monotonic() + 5
+    while True:
+        value, _ = expression.evaluate()
+        if expression.hasError():
+            raise AssertionError(expression.error().toString())
+        url, status, item, visible, error, ready = json.loads(value)
+        if error or time.monotonic() >= deadline:
+            raise AssertionError(f"{name}: {url=} {status=} {item=} {visible=}")
+        if ready and visible and url.rsplit("/", 1)[-1] == source and item == name:
+            break
+        QTest.qWait(10)
+    swapped = QSignalSpy(window.frameSwapped)
+    window.update()
+    if not swapped.count() and not swapped.wait(3000):
+        raise AssertionError(f"No rendered frame for {source}")
+    return visual_item(window, name)
+
+
 def visual_item(window, name, *, timeout=5):
     def walk(item):
         if item.objectName() == name and item.isVisible():

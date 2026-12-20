@@ -3,7 +3,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 $lab = Join-Path $env:RUNNER_TEMP 'update-lab'
 $proof = Join-Path $env:RUNNER_TEMP 'update-evidence'
 $control = Join-Path $lab 'control'
-New-Item -ItemType Directory $lab,$proof,$control | Out-Null
+New-Item -ItemType Directory $proof,$control | Out-Null
 $python = (Resolve-Path .venv/Scripts/python.exe).Path
 $env:MARVIN_QA_RELEASES = $lab
 $env:MARVIN_QA_EVIDENCE = $proof
@@ -33,12 +33,6 @@ try {
     foreach ($directory in @($proof, $control)) {
         icacls $directory /grant ("${sid}:(OI)(CI)M") | Out-Null
     }
-    if ($env:IPC_BENCHMARK -eq 'true') {
-        $probe = Join-Path $lab 'ipc-probe'
-        cmake -S packaging/ipc-qa -B $probe -A x64
-        cmake --build $probe --config Release
-        New-Item -ItemType File -Path (Join-Path $lab 'ipc-benchmark') | Out-Null
-    }
     $offline = [scriptblock]::Create([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'update-offline.ps1')))
     $state = Join-Path $lab 'firewall-state'
     'off' | Set-Content -LiteralPath $state -Encoding ascii
@@ -48,7 +42,8 @@ try {
     }
     # Clean Setup and the historical donor need only the signed initial release.
     # The cycle waits for Stable before exposing it to the installed client.
-    while (!(Test-Path -LiteralPath (Join-Path $lab 'v0.1.0-preview.31.ready'))) {
+    $versions = Get-Content -Raw "$lab/versions.json" | ConvertFrom-Json
+    while (!(Test-Path -LiteralPath (Join-Path $lab "$($versions[0]).ready"))) {
         if ($fixtures.State -in @('Completed', 'Failed', 'Stopped')) {
             Receive-Job $fixtures -ErrorAction Stop
             throw 'Fixture producer exited before the initial package was ready'
@@ -57,9 +52,6 @@ try {
     }
     # The installer, the interactive panel, HKCU and DPAPI all belong to the same
     # ordinary per-user installation. The signed fixture producer remains separate.
-    if ($env:COPY_BENCHMARK -eq 'true') {
-        New-Item -ItemType File -Path (Join-Path $lab 'copy-benchmark') | Out-Null
-    }
     $script = Join-Path $lab 'cycle.ps1'
     @'
 param($Python, $Packages, $Evidence, $ExpectedSid)
@@ -79,18 +71,11 @@ $env:TEMP = $env:TMP = Join-Path $env:LOCALAPPDATA 'Temp'
 [IO.Directory]::CreateDirectory($env:TEMP) | Out-Null
 $env:MARVIN_QA_RELEASES = $Packages
 $env:MARVIN_QA_EVIDENCE = $Evidence
+$env:MARVIN_QA_PANEL_TRACE = $Evidence
 $env:MARVIN_QA_PREPARING_FIXTURES = '1'
 $env:QT_QUICK_BACKEND = 'software'
 $env:PYTHONUTF8 = '1'
 & $Python -u packaging/update-cycle.py
-if ($LASTEXITCODE) { exit $LASTEXITCODE }
-if (Test-Path -LiteralPath (Join-Path $Packages 'copy-benchmark')) {
-    & $Python -u packaging/update-copy-benchmark.py
-    if ($LASTEXITCODE) { exit $LASTEXITCODE }
-}
-if (Test-Path -LiteralPath (Join-Path $Packages 'ipc-benchmark')) {
-    & $Python -u packaging/ipc-qa/experiment.py
-}
 exit $LASTEXITCODE
 '@ | Set-Content -LiteralPath $script -Encoding utf8BOM
     Start-Service seclogon
@@ -129,13 +114,10 @@ exit $LASTEXITCODE
     # Native QA processes have shut down. Staging files can now be removed,
     # including .pyd files that Windows locks while an installed client runs.
     $cleanup = [Diagnostics.Stopwatch]::StartNew()
-    foreach ($n in 1..5) {
+    foreach ($n in 1..3) {
         Remove-Item -LiteralPath (Join-Path $lab "bundle-$n") -Recurse -Force
     }
     Write-Output "QA_CLEANUP bundles_ms=$($cleanup.ElapsedMilliseconds)"
-    # Supplement the native desktop captures on hosted VMs with a 1024px monitor.
-    $env:QT_QPA_PLATFORM = 'offscreen'
-    & $python packaging/update-layout.py
 } finally {
     if ($child -and !$child.HasExited) { $child.Kill($true) }
     if ($activeTxn) { & $offline -Transaction $activeTxn -LocalAppData $local -Remove }

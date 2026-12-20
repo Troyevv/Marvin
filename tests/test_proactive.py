@@ -304,8 +304,7 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
                   time=observed.timestamp() + 1, channel="Stable")
         host.updates.operation = op
         host.updates.snapshot.return_value = dict(current="1.0", result=dict(status="error"))
-        with patch("marvin.core.initiative.datetime", wraps=datetime) as clock:
-            clock.now.return_value = observed
+        with patch("time.time", return_value=observed.timestamp()):
             self.assertFalse(lifecycle.sample())
             op["time"] = observed.timestamp()
             self.assertTrue(lifecycle.sample())

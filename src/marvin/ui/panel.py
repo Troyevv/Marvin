@@ -908,11 +908,18 @@ class RuntimePanel(QObject):
     def report_return(self, state):
         from marvin.updates import transaction as tx
         self.return_state = state
-        startup_trace.mark("panel.return", state=state)
+        startup_trace.mark("panel.return", state=state, visible=self.window.isVisible(),
+                           exposed=self.window.isExposed(), version=application_version())
         if tx.installed() and self.profile == tx.PROFILE:
             from marvin.updates.panel_receipt import publish
-            self.export_worker.submit(publish, tx.WORK / "panel-return.json", dict(
+            publication = self.export_worker.submit(publish, tx.WORK / "panel-return.json", dict(
                 pid=os.getpid(), version=application_version(), observed=time.time(), state=state))
+            def published(done):
+                error = "cancelled" if done.cancelled() else done.exception()
+                startup_trace.mark("panel.receipt", state=state, saved=not error,
+                                   error=type(error).__name__ if error else None,
+                                   winerror=getattr(error, "winerror", None))
+            publication.add_done_callback(published)
 
     @Property("QVariantMap", notify=changed)
     def connectionTiming(self):

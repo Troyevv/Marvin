@@ -8,7 +8,6 @@ and geometry. No real Elite process or user application is driven by this test.
 import json
 import ctypes
 import os
-import platform
 import socket
 import shutil
 import subprocess
@@ -205,7 +204,6 @@ def exercise(root, profile_name, mode, output):
     import win32con
     import win32gui as gui
     import win32process
-    from PIL import ImageGrab
     from PySide6.QtCore import QCoreApplication
 
     from marvin.core import ipc
@@ -213,7 +211,7 @@ def exercise(root, profile_name, mode, output):
     from marvin.core.storage import Store
     from test_game_projections import LOGIN, journal
 
-    # Win32 rectangles/cursor positions and ImageGrab use one physical coordinate
+    # Win32 rectangles/cursor positions use one physical coordinate
     # space. This changes only the runner thread, not monitor settings or product.
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
@@ -281,7 +279,6 @@ def exercise(root, profile_name, mode, output):
         alias = None
         owns_alias = False
         input_trace = []
-        performance = []
         marker, other_marker = root / "clicked", root / "other-clicked"
         panel_pid = None
         hwnd = other_hwnd = None
@@ -382,8 +379,7 @@ def exercise(root, profile_name, mode, output):
                 {"event": "Location", "StarSystem": "Sol", "SystemAddress": 1, "StarPos": [0, 0, 0]},
             )
 
-            runtime_status = ipc.request(profile, "status")
-            runtime_pid, panel_pid = runtime_status["pid"], runtime_status["ui_pid"]
+            panel_pid = ipc.request(profile, "status")["ui_pid"]
 
             def panel_windows():
                 windows = {}
@@ -414,78 +410,6 @@ def exercise(root, profile_name, mode, output):
                 pid = win32process.GetWindowThreadProcessId(destination)[1]
                 gui.PostMessage(source, FOCUS_FIXTURE, destination, pid)
                 until(lambda: gui.GetForegroundWindow() == destination, 3)
-
-            def measure_processes(state, expected, *, pointer_load=False):
-                """Current-build cost of the unchanged live UI/runtime lifecycle.
-
-                The observer and declared fixture are separate processes. This
-                includes normal product timers, IPC, collector and native probes;
-                it does not estimate game frame time, GPU load, or a base delta.
-                """
-                if (profile_name, mode) != ("covas", "borderless"):
-                    return
-                assert expected(), f"Wrong state before CPU/RSS sample: {state}"
-                time.sleep(.6)  # Finite reveal motion has settled.
-                traffic = None
-                if pointer_load:
-                    from covas_pointer_load import PointerLoad
-                    foreground = gui.GetForegroundWindow()
-                    assert foreground in (hwnd, other_hwnd)
-                    left, top, right, bottom = gui.GetWindowRect(foreground)
-                    point = ((left + right) // 2, (top + bottom) // 2)
-                    assert fixture_contains(foreground, point)
-                    position_cursor(point)
-                    traffic = PointerLoad()
-                processes = {"runtime": psutil.Process(runtime_pid), "ui": psutil.Process(panel_pid)}
-                logical_cpus = psutil.cpu_count(logical=True) or 1
-                initial = {name: process.cpu_times() for name, process in processes.items()}
-                initial_resources = {name: (process.num_threads(), process.num_handles())
-                                     for name, process in processes.items()}
-                rss = {name: [] for name in processes}
-                started = time.perf_counter()
-                if traffic:
-                    traffic.start()
-                input_sample = None
-                try:
-                    while time.perf_counter() - started < 8.0:
-                        assert expected(), f"Foreground/visibility changed during sample: {state}"
-                        for name, process in processes.items():
-                            rss[name].append(process.memory_info().rss)
-                        time.sleep(.5)
-                finally:
-                    if traffic:
-                        input_sample = traffic.stop()
-                elapsed = time.perf_counter() - started
-                assert expected(), f"Wrong state at end of CPU/RSS sample: {state}"
-                values = {}
-                for name, process in processes.items():
-                    after = process.cpu_times()
-                    before = initial[name]
-                    seconds = (after.user + after.system) - (before.user + before.system)
-                    values[name] = {
-                        "pid": process.pid,
-                        "cpu_seconds": round(seconds, 6),
-                        "cpu_percent_one_core": round(seconds / elapsed * 100, 3),
-                        "cpu_percent_machine": round(seconds / elapsed / logical_cpus * 100, 3),
-                        "rss_bytes_first": rss[name][0],
-                        "rss_bytes_last": rss[name][-1],
-                        "rss_bytes_peak_sampled": max(rss[name]),
-                        "threads_start": initial_resources[name][0],
-                        "threads_end": process.num_threads(),
-                        "handles_start": initial_resources[name][1],
-                        "handles_end": process.num_handles(),
-                    }
-                total_seconds = sum(value["cpu_seconds"] for value in values.values())
-                performance.append({
-                    "state": state, "duration_seconds": round(elapsed, 3),
-                    "samples": len(rss["ui"]), "sample_interval_seconds": .5,
-                    "logical_cpus": logical_cpus, "processes": values,
-                    "pointer_load": input_sample,
-                    "pair": {"cpu_percent_one_core": round(total_seconds / elapsed * 100, 3),
-                             "cpu_percent_machine": round(total_seconds / elapsed / logical_cpus * 100, 3),
-                             "rss_bytes_peak_sampled": max(sum(v) for v in zip(rss["runtime"], rss["ui"]))},
-                })
-                trace("measured_" + state)
 
             def named(suffix):
                 return next((h for h, title in panel_windows().items()
@@ -532,6 +456,16 @@ def exercise(root, profile_name, mode, output):
                 assert gui.GetCursorPos() == position, "Hotkey activation moved the cursor"
                 return command
 
+            def press_command(command, point):
+                # COVAS reveals the transparent Command window from the right.
+                # Foreground ownership precedes hit testing of the left edge.
+                position_cursor(point)
+                trace("command_hit_test", expected_hwnd=command, point=point,
+                      hit=gui.WindowFromPoint(point))
+                until(lambda: gui.WindowFromPoint(point) == command, 3)
+                assert gui.GetCursorPos() == point and gui.GetForegroundWindow() == command
+                left_button(True)
+
             def closed_command(command):
                 until(lambda: not gui.IsWindowVisible(command), 3)
                 until(lambda: gui.GetForegroundWindow() == hwnd, 3)
@@ -561,8 +495,6 @@ def exercise(root, profile_name, mode, output):
             assert style & win32con.WS_EX_TRANSPARENT and style & win32con.WS_EX_NOACTIVATE
             time.sleep(.3)
             box = gui.GetWindowRect(window)
-            ImageGrab.grab(bbox=box, all_screens=True).save(output / f"{profile_name}-{mode}-native.png")
-            measure_processes("hud", lambda: gui.GetForegroundWindow() == hwnd and gui.IsWindowVisible(window))
             hint_point = (box[2] - 50, box[1] + 25)
             passive_input(hint_point, wheel=True)
             trace("contextual_hint_click_and_wheel_through", rect=box)
@@ -575,14 +507,6 @@ def exercise(root, profile_name, mode, output):
             until(lambda: not notice(), 15)
             assert not named(" · Command")
             trace("route_expired_with_game_foreground")
-            if (profile_name, mode) == ("covas", "borderless"):
-                plan["Route"][1].update(StarSystem="Altair", SystemAddress=4, StarPos=[1, 4, 2])
-                append_game(plan)
-                window = until(notice, 3)
-                measure_processes("hud_pointer_traffic", lambda: gui.GetForegroundWindow() == hwnd and gui.IsWindowVisible(window), pointer_load=True)
-                until(lambda: not notice(), 15)
-            measure_processes("hidden_game_foreground", lambda: gui.GetForegroundWindow() == hwnd and not named(" · HUD"))
-
             # Changed requirement: Entry gestures and their global mouse fence
             # are gone. Only a configured RegisterHotKey chord may open Command.
             assert not named(" · Открыть Command"), "Retired clickable Entry is still visible"
@@ -613,8 +537,6 @@ def exercise(root, profile_name, mode, output):
                 start = max(work[axis], origin[axis])
                 end = min(work[axis+2], origin[axis] + client[axis+2])
                 assert abs(cb[axis]+cb[axis+2]-start-end) <= 4, (cb, origin, client, work)
-            ImageGrab.grab(bbox=cb, all_screens=True).save(output / f"{profile_name}-{mode}-command-native.png")
-            measure_processes("command", lambda: gui.GetForegroundWindow() == command and gui.IsWindowVisible(command))
             keys.key(win32con.VK_CONTROL, True)
             keys.key(win32con.VK_F10, True)
             for _ in range(3):
@@ -650,8 +572,7 @@ def exercise(root, profile_name, mode, output):
             # down after closure is a new game gesture, not globally swallowed.
             command = open_command()
             cb = gui.GetWindowRect(command)
-            position_cursor((cb[2] - round(65 * dpi), cb[1] + round(40 * dpi)))
-            left_button(True)
+            press_command(command, (cb[2] - round(65 * dpi), cb[1] + round(40 * dpi)))
             time.sleep(.05)
             assert gui.GetForegroundWindow() == command
             left_button(False)
@@ -661,8 +582,7 @@ def exercise(root, profile_name, mode, output):
             for close_kind in ("escape", "hotkey"):
                 command = open_command()
                 cb = gui.GetWindowRect(command)
-                position_cursor((cb[0] + round(80 * dpi), cb[1] + round(180 * dpi)))
-                left_button(True)
+                press_command(command, (cb[0] + round(80 * dpi), cb[1] + round(180 * dpi)))
                 time.sleep(.08)
                 assert win32api.GetAsyncKeyState(win32con.VK_LBUTTON) & 0x8000
                 if close_kind == "escape":
@@ -693,8 +613,6 @@ def exercise(root, profile_name, mode, output):
             time.sleep(.2)
             assert gui.GetForegroundWindow() == other_hwnd and not named(" · Command")
             trace("hotkey_ignored_in_other_application")
-            measure_processes("hidden_other_foreground", lambda: gui.GetForegroundWindow() == other_hwnd and not any(named(suffix) for suffix in (" · HUD", " · Command")))
-            measure_processes("hidden_pointer_traffic", lambda: gui.GetForegroundWindow() == other_hwnd and not any(named(suffix) for suffix in (" · HUD", " · Command")), pointer_load=True)
             focus_fixture(other_hwnd, hwnd)
             assert not named(" · HUD")
 
@@ -822,18 +740,6 @@ def exercise(root, profile_name, mode, output):
             raise
         finally:
             (output / f"{profile_name}-{mode}-input-trace.json").write_text(json.dumps(input_trace, indent=2), encoding="utf-8")
-            if performance:
-                (output / f"{profile_name}-{mode}-process-performance.json").write_text(json.dumps({
-                    "fixture": "declared stand-in, not Elite Dangerous",
-                    "scope": "actual UI + runtime processes, existing timers/IPC/native probes enabled",
-                    "comparison": "current build only; no base/head or game FPS/GPU inference",
-                    "complete": {sample["state"] for sample in performance} == {
-                        "hud", "hud_pointer_traffic", "command", "hidden_game_foreground",
-                        "hidden_other_foreground", "hidden_pointer_traffic"
-                    },
-                    "platform": platform.platform(), "python": platform.python_version(),
-                    "profile": profile_name, "mode": mode, "states": performance,
-                }, indent=2), encoding="utf-8")
             # A failed assertion after our down must not leave the disposable
             # desktop with a held synthetic button. Release before killing the
             # owning runtime/fixture, while its normal gesture guard still runs.

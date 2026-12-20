@@ -128,6 +128,10 @@ def exercise(root, crash):
     package = root / "python/Lib/site-packages/marvin/pr_testing"
     package.mkdir(parents=True)
     shutil.copyfile(isolation.__file__, package / "isolation.py")
+    for store in SCHEMAS:
+        declaration = Path(store) / ("schema.py" if store in {"core", "dot"} else "descriptor.py")
+        (package.parent / store).mkdir()
+        shutil.copyfile(Path(isolation.__file__).parents[1] / declaration, package.parent / declaration)
     legacy = root / "legacy"
     core = legacy / "python/Lib/site-packages/marvin/core"
     core.mkdir(parents=True)

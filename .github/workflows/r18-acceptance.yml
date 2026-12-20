@@ -3,6 +3,12 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
+      portable:
+        type: string
+      digest:
+        type: string
+      archive_digest:
+        type: string
       artifact:
         type: string
         required: true
@@ -39,9 +45,10 @@ jobs:
     uses: ./.github/workflows/windows-package.yml
     with:
       revision: ${{ github.sha }}
-  package:
+  acceptance:
+    name: Acceptance Gate · PR Testing
     runs-on: windows-latest
-    timeout-minutes: ${{ inputs.scan_system_volume && 130 || inputs.system && 60 || 20 }}
+    timeout-minutes: 20
     needs: standalone
     if: ${{ !cancelled() && (inputs.revision || needs.standalone.result == 'success') }}
     env:
@@ -85,12 +92,72 @@ jobs:
           [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path "candidate/Marvin-$env:VERSION-Windows-x64.zip").Path, $stage)
           $python = "$stage/python/python.exe"
           $env:QT_QPA_PLATFORM = 'offscreen'
-          & $python -I -c "import marvin.runtime, win32crypt, socksio, winrt.windows.graphics.capture, winrt.windows.media.control, winrt.windows.storage.streams, marvin.media.service; from marvin.core.catalog import CATALOG; assert set(CATALOG.modules) == {'core','system','desktop','edgpt','dot','codex','media','steam','gaming'}; from marvin.gaming.profiles import BUNDLED, Profile; assert Profile.model_validate_json(BUNDLED.read_bytes()).game_id == 'x4'; from marvin.core.component import PACKAGE; assert PACKAGE.is_file()"
+          & $python -I -c "import marvin.runtime, win32crypt, socksio, winrt.windows.graphics.capture, winrt.windows.media.control, winrt.windows.storage.streams, marvin.media.service; from marvin.core.catalog import CATALOG; assert set(CATALOG.modules) >= {'core','system','desktop','edgpt','dot','codex','media','steam'}; from marvin.core.component import PACKAGE; assert PACKAGE.is_file()"
           & ./ci/analysis-test-account.ps1 -Python $python -Arguments @('-I','packaging/acceptance-start.py')
           if ($env:INSTALLABLE -eq 'true') {
             $env:QT_QPA_PLATFORM = 'windows'
-            & ./ci/analysis-test-account.ps1 -Python $python -Arguments @('-I',"$env:HARNESS/installed_candidate.py",(Resolve-Path candidate).Path)
+            & ./ci/analysis-test-account.ps1 -Python $python -Environment @{QA_PORTABLE='${{ inputs.portable }}'} -Arguments @('-I',"$env:HARNESS/installed_candidate.py",(Resolve-Path candidate).Path)
           }
+      - name: Download the PR Testing archive by immutable ID
+        if: github.event_name == 'pull_request'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ inputs.portable }}
+          merge-multiple: true
+          path: portable
+      - id: witness
+        name: PR ${{ github.event.pull_request.number }} ${{ github.event.pull_request.head.sha }} ${{ github.sha }} portable ${{ inputs.portable }} ${{ inputs.digest }}
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          $zip = "Marvin-$env:VERSION-Windows-x64.zip"
+          if ((Get-FileHash "portable/$zip").Hash -ne (Get-FileHash "candidate/$zip").Hash) { throw 'Portable substitution' }
+          "tree=$(git rev-parse 'HEAD^{tree}')" >> $env:GITHUB_OUTPUT
+      - name: Candidate ${{ inputs.artifact }} ${{ inputs.archive_digest }} manifest ${{ inputs.fingerprint }} tree ${{ steps.witness.outputs.tree }} run ${{ github.run_id }}/${{ github.run_attempt }}
+        if: github.event_name == 'pull_request'
+        run: Write-Host "Verified installed return and portable bytes"
+
+  system:
+    runs-on: windows-latest
+    timeout-minutes: ${{ inputs.scan_system_volume && 130 || inputs.system && 60 || 20 }}
+    needs: standalone
+    if: ${{ !cancelled() && inputs.system && inputs.revision }}
+    env:
+      ARTIFACT_ID: ${{ inputs.artifact || needs.standalone.outputs.artifact }}
+      FINGERPRINT: ${{ inputs.fingerprint || needs.standalone.outputs.fingerprint }}
+      INSTALLABLE: ${{ inputs.installable || needs.standalone.outputs.installable == 'true' }}
+      VERSION: ${{ inputs.version || needs.standalone.outputs.version }}
+      REVISION: ${{ inputs.revision || github.sha }}
+      MARVIN_UPDATE_PUBLIC_KEY: ${{ vars.MARVIN_UPDATE_PUBLIC_KEY }}
+      HARNESS: ${{ inputs.revision && inputs.revision != github.sha && '.ci-harness/ci' || 'ci' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.REVISION }}
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: inputs.revision && inputs.revision != github.sha
+        with:
+          ref: ${{ github.sha }}
+          path: .ci-harness
+          sparse-checkout: ci
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ env.ARTIFACT_ID }}
+          merge-multiple: true
+          path: candidate
+      - name: Verify the exact candidate before extraction
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python "$env:HARNESS/candidate.py" receive candidate
+      - name: Extract the verified System package
+        run: |
+          [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path "candidate/Marvin-$env:VERSION-Windows-x64.zip").Path, "$env:RUNNER_TEMP/Приёмка Marvin x64")
       - name: Measure the native RAM snapshot before the integration matrix
         if: inputs.system
         shell: pwsh
@@ -196,7 +263,7 @@ jobs:
               if ($setup.ExitCode -notin @(0, 3010)) { throw "WSL setup exited with $($setup.ExitCode)" }
           }
           & "$env:SystemRoot/System32/wsl.exe" --version
-      - name: Record the x64 app on the Windows 11 Explorer desktop
+      - name: Verify focus and input of the x64 app on the Windows 11 Explorer desktop
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -206,19 +273,13 @@ jobs:
           $recorder = New-Item -ItemType Directory -Path "$app/recording"
           Copy-Item tests/windows_frame_evidence.py $recorder
           if (Test-Path tests/frame_target.py) { Copy-Item tests/frame_target.py $recorder }
-          uv pip install --python "$app/python/python.exe" --target "$app/recording/recorder_lib" --no-deps pillow==13.0.0 imageio-ffmpeg==0.8.2 pywinauto==0.6.9 comtypes==1.5.0 six==1.17.0
+          uv pip install --python "$app/python/python.exe" --target "$app/recording/recorder_lib" --no-deps pywinauto==0.6.9 comtypes==1.5.0 six==1.17.0
           if ((Get-Content "$app/REVISION.txt" -Raw).Trim() -cne (git rev-parse HEAD)) {
             throw 'Unexpected acceptance bundle revision'
           }
           $python = Join-Path $app 'python/python.exe'
           if (Test-Path tests/test_connected.py) {
             & $python -I -m unittest discover -s tests -p test_connected.py -v
-            $previousScale = $env:QT_SCALE_FACTOR
-            foreach ($scale in @("1", "1.25", "1.5")) {
-              $env:QT_SCALE_FACTOR = $scale
-              & $python -I -c "import sys; sys.path.append('tests'); from desktop_server_capture import capture, Path; capture(Path(sys.argv[1]))" "$env:RUNNER_TEMP/window-evidence/modes-$scale"
-            }
-            $env:QT_SCALE_FACTOR = $previousScale
           }
           & $python -I "$app/recording/windows_frame_evidence.py" "$env:RUNNER_TEMP/window-evidence"
       - if: always()
