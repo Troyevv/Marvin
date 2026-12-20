@@ -3,160 +3,187 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EDGPT · Подлёт и стыковка</title>
+<title>EDGPT · Бортовая навигация</title>
 <style>
 :root {
   color-scheme: dark;
-  --bg: #0a1119; --panel: #0e1923; --scene: #08121d; --edge: #233744;
-  --ink: #edf5f7; --muted: #9eb4bf; --accent: #84e2ed; --rgb: 132,226,237;
-  --success: #a4e8bd; --warn: #ffd18f; --danger: #ffa698;
-  --mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
+  --bg: #080e14; --panel: #0c151d; --edge: #263945; --inner: #0d1b25;
+  --ink: #e7f2f7; --muted: #9cb1bf; --accent: #8be5f6;
+  --accent-rgb: 139 229 246; --panel-rgb: 9 23 32; --success: #a0efc9;
+  --warn: #ffd08f; --danger: #ffa298; --cut: 22px;
+  --mono: "Bahnschrift", "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
   --sans: "Geist", "Segoe UI", system-ui, sans-serif;
 }
 [data-theme="covas"] {
-  --bg: #15100b; --panel: #1d150f; --scene: #180e0a; --edge: #493328;
-  --ink: #fff0dc; --muted: #c9ab91; --accent: #ffba71; --rgb: 255,186,113;
+  --bg: #100d0b; --panel: #19130f; --edge: #48362a; --inner: #22170f;
+  --ink: #fff1df; --muted: #c6ad96; --accent: #ffc083; --accent-rgb: 255 192 131;
+  --panel-rgb: 27 17 11; --cut: 30px;
 }
 * { box-sizing: border-box }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
-button, select { font: inherit; color: inherit }
-button, select { border: 1px solid var(--edge); background: var(--panel); border-radius: 6px }
+body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at 38% 0, var(--inner), transparent 56%), var(--bg); color: var(--ink); font: 14px/1.48 var(--sans) }
+button, select { font: inherit; color: inherit; border: 1px solid var(--edge); background: var(--panel); border-radius: 3px }
 button { cursor: pointer }
 button:hover:not(:disabled), select:hover { border-color: var(--accent) }
-button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
-button:disabled { opacity: .48; cursor: default }
-[data-theme="covas"] button, [data-theme="covas"] select { border-radius: 2px }
-main { width: min(1392px, calc(100% - 88px)); margin: 0 auto; padding: 28px 0 42px }
-.mono, .eyebrow, .telemetry, .stamp, .hero-label, .phase-index, .source-status { font-family: var(--mono) }
-.eyebrow, .hero-label { font-size: 11px; letter-spacing: .12em; font-weight: 650 }
-.masthead { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--edge) }
-.brand { display: flex; gap: 12px; align-items: center; color: var(--muted) }
-.brand strong { color: var(--ink); font-size: 15px; letter-spacing: .12em }
-.brand i { width: 23px; height: 23px; border: 1px solid var(--accent); border-radius: 50%; display: grid; place-items: center }
+button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+button:disabled { opacity: .43; cursor: default }
+[data-theme="covas"] :is(button,select) { border-radius: 0 }
+main { width: min(1472px, calc(100% - 88px)); margin-inline: auto; padding: 21px 0 32px }
+.eyebrow, .telemetry, .phase-index, .source-status, .pad, .pad-label, .stat strong { font-family: var(--mono) }
+.eyebrow { font-size: 11px; letter-spacing: .14em; font-weight: 650 }
+.masthead { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--edge); padding-bottom: 16px }
+.brand { display: flex; gap: 11px; align-items: center; color: var(--muted) }
+.brand strong { color: var(--ink); font-size: 16px; letter-spacing: .16em }
+.brand i { width: 23px; height: 23px; border: 1px solid var(--accent); border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 9px rgb(var(--accent-rgb) / .2) }
 .brand i::after { content: ""; width: 7px; height: 7px; background: var(--accent); transform: rotate(45deg) }
 [data-theme="covas"] .brand i { border-radius: 1px; transform: rotate(45deg) }
-.theme { display: flex; gap: 3px; border: 1px solid var(--edge); border-radius: 6px; padding: 3px }
-.theme button { padding: 6px 12px; border-color: transparent; background: transparent; font: 11px var(--mono); letter-spacing: .08em }
-.theme [aria-pressed="true"], .tabs [aria-pressed="true"] { color: var(--accent); background: rgba(var(--rgb), .12); border-color: rgba(var(--rgb), .35) }
-.heading { display: flex; justify-content: space-between; align-items: end; gap: 20px; padding: 23px 0 22px }
-h1 { margin: 6px 0 0; font-size: clamp(29px, 4vw, 48px); line-height: 1.07; letter-spacing: -.038em }
-.heading .eyebrow, .rail-top .eyebrow, .source-title { color: var(--accent) }
-.tabs { display: flex; gap: 5px }
-.tabs button { padding: 7px 15px; min-width: 72px }
-.layout { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: 16px; align-items: start }
-.workspace, .rail { border: 1px solid var(--edge); border-radius: 12px; overflow: hidden; background: var(--panel) }
-[data-theme="covas"] .workspace, [data-theme="covas"] .rail { border-radius: 3px }
-.workspace-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 17px; color: var(--muted); font-size: 12px }
-.source-status { color: var(--accent); display: inline-flex; align-items: center; gap: 7px; font-size: 11px; white-space: nowrap }
-.source-status::before { content: ""; width: 6px; height: 6px; background: currentColor; border-radius: 50%; box-shadow: 0 0 9px currentColor }
+.theme, .tabs { display: flex; gap: 4px }
+.theme button { padding: 7px 12px; font: 600 11px var(--mono); letter-spacing: .08em }
+.theme [aria-pressed="true"], .tabs [aria-pressed="true"] { color: var(--accent); background: rgb(var(--accent-rgb) / .1); border-color: rgb(var(--accent-rgb) / .46) }
+.heading { display: flex; align-items: end; justify-content: space-between; gap: 14px; padding: 24px 0 19px }
+h1 { margin: 3px 0 0; font-size: clamp(30px, 4vw, 53px); line-height: 1.04; letter-spacing: -.05em; font-weight: 630 }
+.heading .eyebrow, .source-title { color: var(--accent) }
+.tabs button { padding: 8px 15px; min-width: 77px }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 292px; gap: 16px; align-items: start }
+.workspace, .rail { border: 1px solid var(--edge); background: var(--panel); min-width: 0 }
+.workspace-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; color: var(--muted); font-size: 12px }
+.source-status { color: var(--accent); display: inline-flex; align-items: center; gap: 8px; font-size: 11px }
+.source-status::before { content: ""; width: 6px; height: 6px; flex: 0 0 6px; background: currentColor; border-radius: 50%; box-shadow: 0 0 8px currentColor }
 .source-status[data-stale="true"] { color: var(--warn) }
-.scene { position: relative; min-height: 510px; display: flex; align-items: center; overflow: hidden; isolation: isolate; background:
-  radial-gradient(ellipse at 70% 48%, rgba(var(--rgb), .14), transparent 49%),
-  radial-gradient(ellipse at 70% 83%, rgba(var(--rgb), .06), transparent 57%), var(--scene);
-  border-block: 1px solid var(--edge) }
-.stars, .orbits { position: absolute; inset: 0; z-index: -1; pointer-events: none }
-.star { position: absolute; width: var(--s); height: var(--s); border-radius: 50%; background: #e8f4ff; opacity: var(--o) }
-.orbits { left: 36%; display: grid; place-items: center; opacity: .66 }
-.orbit-core { position: relative; width: min(84%, 372px); aspect-ratio: 1; border-radius: 50%; border: 1px solid rgba(var(--rgb), .23);
-  display: grid; place-items: center; transform: rotate(-17deg); box-shadow: 0 0 62px rgba(var(--rgb), .045), inset 0 0 60px rgba(var(--rgb), .045) }
-.orbit-core::before, .orbit-core::after { content: ""; position: absolute; inset: 11%; border: 1px solid rgba(var(--rgb), .28); border-radius: 50% }
-.orbit-core::after { inset: -10%; border-style: dashed; opacity: .52 }
-.orbit-core span { width: 55%; aspect-ratio: 1; border: 1px solid rgba(var(--rgb), .4); border-radius: 50%; background: radial-gradient(circle, rgba(var(--rgb), .17), transparent 67%) }
-.orbit-core i, .orbit-core b { position: absolute; width: 114%; height: 1px; background: linear-gradient(90deg, transparent, rgba(var(--rgb), .35), transparent) }
-.orbit-core b { transform: rotate(90deg) }
-.scene[data-group="dock"] .orbit-core span { width: 28%; border-radius: 4px; transform: rotate(45deg); box-shadow: 0 0 34px rgba(var(--rgb), .24) }
-.scene[data-group="dock"] .orbit-core::before { border-style: dashed }
-.scene[data-group="empty"] .orbits { opacity: .31 }
-.scene[data-group="travel"] .orbit-core span, .scene[data-group="dock"] .orbit-core span { animation: scene-light 700ms ease-out both }
-.scene-caption { position: absolute; bottom: 17px; right: 19px; color: var(--muted); font: 10px var(--mono); letter-spacing: .08em }
-@keyframes scene-light { from { opacity: .18; scale: .8 } to { opacity: 1; scale: 1 } }
-.hud { margin: 27px; width: min(413px, calc(100% - 54px)); background: #101f2a; border: 1px solid rgba(var(--rgb), .45);
-  border-radius: 11px; box-shadow: 0 16px 54px #0009; position: relative }
-[data-theme="covas"] .hud { background: #21160f; border-radius: 2px 14px 2px 2px; box-shadow: inset 3px 0 rgba(var(--rgb), .45), 0 16px 54px #0009 }
-.hud-head { display: flex; justify-content: space-between; align-items: center; padding: 9px 14px; color: var(--accent); border-bottom: 1px solid rgba(var(--rgb), .19) }
-.hud-head strong { letter-spacing: .17em }
-.hud-head .telemetry { font-size: 10px; color: var(--muted) }
-.hud-reading { padding: 13px 15px 14px; animation: enter-marvin 250ms ease-out both }
-[data-theme="covas"] .hud-reading { animation: enter-covas 320ms cubic-bezier(.16,.76,.25,1) both }
-@keyframes enter-marvin { from { opacity: .3; transform: translateY(6px) scale(.99) } to { opacity: 1; transform: none } }
-@keyframes enter-covas { from { opacity: .28; clip-path: inset(0 26% 0 0) } to { opacity: 1; clip-path: inset(0) } }
-.subject { color: var(--muted); font-size: 12px; margin: 2px 0 0; overflow-wrap: anywhere }
+.scene { position: relative; isolation: isolate; display: grid; place-items: center; min-height: 526px; padding: 32px;
+  overflow: hidden; border-block: 1px solid var(--edge); background: #070d13 }
+.sky, .vignette { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none }
+.vignette { background:
+  linear-gradient(180deg, #0408108f, transparent 30%, transparent 62%, #04080dc7),
+  radial-gradient(ellipse at 52% 51%, transparent 26%, #040608d9 100%) }
+.scene::before, .scene::after { content: ""; position: absolute; z-index: -1; bottom: -34%; width: 80%; height: 50%; background: #05080c; border-top: 1px solid #536e7e78; pointer-events: none }
+.scene::before { left: -42%; transform: rotate(19deg) }
+.scene::after { right: -42%; transform: rotate(-19deg) }
+.hud { width: min(676px, 100%); --state: var(--accent); --border: rgb(var(--accent-rgb) / .37);
+  --shape: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+  position: relative; }
+[data-theme="covas"] .hud { --shape: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut))); }
+.hud[data-tone="success"], .command[data-tone="success"] { --state: var(--success) }
+.hud[data-tone="warn"], .command[data-tone="warn"] { --state: var(--warn) }
+.hud[data-tone="danger"], .command[data-tone="danger"] { --state: var(--danger) }
+.hud::before { content: ""; position: absolute; z-index: -1; inset: 14px; box-shadow: 0 16px 30px 11px #0009; pointer-events: none; }
+.instrument { clip-path: var(--shape); padding: 1px; background: linear-gradient(145deg, var(--border) 0 15%, rgb(var(--accent-rgb) / .14) 37% 66%, var(--border) 100%) border-box }
+.instrument::before { content: ""; position: absolute; z-index: 1; pointer-events: none; top: 0; left: 21%; width: 64px; height: 2px; background: var(--accent); box-shadow: 0 0 13px var(--accent); opacity: .86 }
+[data-theme="covas"] .instrument::before { left: 0; width: 78px }
+.instrument-inner { clip-path: var(--shape); background:
+  radial-gradient(ellipse at 73% 52%, rgb(var(--accent-rgb) / .06), transparent 61%),
+  linear-gradient(125deg, rgb(var(--panel-rgb) / .91), rgb(var(--panel-rgb) / .70) 65%, rgb(var(--panel-rgb) / .88)); }
+.hud-head { min-height: 41px; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 24px; color: var(--muted); border-bottom: 1px solid rgb(var(--accent-rgb) / .15) }
+.hud-head .telemetry { font-size: 10px; letter-spacing: .11em; color: var(--accent) }
+.signal { display: flex; align-items: center; gap: 8px }
+.signal::before { content: ""; width: 5px; height: 5px; transform: rotate(45deg); background: var(--state); box-shadow: 0 0 7px var(--state) }
+.instrument-body { display: grid; grid-template-columns: minmax(0, 1fr) 52%; align-items: center; position: relative; min-height: 236px; }
+.hud-copy { min-width: 0; padding: 18px 0 19px 24px; align-self: center; z-index: 1 }
+.hud h2 { margin: 0; font-size: clamp(18px, 2.15vw, 28px); line-height: 1.12; font-weight: 650; letter-spacing: -.026em; overflow-wrap: anywhere }
 h2,h3,p { margin: 0 }
-.hud h2 { font-size: clamp(20px, 3vw, 27px); line-height: 1.13; letter-spacing: -.026em; overflow-wrap: anywhere }
-.hud-body { display: flex; align-items: center; gap: 13px; padding: 15px 0 12px }
-.glyph { display: grid; place-content: center; place-items: center; position: relative; flex: 0 0 63px; height: 63px; color: var(--tone, var(--accent));
-  border: 1px solid rgba(var(--rgb), .38); border-radius: 50%; box-shadow: inset 0 0 20px rgba(var(--rgb), .075) }
-.glyph::after { content: ""; position: absolute; inset: 4px; border: 1px dashed rgba(var(--rgb), .30); border-radius: inherit; pointer-events: none }
-[data-theme="covas"] .glyph { order: 2; border-radius: 2px 11px 2px 2px; margin-left: auto }
-.glyph-generic { display: block; width: 21px; height: 21px; border: 1px solid currentColor; transform: rotate(45deg) }
-[data-group="travel"] .glyph-generic { width: 23px; height: 23px; border-radius: 50%; border-width: 2px; border-bottom-color: transparent; border-right-color: transparent }
-[data-group="error"] .glyph-generic { transform: none; position: relative; width: 20px; height: 20px; border: 0 }
-[data-group="error"] .glyph-generic::before, [data-group="error"] .glyph-generic::after { content: ""; position: absolute; width: 25px; height: 2px; top: 9px; left: -2px; background: currentColor; transform: rotate(45deg) }
-[data-group="error"] .glyph-generic::after { transform: rotate(-45deg) }
-.pad { font: 650 33px/1 var(--mono); letter-spacing: -.09em; padding-right: 3px }
-.hud-granted .glyph { flex-basis: 76px; height: 76px; animation: acknowledge 570ms ease-out both }
-.hud-granted .pad { font-size: 43px }
-@keyframes acknowledge { 45% { box-shadow: 0 0 22px rgba(var(--rgb), .31) } }
-.hero-label { color: var(--tone, var(--accent)); margin-bottom: 4px; letter-spacing: .075em }
-.hud-body p { font-size: 13px; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere }
-[data-tone="success"] { --tone: var(--success) }
-[data-tone="warn"] { --tone: var(--warn) }
-[data-tone="danger"] { --tone: var(--danger) }
-.hud-foot { border-top: 1px solid rgba(var(--rgb), .19); display: flex; flex-wrap: wrap; align-items: center; gap: 5px 13px; padding-top: 9px; color: var(--muted); font-size: 11px }
-.hud-foot strong { color: var(--ink); font-weight: 650 }
+.subject { color: var(--muted); font-size: 12px; margin: 5px 0 0; overflow-wrap: anywhere }
+.reading { margin-top: 20px; position: relative; border-inline-start: 2px solid var(--state); padding-inline-start: 10px }
+.hero { color: var(--state); font-size: clamp(20px, 2.65vw, 36px); letter-spacing: -.04em; font-weight: 640; line-height: 1.05; margin: 0; overflow-wrap: anywhere }
+.hint { color: var(--ink); font-size: 12px; line-height: 1.33; margin-top: 6px; overflow-wrap: anywhere }
+.viz { position: relative; display: grid; place-items: center; width: 100%; height: 224px; min-width: 0; pointer-events: none; overflow: hidden; contain: paint }
+.viz canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hud[data-art="granted"] .viz, .hud[data-art="grant-unknown"] .viz { height: 243px }
+.authorization { position: relative; text-align: center; color: var(--state); padding-bottom: 3px; display: flex; flex-direction: column; align-items: center; }
+.pad-label { font-size: 10px; line-height: 1; letter-spacing: .23em; }
+.pad { font-size: clamp(58px, 7.5vw, 106px); font-weight: 650; line-height: 1.01; letter-spacing: -.09em; padding-inline-end: .1em; margin-top: 4px; font-variant-numeric: tabular-nums; text-shadow: 0 0 28px color-mix(in srgb, currentColor 32%, transparent) }
+.hud[data-art="grant-unknown"] .pad { font-size: 53px; opacity: .72 }
+.hud[data-art="cruise"] .instrument-body { grid-template-columns: minmax(0,1fr) 56%; }
+.hud[data-art="arrive"] .instrument-body { grid-template-columns: 46% minmax(0,1fr); }
+.hud[data-art="arrive"] .hud-copy { grid-area: 1 / 2; padding-inline: 5px 18px; }
+.hud[data-art="arrive"] .viz { grid-area: 1 / 1; }
+.hud[data-art="arrive"] .reading { border-inline-start: 0; padding-inline-start: 0; }
+.hud[data-art="request"] .reading { border-inline-start: 0; padding-inline-start: 0; }
+.hud[data-art="request"] .hint { margin-top: 9px; color: var(--muted); }
+.hud[data-art="request"] .instrument-body { grid-template-columns: minmax(0, 1fr) 48% }
+@media (min-width: 1030px), (min-width: 590px) and (max-width: 760px) {
+  .hud[data-art="docked"] .instrument-body { grid-template-columns: minmax(0, .9fr) 36% minmax(0, 1fr); }
+  .hud[data-art="docked"] .hud-copy { display: contents; }
+  .hud[data-art="docked"] .identity { grid-area: 1 / 1; padding-inline-start: 24px; }
+  .hud[data-art="docked"] .viz { grid-area: 1 / 2; }
+  .hud[data-art="docked"] .reading { grid-area: 1 / 3; margin-top: 0; padding-inline: 0 18px; border-inline-start: 0; }
+  .hud[data-art="docked"] .hero { font-size: clamp(17px, 2.45vw, 29px); }
+}
+.hud[data-art="docked"] .instrument-inner { background: radial-gradient(ellipse at 76% 57%, #183f3b55, transparent 63%), rgb(var(--panel-rgb) / .88) }
+.hud[data-art="route"] .instrument-body { grid-template-columns: minmax(0, 1fr) 55% }
+.hud-foot { padding: 10px 24px; border-top: 1px solid rgb(var(--accent-rgb) / .15); display: flex; align-items: center; flex-wrap: wrap; gap: 7px 14px; min-height: 42px; color: var(--muted); font-size: 11px }
 .hud-foot:empty { display: none }
-.routemap { display: block; width: 100%; height: 88px; margin: 8px 0 0 }
-.no-hud { margin: 27px; padding: 10px 12px; border: 1px solid var(--edge); color: var(--muted); background: var(--panel); border-radius: 5px }
-.source-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 13px 17px 15px }
-.source-title { margin-bottom: 3px }
-.source-grid p { overflow-wrap: anywhere; color: var(--muted); font-size: 12px }
-.rail-top { padding: 15px 15px 12px }
-.rail-top label { display: block; font-size: 18px; font-weight: 650; margin: 4px 0 9px }
-.rail-top select { padding: 8px 7px; width: 100% }
-.steps { list-style: none; margin: 0; padding: 0 10px; max-height: 445px; overflow: auto; scrollbar-color: var(--edge) var(--panel) }
-.steps li + li { margin-top: 2px }
-.steps button { display: grid; grid-template-columns: 27px 1fr; align-items: center; width: 100%; min-height: 37px; text-align: left;
+.stat { display: inline-flex; align-items: baseline; gap: 7px; }
+.stat strong { font-weight: 580; color: var(--ink); font-size: 13px }
+.pad-class { display: inline-flex; gap: 7px; align-items: baseline; padding-inline-start: 11px; border-inline-start: 1px solid rgb(var(--accent-rgb) / .17) }
+.pad-class b { color: var(--accent); font: 600 11px var(--mono) }
+.pad-class strong { color: var(--ink); font: 600 14px var(--mono) }
+.no-hud { color: var(--muted); border-block: 1px solid var(--edge); padding: 10px; background: #0c151dcc; text-align: center }
+.diagnostics { padding: 0 16px; color: var(--muted); font-size: 12px; }
+.diagnostics summary { cursor: pointer; min-height: 38px; padding: 10px 0; }
+.source-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 1px 0 14px; }
+.source-title { margin-bottom: 2px }
+.source-grid p { overflow-wrap: anywhere }
+.rail-top { padding: 15px 15px 12px; border-bottom: 1px solid var(--edge) }
+.rail-top label { display: block; font-size: 13px; font-weight: 650; margin-bottom: 8px; color: var(--muted) }
+.rail-top select { padding: 8px; width: 100%; min-height: 38px; }
+.steps { list-style: none; margin: 0; padding: 10px 12px; max-height: 354px; overflow: auto; scrollbar-color: var(--edge) var(--panel); }
+.steps li + li { margin-top: 3px }
+.steps button { display: grid; grid-template-columns: 26px 1fr; align-items: center; width: 100%; min-height: 37px; text-align: left;
   padding: 5px 7px; border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 13px }
-.steps button[aria-current="step"] { color: var(--ink); border-color: rgba(var(--rgb), .32); background: rgba(var(--rgb), .09) }
-.phase-index { position: relative; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; border: 1px solid var(--edge); font-size: 9px }
+.steps button[aria-current="step"] { color: var(--ink); border-color: rgb(var(--accent-rgb) / .32); background: rgb(var(--accent-rgb) / .08); box-shadow: inset 2px 0 var(--accent) }
+.phase-index { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--edge); font-size: 9px }
 [data-theme="covas"] .phase-index { border-radius: 2px }
-.steps [aria-current="step"] .phase-index { background: var(--accent); border-color: var(--accent); color: var(--scene); font-weight: 700 }
-.controls { display: grid; grid-template-columns: 40px 1fr 40px; gap: 5px; padding: 14px 15px 9px }
-.controls button { min-height: 38px }
-.controls .play { border-color: rgba(var(--rgb), .35); background: rgba(var(--rgb), .09); color: var(--accent) }
-.shortcuts { color: var(--muted); font-size: 11px; margin: 0 15px 14px; display: block }
-.command { min-height: 510px; width: 100%; padding: 26px; background: linear-gradient(133deg, rgba(var(--rgb), .08), transparent 57%), var(--scene); border-block: 1px solid var(--edge) }
-.command h2 { margin: 7px 0 3px; font-size: clamp(24px, 4vw, 38px); line-height: 1.11; letter-spacing: -.03em; overflow-wrap: anywhere }
-.command .eyebrow { color: var(--accent) }
-.command-split { display: grid; grid-template-columns: 1fr .85fr; gap: 21px; margin-top: 18px }
-.command-section { min-width: 0; border-top: 1px solid var(--edge); padding-top: 12px }
+.steps [aria-current="step"] .phase-index { background: var(--accent); border-color: var(--accent); color: var(--panel); font-weight: 700 }
+.controls { display: grid; grid-template-columns: 38px 1fr 38px; gap: 5px; padding: 12px 15px 10px; border-top: 1px solid var(--edge) }
+.controls button { min-height: 39px }
+.play { display: flex; justify-content: center; align-items: center; gap: 7px; border-color: rgb(var(--accent-rgb) / .31); background: rgb(var(--accent-rgb) / .08); color: var(--accent); font-size: 13px }
+.play::before { content: ""; width: 8px; height: 10px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%) }
+.play[data-playing="true"]::before { clip-path: polygon(0 0, 38% 0, 38% 100%, 0 100%, 0 0, 62% 0, 100% 0, 100% 100%, 62% 100%, 62% 0) }
+.shortcuts { color: var(--muted); font-size: 11px; margin: 0 15px 13px; display: block }
+.command { min-height: 526px; padding: 28px; background: radial-gradient(ellipse at 70% 8%, rgb(var(--accent-rgb) / .09), transparent 57%), var(--panel); border-block: 1px solid var(--edge); --state: var(--accent) }
+.command h2 { margin: 4px 0 3px; font-size: clamp(26px, 4vw, 48px); line-height: 1.09; letter-spacing: -.04em; font-weight: 650; overflow-wrap: anywhere }
+.command .eyebrow { color: var(--accent); }
+.command-status { margin-top: 18px; padding: 10px 12px; border-inline-start: 2px solid var(--state); background: rgb(var(--accent-rgb) / .04); }
+.command-status h3 { font-size: 18px; color: var(--state) }
+.command-status p { color: var(--ink); margin-top: 3px }
+.command-split { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; margin-top: 20px }
+.command-section { min-width: 0; }
 .command-section h3 { font-size: 15px; margin-bottom: 7px }
-.summary { display: flex; gap: 12px; align-items: center; margin: 15px 0; min-height: 44px; color: var(--tone, var(--accent)) }
-.summary p { color: var(--ink) }
 .facts { margin: 0 }
-.facts div { display: grid; grid-template-columns: minmax(87px, .75fr) 1fr; gap: 7px; padding: 7px 0; border-top: 1px solid var(--edge) }
+.facts div { display: grid; grid-template-columns: minmax(82px, .70fr) 1fr; gap: 7px; padding: 8px 0; border-top: 1px solid var(--edge) }
 .facts dt, .timeline time { color: var(--muted); font-size: 12px }
 .facts dd { margin: 0; overflow-wrap: anywhere; font-size: 13px }
-.timeline { list-style: none; margin: 0; padding: 0 }
-.timeline li { display: grid; grid-template-columns: 58px 1fr; gap: 9px; padding: 7px 0; border-top: 1px solid var(--edge); overflow-wrap: anywhere }
+.timeline { list-style: none; margin: 0; padding: 0; }
+.timeline li { display: grid; grid-template-columns: 52px 1fr; gap: 9px; padding: 8px 0; border-top: 1px solid var(--edge); overflow-wrap: anywhere }
 .timeline li:first-child b { color: var(--accent) }
 .timeline b { font-size: 12px; font-weight: 550 }
 .timeline time { font-family: var(--mono); font-size: 10px }
-.route-context { border: 1px solid var(--edge); padding: 8px 10px; margin-top: 11px; font-size: 12px; color: var(--muted) }
+.route-context { border: 1px solid var(--edge); padding: 8px 10px; margin-top: 10px; font-size: 12px; color: var(--muted) }
 .route-context strong { color: var(--ink) }
+.routemap { display: block; width: 100%; height: 104px; margin-top: 9px }
 [hidden] { display: none !important }
-@media (max-width: 1040px) { main { width: calc(100% - 44px) } .layout { grid-template-columns: minmax(0,1fr) 264px } }
-@media (max-width: 790px) {
-  main { width: calc(100% - 28px); padding-top: 14px }
-  .layout { grid-template-columns: 1fr } .scene, .command { min-height: 357px }
-  .steps { max-height: 240px }
+@media (max-width: 1110px) { main { width: calc(100% - 46px) } .layout { grid-template-columns: minmax(0, 1fr) 252px } .scene { padding: 25px } }
+@media (max-width: 900px) { .scene { padding: 17px } .layout { grid-template-columns: minmax(0, 1fr) 229px; gap: 12px } .hud-copy { padding-inline-start: 17px } .hud-head,.hud-foot { padding-inline: 17px } }
+@media (max-width: 760px) {
+  main { width: calc(100% - 30px); padding-top: 14px }
+  .layout { grid-template-columns: 1fr }
+  .scene, .command { min-height: 386px }
+  .steps { max-height: 258px }
 }
-@media (max-width: 465px) {
-  .masthead, .heading { align-items: start } .heading { flex-direction: column; gap: 13px }
-  .brand { gap: 5px; flex-wrap: wrap } .brand span { display: none }
-  .scene { min-height: 322px } .orbits { left: 5%; opacity: .37 }
-  .hud { margin: 13px; width: calc(100% - 26px) } .no-hud { margin: 13px }
-  .command { padding: 16px } .command-split, .source-grid { grid-template-columns: 1fr }
+@media (max-width: 468px) {
+  main { width: calc(100% - 22px) }
+  .heading { align-items: start; flex-direction: column; gap: 12px }
+  .brand { gap: 8px } .brand span { display: none }
+  .scene { padding: 14px 11px; min-height: 326px }
+  .hud { --cut: 13px } [data-theme="covas"] .hud { --cut: 19px }
+  .hud-copy { padding-inline-start: 12px } .hud-head,.hud-foot { padding-inline: 13px }
+  .instrument-body { min-height: 188px; grid-template-columns: minmax(0, 1fr) 46%; }
+  .hud[data-art="route"] .instrument-body { grid-template-columns: minmax(0, 1fr) 49% }
+  .hud[data-art="request"] .instrument-body { grid-template-columns: minmax(0, 1fr) 43%; }
+  .viz,.hud[data-art="granted"] .viz,.hud[data-art="grant-unknown"] .viz { height: 164px }
+  .hud h2 { font-size: 17px } .hero { font-size: clamp(16px, 5vw, 22px) } .hint { font-size: 11px }
+  .reading { padding-inline-start: 7px; margin-top: 12px }
+  .pad { font-size: clamp(40px, 13vw, 60px) } .pad-label { font-size: 8px; letter-spacing: .13em }
+  .command { padding: 16px } .command-split, .source-grid { grid-template-columns: 1fr; gap: 14px }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; scroll-behavior: auto !important } }
 </style>
@@ -164,14 +191,14 @@ h2,h3,p { margin: 0 }
 <body>
 <main>
 <header class="masthead">
-  <div class="brand"><i aria-hidden="true"></i><strong>EDGPT</strong><span> / Навигация</span></div>
+  <div class="brand"><i aria-hidden="true"></i><strong>EDGPT</strong><span> / Elite Dangerous</span></div>
   <div class="theme" role="group" aria-label="Тема">
     <button type="button" data-theme-choice="marvin" aria-pressed="true">MARVIN</button>
     <button type="button" data-theme-choice="covas" aria-pressed="false">COVAS</button>
   </div>
 </header>
 <section class="heading" aria-labelledby="page-title">
-  <div><div class="eyebrow">ПРОТОТИП · ТЕСТОВЫЙ СЕАНС</div><h1 id="page-title">Подлёт и стыковка</h1></div>
+  <div><div class="eyebrow">ПРОТОТИП</div><h1 id="page-title">Бортовая навигация</h1></div>
   <div class="tabs" role="group" aria-label="Представление">
     <button id="hudButton" aria-controls="scene" aria-pressed="true">HUD</button>
     <button id="commandButton" aria-controls="command" aria-pressed="false">Command</button>
@@ -181,36 +208,44 @@ h2,h3,p { margin: 0 }
   <section class="workspace" aria-label="Предварительный просмотр">
     <div class="workspace-head"><span id="surfaceName">Пассивный HUD</span><span class="source-status" id="sourceHealth">Тестовые данные</span></div>
     <div id="scene" class="scene">
-      <div class="stars" aria-hidden="true"></div>
-      <div class="orbits" aria-hidden="true"><div class="orbit-core"><span></span><i></i><b></b></div></div>
+      <canvas class="sky" id="sky" aria-hidden="true"></canvas><div class="vignette" aria-hidden="true"></div>
       <article id="hud" class="hud" aria-live="polite">
-        <div class="hud-head"><strong class="eyebrow" id="hudTheme">MARVIN</strong><span class="telemetry" id="hudChannel">НАВИГАЦИЯ</span></div>
-        <div id="hudReading"></div>
+        <div class="instrument"><div class="instrument-inner">
+          <div class="hud-head"><strong class="eyebrow" id="hudTheme">MARVIN</strong><span class="telemetry signal" id="hudChannel">НАВИГАЦИЯ</span></div>
+          <div class="instrument-body">
+            <div class="hud-copy" id="hudReading"></div>
+            <div class="viz"><canvas id="hudVisual" aria-hidden="true"></canvas><div class="authorization" id="authorization" hidden>
+              <span class="pad-label">ПЛОЩАДКА</span><strong class="pad" id="pad"></strong>
+            </div></div>
+          </div>
+          <div class="hud-foot" id="hudFacts"></div>
+        </div></div>
       </article>
       <p class="no-hud" id="noHud" hidden></p>
-      <span class="scene-caption">ФОН ПРЕДПРОСМОТРА</span>
     </div>
     <section class="command" id="command" aria-label="Command" hidden></section>
-    <footer class="source-grid" aria-live="off">
-      <div><div class="source-title eyebrow">Наблюдение</div><p id="observation"></p></div>
-      <div><div class="source-title eyebrow">Что показывает HUD</div><p id="behavior"></p></div>
-    </footer>
+    <details class="diagnostics">
+      <summary>Диагностика наблюдения</summary>
+      <div class="source-grid">
+        <div><div class="source-title eyebrow">Источник</div><p id="observation"></p></div>
+        <div><div class="source-title eyebrow">Отображение</div><p id="behavior"></p></div>
+      </div>
+    </details>
   </section>
   <aside class="rail" aria-label="Управление прототипом">
-    <div class="rail-top"><div class="eyebrow">ВОСПРОИЗВЕДЕНИЕ</div><label for="scenario">Сценарий полёта</label><select id="scenario"></select></div>
+    <div class="rail-top"><label for="scenario">Сценарий полёта</label><select id="scenario"></select></div>
     <ol class="steps" id="steps"></ol>
     <div class="controls">
       <button id="previous" type="button" aria-label="Предыдущее наблюдение">←</button>
-      <button id="play" class="play" type="button">▶ Воспроизвести</button>
+      <button id="play" class="play" type="button">Воспроизвести</button>
       <button id="next" type="button" aria-label="Следующее наблюдение">→</button>
     </div>
-    <small class="shortcuts">← → переход между наблюдениями</small>
+    <small class="shortcuts">← → переключают этап</small>
   </aside>
 </div>
 </main>
 <script>
 "use strict";
-
 const byId = id => document.getElementById(id);
 const station = { name: "Allied Solace", system: "Sun Wen", type: "Мегакорабль" };
 const other = { name: "Carrier City", system: "Sun Wen", type: "Тип пока неизвестен" };
@@ -220,131 +255,514 @@ const planet = { name: "Sun Wen 2 A", system: "Sun Wen", type: "Спутник" 
 const pads = ["Площадки", "S 4 · M 2 · L 1"];
 const access = ["Стыковка", "Разрешение получено"];
 const sampleServices = ["Услуги", "Дозаправка · Ремонт"];
-const observation = (stage, source, headline, note, extra = {}) => ({stage, source, headline, note, target: station, group: "travel", channel: "НАВИГАЦИЯ", ...extra});
+const observation = (stage, source, headline, note, extra = {}) => ({stage, source, headline, note, target: station, art: "target", channel: "НАВИГАЦИЯ", ...extra});
 
 const selected = observation("Цель выбрана", "Status.Destination", "Цель выбрана", "Выбранная в Elite Dangerous цель подтверждена.",
   {target: {...station, type: "Тип пока неизвестен"}, behavior: "Текущая цель. Тип и паспорт появятся при подтверждённом совпадении."});
 const cruise = observation("Суперкруиз", "SupercruiseEntry · Status.Flags", "Суперкруиз", "Следуйте к выбранной цели по приборам корабля.",
-  {target: selected.target, behavior: "Показан режим полёта. Момент безопасного выхода определяет игра."});
+  {target: selected.target, art: "cruise", behavior: "Показан режим полёта. Момент безопасного выхода определяет игра."});
 const exit = observation("Выход у станции", "SupercruiseExit · SupercruiseDestinationDrop", "Выход у цели", "Стыковку можно запросить из панели контактов в игре.",
-  {behavior: "Выход сопоставлен с целью. Доступность запроса и расстояние определяет игра.", channel: "ПОДЛЁТ", group: "dock"});
+  {art: "arrive", hint: "Панель контактов", behavior: "Выход сопоставлен с целью. Доступность запроса и расстояние определяет игра.", channel: "ПОДЛЁТ"});
 const requested = observation("Запрос передан", "DockingRequested", "Запрос передан", "Ожидайте решение диспетчера.",
-  {facts: [pads], behavior: "Состав площадок известен. Ожидание без обратного отсчёта.", channel: "СТЫКОВКА", group: "dock"});
+  {art: "request", hint: "Ожидаем ответ", facts: [pads], behavior: "Состав площадок известен. Ожидание без обратного отсчёта.", channel: "СТЫКОВКА"});
 const granted = observation("Площадка назначена", "DockingGranted.LandingPad", "Площадка назначена", "Следуйте к площадке по указателям игры.",
-  {pad: "01", facts: [pads], detail: [access], behavior: "01 — значение LandingPad. Геометрию, занятость и срок допуска показывает игра.", channel: "СТЫКОВКА", group: "dock"});
+  {art: "granted", headlineHud: "Допуск получен", pad: "01", facts: [pads], detail: [access], behavior: "01 — значение LandingPad. Геометрию, занятость и срок допуска показывает игра.", channel: "СТЫКОВКА"});
 const docked = observation("Стыковка подтверждена", "Docked", "Пристыкованы", "Стыковка подтверждена бортовым журналом.",
-  {tone: "success", facts: [sampleServices], detail: [["Фракция", "Sun Wen Holdings"], ["Экономика", "Индустриальная"]], behavior: "Услуги и профиль получены из тестового Docked этой станции.", channel: "СТЫКОВКА", group: "dock"});
+  {art: "docked", headlineHud: "Стыковка завершена", tone: "success", facts: [sampleServices], detail: [["Фракция", "Sun Wen Holdings"], ["Экономика", "Индустриальная"]], behavior: "Услуги и профиль получены из тестового Docked этой станции.", channel: "СТЫКОВКА"});
 const undocked = observation("Отстыковка", "Undocked", "Отстыковка подтверждена", "Вы покинули площадку Allied Solace.",
-  {behavior: "Назначение площадки снято. Последний визит доступен в Command.", channel: "ВЫЛЕТ", group: "dock"});
+  {art: "release", headlineHud: "Отстыковка", behavior: "Назначение площадки снято. Последний визит доступен в Command.", channel: "ВЫЛЕТ"});
 const retry = observation("Запрос повторён", "DockingRequested", "Запрос передан", "Ожидайте решение по новой заявке.",
-  {facts: [pads], behavior: "Повторный запрос начинает новую заявку. Старый номер площадки уже снят.", channel: "СТЫКОВКА", group: "dock"});
-const outcome = (stage, source, note) => observation(stage, source, stage, note,
-  {channel: "СТЫКОВКА", group: "error", tone: "warn", behavior: "Действующее назначение очищено. Повторный запрос выполняется в игре."});
+  {art: "request", hint: "Ожидаем ответ", facts: [pads], behavior: "Повторный запрос начинает новую заявку. Старый номер площадки уже снят.", channel: "СТЫКОВКА"});
+const outcome = (stage, source, note, hint) => observation(stage, source, stage, note,
+  {channel: "СТЫКОВКА", art: "exception", hint, tone: "warn", behavior: "Действующее назначение очищено. Повторный запрос выполняется в игре."});
 
 const scenarios = [
   {name: "Полёт до станции", initial: 5, steps: [
     observation("Ожидание цели", "Status · цели нет", "Цель не выбрана", "Выберите объект в панели навигации Elite Dangerous.",
-      {target: null, group: "empty", hidden: true, behavior: "В Command доступна подсказка. Пассивный HUD освобождён."}),
+      {target: null, hidden: true, behavior: "В Command доступна подсказка. Пассивный HUD освобождён."}),
     selected, cruise, exit, requested, granted, docked, undocked]},
   {name: "Отказ, отмена и истечение", initial: 0, steps: [exit, requested,
-    outcome("В стыковке отказано", "DockingDenied · NoSpace", "Нет свободной площадки. Повторите запрос позже."),
+    outcome("В стыковке отказано", "DockingDenied · NoSpace", "Нет свободной площадки. Повторите запрос позже.", "Нет свободной площадки"),
     retry, granted, outcome("Заявка отменена", "DockingCancelled", "Назначение площадки снято."),
-    retry, granted, outcome("Допуск истёк", "DockingTimeout", "Запросите стыковку снова в игре."), retry, granted]},
+    retry, granted, outcome("Допуск истёк", "DockingTimeout", "Запросите стыковку снова в игре.", "Повторите запрос в игре"), retry, granted]},
   {name: "Смена цели и посадка на тело", initial: 0, steps: [selected, cruise,
     observation("Другая цель", "Status.Destination", "Цель изменена", "Тип объекта станет известен после подтверждения.", {target: other, behavior: "Данные прежней станции очищены."}),
-    observation("Цель снята", "Status · подтверждённый сброс", "Цель не выбрана", "Выберите объект в панели навигации.", {target: null, group: "empty", hidden: true, behavior: "Старая цель и её карточка сняты."}),
+    observation("Цель снята", "Status · подтверждённый сброс", "Цель не выбрана", "Выберите объект в панели навигации.", {target: null, hidden: true, behavior: "Старая цель и её карточка сняты."}),
     observation("Выбран спутник", "Status.Destination · Scan.BodyID", "Цель выбрана", "Спутник определён по журналу.", {target: planet}),
-    observation("Выход у спутника", "SupercruiseExit · BodyType=Planet", "Выход у цели", "Следуйте указателям игры для посадки.", {target: planet, behavior: "Подтверждён объект. Стыковочная заявка здесь отсутствует."}),
-    observation("Корабль сел", "Touchdown · PlayerControlled", "Посадка подтверждена", "Корабль на поверхности.", {target: planet, tone: "success"})]},
+    observation("Выход у спутника", "SupercruiseExit · BodyType=Planet", "Выход у цели", "Следуйте указателям игры для посадки.", {target: planet, art: "arrive", channel: "ПОДЛЁТ", behavior: "Подтверждён объект. Стыковочная заявка здесь отсутствует."}),
+    observation("Корабль сел", "Touchdown · PlayerControlled", "Посадка подтверждена", "Корабль на поверхности.", {target: planet, art: "docked", headlineHud: "На поверхности", tone: "success"})]},
   {name: "Паспорт станции и поселение", initial: 0, steps: [
     observation("Известный аванпост", "Status.Destination · локальный журнал", "Цель выбрана", "Последний визит доступен в Command.",
       {target: outpost, facts: [["От звезды ввода", "28 св. с."]], detail: [["Последний визит", "15 декабря · журнал"], ["Услуги на момент визита", "Дозаправка"], ["Связанные миссии", "1 цель сдачи · срок 21:00 UTC"]],
        behavior: "Расстояние от звезды и услуги взяты из прошлого визита. Миссия связана с этой станцией по подтверждённой идентичности."}),
     observation("Выбрано поселение", "Status.Destination · локальный журнал", "Цель выбрана", "Объект определён по журналу.", {target: settlement, behavior: "Паспорт аванпоста и его миссия очищены."}),
-    observation("Планетарный подлёт", "ApproachBody · Status.Flags2.GlideMode", "Планирование", "Следуйте к поселению по указателям игры.", {target: settlement, behavior: "Фаза планирования получена из свежего флага игры."}),
-    observation("Стыковка в поселении", "DockingRequested", "Запрос передан", "Ожидайте решение диспетчера.", {target: settlement, channel: "СТЫКОВКА", group: "dock", behavior: "Заявка относится к поселению. Число площадок пока неизвестно."}),
-    observation("Допуск без номера", "DockingGranted · LandingPad отсутствует", "Стыковка разрешена", "Номер площадки не получен. Проверьте его в игре.", {target: settlement, channel: "СТЫКОВКА", group: "dock", behavior: "Показан подтверждённый допуск. Числового поля нет."})]},
+    observation("Планетарный подлёт", "ApproachBody · Status.Flags2.GlideMode", "Планирование", "Следуйте к поселению по указателям игры.", {target: settlement, art: "cruise", behavior: "Фаза планирования получена из свежего флага игры."}),
+    observation("Стыковка в поселении", "DockingRequested", "Запрос передан", "Ожидайте решение диспетчера.", {target: settlement, art: "request", hint: "Ожидаем ответ", channel: "СТЫКОВКА", behavior: "Заявка относится к поселению. Число площадок пока неизвестно."}),
+    observation("Допуск без номера", "DockingGranted · LandingPad отсутствует", "Стыковка разрешена", "Номер площадки не получен. Проверьте его в игре.", {target: settlement, art: "grant-unknown", hint: "Сверьте номер в игре", channel: "СТЫКОВКА", behavior: "Показан подтверждённый допуск. Числового поля нет."})]},
   {name: "Маршрут и финальный прыжок", initial: 0, steps: [
     observation("Маршрут активен", "NavRoute · FSDJump", "Следующая система", "Далее · LHS 3447",
-      {target: {name: "Sun Wen", system: "Текущая система · Ekonir", type: "Межзвёздный маршрут"}, route: "active", group: "travel", behavior: "Активный маршрут сохранён. Локальная цель доступна в Command."}),
+      {target: {name: "Sun Wen", system: "Текущая система · Ekonir", type: "Межзвёздный маршрут"}, route: "active", art: "route", hint: "Далее · LHS 3447", behavior: "Активный маршрут сохранён. Локальная цель доступна в Command."}),
     observation("Локальная цель и маршрут", "Status.Destination · NavRoute", "Следующая система", "Далее · LHS 3447",
-      {target: {name: "Sun Wen", system: "Текущая система · Ekonir", type: "Межзвёздный маршрут"}, route: "active", local: "Fowler Orbital · Ekonir", behavior: "Локальный выбор не отменяет маршрут и не считается финальным прыжком."}),
+      {target: {name: "Sun Wen", system: "Текущая система · Ekonir", type: "Межзвёздный маршрут"}, route: "active", art: "route", hint: "Далее · LHS 3447", local: "Fowler Orbital · Ekonir", behavior: "Локальный выбор не отменяет маршрут и не считается финальным прыжком."}),
     observation("Финальный FSDJump", "FSDJump · SystemAddress совпал", "В системе назначения", "Межзвёздный маршрут завершён.",
-      {target: {name: "Sun Wen", system: "Sun Wen", type: "Межзвёздный маршрут"}, route: "arrived", tone: "success", behavior: "Прибытие подтверждено прыжком. Станционный заход ещё не начался."}),
+      {target: {name: "Sun Wen", system: "Sun Wen", type: "Межзвёздный маршрут"}, route: "arrived", art: "route", tone: "success", behavior: "Прибытие подтверждено прыжком. Станционный заход ещё не начался."}),
     {...selected, routeMemory: "Прибытие в Sun Wen подтверждено"}, {...cruise, routeMemory: "Прибытие в Sun Wen подтверждено"}, exit, requested, granted, docked]},
   {name: "Риск, потеря данных и рестарт", initial: 0, steps: [selected,
     observation("SCO и низкое топливо", "Status.Flags · Flags2 · FuelMain", "Низкий запас топлива", "Отключите SCO в игре и проверьте остаток.",
-      {target: selected.target, facts: [["Основной бак", "4,1 т"], ["SCO", "Активен"]], channel: "ПРЕДУПРЕЖДЕНИЕ", tone: "warn", group: "error", behavior: "Флаги подтверждены тестовым Status. Прогноз расхода отсутствует."}),
+      {target: selected.target, facts: [["Основной бак", "4,1 т"], ["SCO", "Активен"]], channel: "ПРЕДУПРЕЖДЕНИЕ", tone: "warn", art: "exception", hint: "Отключите SCO в игре", behavior: "Флаги подтверждены тестовым Status. Прогноз расхода отсутствует."}),
     observation("Перегрев", "Status.Flags.OverHeating", "Перегрев", "Снизьте нагрузку и проверьте температуру в игре.",
-      {target: selected.target, channel: "ПРЕДУПРЕЖДЕНИЕ", tone: "danger", group: "error", behavior: "Перегрев получен из флага. Процент температуры отсутствует."}),
+      {target: selected.target, channel: "ПРЕДУПРЕЖДЕНИЕ", tone: "danger", art: "exception", hint: "Снизьте нагрузку", behavior: "Перегрев получен из флага. Процент температуры отсутствует."}),
     cruise, exit, requested, granted,
     observation("Источник недоступен", "Истёк контроль чтения источника", "Последнее наблюдение", "Текущий статус допуска неизвестен.",
-      {stale: true, hidden: true, group: "empty", detail: [["История", "Было назначение 01 · текущее неизвестно"]], behavior: "Пассивный HUD скрывает номер. Command сохраняет последнее наблюдение."}),
+      {stale: true, hidden: true, detail: [["История", "Было назначение 01 · текущее неизвестно"]], behavior: "Пассивный HUD скрывает номер. Command сохраняет последнее наблюдение."}),
     observation("Свежий сеанс после рестарта", "Location · Status подтверждены", "В обычном пространстве", "Для стыковки требуется актуальное подтверждение.",
-      {target: selected.target, hidden: true, group: "empty", behavior: "Историческое разрешение не всплывает после восстановления."}),
+      {target: selected.target, hidden: true, behavior: "Историческое разрешение не всплывает после восстановления."}),
     {...retry, resetTrace: true}, granted]}
 ];
 
+const motion = matchMedia("(prefers-reduced-motion: reduce)");
+const themeStyle = () => getComputedStyle(document.documentElement);
+const clamp = (value) => Math.min(1, Math.max(0, value));
+const ease = (value) => 1 - (1 - clamp(value)) ** 3;
+
+function canvasFrame(canvas) {
+  const {width, height} = canvas.getBoundingClientRect();
+  if (!width || !height) return null;
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.round(width * ratio);
+  const h = Math.round(height * ratio);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  return {ctx, width, height};
+}
+
+function drawSky() {
+  const frame = canvasFrame(byId("sky"));
+  if (!frame) return;
+  const {ctx, width, height} = frame;
+  ctx.fillStyle = "#060b12";
+  ctx.fillRect(0, 0, width, height);
+  const glow = (x, y, radius, color) => {
+    const field = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    field.addColorStop(0, color);
+    field.addColorStop(1, "transparent");
+    ctx.fillStyle = field;
+    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  };
+  const warmth = document.documentElement.dataset.theme === "covas";
+  glow(width * .78, height * .32, width * .73, warmth ? "#59402d8f" : "#254764b8");
+  glow(width * .28, height * .68, width * .43, "#17263c75");
+  let seed = 59;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 430; i++) {
+    const x = random() * width;
+    const y = random() * height;
+    const magnitude = random() ** 3;
+    ctx.fillStyle = i % 13 === 0 ? "#ffc096" : "#d0e9fa";
+    ctx.globalAlpha = .15 + magnitude * .62;
+    const size = .55 + magnitude * 1.4;
+    ctx.fillRect(x, y, size, size);
+    if (magnitude > .90) {
+      ctx.globalAlpha = .32;
+      ctx.fillRect(x - 2, y + size / 2, 5, .6);
+      ctx.fillRect(x + size / 2, y - 2, .6, 5);
+    }
+  }
+  ctx.globalAlpha = 1;
+  // A fixed horizon in the test set. It never reacts to flight events.
+  const orbit = width * .94;
+  const planetY = height * 1.34;
+  const radius = width * .57;
+  const horizon = ctx.createRadialGradient(orbit, planetY, radius - 8, orbit, planetY, radius + 16);
+  horizon.addColorStop(0, "transparent");
+  horizon.addColorStop(.33, warmth ? "#cb704d78" : "#6ab5e380");
+  horizon.addColorStop(1, "transparent");
+  ctx.fillStyle = horizon;
+  ctx.beginPath();
+  ctx.arc(orbit, planetY, radius + 16, 0, 2 * Math.PI);
+  ctx.fill();
+  const surface = ctx.createLinearGradient(0, planetY - radius, 0, planetY);
+  surface.addColorStop(0, warmth ? "#241415" : "#101e33");
+  surface.addColorStop(.38, "#050910");
+  ctx.fillStyle = surface;
+  ctx.beginPath();
+  ctx.arc(orbit, planetY, radius, 0, 2 * Math.PI);
+  ctx.fill();
+}
+
+function trace(ctx, points, {alpha = 1, width = 1, fill = 0, closed = false} = {}) {
+  ctx.beginPath();
+  ctx.moveTo(...points[0]);
+  for (const point of points.slice(1)) ctx.lineTo(...point);
+  if (closed) ctx.closePath();
+  if (fill) {
+    ctx.globalAlpha = fill;
+    ctx.fill();
+  }
+  ctx.globalAlpha = alpha;
+  ctx.lineWidth = width;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+function arc(ctx, x, y, rx, ry, start, end, {alpha = 1, width = 1, rotation = 0} = {}) {
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, rotation, start, end);
+  ctx.globalAlpha = alpha;
+  ctx.lineWidth = width;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+function disk(ctx, x, y, radius, alpha = 1) {
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, 2 * Math.PI);
+  ctx.globalAlpha = alpha;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+function segmentGlow(ctx, points, alpha, width = 1.5) {
+  trace(ctx, points, {alpha: alpha * .08, width: width + 9});
+  trace(ctx, points, {alpha: alpha * .19, width: width + 3});
+  trace(ctx, points, {alpha, width});
+}
+
+function polygon(x, y, rx, ry, sides, angle) {
+  return Array.from({length: sides}, (_, i) => {
+    const t = angle + i * Math.PI * 2 / sides;
+    return [x + Math.cos(t) * rx, y + Math.sin(t) * ry];
+  });
+}
+
+function chamfer(x, y, width, height, cut) {
+  return [[x-width+cut,y-height], [x+width-cut,y-height], [x+width,y-height+cut], [x+width,y+height-cut],
+    [x+width-cut,y+height], [x-width+cut,y+height], [x-width,y+height-cut], [x-width,y-height+cut]];
+}
+
+function sideMarks(ctx, side, y, length, alpha) {
+  ctx.save();
+  ctx.scale(side, 1);
+  trace(ctx, [[length, y], [length + 15, y], [length + 21, y + 6], [length + 41, y + 6]], {alpha});
+  ctx.restore();
+}
+
+function cruiseArt(ctx, t, warm) {
+  // Symmetric FSD motif. Its sweep announces entry, with no speed scale or heading.
+  const turn = warm ? -.26 * (1 - t) : .22 * (1 - t);
+  ctx.rotate(turn);
+  const sweep = .28 + .72 * t;
+  const ellipse = (rx, ry, start, end, alpha, width, rotation = 0) =>
+    arc(ctx, 0, 0, rx, ry, start, end, {alpha, width, rotation});
+
+  for (const side of [-1, 1]) {
+    const center = side < 0 ? Math.PI : 0;
+    ellipse(125, 70, center - 1.13 * sweep, center + 1.13 * sweep, .27, 1);
+    ellipse(112, 63, center - .92 * sweep, center + .92 * sweep, .72, 1.4);
+    ellipse(98, 53, center - .80 * sweep, center + .80 * sweep, .25, 4);
+    ellipse(79, 45, center - 1.02, center + 1.02, .44, 1);
+    for (const y of [-25, 0, 25]) sideMarks(ctx, side, y, 112 + Math.abs(y) / 5, .19);
+  }
+  ellipse(74, 35, 0, Math.PI * 2, .19, 1, -.22);
+  ellipse(59, 24, 0, Math.PI * 2, .55, 1.2, -.22);
+  ellipse(57, 8, .15, Math.PI - .15, .55, 1.6, -.22);
+  trace(ctx, polygon(0, 0, 9, 9, 4, 0), {alpha: .9, fill: .23, closed: true});
+  ellipse(136 * t, 80 * t, 0, Math.PI * 2, (1 - t) * .32, 1);
+}
+
+function arrivalArt(ctx, t, warm) {
+  // The six panels form an event glyph, not a local position marker.
+  const sides = 6;
+  const start = warm ? 0 : -Math.PI / 2;
+  const rim = polygon(0, 0, 87, 77, sides, start);
+  const inner = polygon(0, 0, 54, 46, sides, start);
+  for (let i = 0; i < sides; i++) {
+    const j = (i + 1) % sides;
+    ctx.save();
+    ctx.translate((rim[i][0] + rim[j][0]) * (1 - t) / 4, (rim[i][1] + rim[j][1]) * (1 - t) / 4);
+    trace(ctx, [rim[i], rim[j], inner[j], inner[i]], {alpha: .55, fill: i % 2 ? .11 : .04, closed: true});
+    ctx.restore();
+  }
+  trace(ctx, polygon(0, 0, 38, 34, sides, start), {alpha: .28, closed: true});
+  trace(ctx, [[-19,-7],[-13,-14],[13,-14],[19,-7],[19,7],[13,14],[-13,14],[-19,7]], {alpha: .84, fill: .15, closed: true});
+  segmentGlow(ctx, [[-11,0],[11,0]], 1, 2);
+  for (const side of [-1, 1]) {
+    sideMarks(ctx, side, -12, 88, .53);
+    sideMarks(ctx, side, 6, 94, .22);
+    disk(ctx, side * 133, -6, 2.2, .75);
+  }
+}
+
+function requestArt(ctx, t, warm) {
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    for (let i = 0; i < 3; i++) {
+      const x = 33 + i * 24;
+      const height = 22 + i * 17;
+      const transmission = .40 + .54 * Math.max(0, 1 - Math.abs(t * 3 - i) * 1.15) * (1 - t ** 4);
+      if (warm) {
+        trace(ctx, [[x,-height],[x+10,-height+12],[x+10,height-12],[x,height]], {alpha: transmission, width: 2});
+      } else {
+        arc(ctx, 0, 0, x + 14, height * 1.72, -.6, .6, {alpha: transmission, width: 2});
+      }
+    }
+    trace(ctx, [[102,-56],[122,-56],[132,-46],[146,-46]], {alpha: .35});
+    trace(ctx, [[102,56],[122,56],[132,46],[146,46]], {alpha: .35});
+    for (let i = 0; i < 3; i++) disk(ctx, 118 + i * 11, 0, i === 0 ? 2.6 : 1.6, .37 - i * .06);
+    ctx.restore();
+  }
+  trace(ctx, chamfer(0, 0, 21, 21, 8), {alpha: .73, fill: .11, closed: true});
+  for (const y of [-8, 0, 8]) {
+    segmentGlow(ctx, [[-8 + Math.abs(y) / 2,y],[8 - Math.abs(y) / 2,y]], .88, 1.4);
+  }
+}
+
+function grantedArt(ctx, t, warm, isUnknown) {
+  // A flat access credential with no pad layout, reference grid or control cues.
+  const separation = (1 - t) * 22;
+  const cut = warm ? 22 : 13;
+  trace(ctx, chamfer(0, 0, 88, 76, cut), {alpha: .32 + .3 * t, fill: .055, closed: true});
+  trace(ctx, chamfer(0, 0, 77, 65, cut - 4), {alpha: .25, fill: .07, closed: true});
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    ctx.translate(separation, 0);
+    trace(ctx, [[72,-85],[97,-85],[106,-76],[106,-38]], {alpha: .74, width: 1.2});
+    trace(ctx, [[72,85],[97,85],[106,76],[106,38]], {alpha: .74, width: 1.2});
+    trace(ctx, [[113,-22],[128,-22],[134,-16],[134,16],[128,22],[113,22]], {alpha: .49});
+    for (const y of [-13,-5,3,11]) trace(ctx, [[119,y],[127,y]], {alpha: .55});
+    const latch = isUnknown ? .25 : .98;
+    segmentGlow(ctx, [[106,-25],[106,25]], latch * (.6 + .4 * t), 2);
+    ctx.restore();
+  }
+  segmentGlow(ctx, [[-25,-76],[25,-76]], .82, 2);
+  segmentGlow(ctx, [[-25,76],[25,76]], .82, 2);
+}
+
+function dockedArt(ctx, t, warm) {
+  const offset = (1 - t) * 31;
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    ctx.translate(offset, 0);
+    if (warm) {
+      trace(ctx, [[5,-83],[46,-83],[91,-42],[91,42],[46,83],[5,83]], {alpha: .59, width: 2});
+      trace(ctx, [[8,-73],[41,-73],[80,-37],[80,37],[41,73],[8,73]], {alpha: .25});
+    } else {
+      arc(ctx, 0, 0, 87, 81, -1.49, 1.49, {alpha: .66, width: 2});
+      arc(ctx, 0, 0, 78, 72, -1.49, 1.49, {alpha: .25});
+    }
+    sideMarks(ctx, 1, -6, 100, .55);
+    disk(ctx, 144, 0, 2, .76);
+    ctx.restore();
+  }
+  trace(ctx, polygon(0, 0, 52, 48, 6, -Math.PI / 2), {alpha: .55, fill: .16, closed: true});
+  const drawn = ease((t - .36) / .64);
+  if (drawn <= .38) {
+    segmentGlow(ctx, [[-24,-1],[-24 + 16 * drawn / .38,-1 + 16 * drawn / .38]], .95, 4);
+  } else {
+    const tail = (drawn - .38) / .62;
+    segmentGlow(ctx, [[-24,-1],[-8,15],[-8 + 34 * tail,15 - 33 * tail]], .95, 4);
+  }
+}
+
+function targetArt(ctx, t, warm) {
+  const sides = warm ? 6 : 8;
+  const radius = 72 - (1 - t) * 15;
+  for (let i = 0; i < 3; i++) {
+    trace(ctx, polygon(0, -17 + i * 17, radius - i * 10, 40 - i * 3, sides, 0),
+      {alpha: .3 + i * .21, fill: .055, closed: true});
+  }
+  for (const side of [-1, 1]) sideMarks(ctx, side, 9, 74, .41);
+}
+
+function exceptionArt(ctx, t, warm) {
+  const p = 62 + 20 * (1 - t);
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    trace(ctx, [[12,-p],[51,-p],[p,-37],[p,-15]], {alpha: .64, width: 2});
+    trace(ctx, [[12,p],[51,p],[p,37],[p,15]], {alpha: .64, width: 2});
+    sideMarks(ctx, 1, -13, p + 18, .27);
+    sideMarks(ctx, 1, 5, p + 12, .53);
+    ctx.restore();
+  }
+  trace(ctx, polygon(0, 0, 46, 46, warm ? 4 : 8, Math.PI / 4), {alpha: .55, fill: .11, closed: true});
+  segmentGlow(ctx, [[0,-17],[0,6]], .95, 3.5);
+  disk(ctx, 0, 16, 2.3);
+}
+
+function releaseArt(ctx, t, warm) {
+  const gap = 12 + t * 17;
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    if (warm) trace(ctx, [[gap,-64],[gap+47,-64],[gap+68,-43],[gap+68,43],[gap+47,64],[gap,64]], {alpha:.62,width:2});
+    else arc(ctx, gap, 0, 62, 69, -1.52, 1.52, {alpha:.66,width:2});
+    sideMarks(ctx, 1, -6, gap + 70, .38);
+    ctx.restore();
+  }
+  trace(ctx, [[-22,0],[22,0]], {alpha:.53,width:1.6});
+}
+
+function drawStarRoute(ctx, t, arrived) {
+  const points = [[-121,29], [-69,-26], [-16,21], [45,-30], [117,-6]];
+  const current = arrived ? 4 : 2;
+  for (let i = 1; i < points.length; i++) {
+    ctx.setLineDash(i <= current ? [] : [4,5]);
+    trace(ctx, [points[i - 1], points[i]], {alpha: i <= current ? .86 : .32, width: i <= current ? 1.8 : 1});
+  }
+  ctx.setLineDash([]);
+  points.forEach(([x,y], i) => {
+    if (i === current) {
+      arc(ctx, x, y, 14 - 5 * t, 14 - 5 * t, 0, 2 * Math.PI, {alpha: .83, width: 1.4});
+    } else if (i === points.length - 1) {
+      trace(ctx, polygon(x, y, 8, 8, 4, 0), {alpha: .57, closed: true});
+    }
+    disk(ctx, x, y, i === current ? 3.5 : 2.6, i <= current ? 1 : .65);
+  });
+}
+
+const artwork = {
+  cruise: [760, cruiseArt],
+  arrive: [550, arrivalArt],
+  request: [790, requestArt],
+  granted: [620, (ctx, t, warm) => grantedArt(ctx, t, warm, false)],
+  "grant-unknown": [620, (ctx, t, warm) => grantedArt(ctx, t, warm, true)],
+  docked: [720, dockedArt],
+  target: [420, targetArt],
+  exception: [420, exceptionArt],
+  release: [620, releaseArt],
+  route: [430, (ctx, t, _warm, step) => drawStarRoute(ctx, t, step.route === "arrived")]
+};
+
+function prepareGauge(step) {
+  const frame = canvasFrame(byId("hudVisual"));
+  if (!frame) return null;
+  const {ctx, width, height} = frame;
+  const art = step.art;
+  const scale = Math.min(width / 302, height / (art === "granted" || art === "grant-unknown" ? 205 : 198));
+  const color = getComputedStyle(byId("hud")).getPropertyValue("--state").trim();
+  const warm = document.documentElement.dataset.theme === "covas";
+  return (ratio) => {
+    ctx.clearRect(0, 0, width, height);
+    ctx.save();
+    ctx.translate(width / 2, height / 2);
+    ctx.scale(scale, scale);
+    ctx.strokeStyle = ctx.fillStyle = color;
+    artwork[art][1](ctx, ease(ratio), warm, step);
+    ctx.restore();
+  };
+}
+
+function drawCommandRoute(canvas, arrived) {
+  const frame = canvasFrame(canvas);
+  if (!frame) return;
+  const {ctx, width, height} = frame;
+  const scale = Math.min(width / 285, height / 88);
+  ctx.translate(width / 2, height / 2);
+  ctx.scale(scale, scale);
+  ctx.strokeStyle = ctx.fillStyle = themeStyle().getPropertyValue(arrived ? "--success" : "--accent").trim();
+  drawStarRoute(ctx, 1, arrived);
+}
 let scenarioIndex = 0;
 let stepIndex = scenarios[0].initial;
 let view = "hud";
 let playback = null;
+let frame = 0;
+let copyMotion;
+let padMotion;
 
-function drawRoute(canvas, arrived) {
-  const ratio = window.devicePixelRatio || 1;
-  canvas.width = 380 * ratio;
-  canvas.height = 88 * ratio;
-  const ctx = canvas.getContext("2d");
-  ctx.scale(ratio, ratio);
-  const pts = [[24,60], [106,48], [171,69], [256,24], [352,37]];
-  const ink = getComputedStyle(document.documentElement).getPropertyValue(arrived ? "--success" : "--accent").trim();
-  const current = arrived ? 4 : 2;
-  for (let i = 1; i < pts.length; i++) {
-    ctx.beginPath(); ctx.moveTo(...pts[i - 1]); ctx.lineTo(...pts[i]);
-    ctx.strokeStyle = ink; ctx.globalAlpha = i <= current ? .85 : .35; ctx.lineWidth = i <= current ? 2 : 1;
-    ctx.setLineDash(i <= current ? [] : [4,5]); ctx.stroke();
+function animateGauge(step, animate) {
+  cancelAnimationFrame(frame);
+  frame = 0;
+  if (view !== "hud" || step.hidden || document.hidden) return;
+  const draw = prepareGauge(step);
+  if (!draw) return;
+  if (!animate || motion.matches) {
+    draw(1);
+    return;
   }
-  ctx.setLineDash([]);
-  pts.forEach(([x,y], i) => {
-    ctx.beginPath(); ctx.arc(x, y, i === current ? 9 : 4, 0, 2 * Math.PI);
-    ctx.globalAlpha = i <= current || i === 4 ? .93 : .58; ctx.stroke();
-    ctx.beginPath(); ctx.arc(x, y, 2.4, 0, 2 * Math.PI); ctx.fillStyle = ink; ctx.fill();
-  });
+
+  const start = performance.now();
+  const duration = artwork[step.art][0];
+  const render = (now) => {
+    const elapsed = clamp((now - start) / duration);
+    draw(elapsed);
+    frame = elapsed < 1 ? requestAnimationFrame(render) : 0;
+  };
+  render(start);
 }
 
-function updateStage() {
+function changeMotion(step, rightToLeft) {
+  copyMotion?.cancel();
+  padMotion?.cancel();
+  if (motion.matches || step.hidden || view !== "hud" || document.hidden) return;
+  const transform = rightToLeft ? "translateX(11px)" : "translateY(7px)";
+  const copy = step.art === "docked" ? byId("hudReading").querySelector(".reading") : byId("hudReading");
+  copyMotion = copy.animate(
+    [{opacity: .44, transform}, {opacity: 1, transform: "none"}],
+    {duration: rightToLeft ? 265 : 235, easing: "cubic-bezier(.15,.75,.22,1)"}
+  );
+  if (step.pad) {
+    padMotion = byId("pad").animate(
+      [{opacity: .64, transform: "scale(.94)"}, {opacity: 1, transform: "scale(1.035)", offset: .62}, {opacity: 1, transform: "none"}],
+      {duration: 455, easing: "ease-out"}
+    );
+  }
+}
+
+function updateStage({animate = false} = {}) {
   const step = scenarios[scenarioIndex].steps[stepIndex];
   const subject = step.target;
   const hud = byId("hud");
   hud.hidden = Boolean(step.hidden);
+  hud.dataset.art = step.art;
+  hud.dataset.tone = step.tone || "normal";
   byId("noHud").hidden = !step.hidden;
-  byId("noHud").textContent = step.stale ? "HUD скрыт · источник недоступен" : "HUD без активной карточки";
-  byId("scene").dataset.group = step.group;
+  byId("noHud").textContent = step.stale ? "Источник недоступен" : step.headline;
   byId("sourceHealth").dataset.stale = Boolean(step.stale);
   byId("sourceHealth").textContent = step.stale ? "Источник недоступен" : "Тестовые данные";
   byId("hudChannel").textContent = step.channel;
-  const routeFacts = step.route ? [["Выполнено", step.route === "arrived" ? "4 из 4" : "2 из 4"], ["Осталось", step.route === "arrived" ? "0" : "2"]] : [];
+
+  const routeFacts = step.route ? [
+    ["Выполнено", step.route === "arrived" ? "4 из 4" : "2 из 4"], ["Осталось", step.route === "arrived" ? "0" : "2"]
+  ] : [];
   const facts = [...(step.facts || []), ...routeFacts];
   const header = subject ? subject.name : step.headline;
   const sub = subject ? [subject.system, subject.type].join(" · ") : "Текущая система · Sun Wen";
-  // All HTML fragments below interpolate only literals from these bundled fictional fixtures.
+  // Markup below interpolates only constants from the bundled fixtures.
+  const title = (subtitle) => '<h2>' + header + '</h2><p class="subject">' + subtitle + '</p>';
+  const hudSubtitle = subject?.type === "Тип пока неизвестен" ? subject.system : sub;
   byId("hudReading").innerHTML =
-    '<div class="hud-reading' + (step.pad ? ' hud-granted' : '') + '" data-tone="' + (step.tone || 'normal') + '">' +
-      '<h2>' + header + '</h2><p class="subject">' + sub + '</p>' +
-      (step.route ? '<canvas class="routemap" aria-label="Тестовая проекция межзвёздного маршрута"></canvas>' : '') +
-      '<div class="hud-body">' + (step.route ? '' : '<div class="glyph"' + (step.pad ? ' role="img" aria-label="Площадка ' + step.pad + '"' : ' aria-hidden="true"') + '>' +
-        (step.pad ? '<span class="pad">' + step.pad + '</span>' : '<i class="glyph-generic"></i>') + '</div>') +
-        '<div><div class="hero-label">' + step.headline + '</div><p>' + step.note + '</p></div>' +
-      '</div><div class="hud-foot">' + facts.map(([key, value]) => '<span>' + key + ' <strong>' + value + '</strong></span>').join('') + '</div></div>';
-  if (step.route) drawRoute(hud.querySelector("canvas"), step.route === "arrived");
+    '<div class="identity">' + title(hudSubtitle) + '</div><div class="reading"><p class="hero">' +
+    (step.headlineHud || step.headline) + '</p>' + (step.hint ? '<p class="hint">' + step.hint + '</p>' : '') + '</div>';
+  byId("authorization").hidden = !step.pad && step.art !== "grant-unknown";
+  byId("pad").textContent = step.pad || "—";
+  byId("hudFacts").innerHTML = facts.map(([key, value]) => key === "Площадки"
+    ? '<span>Площадки</span>' + value.split(' · ').map(item => {
+      const [size, count] = item.split(' ');
+      return '<span class="pad-class"><b>' + size + '</b><strong>' + count + '</strong></span>';
+    }).join('')
+    : '<span class="stat">' + key + ' <strong>' + value + '</strong></span>').join('');
 
-  const steps = scenarios[scenarioIndex].steps.slice(0, stepIndex + 1);
-  const from = steps.findLastIndex(item => item.resetTrace);
-  const history = steps.slice(Math.max(from, 0)).map((item, index) => ({...item, ordinal: Math.max(from, 0) + index + 1})).slice(-4).reverse();
+  const observed = scenarios[scenarioIndex].steps.slice(0, stepIndex + 1);
+  const from = Math.max(observed.findLastIndex(item => item.resetTrace), 0);
+  const history = observed.slice(from).map((item, index) => ({...item, ordinal: from + index + 1})).slice(-4).reverse();
   const commandFacts = [...(subject ? [["Тип объекта", subject.type]] : []), ...(step.pad ? [["Площадка", step.pad]] : []), ...facts, ...(step.detail || [])];
-  byId("command").innerHTML = '<div class="eyebrow">НАВИГАЦИЯ / ТЕКУЩАЯ СИСТЕМА</div>' +
-    '<h2>' + header + '</h2><p class="subject">' + sub + '</p>' +
-    '<div class="summary" data-tone="' + (step.tone || 'normal') + '"><div><div class="hero-label">' + step.headline + '</div><p>' + step.note + '</p></div></div>' +
+  const command = byId("command");
+  command.dataset.tone = step.tone || "normal";
+  command.innerHTML = '<div class="eyebrow">COMMAND / НАВИГАЦИЯ</div>' + title(sub) +
+    '<div class="command-status"><h3>' + step.headline + '</h3><p>' + step.note + '</p></div>' +
     (step.route ? '<canvas class="routemap" aria-label="Тестовая проекция межзвёздного маршрута"></canvas>' : '') +
     (step.local || step.routeMemory ? '<div class="route-context"><strong>' + (step.local ? 'Внутрисистемная цель' : 'Межзвёздный маршрут') + '</strong> · ' + (step.local || step.routeMemory) + '</div>' : '') +
     '<div class="command-split"><section class="command-section"><h3>Сведения о цели</h3>' +
@@ -352,33 +770,39 @@ function updateStage() {
         '<p class="subject">Подтверждённые сведения появятся после выбора цели.</p>') + '</section>' +
     '<section class="command-section"><h3>Наблюдения сеанса</h3><ol class="timeline">' +
       history.map(item => '<li><time>Шаг ' + String(item.ordinal).padStart(2, '0') + '</time><b>' + item.source + '</b></li>').join('') + '</ol></section></div>';
-  if (step.route) drawRoute(byId("command").querySelector("canvas"), step.route === "arrived");
+  if (step.route && view === "command") drawCommandRoute(command.querySelector("canvas"), step.route === "arrived");
   byId("observation").textContent = step.source;
-  byId("behavior").textContent = step.behavior || "Показаны только сведения из выбранного наблюдения.";
+  byId("behavior").textContent = step.behavior || "Показаны сведения из выбранного наблюдения.";
+
   for (const [index, button] of [...byId("steps").querySelectorAll("button")].entries()) {
     if (index === stepIndex) {
       button.setAttribute("aria-current", "step");
       const list = byId("steps");
-      if (button.offsetTop < list.offsetTop + list.scrollTop || button.offsetTop + button.offsetHeight > list.offsetTop + list.scrollTop + list.clientHeight) {
-        list.scrollTop = Math.max(0, button.offsetTop - list.offsetTop - list.clientHeight / 2 + button.offsetHeight / 2);
+      const row = button.getBoundingClientRect();
+      const bounds = list.getBoundingClientRect();
+      if (row.top < bounds.top || row.bottom > bounds.bottom) {
+        list.scrollTop += row.top - bounds.top - (bounds.height - row.height) / 2;
       }
     } else button.removeAttribute("aria-current");
   }
   byId("previous").disabled = stepIndex === 0;
   byId("next").disabled = stepIndex === scenarios[scenarioIndex].steps.length - 1;
+  animateGauge(step, animate);
+  if (animate) changeMotion(step, document.documentElement.dataset.theme === "covas");
 }
 
 function stop() {
   if (playback !== null) window.clearInterval(playback);
   playback = null;
-  byId("play").textContent = "▶ Воспроизвести";
+  byId("play").dataset.playing = "false";
+  byId("play").textContent = "Воспроизвести";
 }
 
 function selectStep(index) {
   const last = scenarios[scenarioIndex].steps.length - 1;
-  if (index < 0 || index > last) return;
+  if (index < 0 || index > last || index === stepIndex) return;
   stepIndex = index;
-  updateStage();
+  updateStage({animate: true});
   if (index === last) stop();
 }
 
@@ -406,14 +830,17 @@ function setView(nextView) {
   byId("surfaceName").textContent = view === "hud" ? "Пассивный HUD" : "Command · Навигация";
   byId("hudButton").setAttribute("aria-pressed", view === "hud");
   byId("commandButton").setAttribute("aria-pressed", view === "command");
+  drawSky();
   updateStage();
 }
 
 for (const button of document.querySelectorAll("[data-theme-choice]")) {
   button.onclick = () => {
+    if (document.documentElement.dataset.theme === button.dataset.themeChoice) return;
     document.documentElement.dataset.theme = button.dataset.themeChoice;
     byId("hudTheme").textContent = button.textContent;
     for (const option of document.querySelectorAll("[data-theme-choice]")) option.setAttribute("aria-pressed", option === button);
+    drawSky();
     updateStage();
   };
 }
@@ -425,14 +852,15 @@ byId("scenario").onchange = event => {
   scenarioIndex = Number(event.target.value);
   stepIndex = scenarios[scenarioIndex].initial;
   rebuildSteps();
-  updateStage();
+  updateStage({animate: true});
 };
 byId("previous").onclick = () => { stop(); selectStep(stepIndex - 1); };
 byId("next").onclick = () => { stop(); selectStep(stepIndex + 1); };
 byId("play").onclick = () => {
   if (playback !== null) { stop(); return; }
   selectStep(0);
-  byId("play").textContent = "Ⅱ Пауза";
+  byId("play").dataset.playing = "true";
+  byId("play").textContent = "Пауза";
   playback = window.setInterval(() => selectStep(stepIndex + 1), 2300);
 };
 document.addEventListener("keydown", event => {
@@ -441,17 +869,33 @@ document.addEventListener("keydown", event => {
   stop();
   selectStep(stepIndex + (event.key === "ArrowRight" ? 1 : -1));
 });
-document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); });
-
-const stars = document.querySelector(".stars");
-for (let index = 0; index < 106; index++) {
-  const dot = document.createElement("i");
-  dot.className = "star";
-  dot.style.cssText = "left:" + ((index * 619) % 991) / 10 + "%;top:" + ((index * 347) % 997) / 10 +
-    "%;--s:" + (index % 11 === 0 ? 2 : 1) + "px;--o:" + (.16 + ((index * 13) % 62) / 100);
-  stars.append(dot);
-}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    stop();
+    cancelAnimationFrame(frame);
+    frame = 0;
+    copyMotion?.cancel();
+    padMotion?.cancel();
+  } else {
+    animateGauge(scenarios[scenarioIndex].steps[stepIndex], false);
+  }
+});
+motion.addEventListener("change", () => {
+  copyMotion?.cancel();
+  padMotion?.cancel();
+  animateGauge(scenarios[scenarioIndex].steps[stepIndex], false);
+});
+window.addEventListener("resize", () => {
+  const step = scenarios[scenarioIndex].steps[stepIndex];
+  if (view === "hud") {
+    drawSky();
+    animateGauge(step, false);
+  } else if (step.route) {
+    drawCommandRoute(byId("command").querySelector("canvas"), step.route === "arrived");
+  }
+});
 rebuildSteps();
+drawSky();
 updateStage();
 </script>
 </body>
