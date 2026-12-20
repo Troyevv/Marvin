@@ -220,6 +220,22 @@ class GamingUI(unittest.TestCase):
         click("gamingAllowSuggested")
         wait(lambda: query("mainLoader.item.connected"), "suggested folder")
         self.assertEqual(query("mainLoader.item.dataSet.folder"), str(suggestion))
+        # Connect a real local journal while a save folder remains selected.
+        file = root / "telemetry.jsonl"
+        file.write_text(json.dumps(dict(version=1, producer="example", game="eu4", stream="main",
+            campaign="world", branch="line", session="game", stream_epoch=1, revision=1, through=1,
+            complete=True, snapshot=True, records=[dict(version=1,position=1,kind="measurement",
+                subject="population",unit="people",value=125,occurred_ms=None)]))+"\n")
+        click("gamingConnectToggle")
+        visual("gamingProducer").setProperty("text", "example")
+        visual("gamingLocation").setProperty("text", str(file))
+        click("gamingConnect")
+        wait(lambda: query("mainLoader.item.dataSet.connections?.[0]?.facts?.[0]?.value===125"), "journal")
+        click("gamingPermit-external")
+        wait(lambda: query("mainLoader.item.dataSet.connections?.[0]?.rights.external===true"), "external")
+        click("gamingPermit-local")
+        wait(lambda: query("mainLoader.item.dataSet.connections?.[0]?.facts.length===0"), "local withdrawal")
+        self.assertEqual(query("mainLoader.item.dataSet.folder"), str(suggestion))
         access.set_grant("gaming_read", False)
         panel.sync_grants(blocking=True)
         wait(lambda: query("!mainLoader.item.connected && !mainLoader.item.catalog.length"), "revocation")

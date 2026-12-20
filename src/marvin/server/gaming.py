@@ -86,6 +86,8 @@ class Gaming(Module):
                                 for g in (t.grant, *t.requires)))
                 if visible == self.visible:
                     return
+            registry.gateway.errors.update(cursor_expired="Начните с первой страницы.",
+                                           resource_limit="Достигнут предел обработки.")
             registry.gateway.replace_group(self, visible)
             self.visible = visible
 

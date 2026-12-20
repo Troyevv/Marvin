@@ -1,6 +1,5 @@
 """Public live surface. All fields are allow-listed. Never expose the private checkpoint."""
 
-from datetime import datetime, UTC
 import time
 from typing import Literal
 from uuid import uuid4
@@ -90,15 +89,17 @@ class Page(Model):
 
 
 def origin(registry, item, point):
-    status = registry.health.get(item.id, "waiting") if item.permit.collect else "paused"
-    stale = (not point or status != "ready" or
-             (datetime.now(UTC) - datetime.fromisoformat(point.observed)).total_seconds()
-             > (7200 if item.adapter == "api" else 60))
+    status, stale = registry.freshness(item, point)
+    actions = ()
+    if point and not stale and all(point.world()) and item.permit.collect:
+        offered, generation = registry.offered.get(item.id, ((), None))
+        if generation == registry.access.generation(registry.grant):
+            actions = offered
     return Origin(device_id=registry.device, game_id=item.game, source_id=item.id, kind=item.adapter,
                   producer=item.target.producer, stream=item.target.stream,
                   status=status, gap=status == "gap" or bool(point and point.gap), stale=stale,
                   complete=bool(point and point.complete), views=["state.v1", "history.v1"],
-                  actions=[action for action in (point.actions if point and not stale else [])
+                  actions=[action for action in actions
                            if getattr(item.permit, action)],
                   **{field:getattr(point, field, None) for field in
                      ("campaign", "branch", "session", "view_revision", "revision", "stream_epoch",

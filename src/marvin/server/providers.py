@@ -82,6 +82,10 @@ class ServerRegistry(Registry):
     def operation_owner(name):
         # The origin credential was checked by Transport. Arguments never
         # select a route, and a closed admin session cannot fall back to n8n.
+        if name.startswith("marvin_server_gaming_"):
+            from .shell import admin_session
+
+            return "linux" if admin_session.get() is not None else "gaming"
         if name in ("marvin_server_get_operation", "marvin_server_cancel_operation"):
             from .shell import admin_session
 

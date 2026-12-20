@@ -42,6 +42,7 @@ SCHEMA = (
                 campaign TEXT, session TEXT, segment TEXT,
                 kind TEXT, occurred INTEGER, body TEXT NOT NULL,
                 PRIMARY KEY(source,stream_epoch,position))""",
+            "CREATE INDEX live_source ON live_facts(source)",
             "CREATE INDEX live_history ON live_facts(source,branch,occurred)",
             """CREATE TABLE live_state(
                 source TEXT, subject TEXT, body TEXT NOT NULL, PRIMARY KEY(source,subject))""",

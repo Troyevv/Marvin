@@ -59,6 +59,26 @@ class Profile(unittest.TestCase):
 
 
 class Rights(Profile):
+    def test_delivery_epoch_and_outbox(self):
+        from marvin.core.observations import drain_outbox, Receipt
+        sink = []
+        def accept(event):
+            self.registry.check_event(event.kind, event.subject_id)
+            sink.append(event)
+            return Receipt(status="accepted", event_id="b"*32)
+        self.registry.publisher = accept
+        item = self.grant(self.grant(self.bind(), "external"), "notify")
+        generation = self.registry.authorize(item, "collect")
+        ingest(self.registry,item,generation,batch())
+        self.assertEqual(drain_outbox(self.store,accept), 2)
+        ingest(self.registry,item,generation,batch())
+        self.assertFalse(drain_outbox(self.store,accept))
+        ingest(self.registry,item,generation,batch(3,1))
+        self.grant(item, "external", False)
+        self.assertFalse(drain_outbox(self.store,accept))
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.registry.check_event(sink[0].kind,sink[0].subject_id)
+
     def test_restore_cannot_grant(self):
         a = self.bind()
         b = self.grant(self.bind("api"))
@@ -107,7 +127,8 @@ class Flow(Profile):
         self.assertIsNone(current(self.registry, item))
         with file.open("a") as out:
             out.write("\n")
-        read()
+            out.flush()
+            self.assertTrue(read())
         old = current(self.registry, item)
         file.rename(file.with_suffix(".old"))
         file.write_text(batch().model_dump_json()+"\n")
@@ -161,6 +182,10 @@ class LiveWire(WireHarness):
         file.write_text(batch(snapshot=True).model_dump_json()+"\n")
         sid = registry.configure(command("connect", adapter="journal", producer="peer",
                                   game_id="example", folder=str(file)))["source_id"]
+        metrics = folder / "metrics.ndjson"
+        metrics.write_text(batch(8,1,snapshot=True,producer="sensor").model_dump_json()+"\n")
+        sensor = registry.configure(command("connect",adapter="telemetry",producer="sensor",
+                                    game_id="example",folder=str(metrics)))["source_id"]
         async with self.connect() as peer:
             async def call(name, **args):
                 reply = await peer.call_tool("marvin_gaming_"+name,args)
@@ -168,9 +193,13 @@ class LiveWire(WireHarness):
                 return reply.structuredContent["data"]
             self.assertFalse((await call("list_sources"))["items"])
             registry.configure(command("permit",source_id=sid,right="external",enabled=True))
+            registry.configure(command("permit",source_id=sensor,right="external",enabled=True))
             async with asyncio.timeout(6):
-                while not current(registry,registry.items[sid]):
+                while not all(current(registry,registry.items[k]) for k in (sid,sensor)):
                     await asyncio.sleep(.05)
+            both = await call("list_sources",campaign="world",branch="one")
+            self.assertEqual({r["source_id"]:r["position"] for r in both["items"]},{sid:2,sensor:8})
+            self.assertEqual((await call("query_state",source_id=sensor))["items"][0]["value"],8)
             first = await call("query_state",source_id=sid,limit=1)
             self.assertEqual(first["items"][0]["value"], 1)
             self.assertNotIn(str(folder), json.dumps(first))
@@ -180,7 +209,31 @@ class LiveWire(WireHarness):
                 dict(source_id=sid,limit=1,cursor=first["next_cursor"]))).isError)
             self.assertEqual(len((await call("query_history",source_id=sid,after_position=2))["items"]),1)
             registry.configure(command("disconnect",source_id=sid))
+            self.assertEqual([r["source_id"] for r in (await call("list_sources"))["items"]],[sensor])
             self.assertTrue((await peer.call_tool("marvin_gaming_query_state",dict(source_id=sid))).isError)
+
+
+class Contract(unittest.TestCase):
+    def test_exchange(self):
+        import jsonschema
+        from marvin.gaming.collect import REQUESTS, Hello
+        from marvin.gaming.actions import Receipt
+
+        def load(name):
+            path = Path(__file__).parents[1] / "docs/integration/Marvin-Gaming" / (name+"-v1.json")
+            return json.loads(path.read_text(encoding="utf-8"))
+
+        examples = load("exchange")
+        schemas = load("requests")
+        self.assertEqual(schemas,{name:model.model_json_schema() for name,model in REQUESTS.items()})
+        for name, request in REQUESTS.items():
+            reply = {"hello": Hello, "snapshot": Batch, "changes": Batch}.get(name, Receipt)
+            schema = load(reply.__name__.lower())
+            self.assertEqual(schema,reply.model_json_schema())
+            jsonschema.validate(examples["requests"][name],schemas[name])
+            jsonschema.validate(examples[name],schema)
+            request.model_validate(examples["requests"][name])
+            reply.model_validate(examples[name])
 
 
 class Network(Profile):
@@ -213,6 +266,17 @@ class Network(Profile):
                 for _ in range(2):
                     self.assertTrue(await private(client,reg,item,reg.authorize(item,"collect")))
                 self.assertEqual(requests[-1],("changes",2))
+                before = current(reg, item)
+                self.assertEqual(reg.offered[item.id][0], ["priority"])
+                exchange["hello"]["actions"] = []
+                exchange["changes"] = batch(3, 0).model_dump()
+                self.assertFalse(await private(client,reg,item,reg.authorize(item,"collect")))
+                self.assertEqual(reg.offered[item.id][0], [])
+                self.assertEqual(current(reg, item), before)
+                exchange["hello"]["last"] = 4
+                exchange["changes"] = batch(4, 1, snapshot=True, branch="alternate", revision=1).model_dump()
+                self.assertTrue(await private(client,reg,item,reg.authorize(item,"collect")))
+                self.assertEqual(current(reg,item).branch,"alternate")
                 exchange["hello"]["version"] = 2
                 with self.assertRaisesRegex(ValueError, "unsupported_version"):
                     await private(client,reg,item,reg.authorize(item,"collect"))

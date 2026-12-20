@@ -108,5 +108,77 @@
         "occurred_ms": null
       }
     ]
+  },
+  "requests": {
+    "hello": {
+      "version": 1,
+      "producer": "peer",
+      "game": "example",
+      "stream": "main",
+      "nonce": "00000000000000000000000000000000"
+    },
+    "snapshot": {
+      "version": 1,
+      "producer": "peer",
+      "game": "example",
+      "stream": "main",
+      "nonce": "00000000000000000000000000000001",
+      "epoch": 1,
+      "ack": null,
+      "limit": 128,
+      "wait_seconds": 0
+    },
+    "changes": {
+      "version": 1,
+      "producer": "peer",
+      "game": "example",
+      "stream": "main",
+      "nonce": "00000000000000000000000000000002",
+      "epoch": 1,
+      "ack": 2,
+      "limit": 128,
+      "wait_seconds": 15
+    },
+    "action": {
+      "version": 1,
+      "producer": "peer",
+      "game": "example",
+      "stream": "main",
+      "nonce": "00000000000000000000000000000003",
+      "operation_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "epoch": 1,
+      "campaign": "world",
+      "branch": "one",
+      "session": "run",
+      "revision": 3,
+      "expires": 1900000000,
+      "effect": {
+        "effect": "priority",
+        "subject": "k1",
+        "value": 4
+      }
+    },
+    "receipt": {
+      "version": 1,
+      "producer": "peer",
+      "game": "example",
+      "stream": "main",
+      "nonce": "00000000000000000000000000000004",
+      "operation_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  },
+  "action": {
+    "operation_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "applied",
+    "revision": 4
+  },
+  "receipt": {
+    "operation_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "applied",
+    "revision": 4
   }
 }

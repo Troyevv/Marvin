@@ -1,6 +1,7 @@
 """One Runtime provider. Jobs serializes heavy work across all save sources."""
 
 import asyncio
+from contextlib import contextmanager
 import json
 import os
 import re
@@ -15,7 +16,7 @@ import pysqlite3
 from marvin.core.models import now
 from marvin.core.modules import Module
 from marvin.system.directory_watch import DirectoryWatch
-from marvin.system.file_scope import filesystem_errors
+from marvin.system.file_scope import FileScope, filesystem_errors, open_file
 
 from . import discovery, profiles
 from .descriptor import DESCRIPTOR, JOB, READ
@@ -23,16 +24,12 @@ from .imports import copy_input, effective, run_decoder
 from .repository import Repository
 
 
-from contextlib import contextmanager
-
-
 @contextmanager
 def open_journal(store, item):
-    from marvin.system.file_scope import FileScope, open_file
     path = Path(item.target.location)
     scope = FileScope(store.path.parent)
     scope.entries[item.id] = path.parent, item.target.identity
-    with scope.pinned(path.name, item.id) as leaf, open_file(leaf) as stream:
+    with scope.pinned(path.name, item.id) as leaf, open_file(leaf, append_reader=True) as stream:
         yield stream
 
 
@@ -65,10 +62,9 @@ class Gaming(Module):
         return assistant_context(self, process)
 
     def register_tools(self, gateway):
-        from .tools import register
+        from .tools import register, register_live
 
         register(gateway, self)
-        from .tools import register_live
         register_live(gateway, self)
 
     def initialize(self):
@@ -76,7 +72,6 @@ class Gaming(Module):
         root = self.repo.directory
         self.profiles, self.errors = profiles.load(root / "gaming-profiles")
         from .connections import Connections
-        from marvin.system.file_scope import FileScope
         self.connections = Connections(self.store, self.access, file_scope=FileScope)
         self.connections.open_file = open_journal
         self.sources = self.repo.restore(self.profiles)

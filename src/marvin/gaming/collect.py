@@ -10,6 +10,7 @@ from pathlib import Path
 import stat
 import time
 from email.utils import parsedate_to_datetime
+from typing import Literal
 from uuid import uuid4
 
 import httpx
@@ -17,9 +18,11 @@ import pysqlite3
 from pydantic import Field
 
 from marvin.core.config import Model
+from marvin.core.models import now
+from marvin.core.operations import Digest, GamingStep, Id as OperationId
 from marvin.core.observations import drain_outbox
 from .connections import endpoint
-from .models import Key
+from .models import Id, Key
 from .stream import Action, Batch, Position, current, ingest
 
 LIMIT = 256 * 1024
@@ -62,7 +65,10 @@ def batch_from(raw):
     data = json.loads(raw)
     if not isinstance(data, dict) or data.get("version") != 1:
         raise ValueError("unsupported_version")
-    if any(len(json.dumps(f).encode()) > 4096 for f in data.get("records") or []):
+    records = data.get("records")
+    if not isinstance(records, list):
+        raise ValueError("unsupported_format")
+    if len(records) > 128 or any(len(json.dumps(f).encode()) > 4096 for f in records):
         raise ValueError("resource_limit")
     return Batch.model_validate(data)
 
@@ -78,12 +84,22 @@ def lines(registry, item, generation):
                 and suffix(stream, point.offset) == point.prefix):
             offset = point.offset
         stream.seek(offset)
-        raw = stream.readline(LIMIT + 1)
+        # Windows FileScope returns an unbuffered handle. A byte-at-a-time
+        # readline on that handle can monopolize the reader for a large batch.
+        if os.name == "nt":
+            import io
+            reader = io.BufferedReader(stream)
+            try:
+                raw = reader.readline(LIMIT + 1)
+            finally:
+                reader.detach()
+        else:
+            raw = stream.readline(LIMIT + 1)
         if len(raw) > LIMIT:
             raise ValueError("resource_limit")
         if not raw.endswith(b"\n"):
             return False
-        end = stream.tell()
+        end = offset + len(raw)
         digest = suffix(stream, end)
     batch = batch_from(raw)
     ingest(registry, item, generation, batch, expected=point,
@@ -106,14 +122,52 @@ class Hello(Model):
     actions: list[Action] = Field(max_length=2)
 
 
+class Request(Model):
+    version: Literal[1]
+    producer: Key
+    game: Id
+    stream: Key
+    nonce: OperationId
+
+
+class SnapshotRequest(Request):
+    epoch: Position
+    ack: Position | None
+    limit: Literal[128]
+    wait_seconds: Literal[0]
+
+
+class ChangesRequest(SnapshotRequest):
+    wait_seconds: Literal[15]
+
+
+class ReceiptRequest(Request):
+    operation_id: OperationId
+    digest: Digest
+
+
+class ActionRequest(ReceiptRequest):
+    epoch: Position
+    campaign: Key
+    branch: Key
+    session: Key
+    revision: Position
+    expires: Position
+    effect: GamingStep
+
+
+REQUESTS = {"hello": Request, "snapshot": SnapshotRequest, "changes": ChangesRequest,
+            "action": ActionRequest, "receipt": ReceiptRequest}
+
+
 def signed(item, route, payload):
     target = item.target
     key = os.environ.get("MARVIN_GAMING_" + target.producer, "").encode()
     if len(key) < 32:
         raise ValueError("permission_denied")
     nonce = uuid4().hex
-    body = json.dumps(dict(version=1, producer=target.producer, game=item.game,
-                           stream=target.stream, nonce=nonce, **payload), separators=(",", ":")).encode()
+    body = REQUESTS[route](version=1, producer=target.producer, game=item.game,
+                           stream=target.stream, nonce=nonce, **payload).model_dump_json().encode()
 
     def signature(direction, data):
         prefix = f"{direction}\n{route}\n{nonce}\n".encode()
@@ -133,6 +187,8 @@ def signed(item, route, payload):
 
 async def receive(response):
     response.raise_for_status()
+    if response.status_code != 200:
+        raise ValueError("unsupported_format")
     if response.headers.get("content-encoding", "identity") != "identity":
         raise ValueError("unsupported_format")
     raw = bytearray()
@@ -156,18 +212,29 @@ async def private(client, registry, item, generation):
         raise ValueError("unsupported_version")
     if (hello.game, hello.producer, hello.stream) != (item.game, item.target.producer, item.target.stream):
         raise ValueError("stale_target")
+    if hello.first > hello.last + 1:
+        raise ValueError("gap")
+    registry.authorize(item, "collect", generation)
+    # Withdraw capabilities as soon as the peer stops advertising them, even on an idle stream.
+    previous = registry.offered.get(item.id, ((), None))[0]
+    registry.offered[item.id] = (set(previous).intersection(hello.actions), generation)
     same = point and point.stream_epoch == hello.stream_epoch
     if point and (hello.stream_epoch < point.stream_epoch or same and hello.last < point.position):
         raise ValueError("stale_target")
     snapshot = not same or point.position + 1 < hello.first or hello.session != point.session
+    if snapshot or hello.last > point.position:
+        registry.offered.pop(item.id, None)
     raw = await request("snapshot" if snapshot else "changes", epoch=hello.stream_epoch,
                         ack=point.position if same else None, limit=128, wait_seconds=0 if snapshot else 15)
     batch = batch_from(raw)
     if (batch.stream_epoch != hello.stream_epoch or batch.session != hello.session
-            or batch.snapshot != snapshot or batch.through < hello.first - 1):
+            or (snapshot and not batch.snapshot) or batch.through < hello.first - 1):
         raise ValueError("gap")
     updated = await asyncio.to_thread(ingest, registry, item, generation, batch,
                                       actions=hello.actions, expected=point)
+    registry.authorize(item, "collect", generation)
+    if updated.position >= hello.last:
+        registry.offered[item.id] = (sorted(set(hello.actions).intersection(item.driver.actions)), generation)
     return updated != point
 
 
@@ -248,7 +315,7 @@ class Supervisor:
         self.wakes.pop(sid, None)
         if sid not in self.registry.items:
             self.not_before.pop(sid, None)
-        if done.cancelled():
+        if done.cancelled() or done.exception() is None:
             self.sync(sid)
         elif done.exception():
             self.registry.health[sid] = "error"
@@ -301,10 +368,14 @@ class Supervisor:
                         async with asyncio.timeout(25):
                             changed = await READERS[driver](client, registry, item, generation)
                     registry.authorize(item, "collect", generation)
+                    if driver != "lines":
+                        registry.confirmed[item.id] = now()
                     registry.health[item.id] = "ready"
                     if changed and item.permit.notify:
                         self.pending.set()
                     delay = 0.01 if changed else min(3, max(0.25, delay * 1.5))
+                    if driver == "lines":
+                        delay = min(delay, 0.75)
                     if driver == "gw2":
                         delay = 3600
                     self.not_before[item.id] = time.monotonic() + (delay if driver == "gw2" else 0.01 if changed else 0.25)

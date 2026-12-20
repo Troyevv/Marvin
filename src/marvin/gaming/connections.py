@@ -100,7 +100,9 @@ class Connections:
         self.changed = None
         self.active = True
         self.publisher = None
-        self.operations = None
+        self.actions = None
+        self.confirmed = {}
+        self.offered = {}
         rows = store.run(lambda db: db.execute("SELECT * FROM connections").fetchall())
         for row in rows:
             item = Binding(id=row["id"], game=row["game"], adapter=row["adapter"],
@@ -186,6 +188,8 @@ class Connections:
                 self.items[item.id] = item
             self.cursors.clear()
             self.health.pop(item.id, None)
+            self.confirmed.pop(item.id, None)
+            self.offered.pop(item.id, None)
             if self.changed:
                 self.changed(item.id)
             return {"source_id": item.id}
@@ -201,17 +205,39 @@ class Connections:
             raise ValueError("permission_denied")
         self.authorize(item, "external")
 
+    def freshness(self, item, point):
+        from datetime import UTC, datetime
+
+        status = self.health.get(item.id, "waiting") if item.permit.collect else "paused"
+        if status != "ready" or not point:
+            return status, True
+        verified = self.confirmed.get(item.id, point.observed)
+        age = (datetime.now(UTC) - datetime.fromisoformat(verified)).total_seconds()
+        if not 0 <= age <= (7200 if item.adapter == "api" else 60):
+            return "stale", True
+        return status, False
+
     def panel(self):
+        from .stream import checkpoint, Fact
+
+        def read(db):
+            for item in self.items.values():
+                point = checkpoint(db, item) if item.permit.local else None
+                status, _ = self.freshness(item, point)
+                facts = []
+                if point:
+                    for (body,) in db.execute("SELECT body FROM live_state WHERE source=? ORDER BY subject LIMIT 4",
+                                              (item.id,)):
+                        fact = Fact.model_validate_json(body)
+                        facts.append(dict(subject=fact.subject, value=fact.value, unit=fact.unit))
+                yield dict(id=item.id, game=item.game, title=item.driver.title,
+                           producer=item.target.producer, stream=item.target.stream,
+                           status=status, rights=item.permit.model_dump(), actions=list(item.driver.actions),
+                           facts=facts, point=point.model_dump(include={
+                               "observed", "campaign", "branch", "session", "gap", "complete", "position"
+                           }) if point else {})
+
         with self.lock:
             if not self.items:
                 return []
-            rows = self.store.run(lambda db: dict(db.execute("SELECT id,checkpoint FROM connections")))
-            result = []
-            for item in self.items.values():
-                point = json.loads(rows[item.id]) if item.permit.local and rows.get(item.id) else {}
-                result.append(dict(id=item.id, game=item.game, title=item.driver.title,
-                                   producer=item.target.producer, stream=item.target.stream,
-                                   status=self.health.get(item.id, "waiting") if item.permit.collect else "paused",
-                                   rights=item.permit.model_dump(), actions=list(item.driver.actions),
-                                   point={k:point.get(k) for k in ("observed","campaign","branch","session","gap")}))
-            return result
+            return self.store.run(lambda db: list(read(db)))

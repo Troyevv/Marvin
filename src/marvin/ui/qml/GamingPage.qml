@@ -688,7 +688,7 @@ ColumnLayout {
         SettingRow {
             Layout.fillWidth: true; title:"Потоки данных"; titleSize:14; descriptionSize:12
             description:"Все игры · сбор и локальный просмотр. Выдача через MCP включается отдельно."
-            Action { text:page.addingStream ? "Отмена" : "Подключить"; onClicked:page.addingStream = !page.addingStream }
+            Action { objectName:"gamingConnectToggle"; text:page.addingStream ? "Отмена" : "Подключить"; onClicked:page.addingStream = !page.addingStream }
         }
         ColumnLayout {
             Layout.fillWidth:true; visible:page.addingStream
@@ -699,14 +699,14 @@ ColumnLayout {
             }
             Note { visible:driver.currentIndex !== 3; text:"Код игры, идентификатор поставщика и поток из интерфейса игры" }
             Entry { id:gameKey; visible:driver.currentIndex !== 3; Layout.fillWidth:true; text:page.gameId; Accessible.name:"Код игры" }
-            Entry { id:providerKey; visible:driver.currentIndex !== 3; Layout.fillWidth:true; placeholderText:"Поставщик"; Accessible.name:"Поставщик" }
+            Entry { id:providerKey; objectName:"gamingProducer"; visible:driver.currentIndex !== 3; Layout.fillWidth:true; placeholderText:"Поставщик"; Accessible.name:"Поставщик" }
             Entry { id:streamKey; visible:driver.currentIndex !== 3; Layout.fillWidth:true; text:"main"; Accessible.name:"Поток" }
             Note { text:driver.currentIndex === 3 ? "Запрашивать номер сборки у ArenaNet не чаще раза в час."
                         : driver.currentIndex === 2 ? "HTTPS или HTTP на 127.0.0.1. Ключ задаётся в окружении Marvin."
                         : "Полный путь к журналу JSONL или NDJSON. Marvin будет читать только этот файл." }
-            Entry { id:location; visible:driver.currentIndex !== 3; Layout.fillWidth:true; Accessible.name:"Адрес или путь" }
+            Entry { id:location; objectName:"gamingLocation"; visible:driver.currentIndex !== 3; Layout.fillWidth:true; Accessible.name:"Адрес или путь" }
             Action {
-                text:"Разрешить сбор"; selected:true
+                objectName:"gamingConnect"; text:"Разрешить сбор"; selected:true
                 enabled:driver.currentIndex === 3 || !!(gameKey.text && providerKey.text && streamKey.text && location.text)
                 onClicked:page.issue("connect",{game_id:gameKey.text,producer:providerKey.text,stream:streamKey.text,
                     folder:location.text,adapter:["journal","telemetry","producer","api"][driver.currentIndex]})
@@ -734,16 +734,30 @@ ColumnLayout {
                     Note { text:"Бюджет · 128 записей / 256 КиБ за запрос · до 4096 событий" }
                     Note { visible:line.modelData.rights.local
                         text:line.point.observed ? "Кампания "+(line.point.campaign || "неизвестна")+" · ветка "+(line.point.branch || "неизвестна")
-                              +" · сеанс "+(line.point.session || "неизвестен")+"\nПоследнее наблюдение · "+new Date(line.point.observed).toLocaleString()
-                              +(line.point.gap ? " · есть разрыв" : "") : "Нет подтверждённых данных" }
+                              +" · сеанс "+(line.point.session || "неизвестен")+"\nПоследнее наблюдение · "+new Date(line.point.observed).toLocaleString(Qt.locale("ru_RU"), "dd.MM.yyyy HH:mm:ss")
+                              +(line.point.gap ? " · есть разрыв" : "")+(line.point.complete ? "" : " · частичные данные") : "Нет подтверждённых данных" }
+                    GridLayout {
+                        Layout.fillWidth:true; columns:page.narrow ? 1 : 2
+                        visible:(line.modelData.facts || []).length > 0
+                        Repeater {
+                            model:line.modelData.facts || []
+                            RowLayout {
+                                required property var modelData
+                                Layout.fillWidth:true; spacing:8
+                                Note { text:modelData.subject; wrapMode:Text.WrapAnywhere }
+                                Title { text:String(modelData.value)+" "+modelData.unit; color:Theme.blue; size:14; wrapMode:Text.WrapAnywhere }
+                            }
+                        }
+                    }
                     Repeater {
                         model:["collect","local","external","notify","refresh"].concat(line.modelData.actions)
                         SettingRow {
-                            id: permissionRow; required property string modelData
+                            id: permissionRow
+                            required property string modelData
                             Layout.fillWidth:true; titleSize:14
                             title:({collect:"Сбор",local:"Локальный просмотр",external:"Выдача через MCP",
                                 notify:"Значимые события",refresh:"Удалённая сверка",priority:"Планы смены приоритета",pause:"Планы паузы"})[modelData]
-                            Switcher { label:permissionRow.title; checked:!!line.modelData.rights[modelData]
+                            Switcher { objectName:"gamingPermit-"+modelData; label:permissionRow.title; checked:!!line.modelData.rights[modelData]
                                 onClicked:page.issue("permit",{source_id:line.modelData.id,right:modelData,enabled:!line.modelData.rights[modelData]}) }
                         }
                     }
