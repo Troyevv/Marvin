@@ -156,6 +156,19 @@ class CourierReview:
             positions.setdefault(str(stop.get("SystemAddress") or ""), index)
         return positions
 
+    def earliest_here(self):
+        if not self.flight["docked_market"]:
+            return None
+        due = []
+        for step in steps_of(self.plan):
+            if step.kind == "courier" and self.here(step.target):
+                result = self.check(step)
+                if result.status == "pending" and result.deadline:
+                    due.append((instant(result.deadline), step.key, result))
+        if due:
+            end, key, result = min(due)
+            return dict(key=key, kind="courier", deadline=result.deadline, alert=result.alert)
+
     def propose(self, operation, keys, pinned):
         previous = steps_of(self.plan)
         if operation not in ("start", "revise"):

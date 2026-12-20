@@ -257,6 +257,21 @@ class Flight(unittest.TestCase):
         self.assertEqual(self.plan()["status"], "completed")
         self.assertFalse(self.page(after=-1, context="")["cards"])
 
+    def test_plan_urgent_local_stop_while_another_is_pinned(self):
+        expiry = self.clock + timedelta(minutes=10)
+        self.append(self.dock(), self.dock("B", 2, 8), self.delivery(1, "B"),
+                    self.delivery(2, Expiry=expiry.isoformat()))
+        args = dict(context=self.plan()["context"], selection=["1", "2"], pinned="1")
+        preview = self.plan("preview", **args)
+        self.plan("apply", **args, key=preview["key"], digest=preview["digest"])
+        self.assertFalse(self.page()["flight"].get("plan_key"))
+        self.append(self.dock())
+        reply = self.page()
+        card, = [c for c in reply["cards"] if c.get("plan_key")]
+        self.assertEqual(card["instrument"]["value"], expiry.strftime("%H:%M"))
+        self.assertEqual(reply["flight"]["plan_group"], "2/8")
+        self.assertEqual(self.plan()["current"]["key"], "1")
+
     def test_plan_pinned_port_and_uncertain_redirect(self):
         self.append(self.dock("B", 2, 8), self.dock(), self.delivery(1), self.delivery(2, "B"))
         args = dict(context=self.plan()["context"], selection=["1", "2"], pinned="2")

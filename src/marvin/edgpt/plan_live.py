@@ -2,7 +2,7 @@
 from datetime import UTC, datetime
 
 from .couriers import CourierReview, instant, review_target
-from .live_cards import mission_card
+from .live_cards import fact, mission_card
 from .planning import alert_key, focused, latest
 
 
@@ -14,9 +14,11 @@ def focus(db, control, flight, now):
     row = focused(plan, review.rules)
     if not row:
         return None, None, None, ""
+    group = row["group"]
+    if row["alert"] != "redirect":
+        row = review.earliest_here() or row
     end = instant(row["deadline"])
     wake = min((t for t in (end - 900, end) if t > now.timestamp()), default=None) if end else None
-    group = row["group"]
     action = row["alert"]
     if not action or flight["vehicle"] != "Ship":
         return wake, None, None, group
@@ -39,8 +41,8 @@ def focus(db, control, flight, now):
         if not source:
             return wake, None, None, group
         seq = source[0]
-        episode = [seq, row["deadline"]]
-        title = "Срок до " + datetime.fromtimestamp(end, UTC).strftime("%H:%M UTC")
+        episode = [flight["system_address"], flight["docked_market"]]
+        title = "Срочная сдача в порту"
         state = "Проверьте сдачу перед вылетом"
     if not db.execute("SELECT 1 FROM live_observations WHERE seq=? AND published=1", (seq,)).fetchone():
         return wake, None, None, group
@@ -86,8 +88,11 @@ def update(game, db, control, result, cmd, now):
     card = mission_card(data)
     card.title = title
     card.priority = 2
-    card.instrument.caption = "ПЛАН СДАЧИ"
-    card.instrument.value = ""
+    target = review_target(data)
+    card.instrument.caption = "НОВАЯ СИСТЕМА" if action == "redirect" else "СРОК · UTC"
+    card.instrument.value = (target["system"] if action == "redirect"
+                             else datetime.fromtimestamp(end, UTC).strftime("%H:%M"))
+    card.instrument.readings = [fact("Станция", target["station"]), fact("Задание", "№ " + subject)]
     card.instrument.state = state
     card.instrument.tone = "caution"
     notice = card.wire(dict(id=key, object=subject, scope=flight["scope"], session=flight["session"],

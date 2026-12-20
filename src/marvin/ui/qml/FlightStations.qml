@@ -117,7 +117,8 @@ Item {
         if(requestedPort && state.phase!=="loading"){
             const target=requestedPort
             requestedPort=null
-            const index=items.findIndex(p=>String(p.market_id)===target.market && String(p.system_address)===target.address)
+            // The derived items binding can still hold the previous page here.
+            const index=(state.page?.items||[]).findIndex(p=>String(p.market_id)===target.market && String(p.system_address)===target.address)
             selectedGroup=target.address+"/"+target.market
             if(index>=0){choice=index;compare=-1}
             else {selectedGroup="missing";notice="Проверьте "+target.station+" в игре · точного совпадения в выдаче нет"}
