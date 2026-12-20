@@ -220,6 +220,10 @@ for line in sys.stdin:
         if len(params["input"]) == 2:
             image = params["input"][1]
             assert image["type"] == "image"
+            # App Server 0.173 sends the entire image back in both notifications.
+            for method in ("item/started", "item/completed"):
+                event(method, dict(address, item={"type": "userMessage", "id": "echo",
+                                                 "content": params["input"]}))
             data = base64.b64decode(
                 image["url"].removeprefix("data:image/png;base64,"), validate=True
             )

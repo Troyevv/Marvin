@@ -747,8 +747,10 @@ class RuntimePanel(QObject):
         except Exception as exc:
             if key.startswith("assistant-"):
                 if callback:
-                    from marvin.desktop.assistant import ERRORS
-                    callback({"error": ERRORS.get(str(exc), "Связь с Marvin прервана. Проверьте доступность окна.")})
+                    from marvin.desktop.assistant import error_message
+                    phase = "response" if key.startswith("assistant-watch") else (
+                        "capture" if key.startswith("assistant-open") else "send")
+                    callback({"error": error_message(str(exc), phase)[2]})
                 return
             if key == "terminal-page":
                 callback({"error":"unavailable"})
@@ -2188,6 +2190,9 @@ class RuntimePanel(QObject):
         if key == "gameplayHotkey":
             self.setFlightHotkey(value)
             return
+        if key == "gameAssistantKey" and value == self.prefs.gameAssistantKey:
+            self.game_assistant.install_shortcut(value)
+            return
         try:
             changes = {key: value}
             if key == "gameplayCorner":
@@ -2388,6 +2393,9 @@ class RuntimePanel(QObject):
         if old == updated:
             return True
         if old.gameplayHotkey != updated.gameplayHotkey and not self._try_flight_hotkey(updated.gameplayHotkey):
+            return False
+        if (old.gameAssistantKey != updated.gameAssistantKey
+                and not self.game_assistant.install_shortcut(updated.gameAssistantKey)):
             return False
         self.prefs = updated
         if (updated.petPresentation != "pet" or not updated.animations

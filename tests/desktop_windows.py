@@ -107,6 +107,33 @@ def run(panel, out, spin, wait, call, remote, click):
     import win32con
     import win32gui
 
+    from PySide6.QtTest import QTest
+    from PySide6.QtCore import QObject
+    from marvin.ui.preferences import Preferences
+
+    host, center = panel.game_assistant, panel.window
+    assert host.shortcut.active == "Ctrl+Shift+F8", host.error
+    center.show()
+    center.go("settings", "", 0)
+    wait(center.isExposed)
+    click(center, "openAssistantSettings")
+    wait(lambda: center.property("settingsTab") == 6)
+    click(center, "gameAssistantRoute-dot")
+    click(center, "gameAssistantShortcut")
+    assert panel.flightHotkeyCapturing
+    QTest.keyClick(center, Qt.Key.Key_F7, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+    assert host.shortcut.active == "Ctrl+Shift+F7", host.error
+    click(center, "gameAssistantShortcut")
+    panel.captureRegisteredFlightHotkey(panel.prefs.gameplayHotkey)
+    assert host.error and host.shortcut.active == "Ctrl+Shift+F7"
+    def persisted():
+        if not panel.prefs_path.exists():
+            return False
+        saved = Preferences.model_validate_json(panel.prefs_path.read_bytes())
+        return saved.gameAssistantKey == "Ctrl+Shift+F7" and saved.gameAssistantRoute == "dot"
+    wait(persisted)
+    print("G11 settings: shortcut, registration conflict and default agent persisted", flush=True)
+    center.go("overview", "", 0)
     panel.consent.setColor(QColor("#13f7a1"))
     panel.grant("desktop_capture", True)
     panel.grant("desktop_metadata", True)
@@ -322,12 +349,7 @@ def run(panel, out, spin, wait, call, remote, click):
     text = call("codex_start_task", {"idempotency_key": "after-native", "prompt": "Return fixture text"})
     wait(lambda: call("codex_get_task", {"task_id": text["task_id"]})["state"] == "succeeded")
     # Real hotkey, panel IPC, overlay, WGC and independent marker decoders.
-    from PySide6.QtTest import QTest
-    from PySide6.QtCore import QObject
     import secrets
-    host = panel.game_assistant
-    assert host.shortcut.active == "Ctrl+Shift+F8", host.error
-    assert host.shortcut.install(panel.prefs.gameplayHotkey) and host.shortcut.active == "Ctrl+Shift+F8"
     if not panel.access.enabled("dot"):
         panel.module("dot", True)
         wait(lambda: panel.access.enabled("dot"))
@@ -381,14 +403,17 @@ def run(panel, out, spin, wait, call, remote, click):
                     host.toggle()
                     wait(host.card.isVisible)
                     assert not host.card.isActive() and win32gui.GetForegroundWindow() == hwnd
-                chord = [win32con.VK_CONTROL, win32con.VK_SHIFT, win32con.VK_F8]
+                chord = [win32con.VK_CONTROL, win32con.VK_SHIFT, win32con.VK_F7]
                 for key in chord:
                     win32api.keybd_event(key, 0, 0, 0)
                 for key in reversed(chord):
                     win32api.keybd_event(key, 0, win32con.KEYEVENTF_KEYUP, 0)
             wait(lambda: host.composer and host.composer.isVisible() and host.composer.isActive())
             assert host.target() == wid
+            if route == "codex" and not index:
+                assert host.state["route"] == "dot"  # New conversation uses the saved default.
             host.select(host.state["index"], route)
+            assert panel.prefs.gameAssistantRoute == "dot"
             assert not host.state["reasons"][route], host.state["reasons"]
             question = host.composer.findChild(QObject, "gameQuestion")
             assert question.property("activeFocus")

@@ -12,11 +12,21 @@ ColumnLayout {
         subtitle: "Подключение, разрешения, окно ответов и хранение данных."
 
     }
-    MarvinButton {
-        objectName: "openOnboarding"
-        text: panel.state.onboarding?.mode === "paused" ? "Продолжить настройку" : "Первоначальная настройка"
-        glyph: "plug"
-        onClicked: shell.go("onboarding")
+    Flow {
+        Layout.fillWidth: true
+        spacing: 8
+        MarvinButton {
+            objectName: "openOnboarding"
+            text: panel.state.onboarding?.mode === "paused" ? "Продолжить настройку" : "Первоначальная настройка"
+            glyph: "plug"
+            onClicked: shell.go("onboarding")
+        }
+        MarvinButton {
+            objectName: "openAssistantSettings"
+            text: "Горячая клавиша и агент"
+            glyph: "desktop"
+            onClicked: shell.go("settings", "", 6)
+        }
     }
     Tabs {
         Layout.fillWidth: true
@@ -25,7 +35,7 @@ ColumnLayout {
         icons: ["plug", "shield-check", "desktop", "database", "gear-six","monitor","desktop"]
         Layout.bottomMargin: settings.width > 820 ? 22 : 28
         selected: shell.settingsTab
-        onPick: index => shell.settingsTab = index
+        onPick: index => shell.go("settings", "", index)
     }
     Loader {
         Layout.fillWidth: true

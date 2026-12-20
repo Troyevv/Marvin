@@ -4,18 +4,87 @@ import QtQuick.Layouts
 Card {
     id: settings
     spacing: 12
-    property bool recording: false
+    readonly property bool recording: panel.flightHotkeyCapturing
     Component.onCompleted: gameAssistant.refresh()
-    Txt { text: "Игровой ассистент"; strong: true; size: 17 }
-    SettingRow {
-        Layout.fillWidth: true
-        title: "Получатель по умолчанию"
-        description: panel.preferences.gameAssistantRoute === "dot" ? "Кадр окна · итог одним сообщением" : "Кадр окна · потоковый ответ"
-        Choice {
-            model: ["Codex Sol", "Dot"]
-            currentIndex: panel.preferences.gameAssistantRoute === "dot" ? 1 : 0
-            onActivated: index => panel.preference("gameAssistantRoute", index ? "dot" : "codex")
+    onVisibleChanged: if (!visible) panel.cancelFlightHotkeyCapture()
+    Component.onDestruction: panel.cancelFlightHotkeyCapture()
+    Connections {
+        target: panel
+        function onFlightHotkeyCaptured(value) {
+            if (settings.visible) panel.preference("gameAssistantKey", value)
         }
+    }
+    Connections {
+        target: settings.Window.window
+        function onActiveChanged() {
+            if (!settings.Window.window.active) panel.cancelFlightHotkeyCapture()
+        }
+    }
+    Txt { text: "Вызов игрового ассистента"; size: 17; strong: true }
+    RowLayout {
+        Layout.fillWidth: true
+        Txt { Layout.fillWidth: true; text: "Горячая клавиша"; strong: true }
+        Txt { objectName: "gameAssistantCurrent"; text: panel.preferences.gameAssistantKey; strong: true; color: Theme.blue }
+    }
+    Flow {
+        Layout.fillWidth: true
+        spacing: 8
+        MarvinButton {
+            objectName: "gameAssistantShortcut"
+            text: settings.recording ? "Нажмите сочетание…" : "Изменить сочетание"
+            variant: settings.recording ? "primary" : "normal"
+            onClicked: {
+                forceActiveFocus()
+                panel.beginFlightHotkeyCapture()
+            }
+            onActiveFocusChanged: if (!activeFocus) panel.cancelFlightHotkeyCapture()
+        }
+        MarvinButton {
+            objectName: "gameAssistantReset"
+            text: "Сбросить · Ctrl+Shift+F8"
+            variant: "ghost"
+            onClicked: {
+                panel.cancelFlightHotkeyCapture()
+                panel.preference("gameAssistantKey", "Ctrl+Shift+F8")
+            }
+        }
+    }
+    Txt {
+        objectName: "gameAssistantShortcutInfo"
+        Layout.fillWidth: true
+        readonly property string problem: settings.recording ? panel.flightHotkeyError : gameAssistant.shortcutError
+        text: problem || (settings.recording ? "Нажмите Ctrl или Alt вместе с клавишей. Esc отменяет запись." :
+            "Повторное нажатие отменяет запрос, возвращает скрытый ответ или открывает уточнение.")
+        color: problem ? Theme.amber : Theme.muted
+        size: 13
+    }
+    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
+    Txt { text: "Агент по умолчанию"; size: 17; strong: true }
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 8
+        Repeater {
+            model: ["codex", "dot"]
+            MarvinButton {
+                required property string modelData
+                objectName: "gameAssistantRoute-" + modelData
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                selected: panel.preferences.gameAssistantRoute === modelData
+                Accessible.checked: selected
+                Accessible.checkable: true
+                text: modelData === "dot" ? "Dot" : "Codex Sol"
+                variant: selected ? "primary" : "normal"
+                glyph: selected ? "check" : "assistant-" + (modelData === "dot" ? "dot" : "sol")
+                onClicked: panel.preference("gameAssistantRoute", modelData)
+            }
+        }
+    }
+    Txt {
+        Layout.fillWidth: true
+        text: "Выбор в строке действует только для текущего разговора. Enter отправляет вопрос, один свежий кадр выбранного окна и сведения о доступных данных игры."
+        color: Theme.muted
+        size: 13
     }
     Repeater {
         model: ["codex", "dot"]
@@ -27,32 +96,6 @@ Card {
             Txt { Layout.preferredWidth: 100; text: parent.modelData === "dot" ? "Dot" : "Codex Sol"; strong: true }
             Txt { Layout.fillWidth: true; text: parent.reason === "" ? "Доступен" : parent.reason ?? "Проверка…"; color: Theme.muted }
         }
-    }
-    SettingRow {
-        Layout.fillWidth: true
-        title: "Глобальная клавиша"
-        description: settings.recording ? "Ctrl или Alt и основная клавиша. Esc отменяет запись." :
-            gameAssistant.shortcutError || "Открывает строку над игрой. Повторите сочетание, чтобы отменить запрос, вернуть скрытый ответ или уточнить видимый."
-        MarvinButton {
-            objectName: "gameAssistantShortcut"
-            text: settings.recording ? "Нажмите сочетание…" : panel.preferences.gameAssistantKey
-            onClicked: { forceActiveFocus(); settings.recording = !settings.recording }
-            onActiveFocusChanged: if (!activeFocus) settings.recording = false
-            Keys.priority: Keys.BeforeItem
-            Keys.onPressed: event => {
-                if (!settings.recording) return
-                event.accepted = true
-                if (event.isAutoRepeat || [Qt.Key_Control, Qt.Key_Alt, Qt.Key_Shift, Qt.Key_Meta].includes(event.key)) return
-                settings.recording = false
-                if (event.key !== Qt.Key_Escape && (event.key !== Qt.Key_Tab || event.modifiers))
-                    gameAssistant.record(event.key, event.modifiers)
-            }
-        }
-    }
-    Txt {
-        Layout.fillWidth: true
-        text: "Enter или «Отправить» передаёт вопрос, один свежий кадр выбранного окна и доступные данные игры. Нажмите на знак слева для выбора окна или на имя справа для смены получателя."
-        color: Theme.muted
     }
     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
     Txt { text: "Карточка ответа"; strong: true; size: 17 }

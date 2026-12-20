@@ -22,6 +22,10 @@ from .installation import FILES, VERSION, installed_binary
 from marvin.core.tunnel_client import digest
 MAX_TEXT = 4096
 from marvin.desktop.contracts import MAX_BYTES as MAX_PNG
+# App Server 0.173 echoes the image data URL in userMessage notifications.
+# Reserve space for exactly one Desktop frame, not arbitrary RPC payloads.
+RPC_LIMIT = 1024 * 1024
+STDIO_LIMIT = RPC_LIMIT + 4 * ((MAX_PNG + 2) // 3)
 TURN_TIMEOUT = 120
 PROFILE = "marvin_analysis"
 DISABLED = (
@@ -376,6 +380,7 @@ class AppServer:
         self.failure = None
         self.thread = self.turn = self.verified_thread = None
         self.dispatched = False
+        self.image_chars = 0
         self.game_tools = frozenset()
         self.interrupted = False
         self.terminal = False
@@ -482,7 +487,7 @@ class AppServer:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-                limit=1024 * 1024,
+                limit=STDIO_LIMIT,
             )
             self.stderr_reader = asyncio.create_task(self.classify_stderr())
             self.reader = asyncio.create_task(self.read())
@@ -567,9 +572,20 @@ class AppServer:
         reason = "codex_transport"
         try:
             while line := await self.proc.stdout.readline():
-                msg = json.loads(line)
+                large = len(line) > RPC_LIMIT + 1
+                if large and len(line) > RPC_LIMIT + 1 + self.image_chars:
+                    raise ValueError("codex_protocol")
+                msg = await asyncio.to_thread(json.loads, line) if large else json.loads(line)
+                del line
                 if not isinstance(msg, dict):
                     raise TypeError("codex_protocol")
+                if ("id" not in msg and msg.get("method") in ("item/started", "item/completed")
+                        and msg["params"]["item"]["type"] == "userMessage"):
+                    # Never retain the PNG or question in the stream queue.
+                    del msg
+                    continue
+                if large:
+                    raise ValueError("codex_protocol")
                 if "id" in msg and "method" in msg:
                     if (msg["method"] == "item/tool/call" and self.game_tools
                             and self.dispatched and not self.terminal):
@@ -947,8 +963,10 @@ class AppServer:
         if assistant:
             inputs[0]["text"] = prompt()
         self.report("turn.start")
+        self.image_chars = 4 * ((len(frame.png) + 2) // 3) if frame else 0
         self.dispatched = True
         reply = await self.rpc("turn/start", params)
+        inputs.clear()  # No need to keep a second, base64 copy during generation.
         self.turn = reply["turn"]["id"]
         await accepted()
         self.report("turn.result")
@@ -960,7 +978,7 @@ class AppServer:
                 raise ValueError(self.failure)
             msg = await self.events.get()
             if msg is None:
-                raise ValueError("codex_transport")
+                raise ValueError(self.failure or "codex_transport")
             method, data = msg["method"], msg.get("params", {})
             if (
                 method == "account/updated"

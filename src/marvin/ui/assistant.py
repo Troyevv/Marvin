@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QObject, Property, QTimer, QUrl, Signal, Slot, Qt
-from PySide6.QtGui import QKeySequence
 from PySide6.QtQml import QQmlComponent
 
 from .flight_hotkey import parse_hotkey
@@ -40,7 +39,16 @@ class Shortcut(QAbstractNativeEventFilter):
             from ctypes.wintypes import MSG
             event = MSG.from_address(int(message))
             if event.message == 0x312 and event.wParam == self.identifier:
-                QTimer.singleShot(0, self.host.toggle)
+                modifiers, key, _ = parse_hotkey(self.active)
+                if (event.lParam & 15, (event.lParam >> 16) & 65535) != (modifiers, key):
+                    return True, 0
+                panel = self.host.panel
+                if panel.flightHotkeyCapturing:
+                    panel.captureRegisteredFlightHotkey(self.active)
+                elif panel.media_host.capturing:
+                    panel.media_host.assign(panel.media_host.capturing, self.active)
+                else:
+                    QTimer.singleShot(0, self.host, self.host.toggle)
                 return True, 0
         return False, 0
 
@@ -76,18 +84,10 @@ class AssistantHost(QObject):
     availability = Property("QVariantMap", lambda s: s.reasons, notify=settingsChanged)
     shortcutError = Property(str, lambda s: s.error, notify=settingsChanged)
 
-    @Slot(int, int)
-    def record(self, key, modifiers):
-        if key in (Qt.Key.Key_Control, Qt.Key.Key_Shift, Qt.Key.Key_Alt, Qt.Key.Key_Meta):
-            return
-        try:
-            chord = QKeySequence(key | modifiers).toString(QKeySequence.SequenceFormat.PortableText)
-            self.error = self.shortcut.install(chord)
-            if not self.error:
-                self.panel.preference("gameAssistantKey", self.shortcut.active)
-        except ValueError as exc:
-            self.error = str(exc)
+    def install_shortcut(self, value):
+        self.error = self.shortcut.install(value)
         self.settingsChanged.emit()
+        return not self.error
 
     def request(self, action, callback, **fields):
         self.panel.request("game_assistant", dict(action=action, **fields), callback,
@@ -259,7 +259,7 @@ class AssistantHost(QObject):
             return
         self.running = True
         self.state.update(draft=text, question=text, stage="capture", done=False, sent=False,
-                          text="", details="", stamp="", revision=0)
+                          text="", details="", contextNote="", stamp="", revision=0)
         self.last = None
         self.hidden = self.cancelling = self.submitted = False
         self.changed.emit()
@@ -296,7 +296,7 @@ class AssistantHost(QObject):
         # Sol may have actual answer text before completion. Transport stages are silent.
         if not self.running or (data.get("stage") == "stream" and data.get("text", "").strip()):
             self.last = {key: self.state.get(key) for key in (
-                "stage", "text", "route", "question", "details", "sent", "stamp", "done")}
+                "stage", "text", "route", "question", "details", "contextNote", "sent", "stamp", "done")}
             self.last["window"] = self.state["windows"][self.state["index"]]["name"]
             self.changed.emit()
             if not self.hidden and not self.card.isVisible():

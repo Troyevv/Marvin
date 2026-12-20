@@ -152,9 +152,13 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
             self.jobs.get(first["task_id"], remote=True)
         self.assertEqual((self.root / "dispatch-count").read_bytes(), b"111")
 
-    def prepare_image(self):
+    def prepare_image(self, *, large=False):
         code = secrets.token_hex(3).upper()
         bitmap = QImage(6, 1, QImage.Format.Format_RGB32)
+        if large:
+            # An incompressible frame makes the real base64 echo exceed 1 MiB.
+            pixels = os.urandom(1024 * 640 * 3)
+            bitmap = QImage(pixels, 1024, 640, QImage.Format.Format_RGB888).copy()
         for x, digit in enumerate(code):
             bitmap.setPixelColor(x, 0, QColor(int(digit, 16), 0, 0))
         data = QByteArray()
@@ -172,6 +176,21 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
             },
         )
         return code
+
+    async def test_only_image_echo_can_exceed_rpc_limit(self):
+        from marvin.codex.app_server import RPC_LIMIT, STDIO_LIMIT
+        for method, kind, allowance in (("item/completed", "agentMessage", 2048),
+                                         ("item/started", "userMessage", 0)):
+            server = AppServer()
+            server.image_chars = allowance
+            stream = asyncio.StreamReader(limit=STDIO_LIMIT)
+            server.proc = SimpleNamespace(stdout=stream)
+            stream.feed_data(json.dumps(dict(method=method, params={"item": {
+                "type": kind, "text": "x" * RPC_LIMIT}})).encode() + b"\n")
+            stream.feed_eof()
+            await server.read()
+            self.assertEqual(server.failure, "codex_protocol")
+            self.assertIsNone(server.events.get_nowait())
 
     async def test_assistant_sol_stream_followup_and_interrupt(self):
         from datetime import UTC, datetime
@@ -199,7 +218,9 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
             data = await command("open")
             self.assertFalse(data["reasons"]["codex"], data)
             self.assertEqual(desktop.acquire.await_count, index)
-            code = self.prepare_image()
+            code = self.prepare_image(large=index == 1)
+            if index == 1:
+                self.assertGreater((self.root / "expected.png").stat().st_size, 1024 * 1024)
             desktop.acquire.return_value = ((self.root / "expected.png").read_bytes(), [datetime.now(UTC)], {})
             if index == 2:
                 self.scenario = "assistant-wait"

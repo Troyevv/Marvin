@@ -118,6 +118,28 @@ def exercise(stage, directory):
                                   windows=[dict(id="b"*32, name="Game", active=True)]))
             host.request = request
             p.preference("animations", False)
+            w.go("settings", "", 0)
+            QTest.qWait(80)
+            click(w, "openAssistantSettings")
+            QTest.qWait(80)
+            assert w.property("settingsTab") == 6
+            click(w, "gameAssistantRoute-dot")
+            click(w, "gameAssistantShortcut")
+            QTest.keyClick(w, Qt.Key.Key_Escape)
+            assert not p.flightHotkeyCapturing and p.prefs.gameAssistantKey == "Ctrl+Shift+F8"
+            with patch.object(host.shortcut, "install", return_value="") as install:
+                click(w, "gameAssistantShortcut")
+                QTest.keyClick(w, Qt.Key.Key_F7, Qt.KeyboardModifier.ControlModifier)
+                install.assert_called_once_with("Ctrl+F7")
+                p.flush_preferences(final=True)
+                p.preference_write.result(timeout=4)
+                saved = Preferences.model_validate_json(p.prefs_path.read_bytes())
+                assert (saved.gameAssistantKey, saved.gameAssistantRoute) == ("Ctrl+F7", "dot")
+                click(w, "gameAssistantReset")
+                assert p.prefs.gameAssistantKey == "Ctrl+Shift+F8"
+            click(w, "gameAssistantRoute-codex")
+            assert p.prefs.gameAssistantRoute == "codex"
+            calls.clear()
             p.preference("gameAssistantAnchor", 8)
             p.preference("gameAssistantScale", 150)
             p.preference("gameAssistantSeconds", 0)

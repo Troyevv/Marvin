@@ -368,7 +368,8 @@ Window {
             Action {
                 objectName: "gameFollow"
                 symbol: host.v.done ? "assistant-follow" : "x"
-                hint: host.v.done ? "Уточнить · " + panel.preferences.gameAssistantKey : "Отменить запрос"
+                hint: !host.v.done ? "Отменить запрос" :
+                      (host.v.stage === "done" ? "Уточнить" : "К вопросу") + " · " + panel.preferences.gameAssistantKey
                 onClicked: host.v.done ? gameAssistant.open(true) : gameAssistant.cancel()
             }
             Action {
@@ -399,6 +400,11 @@ Window {
                     font.pixelSize: Math.round(17*host.unit)
                     font.letterSpacing: -.19
                     lineHeight: 1.28
+                }
+                Copy {
+                    visible: !!text
+                    width: parent.width; color: "#ffd397"; font.pixelSize: Math.round(13*host.unit)
+                    text: host.v.contextNote || ""
                 }
                 Copy {
                     visible: host.expanded
