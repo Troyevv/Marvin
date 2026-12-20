@@ -18,6 +18,34 @@ class LaunchEnvironment(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, MARVIN_UPDATE_PROBE="old", MARVIN_UPDATE_RETURN="committed",
                                      CONTROL_PLANE_API_KEY="private", KEEP="ok"))
 
+    def test_owner_review_requires_live_installed_parent_and_session_lock(self):
+        status = dict(pid=4, ui_pid=5, updates=dict(enabled=True))
+        with (patch.object(session, "ACTIVE", self.root / "active"),
+              patch.object(session.ipc, "request", return_value=status),
+              patch.object(session.psutil, "Process") as current, patch.object(session, "QLockFile") as lock,
+              patch.object(session, "_launch_identity", return_value=("owner", 1, 3, False, 8192)) as identity):
+            parent = current.return_value.parent.return_value
+            parent.pid = 5
+            parent.exe.return_value = str(session.INSTALLED_PYTHON / "pythonw.exe")
+            lock.return_value.getLockInfo.return_value = (os.getpid(), "", "")
+            session.require_owner_panel()
+            for change in (dict(ui_pid=7), dict(updates=dict(enabled=False))):
+                with patch.dict(status, change), self.assertRaises(session.StorageError):
+                    session.require_owner_panel()
+            with patch.object(parent, "exe", return_value=str(self.root / "pythonw.exe")), self.assertRaises(session.StorageError):
+                session.require_owner_panel()
+            identity.return_value = ("owner", 1, 2, True, 12288)
+            with self.assertRaises(session.StorageError):
+                session.require_owner_panel()
+            identity.return_value = ("owner", 1, 3, False, 8192)
+            lock.return_value.getLockInfo.return_value = (0, "", "")
+            with self.assertRaises(session.StorageError):
+                session.require_owner_panel()
+            lock.return_value.getLockInfo.return_value = (os.getpid(), "", "")
+            session.ACTIVE.touch()
+            with self.assertRaises(session.StorageError):
+                session.require_owner_panel()
+
     def test_retry_verifier_is_private_and_bound_to_live_supervisor(self):
         token = "b"*64
         with patch.object(session.subprocess, "Popen") as start:

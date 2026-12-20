@@ -196,12 +196,23 @@ class Acceptance(QObject):
 
     @Slot(int)
     def accept(self, index):
+        self._prepare(index, None)
+
+    @Slot(int, str)
+    def confirmReview(self, index, fingerprint):
+        if not self.running and not self.launch_failed and fingerprint:
+            self._prepare(index, fingerprint)
+
+    def _prepare(self, index, approval):
         if self.loading or self.ended or not 0 <= index < len(self.rows):
             return
         row = self.rows[index]
-        if not row.get("canLaunch") or not row.get("ready"):
-            return
         if self.pending:
+            return
+        if approval is not None:
+            if row.get("ownerReview", {}).get("fingerprint") != approval:
+                return
+        elif not row.get("canLaunch") or not row.get("ready"):
             return
         self.build = build = artifacts.Build.model_validate(row["build"])
         self.details = self.warning = ""
@@ -213,10 +224,10 @@ class Acceptance(QObject):
         self.display("Проверка выбранной ревизии")
         def stage():
             try:
-                artifacts.recheck(build)
+                artifacts.recheck(build, approval)
                 transfer.check()
                 payload = artifacts.prepare(build, session.ROOT, directory, self.message.emit,
-                                            cached_only=not row["ready"], transfer=transfer)
+                                            transfer=transfer)
                 transfer.check()
                 self.message.emit("Проверка изоляции и совместимости хранилищ")
                 offline = session.local_only(directory)
@@ -224,7 +235,7 @@ class Acceptance(QObject):
                 if offline or warning:
                     raise session.StorageError(warning or "Не подтверждена изоляция тестовой копии.")
                 transfer.check()
-                self.prepared.emit((build, directory, offline, row["ready"], warning, payload, row.get("checklist")))
+                self.prepared.emit((build, directory, offline, approval, warning, payload, row.get("checklist")))
             except Exception:
                 shutil.rmtree(directory, ignore_errors=True)
                 raise
@@ -262,7 +273,7 @@ class Acceptance(QObject):
     def confirm(self):
         if self.loading or self.ended or not self.pending:
             return
-        build, directory, offline, online, warning = self.pending
+        build, directory, offline, approval, warning = self.pending
         active = self.running
         self.loading = True
         self.display("Повторная сверка ревизии и хранилищ")
@@ -276,7 +287,7 @@ class Acceptance(QObject):
                 raise session.StorageError("Условия запуска изменились. Подготовьте сборку заново.")
             if self.payload and artifacts.payload_digest(directory) != self.payload:
                 raise artifacts.SelectionChanged("Файлы Portable изменились. Подготовьте сборку заново.")
-            plan = artifacts.recheck(build)
+            plan = artifacts.recheck(build, approval)
             self.validated.emit((build, directory, offline, plan))
         self.background(validate)
 
