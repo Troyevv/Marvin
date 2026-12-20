@@ -1,0 +1,2349 @@
+{
+  "gaming_get_overview": {
+    "example": {
+      "source_id": "example"
+    },
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "snapshot_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Snapshot Id"
+        },
+        "source_id": {
+          "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+          "title": "Source Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id"
+      ],
+      "title": "gaming_get_overviewArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "Cell": {
+          "additionalProperties": false,
+          "properties": {
+            "field_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Field Id",
+              "type": "string"
+            },
+            "unknown_reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unknown Reason"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Value"
+            }
+          },
+          "required": [
+            "field_id",
+            "value"
+          ],
+          "title": "Cell",
+          "type": "object"
+        },
+        "Column": {
+          "additionalProperties": false,
+          "properties": {
+            "enum_values": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 256,
+                    "type": "string"
+                  },
+                  "maxItems": 32,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Enum Values"
+            },
+            "field_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Field Id",
+              "type": "string"
+            },
+            "filter_ops": {
+              "default": [
+                "eq",
+                "in",
+                "contains"
+              ],
+              "items": {
+                "enum": [
+                  "eq",
+                  "in",
+                  "contains",
+                  "gte",
+                  "lte"
+                ],
+                "type": "string"
+              },
+              "title": "Filter Ops",
+              "type": "array"
+            },
+            "label": {
+              "maxLength": 256,
+              "title": "Label",
+              "type": "string"
+            },
+            "nullable": {
+              "default": true,
+              "title": "Nullable",
+              "type": "boolean"
+            },
+            "sortable": {
+              "default": true,
+              "title": "Sortable",
+              "type": "boolean"
+            },
+            "type": {
+              "default": "string",
+              "enum": [
+                "string",
+                "integer",
+                "decimal",
+                "boolean",
+                "enum",
+                "timestamp"
+              ],
+              "title": "Type",
+              "type": "string"
+            },
+            "unit": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unit"
+            }
+          },
+          "required": [
+            "field_id",
+            "label"
+          ],
+          "title": "Column",
+          "type": "object"
+        },
+        "Metadata": {
+          "properties": {
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Overview": {
+          "additionalProperties": false,
+          "properties": {
+            "overview_schema_version": {
+              "default": 1,
+              "title": "Overview Schema Version",
+              "type": "integer"
+            },
+            "sections": {
+              "items": {
+                "$ref": "#/$defs/Section"
+              },
+              "title": "Sections",
+              "type": "array"
+            },
+            "snapshot": {
+              "$ref": "#/$defs/SnapshotRef"
+            }
+          },
+          "required": [
+            "snapshot",
+            "sections"
+          ],
+          "title": "Overview",
+          "type": "object"
+        },
+        "Row": {
+          "additionalProperties": false,
+          "properties": {
+            "cells": {
+              "items": {
+                "$ref": "#/$defs/Cell"
+              },
+              "title": "Cells",
+              "type": "array"
+            },
+            "row_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Row Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "row_id",
+            "cells"
+          ],
+          "title": "Row",
+          "type": "object"
+        },
+        "Section": {
+          "additionalProperties": false,
+          "properties": {
+            "fields": {
+              "items": {
+                "$ref": "#/$defs/Column"
+              },
+              "title": "Fields",
+              "type": "array"
+            },
+            "rows": {
+              "items": {
+                "$ref": "#/$defs/Row"
+              },
+              "maxItems": 10,
+              "title": "Rows",
+              "type": "array"
+            },
+            "section_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Section Id",
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 256,
+              "title": "Title",
+              "type": "string"
+            },
+            "total_rows": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Total Rows"
+            },
+            "truncated": {
+              "title": "Truncated",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "section_id",
+            "title",
+            "fields",
+            "rows",
+            "total_rows",
+            "truncated"
+          ],
+          "title": "Section",
+          "type": "object"
+        },
+        "SnapshotRef": {
+          "additionalProperties": false,
+          "properties": {
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "game_elapsed_seconds": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Game Elapsed Seconds"
+            },
+            "game_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Game Version"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            },
+            "observed_at": {
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)$",
+              "title": "Observed At",
+              "type": "string"
+            },
+            "profile_version": {
+              "title": "Profile Version",
+              "type": "string"
+            },
+            "saved_at": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Saved At"
+            },
+            "snapshot_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Snapshot Id",
+              "type": "string"
+            },
+            "source_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "source_id",
+            "snapshot_id",
+            "saved_at",
+            "observed_at",
+            "game_elapsed_seconds",
+            "game_version",
+            "profile_version",
+            "completeness",
+            "limitations"
+          ],
+          "title": "SnapshotRef",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/Overview"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Overview]",
+      "type": "object"
+    }
+  },
+  "gaming_get_source_status": {
+    "example": {
+      "source_id": "example"
+    },
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "source_id": {
+          "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+          "title": "Source Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id"
+      ],
+      "title": "gaming_get_source_statusArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "Capability": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "snapshots",
+                "live_telemetry",
+                "commands"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reason"
+            },
+            "state": {
+              "enum": [
+                "available",
+                "unavailable"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "state"
+          ],
+          "title": "Capability",
+          "type": "object"
+        },
+        "ImportStatus": {
+          "additionalProperties": false,
+          "properties": {
+            "progress_percent": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Progress Percent"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reason"
+            },
+            "state": {
+              "title": "State",
+              "type": "string"
+            },
+            "task_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task Id"
+            }
+          },
+          "required": [
+            "state",
+            "progress_percent",
+            "reason",
+            "task_id"
+          ],
+          "title": "ImportStatus",
+          "type": "object"
+        },
+        "Metadata": {
+          "properties": {
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "SnapshotRef": {
+          "additionalProperties": false,
+          "properties": {
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "game_elapsed_seconds": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Game Elapsed Seconds"
+            },
+            "game_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Game Version"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            },
+            "observed_at": {
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)$",
+              "title": "Observed At",
+              "type": "string"
+            },
+            "profile_version": {
+              "title": "Profile Version",
+              "type": "string"
+            },
+            "saved_at": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Saved At"
+            },
+            "snapshot_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Snapshot Id",
+              "type": "string"
+            },
+            "source_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "source_id",
+            "snapshot_id",
+            "saved_at",
+            "observed_at",
+            "game_elapsed_seconds",
+            "game_version",
+            "profile_version",
+            "completeness",
+            "limitations"
+          ],
+          "title": "SnapshotRef",
+          "type": "object"
+        },
+        "SourceState": {
+          "additionalProperties": false,
+          "properties": {
+            "capabilities": {
+              "items": {
+                "$ref": "#/$defs/Capability"
+              },
+              "title": "Capabilities",
+              "type": "array"
+            },
+            "game_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Game Id",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "latest_snapshot_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Latest Snapshot Id"
+            },
+            "saved_at": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Saved At"
+            },
+            "source_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Source Id",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "needs_access",
+                "waiting",
+                "indexing",
+                "ready",
+                "error",
+                "paused",
+                "unavailable"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          },
+          "required": [
+            "source_id",
+            "game_id",
+            "label",
+            "state",
+            "capabilities",
+            "latest_snapshot_id",
+            "saved_at"
+          ],
+          "title": "SourceState",
+          "type": "object"
+        },
+        "Status": {
+          "additionalProperties": false,
+          "properties": {
+            "freshness": {
+              "enum": [
+                "latest_known",
+                "newer_available",
+                "unknown"
+              ],
+              "title": "Freshness",
+              "type": "string"
+            },
+            "import": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ImportStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "last_observed_at": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Observed At"
+            },
+            "latest_snapshot": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SnapshotRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "newer_completed_save": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Newer Completed Save"
+            },
+            "source": {
+              "$ref": "#/$defs/SourceState"
+            }
+          },
+          "required": [
+            "source",
+            "latest_snapshot",
+            "last_observed_at",
+            "newer_completed_save",
+            "freshness",
+            "import"
+          ],
+          "title": "Status",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/Status"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Status]",
+      "type": "object"
+    }
+  },
+  "gaming_list_games": {
+    "example": {},
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cursor"
+        },
+        "game_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Game Id"
+        },
+        "limit": {
+          "default": 20,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "running_only": {
+          "default": false,
+          "title": "Running Only",
+          "type": "boolean"
+        }
+      },
+      "title": "gaming_list_gamesArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "Capability": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "snapshots",
+                "live_telemetry",
+                "commands"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reason"
+            },
+            "state": {
+              "enum": [
+                "available",
+                "unavailable"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "state"
+          ],
+          "title": "Capability",
+          "type": "object"
+        },
+        "Game": {
+          "additionalProperties": false,
+          "properties": {
+            "capabilities": {
+              "items": {
+                "$ref": "#/$defs/Capability"
+              },
+              "title": "Capabilities",
+              "type": "array"
+            },
+            "game_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Game Id",
+              "type": "string"
+            },
+            "installed": {
+              "title": "Installed",
+              "type": "boolean"
+            },
+            "profile_state": {
+              "enum": [
+                "available",
+                "missing",
+                "unsupported"
+              ],
+              "title": "Profile State",
+              "type": "string"
+            },
+            "running": {
+              "title": "Running",
+              "type": "boolean"
+            },
+            "sources": {
+              "items": {
+                "$ref": "#/$defs/SourceState"
+              },
+              "title": "Sources",
+              "type": "array"
+            },
+            "title": {
+              "title": "Title",
+              "type": "string"
+            }
+          },
+          "required": [
+            "game_id",
+            "title",
+            "installed",
+            "running",
+            "profile_state",
+            "capabilities",
+            "sources"
+          ],
+          "title": "Game",
+          "type": "object"
+        },
+        "GamePage": {
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Game"
+              },
+              "title": "Items",
+              "type": "array"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next Cursor"
+            }
+          },
+          "required": [
+            "items",
+            "next_cursor"
+          ],
+          "title": "GamePage",
+          "type": "object"
+        },
+        "Metadata": {
+          "properties": {
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "SourceState": {
+          "additionalProperties": false,
+          "properties": {
+            "capabilities": {
+              "items": {
+                "$ref": "#/$defs/Capability"
+              },
+              "title": "Capabilities",
+              "type": "array"
+            },
+            "game_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Game Id",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "latest_snapshot_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Latest Snapshot Id"
+            },
+            "saved_at": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Saved At"
+            },
+            "source_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Source Id",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "needs_access",
+                "waiting",
+                "indexing",
+                "ready",
+                "error",
+                "paused",
+                "unavailable"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          },
+          "required": [
+            "source_id",
+            "game_id",
+            "label",
+            "state",
+            "capabilities",
+            "latest_snapshot_id",
+            "saved_at"
+          ],
+          "title": "SourceState",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/GamePage"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[GamePage]",
+      "type": "object"
+    }
+  },
+  "gaming_list_views": {
+    "example": {
+      "source_id": "example"
+    },
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "snapshot_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Snapshot Id"
+        },
+        "source_id": {
+          "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+          "title": "Source Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id"
+      ],
+      "title": "gaming_list_viewsArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "Column": {
+          "additionalProperties": false,
+          "properties": {
+            "enum_values": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 256,
+                    "type": "string"
+                  },
+                  "maxItems": 32,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Enum Values"
+            },
+            "field_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Field Id",
+              "type": "string"
+            },
+            "filter_ops": {
+              "default": [
+                "eq",
+                "in",
+                "contains"
+              ],
+              "items": {
+                "enum": [
+                  "eq",
+                  "in",
+                  "contains",
+                  "gte",
+                  "lte"
+                ],
+                "type": "string"
+              },
+              "title": "Filter Ops",
+              "type": "array"
+            },
+            "label": {
+              "maxLength": 256,
+              "title": "Label",
+              "type": "string"
+            },
+            "nullable": {
+              "default": true,
+              "title": "Nullable",
+              "type": "boolean"
+            },
+            "sortable": {
+              "default": true,
+              "title": "Sortable",
+              "type": "boolean"
+            },
+            "type": {
+              "default": "string",
+              "enum": [
+                "string",
+                "integer",
+                "decimal",
+                "boolean",
+                "enum",
+                "timestamp"
+              ],
+              "title": "Type",
+              "type": "string"
+            },
+            "unit": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unit"
+            }
+          },
+          "required": [
+            "field_id",
+            "label"
+          ],
+          "title": "Column",
+          "type": "object"
+        },
+        "Metadata": {
+          "properties": {
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "SnapshotRef": {
+          "additionalProperties": false,
+          "properties": {
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "game_elapsed_seconds": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Game Elapsed Seconds"
+            },
+            "game_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Game Version"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            },
+            "observed_at": {
+              "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)$",
+              "title": "Observed At",
+              "type": "string"
+            },
+            "profile_version": {
+              "title": "Profile Version",
+              "type": "string"
+            },
+            "saved_at": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?(Z|\\+00:00)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Saved At"
+            },
+            "snapshot_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Snapshot Id",
+              "type": "string"
+            },
+            "source_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "source_id",
+            "snapshot_id",
+            "saved_at",
+            "observed_at",
+            "game_elapsed_seconds",
+            "game_version",
+            "profile_version",
+            "completeness",
+            "limitations"
+          ],
+          "title": "SnapshotRef",
+          "type": "object"
+        },
+        "Sort": {
+          "additionalProperties": false,
+          "properties": {
+            "direction": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Direction",
+              "type": "string"
+            },
+            "field": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Field",
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "direction"
+          ],
+          "title": "Sort",
+          "type": "object"
+        },
+        "View": {
+          "additionalProperties": false,
+          "properties": {
+            "completeness": {
+              "default": "complete",
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "default_sort": {
+              "items": {
+                "$ref": "#/$defs/Sort"
+              },
+              "maxItems": 2,
+              "title": "Default Sort",
+              "type": "array"
+            },
+            "fields": {
+              "items": {
+                "$ref": "#/$defs/Column"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "title": "Fields",
+              "type": "array"
+            },
+            "limitations": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            },
+            "title": {
+              "maxLength": 256,
+              "title": "Title",
+              "type": "string"
+            },
+            "view_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "View Id",
+              "type": "string"
+            },
+            "view_schema_version": {
+              "default": 1,
+              "title": "View Schema Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "view_id",
+            "title",
+            "fields"
+          ],
+          "title": "View",
+          "type": "object"
+        },
+        "Views": {
+          "additionalProperties": false,
+          "properties": {
+            "snapshot": {
+              "$ref": "#/$defs/SnapshotRef"
+            },
+            "views": {
+              "items": {
+                "$ref": "#/$defs/View"
+              },
+              "title": "Views",
+              "type": "array"
+            }
+          },
+          "required": [
+            "snapshot",
+            "views"
+          ],
+          "title": "Views",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/Views"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Views]",
+      "type": "object"
+    }
+  },
+  "gaming_query_view": {
+    "example": {
+      "columns": [
+        "ship_code",
+        "class"
+      ],
+      "filters": [
+        {
+          "field": "class",
+          "op": "eq",
+          "value": "M"
+        }
+      ],
+      "limit": 3,
+      "source_id": "example",
+      "view_id": "ships"
+    },
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "anyOf": [
+            {
+              "items": {
+                "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+                "type": "string"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Columns"
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cursor"
+        },
+        "filters": {
+          "default": [],
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+                "title": "Field",
+                "type": "string"
+              },
+              "op": {
+                "enum": [
+                  "eq",
+                  "in",
+                  "contains",
+                  "gte",
+                  "lte"
+                ],
+                "title": "Op",
+                "type": "string"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "maxLength": 256,
+                    "type": "string"
+                  },
+                  {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "items": {
+                      "anyOf": [
+                        {
+                          "maxLength": 256,
+                          "type": "string"
+                        },
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "maxItems": 20,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Value"
+              }
+            },
+            "required": [
+              "field",
+              "op",
+              "value"
+            ],
+            "title": "Filter",
+            "type": "object"
+          },
+          "maxItems": 8,
+          "title": "Filters",
+          "type": "array"
+        },
+        "limit": {
+          "default": 20,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "snapshot_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Snapshot Id"
+        },
+        "sort": {
+          "default": [],
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "direction": {
+                "enum": [
+                  "asc",
+                  "desc"
+                ],
+                "title": "Direction",
+                "type": "string"
+              },
+              "field": {
+                "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+                "title": "Field",
+                "type": "string"
+              }
+            },
+            "required": [
+              "field",
+              "direction"
+            ],
+            "title": "Sort",
+            "type": "object"
+          },
+          "maxItems": 2,
+          "title": "Sort",
+          "type": "array"
+        },
+        "source_id": {
+          "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "view_id": {
+          "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+          "title": "View Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "view_id"
+      ],
+      "title": "gaming_query_viewArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "Cell": {
+          "additionalProperties": false,
+          "properties": {
+            "field_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Field Id",
+              "type": "string"
+            },
+            "unknown_reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unknown Reason"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Value"
+            }
+          },
+          "required": [
+            "field_id",
+            "value"
+          ],
+          "title": "Cell",
+          "type": "object"
+        },
+        "Metadata": {
+          "properties": {
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Row": {
+          "additionalProperties": false,
+          "properties": {
+            "cells": {
+              "items": {
+                "$ref": "#/$defs/Cell"
+              },
+              "title": "Cells",
+              "type": "array"
+            },
+            "row_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Row Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "row_id",
+            "cells"
+          ],
+          "title": "Row",
+          "type": "object"
+        },
+        "Rows": {
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Row"
+              },
+              "title": "Items",
+              "type": "array"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next Cursor"
+            },
+            "snapshot_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Snapshot Id",
+              "type": "string"
+            },
+            "view_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "View Id",
+              "type": "string"
+            },
+            "view_schema_version": {
+              "title": "View Schema Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "snapshot_id",
+            "view_id",
+            "view_schema_version",
+            "items",
+            "next_cursor"
+          ],
+          "title": "Rows",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/Rows"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Rows]",
+      "type": "object"
+    }
+  },
+  "gaming_request_refresh": {
+    "example": {
+      "idempotency_key": "acceptance-1",
+      "source_id": "example"
+    },
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "idempotency_key": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "source_id": {
+          "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+          "title": "Source Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "idempotency_key"
+      ],
+      "title": "gaming_request_refreshArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "Decision": {
+          "additionalProperties": false,
+          "properties": {
+            "disposition": {
+              "enum": [
+                "queued",
+                "already_running",
+                "unchanged",
+                "waiting_for_save",
+                "deferred"
+              ],
+              "title": "Disposition",
+              "type": "string"
+            },
+            "latest_snapshot_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Latest Snapshot Id"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reason"
+            },
+            "source_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Source Id",
+              "type": "string"
+            },
+            "task_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task Id"
+            }
+          },
+          "required": [
+            "source_id",
+            "disposition",
+            "task_id",
+            "latest_snapshot_id",
+            "reason"
+          ],
+          "title": "Decision",
+          "type": "object"
+        },
+        "Metadata": {
+          "properties": {
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/Decision"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Decision]",
+      "type": "object"
+    }
+  }
+}

@@ -14,6 +14,23 @@ class RoutingTests(unittest.TestCase):
         self.assertIn("steam", plan(["src/marvin/ui/qml/SteamPage.qml"])["visuals"])
         self.assertIn("steam", plan(["tests/test_steam.py"])["visuals"])
 
+    def test_gaming_runs_in_windows_runtime_and_follows_local_providers(self):
+        for path in ("tests/test_steam.py", "tests/test_system_files.py"):
+            self.assertIn("gaming", plan([path])["domains"])
+        for path in ("tests/test_gaming.py", "tests/gaming_measurements.py",
+                     "tests/test_gaming_ui.py", "src/marvin/ui/qml/GamingPage.qml"):
+            route = plan([path])
+            self.assertEqual(route["domains"], ["gaming"])
+            self.assertIn("windows-latest", route["platforms"])
+            self.assertEqual(route["visuals"], ["gaming"] if path.endswith(("_ui.py", ".qml")) else [])
+            self.assertEqual(route["package"], path.startswith("src/"))
+            self.assertFalse(route["updater"])
+        self.assertEqual(DOMAIN_TESTS["gaming"], {"test_gaming", "test_gaming_ui"})
+        self.assertTrue(ordinary_analysis_case("test_gaming.GamingWire.test_partial_write_replacement_dedup_and_restart"))
+        for path in ("src/marvin/gaming/descriptor.py", "src/marvin/gaming/x4.json",
+                     "docs/integration/Marvin-Gaming/tools-v1.json"):
+            self.assertTrue(plan([path])["full"], path)
+
     def test_media_is_local_and_has_visual_coverage(self):
         self.assertEqual(plan(["src/marvin/media/history.py"])["domains"], ["media"])
         self.assertEqual(plan(["src/marvin/ui/qml/MediaPage.qml"])["visuals"], ["media"])
