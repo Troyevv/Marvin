@@ -15,6 +15,16 @@ if args == ["--version"]:
     print("codex-cli 0.173.0")
     sys.exit()
 
+if scenario == "native-desktop":
+    # App Server normally discards provider stderr. Only keep the assertion
+    # location, never the request, pixels, exception message or tool result.
+    def failure(exc, value, trace):
+        while trace.tb_next:
+            trace = trace.tb_next
+        (path / "fixture-failure").write_text(f"{exc.__name__} line {trace.tb_lineno}")
+
+    sys.excepthook = failure
+
 assert args[:3] == ["app-server", "--stdio", "--strict-config"]
 settings = dict(v.split("=", 1) for v in args[4::2])
 policy = {}
@@ -221,6 +231,10 @@ for line in sys.stdin:
 
             bitmap = QImage.fromData(data, "PNG")
             code = "".join(format(bitmap.pixelColor(x, 0).red(), "X") for x in range(6))
+            if scenario == "native-desktop":
+                from desktop_marker import decode
+                rgb = bitmap.convertToFormat(QImage.Format.Format_RGB888)
+                code = decode(bytes(rgb.constBits()), rgb.width(), rgb.height(), rgb.bytesPerLine())
             if scenario == "ocr":
                 read = subprocess.run(
                     ["tesseract", "stdin", "stdout", "--psm", "6"],
@@ -242,11 +256,7 @@ for line in sys.stdin:
             )
             if "outputSchema" not in params:
                 assert params["effort"] == "low"
-                if scenario == "native-desktop":
-                    from desktop_marker import decode
-                    rgb = bitmap.convertToFormat(QImage.Format.Format_RGB888)
-                    code = decode(bytes(rgb.constBits()), rgb.width(), rgb.height(), rgb.bytesPerLine())
-                else:
+                if scenario != "native-desktop":
                     (path / "assistant-input").write_text(params["input"][0]["text"], encoding="utf-8")
                 prompt = params["input"][0]["text"]
                 if "урожай" in prompt:
@@ -269,11 +279,7 @@ for line in sys.stdin:
                 if scenario == "assistant-wait":
                     continue
             elif set(params["outputSchema"]["required"]) == {"observation"}:
-                observation = "single permitted frame"
-                if scenario == "native-desktop":
-                    from desktop_marker import decode
-                    rgb = bitmap.convertToFormat(QImage.Format.Format_RGB888)
-                    observation = decode(bytes(rgb.constBits()), rgb.width(), rgb.height(), rgb.bytesPerLine())
+                observation = code if scenario == "native-desktop" else "single permitted frame"
                 answer = json.dumps({"observation": observation})
         event(
             "item/completed",

@@ -22,7 +22,7 @@ def visual_code(png):
 
 
 def prepare_game(profile, binary):
-    """Provision a disposable game before the Runtime and its observers start."""
+    """Bind the observed Qt game process before enabling its disposable adapter."""
     from test_gaming import synthetic
     from marvin.gaming.profiles import load
 
@@ -335,10 +335,13 @@ def run(panel, out, spin, wait, call, remote, click):
     wait(lambda: not panel.access_pending)
     import os
     from pathlib import Path
-    if not panel.access.enabled("gaming"):
-        wait(lambda: not panel.busy)
-        panel.module("gaming", True)
-        wait(lambda: panel.access.enabled("gaming"))
+    # A virtual environment can launch a different image from sys.executable.
+    # Match the actual child HWND owner as reported by Desktop.
+    assert not panel.access.enabled("gaming")
+    prepare_game(panel.profile, window["process"])
+    wait(lambda: not panel.busy)
+    panel.module("gaming", True)
+    wait(lambda: panel.access.enabled("gaming"))
     panel.grant("gaming_read", True)
     panel.grant("jobs", True)
     wait(lambda: not panel.access_pending)
@@ -409,7 +412,14 @@ def run(panel, out, spin, wait, call, remote, click):
                 raise AssertionError((route, index, host.state["stage"], host.state["sent"])) from exc
             assert win32gui.GetForegroundWindow() == hwnd, "Reply stole focus"
             assert panel.dialog.get("kind") != "capture"
-            assert host.state["stage"] == "done", host.state.get("text")
+            failure = panel.profile / "fixture-failure"
+            assert host.state["stage"] == "done", (
+                route, index, host.state.get("text"), host.state.get("details"),
+                failure.read_text() if failure.exists() else None,
+            )
+            assert host.state["details"].startswith("Gaming"), host.state["details"]
+            if route == "codex":
+                assert ("gaming_query_view" in host.state["details"]) == bool(index)
             assert host.card.isVisible() and not host.card.isActive()
             expected = marker + (f" / {amount}" if index else "")
             assert host.state["text"] == expected

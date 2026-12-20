@@ -710,12 +710,12 @@ def launch(profile, port):
                                        "native-desktop", str(profile), *args, **kwargs)
                 return await spawn(binary, *args, **kwargs)
 
-            from desktop_windows import dot_peer, prepare_game
-            prepare_game(profile, Path(sys.executable).name)
+            from desktop_windows import dot_peer
             # Output the existing, content-free per-stage measurements.
             import logging
             timings = logging.getLogger("marvin.desktop.assistant")
             timings.setLevel(logging.INFO)
+            timings.propagate = False
             timings.addHandler(logging.StreamHandler())
             with (dot_peer(port), patch("marvin.codex.app_server.AppServer.locate", return_value=sys.executable),
                   patch("marvin.codex.app_server.elevated", return_value=False),
