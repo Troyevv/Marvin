@@ -143,7 +143,7 @@ def replay(root, theme):
     with socket.socket() as sock:
         sock.bind(('127.0.0.1',0))
         port=sock.getsockname()[1]
-    proc=subprocess.Popen([sys.executable,'-I','-B',script,'runtime','--profile',profile,'--port',str(port)])
+    proc=subprocess.Popen([sys.executable,'-I','-X','utf8','-B',script,'runtime','--profile',profile,'--port',str(port)])
     log=profile/'hud.jsonl'
     records=[]
     checks=[]
@@ -321,7 +321,7 @@ def driver():
         alias=root/'fixture/EliteDangerous64.exe'
         shutil.copyfile(exe,alias)
         marker=root/'ready'
-        peer_proc=subprocess.Popen([alias,'-I','-B',script,'peer',marker])
+        peer_proc=subprocess.Popen([alias,'-I','-X','utf8','-B',script,'peer',marker])
         try:
             assert wait(marker.exists,20),'fixture foreground'
             failures=sum(replay(root,theme) for theme in ('marvin','covas'))

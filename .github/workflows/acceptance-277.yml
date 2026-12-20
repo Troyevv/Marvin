@@ -264,7 +264,7 @@ jobs:
           Get-Content bundle/VERSION.txt
       - shell: pwsh
         run: |
-          ./ci/analysis-test-account.ps1 -Python (Resolve-Path bundle/python/python.exe) -Arguments @("-I","-B","tests/replay1019.py","driver") -Writable @("$pwd/audit/result") -TimeoutSeconds 500
+          ./ci/analysis-test-account.ps1 -Python (Resolve-Path bundle/python/python.exe) -Arguments @("-I","-X","utf8","-B","tests/replay1019.py","driver") -Writable @("$pwd/audit/result") -TimeoutSeconds 500
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
