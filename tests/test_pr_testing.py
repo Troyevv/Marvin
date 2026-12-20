@@ -72,7 +72,9 @@ class CatalogSources(unittest.TestCase):
             return dict(sha=sha, parents=[dict(sha="d"*40), dict(sha=f"{int(sha,16)-50:040x}")],
                         tree=dict(sha="c"*40))
         if path.startswith("compare/"):
-            return dict(files=[dict(filename=getattr(self, "changed", "src/marvin/ui/qml/MediaPage.qml"))])
+            return dict(files=getattr(self, "files", [
+                dict(filename=getattr(self, "changed", "src/marvin/ui/qml/MediaPage.qml"),
+                     status="modified", sha="e"*40)]))
         if path.startswith("actions/runs?"):
             return dict(workflow_runs=self.runs[path.split("head_sha=")[1].split("&")[0]])
         n = int(path.split("/")[2])
@@ -212,9 +214,53 @@ class CatalogSources(unittest.TestCase):
                                 (self.assets[number][1], dict(id=777))]:
                 with self.subTest(change=change), patch.dict(obj, change), self.assertRaises(artifacts.SelectionChanged):
                     artifacts.recheck(build)
-            for path in (artifacts.GATE, "ci/installed_candidate.py", "src/marvin/pr_testing/isolation.py"):
+            for path in (artifacts.GATE, "ci/installed_candidate.py", "src/marvin/pr_testing/isolation.py",
+                         "src/marvin/ui/qml/PrTesting.qml"):
                 with patch.object(self, "changed", path, create=True), self.assertRaises(artifacts.SelectionChanged):
                     artifacts.recheck(build)
+
+    def test_owner_review_requires_the_exact_gate_and_entire_protected_diff(self):
+        pr, run = self.add(300)
+        self.files = [dict(filename="packaging/server/pyproject.toml", status="modified", sha="e"*40),
+                      dict(filename="elsewhere", previous_filename="packaging/old", status="renamed", sha="f"*40)]
+        pr["changed_files"] = len(self.files)
+        row = artifacts.selection(pr)
+        self.assertFalse(row["ready"] or row["canLaunch"])
+        review = row["ownerReview"]
+        self.assertIn("packaging/old", review["paths"])
+        self.assertIn("packaging/server", review["paths"])
+        build = artifacts.Build.model_validate(row["build"])
+        approval = review["fingerprint"]
+        with self.assertRaises(artifacts.SelectionChanged):
+            artifacts.recheck(build)
+        with patch.object(tx, "installed", return_value=False), self.assertRaises(session.StorageError):
+            artifacts.recheck(build, approval)
+        self.enterContext(patch.object(session, "require_owner_panel"))
+        artifacts.recheck(build, approval)
+        for obj, change in [(self.files[0], dict(sha="1"*40)), (self.files[1], dict(status="modified")),
+                            (self.files[1], dict(previous_filename="packaging/new")),
+                            (self.files[0], dict(filename="README.md")), (pr, dict(changed_files=3)),
+                            (pr, dict(merge_commit_sha="3"*40)), (pr, dict(state="closed")),
+                            (run, dict(event="workflow_dispatch")), (self.jobs[300][1], dict(conclusion="failure")),
+                            (self.assets[300][0], dict(expired=True)), (self.assets[300][1], dict(id=19))]:
+            with self.subTest(change=change), patch.dict(obj, change), self.assertRaises(artifacts.SelectionChanged):
+                artifacts.recheck(build, approval)
+        steps = self.jobs[300][1]["steps"]
+        with patch.dict(steps[1], name=steps[1]["name"].replace("c"*40, "a"*40)):
+            self.assertNotIn("ownerReview", artifacts.selection(pr))
+        for change in (dict(id=111), dict(digest="sha256:"+"9"*64)):
+            asset = self.assets[300][0]
+            with patch.dict(asset, change):
+                name = steps[0]["name"].split(" portable ")[0] + f' portable {asset["id"]} {asset["digest"][7:]}'
+                with patch.dict(steps[0], name=name):
+                    new = artifacts.selection(pr)
+                    self.assertNotEqual(new["ownerReview"]["fingerprint"], approval)
+                    with self.assertRaises(artifacts.SelectionChanged):
+                        artifacts.recheck(artifacts.Build.model_validate(new["build"]), approval)
+        other, _ = self.add(301)
+        other["changed_files"] = 2
+        with self.assertRaises(artifacts.SelectionChanged):
+            artifacts.recheck(artifacts.Build.model_validate(artifacts.selection(other)["build"]), approval)
 
     def test_one_unavailable_run_and_corrupt_local_zip(self):
         self.add(1)

@@ -20,7 +20,11 @@ ApplicationWindow {
     function summary() {
         localResult = selected ? panel.reviews.summary(choice.currentIndex) : ""
     }
-    onSelectedChanged: summary()
+    readonly property var protection: selected?.ownerReview || null
+    onSelectedChanged: {
+        verified.checked = false
+        summary()
+    }
     Connections {
         target: panel.reviews
         function onChanged() { win.summary() }
@@ -80,6 +84,7 @@ ApplicationWindow {
         target: panel
         function onChanged() {
             if (!panel.current) win.browsing = false
+            if (panel.busy) verified.checked = false
             if (panel.complete) {
                 win.returning = false
                 if (win.visibility === Window.Minimized) win.showNormal()
@@ -193,10 +198,11 @@ ApplicationWindow {
                     Txt {
                         Layout.fillWidth: true
                         objectName: "prBuildStatus"
-                        text: win.selected ? "Допуск сборки · " + win.selected.reason + (win.selected.build
+                        text: win.protection && panel.ready ? "Допуск сборки · проверка подтверждена на один запуск"
+                              : win.selected ? "Допуск сборки · " + win.selected.reason + (win.selected.build
                               ? (win.selected.build.revision === win.selected.head ? " · head · " : " · merge · ")
                               + Theme.observationTime(win.selected.build.date) : "") : ""
-                        color: win.selected?.ready ? Theme.green : Theme.amber
+                        color: win.selected?.ready || panel.ready ? Theme.green : Theme.amber
                     }
                     Txt {
                         Layout.fillWidth: true
@@ -216,6 +222,46 @@ ApplicationWindow {
                     MarvinButton {
                         text: "Изменения на GitHub"; variant: "link"; glyph: "arrow-square-out"
                         onClicked: Qt.openUrlExternally("https://github.com/Troyevv/Marvin/pull/" + win.selected.pr + "/files")
+                    }
+                }
+                Card {
+                    visible: win.catalog && !!win.protection && !panel.ready
+                    Layout.fillWidth: true
+                    pad: 16; spacing: 8
+                    border.color: Theme.amber
+                    Txt { text: "Независимая проверка"; strong: true; size: 17 }
+                    Txt {
+                        Layout.fillWidth: true
+                        text: "Сверьте защищённые файлы и архив с результатом независимой проверки. Подтверждение действует на одну подготовку и запуск."
+                    }
+                    ReviewText {
+                        objectName: "protectedChanges"
+                        readOnly: true
+                        Accessible.name: "Защищённые изменения и архив Actions"
+                        text: win.protection ? win.protection.paths + "\nАрхив Actions · " + win.protection.artifact
+                              + "\nSHA-256 · " + win.selected.build.checksum.slice(7)
+                              + "\nОтпечаток проверки · " + win.protection.fingerprint : ""
+                    }
+                    MarvinButton {
+                        text: "Сравнить ревизии на GitHub"; variant: "link"; glyph: "arrow-square-out"
+                        onClicked: Qt.openUrlExternally(win.protection.url)
+                    }
+                    Txt {
+                        visible: panel.active || panel.launchFailed
+                        Layout.fillWidth: true
+                        text: "Вернитесь в основную версию и заново откройте приёмку."
+                        color: Theme.amber
+                    }
+                    RowLayout {
+                        visible: !panel.active && !panel.launchFailed
+                        enabled: !panel.busy
+                        Layout.fillWidth: true
+                        Switcher {
+                            id: verified
+                            objectName: "verifiedChanges"
+                            label: "Независимая проверка пройдена"
+                        }
+                        Txt { Layout.fillWidth: true; text: verified.label }
                     }
                 }
                 Txt {
@@ -305,9 +351,17 @@ ApplicationWindow {
             Layout.preferredHeight: childrenRect.height
             spacing: 8
             MarvinButton {
+                objectName: "confirmProtected"
+                visible: win.catalog && !!win.protection && !panel.active && !panel.launchFailed && !panel.ready && !panel.canCancel
+                enabled: verified.checked && !panel.busy
+                text: "Подтвердить и подготовить сборку"
+                variant: "primary"
+                onClicked: panel.confirmReview(choice.currentIndex, win.protection.fingerprint)
+            }
+            MarvinButton {
                 objectName: "confirmPr"
-                visible: win.catalog && !panel.canCancel && !win.selected?.historyOnly
-                enabled: !!win.selected?.canLaunch && !panel.busy
+                visible: win.catalog && !panel.canCancel && !win.selected?.historyOnly && (!win.protection || panel.ready)
+                enabled: (panel.ready || !!win.selected?.canLaunch) && !panel.busy
                 variant: "primary"
                 text: panel.ready ? "Запустить PR #" + win.selected?.pr
                       : "Подготовить сборку"

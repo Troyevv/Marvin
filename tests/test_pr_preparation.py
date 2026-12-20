@@ -131,6 +131,47 @@ class Preflight(unittest.TestCase):
             self.assertEqual(panel.incoming.get_nowait()[0],self.build)
             self.assertTrue(panel.incoming.empty())
 
+    def test_protected_review_is_local_single_use_and_rechecked_before_switch(self):
+        import shutil
+        from marvin.pr_testing.window import Acceptance
+        self.declare(7)
+        panel = Acceptance("token", "marvin", self.root)
+        self.addCleanup(panel.review.close)
+        panel.set_rows([dict(build=self.build.model_dump(), canLaunch=False, ready=False,
+                             ownerReview=dict(fingerprint="a"*64))])
+        def prepare(build, root, target, notify, **kwargs):
+            shutil.copytree(self.bundle, target)
+        with (patch.object(artifacts, "prepare", side_effect=prepare),
+              patch.object(artifacts, "recheck") as check, patch.object(session, "run_session") as run,
+              patch.object(panel, "background", side_effect=lambda fn: fn())):
+            panel.accept(0)
+            panel.confirmReview(0, "b"*64)
+            panel.running = True
+            panel.confirmReview(0, "a"*64)
+            panel.running = False
+            check.assert_not_called()
+            panel.confirmReview(0, "a"*64)
+            self.assertTrue(panel.ready)
+            panel.cancel()
+            panel.accept(0)
+            self.assertFalse(panel.ready)
+            panel.confirmReview(0, "a"*64)
+            check.side_effect = artifacts.SelectionChanged("Архив изменился")
+            with self.assertRaises(artifacts.SelectionChanged) as error:
+                panel.confirm()
+            panel.failure(error.exception)
+            self.assertFalse(panel.ready)
+            run.assert_not_called()
+            self.assertEqual(len(check.call_args_list), 3)
+            for call in check.call_args_list:
+                self.assertEqual(call.args, (self.build, "a"*64))
+            check.side_effect = None
+            panel.confirmReview(0, "a"*64)
+            run.assert_not_called()
+            panel.confirm()
+            run.assert_called_once()
+            self.assertIsNone(panel.pending)
+
     def test_cancel_during_download_preserves_existing_cache(self):
         old = self.root/"cache"/"previous.zip"
         old.parent.mkdir(exist_ok=True)

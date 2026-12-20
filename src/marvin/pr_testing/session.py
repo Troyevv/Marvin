@@ -421,6 +421,20 @@ def _same_launch(status, original):
         return False
 
 
+def require_owner_panel():
+    """Only the live installed UI can parent a protected preparation."""
+    if tx.installed() and not ACTIVE.exists():
+        pid, _, _ = QLockFile(str(ROOT / "session.lock")).getLockInfo()
+        parent = psutil.Process().parent()
+        status = ipc.request(tx.PROFILE, "status")
+        if (pid == os.getpid() and parent and parent.pid == status.get("ui_pid")
+                and Path(parent.exe()).resolve().parent == INSTALLED_PYTHON.resolve()
+                and status.get("updates", {}).get("enabled")
+                and _same_launch(status, _launch_identity(os.getpid()))):
+            return
+    raise StorageError("Откройте приёмку заново из установленного Marvin.")
+
+
 def product_ready(original=None):
     try:
         status = ipc.request(tx.PROFILE, "status")
