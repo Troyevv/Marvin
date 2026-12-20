@@ -23,7 +23,7 @@ from marvin.dot.events import NAME
 from marvin.ui.panel import RuntimePanel
 
 sys.path.append(str(Path(__file__).resolve().parent))
-from control_center_capture import click, visual_item
+from control_center_capture import click, visual_item, close_panel
 
 URL = "https://receiver.example/dot"
 QUESTION = "Сколько места доступно на томе профиля?"
@@ -89,7 +89,7 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None, media
                 wait("содержимое вкладки", lambda: monitor.property("tab") == index and
                      content().isVisible() and content().property("item") is not None and content().height() > 0)
             settle()
-            assert win.grabWindow().save(str(out / (theme + "-recovered.png")))
+            assert not win.grabWindow().isNull()
         panel.hideCenter()
         wait("скрытие центра", lambda: not win.isVisible() or win.visibility() == QWindow.Visibility.Minimized)
         panel.reveal()
@@ -179,12 +179,12 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None, media
             view_top = scroll.mapToScene(QPointF()).y()
             assert view_top - 1 <= top.y() and top.y() + card.height() <= view_top + scroll.height() + 1
             dpr = image.devicePixelRatio()
-            assert image.copy(
+            assert not image.copy(
                 round(top.x() * dpr),
                 round(top.y() * dpr),
                 round(card.width() * dpr),
                 round(card.height() * dpr),
-            ).save(str(out / (theme + ("-compact" if width < 1000 else "") + ".png")))
+            ).isNull()
         click(win, "overviewInitiativeSettings")
         wait(
             "настройки инициативы",
@@ -221,7 +221,7 @@ def operate(channel, access, profile, focus, shutdown, token, opened=None, media
         for _ in range(50):
             app.processEvents()
             time.sleep(0.018)
-        panel.close()
+        close_panel(panel)
 
 
 async def run(profile, port, out):

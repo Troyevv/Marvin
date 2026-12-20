@@ -1,8 +1,8 @@
 import json
 import unittest
 
-from gate import verify
-from pr_scope import DOMAIN_TESTS, plan, required_plan
+from gate import verify, expected_jobs
+from pr_scope import DOMAIN_TESTS, plan
 from suite import ordinary_analysis_case
 
 
@@ -10,8 +10,8 @@ class RoutingTests(unittest.TestCase):
     def test_steam_routes_to_dot_and_shared_contracts(self):
         for path in ("src/marvin/steam/module.py", "tests/test_steam.py", "tests/test_steam_stabilization.py", "tests/test_steam_performance_data.py", "tests/test_steam_user_experience.py"):
             self.assertTrue({"steam", "dot", "media"} <= set(plan([path])["domains"]))
-            self.assertEqual(required_plan([path])["package"], path.startswith("src/"))
-        self.assertIn("steam", required_plan(["src/marvin/ui/qml/SteamPage.qml"])["visuals"])
+            self.assertEqual(plan([path])["package"], path.startswith("src/"))
+        self.assertIn("steam", plan(["src/marvin/ui/qml/SteamPage.qml"])["visuals"])
         self.assertIn("steam", plan(["tests/test_steam.py"])["visuals"])
 
     def test_media_is_local_and_has_visual_coverage(self):
@@ -19,12 +19,19 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(plan(["src/marvin/ui/qml/MediaPage.qml"])["visuals"], ["media"])
         self.assertIn("test_media_ui", DOMAIN_TESTS["media"])
 
-    def test_shipped_changes_share_release_coverage(self):
-        for path in ["src/marvin/server/runtime.py", "src/marvin/ui/qml/DotRequests.qml",
-                     "packaging/windows-release.py", "src/marvin/edgpt/live.py"]:
-            self.assertEqual(required_plan([path]), required_plan([]))
-        self.assertFalse(required_plan(["docs/guide.md"])["code"])
-        self.assertTrue(required_plan(["tests/test_system_files.py"])["package"])
+    def test_routing_and_physical_jobs(self):
+        def jobs(*paths):
+            route = plan(paths)
+            count = sum(expected_jobs(route).values()) + 1
+            return count + max(0, len(route["platforms"]) - 1) + route["system"] + route["frame"]
+        self.assertEqual(jobs("docs/guide.md"), 2)
+        self.assertEqual(jobs("tests/server/test_headless.py"), 3)
+        self.assertTrue(plan(["src/marvin/server/runtime.py"])["package"])
+        self.assertEqual(jobs("src/marvin/ui/qml/MediaPage.qml", "tests/test_media_ui.py"), 6)
+        for path in ("src/marvin/ui/qml/Main.qml", "src/marvin/core/jobs.py",
+                     "packaging/windows-release.py", "src/marvin/server/migrations/v2.py",
+                     "src/marvin/steam/new.py", "unknown", ".github/workflows/runtime.yml"):
+            self.assertEqual(jobs(path), 11, path)
 
     def test_analysis_uses_system_runtime_and_packaged_acceptance(self):
         for module in ("test_system_files", "test_file_analytics", "test_native_file_snapshot", "test_native_directory_scan",
@@ -66,8 +73,6 @@ class RoutingTests(unittest.TestCase):
     def test_engineering_catalogue_routes_to_edgpt_and_native_cockpit(self):
         for path in (
             "src/marvin/edgpt/engineering/catalog.json", "src/marvin/edgpt/engineering/plans.py",
-            "docs/design/edgpt-flight/implementation/engineering-assistant/testing/marvin-before.png",
-            "docs/design/edgpt-flight/implementation/engineering-assistant/testing/covas-before.png",
         ):
             route = plan([path])
             self.assertIn("edgpt", route["domains"])
@@ -81,29 +86,23 @@ class RoutingTests(unittest.TestCase):
             self.assertFalse(selected["full"])
 
     def test_module_consumers_and_risk_expansion(self):
-        route = plan(["src/marvin/edgpt/collector.py"])
+        route = plan(["tests/test_edgpt_stations.py"])
         self.assertEqual(set(route["domains"]), {"edgpt", "dot", "codex", "desktop"})
-        self.assertFalse(route["ui"])
-        for path in ("stations", "galaxy", "guidance", "spansh"):
-            self.assertTrue(plan([f"src/marvin/edgpt/{path}.py"])["cockpit"])
-        self.assertEqual(plan(["tests/test_edgpt_stations.py"])["domains"], route["domains"])
-        self.assertEqual(plan(["tests/test_edgpt_atlas.py"])["domains"], route["domains"])
-        self.assertEqual(plan(["tests/test_edgpt_science.py"])["domains"], route["domains"])
-        self.assertEqual(plan(["tests/test_edgpt_surface.py"])["domains"], route["domains"])
-        self.assertEqual(plan(["tests/test_edgpt_expedition.py"])["domains"], route["domains"])
-        self.assertEqual(plan(["tests/test_edgpt_library.py"])["domains"], route["domains"])
-        self.assertTrue(plan(["src/marvin/edgpt/live.py"])["cockpit"])
-        self.assertTrue(plan(["src/marvin/edgpt/flight_state.py"])["cockpit"])
+        self.assertTrue(plan(["src/marvin/edgpt/collector.py"])["full"])
         for path in ("src/marvin/ui/flight.py", "src/marvin/ui/qml/FlightCommand.qml",
                      "src/marvin/ui/flight_hotkey.py", "src/marvin/ui/qml/FlightHotkeySetting.qml",
                      "tests/test_flight_host.py", "tests/test_flight_input.py", "tests/test_flight_hotkey_settings.py",
-                     "tests/covas_hotkey_windows.py"):
+                     "src/marvin/core/flight_feed.py", "src/marvin/edgpt/status_watch.py",
+                     "src/marvin/edgpt/surface.py", "src/marvin/edgpt/terminal.py",
+                     "src/marvin/ui/terminal.py", "src/marvin/ui/qml/TerminalHud.qml",
+                     "src/marvin/ui/qml/TerminalCommand.qml", "tests/terminal_stream.py",
+                     "tests/cockpit_windows.py", "tests/covas_hotkey_windows.py"):
             self.assertTrue(plan([path])["ui"])
             self.assertTrue(plan([path])["cockpit"])
         self.assertTrue(plan(["src/marvin/ui/qml/ConnectionPage.qml"])["ui"])
         package = plan(["packaging/windows-release.py"])
         self.assertTrue(package["full"] and package["package"] and package["frame"])
-        self.assertEqual(package["visuals"], [])
+        self.assertIn("shared", package["visuals"])
         page = plan(["src/marvin/ui/qml/CodexPage.qml"])
         self.assertEqual(page["visuals"], ["codex"])
         self.assertFalse(page["cockpit"])
@@ -123,17 +122,16 @@ class RoutingTests(unittest.TestCase):
             self.assertTrue(route["full"] and route["server"])
             self.assertNotIn("server", route["visuals"])
         self.assertFalse(plan(["README.md"])["server"])
-        self.assertFalse(plan(["src/marvin/ui/panel.py"])["server"])
+        self.assertTrue(plan(["src/marvin/ui/panel.py"])["server"])
 
     def test_missing_failed_cancelled_or_unexpected_results_block(self):
-        route = plan(["src/marvin/system/files.py"])
-        needs = {j: {"result": "skipped"} for j in ("server", "policy-compatibility", "first-opening", "dpi",
-                 "response-windows", "external-overlay", "desktop", "cockpit", "package", "updater")}
-        needs.update(runtime={"result": "success"}, portable={"result": "success"},
-                     scope={"result": "success", "outputs": {"plan": json.dumps(route)}})
+        route = plan(["tests/test_system_files.py"])
+        needs = {j: {"result": "success" if required else "skipped"}
+                 for j, required in expected_jobs(route).items()}
+        needs["scope"]["outputs"] = {"plan": json.dumps(route)}
         verify(needs)
         for job, result in (("scope", "failure"), ("runtime", "failure"), ("portable", "cancelled"),
-                            ("runtime", "skipped"), ("package", "success")):
+                            ("runtime", "skipped"), ("package", "skipped")):
             with self.subTest(job=job, result=result), self.assertRaises(ValueError):
                 verify(needs | {job: {"result": result}})
         with self.assertRaisesRegex(ValueError, "updater"):

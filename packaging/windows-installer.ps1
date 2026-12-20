@@ -2,9 +2,9 @@ param(
     [Parameter(Mandatory)][string]$Bundle,
     [Parameter(Mandatory)][string]$Version,
     [Parameter(Mandatory)][string]$Destination,
-    [Parameter(Mandatory)][string]$PublicKey,
-    [ValidateSet("1.2.158", "1.2.161")][string]$VelopackVersion = "1.2.161"
+    [Parameter(Mandatory)][string]$PublicKey
 )
+$VelopackVersion = "1.2.161"
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if ([Convert]::FromBase64String($PublicKey).Length -ne 32) { throw "Invalid Ed25519 public key" }

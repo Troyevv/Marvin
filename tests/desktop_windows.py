@@ -22,18 +22,41 @@ def visual_code(png):
 
 
 def run(panel, out, spin, wait, call, remote, click):
+    import win32api
+    import win32con
+    import win32gui
+
     panel.consent.setColor(QColor("#13f7a1"))
     panel.grant("desktop_capture", True)
     panel.grant("desktop_metadata", True)
     panel.fixture.setFlag(Qt.WindowType.WindowStaysOnTopHint, True)
     panel.showCaptureFixture()
-    panel.fixture.requestActivate()
-    spin(0.5)
-    _state, _, handles = inventory()
+    wait(panel.fixture.isExposed)
     hwnd = int(panel.fixture.winId())
+
+    def focus_fixture():
+        panel.fixture.requestActivate()
+        spin(0.04)
+        if win32gui.GetForegroundWindow() != hwnd:
+            # Foreground lock can reject programmatic activation on the shared
+            # desktop. Give input only to the exposed disposable marker window.
+            point = win32gui.ClientToScreen(hwnd, (32, 32))
+            win32api.SetCursorPos(point)
+            assert win32gui.WindowFromPoint(point) == hwnd, "Marker is covered"
+            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
+            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
+        try:
+            wait(lambda: win32gui.GetForegroundWindow() == hwnd and panel.fixture.isActive())
+        except AssertionError as error:
+            raise AssertionError((hwnd, win32gui.GetForegroundWindow(), panel.fixture.isExposed())) from error
+
+    wait(lambda: not panel.access_pending)
+    _state, _, handles = inventory()
     wid = next(k for k, v in handles.items() if v == hwnd)
     window = next(w for w in call("desktop_list_windows", {}) if w["window_id"] == wid)
-    assert call("desktop_get_active_window", {})["window_id"] == wid
+    focus_fixture()
+    active = call("desktop_get_active_window", {})["window_id"]
+    assert active == wid, (active, wid, hwnd, win32gui.GetForegroundWindow())
     displays = call("desktop_list_displays", {})
     display = next(d for d in displays if d["display_id"] == window["display_id"])
     target = {"kind": "window", "window_id": wid}
@@ -176,8 +199,7 @@ def run(panel, out, spin, wait, call, remote, click):
         ),
     ):
         if selector["kind"] in ("foreground_window", "active_window_display"):
-            panel.fixture.requestActivate()
-            spin(0.2)
+            focus_fixture()
         try:
             screenshot(selector, fmt)
         except AssertionError as error:
@@ -189,8 +211,7 @@ def run(panel, out, spin, wait, call, remote, click):
     panel.grant("codex", True)
     wait(lambda: call("codex_get_availability", {})["ready"], 30)
     def codex_frame(selector, action="approve"):
-        panel.fixture.requestActivate()
-        spin(.2)
+        focus_fixture()
         receipt = call("codex_analyze_screenshot", {"idempotency_key": "native-" + selector["kind"] + action,
                        "prompt": "Read the visual marker", "target": selector})
         args = {"task_id": receipt["task_id"]}
@@ -231,7 +252,6 @@ def run(panel, out, spin, wait, call, remote, click):
     cover.show()
     cover.raise_()
     cover.activateWindow()
-    import win32gui
 
     wait(lambda: win32gui.GetForegroundWindow() == int(cover.winId()))
     assert call("desktop_get_active_window", {})["window_id"] != wid

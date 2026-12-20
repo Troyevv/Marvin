@@ -75,7 +75,7 @@ jobs:
     if: needs.prepare.outputs.eligible == 'true' && needs.prepare.outputs.mode != 'package'
     permissions:
       contents: read
-      actions: read  # Permission ceiling for the reusable gate. No shadow steps on release.
+      actions: read
     uses: ./.github/workflows/runtime.yml
     with:
       revision: ${{ needs.prepare.outputs.revision }}
@@ -108,8 +108,19 @@ jobs:
       frame: false
       system: false
 
+  updater:
+    needs: prepare
+    if: needs.prepare.outputs.mode == 'package'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/windows-updates.yml
+    with:
+      revision: ${{ needs.prepare.outputs.revision }}
+      target: ${{ needs.prepare.outputs.version }}
+
   publish:
-    needs: [prepare, regression, package, smoke]
+    needs: [prepare, regression, package, smoke, updater]
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       REVISION: ${{ needs.prepare.outputs.revision }}
@@ -124,7 +135,7 @@ jobs:
         needs.package.result == 'skipped' && needs.smoke.result == 'skipped') ||
        (needs.prepare.outputs.mode == 'package' && needs.regression.result == 'skipped' &&
         needs.package.result == 'success' && needs.package.outputs.installable == 'true' &&
-        needs.smoke.result == 'success'))
+        needs.smoke.result == 'success' && needs.updater.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:

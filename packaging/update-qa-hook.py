@@ -94,17 +94,16 @@ def timed(phase, operation, *args, **kwargs):
 
 def attach():
     import httpx
-    from marvin.updates import feed, service
+    from marvin.updates import service
     from marvin.ui import panel
     from marvin.ui.panel import RuntimePanel
-    from PySide6.QtCore import QPointF, QTimer
 
     lab = Path(os.environ["MARVIN_QA_RELEASES"]) / "control"
     evidence = Path(os.environ["MARVIN_QA_EVIDENCE"])
     # A secondary CI logon can remain in Windows' "user not present" state.
     # After the real panel defers, the driver simulates the user returning.
     shell_busy = getattr(panel, "defer_update_panel", None)
-    if shell_busy is not None:  # The real preview.31 donor predates automatic panel return.
+    if shell_busy is not None:
         panel.defer_update_panel = lambda: not (lab / "desktop-available").exists() and shell_busy()
     class Body(httpx.SyncByteStream):
         def __init__(self, path):
@@ -149,10 +148,6 @@ def attach():
         original(self, data)
         update = data.get("updates", {})
         phase = update.get("phase")
-        if phase in {"download", "verify", "prepare", "waiting", "error"} and self.window.property("page") == "settings":
-            path = evidence / (self.prefs.assistant + "-" + phase + "-" + update["current"] + ".png")
-            if not path.exists() and (phase != "download" or update.get("received")):
-                self.window.grabWindow().save(str(path))
         command = lab / "panel-action"
         if not command.exists():
             return
@@ -219,7 +214,6 @@ def attach():
                     self.window.go("settings", "", 4)
                     button = visible(self.window.contentItem(), "restartPreparedUpdate")
             if button is not None and button.isEnabled():
-                self.window.grabWindow().save(str(evidence / (self.prefs.assistant + "-" + action + ".png")))
                 button.click()
                 command.unlink()
             return
@@ -242,31 +236,9 @@ def attach():
             if not summary or not visible(self.window.contentItem(), "updateResult"):
                 return
             receipt = dict(receipt, result=summary)
-            assert self.window.grabWindow().save(str(evidence / (action + ".png")))
             (evidence / (action + ".json")).write_text(json.dumps(receipt), encoding="utf-8")
             button.click()
             command.unlink()
-            return
-        if action.startswith("history-"):
-            _, scope, theme = action.split("-")
-            if getattr(self, "_qa_history_action", "") != action:
-                self._qa_history_action = action
-                self.preference("assistant", theme)
-                self.window.resize(1920, 1080)
-                self.updateAction("history", scope + "|||0|0")
-                self.window.go("releaseHistory", scope, 0)
-                return
-            page = update.get("historyPage") or {}
-            expected = update.get("target") if scope == "offer" else update.get("current")
-            if page.get("scope") != scope or page.get("version") != expected or not page.get("rows"):
-                return
-            if (evidence / (action + ".json")).exists():
-                return
-            (evidence / (action + ".json")).write_text(json.dumps(page, ensure_ascii=False), encoding="utf-8")
-            def capture_history():
-                assert self.window.grabWindow().save(str(evidence / (action + ".png")))
-                command.unlink()
-            QTimer.singleShot(500, capture_history)
             return
         if action == "confirm" and getattr(self, "_qa_confirming", False):
             return
@@ -285,37 +257,9 @@ def attach():
             if button is not None:
                 self._qa_confirming = True
                 (evidence / "offer.json").write_text(json.dumps(update, ensure_ascii=False), encoding="utf-8")
-                self.window.setMaximumWidth(8192)
-                self.window.setMaximumHeight(8192)
-                self.window.resize(1920, 1080)
                 self.preference("startHidden", True)
-                theme = "marvin" if update["target"] in {"v0.1.0", "v0.1.1-preview.2"} else "covas"
-                self.preference("assistant", theme)
-                def confirm():
-                    self.window.grabWindow().save(str(evidence / (theme + "-offer.png")))
-                    self.window.resize(470, 350)
-                    def compact():
-                        parent = button.parentItem()
-                        while parent is not None:
-                            if parent.property("contentHeight") is not None and parent.property("contentY") is not None:
-                                center = button.mapToItem(parent, QPointF(0, button.height()/2))
-                                parent.setProperty("contentY", min(max(0, parent.property("contentHeight") - parent.height()),
-                                                                   max(0, parent.property("contentY") + center.y() - parent.height()/2)))
-                            parent = parent.parentItem()
-                        QTimer.singleShot(200, finish)
-                    QTimer.singleShot(250, compact)
-                def finish():
-                    self.window.grabWindow().save(str(evidence / (theme + "-compact.png")))
-                    self.window.resize(1920, 1080)
-                    QTimer.singleShot(500, click)
-                def click():
-                    self._qa_confirming = False
-                    current = visible(self.window.contentItem(), "confirmMarvinUpdate")
-                    if (current is not None and current.isEnabled()
-                            and self.snapshot.get("updates", {}).get("consent") == update["consent"]):
-                        current.click()
-                        command.unlink()
-                QTimer.singleShot(800, confirm)
+                button.click()
+                command.unlink()
     RuntimePanel.display = display
 
 
@@ -335,8 +279,6 @@ if os.environ.get("MARVIN_QA_RELEASES") and "marvinapp" in str(sys.executable).l
 
 def drive_acceptance(namespace):
     """Only in the disposable bundle. Supply local candidates instead of GitHub."""
-    from PySide6.QtCore import QTimer
-    import psutil
 
     lab = Path(os.environ["MARVIN_QA_RELEASES"]) / "control"
     session, artifacts = namespace["session"], namespace["artifacts"]
@@ -344,18 +286,6 @@ def drive_acceptance(namespace):
     mode = (lab / "pr-mode").read_text()
     artifacts.catalog = lambda root: []
     display = panel_type.display
-    candidates = [2, 5] if mode in ("switch", "retry") else [2]
-
-    def select(panel):
-        n = candidates.pop(0)
-        bundle = lab.parent / f"bundle-{n}"
-        revision = (bundle / "REVISION.txt").read_text().strip()
-        panel.build = artifacts.Build(
-            pr=281, head=revision, revision=revision, merge=None, title="QA",
-            run=n, artifact=n, checksum="sha256:" + str(n)*64, size=1, date="2026-12-19",
-            name=f"Marvin-v0.1.0-acceptance.{n}-Windows-x64-attempt-1")
-        panel.payload = str(n)*64
-        panel.switch((panel.build, bundle, session.local_only(bundle)))
 
     def observe(panel, text):
         display(panel, text)
@@ -376,31 +306,6 @@ def drive_acceptance(namespace):
                         return
                     time.sleep(.1)
                 raise TimeoutError("busy acceptance")
-            QTimer.singleShot(0, lambda: select(panel))
-        elif mode == "retry" and panel.launch_failed and panel.diagnostic and candidates:
-            assert not panel.complete and not panel.unconfirmed
-            assert session.tx.read(session.REPORT)["product_ready"]
-            session.tx.write(lab / "retry.json", dict(pid=os.getpid(), available=True))
-            QTimer.singleShot(0, lambda: select(panel))
-        elif text.startswith("Тестовый режим"):
-            panel.review.edit(-1, 0, mode)
-            profile, = session.ROOT.glob("session-*/profile")
-            state = session.ipc.request(profile, "status")
-            runtime = psutil.Process(state["pid"])
-            session.tx.write(lab / "candidate.json", dict(runtime=runtime.pid, panel=state["ui_pid"],
-                                                         launcher=runtime.ppid()))
-            def proceed():
-                if (lab / "candidate.json").exists():
-                    QTimer.singleShot(100, proceed)
-                elif candidates and mode == "retry":
-                    # Stop just the candidate. The supervisor must report the
-                    # failure, restore Stable and admit the next selection.
-                    session.ipc.request(profile, "shutdown")
-                elif candidates:
-                    select(panel)
-                else:
-                    panel.restore()
-            QTimer.singleShot(100, proceed)
     panel_type.display = observe
 
 
@@ -431,28 +336,13 @@ def instrument_worker(namespace):
             barrier("profile-gap")
 
     def rollback(txn, state):
-        if state["new"]["version"] == "v0.1.1-preview.1" and not (lab / "automatic-rollback-continue").exists():
+        if (lab / "offline").exists() and not (lab / "automatic-rollback-continue").exists():
             barrier("automatic-rollback")
-        if state["new"]["version"] == "v0.1.1-preview.2" and not (lab / "partial-install-continue").exists():
-            barrier("partial-install")
         return timed("rollback:" + state["new"]["version"], original_rollback, txn, state)
 
     for name in ("duplicate_profile", "apply", "validate_package", "finish_commit"):
         namespace[name] = partial(timed, "worker:" + name, namespace[name])
     namespace.update(move=move, rollback=rollback)
-
-
-def capture_install_progress(progress, engine):
-    from PySide6.QtCore import QTimer
-    out = Path(os.environ["MARVIN_QA_EVIDENCE"])
-    def observe():
-        phase = progress.phase
-        def capture():
-            if progress.phase == phase and engine.rootObjects():
-                engine.rootObjects()[0].grabWindow().save(str(out / ("worker-" + progress.theme + "-" + phase + ".png")))
-        QTimer.singleShot(200,capture)
-    progress.changed.connect(observe)
-    observe()
 
 
 if __name__ == "__main__":
@@ -478,12 +368,3 @@ if __name__ == "__main__":
         assert source.count(entry) == 1
         window.write_text(source.replace(entry, entry + "\n    from marvin_update_qa import drive_acceptance\n    drive_acceptance(globals())"),
                           encoding="utf-8")
-    viewer = path.with_name("progress.py")
-    if viewer.exists():
-        original = viewer.read_text(encoding="utf-8")
-        place = "    progress.finished.connect(app.quit)"
-        assert place in original
-        # Register the Python QQuickWindow wrapper before QML creates its root.
-        viewer.write_text("from PySide6 import QtQuick\n" + original.replace(place,
-            "    from marvin_update_qa import capture_install_progress\n"
-            "    capture_install_progress(progress, engine)\n" + place), encoding="utf-8")

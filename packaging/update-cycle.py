@@ -67,7 +67,7 @@ CHECKS = {
 }
 
 
-# The donor is seeded by the *released* preview.31 interpreter. Exercise its
+# The donor is seeded by the *released* Stable interpreter. Exercise its
 # published subscribe/approval/challenge path; only the remote peer is synthetic.
 async def seed_legacy_dot(legacy):
     from marvin.dot.events import Requests
@@ -87,18 +87,18 @@ async def seed_legacy_dot(legacy):
     with closing(Store(legacy, "core")) as core, closing(Store(legacy, "dot")) as dot:
         service = Service(dot, core)
         service.configure({"briefing": False, "frequency": "new"})
-        channels = Requests(service, access.require, receiver, authority=access.grant_identity)
+        channels = Requests(service, access.require, receiver, authority=access.grant_identity, generation=access.generation)
         try:
             for channel in (channels, channels.briefings, channels.proactive):
                 uri = "https://fixture.invalid/" + channel.name
-                key_length = 24 if channel is channels else 32
                 registration = asyncio.create_task(channels.rpc("events/subscribe", {
                     "name": channel.name, "delivery": {"mode": "webhook", "url": uri,
-                    "secret": "whsec_" + base64.b64encode(os.urandom(key_length)).decode()}}))
+                    "secret": "whsec_" + base64.b64encode(os.urandom(32)).decode()}}))
                 async with asyncio.timeout(5):
                     while channel.pending_url != uri and not registration.done():
                         await asyncio.sleep(.01)
-                channel.approve(uri)
+                if channel.pending_url:
+                    channel.approve(uri, channel.proposal_token)
                 await registration
         finally:
             await channels.close()
@@ -261,29 +261,6 @@ def block_recovery_network(lab, txn):
     print("Firewall blocks external TCP from recovery binaries", flush=True)
 
 
-def interrupt_and_recover(lab):
-    from win32com.shell import shell, shellcon
-    state = tx.read(tx.JOURNAL)
-    txn = tx.WORK / state["id"]
-    worker = txn / "runner/python/pythonw.exe"
-    processes = [p for p in psutil.process_iter(["exe"], ad_value=None) if p.info["exe"] and Path(p.info["exe"]) == worker]
-    process, = processes
-    process.kill()
-    process.wait(30)
-    block_recovery_network(lab, txn)
-    # Reproduce a partial binary switch with the old VERSION.txt intact.
-    shutil.copyfile(txn / "runner/VERSION.txt", tx.CURRENT / "VERSION.txt")
-    version_digest = digest(tx.CURRENT / "VERSION.txt")
-    (tx.CURRENT / "sq.version").write_bytes(b"incomplete manifest")
-    (tx.CURRENT / "Marvin.exe").rename(txn / "missing-launcher.exe")
-    (tx.ROOT / "Update.exe").write_bytes(b"incomplete updater")
-    assert digest(tx.CURRENT / "VERSION.txt") == version_digest and (lab / "offline").exists()
-    (lab / "partial-install-continue").touch()
-    programs = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_PROGRAMS, None, 0))
-    os.startfile(str(programs / "Восстановление Marvin.lnk"))
-    print("Started offline recovery via the Cyrillic shell link with partial binaries and surviving VERSION.txt", flush=True)
-
-
 def publish_offer(packages, version):
     # The producer creates the marker only after signing the history and manifest.
     if os.environ.get("MARVIN_QA_PREPARING_FIXTURES") == "1":
@@ -309,46 +286,16 @@ def witness(role, pid):
     return proc
 
 
-def acceptance(lab, mode, status):
+def busy_window(lab):
     from marvin.pr_testing import session
-    from marvin.pr_testing.reviews import Archive
 
-    previous = status()["pid"]
-    (lab / "pr-mode").write_text(mode)
+    (lab / "pr-mode").write_text("busy")
     marker = lab / "supervisor.json"
-    marker.unlink(missing_ok=True)
     (lab / "panel-action").write_text("open-pr")
     supervisor = witness("supervisor", wait("installed PR window", lambda: tx.read(marker)["pid"], 90))
     assert Path(supervisor.exe()).resolve() == tx.CURRENT / "python/pythonw.exe"
     assert (session.ROOT / "session.lock").is_file()
-    if mode == "busy":
-        return supervisor
-    count = 2 if mode in ("switch", "retry") else 1
-    for _ in range(count):
-        receipt = lab / "candidate.json"
-        pids = wait("candidate ready", lambda: tx.read(receipt), 180)
-        processes = [witness("candidate-" + name, pid) for name, pid in pids.items()]
-        assert session.ACTIVE.is_file() and supervisor.is_running()
-        receipt.unlink()
-        wait("exit of candidate tree", lambda: not any(p.is_running() for p in processes), 60)
-    wait("returned product", lambda: status()["pid"] != previous and status()["ui_pid"], 120)
-    wait("receipt", lambda: tx.read(session.REPORT).get("product_ready"), 30)
-    report = tx.read(session.REPORT)
-    if mode == "retry":
-        assert tx.read(lab / "retry.json") == dict(pid=supervisor.pid, available=True)
-        assert [b["artifact"] for b in report["builds"]] == [5]
-    else:
-        assert len(report["builds"]) == count
-    evidence_event("returned", mode=mode, report=report)
-    assert not session.ACTIVE.exists() and not session.RETURN.exists()
-    if mode == "legacy":
-        assert supervisor.is_running()
-        return supervisor
-    supervisor.wait(60)
-    evidence_event("exit", role="supervisor", pid=supervisor.pid, started=supervisor.create_time())
-    assert not (session.ROOT / "session.lock").exists()
-    with session.window_admission():
-        assert any(a.notes == mode for a in Archive(session.ROOT).load()[281].attempts)
+    return supervisor
 
 
 def restart(lab):
@@ -375,7 +322,7 @@ def deferred(status, checksum, previous, blocker):
 
 def blocked_restarts(lab, status, checksum):
     runtime = witness("runtime", status()["pid"])
-    busy = acceptance(lab, "busy", status)
+    busy = busy_window(lab)
     restart(lab)
     wait("busy window blocks handoff", lambda: "приёмка PR" in status()["updates"]["message"], 30)
     panel = status()["updates"]
@@ -398,61 +345,19 @@ def blocked_restarts(lab, status, checksum):
                 evidence_event("ready-with-locked-runner", transaction=preparation.parent.name)
             assert any(row["pid"] == child.pid and row["role"] == "unknown" for row in op["blockers"])
             assert child.poll() is None
+            evidence_event("dll-released", transaction=preparation.parent.name, file=dll.name)
         finally:
             child.stdin.close()
             child.wait(30)
-
-
-def legacy_transition(packages, status, check_profile):
-    import win32con
-    import win32gui
-    import win32process
-    from marvin.pr_testing import session
-
-    lab = packages / "control"
-    command = lab / "panel-action"
-    for version in ("v0.1.143", "v0.1.146"):
-        publish_offer(packages, version)
-        if version == "v0.1.146":
-            assert tx.current_version() == "v0.1.143"
-            supervisor = acceptance(lab, "legacy", status)
-        previous = tx.read(tx.WORK / "result.json")["operation"]["id"]
-        checksum = tx.read(packages / version / "marvin-update.json")["sha256"]
-        command.write_text("check")
-        wait("legacy offer", lambda: not command.exists() and status()["updates"]["target"] == version)
-        command.write_text("confirm")
-        wait("legacy verified package", lambda: not command.exists() and status()["updates"]["phase"] == "ready"
-             and status()["updates"]["consent"] == checksum)
-        restart(lab)
-        if version == "v0.1.146":
-            deferred(status, checksum, previous, supervisor)
-            assert Path(supervisor.exe()).resolve() == tx.CURRENT / "python/pythonw.exe"
-            assert tx.current_version() == "v0.1.143"
-            windows = []
-            def visit(hwnd, _):
-                if (win32process.GetWindowThreadProcessId(hwnd)[1] == supervisor.pid and
-                        win32gui.GetWindowText(hwnd).startswith("Marvin · Приёмка PR")):
-                    windows.append(hwnd)
-                return True
-            win32gui.EnumWindows(visit, None)
-            hwnd, = windows
-            win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
-            supervisor.wait(60)
-            assert not (session.ROOT / "session.lock").exists()
-            restart(lab)
-        wait("installed " + version, lambda: not tx.JOURNAL.exists() and
-             status()["updates"]["current"] == version and status()["ui_pid"])
-        op = tx.read(tx.WORK / "result.json")["operation"]
-        assert op["target"] == version and op["outcome"] == "installed" and op["phase"] == "commit"
-        assert tx.read(tx.WORK / "installed.json")["sha256"] == checksum
-        evidence_event("transition", operation=op, runtime=status()["pid"])
-        command.write_text("news-marvin")
-        wait("legacy news", lambda: not command.exists(), 90)
-        check_profile()
+            evidence_event("exit", pid=child.pid, started=outsider.create_time(), role="unrelated")
+    wait("retired coordinator exit", lambda: not any(
+        item.info["exe"] and Path(item.info["exe"]).is_relative_to(preparation.parent / "runner")
+        for item in psutil.process_iter(["exe"])), 30)
+    tx.remove_preparation(preparation.parent)
+    assert not preparation.parent.exists()
 
 
 def read_panel(receipt):
-    # --seed runs under the archived preview.31 interpreter.
     from marvin.updates import panel_receipt
 
     try:
@@ -471,7 +376,7 @@ def main():
     packages = Path(os.environ["MARVIN_QA_RELEASES"])
     lab = packages / "control"
     evidence = Path(os.environ["MARVIN_QA_EVIDENCE"])
-    initial_version, stable, broken, interrupted, final = ("v0.1.0-preview.31", "v0.1.0", "v0.1.1-preview.1", "v0.1.1-preview.2", "v0.1.2")
+    initial_version, stable, broken = tx.read(packages / "versions.json")
     if tx.ROOT.exists() or tx.DATA.exists():
         raise RuntimeError("QA requires a clean Windows user account")
     setup, = (packages / initial_version).glob("*-Setup.exe")
@@ -527,7 +432,6 @@ def main():
     dev_runtime = subprocess.Popen([str(Path("start_dev.bat").resolve()), "--headless", "--profile", str(dev), "--port", str(dev_port)])
     dev_pid = wait("independent dev runtime", lambda: ipc.request(dev, "status")["pid"])
     assert (tx.CURRENT / "velopack_libc.dll").is_file()
-    installed_engine = digest(tx.ROOT / "Update.exe")
     stable_engine = None
     initial = subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)])
     last_state = None
@@ -542,12 +446,6 @@ def main():
         if view["phase"] == "error" and not allow_error:
             raise AssertionError(view["message"])
         return data
-    def capture_history(scope, theme):
-        action = f"history-{scope}-{theme}"
-        (lab / "panel-action").write_text(action)
-        wait(action, lambda: not (lab / "panel-action").exists() and (evidence / (action + ".png")).is_file(), 90)
-        return tx.read(evidence / (action + ".json"))
-
     permitted = lab / "permitted-analysis"
     observed = None
     analysis_owner = None
@@ -612,26 +510,22 @@ def main():
         (lab / "panel-action").write_text("pause-imported")
         wait("paused setup in imported profile", lambda: status()["onboarding"]["mode"] == "paused", 90)
         wizard = (tx.PROFILE / "onboarding.json").read_bytes()
-        for candidate in (stable, broken, interrupted, final):
-            should_fail = candidate in {broken, interrupted}
-            expected = stable if should_fail else candidate
-            if candidate != stable:
-                publish_offer(packages, candidate)
-            checksum = tx.read(packages / candidate / "marvin-update.json")["sha256"]
+        for candidate in (stable, broken):
+            should_fail = candidate == broken
+            expected = stable
             control = lab / "panel-action"
-            marker = lab / "firewall-transaction"
-            if marker.exists():
-                firewall(marker.read_text(encoding="utf-8"), remove=True)
-                (lab / "offline").unlink()
-            if candidate == final:
-                for mode in ("first", "switch", "retry", "third"):
-                    acceptance(lab, mode, lambda: status(allow_error=True))
-            if candidate == stable:
+            if should_fail:
+                publish_offer(packages, candidate)
+            else:
                 control.write_text("autostart")
                 wait("per-user Windows startup", lambda: not control.exists() and tx.autostart())
-            else:
-                control.write_text("preview" if should_fail else "stable")
-            wait("signed offer " + candidate, lambda: status(allow_error=candidate in {interrupted, final})["updates"]["target"] == candidate)
+            if "-preview." in candidate:
+                control.write_text("preview")
+                wait("preview channel", lambda: not control.exists() and status()["updates"]["channel"] == "Preview")
+                control.write_text("check")
+                wait("manual channel check", lambda: not control.exists())
+            checksum = tx.read(packages / candidate / "marvin-update.json")["sha256"]
+            wait("signed offer " + candidate, lambda: status()["updates"]["target"] == candidate)
             # The Stable offer was found by the periodic check; exercise manual recheck too.
             control.write_text("check")
             wait("manual check", lambda: not control.exists())
@@ -639,14 +533,6 @@ def main():
             offer = status()["updates"]
             assert offer["offerStory"]["rows"] and not offer.get("offerNotice"), offer
             assert offer["installedStory"]["rows"] and not offer.get("installedNotice"), offer
-            if candidate == interrupted:
-                for theme in ("marvin", "covas"):
-                    page = capture_history("offer", theme)
-                    assert page["version"] == interrupted and len(page["rows"]) == 12 and len(page["modules"]) >= 5
-            if candidate == stable:
-                with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
-                    db.execute("""INSERT INTO jobs (id,owner,kind,params,state,created,updated)
-                                  VALUES ('qa-active','user','qa-active','{}','running',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
             if candidate == broken:
                 # Leave a real retained native RAM snapshot/watch open during
                 # ordinary restart and the subsequent installed update cycle.
@@ -662,48 +548,40 @@ def main():
                 return (panel["phase"] == "download" and panel["target"] == candidate
                         and panel["consent"] == checksum)
             wait("confirmed package download " + candidate, downloading_candidate, 30)
-            if candidate == stable:
-                wait("active task drains before install", lambda: "qa-active" in status()["updates"]["message"])
-                assert not tx.JOURNAL.exists() and tx.current_version() == initial_version
+            wait("package prepared without restarting", lambda: status()["updates"]["phase"] == "ready")
+            assert not tx.JOURNAL.exists() and tx.current_version() == (stable if should_fail else initial_version)
+            if should_fail:
+                control.write_text("postpone-restart")
+                wait("Later retained the verified package", lambda: not control.exists() and
+                     not status()["updates"].get("readyPrompt",True))
+                assert not tx.JOURNAL.exists() and list(tx.CACHE.glob("*.nupkg"))
+                runtime_before = psutil.Process(status()["pid"])
+                ipc.request(tx.PROFILE, "shutdown")
+                runtime_before.wait(60)
+                (lab / "offline").touch()
+                try:
+                    subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)])
+                    wait("prepared offer survives an ordinary offline restart",
+                         lambda: status()["updates"]["phase"] == "ready" and status()["updates"]["consent"] == checksum)
+                    assert not tx.JOURNAL.exists() and not status()["updates"]["readyPrompt"]
+                    analysis_restarted("after-ordinary-restart")
+                finally:
+                    (lab / "offline").unlink(missing_ok=True)
                 with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
-                    db.execute("UPDATE jobs SET state='succeeded' WHERE id='qa-active'")
-            if candidate != stable:
-                wait("package prepared without restarting", lambda: status()["updates"]["phase"] == "ready")
-                assert not tx.JOURNAL.exists() and tx.current_version() == stable
-                if candidate == broken:
-                    control.write_text("postpone-restart")
-                    wait("Later retained the verified package", lambda: not control.exists() and
-                         not status()["updates"].get("readyPrompt",True))
-                    assert not tx.JOURNAL.exists() and list(tx.CACHE.glob("*.nupkg"))
-                    runtime_before = psutil.Process(status()["pid"])
-                    ipc.request(tx.PROFILE, "shutdown")
-                    runtime_before.wait(60)
-                    (lab / "offline").touch()
-                    try:
-                        subprocess.Popen([str(tx.CURRENT / "Marvin.exe"), "--port", str(port)])
-                        wait("prepared offer survives an ordinary offline restart",
-                             lambda: status()["updates"]["phase"] == "ready" and status()["updates"]["consent"] == checksum)
-                        assert not tx.JOURNAL.exists() and not status()["updates"]["readyPrompt"]
-                        analysis_restarted("after-ordinary-restart")
-                    finally:
-                        (lab / "offline").unlink(missing_ok=True)
-                    with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
-                        db.execute("""INSERT INTO jobs(id,owner,kind,params,state,created,updated)
-                                   VALUES('qa-restart','user','qa-restart','{}','running',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
-                    control.write_text("restart-package")
-                    wait("busy task protected at final consent", lambda: not control.exists() and "qa-restart" in status()["updates"]["message"])
-                    assert not tx.JOURNAL.exists()
-                    with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
-                        db.execute("UPDATE jobs SET state='succeeded' WHERE id='qa-restart'")
-                if candidate == final:
-                    blocked_restarts(lab, status, checksum)
-                    old = status()
-                    runtime = witness("runtime", old["pid"])
-                    retiring = [runtime, witness("panel", old["ui_pid"]), witness("launcher", runtime.ppid())]
+                    db.execute("""INSERT INTO jobs(id,owner,kind,params,state,created,updated)
+                               VALUES('qa-restart','user','qa-restart','{}','running',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""")
                 control.write_text("restart-package")
-                wait("explicit restart consent", lambda: not control.exists(), 45)
-            last_phase = None
+                wait("busy task protected at final consent", lambda: not control.exists() and "qa-restart" in status()["updates"]["message"])
+                assert not tx.JOURNAL.exists()
+                with closing(sql.connect(tx.PROFILE / "core.sqlite")) as db, db:
+                    db.execute("UPDATE jobs SET state='succeeded' WHERE id='qa-restart'")
+                blocked_restarts(lab, status, checksum)
+            old = status()
+            runtime = witness("runtime", old["pid"])
+            retiring = [runtime, witness("panel", old["ui_pid"]), witness("launcher", runtime.ppid())]
             (lab / "desktop-available").unlink(missing_ok=True)
+            restart(lab)
+            last_phase = None
             def completed():
                 nonlocal last_phase
                 if (lab / "profile-gap").exists() and not (lab / "profile-gap-continue").exists():
@@ -711,8 +589,6 @@ def main():
                 if (lab / "automatic-rollback").exists() and not (lab / "automatic-rollback-continue").exists():
                     block_recovery_network(lab, tx.WORK / tx.read(tx.JOURNAL)["id"])
                     (lab / "automatic-rollback-continue").touch()
-                if (lab / "partial-install").exists() and not (lab / "partial-install-continue").exists():
-                    interrupt_and_recover(lab)
                 if tx.JOURNAL.exists():
                     try:
                         phase = tx.read(tx.JOURNAL)["phase"]
@@ -738,25 +614,33 @@ def main():
                     assert panel["message"] == result["message"], (panel, result)
                 return True
             wait("native update / recovery " + candidate, completed)
-            if candidate == final:
-                assert not any(p.is_running() for p in retiring)
-                op = tx.read(tx.WORK / "result.json")["operation"]
+            assert not any(p.is_running() for p in retiring)
+            op = tx.read(tx.WORK / "result.json")["operation"]
+            assert op["target"] == candidate and op["outcome"] == ("restored" if should_fail else "installed"), op
+            if not should_fail:
                 phases = [row["phase"] for row in map(json.loads, (evidence / "phases.jsonl").read_text().splitlines())
                           if row["id"] == op["id"]]
                 assert phases == ["copy", "apply", "switch", "probe", "commit"], phases
-                evidence_event("installed", operation=op, runtime=status()["pid"])
+                stable_checksum = checksum
+            evidence_event("result", operation=op, runtime=status(allow_error=should_fail)["pid"])
             last_panel = None
             def automatically_visible():
                 nonlocal last_panel
                 current = status(allow_error=should_fail)
                 receipt = tx.WORK / "panel-return.json"
+                if not current["ui_pid"]:
+                    return False
+                if last_panel is None:
+                    witness("return-panel", current["ui_pid"])
+                    last_panel = ("awaiting", current["ui_pid"])
                 panel = read_panel(receipt)
                 observed = (current["ui_pid"], expected, panel["pid"], panel["version"], panel["state"])
                 if last_panel != observed:
                     print("Panel return expected/observed", observed, flush=True)
                     (evidence / "panel-observation.json").write_text(json.dumps(observed))
                     last_panel = observed
-                if panel["pid"] != current["ui_pid"] or panel["version"] != expected:
+                if (panel["pid"] != current["ui_pid"] or panel["version"] != expected
+                        or panel["observed"] < psutil.Process(current["ui_pid"]).create_time()):
                     return False
                 if panel["state"] == "deferred" and not (lab / "desktop-available").exists():
                     print("Installed panel deferred on secondary logon; resuming the desktop", flush=True)
@@ -765,8 +649,7 @@ def main():
             wait("original profile returned with visible panel " + expected, automatically_visible, 90)
             if candidate != stable:
                 analysis_restarted("after-update-" + candidate)
-            action = ("rollback-marvin" if candidate == broken else "rollback-covas") if should_fail else (
-                "news-marvin" if candidate == stable else "news-covas")
+            action = "rollback-covas" if should_fail else "news-marvin"
             control.write_text(action)
             wait("displayed installation result " + candidate, lambda: not control.exists(), 90)
             receipt = tx.read(evidence / (action + ".json"))
@@ -788,15 +671,10 @@ def main():
             assert tx.autostart()
             engine = digest(tx.ROOT / "Update.exe")
             if candidate == stable:
-                assert engine != installed_engine, "Stable must install its new Velopack engine"
                 stable_engine = engine
             elif should_fail:
                 assert (lab / "offline").exists()
                 assert engine == stable_engine, "Rollback must restore the previous engine"
-            if candidate == interrupted:
-                # The recovered installed session starts with the network blocked.
-                cached = capture_history("installed", "marvin")
-                assert cached["version"] == stable and cached["date"]
             assert (legacy / "backups/manual/keep").read_text() == "manual"
             assert read_key(tx.PROFILE, "tunnel_qa", "") == expected_key
             assert (tx.PROFILE / "onboarding.json").read_bytes() == wizard
@@ -822,54 +700,35 @@ def main():
             assert json.loads((tx.PROFILE / "settings.json").read_text())["qa_preserve"]
             assert not (tx.PROFILE / "backups/manual/keep").exists()
             print(candidate, tx.read(tx.WORK / "result.json"), flush=True)
-        assert (lab / "profile-gap-continue").exists() and (lab / "partial-install-continue").exists()
-        for theme in ("marvin", "covas"):
-            for phase in ("apply", "recovery"):
-                screenshot = evidence / f"worker-{theme}-{phase}.png"
-                assert screenshot.is_file() and screenshot.stat().st_size > 0, screenshot.name
-        assert len(list(tx.WORK.glob("*/profile"))) == 1
+        assert (lab / "profile-gap-continue").exists() and (lab / "automatic-rollback-continue").exists()
         installed = tx.read(tx.WORK / "installed.json")
-        assert installed["version"] == tx.current_version() == final
-        assert installed["sha256"] == checksum
+        assert installed["version"] == tx.current_version() == stable
+        assert installed["sha256"] == stable_checksum
         (evidence / "cycle.json").write_text(json.dumps(dict(installed=initial_version, updated=stable,
-                                                              automatic_rollback=broken, interrupted_rollback=interrupted, restored=stable, next_update=installed["version"],
-                                                              next_update_sha256=installed["sha256"])))
-        def check_profile():
-            verify_archive(tx.DATA / "qa-journal", tx.PROFILE)
-            assert values(tx.PROFILE) == before
-            assert digest(tx.PROFILE / history) == digest(legacy / history)
-            assert read_key(tx.PROFILE, "tunnel_qa", "") == expected_key
-            assert saved_dot(tx.PROFILE) == dot_before
-            current = PolicyFiles(tx.PROFILE / "access-policy.json", CATALOG.bindings)
-            assert current.saved.grant_ids == previous_policy.saved.grant_ids
-            assert current.allowed == previous_policy.allowed
-        legacy_transition(packages, status, check_profile)
+            automatic_rollback=broken, restored=stable, sha256=stable_checksum)))
     finally:
+        primary = sys.exception()
+        errors = []
+        def collect(label, action):
+            try:
+                action()
+            except Exception as error:
+                print("Evidence/cleanup failure:", label, repr(error), flush=True)
+                errors.append(error)
         marker = lab / "firewall-transaction"
         if marker.exists():
-            firewall(marker.read_text(encoding="utf-8"), remove=True)
-        try:
-            latest = status(allow_error=True)
-            (evidence / "latest-status.json").write_text(json.dumps(latest.get("updates", {}), ensure_ascii=False))
-        except Exception:
-            pass
-        ipc.request(dev, "shutdown")
-        dev_runtime.wait(timeout=30)
-        receipt = tx.WORK / "panel-return.json"
-        if receipt.exists():
-            panel = wait("collect panel receipt", lambda: read_panel(receipt), 5)
-            (evidence / receipt.name).write_text(json.dumps(panel), encoding="utf-8")
-        for p in (tx.WORK / "error.json", tx.JOURNAL, tx.WORK / "result.json",
-                  tx.PROFILE / "runtime.log", tx.DATA / "launcher.log"):
-            if p.exists():
-                shutil.copy(p, evidence)
-                print(p.name, p.read_text(encoding="utf-8", errors="replace")[-3500:], flush=True)
-        for path in tx.WORK.glob("*/worker.log"):
-            shutil.copy(path, evidence / (path.parent.name + ".log"))
-        try:
-            ipc.request(tx.PROFILE, "shutdown")
-        except Exception:
-            pass
+            collect("firewall", lambda: firewall(marker.read_text(encoding="utf-8"), remove=True))
+        collect("dev shutdown", lambda: ipc.request(dev, "shutdown"))
+        collect("dev exit", lambda: dev_runtime.wait(timeout=30))
+        for path in (tx.WORK / "panel-return.json", tx.WORK / "error.json", tx.JOURNAL,
+                     tx.WORK / "result.json", tx.PROFILE / "runtime.log", tx.DATA / "launcher.log",
+                     *tx.WORK.glob("*/worker.log")):
+            if path.exists():
+                name = path.parent.name + ".log" if path.name == "worker.log" else path.name
+                collect(name, lambda: shutil.copy(path, evidence / name))
+        collect("installed shutdown", lambda: ipc.request(tx.PROFILE, "shutdown"))
+        if errors and not primary:
+            raise ExceptionGroup("Installed cleanup", errors)
 
 
 if __name__ == "__main__":

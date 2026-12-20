@@ -107,11 +107,11 @@ class ReleaseGate(unittest.TestCase):
         self.step["name"] = f"Full PR 23 {self.head} {self.merge} {self.tree} run 42/2"
         self.assertEqual(self.mode(), "full")
 
-    def test_gate_requires_full_matrix_and_both_clients(self):
+    def test_gate_requires_both_platforms_and_installed_checks(self):
         plan = pr_scope.plan([])
-        scope = dict(plan=json.dumps(plan), clients='["0.0.13","0.0.21"]')
+        scope = dict(plan=json.dumps(plan))
         self.assertTrue(gate.full_profile(scope))
-        self.assertFalse(gate.full_profile(scope | dict(clients='["0.0.21"]')))
+        self.assertFalse(gate.full_profile(dict(plan=json.dumps(plan | dict(platforms=["windows-latest"])))))
         self.assertFalse(gate.full_profile(scope | dict(plan=json.dumps(plan | dict(system=False)))))
         needs = {job: {"result": "success"} for job in gate.expected_jobs(plan)}
         needs["scope"]["outputs"] = scope
