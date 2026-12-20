@@ -21,22 +21,17 @@ def visual_code(png):
     return decode(raw, image.width, image.height, image.width * 3)
 
 
-def prepare_game(profile, saves, binary):
+def prepare_game(profile, binary):
     """Provision a disposable game before the Runtime and its observers start."""
-    from contextlib import closing
     from test_gaming import synthetic
-    from marvin.core.storage import Store
     from marvin.gaming.profiles import load
-    from marvin.gaming.repository import Repository
 
     profiles = profile / "gaming-profiles"
     profiles.mkdir()
     spec = synthetic() | {"binaries": [binary]}
     (profiles / "synthetic.json").write_text(json.dumps(spec), encoding="utf-8")
     games, errors = load(profiles)
-    assert not errors, errors
-    with closing(Store(profile, "gaming")) as store:
-        Repository(store).allow(games["synthetic"], str(saves))
+    assert not errors and "synthetic" in games, errors
 
 
 def dot_peer(port):
@@ -350,15 +345,21 @@ def run(panel, out, spin, wait, call, remote, click):
 
     from marvin.core import ipc
     saves = Path(os.environ["MARVIN_FIXTURE_SAVES"])
+
+    def gaming(action, **fields):
+        return ipc.request(panel.profile, "gaming", panel_token=panel.token, action=action, **fields)
+
+    source = gaming("allow", folder=str(saves), game_id="synthetic")["source_id"]
     amount = 100 + secrets.randbelow(900)
     (saves / "file.garden").write_text(
         '<garden><meta><version>7</version></meta><beds>'
         f'<bed plant="corn"><tons>{amount}</tons></bed></beds></garden>')
+    gaming("refresh", source_id=source)
+
     # Wait for the ordinary Jobs import via authenticated local IPC. No remote
     # access to the source is necessary for preparing the test.
     def imported():
-        data = ipc.request(panel.profile, "gaming", panel_token=panel.token,
-                           action="read", game_id="synthetic")
+        data = gaming("read", game_id="synthetic", source_id=source)
         return data.get("latest_snapshot") and data["freshness"] == "latest_known"
 
     wait(imported)
@@ -419,6 +420,7 @@ def run(panel, out, spin, wait, call, remote, click):
             if index:
                 host.hide()
                 wait(lambda: not host.card.isVisible())
+    gaming("revoke", source_id=source)
     panel.grant("gaming_read", False)
     # A different window from the same PID covers every pixel of the selected one.
     cover = QWidget(
