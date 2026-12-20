@@ -220,7 +220,7 @@ ACCEPTANCE = ".github/workflows/r18-acceptance.yml"
 QUALIFIER = "portable / Acceptance Gate · PR Testing"
 CONTROLS = (GATE, PACKAGE, ACCEPTANCE, "ci/installed_candidate.py", "ci/analysis-test-account.ps1",
             "ci/candidate.py", "packaging", "src/marvin/pr_testing", "src/marvin/updates",
-            "src/marvin/_windows_launcher.py", ".gitattributes")
+            "src/marvin/ui/qml/PrTesting.qml", "src/marvin/_windows_launcher.py", ".gitattributes")
 
 
 def trusted_tree(pr, build):
@@ -239,11 +239,17 @@ def trusted_tree(pr, build):
     files = diff["files"]
     if not files or len(files) >= 300 or len(files) != pr["changed_files"]:
         raise ValueError("Incomplete diff")
+    protected = []
     for item in files:
-        for path in (item["filename"], item.get("previous_filename", "")):
-            if any(path == p or path.startswith(p + "/") for p in CONTROLS):
-                return None
-    return merge["tree"]["sha"]
+        name, previous = item["filename"], item.get("previous_filename", "")
+        if not name or (item.get("status") == "renamed" and not previous):
+            raise ValueError("Incomplete path")
+        if any(path == p or path.startswith(p + "/") for path in (name, previous) for p in CONTROLS):
+            if not re.fullmatch(SHA, item["sha"]) or item["status"] not in (
+                    "added", "modified", "removed", "renamed", "copied", "changed"):
+                raise ValueError("Incomplete protected change")
+            protected.append((item["status"], previous, name, item["sha"]))
+    return merge["tree"]["sha"], sorted(protected)
 
 
 def admission(pr, run, build, row, jobs, assets):
@@ -292,11 +298,24 @@ def admission(pr, run, build, row, jobs, assets):
                 or not producer["started_at"] <= asset["created_at"] <= producer["completed_at"]
                 or producer["completed_at"] > check["started_at"]):
             return "Архив просрочен или изменился"
-    tree = trusted_tree(pr, build)
-    if not tree:
-        return "Изменён механизм допуска. Нужна независимая проверка владельца"
+    tree, protected = trusted_tree(pr, build)
     if tree != match[3]:
         return "Изменилось дерево слияния"
+    if protected:
+        # Only expose an offer after every other gate passed. No decision in
+        # the catalogue, cached Build, PR body or acceptance history.
+        base = pr["base"]["sha"]
+        bound = [REPO, build.model_dump(), base, tree, protected, proof, check["id"]]
+        fingerprint = hashlib.sha256(json.dumps(bound, sort_keys=True).encode()).hexdigest()
+        paths = []
+        for status, old, new, _ in protected:
+            names = " → ".join(json.dumps(path, ensure_ascii=not path.isprintable())
+                               for path in (old, new) if path)
+            paths.append(f"{status}  {names}")
+        row["ownerReview"] = dict(fingerprint=fingerprint, paths="\n".join(paths),
+                                  artifact=str(build.artifact),
+                                  url=f"https://github.com/{REPO}/compare/{base}...{build.revision}")
+        return "Нужна независимая проверка защищённых изменений"
     return ""
 
 
@@ -502,12 +521,20 @@ def catalog(root):
     return rows
 
 
-def recheck(build):
+def recheck(build, approval=None):
     pr = github(f"pulls/{build.pr}")
     if pr["number"] != build.pr or not official(pr):
         raise SelectionChanged("Не удалось подтвердить источник PR. Обновите список.")
     current = selection(pr)
-    if not current["ready"] or Build.model_validate(current["build"]) != build:
+    review = current.get("ownerReview")
+    if approval is not None:
+        from .session import require_owner_panel
+        require_owner_panel()
+        if not review or approval != review["fingerprint"]:
+            raise SelectionChanged("Подтверждение утратило силу. Обновите список и заново сверьте изменения.")
+    elif not current["ready"]:
+        raise SelectionChanged("Готовность сборки не подтверждена. Обновите список.")
+    if Build.model_validate(current["build"]) != build:
         raise SelectionChanged("Сборка изменилась или её готовность не подтверждена. Обновите список.")
 
     return checklist.items(pr.get("body"))
