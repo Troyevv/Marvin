@@ -6,17 +6,16 @@ any installed profile, player log, game process, or external provider.
 """
 import asyncio
 import json
+import multiprocessing
 import os
 import secrets
-import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing, contextmanager
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
-from PySide6.QtCore import QMetaObject, QObject, Qt
+from PySide6.QtCore import QCoreApplication, QMetaObject, QObject, Qt
 from PySide6.QtTest import QTest
 
 from marvin import runtime
@@ -29,61 +28,91 @@ from marvin.edgpt.projections import advance, rebuild
 from test_game_projections import LOGIN
 
 
-@contextmanager
-def endpoint(panel, module, trace):
-    ready, stop = threading.Event(), threading.Event()
-    panel.token = secrets.token_hex(32)
-    windows = SimpleNamespace(panel_token=panel.token, is_alive=lambda: True)
+def runtime_process(directory, token, channel):
+    # Keep Qt's local-server dispatcher and the UI in different processes,
+    # just as in the application. This pipe controls only the fixture clock
+    # (ingest now, rebuild now). All UI requests still use the real endpoint.
+    app = QCoreApplication([])
+    with channel, closing(Store(directory, "edgpt")) as store:
+        module = EDGPT(store, None, directory / "Journal")
+        module.state, module.game_running, module.available = "running", True, True
+        module.collector = Collector(store, module.source.parent)
+        asyncio.run(serve(directory, token, module, channel))
+    app.quit()
+
+
+async def serve(directory, token, module, channel):
+    windows = SimpleNamespace(panel_token=token, is_alive=lambda: True)
     registry = SimpleNamespace(modules={"edgpt": module})
+    manager = runtime.Management(directory, None, windows, None, registry, None)
+    trace = []
 
-    async def serve():
-        manager = runtime.Management(panel.profile, None, windows, None, registry, None)
+    async def receive(cmd):
+        result = await manager.handle(cmd)
+        trace.append([cmd.op, getattr(cmd, "action", ""), result.get("revision")])
+        return result
 
-        async def receive(cmd):
-            result = await manager.handle(cmd)
-            trace.append([cmd.op, getattr(cmd, "action", ""), result.get("revision")])
-            return result
-
-        server = ipc.Server(panel.profile, receive)
-        server.start()
-        ready.set()
-        try:
-            await asyncio.to_thread(stop.wait)
-        finally:
-            await server.close()
-
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(asyncio.run, serve())
-        try:
-            if not ready.wait(5):
-                future.result(timeout=0)
-            yield
-        finally:
-            stop.set()
-            future.result(timeout=8)
+    server = ipc.Server(directory, receive)
+    server.start()
+    try:
+        channel.send("ready")
+        while True:
+            action = await asyncio.to_thread(channel.recv)
+            if action == "stop":
+                break
+            if action == "ingest":
+                while module.collector.tick(0):
+                    pass
+                while module.store.run(advance):
+                    pass
+            elif action == "rebuild":
+                rebuild(module.store)
+            else:
+                assert action == "trace"
+            channel.send(trace)
+    finally:
+        await server.close()
 
 
 def replay(panel, directory, theme, open_command):
     prepare_profile(directory)
-    with closing(Store(directory, "edgpt")) as store:
-        module = EDGPT(store, None, directory / "Journal")
-        module.state, module.game_running, module.available = "running", True, True
-        trace = []
-        with endpoint(panel, module, trace):
-            run(panel, module, theme, open_command, trace)
+    (directory / "Journal").mkdir()
+    panel.token = secrets.token_hex(32)
+    context = multiprocessing.get_context("spawn")
+    local, remote = context.Pipe()
+    worker = context.Process(target=runtime_process, args=(directory, panel.token, remote))
+    worker.start()
+    remote.close()
+    try:
+        assert local.poll(8) and local.recv() == "ready"
+        run(panel, local, theme, open_command)
+    finally:
+        if worker.is_alive():
+            local.send("stop")
+        local.close()
+        worker.join(5)
+        if worker.is_alive():
+            worker.terminate()
+            worker.join()
+        assert worker.exitcode == 0, worker.exitcode
+        worker.close()
 
 
-def run(panel, module, theme, open_command, trace):
+def run(panel, channel, theme, open_command):
     host = panel.flight_host
     command, hud = host.command, host.hud
-    root = module.source.parent
-    root.mkdir()
-    log = root / "Journal.plan.log"
+    log = panel.profile / "Journal" / "Journal.plan.log"
+    trace = []
+
+    def advance_fixture(action):
+        channel.send(action)
+        assert channel.poll(5), (action, trace[-4:])
+        trace[:] = channel.recv()
+
     source = Path(__file__).parent / "fixtures" / "edgpt" / "plan-visits.json"
     visits = [row for part in json.loads(source.read_text(encoding="utf-8")) for row in part["events"]]
     jumps = {row["StarSystem"]: row for row in visits if row["event"] == "FSDJump"}
     ports = [row for row in visits if row["event"] == "Docked"]
-    collector = module.collector = Collector(module.store, root)
     output = Path(os.environ.get("MARVIN_PLAN_EVIDENCE", str(panel.profile / "evidence"))) / theme
     output.mkdir(parents=True, exist_ok=True)
     evidence = dict(platform=panel.app.platformName(), theme=theme, public_events=len(visits), frames={}, ipc=trace)
@@ -107,6 +136,7 @@ def run(panel, module, theme, open_command, trace):
         shot = window.grabWindow()
         assert not shot.isNull() and shot.save(str(output / (label + ".png")))
         evidence["frames"][label] = [shot.width(), shot.height()]
+        (output / "replay.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
 
     def poll():
         previous = panel.gameplay.checked_ms
@@ -121,10 +151,7 @@ def run(panel, module, theme, open_command, trace):
             for i, record in enumerate(events):
                 stamp = now - timedelta(seconds=len(events) - i) if initial else now
                 print(json.dumps(dict(record, timestamp=stamp.isoformat())), file=file)
-        while collector.tick(0):
-            pass
-        while module.store.run(advance):
-            pass
+        advance_fixture("ingest")
         poll()
 
     def find(name):
@@ -196,11 +223,11 @@ def run(panel, module, theme, open_command, trace):
     click("confirmStation")
     until(lambda: panel.flight.ui["section"] == "navigation", "guidance")
     station = ports[0]
-    assert module.galaxy.guidance.target.market_id == str(station["MarketID"])
     assert not panel.station_panel.external
     click("flightCloseButton")
     route = [jumps[k] for k in ("Breggle", station["StarSystem"])]
     append(dict(event="NavRoute", Route=route))
+    assert panel.flight.snapshot["guidance"]["target"]["market_id"] == str(station["MarketID"])
     assert panel.flight.snapshot["guidance"]["status"] == "en_route"
     append(route[1])
     assert panel.flight.snapshot["guidance"]["status"] == "in_system"
@@ -234,7 +261,7 @@ def run(panel, module, theme, open_command, trace):
     click("planConfirm")
     until(lambda: plan_ready() and find("planConfirm").property("text") == "Проверить и продолжить", "pause")
     append(dict(event="MissionCompleted", MissionID=4102))
-    rebuild(module.store)
+    advance_fixture("rebuild")
     poll()
     assert not panel.flight.snapshot.get("plan_key")
     click("planConfirm")
@@ -244,5 +271,6 @@ def run(panel, module, theme, open_command, trace):
     assert [r["key"] for r in result["rows"] if r["status"] == "done"] == ["4101", "4102"]
     assert result["current"]["key"] == "4103"
     capture(command, "07-resume")
+    advance_fixture("trace")
     evidence.update(remaining=3, revision=result["revision"], first=result["current"]["key"])
     (output / "replay.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
