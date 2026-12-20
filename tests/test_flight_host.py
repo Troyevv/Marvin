@@ -215,7 +215,10 @@ def exercise(scenario, profile, directory):
         assert not command.flags() & Qt.WindowType.WindowDoesNotAcceptFocus
         value = flight_snapshot()
 
-        if scenario == "compact":
+        if scenario == "plan":
+            from plan_replay import replay
+            replay(panel, directory, profile, open_by_toggle)
+        elif scenario == "compact":
             value.update(route=None, primary=None)
             desktop.held = True
             feed(value)

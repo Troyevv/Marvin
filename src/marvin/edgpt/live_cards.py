@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from math import ceil
 from dataclasses import asdict, dataclass, field
 from typing import Literal
 
@@ -55,6 +56,11 @@ def number(value, suffix=""):
     if type(value) not in (int, float):
         return "—"
     return f"{value:,.2f}".rstrip("0").rstrip(".").replace(",", " ") + suffix
+
+
+def remaining(end, now):
+    minutes, seconds = divmod(max(0, ceil(end - now)), 60)
+    return f"{minutes:02d}:{seconds:02d}"
 
 
 def fact(name, value):

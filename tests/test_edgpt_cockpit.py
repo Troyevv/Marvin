@@ -20,7 +20,7 @@ from marvin.ui.gameplay import Gameplay
 from marvin.ui.preferences import Preferences
 
 
-class Flight(unittest.TestCase):
+class FlightFixture(unittest.TestCase):
     def setUp(self):
         path = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.store = Store(path, "edgpt")
@@ -93,217 +93,6 @@ class Flight(unittest.TestCase):
         return ("Docked", dict(StarSystem=system, SystemAddress=address, StationName="Galileo",
                                StationType="Orbis", MarketID=market))
 
-    def test_plan_contracts_group_confirm_and_recover(self):
-        self.append(self.dock("B", 2, 8), self.dock(), self.delivery(1), self.delivery(2), self.delivery(3, "B"),
-                    self.delivery(4, "C", ""), self.delivery(5, "D"), ("MissionAccepted", dict(
-                        Name="Mission_Delivery", LocalisedName="Courier", MissionID=6)))
-        self.assertEqual(len(self.plan()["options"]), 5)
-        args = self.draft("3", "2", "1", "4", "5")
-        self.assertEqual(self.plan("apply", **args), self.plan("apply", **args))
-        with self.assertRaisesRegex(ValueError, "conflict"):
-            self.plan("apply", **dict(args, selection=["1"]))
-        state = self.plan()
-        self.assertEqual([r["group"] for r in state["rows"]], ["1/7", "1/7", "2/8", "", ""])
-        self.assertEqual(state["current"]["key"], "1")
-        self.append(("Missions", {"Active": [{"MissionID": n} for n in range(2, 6)], "Complete": [{"MissionID": 1}]}))
-        self.assertEqual(self.plan()["current"]["key"], "1")
-        self.append(("MissionCompleted", {"MissionID": 2}), ("MissionCompleted", {"MissionID": 2}))
-        self.assertEqual(self.plan()["rows"][1]["status"], "done")
-        self.plan("apply", **self.draft(operation="pause"))
-        self.append(("MissionCompleted", {"MissionID": 1}))
-        self.assertFalse(self.page()["flight"].get("plan_key"))
-        self.assertEqual(self.plan()["status"], "paused")
-        self.plan("apply", **self.draft(operation="resume"))
-        self.assertEqual(self.plan()["current"]["key"], "3")
-        self.assertEqual(len(self.plan()["history"]), 3)
-        self.plan("apply", **self.draft(operation="cancel"))
-        self.assertEqual(self.plan()["status"], "cancelled")
-
-    def test_plan_redirect_disarms_old_confirmation(self):
-        self.append(self.dock(), self.delivery(1), self.delivery(2))
-        self.plan("apply", **self.draft("1", "2"))
-        self.append(("Undocked", {"MarketID": 7, "StationName": "Galileo"}))
-        self.page()
-        old = self.draft("1", "2", operation="revise")
-        change = ("MissionRedirected", dict(MissionID=1, NewDestinationSystem="B", NewDestinationStation="X"))
-        self.append(change)
-        reply = self.page()
-        cards = [c for c in reply["cards"] if c.get("plan_key")]
-        self.assertEqual(len(cards), 1)
-        self.assertEqual(cards[0]["title"], "Место сдачи изменилось")
-        self.assertFalse(self.page()["cards"])
-        with self.assertRaisesRegex(ValueError, "conflict"):
-            self.plan("apply", **old)
-        self.assertEqual(self.plan()["current"]["status"], "blocked")
-        self.plan("apply", **self.draft("1", "2", operation="revise"))
-        self.assertFalse(self.page()["flight"].get("plan_key"))
-        self.assertEqual(self.plan()["rows"][1]["target"]["station"], "X")
-        self.append(("MissionFailed", {"MissionID": 2}))
-        self.assertEqual(self.plan()["current"]["status"], "blocked")
-
-    def test_plan_deadline_only_in_port(self):
-        from marvin.ui.flight_state import FlightState
-
-        expiry = self.clock + timedelta(minutes=16)
-        self.append(self.dock(), self.delivery(1, Expiry=expiry.isoformat()))
-        self.plan("apply", **self.draft("1"))
-        self.assertFalse(self.page()["flight"].get("plan_key"))
-        self.clock = expiry - timedelta(minutes=15)
-        checked = int(self.clock.timestamp() * 1000) - 1000
-        reply = self.page(checked_ms=checked)
-        cards = [c for c in reply["cards"] if c.get("plan_key")]
-        self.assertEqual(len(cards), 1)
-        state = FlightState()
-        now = self.clock.timestamp()
-        state.accept(reply["flight"], now=now)
-        state.admit(cards, duration=5, now=now)
-        self.assertEqual(len(state.transients), 1)
-        self.append(("Undocked", {"MarketID": 7, "StationName": "Galileo"}))
-        state.accept(self.page()["flight"], now=now + 1)
-        state.admit(cards, duration=5, now=now + 1)
-        self.assertFalse(state.transients)
-        self.clock = expiry
-        self.assertEqual(self.plan()["current"]["status"], "check")
-        self.append(("MissionCompleted", {"MissionID": 1}))
-        self.assertEqual(self.plan()["status"], "completed")
-
-    def test_plan_material_rule_shares_lifecycle_and_admission(self):
-        from marvin.edgpt.planning import Outcome, Step, alert_key, latest
-        from marvin.ui.flight_state import FlightState
-
-        stock = dict(observed=6, reserve=3)
-
-        class MaterialReview:
-            def __init__(self, *context):
-                self.rules = {"available_stock": self.check}
-
-            def propose(self, operation, keys, pinned):
-                return [Step("iron", "available_stock", {"minimum": 4})]
-
-            def options(self):
-                return []
-
-            def check(self, step):
-                available = stock["observed"] - stock["reserve"]
-                if available < step.target["minimum"]:
-                    return Outcome("blocked", "Пополните железо", alert="shortage")
-                return Outcome("done", "Запас подтверждён", str(available))
-
-        def apply(operation):
-            args = self.draft(operation=operation, provider=MaterialReview)
-            first = self.plan("apply", **args)
-            self.assertEqual(self.plan("apply", **args), first)
-
-        apply("start")
-        row = self.plan(provider=MaterialReview)["current"]
-        self.assertEqual(row["status"], "blocked")
-        flight = self.initial["flight"]
-        scope = flight["scope"]
-        plan = self.store.run(latest, scope)
-        self.assertEqual(self.store.run(latest, scope + "/other")["status"], "empty")
-        key = alert_key(scope, plan, row, "first")
-        self.assertTrue(key)
-        card = dict(plan_key=key, semantic_key=key, category="inventory", level=2, live=True,
-                    scope=scope, session=flight["session"], effective_at=self.clock.isoformat(), title=row["reason"])
-        hud = FlightState()
-        hud.accept(dict(flight, plan_key=key), now=self.clock.timestamp())
-        hud.admit([card, card], duration=5, now=self.clock.timestamp())
-        self.assertEqual(list(hud.transients), [key])
-        apply("pause")
-        self.assertFalse(alert_key(scope, self.store.run(latest, scope), row, "first"))
-        hud.accept(flight, now=self.clock.timestamp())
-        self.assertFalse(hud.transients)
-        stock.update(observed=7)
-        apply("resume")
-        result = self.plan(provider=MaterialReview)
-        self.assertEqual((result["status"], result["rows"][0]["evidence"]), ("completed", "4"))
-
-    def test_plan_migration_rollback_and_replay(self):
-        from marvin.edgpt.descriptor import SCHEMA
-
-        path = self.logs.parent / "old"
-        path.mkdir()
-        ident, migrations = SCHEMA
-        old = {"edgpt": (ident, migrations[:-1])}
-        prior = Store(path, "edgpt", schemas=old)
-        try:
-            collector = Collector(prior, self.logs)
-            while collector.tick(0):
-                pass
-            while prior.run(advance):
-                pass
-            prior.run(lambda db: db.execute("INSERT INTO engineering_plans VALUES('pilot','build',1,'{}')"))
-            seq = prior.db.execute("SELECT max(seq) FROM observations").fetchone()[0]
-        finally:
-            prior.close()
-        backup = path / "backups" / ("before-v" + str(len(migrations) - 1)) / "edgpt.sqlite"
-        migrated = Store(path, "edgpt")
-        try:
-            self.assertTrue(backup.is_file())
-            migrated.restore(backup)
-            self.assertEqual(migrated.db.execute("SELECT id FROM engineering_plans").fetchone()[0], "build")
-            self.assertEqual(migrated.db.execute("SELECT revision FROM projection_control").fetchone()[0], seq)
-            self.assertFalse(Collector(migrated, self.logs).tick(0))
-            self.assertEqual(migrated.db.execute("SELECT max(seq) FROM observations").fetchone()[0], seq)
-        finally:
-            migrated.close()
-        with self.assertRaisesRegex(ValueError, "Несовместимая схема"):
-            Store(path, "edgpt", schemas=old)
-        self.append(self.delivery(1))
-        self.plan("apply", **self.draft("1"))
-        self.append(("MissionCompleted", {"MissionID": 1}))
-        rebuild(self.store)
-        self.module.game = GameData(self.store)
-        self.assertEqual(self.plan()["status"], "completed")
-        self.assertFalse(self.page(after=-1, context="")["cards"])
-
-    def test_plan_urgent_local_stop_while_another_is_pinned(self):
-        expiry = self.clock + timedelta(minutes=10)
-        self.append(self.dock(), self.dock("B", 2, 8), self.delivery(1, "B"),
-                    self.delivery(2, Expiry=expiry.isoformat()))
-        args = dict(context=self.plan()["context"], selection=["1", "2"], pinned="1")
-        preview = self.plan("preview", **args)
-        self.plan("apply", **args, key=preview["key"], digest=preview["digest"])
-        self.assertFalse(self.page()["flight"].get("plan_key"))
-        self.append(self.dock())
-        reply = self.page()
-        card, = [c for c in reply["cards"] if c.get("plan_key")]
-        self.assertEqual(card["instrument"]["value"], expiry.strftime("%H:%M"))
-        self.assertEqual(reply["flight"]["plan_group"], "2/8")
-        self.assertEqual(self.plan()["current"]["key"], "1")
-
-    def test_plan_pinned_port_and_uncertain_redirect(self):
-        self.append(self.dock("B", 2, 8), self.dock(), self.delivery(1), self.delivery(2, "B"))
-        args = dict(context=self.plan()["context"], selection=["1", "2"], pinned="2")
-        preview = self.plan("preview", **args)
-        self.assertEqual(preview["rows"][0]["key"], "2")
-        self.plan("apply", **args, key=preview["key"], digest=preview["digest"])
-        self.assertEqual(self.page()["flight"]["plan_group"], "2/8")
-        self.append(("MissionRedirected", dict(MissionID=2, NewDestinationSystem="C")))
-        reply = self.page()
-        self.assertFalse(reply["flight"]["plan_group"])
-        self.assertFalse(reply["flight"].get("plan_key"))
-        self.assertEqual(self.plan()["current"]["status"], "check")
-        self.assertFalse(next(o for o in self.plan()["options"] if o["key"] == "2")["station"])
-
-    def test_plan_order_on_route_and_deadline_conflict(self):
-        expiry = self.clock + timedelta(minutes=8)
-        self.append(self.dock("C", 3, 9), self.dock("B", 2, 8), self.dock(), self.delivery(1, "C"),
-                    self.delivery(2, "B"), self.delivery(3, Expiry=expiry.isoformat()),
-                    ("NavRoute", {"Route": self.route_stops(4)}))
-        stale = self.draft("1", "2", "3")
-        self.clock = expiry
-        with self.assertRaisesRegex(ValueError, "conflict"):
-            self.plan("apply", **stale)
-        self.plan("apply", **self.draft("1", "2", "3"))
-        self.assertEqual([r["key"] for r in self.plan()["rows"]], ["2", "1", "3"])
-        self.assertEqual(self.plan()["rows"][-1]["status"], "check")
-        self.page()
-        with patch("marvin.edgpt.plan_live.focus", side_effect=AssertionError("unrelated journal read")):
-            self.append(("MaterialCollected", {"Name": "iron", "Count": 2}))
-            self.page()
-            self.page()
-
     @staticmethod
     def route_stops(size=8):
         return [
@@ -313,6 +102,8 @@ class Flight(unittest.TestCase):
             for i in range(size)
         ]
 
+
+class Flight(FlightFixture):
     def test_hud_route_repeats_allow_one_fresh_window_per_episode(self):
         from marvin.ui.flight_state import FlightState
 

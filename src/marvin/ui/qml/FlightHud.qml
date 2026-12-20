@@ -31,7 +31,7 @@ Window {
     readonly property bool critical:record.level===0 || record.level==="P0"
     readonly property var readings:(instrument.readings || []).slice(0,2)
     readonly property bool gauge:instrument.kind==="fuel" || instrument.kind==="hull"
-    readonly property string factKey:recordKey+"/"+(instrument.value || "")+"/"+(instrument.tone || "")
+    readonly property string factKey:recordKey+"/"+(record.plan_expiry || instrument.value || "")+"/"+(instrument.tone || "")
     onFactKeyChanged:if(visible && panel.preferences.animations && !retiring) pulse.restart()
     onCriticalChanged:if(critical) { opening.stop();closing.stop();exposure=1 }
     onVisibleChanged: {
@@ -97,7 +97,7 @@ Window {
                             Txt { objectName:"flightHudHero";text:hud.instrument.value || hud.instrument.state || "—";size:hud.instrument.value?52:24;font.family:FlightTheme.digits;strong:true;color:hud.accent;horizontalAlignment:Text.AlignHCenter;Layout.fillWidth:true;wrapMode:Text.NoWrap;fontSizeMode:Text.HorizontalFit;minimumPixelSize:13;maximumLineCount:1;elide:Text.ElideRight }
                             Txt { visible:hud.route && typeof hud.plan.total_jumps==="number" && typeof hud.plan.remaining_jumps==="number";text:"/ "+FlightTheme.number(hud.plan.total_jumps);size:19;Layout.maximumWidth:parent.width*.48;color:FlightTheme.bright;wrapMode:Text.NoWrap;fontSizeMode:Text.HorizontalFit;minimumPixelSize:11 }
                         }
-                        Txt { width:parent.width;horizontalAlignment:Text.AlignHCenter;text:hud.instrument.unit || "";size:15;color:FlightTheme.paper;maximumLineCount:1;elide:Text.ElideRight }
+                        Txt { width:parent.width;horizontalAlignment:Text.AlignHCenter;text:hud.instrument.unit || "";size:15;color:FlightTheme.paper;fontSizeMode:Text.HorizontalFit;minimumPixelSize:12;maximumLineCount:1;elide:Text.ElideRight }
                     }
                 }
                 Loader {

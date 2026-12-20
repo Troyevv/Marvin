@@ -4,6 +4,7 @@ import QtQuick.Layouts
 
 ColumnLayout {
     id:root
+    objectName:"courierPlan"
     property var flight:({})
     property bool opened:false
     signal destination(var target)
@@ -19,7 +20,7 @@ ColumnLayout {
     property bool history:false
     property bool ready:false
     property string requested:""
-    readonly property string source:flight.active ? [flight.context,flight.plan_cursor||flight.journal_key,flight.plan_group||"",flight.route?.geometry_revision||"",flight.plan_key||"",flight.plan_revision||0].join("/") : ""
+    readonly property string source:flight.active ? [flight.context,flight.plan_cursor||flight.journal_key,flight.plan_group||"",flight.route?.revision||"",flight.route?.status||"",flight.route?.jump_index||0,flight.plan_key||"",flight.plan_revision||0].join("/") : ""
     readonly property bool busy:!!ticket
     readonly property bool active:plan.status==="active"
     readonly property bool paused:plan.status==="paused"
@@ -30,6 +31,42 @@ ColumnLayout {
     readonly property var decisions:({start:"План принят",revise:"Изменён состав или порядок",pause:"Пауза",resume:"Возобновление",cancel:"Отмена плана"})
     spacing:10
 
+    // Only the verified system/market pair may collapse two obligations.
+    // Keep individual evidence and put outstanding visits in execution order.
+    function groupByStop(entries){
+        const groups=[]
+        for(const row of entries){
+            const target=row.target||row
+            const id=target.stop||row.group
+            let stop=id && groups.find(s=>s.id===id)
+            if(!stop){
+                stop={id:id,target:target,items:[],basis:"",number:0}
+                groups.push(stop)
+            }
+            stop.items.push(row)
+            if(row.status!=="done" && target.basis)stop.basis=target.basis
+        }
+        let number=0
+        for(const stop of groups)if(stop.id)stop.number=++number
+        return groups
+    }
+    readonly property var entries:list.selecting ? plan.options||[] : rows
+    readonly property var stops:groupByStop(entries)
+    readonly property var totals:{
+        const included=list.selecting?entries.filter(r=>chosen.includes(r.key)):entries
+        const groups=groupByStop(included)
+        const systems=[],rewards=[]
+        for(const row of included){
+            const t=row.target||row
+            if(t.system && !systems.includes(t.system.toLowerCase()))systems.push(t.system.toLowerCase())
+            if(typeof t.reward==="number")rewards.push(t.reward)
+        }
+        const amount=rewards.reduce((a,b)=>a+b,0)
+        const ports=groups.filter(s=>!!s.id).length
+        return {systems:systems.length,ports:ports,unknown:groups.length-ports,
+                count:included.length,known:rewards.length,
+                sum:rewards.length && Number.isSafeInteger(amount)?FlightTheme.number(amount," CR"):"—"}
+    }
     function stamp(t){
         if(!t || !Number.isFinite(Date.parse(t)))return "Срок неизвестен"
         const iso=new Date(t).toISOString()
@@ -118,61 +155,92 @@ ColumnLayout {
                 id:list
                 Layout.fillWidth:true;Layout.fillHeight:true;clip:true;spacing:6
                 readonly property bool selecting:root.editing && !root.preview && !root.history
-                model:root.history ? root.plan.history||[] : selecting ? root.plan.options||[] : root.rows
+                model:root.history ? (root.plan.history||[]).map(h=>({decision:h,items:[]})) : root.stops
                 ScrollBar.vertical:ScrollBar {}
                 Txt {
                     anchors.fill:parent;visible:list.count===0;color:FlightTheme.muted
                     text:"Нет активных курьерских заданий с подтверждённым типом. Остальные доступны в разделе «Все миссии»."
                 }
                 delegate:FlightFrame {
-                    id:itemRow
+                    id:station
                     required property var modelData
                     required property int index
-                    readonly property var entry:modelData||({})
-                    readonly property var target:entry.target||entry
-                    readonly property bool marked:list.selecting ? root.chosen.includes(entry.key) : !!entry.key && entry.key===root.next?.key
-                    readonly property bool done:entry.status==="done"
-                    readonly property bool warning:entry.status==="blocked" || entry.status==="check"
-                    readonly property color accent:done?FlightTheme.good:warning?FlightTheme.caution:marked?FlightTheme.ink:FlightTheme.muted
-                    width:list.width-14;height:details.implicitHeight+22;cut:8;selected:marked;lit:selectButton.hovered
-                    RowLayout {
+                    readonly property var stop:modelData
+                    readonly property int completed:stop.items.filter(r=>r.status==="done").length
+                    readonly property bool done:completed>0 && completed===stop.items.length
+                    readonly property bool marked:stop.items.some(r=>list.selecting ? root.chosen.includes(r.key) : r.key===root.next?.key)
+                    readonly property bool warn:stop.items.some(r=>r.status==="blocked" || r.status==="check")
+                    readonly property color accent:done?FlightTheme.good:warn?FlightTheme.caution:marked?FlightTheme.ink:FlightTheme.muted
+                    objectName:"planStop"+index
+                    width:list.width-14;height:details.implicitHeight+20;cut:8;selected:marked
+                    ColumnLayout {
                         id:details
-                        anchors.left:parent.left;anchors.right:parent.right;anchors.margins:12;anchors.verticalCenter:parent.verticalCenter;spacing:12
-                        FlightButton {
-                            id:selectButton;visible:list.selecting;selected:itemRow.marked
-                            text:itemRow.marked?"✓":"+";hint:"Выбрать задание "+(itemRow.entry.key||"")
-                            objectName:"chooseContract"+itemRow.index
-                            enabled:!root.busy && (itemRow.marked || root.chosen.length<24)
-                            onClicked:root.chosen=itemRow.marked?root.chosen.filter(k=>k!==itemRow.entry.key):root.chosen.concat([itemRow.entry.key])
-                        }
-                        Txt {
-                            visible:!list.selecting;text:root.history?"№"+itemRow.entry[0]:itemRow.done?"✓":String(itemRow.index+1).padStart(2,"0")
-                            size:20;strong:true;color:itemRow.accent;font.family:FlightTheme.digits
-                        }
-                        ColumnLayout {
-                            Layout.fillWidth:true;spacing:3
+                        anchors.left:parent.left;anchors.right:parent.right;anchors.margins:12;anchors.verticalCenter:parent.verticalCenter;spacing:5
+                        RowLayout {
+                            Layout.fillWidth:true;spacing:10
+                            Txt {
+                                text:station.stop.decision?"№"+station.stop.decision[0]:station.done?"✓":
+                                     station.stop.number?String(station.stop.number).padStart(2,"0"):"?"
+                                size:19;strong:true;color:station.accent;font.family:FlightTheme.digits
+                            }
                             Txt {
                                 Layout.fillWidth:true;strong:true;size:16;color:FlightTheme.paper
-                                text:root.history?root.decisions[itemRow.entry[1]]||"":root.port(itemRow.target)
+                                text:station.stop.decision?root.decisions[station.stop.decision[1]]:root.port(station.stop.target)
                             }
                             Txt {
-                                Layout.fillWidth:true;size:13;color:FlightTheme.muted
-                                text:root.history?root.stamp(itemRow.entry[2]):"№ "+itemRow.entry.key+"  ·  "+
-                                    (itemRow.done?"Сдано "+root.stamp(itemRow.entry.evidence):
-                                     root.stamp(itemRow.entry.deadline||itemRow.target.expiry))
-                            }
-                            Txt {
-                                visible:!!itemRow.entry.reason;Layout.fillWidth:true;size:14;color:itemRow.accent
-                                text:itemRow.entry.reason||""
+                                visible:!list.selecting
+                                text:station.stop.decision?root.stamp(station.stop.decision[2]):station.completed+" / "+station.stop.items.length
+                                color:station.accent;strong:true
                             }
                         }
-                        FlightButton {
-                            visible:list.selecting && itemRow.marked && !!itemRow.entry.verified
-                            enabled:!root.busy
-                            selected:root.pinned===itemRow.entry.key
-                            text:selected?"Закреплено":"Сначала";typeSize:12
-                            hint:"Закрепить эту станцию первой"
-                            onClicked:root.pinned=selected?"":itemRow.entry.key
+                        Txt {
+                            visible:!!text;Layout.fillWidth:true;size:13;color:station.accent
+                            text:station.stop.basis ? (root.preview && root.editing ? "" : "При расчёте · ")+station.stop.basis : ""
+                        }
+                        Repeater {
+                            model:station.stop.items
+                            delegate:ColumnLayout {
+                                id:contract
+                                required property var modelData
+                                readonly property var entry:modelData
+                                readonly property bool picked:root.chosen.includes(entry.key)
+                                readonly property bool done:entry.status==="done"
+                                readonly property bool warning:entry.status==="blocked" || entry.status==="check"
+                                Layout.fillWidth:true;spacing:4
+                                Rectangle {Layout.fillWidth:true;height:1;color:FlightTheme.edge}
+                                RowLayout {
+                                    Layout.fillWidth:true;spacing:10
+                                    FlightButton {
+                                        visible:list.selecting;selected:contract.picked
+                                        text:selected?"✓":"+";hint:"Выбрать задание "+contract.entry.key
+                                        objectName:"chooseContract"+contract.entry.key
+                                        enabled:!root.busy && (selected || root.chosen.length<24)
+                                        onClicked:root.chosen=selected?root.chosen.filter(k=>k!==contract.entry.key):root.chosen.concat([contract.entry.key])
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth:true;spacing:2
+                                        Txt {
+                                            Layout.fillWidth:true;size:14;color:contract.done?FlightTheme.good:FlightTheme.paper
+                                            text:(contract.done?"✓  ":"")+"№ "+contract.entry.key+"  ·  "+
+                                                (contract.done?"Сдано "+root.stamp(contract.entry.evidence):
+                                                    root.stamp(contract.entry.deadline||contract.entry.target?.expiry||contract.entry.expiry))
+                                        }
+                                        Txt {
+                                            visible:!!text && contract.warning
+                                            Layout.fillWidth:true;size:13;color:contract.warning?FlightTheme.caution:FlightTheme.bright
+                                            text:contract.entry.reason||""
+                                        }
+                                    }
+                                    FlightButton {
+                                        visible:list.selecting && contract.picked && !!contract.entry.verified
+                                        enabled:!root.busy
+                                        selected:root.pinned===contract.entry.key
+                                        text:selected?"Закреплено":"Сначала";typeSize:12
+                                        hint:"Закрепить эту станцию первой"
+                                        onClicked:root.pinned=selected?"":contract.entry.key
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -191,6 +259,32 @@ ColumnLayout {
                         Layout.fillWidth:true;size:14;color:FlightTheme.ink;strong:true
                         text:root.preview?"ПРОВЕРКА  /  "+root.verbs[root.operation]:
                             (root.stages[root.plan.status]||"")+(root.plan.revision?"   ·   Редакция "+root.plan.revision:"")
+                    }
+                    ColumnLayout {
+                        visible:!root.history && root.totals.count>0
+                        Layout.fillWidth:true;spacing:4
+                        RowLayout {
+                            Layout.fillWidth:true;spacing:10
+                            Repeater {
+                                model:[["Систем",root.totals.systems],["Остановок",root.totals.ports],["Миссий",root.totals.count]]
+                                ColumnLayout {
+                                    required property var modelData
+                                    Layout.fillWidth:true;spacing:1
+                                    Txt {text:modelData[0];size:12;color:FlightTheme.muted}
+                                    Txt {text:String(modelData[1]);size:21;strong:true;color:FlightTheme.paper}
+                                }
+                            }
+                        }
+                        Txt {
+                            visible:root.totals.unknown>0;Layout.fillWidth:true;size:13;color:FlightTheme.caution
+                            text:"Уточнить порт · "+root.totals.unknown
+                        }
+                        Txt {
+                            objectName:"planReward";Layout.fillWidth:true;color:FlightTheme.good;strong:true;size:15
+                            text:"Награда  "+root.totals.sum+(root.totals.known!==root.totals.count?
+                                "  ("+root.totals.known+" из "+root.totals.count+")":"")
+                        }
+                        Rectangle {Layout.fillWidth:true;height:1;color:FlightTheme.edge}
                     }
                     Txt {
                         visible:!!root.next && (!root.editing || !!root.preview) && root.plan.status!=="cancelled"
@@ -230,7 +324,7 @@ ColumnLayout {
                     Txt {
                         Layout.fillWidth:true;size:14;color:FlightTheme.muted
                         text:root.preview && root.operation==="cancel"?"Будет отменён только местный план. Миссии и цель сопровождения сохранятся.":
-                            root.editing?"Сначала закреплённый порт, затем срочные задания (до 15 мин), текущая станция и системы по маршруту. При равных условиях объединяем сдачи. Время пути неизвестно.":
+                            root.editing?"Сначала закреплённый порт. Среди срочных сдач приоритет у текущего порта, затем у ближайшего срока. Далее учитываются система, маршрут и число сдач. Время пути неизвестно.":
                             root.paused?"Подсказки отключены. Перед продолжением проверьте оставшиеся задания.":
                             "Сдача подтверждается игровым журналом. Изменить порядок можно после проверки нового плана. Цель сопровождения выбирается отдельно."
                     }
@@ -257,7 +351,7 @@ ColumnLayout {
             }
         }
         FlightButton {
-            visible:!root.preview && !root.editing && root.active;text:"Отложить";onClicked:root.request("preview","pause")
+            objectName:"planPause";visible:!root.preview && !root.editing && root.active;text:"Отложить";onClicked:root.request("preview","pause")
         }
         Item {Layout.fillWidth:true}
         FlightButton {

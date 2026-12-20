@@ -490,6 +490,11 @@ class FlightState:
         winner = choose(candidates, now, self.winner)
         self.winner = winner.key if winner else ""
         value["primary"] = winner.card if winner else None
+        if winner and (end := winner.card.get("plan_expiry")):
+            from marvin.edgpt.live_cards import remaining
+            # Use the normal presentation clock only while this card is visible.
+            dial = dict(winner.card["instrument"], value=remaining(end, now))
+            value["primary"] = dict(winner.card, instrument=dial) if now < end else None
         if winner and winner.card.get("spacing"):
             pos, cycle = self._surface(value)
             metres, norm = pos.get("nearest_m"), cycle.get("distance_m")

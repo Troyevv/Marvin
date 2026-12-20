@@ -1,19 +1,31 @@
 """Plan episodes on the existing cockpit cursor. Cache data, never deliveries."""
 from datetime import UTC, datetime
+from typing import NamedTuple
 
 from .couriers import CourierReview, instant, review_target
-from .live_cards import fact, mission_card
+from .live_cards import fact, label, mission_card, remaining
 from .planning import alert_key, focused, latest
+
+
+class Focus(NamedTuple):
+    group: str = ""
+    redirect: str | None = None
+    wake: float | None = None
+    key: str = ""
+    entry: tuple | None = None
 
 
 def focus(db, control, flight, now):
     plan = latest(db, flight["scope"])
     if plan["status"] != "active":
-        return None, None, None, ""
+        return Focus()
     review = CourierReview(db, control, flight, plan, now)
     row = focused(plan, review.rules)
     if not row:
-        return None, None, None, ""
+        return Focus()
+    # All redirect deltas of this step in a batch describe one current
+    # assignment. Keep unrelated missions on their ordinary HUD path.
+    redirect = row["key"] if row["key"] in review.redirects else None
     group = row["group"]
     if row["alert"] != "redirect":
         row = review.earliest_here() or row
@@ -21,15 +33,17 @@ def focus(db, control, flight, now):
     wake = min((t for t in (end - 900, end) if t > now.timestamp()), default=None) if end else None
     action = row["alert"]
     if not action or flight["vehicle"] != "Ship":
-        return wake, None, None, group
+        return Focus(group, redirect, wake)
     data = review.mission(row["key"])
     if action == "redirect":
         seq = review.redirects.get(row["key"])
         episode = review_target(data)
-        if review.here(row["target"]) or review.here(episode):
-            return wake, None, None, group
+        if review.here(episode):
+            return Focus(group, redirect, wake)
         episode = (episode["system"], episode["station"])
-        title, state = "Место сдачи изменилось", "Проверьте остановку"
+        title = "Место сдачи изменилось"
+        state = "Проверьте новый порт перед вылетом" if review.here(row["target"]) else "Проверьте остановку"
+        data = dict(data, previous_stop=row["target"])
     else:
         # Old active rows can survive a relog until this pilot's Missions snapshot.
         source = db.execute("""SELECT e.seq FROM entities e JOIN observations o ON o.seq=e.seq
@@ -39,15 +53,16 @@ def focus(db, control, flight, now):
             WHERE e.edition=? AND e.scope=? AND e.section='navigation' AND e.owner=?
             AND e.object='location' AND o.event='Docked'""", (row["key"], *review.base, flight["session"])).fetchone()
         if not source:
-            return wake, None, None, group
+            return Focus(group, redirect, wake)
         seq = source[0]
         episode = [flight["system_address"], flight["docked_market"]]
         title = "Срочная сдача в порту"
         state = "Проверьте сдачу перед вылетом"
     if not db.execute("SELECT 1 FROM live_observations WHERE seq=? AND published=1", (seq,)).fetchone():
-        return wake, None, None, group
+        return Focus(group, redirect, wake)
     key = alert_key(flight["scope"], plan, row, episode)
-    return wake, key, (action, seq, row["key"], data, title, state, end, instant(plan["changed"])), group
+    entry = action, seq, row["key"], data, title, state, end, instant(plan["changed"])
+    return Focus(group, redirect, wake, key, entry)
 
 
 def update(game, db, control, result, cmd, now):
@@ -61,18 +76,26 @@ def update(game, db, control, result, cmd, now):
     cursor = db.execute("""SELECT max(seq) FROM game_history INDEXED BY plan_changes
         WHERE edition=? AND scope=? AND section IN ('missions','visits','stations')""",
         (control["active"], flight["scope"])).fetchone()[0]
+    route = flight.get("route") or {}
     identity = (result["context"], version, cursor, flight["vehicle"],
+                route.get("revision"), route.get("status"), route.get("jump_index"),
                 flight["system_address"], flight["docked_market"])
     cached = getattr(game, "_plan_focus", None)
     if not cached or cached[0] != identity or not cached[1] <= now.timestamp() < cached[2]:
-        wake, key, entry, group = focus(db, control, flight, now)
-        cached = identity, now.timestamp(), wake or float("inf"), key, entry, group
+        current = focus(db, control, flight, now)
+        cached = identity, now.timestamp(), current.wake or float("inf"), current
         game._plan_focus = cached
-    key, entry, flight["plan_group"] = cached[3:]
+    current = cached[3]
+    flight["plan_group"] = current.group
     flight["plan_cursor"] = cursor
     flight["plan_revision"] = version
-    if not entry:
-        return
+    if current.key:
+        publish(game, db, result, cmd, now, current.key, current.entry)
+    return current.redirect
+
+
+def publish(game, db, result, cmd, now, key, entry):
+    flight = result["flight"]
     flight["plan_key"] = key
     if result["reset"] or cmd.after < 0:
         return
@@ -89,14 +112,27 @@ def update(game, db, control, result, cmd, now):
     card.title = title
     card.priority = 2
     target = review_target(data)
-    card.instrument.caption = "НОВАЯ СИСТЕМА" if action == "redirect" else "СРОК · UTC"
-    card.instrument.value = (target["system"] if action == "redirect"
-                             else datetime.fromtimestamp(end, UTC).strftime("%H:%M"))
-    card.instrument.readings = [fact("Станция", target["station"]), fact("Задание", "№ " + subject)]
+    if action == "redirect":
+        system, station = label(data.get("OldDestinationSystem")), label(data.get("OldDestinationStation"))
+        previous = "Было"
+        if not (system and station):
+            old = data["previous_stop"]
+            system, station, previous = old["system"], old["station"], "В плане"
+        card.instrument.caption = "НОВЫЙ ПОРТ"
+        card.instrument.value = target["system"]
+        card.instrument.unit = target["station"]
+        card.instrument.readings = [fact(previous, system), fact("Порт", station)]
+    else:
+        card.instrument.caption = "ДО СРОКА · МИН:СЕК"
+        card.instrument.value = remaining(end, now.timestamp())
+        card.instrument.readings = [fact("Срок · UTC", datetime.fromtimestamp(end, UTC).strftime("%H:%M:%S")),
+                                    fact("Задание", "№ " + subject)]
     card.instrument.state = state
     card.instrument.tone = "caution"
     notice = card.wire(dict(id=key, object=subject, scope=flight["scope"], session=flight["session"],
                             revision=seq, provenance=source, journal=None, live_eligible=True))
     notice.update(plan_key=key, effective_at=datetime.fromtimestamp(stamp, UTC).isoformat())
+    if action == "deadline":
+        notice["plan_expiry"] = end
     result["cards"].insert(0, notice)
     del result["cards"][12:]

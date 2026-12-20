@@ -30,7 +30,10 @@ def destination(data):
 
 def review_target(data):
     system, station = destination(data)
-    return dict(system=system, station=station, name=mission_name(data) or "Доставка данных",
+    reward = data.get("Reward")
+    return dict(system=system, station=station,
+                reward=reward if type(reward) is int and 0 <= reward <= 2**53 - 1 else None,
+                name=mission_name(data) or "Доставка данных",
                 expiry=data.get("Expiry") if instant(data.get("Expiry")) is not None else "")
 
 
@@ -61,7 +64,8 @@ class CourierReview:
                 if latest:
                     change = json.loads(latest[0])
                     self.redirects[key] = latest[1]
-                    for field in ("NewDestinationSystem", "NewDestinationStation"):
+                    for field in ("NewDestinationSystem", "NewDestinationStation",
+                                  "OldDestinationSystem", "OldDestinationStation"):
                         data[field] = change.get(field)
                     if not any(data[k] for k in ("NewDestinationSystem", "NewDestinationStation")):
                         data["DestinationStation"] = ""
@@ -77,7 +81,8 @@ class CourierReview:
             data = self.mission(key)
             if courier(data) and len(key) <= 64:
                 target = review_target(data)
-                result.append(dict(key=key, verified=self.check(Step(key, "courier", target)).status == "pending",
+                result.append(dict(key=key, stop=self.stop(target),
+                                   verified=self.check(Step(key, "courier", target)).status == "pending",
                                    **target))
         return result
 
@@ -94,6 +99,10 @@ class CourierReview:
                 result = (str(station.get("SystemAddress") or ""), str(station.get("MarketID") or ""))
             self.ports[identity] = result
         return self.ports[identity]
+
+    def stop(self, target):
+        identity = self.port(target) if target["system"] and target["station"] else None
+        return "/".join(identity) if identity and all(identity) else ""
 
     def here(self, target):
         port = self.port(target)
@@ -125,7 +134,8 @@ class CourierReview:
         end = instant(target["expiry"])
         if end is not None and end <= self.now:
             return Outcome("check", "Срок истёк · исход неизвестен", deadline=target["expiry"])
-        if destination(data) != (step.target["system"], step.target["station"]):
+        if tuple(s.casefold() for s in destination(data)) != (
+                step.target["system"].casefold(), step.target["station"].casefold()):
             return Outcome("blocked", "Новое назначение · " + target["system"] + " / " + target["station"],
                            alert="redirect" if step.target["system"] and step.target["station"] else "",
                            deadline=target["expiry"])
@@ -187,21 +197,47 @@ class CourierReview:
             if not courier(data) or data.get("status") not in ("active", "complete"):
                 raise ValueError("conflict")
             target = review_target(data)
+            target["stop"] = self.stop(target)
             step = Step(key, "courier", target)
-            if self.check(step).status == "pending":
-                group = self.port(target)
-            else:
-                group = (key,)
+            group = target["stop"] or ("unknown", key)
             groups.setdefault(group, []).append(step)
 
-        def rank(group):
-            target = group[0].target
-            expiry = min((instant(item.target["expiry"]) or float("inf") for item in group))
-            system = (self.port(target) or ("", ""))[0]
-            return (self.check(group[0]).status != "pending", not any(s.key == pinned for s in group),
-                    expiry > self.now + 900,
-                    not self.here(target), self.route.get(system, float("inf")), -len(group), expiry)
-
+        ranked = []
         for group in groups.values():
-            group.sort(key=lambda item: instant(item.target["expiry"]) or float("inf"))
-        return done + [step for group in sorted(groups.values(), key=rank) for step in group]
+            group.sort(key=lambda s: (self.check(s).status != "pending",
+                                      instant(s.target["expiry"]) or float("inf")))
+            viable = [s for s in group if self.check(s).status == "pending"]
+            target = group[0].target
+            expiry = instant(target["expiry"]) or float("inf")
+            address = target["stop"].partition("/")[0]
+            fixed = any(s.key == pinned for s in viable)
+            urgent = bool(viable) and expiry <= self.now + 900
+            here = bool(viable) and self.here(target)
+            local = bool(address) and address == self.flight["system_address"]
+            route = self.route.get(address)
+            # A nearby deadline beats batching. Among urgent stops keep an
+            # immediately actionable handover first, then the earliest deadline.
+            rank = (not viable, not fixed, not urgent, not here, expiry if urgent else 0,
+                    not local, route if route is not None else float("inf"), -len(viable), expiry)
+            reasons = []
+            if not viable:
+                reasons.append("Требует проверки")
+            else:
+                if fixed:
+                    reasons.append("Закреплено")
+                if urgent:
+                    reasons.append("До срока ≤ 15 мин")
+                if here:
+                    reasons.append("Текущий порт")
+                elif local:
+                    reasons.append("В этой системе")
+                elif route is not None:
+                    reasons.append("По порядку в маршруте")
+                if len(viable) > 1:
+                    reasons.append(f"За один визит ×{len(viable)}")
+                if not reasons:
+                    reasons.append("По сроку" if expiry != float("inf") else "Без приоритета")
+            for step in group:
+                step.target["basis"] = "  ·  ".join(reasons)
+            ranked.append((rank, group))
+        return [step for _, group in sorted(ranked, key=lambda pair: pair[0]) for step in group] + done
