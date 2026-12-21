@@ -83,15 +83,19 @@ class LivingCareersTests(unittest.TestCase):
         duty = self.library("Participation")
         valid = self.exact(duty, "$Valid")
         for guard in ("not @player.autopilottarget", "$Ship == player.ship",
-                      "$Ship.speed gt 5m", "le 20km", "Service.$Personal"):
+                      "$Ship.speed gt 5m", "le 20km", "Service.$Cleared"):
             self.assertIn(guard, valid)
+        auth = self.exact(self.library("FlightAccess"), "Service.$Cleared")
+        for term in ("Service.$Personal", "$Ship != @Service.$Lease.$Hull", "$Ship.isnpcassignmentrestricted",
+                     "Service.$Lease.$Contract == Service.$Contract", "player.occupiedship == $Ship"):
+            self.assertIn(term, auth)
         self.assertIn("$Continuity", self.exact(duty, "$Moving"))
-        self.assertIn("$T.lastattacker == $Ship", self.exact(duty, "$Engaged"))
+        self.assertIn("@Service.$Gunner == $Ship", self.exact(duty, "$Engaged"))
         objectives = [n.get("value") for n in duty.iter("do_if")
                       if n.find("run_actions[@ref='Conclude']") is not None]
         self.assertTrue(any("zone != Service.$FirstZone" in v and "5km" in v for v in objectives))
         self.assertTrue(any("$Here != Service.$OriginSector" in v for v in objectives))
-        kill = self.md.find(".//cue[@name='ConfirmedKill']//check_value").get("value")
+        kill = self.md.find(".//cue[@name='CombatOutcome']//check_value").get("value")
         self.assertIn("event.param == $SeenTarget", kill)
         self.assertIn("$Useful", kill)
 
@@ -163,11 +167,82 @@ class LivingCareersTests(unittest.TestCase):
         self.assertIsNotNone(self.library("Conclude").find(".//run_actions[@ref='EndWing']"))
         self.assertEqual(self.exact(self.library("EndWing"), "Service.$Post"), "2")
 
+    def test_build_identity_and_no_free_supply(self):
+        for action in ("create_ship", "add_ware", "set_object_hull", "destroy_object",
+                       "transfer_money", "set_object_commander", "remove_object_commander"):
+            self.assertIsNone(self.md.find(".//" + action))
+        dispatch = self.library("Dispatch")
+        self.assertIn("not $L.$Task?", dispatch.find("./do_if").get("value"))
+        self.assertEqual(len(self.md.findall(".//add_build_to_construct_ship")), 1)
+        task = dispatch.find(".//add_build_to_construct_ship")
+        self.assertEqual(task.get("result"), "$L.$Task")
+        self.assertEqual(task.get("faction"), "$L.$Employer")
+        self.assertIsNone(task.find("override"))
+        start = self.library("TrySlot")
+        self.assertIn("not $Y.neededbuildresources.{$B}.count", start.find("./do_if").get("value"))
+        self.assertEqual(start.find(".//process_build").get("build"), "$B")
+        for cue, key in (("Completed", "event.param3"), ("Processing", "event.param3"), ("Withdrawn", "event.param")):
+            cond = self.md.find(f".//cue[@name='{cue}']/conditions/check_value").get("value")
+            self.assertIn(key + " == @$Lease.$Task", cond)
+            self.assertIn("event.object == $Lease.$Yard", cond)
+        receive = self.library("Receive")
+        guard = receive.find("./do_if").get("value")
+        for term in ("$Build == $L.$Task", "$Build.object == $L.$Yard", "$S.trueowner == $L.$Employer",
+                     "not @$S.job", "$S.macro == $L.$Macro", "$L.$Processing", "$Build.transferredamount == 0Cr"):
+            self.assertIn(term, guard)
+        self.assertEqual(self.exact(receive, "$S"), "@$Build.buildobject")
+        self.assertIn("$L.$Contract != Service.$Contract", receive.find("./do_if/do_if").get("value"))
+        self.assertIsNone(receive.find(".//set_owner"))
+
+    def test_loan_is_scoped_to_the_sortie(self):
+        launch = self.library("Launch")
+        land = self.library("Land")
+        self.assertEqual(len(self.md.findall(".//set_owner")), 2)
+        for lib, owner in ((launch, "faction.player"), (land, "$L.$Employer")):
+            self.assertEqual(self.exact(lib, "$S"), "$L.$Hull" if lib == launch else "@$L.$Hull")
+            self.assertEqual(lib.find(".//set_owner").get("object"), "$S")
+            self.assertEqual(lib.find(".//set_owner").get("faction"), owner)
+            self.assertIn("not @$S.job", lib.find("./do_if").get("value"))
+            self.assertIn("$S.idcode == $L.$Code", lib.find("./do_if").get("value"))
+        self.assertIn("not $S.dock", launch.find("./do_if").get("value"))
+        self.assertEqual(launch.find(".//set_object_sellable").get("sellable"), "false")
+        self.assertEqual(launch.find(".//set_object_npc_assignment_restricted").get("restricted"), "true")
+        park = self.md.find(".//cue[@name='Park']")
+        for signal in ("event_object_docked", "event_player_stopped_control"):
+            self.assertIsNotNone(park.find(".//" + signal))
+        self.assertIsNotNone(park.find(".//run_actions[@ref='Land']"))
+        self.assertIsNotNone(self.library("Release").find(".//run_actions[@ref='Withdraw']"))
+        for order in self.md.iter("create_order"):
+            self.assertIn(order.get("object"), ("$S", "$L.$Hull"))
+            self.assertIn(order.get("id"), ("'Wait'", "'DockAndWait'", "'Repair'"))
+
+    def test_loss_and_repair_never_mint_a_ship_or_cash(self):
+        loss = self.md.find(".//cue[@name='Loss']")
+        self.assertIn("event.object == @$Lease.$Hull", loss.find(".//check_value").get("value"))
+        self.assertIn("120min", self.exact(loss, "$Lease.$File.$NextIssue"))
+        self.assertIn("Service.$File.$NextIssue", self.library("RequestFighter").find("./do_if/do_if").get("value"))
+        for node in (loss, self.library("ServiceHull"), self.library("Reconcile")):
+            self.assertIsNone(node.find(".//reward_player"))
+            self.assertIsNone(node.find(".//add_build_to_construct_ship"))
+        self.assertEqual(self.library("ServiceHull").find(".//create_order").get("id"), "'Repair'")
+
+    def test_live_intercept_and_assist_need_personal_fire(self):
+        source = ET.tostring(self.library("ReadOrder"), encoding="unicode")
+        for term in ("Service.$Post ge 2", "lastattacker", "$Threat.sector == $Protect.sector",
+                     "$Ship.mayattack.{$Threat}", "90s", "'Intercept'"):
+            self.assertIn(term, source)
+        hit = self.md.find(".//cue[@name='Hit']")
+        self.assertIsNotNone(hit.find(".//event_player_attacked_object"))
+        self.assertIsNotNone(hit.find(".//run_actions[@ref='ReadOrder']"))
+        self.assertIn("event.param == $SeenTarget", hit.find(".//check_value").get("value"))
+        kill = self.md.find(".//cue[@name='CombatOutcome']//check_value").get("value")
+        for term in ("event.object == $SeenTarget", "@event.param.trueowner == $Employer", "$Gunner == player.controlled"):
+            self.assertIn(term, kill)
+
     def test_research_probe_operates_only_on_a_new_hull(self):
         game = ET.parse(CAREERS / "LivingCareers.xml")
         probe = ET.parse(MODS / "x4_living_careers_probe" / "md" / "LivingCareersProbe.xml")
-        for action in ("create_ship", "create_order", "set_owner", "set_object_commander",
-                       "remove_object_commander", "set_object_sellable", "destroy_object"):
+        for action in ("create_ship", "set_object_commander", "remove_object_commander", "destroy_object"):
             self.assertIsNone(game.find(f".//{action}"))
         self.assertEqual([ship.get("name") for ship in probe.iter("create_ship")], ["$Loan"])
         self.assertIsNone(probe.find(".//destroy_object"))

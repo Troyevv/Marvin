@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <mdscript name="LivingCareers" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
   <cues>
-    <cue name="Service" namespace="this" version="4">
+    <cue name="Service" namespace="this" version="5">
       <actions>
         <set_value name="$Active" exact="false"/>
         <run_actions ref="InitRecords"/>
@@ -43,6 +43,16 @@
           </do_if>
         </do_if>
       </patch>
+      <patch sinceversion="5">
+        <do_if value="not $Targets?">
+          <create_group groupname="$Factories"/>
+          <create_group groupname="$Airframes"/>
+          <create_group groupname="$Targets"/>
+          <do_if value="@$DutyOpen and @$Family ge 3 and @$SeenTarget.isoperational">
+            <add_to_group groupname="$Targets" object="$SeenTarget"/>
+          </do_if>
+        </do_if>
+      </patch>
       <cues>
         <!-- Retained as an external cue for old conversations and the separate trial. -->
         <cue name="Toggle" instantiate="true">
@@ -52,7 +62,7 @@
               and (not $Active or event.param.owner == $Employer)"/>
           </conditions>
           <actions>
-            <do_if value="not $Active and faction.player.relation.{event.param.owner.relationto.{faction.player}}.uivalue ge 10">
+            <do_if value="not $Active and not $Lease? and faction.player.relation.{event.param.owner.relationto.{faction.player}}.uivalue ge 10">
               <set_value name="$Employer" exact="event.param.owner"/>
               <run_actions ref="Sign"><param name="Legacy" value="false"/></run_actions>
             </do_if>
@@ -86,6 +96,90 @@
             <do_elseif value="event.param.{3} == 'leave'">
               <run_actions ref="Release"/>
             </do_elseif>
+            <do_elseif value="event.param.{3} == 'request' and not $Lease?">
+              <run_actions ref="RequestFighter"/>
+            </do_elseif>
+            <do_elseif value="$Lease? and $Lease.$Contract == $Contract and @event.param.{4} == $Lease.$Number">
+              <do_if value="event.param.{3} == 'return' and not @$Lease.$Withdrawn">
+                <run_actions ref="Withdraw"/>
+              </do_if>
+              <do_elseif value="event.param.{3} == 'board' and $Lease.$State == 'ready' and not @$Lease.$Withdrawn
+                and @$Lease.$Hull.isoperational and $Lease.$Hull.trueowner == $Employer
+                and player.container.isclass.station and @$Lease.$Hull.dock.container == player.container">
+                <remove_value name="$Lease.$Boarded"/>
+                <set_value name="$Lease.$BoardRequest" exact="player.container"/>
+                <set_value name="$Lease.$BoardAfter" exact="player.age + 5s"/>
+                <run_actions ref="Record"><param name="Text" value="{1950311,162}"/></run_actions>
+              </do_elseif>
+              <do_elseif value="event.param.{3} == 'repair' and $Lease.$State == 'ready' and not @$Lease.$Withdrawn">
+                <run_actions ref="ServiceHull"/>
+              </do_elseif>
+            </do_elseif>
+          </actions>
+        </cue>
+
+        <!-- Stable groups let an existing save subscribe before a request exists. -->
+        <cue name="Processing" instantiate="true">
+          <conditions>
+            <event_build_started group="$Factories"/>
+            <check_value value="@$Lease.$State == 'queued' and event.param3 == @$Lease.$Task and event.object == $Lease.$Yard"/>
+          </conditions>
+          <actions>
+            <debug_text text="'LC120 start task=%1 yard=%2'.[event.param3,event.object.idcode]"/>
+          <set_value name="$Lease.$Processing" exact="true"/>
+            <set_value name="$Lease.$Status" exact="{1950311,148}.[$Lease.$Yard.idcode]"/>
+          </actions>
+        </cue>
+        <cue name="Completed" instantiate="true">
+          <conditions>
+            <event_build_finished group="$Factories"/>
+            <check_value value="@$Lease.$State == 'queued' and event.param3 == @$Lease.$Task and event.object == $Lease.$Yard"/>
+          </conditions>
+          <actions>
+            <run_actions ref="Receive"><param name="Build" value="event.param3"/></run_actions>
+          </actions>
+        </cue>
+        <cue name="Withdrawn" instantiate="true">
+          <conditions>
+            <event_build_cancelled group="$Factories"/>
+            <check_value value="@$Lease.$State == 'queued' and event.param == @$Lease.$Task and event.object == $Lease.$Yard"/>
+          </conditions>
+          <actions>
+            <run_actions ref="CloseAsset"><param name="Text" value="{1950311,149}"/></run_actions>
+          </actions>
+        </cue>
+        <cue name="Loss" instantiate="true">
+          <conditions>
+            <event_object_destroyed group="$Airframes"/>
+            <check_value value="$Lease? and event.object == @$Lease.$Hull"/>
+          </conditions>
+          <actions>
+            <set_value name="$Lease.$File.$Losses" exact="(if $Lease.$File.$Losses? then $Lease.$File.$Losses else 0) + 1"/>
+            <set_value name="$Lease.$File.$NextIssue" exact="player.age + 120min"/>
+            <do_if value="$Active and $Lease.$Contract == $Contract and @$Actor == $Lease.$Hull">
+              <run_actions ref="Conclude"><param name="Reason" value="{1950311,150}"/></run_actions>
+            </do_if>
+            <run_actions ref="CloseAsset"><param name="Text" value="{1950311,150}"/></run_actions>
+          </actions>
+        </cue>
+        <cue name="Hangar" instantiate="true" checkinterval="10s">
+          <conditions><check_value value="$Lease?"/></conditions>
+          <actions>
+            <run_actions ref="HangarTick"/>
+          </actions>
+        </cue>
+        <cue name="Park" instantiate="true">
+          <conditions>
+            <check_any>
+              <event_object_docked group="$Airframes"/>
+              <event_player_stopped_control/>
+            </check_any>
+            <check_value value="@$Lease.$State == 'issued' and
+              ((event.name == 'event_object_docked' and event.object == $Lease.$Hull)
+                or (event.name == 'event_player_stopped_control' and event.param == $Lease.$Hull))"/>
+          </conditions>
+          <actions>
+            <run_actions ref="Land"/>
           </actions>
         </cue>
 
@@ -96,6 +190,8 @@
           </conditions>
           <actions>
             <remove_value name="$SampleShip"/>
+            <remove_value name="$Gunner"/>
+            <remove_value name="$HitTime"/>
             <remove_value name="$Wing"/>
             <set_value name="$LastSample" exact="player.age"/>
           </actions>
@@ -144,19 +240,57 @@
             </run_actions>
           </actions>
         </cue>
-        <cue name="ConfirmedKill" instantiate="true">
+        <!-- Record direct fire before an allied hit can overwrite lastattacker. -->
+        <cue name="Hit" instantiate="true">
           <conditions>
-            <event_player_killed_object/>
+            <event_player_attacked_object/>
+            <check_value value="@$DutyOpen and $Active and @$Family ge 3 and event.param == $SeenTarget
+              and not $MissingSince? and @player.controlled == player.ship and @player.controlled.isoperational
+              and not @player.autopilottarget and not @player.ship.dock and player.ship.speed gt 5m
+              and player.sector == $SeenTarget.sector and player.ship.distanceto.{$SeenTarget} le 20km
+              and $Commander.isoperational and $Commander.trueowner == $Employer
+              and $SeenTarget.trueowner == $Opponent and $Employer.ishostileto.{$Opponent}
+              and (@$HitTime == null or player.age ge $HitTime + 1s)"/>
+          </conditions>
+          <actions>
+            <run_actions ref="FlightAccess"><param name="Ship" value="player.ship"/></run_actions>
+            <do_if value="$Cleared">
+              <run_actions ref="ReadOrder"><param name="Ship" value="$Commander"/></run_actions>
+              <do_if value="$Observed.$Family ge 3 and $Observed.$Target == $SeenTarget and $Observed.$Front == @$Front">
+                <do_if value="@$Gunner == player.ship and player.age - $HitTime le 15s">
+                  <set_value name="$Useful" exact="true"/>
+                  <set_value name="$ProofTime" exact="player.age"/>
+                </do_if>
+                <set_value name="$Gunner" exact="player.ship"/>
+                <set_value name="$HitTime" exact="player.age"/>
+                <set_value name="$LastSector" exact="player.sector"/>
+              </do_if>
+            </do_if>
+          </actions>
+        </cue>
+        <cue name="CombatOutcome" instantiate="true">
+          <conditions>
+            <check_any>
+              <event_player_killed_object/>
+              <event_object_destroyed group="$Targets"/>
+            </check_any>
             <check_value value="@$Schema == 3 and $Active and @$DutyOpen and @$Family ge 3
-              and event.param == $SeenTarget and @$Useful and @$SampleShip == player.controlled
-              and @player.controlled.isplayerowned and not @player.autopilottarget and player.sector == @$LastSector
-              and player.age - $LastSample le 10s and not $MissingSince? and @$Commander.isoperational
+              and ((event.name == 'event_player_killed_object' and event.param == $SeenTarget)
+                or (event.name == 'event_object_destroyed' and event.object == $SeenTarget and @event.param.trueowner == $Employer))
+              and @$Useful and @$Gunner == player.controlled and @player.controlled.isoperational
+              and not @player.autopilottarget and player.sector == @$LastSector
+              and player.age - $HitTime le 15s and not $MissingSince? and @$Commander.isoperational
               and $Commander.trueowner == $Employer and $Employer.ishostileto.{$Opponent}
               and faction.player.relation.{$Employer.relationto.{faction.player}}.uivalue ge 10"/>
           </conditions>
           <actions>
-            <set_value name="$File.$Kills" operation="add" exact="1"/>
-            <run_actions ref="Conclude"><param name="Success" value="true"/><param name="Reason" value="{1950311,62}"/></run_actions>
+            <run_actions ref="FlightAccess"><param name="Ship" value="player.ship"/></run_actions>
+            <do_if value="$Cleared">
+              <do_if value="event.name == 'event_player_killed_object'">
+                <set_value name="$File.$Kills" operation="add" exact="1"/>
+              </do_if>
+              <run_actions ref="Conclude"><param name="Success" value="true"/><param name="Reason" value="if event.name == 'event_player_killed_object' then {1950311,62} else {1950311,140}"/></run_actions>
+            </do_if>
           </actions>
         </cue>
       </cues>
@@ -164,6 +298,9 @@
 
     <library name="InitRecords" purpose="run_actions">
       <actions>
+        <create_group groupname="Service.$Factories"/>
+        <create_group groupname="Service.$Airframes"/>
+        <create_group groupname="Service.$Targets"/>
         <set_value name="Service.$Schema" exact="3"/>
         <set_value name="Service.$Files" exact="table[]"/>
         <set_value name="Service.$Ledger" exact="table[$Keys=[], $State=table[]]"/>
@@ -226,6 +363,9 @@
         <run_actions ref="Settle"/>
         <set_value name="Service.$File.$Time" operation="add" exact="player.age - Service.$Started"/>
         <run_actions ref="Record"><param name="Text" value="{1950311,5}"/></run_actions>
+        <do_if value="Service.$Lease? and not @Service.$Lease.$Withdrawn">
+          <run_actions ref="Withdraw"/>
+        </do_if>
         <set_value name="Service.$Active" exact="false"/>
         <remove_value name="Service.$Employer"/>
         <remove_value name="Service.$File"/>
@@ -370,6 +510,20 @@
             </do_if>
           </do_if>
         </do_elseif>
+        <!-- Senior pilots can break off to intercept a confirmed attacker on their own route. -->
+        <do_if value="Service.$Post ge 2 and ($Family == 1 or $Family == 2)">
+          <set_value name="$Protect" exact="if $Family == 2 then $T else $Ship"/>
+          <set_value name="$Threat" exact="@$Protect.lastattacker"/>
+          <do_if value="@$Threat.isoperational and $Threat.isclass.ship and $Threat.isknown and not $Threat.isplayerowned
+            and $Threat.canbeattacked and $Ship.mayattack.{$Threat} and Service.$Employer.ishostileto.{$Threat.trueowner}
+            and $Protect.lastattacktime ge 0s and player.age - $Protect.lastattacktime le 90s
+            and $Threat.sector == $Protect.sector and $Threat.distanceto.{$Protect} le 30km
+            and not Service.$Ledger.$Keys.indexof.{'combat:%1'.[$Threat.idcode]}">
+            <set_value name="$T" exact="$Threat"/>
+            <set_value name="$Family" exact="3"/>
+            <set_value name="$Kind" exact="'Intercept'"/>
+          </do_if>
+        </do_if>
         <do_if value="$Family ge 3 and (not @$T.isoperational or not @$T.isknown or not @$T.isclass.ship
           or not @$T.canbeattacked or not @$Ship.mayattack.{$T} or not @Service.$Employer.ishostileto.{$T.trueowner} or @$T.isplayerowned)">
           <set_value name="$Family" exact="0"/>
@@ -421,18 +575,26 @@
         <find_ship_by_true_owner name="$Candidates" space="player.galaxy" faction="Service.$Employer"
           primarypurpose="purpose.fight" jobtags="tag.military" class="[class.ship_m, class.ship_l, class.ship_xl]"
           multiple="true" sortbygatedistancefrom="player.entity"/>
+        <!-- The list is gate-sorted. Prefer live local combat, then nearby
+             action, then the closest route. Never issue a new AI order. -->
         <set_value name="$Best" exact="0"/>
-        <do_for_each name="$Candidate" in="$Candidates">
-          <do_if value="$Best and $Candidate.sector != player.sector">
+        <do_for_each name="$Candidate" counter="$Index" in="$Candidates">
+          <do_if value="$Best and $Index gt 64 and $Candidate.sector != player.sector">
             <break/>
           </do_if>
           <do_if value="$Candidate.isoperational and $Candidate.assignedpilot">
             <run_actions ref="ReadOrder"><param name="Ship" value="$Candidate"/></run_actions>
             <set_value name="$Found" exact="Service.$Observed"/>
-            <do_if value="$Found.$Family gt $Best and not Service.$Ledger.$Keys.indexof.{$Found.$Key} and (not $Best or $Found.$Target.sector == player.sector)">
-              <set_value name="Service.$Commander" exact="$Candidate"/>
-              <set_value name="$Best" exact="$Found.$Family"/>
-              <do_if value="$Best ge 3"><break/></do_if>
+            <do_if value="$Found.$Family and not Service.$Ledger.$Keys.indexof.{$Found.$Key}">
+              <set_value name="$Local" exact="$Candidate.sector == player.sector"/>
+              <set_value name="$Score" exact="(if $Found.$Family ge 3 then 20 else 0)
+                + (if $Local then 8 else 0) + (if @$Found.$Front then 4 else 0)
+                + (if Service.$File.$Families.{$Found.$Family}? then 0 else 2) + 1"/>
+              <do_if value="$Score gt $Best">
+                <set_value name="Service.$Commander" exact="$Candidate"/>
+                <set_value name="$Best" exact="$Score"/>
+                <do_if value="$Local and $Found.$Family ge 3 and @$Found.$Front"><break/></do_if>
+              </do_if>
             </do_if>
           </do_if>
         </do_for_each>
@@ -485,6 +647,13 @@
             </do_if>
             <set_value name="Service.$Task" exact="if $R.$Family == 1 then {1950311,17} else (if $R.$Family == 2 then {1950311,18} else {1950311,71})"/>
             <set_value name="Service.$DutyOpen" exact="not Service.$Ledger.$Keys.indexof.{Service.$Episode}"/>
+            <do_if value="Service.$DutyOpen and $R.$Family ge 3">
+              <add_to_group groupname="Service.$Targets" object="$R.$Target"/>
+              <do_if value="$R.$Type == 'Intercept'">
+                <set_value name="Service.$MissionName" exact="{1950311,141}"/>
+                <set_value name="Service.$Task" exact="{1950311,142}"/>
+              </do_if>
+            </do_if>
             <set_value name="Service.$Reassign" exact="player.age + 2min"/>
             <set_value name="Service.$Milestone" exact="false"/>
             <set_value name="Service.$Useful" exact="false"/>
@@ -502,7 +671,7 @@
             <create_mission cue="Service" type="missiontype.patrol" faction="Service.$Employer" difficulty="level.easy" abortable="true"
               name="Service.$MissionName" description="{1950311,72}.[Service.$Task, Service.$Commander.idcode, Service.$Reward.formatted.default]">
               <objective step="1" action="if $R.$Family == 2 then objective.escort else objective.flyto"
-                object="$R.$Target" text="Service.$Task"/>
+                object="if $R.$Family == 1 then Service.$Commander else $R.$Target" text="Service.$Task"/>
             </create_mission>
             <remove_value name="Service.$SampleShip"/>
           </do_elseif>
@@ -513,6 +682,17 @@
       </actions>
     </library>
 
+    <library name="FlightAccess" purpose="run_actions">
+      <params><param name="Ship"/></params>
+      <actions>
+        <set_value name="Service.$Cleared" exact="@$Ship.isoperational and
+          ((Service.$Personal and $Ship.isplayerowned and $Ship != @Service.$Lease.$Hull and ($Ship.isclass.ship_s or (Service.$Post ge 2 and $Ship.isclass.ship_m)))
+          or (@Service.$Lease.$State == 'issued' and Service.$Lease.$Contract == Service.$Contract
+            and Service.$Lease.$Hull == $Ship and $Ship.isplayerowned and $Ship.isnpcassignmentrestricted
+            and not @Service.$Lease.$Withdrawn and player.occupiedship == $Ship))"/>
+      </actions>
+    </library>
+
     <library name="Participation" purpose="run_actions">
       <actions>
         <set_value name="$T" exact="Service.$SeenTarget"/>
@@ -520,8 +700,8 @@
         <set_value name="$Near" exact="if $Family == 1 then Service.$Commander else $T"/>
         <set_value name="$Ship" exact="@player.controlled"/>
         <set_value name="$Here" exact="player.sector"/>
-        <set_value name="$Valid" exact="Service.$Personal and @$Ship.isplayerowned and $Ship == player.ship
-          and ($Ship.isclass.ship_s or (Service.$Post ge 2 and $Ship.isclass.ship_m))
+        <run_actions ref="FlightAccess"><param name="Ship" value="$Ship"/></run_actions>
+        <set_value name="$Valid" exact="Service.$Cleared and $Ship == player.ship
           and not @$Ship.dock and not @player.autopilottarget and $Ship.speed gt 5m
           and @$Here.exists and $Here == $Near.sector and $Ship.distanceto.{$Near} le 20km
           and ($Family != 1 or $Here == (if $T.isclass.sector then $T else $T.sector))"/>
@@ -535,7 +715,7 @@
           <set_value name="$Moving" exact="$Continuity and $P.distanceto.{Service.$LastP} gt 50m and $Q.distanceto.{Service.$LastQ} gt 50m
             and $P.distanceto.{Service.$LastQ} lt Service.$LastP.distanceto.{Service.$LastQ} + 50m
             and $Ship.distanceto.{$Near} le Service.$LastP.distanceto.{Service.$LastQ} + 1km"/>
-          <set_value name="$Engaged" exact="$Family ge 3 and $T.lastattacker == $Ship and $T.lastattacktime gt Service.$LastSample"/>
+          <set_value name="$Engaged" exact="$Family ge 3 and @Service.$Gunner == $Ship and @Service.$HitTime gt Service.$LastSample"/>
           <do_if value="($Family le 2 and $Moving and ($Family == 2 or ($Near.zone and $Near.zone == player.zone))) or ($Engaged and $Continuity)">
             <set_value name="$Span" exact="[player.age - Service.$LastSample,10s].min"/>
             <set_value name="$End" exact="[player.age,Service.$PayDue].min"/>
@@ -552,7 +732,7 @@
               <set_value name="Service.$Actor" exact="$Ship"/>
               <run_actions ref="Record"><param name="Text" value="{1950311,73}.[Service.$MissionName]"/></run_actions>
             </do_if>
-            <do_if value="$Family ge 3 or ($Family == 1 and $Near.zone == player.zone and $Near.zone != null
+            <do_if value="($Family ge 3 and @Service.$Useful) or ($Family == 1 and $Near.zone == player.zone and $Near.zone != null
               and $Q.distanceto.{Service.$FirstP} ge 2km) or ($Family == 2 and $Here == Service.$OriginSector
               and $Q.distanceto.{Service.$FirstP} ge 5km and $Ship == Service.$Actor)">
               <set_value name="Service.$Useful" exact="true"/>
@@ -668,6 +848,9 @@
           <set_value name="Service.$DutyOpen" exact="false"/>
           <set_value name="Service.$Reassign" exact="player.age + 30s"/>
           <remove_value name="Service.$SampleShip"/>
+          <remove_value name="Service.$HitTime"/>
+          <remove_value name="Service.$Gunner"/>
+          <clear_group group="Service.$Targets"/>
           <do_if value="Service.hasmission">
             <do_if value="$Success"><remove_mission cue="Service" type="completed"/></do_if>
             <do_else><remove_mission cue="Service" type="aborted"/></do_else>
@@ -739,6 +922,459 @@
           <remove_value name="Service.$FirstZone"/>
           <remove_value name="Service.$LastSector"/>
         </do_if>
+      </actions>
+    </library>
+
+    <!-- A request belongs to one employer, personnel file, duty station and
+         physical build task. Never search for a completed ship by macro. -->
+    <library name="RequestFighter" purpose="run_actions">
+      <actions>
+        <set_value name="$Home" exact="player.container"/>
+        <do_if value="Service.$Active and not Service.$Lease? and @$Home.isclass.station and $Home.isoperational
+          and $Home.trueowner == Service.$Employer and Service.$Post ge 1
+          and faction.player.relation.{Service.$Employer.relationto.{faction.player}}.uivalue ge 10">
+          <do_if value="Service.$File.$NextIssue? and player.age lt Service.$File.$NextIssue">
+            <run_actions ref="Record"><param name="Text" value="{1950311,143}.[Service.$File.$NextIssue.formatted.default]"/></run_actions>
+          </do_if>
+          <do_else>
+            <set_value name="Service.$File.$Requests" exact="(if Service.$File.$Requests? then Service.$File.$Requests else 0) + 1"/>
+            <set_value name="Service.$Lease" exact="table[$Contract=Service.$Contract, $Number=Service.$File.$Requests,
+              $Employer=Service.$Employer, $File=Service.$File, $Post=Service.$Post, $Home=$Home, $State='waiting',
+              $NextCheck=player.age, $Status={1950311,144}, $Repairs=0]"/>
+            <run_actions ref="Record"><param name="Text" value="{1950311,144}"/></run_actions>
+            <run_actions ref="Dispatch"/>
+          </do_else>
+        </do_if>
+      </actions>
+    </library>
+
+    <library name="Dispatch" purpose="run_actions">
+      <actions>
+        <set_value name="$L" exact="Service.$Lease"/>
+        <do_if value="$L.$State == 'waiting' and not $L.$Task? and Service.$Active and $L.$Contract == Service.$Contract
+          and $L.$Employer == Service.$Employer and $L.$Home.isoperational and $L.$Home.trueowner == $L.$Employer
+          and @Service.$Commander.isoperational and Service.$Commander.trueowner == $L.$Employer and player.age ge $L.$NextCheck">
+          <set_value name="$L.$NextCheck" exact="player.age + 2min"/>
+          <find_station name="$Yards" space="player.galaxy" multiple="true" canbuildships="true"
+            canbuildfor="$L.$Employer" hascontrolentity="controlpost.shiptrader"/>
+          <set_value name="$Priority" exact="0"/>
+          <do_for_each name="$Y" in="$Yards">
+            <do_if value="$Y.trueowner == $L.$Employer and $Y.isoperational and $Y.freebuildprocessors.count">
+              <get_ship_build_wares object="$Y" result="$Types" otherfaction="$L.$Employer" requireblueprints="true" canbuild="true"/>
+              <set_value name="$Options" exact="if $L.$Employer == faction.argon then [macro.ship_arg_s_fighter_02_a_macro,macro.ship_arg_s_fighter_01_a_macro,macro.ship_arg_s_fighter_04_a_macro]
+                else [macro.ship_arg_s_fighter_01_b_macro,macro.ship_arg_s_fighter_02_b_macro,macro.ship_arg_s_fighter_04_a_macro]"/>
+              <do_if value="$L.$Post ge 2">
+                <set_value name="$Options" exact="[macro.ship_arg_s_heavyfighter_01_a_macro,macro.ship_arg_s_heavyfighter_01_b_macro,macro.ship_arg_s_heavyfighter_02_a_macro]"/>
+              </do_if>
+              <do_for_each name="$M" in="$Options">
+                <do_if value="$Y.canbuildmacro.{$M} and $Types.indexof.{$M.ware}">
+                  <set_value name="$Score" exact="(if $Y.cargo.{ware.hullparts}.count ge 100 then 10 else 1)
+                    + (if $Y.cargo.{ware.weaponcomponents}.count ge 50 then 15 else 0)
+                    + (if $Y.sector == $L.$Home.sector then 3 else 0) + (if not $Y.builds.queued.count then 5 else 0)"/>
+                  <do_if value="$Score gt $Priority">
+                    <set_value name="$Priority" exact="$Score"/>
+                    <set_value name="$L.$Macro" exact="$M"/>
+                    <set_value name="$L.$Yard" exact="$Y"/>
+                  </do_if>
+                  <break/>
+                </do_if>
+              </do_for_each>
+            </do_if>
+          </do_for_each>
+          <do_if value="$Priority gt 0">
+            <generate_loadout result="$Kits" macro="$L.$Macro" faction="$L.$Employer" level="if $L.$Post ge 2 then 0.6 else 0.2" variation="0"/>
+            <do_if value="@$Kits.{1}">
+              <set_value name="$L.$State" exact="'checking'"/>
+              <add_to_group groupname="Service.$Factories" object="$L.$Yard" replace="true"/>
+              <!-- Same-faction production. No player purchase or cash reimbursement. -->
+              <add_build_to_construct_ship result="$L.$Task" object="$L.$Yard" macro="$L.$Macro"
+                faction="$L.$Employer" loadout="$Kits.{1}" price="0Cr"/>
+              <do_if value="@$L.$Task.exists and $L.$Task.isshipbuild and $L.$Task.object == $L.$Yard
+                and $L.$Task.macro == $L.$Macro and $L.$Task.faction == $L.$Employer">
+                <set_value name="$L.$Bill" exact="$L.$Yard.buildresources.{$L.$Task}.table"/>
+                <set_value name="$L.$State" exact="'queued'"/>
+                <set_value name="$L.$Status" exact="{1950311,145}.[$L.$Yard.idcode]"/>
+                <run_actions ref="Record"><param name="Text" value="{1950311,146}.[$L.$Number,$L.$Yard.idcode,$L.$Home.idcode]"/></run_actions>
+                <run_actions ref="TrySlot"/>
+              </do_if>
+              <do_else>
+                <run_actions ref="Reconcile"/>
+              </do_else>
+            </do_if>
+          </do_if>
+        </do_if>
+      </actions>
+    </library>
+
+    <library name="Reconcile" purpose="run_actions">
+      <actions>
+        <do_if value="Service.$Lease? and Service.$Lease.$State != 'review'">
+          <debug_text text="'LC120 review previous=%1 valid=%2 hull=%3 job=%4 owner=%5 assigned=%6'.[Service.$Lease.$State,@Service.$Lease.$Task.exists,@Service.$Lease.$Hull.idcode,@Service.$Lease.$Hull.job,@Service.$Lease.$Hull.trueowner.id,@Service.$Lease.$Hull.assignedpilot.owner.id]"/>
+          <set_value name="Service.$Lease.$State" exact="'review'"/>
+          <set_value name="Service.$Lease.$Status" exact="{1950311,147}"/>
+          <write_to_logbook category="upkeep" title="{1950311,3}" text="{1950311,147}" faction="Service.$Lease.$Employer.name"/>
+        </do_if>
+      </actions>
+    </library>
+
+    <library name="CloseAsset" purpose="run_actions">
+      <params><param name="Text"/></params>
+      <actions>
+        <set_value name="$L" exact="Service.$Lease"/>
+        <do_if value="Service.$Active and $L.$Contract == Service.$Contract">
+          <run_actions ref="Record"><param name="Text" value="$Text"/></run_actions>
+        </do_if>
+        <do_else>
+          <write_to_logbook category="upkeep" title="{1950311,3}" text="$Text" faction="$L.$Employer.name"/>
+        </do_else>
+        <clear_group group="Service.$Airframes"/>
+        <clear_group group="Service.$Factories"/>
+        <remove_value name="Service.$Lease"/>
+      </actions>
+    </library>
+
+    <!-- Only use unoccupied production capacity after accounting for
+         ready construction ahead of us. Never remove another job's task. -->
+    <library name="TrySlot" purpose="run_actions">
+      <actions>
+        <set_value name="$L" exact="Service.$Lease"/>
+        <set_value name="$Y" exact="$L.$Yard"/>
+        <set_value name="$B" exact="$L.$Task"/>
+        <do_if value="$B.exists and $B.object == $Y and $B.faction == $L.$Employer and not $B.isprocessing
+          and $Y.builds.queued.indexof.{$B} and $Y.freebuildprocessors.count and not $Y.neededbuildresources.{$B}.count
+          and $Y.buildresources.{$B}.count and not @$L.$Processing and not @$L.$Withdrawn">
+          <set_value name="$Ready" exact="true"/>
+          <do_for_each name="$Prior" in="$Y.builds.queued">
+            <do_if value="$Prior == $B"><break/></do_if>
+            <do_if value="$Prior.isshipbuild and not $Y.neededbuildresources.{$Prior}.count">
+              <set_value name="$Ready" exact="false"/>
+              <break/>
+            </do_if>
+          </do_for_each>
+          <do_if value="$Ready">
+            <process_build build="$B" object="$Y" result="$Started"/>
+            <do_if value="$Started"><set_value name="$L.$Processing" exact="true"/></do_if>
+          </do_if>
+        </do_if>
+      </actions>
+    </library>
+
+    <library name="Receive" purpose="run_actions">
+      <params><param name="Build"/></params>
+      <actions>
+        <set_value name="$L" exact="Service.$Lease"/>
+        <set_value name="$S" exact="@$Build.buildobject"/>
+        <debug_text text="'LC120 complete same=%1 yard=%2 fact=%3 stock=%4 ship=%5 ready=%6 job=%7 cmd=%8 arms=%9'.[$Build == $L.$Task,$Build.object == $L.$Yard,$Build.faction == $L.$Employer,@$L.$Bill.keys.count,@$S.idcode,@$S.isoperational,@$S.job,@$S.commander.idcode,@$S.weapons.operational.count]"/>
+        <debug_text text="'LC120 delivery fee=%1 transfer=%2 macro=%3 actual=%4 requisition=%5 S=%6 processing=%7'.[@$Build.price,@$Build.transferredamount,@$S.macro == $L.$Macro,@$S.trueowner.id,@$S.iscommandeered,@$S.isclass.ship_s,@$L.$Processing]"/>
+        <do_if value="$Build == $L.$Task and $Build.object == $L.$Yard and $Build.faction == $L.$Employer
+          and $L.$Yard.trueowner == $L.$Employer and $Build.price == 0Cr and $Build.transferredamount == 0Cr
+          and $L.$Bill.keys.count gt 0 and @$L.$Processing
+          and @$S.isoperational and $S.isclass.ship_s and $S.macro == $L.$Macro and $S.trueowner == $L.$Employer
+          and (not @$S.job or @$S.job == '') and not $S.commander and not $S.iscommandeered">
+          <set_value name="$L.$Hull" exact="$S"/>
+          <set_value name="$L.$Code" exact="$S.idcode"/>
+          <add_to_group groupname="Service.$Airframes" object="$S" replace="true"/>
+          <do_if value="not Service.$Active or @$L.$Withdrawn or $L.$Contract != Service.$Contract
+            or $L.$Employer != Service.$Employer or $L.$Post gt Service.$Post or not $S.weapons.operational.count">
+            <run_actions ref="CloseAsset"><param name="Text" value="{1950311,151}"/></run_actions>
+          </do_if>
+          <do_else>
+            <set_object_sellable object="$S" sellable="false"/>
+            <set_object_capturable object="$S" capturable="false"/>
+            <set_value name="$L.$State" exact="'delivery'"/>
+            <set_value name="$L.$Status" exact="{1950311,152}.[$S.idcode,$L.$Home.idcode]"/>
+            <run_actions ref="Record"><param name="Text" value="$L.$Status"/></run_actions>
+          </do_else>
+        </do_if>
+        <do_else>
+          <run_actions ref="Reconcile"/>
+        </do_else>
+      </actions>
+    </library>
+
+    <!-- Hand off only the verified build, outside the dock. The ferry
+         captain remains a faction employee while the player flies. -->
+    <library name="Launch" purpose="run_actions">
+      <actions>
+        <set_value name="$L" exact="Service.$Lease"/>
+        <set_value name="$S" exact="$L.$Hull"/>
+        <do_if value="Service.$Active and $L.$Contract == Service.$Contract and $L.$State == 'launch'
+          and (player.ship == $S or (@$L.$BoardRequest == player.container and player.container.isclass.station
+            and $S.sector == player.sector and $S.distanceto.{player.container} le 15km)) and not $S.dock and not $S.assigneddock and not $S.commander
+          and $S.isoperational and $S.trueowner == $L.$Employer and (not @$S.job or @$S.job == '')
+          and $S.idcode == $L.$Code and not $S.iscommandeered and $S.assignedpilot == $L.$Pilot">
+          <set_value name="$L.$State" exact="'handoff'"/>
+          <dismiss_control_entity actor="$L.$Pilot" object="$S"/>
+          <do_if value="not $S.assignedpilot and not $S.people.count and not $S.cargo.count">
+            <set_owner object="$S" faction="faction.player" overridenpc="false"/>
+            <set_object_sellable object="$S" sellable="false"/>
+            <set_object_capturable object="$S" capturable="false"/>
+            <set_object_npc_assignment_restricted object="$S" restricted="true"/>
+            <do_if value="$S.isplayerowned and $S.isnpcassignmentrestricted">
+              <teleport_player object="$S" control="true" instant="true" force="true"/>
+              <remove_value name="$L.$BoardRequest"/>
+              <set_value name="$L.$Until" exact="player.age + 30s"/>
+            </do_if>
+          </do_if>
+          <do_if value="not $L.$Until?">
+            <run_actions ref="Land"/>
+          </do_if>
+        </do_if>
+      </actions>
+    </library>
+
+    <library name="Land" purpose="run_actions">
+      <actions>
+        <set_value name="$L" exact="Service.$Lease"/>
+        <set_value name="$S" exact="@$L.$Hull"/>
+        <do_if value="@$S.isoperational and $S.idcode == $L.$Code and (not @$S.job or @$S.job == '') and $S.macro == $L.$Macro
+          and ($L.$State == 'issued' or $L.$State == 'handoff') and ($S.isplayerowned or $S.trueowner == $L.$Employer)">
+          <set_value name="$L.$State" exact="'landing'"/>
+          <remove_value name="$L.$Until"/>
+          <remove_value name="Service.$SampleShip"/>
+          <do_if value="$S.isplayerowned">
+            <set_owner object="$S" faction="$L.$Employer" overridenpc="false"/>
+          </do_if>
+          <do_if value="$S.trueowner == $L.$Employer">
+            <set_object_npc_assignment_restricted object="$S" restricted="false"/>
+            <remove_value name="$L.$Staffed"/>
+            <do_if value="not $S.assignedpilot and @$L.$Pilot.exists and $L.$Pilot.owner == $L.$Employer and not $L.$Pilot.assignedcontrolled">
+              <assign_control_entity object="$S" actor="$L.$Pilot" post="controlpost.aipilot" transfer="true"/>
+            </do_if>
+            <set_value name="$L.$State" exact="if $S.dock then 'parked' else 'delivery'"/>
+            <remove_value name="$L.$Travel"/>
+            <set_value name="$L.$Boarded" exact="true"/>
+            <remove_value name="$L.$BoardRequest"/>
+          </do_if>
+          <do_else>
+            <run_actions ref="Reconcile"/>
+          </do_else>
+        </do_if>
+        <do_else>
+          <run_actions ref="Reconcile"/>
+        </do_else>
+      </actions>
+    </library>
+
+    <library name="Withdraw" purpose="run_actions">
+      <actions>
+        <set_value name="$L" exact="Service.$Lease"/>
+        <set_value name="$L.$Withdrawn" exact="true"/>
+        <do_if value="$L.$State == 'waiting'">
+          <run_actions ref="CloseAsset"><param name="Text" value="{1950311,149}"/></run_actions>
+        </do_if>
+        <do_elseif value="$L.$State == 'queued'">
+          <set_value name="$L.$Status" exact="{1950311,153}"/>
+          <do_if value="@$L.$Task.exists and @$L.$Yard.isoperational and $L.$Task.object == $L.$Yard
+            and $L.$Task.faction == $L.$Employer and not $L.$Task.isprocessing and $L.$Yard.canabortbuild.{$L.$Task}">
+            <abort_build container="$L.$Yard" build="$L.$Task"/>
+          </do_if>
+        </do_elseif>
+        <do_elseif value="$L.$State != 'review'">
+          <set_value name="$L.$Status" exact="{1950311,154}.[$L.$Code]"/>
+          <write_to_logbook category="upkeep" title="{1950311,3}" text="$L.$Status" faction="$L.$Employer.name"/>
+          <do_if value="$L.$State == 'issued' or $L.$State == 'handoff'">
+            <run_actions ref="Land"/>
+          </do_if>
+        </do_elseif>
+      </actions>
+    </library>
+
+    <library name="HangarTick" purpose="run_actions">
+      <actions>
+        <set_value name="$L" exact="Service.$Lease"/>
+        <do_if value="$L.$State == 'waiting'">
+          <do_if value="not @$L.$Home.isoperational or $L.$Home.trueowner != $L.$Employer or not Service.$Active">
+            <run_actions ref="CloseAsset"><param name="Text" value="{1950311,149}"/></run_actions>
+          </do_if>
+          <do_else><run_actions ref="Dispatch"/></do_else>
+        </do_if>
+        <do_elseif value="$L.$State == 'queued'">
+          <set_value name="$Y" exact="$L.$Yard"/>
+          <set_value name="$B" exact="$L.$Task"/>
+          <do_if value="@$B.iscancelled">
+            <run_actions ref="CloseAsset"><param name="Text" value="{1950311,149}"/></run_actions>
+          </do_if>
+          <do_elseif value="not @$Y.isoperational or not @$B.exists or $B.object != $Y or $Y.trueowner != $L.$Employer
+            or $B.macro != $L.$Macro or $B.faction != $L.$Employer">
+            <run_actions ref="Reconcile"/>
+          </do_elseif>
+          <do_elseif value="$B.isprocessing">
+            <set_value name="$L.$Processing" exact="true"/>
+            <set_value name="$L.$Status" exact="{1950311,148}.[$Y.idcode]"/>
+          </do_elseif>
+          <do_elseif value="not @$L.$Withdrawn">
+            <set_value name="$Missing" exact="$Y.neededbuildresources.{$B}.list"/>
+            <do_if value="$Missing.count">
+              <set_value name="$W" exact="$Missing.{1}"/>
+              <set_value name="$L.$Status" exact="{1950311,155}.[$Y.idcode,$W.name,$Y.neededbuildresources.{$B}.{$W}.count]"/>
+              <do_if value="@$L.$LastShortage != $W">
+                <set_value name="$L.$LastShortage" exact="$W"/>
+                <run_actions ref="Record"><param name="Text" value="$L.$Status"/></run_actions>
+              </do_if>
+            </do_if>
+            <do_else>
+              <set_value name="$L.$Status" exact="{1950311,145}.[$Y.idcode]"/>
+              <run_actions ref="TrySlot"/>
+            </do_else>
+          </do_elseif>
+        </do_elseif>
+        <do_elseif value="$L.$State != 'review'">
+          <set_value name="$S" exact="@$L.$Hull"/>
+          <do_if value="not @$S.isoperational or $S.macro != $L.$Macro or $S.idcode != $L.$Code or (@$S.job and @$S.job != '')
+            or $S.commander or $S.iscommandeered">
+            <run_actions ref="Reconcile"/>
+          </do_if>
+          <do_elseif value="$L.$State == 'handoff' or $L.$State == 'issued'">
+            <do_if value="not Service.$Active or $L.$Contract != Service.$Contract or @$L.$Withdrawn or $S.dock
+              or not $S.isplayerowned or not $S.isnpcassignmentrestricted or player.ship != $S">
+              <run_actions ref="Land"/>
+            </do_if>
+            <do_elseif value="player.controlled == $S and player.occupiedship == $S">
+              <do_if value="$L.$State == 'handoff'">
+                <set_value name="$L.$State" exact="'issued'"/>
+                <set_value name="$L.$Status" exact="{1950311,156}.[$S.idcode]"/>
+                <run_actions ref="Record"><param name="Text" value="$L.$Status"/></run_actions>
+              </do_if>
+            </do_elseif>
+            <do_elseif value="$L.$State == 'issued' or player.age ge $L.$Until">
+              <run_actions ref="Land"/>
+            </do_elseif>
+          </do_elseif>
+          <do_elseif value="$S.trueowner != $L.$Employer">
+            <run_actions ref="Reconcile"/>
+          </do_elseif>
+          <do_else>
+            <run_actions ref="Ferry"><param name="S" value="$S"/></run_actions>
+          </do_else>
+        </do_elseif>
+      </actions>
+    </library>
+
+    <library name="Ferry" purpose="run_actions">
+      <params><param name="S"/></params>
+      <actions>
+        <set_value name="$L" exact="Service.$Lease"/>
+        <set_value name="$Dock" exact="@$S.dock.container"/>
+        <do_if value="not @$S.assignedpilot and not $L.$Staffed?">
+          <set_value name="$L.$Staffed" exact="true"/>
+          <create_control_entity object="$S" post="controlpost.aipilot">
+            <select faction="$L.$Employer" tags="tag.aipilot"/>
+            <owner exact="$L.$Employer"/>
+          </create_control_entity>
+        </do_if>
+        <do_if value="not @$S.assignedpilot or $S.assignedpilot.owner != $L.$Employer">
+          <run_actions ref="Reconcile"/>
+        </do_if>
+        <do_elseif value="@$L.$Withdrawn or not Service.$Active or $L.$Contract != Service.$Contract">
+          <do_if value="player.ship != $S and player.occupiedship != $S and player.controlled != $S and not $S.cargo.count
+            and not $S.allsubordinates.count and not $S.people.count and $S.isclass.ship_s">
+            <do_if value="@$Dock.isclass.station and $Dock.trueowner == $L.$Employer">
+              <set_object_sellable object="$S" sellable="true"/>
+              <set_object_capturable object="$S" capturable="true"/>
+              <run_actions ref="CloseAsset"><param name="Text" value="{1950311,157}.[$S.idcode,$Dock.idcode]"/></run_actions>
+            </do_if>
+            <do_else>
+              <run_actions ref="Homebound"/>
+            </do_else>
+          </do_if>
+        </do_elseif>
+        <do_elseif value="$L.$State == 'repair'">
+          <do_if value="$S.hullpercentage ge 100 and not @$L.$Repair.exists">
+            <set_value name="$L.$State" exact="'delivery'"/>
+            <run_actions ref="Record"><param name="Text" value="{1950311,158}.[$S.idcode]"/></run_actions>
+          </do_if>
+          <do_elseif value="not @$L.$Repair.exists">
+            <set_value name="$L.$State" exact="'delivery'"/>
+            <run_actions ref="Record"><param name="Text" value="{1950311,159}"/></run_actions>
+          </do_elseif>
+        </do_elseif>
+        <do_elseif value="$L.$State == 'launch'">
+          <do_if value="(player.ship != $S and player.container != @$L.$BoardRequest) or player.age gt $L.$BoardTime + 2min">
+            <remove_value name="$L.$BoardRequest"/>
+            <set_value name="$L.$State" exact="'delivery'"/>
+          </do_if>
+          <do_elseif value="not $S.dock and not $S.assigneddock">
+            <run_actions ref="Launch"/>
+          </do_elseif>
+        </do_elseif>
+        <do_elseif value="@$Dock.isclass.station">
+          <do_if value="player.ship != $S">
+            <remove_value name="$L.$Boarded"/>
+          </do_if>
+          <do_if value="$L.$State == 'delivery' and $Dock != $L.$Home">
+            <run_actions ref="Homebound"/>
+          </do_if>
+          <do_elseif value="$L.$State != 'ready'">
+            <set_value name="$L.$State" exact="'ready'"/>
+            <set_value name="$L.$Status" exact="{1950311,160}.[$S.idcode,$Dock.idcode]"/>
+            <write_to_logbook category="upkeep" title="{1950311,3}" text="$L.$Status" object="$S" interaction="showonmap" faction="$L.$Employer.name"/>
+            <show_help custom="$L.$Status" duration="12s"/>
+          </do_elseif>
+          <do_elseif value="((player.ship == $S and not @$L.$Boarded)
+            or (@$L.$BoardRequest == $Dock and player.container == $Dock and player.age ge $L.$BoardAfter))
+            and $S.hullpercentage gt 0">
+            <do_if value="@$L.$Travel.exists"><cancel_order order="$L.$Travel"/></do_if>
+            <set_value name="$L.$Pilot" exact="$S.assignedpilot"/>
+            <remove_value name="$L.$Travel"/>
+            <set_value name="$L.$State" exact="'launch'"/>
+            <set_value name="$L.$BoardTime" exact="player.age"/>
+            <create_order object="$S" id="'Wait'" immediate="true" name="$L.$Departure">
+              <param name="allowdocked" value="false"/>
+            </create_order>
+          </do_elseif>
+        </do_elseif>
+        <do_else>
+          <run_actions ref="Homebound"/>
+        </do_else>
+      </actions>
+    </library>
+
+    <library name="Homebound" purpose="run_actions">
+      <actions>
+        <set_value name="$L" exact="Service.$Lease"/>
+        <do_if value="not @$L.$Home.isoperational or $L.$Home.trueowner != $L.$Employer">
+          <set_value name="$L.$Home" exact="$L.$Yard"/>
+        </do_if>
+        <do_if value="not @$L.$Home.isoperational or $L.$Home.trueowner != $L.$Employer">
+          <run_actions ref="Reconcile"/>
+        </do_if>
+        <do_elseif value="not @$L.$Travel.exists and not @$L.$Repair.exists and (not $L.$Retry? or player.age ge $L.$Retry)">
+          <set_value name="$L.$Retry" exact="player.age + 2min"/>
+          <set_value name="$L.$State" exact="'delivery'"/>
+          <set_value name="$L.$Status" exact="{1950311,152}.[$L.$Code,$L.$Home.idcode]"/>
+          <create_order object="$L.$Hull" name="$L.$Travel" id="'DockAndWait'" immediate="true">
+            <param name="destination" value="$L.$Home"/>
+          </create_order>
+        </do_elseif>
+      </actions>
+    </library>
+
+    <library name="ServiceHull" purpose="run_actions">
+      <actions>
+        <set_value name="$L" exact="Service.$Lease"/>
+        <set_value name="$S" exact="$L.$Hull"/>
+        <set_value name="$Y" exact="$L.$Yard"/>
+        <do_if value="@$S.isoperational and $S.idcode == $L.$Code and (not @$S.job or @$S.job == '') and $S.trueowner == $L.$Employer
+          and $S.dock and $S.assignedpilot and player.ship != $S and not $S.commander and not $S.iscommandeered
+          and $S.hullpercentage lt 100 and not @$L.$Repair.exists and @$Y.isoperational and $Y.shiptrader
+          and $Y.trueowner == $L.$Employer and $Y.canequipclass.{class.ship_s} and $S.repairprice le $S.buildresourcevalue
+          and (not $L.$RepairDue? or player.age ge $L.$RepairDue)">
+          <set_value name="$L.$Quote" exact="$S.repairprice"/>
+          <set_value name="$L.$RepairDue" exact="player.age + 30min"/>
+          <set_value name="$L.$State" exact="'repair'"/>
+          <set_value name="$L.$Status" exact="{1950311,161}.[$S.idcode,$Y.idcode]"/>
+          <run_actions ref="Record"><param name="Text" value="$L.$Status"/></run_actions>
+          <create_order object="$S" name="$L.$Repair" id="'Repair'" immediate="true">
+            <param name="destination" value="$Y"/>
+            <param name="repairall" value="true"/>
+            <param name="hullpercent" value="100"/>
+            <param name="acceptedcost" value="$L.$Quote"/>
+          </create_order>
+        </do_if>
+        <do_else>
+          <run_actions ref="Record"><param name="Text" value="{1950311,159}"/></run_actions>
+        </do_else>
       </actions>
     </library>
   </cues>
