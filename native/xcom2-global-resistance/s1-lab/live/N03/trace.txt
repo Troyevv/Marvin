@@ -1,0 +1,14 @@
+C8B4AAD6CF6C22B4336F0E457D60A80663A02A64806FE00C631FB71C4766F83C
+relaysync exit 0 done samples 902 sec 38.7
+[0017.29] ScriptLog: S1T site 6845 20 MissionSource_GuerillaOp DestroyRelay Plot_TUN_SubwayExit_Guerilla_TLE  0
+[0020.28] ScriptLog: S1T fly 6845 DestroyRelay Guerilla_D2_Standard 3
+[0024.60] GRS1Relay: S1-03 event 1
+[0024.60] GRS1Relay: S1-03 layout Guerilla_D2_Standard Plot_TUN_SubwayExit_Guerilla_TLE  2 md_TyganLab
+[0024.60] GRS1Relay: S1-03 overrides 0
+[0024.60] GRS1Relay: S1-03 targets 1
+[0024.60] GRS1Relay: S1-03 audit only 6845 -621133233 336.00,-2928.00,16.00 144.00,1871.00,31.00
+[0024.60] GRS1Relay: S1-03 existing None 4
+[0024.60] GRS1Relay: S1-03 candidate B 24 2 1 9409.0947
+[0024.60] GRS1Relay: S1-03 unverified 0 1
+[0024.75] ScriptLog: S1T UI UITacticalHUD relay
+[0032.56] ScriptLog: S1DONE relay 6845 DestroyRelay
