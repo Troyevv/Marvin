@@ -5,7 +5,7 @@ import sys
 import tempfile
 import time
 
-from marvin.gaming.protocol.collect import ActionRequest
+from marvin.gaming.protocol.collect import ActionRequest, X4Probe
 from marvin.gaming.x4_live.bridge import GameBridge
 from marvin.gaming.x4_live.producer import Producer
 
@@ -20,6 +20,11 @@ def exercise(bridge, journal):
     producer.sample()
     assert producer.feeds["economy"].rows["q_77"]["unit_price"] is None
     assert producer.actions("control") == ["x4_queue_dock"]
+    probe = X4Probe(version=1, producer="marvin_x4", game="x4", stream="control", nonce="d"*32,
+        epoch=producer.epoch, session=bridge.session, x4=dict(kind="detail", ship_id="77", station_id="2"))
+    detail = producer.request("hello", probe).x4_details
+    assert detail[0].ship_id == "77" and detail[0].ship_class == "ship_m" and detail[0].docking[0].possible
+    assert "77" in producer.feeds["control"].rows and "77" not in producer.feeds["fleet"].rows
     req = ActionRequest(version=1, producer="marvin_x4", game="x4", stream="control",
         nonce="a"*32, operation_id="b"*32, digest="c"*64, expires=int(time.time())+15,
         epoch=producer.epoch, session=bridge.session, branch=bridge.session, campaign=producer.campaign,

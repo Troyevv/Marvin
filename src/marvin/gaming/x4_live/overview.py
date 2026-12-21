@@ -185,7 +185,7 @@ def overview(manager, state, cmd):
                 if point.complete:
                     checks = {row[0]:json.loads(row[1])["data"] for row in db.execute(
                         "SELECT subject,body FROM live_state WHERE source=? AND "
-                        "json_extract(body,'$.data.schema_id')='x4.ship.v1' LIMIT 2", (i.id,))}
+                        "json_extract(body,'$.data.schema_id')='x4.ship.v1' LIMIT 4", (i.id,))}
                 continue
             records.extend(json.loads(row[0])["data"] for row in db.execute(
                 "SELECT body FROM live_state WHERE source=? ORDER BY subject LIMIT 128", (i.id,)))

@@ -670,6 +670,179 @@
           ],
           "default": null,
           "title": "Cursor"
+        },
+        "x4": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "ships",
+                    "stations",
+                    "fleets"
+                  ],
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "search": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Search"
+                },
+                "sector": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Sector"
+                },
+                "ship_class": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Ship Class"
+                },
+                "purpose": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Purpose"
+                },
+                "fleet_id": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[1-9][0-9]{0,19}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Fleet Id"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "title": "OwnershipQuery",
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "detail",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "ship_id": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[1-9][0-9]{0,19}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Ship Id"
+                },
+                "station_id": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[1-9][0-9]{0,19}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Station Id"
+                },
+                "commander_ship_id": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[1-9][0-9]{0,19}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Commander Ship Id"
+                },
+                "ware_id": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Ware Id"
+                },
+                "module_id": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[1-9][0-9]{0,19}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Module Id"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "title": "DetailQuery",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X4"
         }
       },
       "required": [
@@ -1818,57 +1991,59 @@
           "title": "Origin",
           "type": "object"
         },
-        "Page": {
+        "OwnershipPage": {
           "additionalProperties": false,
           "properties": {
-            "view": {
+            "kind": {
               "enum": [
-                "state.v1",
-                "history.v1"
+                "ships",
+                "stations",
+                "fleets"
               ],
-              "title": "View",
+              "title": "Kind",
               "type": "string"
             },
-            "origin": {
-              "$ref": "#/$defs/Origin"
+            "expected": {
+              "description": "X4 owned ships (also for fleets) or stations before filters",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Expected",
+              "type": "integer"
             },
-            "items": {
+            "loaded": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Loaded",
+              "type": "integer"
+            },
+            "complete": {
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "matched": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Matched",
+              "type": "integer"
+            },
+            "entries": {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/MetricRow"
-                  },
-                  {
-                    "$ref": "#/$defs/EntityRow"
-                  },
-                  {
-                    "$ref": "#/$defs/EventRow"
-                  }
-                ]
+                "$ref": "#/$defs/PropertyEntry"
               },
-              "title": "Items",
+              "maxItems": 40,
+              "title": "Entries",
               "type": "array"
-            },
-            "next_cursor": {
-              "anyOf": [
-                {
-                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Next Cursor"
             }
           },
           "required": [
-            "view",
-            "origin",
-            "items",
-            "next_cursor"
+            "kind",
+            "expected",
+            "loaded",
+            "complete",
+            "matched",
+            "entries"
           ],
-          "title": "Page",
+          "title": "OwnershipPage",
           "type": "object"
         },
         "Production": {
@@ -1982,6 +2157,154 @@
             "inputs"
           ],
           "title": "Production",
+          "type": "object"
+        },
+        "PropertyEntry": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "maxLength": 128,
+              "title": "Name",
+              "type": "string"
+            },
+            "code": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Code"
+            },
+            "sector": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Sector"
+            },
+            "ship_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Ship Id"
+            },
+            "station_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Station Id"
+            },
+            "ship_class": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Ship Class"
+            },
+            "purpose": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Purpose"
+            },
+            "commander_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Commander Id"
+            },
+            "fleet_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Owned fleet leader ship ID",
+              "title": "Fleet Id"
+            },
+            "fleet_name": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Fleet Name"
+            },
+            "members": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Known ships including leader",
+              "title": "Members"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "PropertyEntry",
           "type": "object"
         },
         "Region": {
@@ -2201,7 +2524,7 @@
               "items": {
                 "$ref": "#/$defs/DockCheck"
               },
-              "maxItems": 2,
+              "maxItems": 3,
               "title": "Docking",
               "type": "array"
             },
@@ -2294,6 +2617,19 @@
               "default": null,
               "title": "Ship Class"
             },
+            "purpose": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Purpose"
+            },
             "fleet_name": {
               "anyOf": [
                 {
@@ -2316,6 +2652,124 @@
             "pilot"
           ],
           "title": "Ship",
+          "type": "object"
+        },
+        "StatePage": {
+          "additionalProperties": false,
+          "properties": {
+            "view": {
+              "enum": [
+                "state.v1",
+                "history.v1"
+              ],
+              "title": "View",
+              "type": "string"
+            },
+            "origin": {
+              "$ref": "#/$defs/Origin"
+            },
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MetricRow"
+                  },
+                  {
+                    "$ref": "#/$defs/EntityRow"
+                  },
+                  {
+                    "$ref": "#/$defs/EventRow"
+                  }
+                ]
+              },
+              "title": "Items",
+              "type": "array"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next Cursor"
+            },
+            "x4_catalog": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OwnershipPage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "x4_details": {
+              "anyOf": [
+                {
+                  "items": {
+                    "discriminator": {
+                      "mapping": {
+                        "x4.cargo.v1": "#/$defs/Cargo",
+                        "x4.production_module.v1": "#/$defs/Production",
+                        "x4.rule.v1": "#/$defs/TradeRule",
+                        "x4.ship.v1": "#/$defs/Ship",
+                        "x4.ship_order.v1": "#/$defs/marvin__gaming__protocol__x4__Order",
+                        "x4.station.v1": "#/$defs/Station",
+                        "x4.station_stock.v1": "#/$defs/Stockpile",
+                        "x4.trade_offer.v1": "#/$defs/marvin__gaming__protocol__x4__Quote"
+                      },
+                      "propertyName": "schema_id"
+                    },
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/Ship"
+                      },
+                      {
+                        "$ref": "#/$defs/Station"
+                      },
+                      {
+                        "$ref": "#/$defs/marvin__gaming__protocol__x4__Order"
+                      },
+                      {
+                        "$ref": "#/$defs/Cargo"
+                      },
+                      {
+                        "$ref": "#/$defs/Stockpile"
+                      },
+                      {
+                        "$ref": "#/$defs/Production"
+                      },
+                      {
+                        "$ref": "#/$defs/TradeRule"
+                      },
+                      {
+                        "$ref": "#/$defs/marvin__gaming__protocol__x4__Quote"
+                      }
+                    ]
+                  },
+                  "maxItems": 128,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "X4 Details"
+            }
+          },
+          "required": [
+            "view",
+            "origin",
+            "items",
+            "next_cursor"
+          ],
+          "title": "StatePage",
           "type": "object"
         },
         "Station": {
@@ -3063,7 +3517,7 @@
           "type": "string"
         },
         "data": {
-          "$ref": "#/$defs/Page"
+          "$ref": "#/$defs/StatePage"
         },
         "meta": {
           "$ref": "#/$defs/Metadata"
@@ -3078,7 +3532,7 @@
         "data",
         "meta"
       ],
-      "title": "Result[Page]",
+      "title": "Result[StatePage]",
       "type": "object"
     },
     "example": {
@@ -4791,7 +5245,7 @@
               "items": {
                 "$ref": "#/$defs/DockCheck"
               },
-              "maxItems": 2,
+              "maxItems": 3,
               "title": "Docking",
               "type": "array"
             },
@@ -4883,6 +5337,19 @@
               ],
               "default": null,
               "title": "Ship Class"
+            },
+            "purpose": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Purpose"
             },
             "fleet_name": {
               "anyOf": [

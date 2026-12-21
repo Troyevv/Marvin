@@ -130,17 +130,33 @@ local function orders(key)
     return out
 end
 
+-- Egosoft map: getPropertyOwnedFleetDataInternal uses classid, not "class".
+local function ship_class(key, classid)
+    for _, size in ipairs({"ship_xl","ship_l","ship_m","ship_s","ship_xs"}) do
+        if classid == size then return size end
+        if classid and Helper.isComponentClass then
+            local ok, value = pcall(Helper.isComponentClass,classid,size)
+            if ok and value then return size end
+        end
+    end
+    local uid = ConvertStringTo64Bit(key)
+    for _, size in ipairs({"ship_xl","ship_l","ship_m","ship_s","ship_xs"}) do
+        if C.IsComponentClass(uid,size) then return size end
+    end
+end
+
 local function property(key, ship)
     local lid = ConvertStringToLuaID(key)
     local d = comp_data(lid, {"name", "idcode", "sector", "sectorid", "isplayerowned",
-                             "fleetname", "assignment", "assignedpilot", "isdocked", "class"})
+                             "fleetname", "assignment", "assignedpilot", "isdocked", "classid", "primarypurpose"})
     assert(d.isplayerowned == true and d.name)
     local row = {name=d.name, code=d.idcode, owned=true, sector=d.sector, sector_id=id(d.sectorid)}
     if ship then
         row.schema_id, row.ship_id = "x4.ship.v1", key
         row.pilot, row.commander_id = id(d.assignedpilot) ~= nil, id(GetCommander(lid))
         row.fleet_name = d.fleetname
-        row.assignment, row.docked, row.ship_class = d.assignment, d.isdocked, d.class
+        row.assignment, row.docked = d.assignment, d.isdocked
+        row.ship_class, row.purpose = ship_class(key,d.classid), d.primarypurpose
     else
         row.schema_id, row.station_id = "x4.station.v1", key
     end
@@ -150,6 +166,7 @@ end
 local function selection(args)
     local ships, stations = {}, {}
     local function choose(out, provided, count, list, class)
+        if args.addressed and not provided then return end
         if provided and #provided > 0 then
             for i=1, math.min(#provided, 2) do
                 local key = assert(id(provided[i]))
@@ -308,7 +325,7 @@ local function production(station, out, requested)
     end
 end
 
-local function offers(ship, stations, out, requested)
+local function offers(ship, stations, out, requested, own_only)
     if not ship then return end
     local trader = ConvertStringToLuaID(ship)
     local function collect(key, exchange, distance)
@@ -336,6 +353,7 @@ local function offers(ship, stations, out, requested)
         end
     end
     for _, station in ipairs(stations) do collect(station,true) end
+    if own_only then return end
     local occupied = C.GetPlayerOccupiedShipID()
     if not id(occupied) then return end
     local sector, radar, docked = GetComponentData(occupied, "sectorid", "maxradarrange", "isdocked")
@@ -374,8 +392,12 @@ local function dock_error(ship, station)
     if not allowed then return "x4_dock_blocked" end
 end
 
-local function sample(args)
+local function slice(args)
     local ships, stations = selection(args)
+    if args.addressed and args.ware then
+        local transport, volume = GetWareData(args.ware,"transport","volume")
+        assert(transport and volume)
+    end
     local fleet, sites = Json.array({}), Json.array({})
     for _, key in ipairs(ships) do
         table.insert(fleet, property(key, true))
@@ -401,7 +423,9 @@ local function sample(args)
             table.insert(sites,{schema_id="x4.rule.v1", rule_id=tonumber(rule.id), name=rule.text or tostring(rule.id)})
         end
     end
-    read(offers, ships[1], stations, economy, args.ware)
+    if not args.addressed or args.ware and ships[1] and stations[1] then
+        read(offers, ships[1], stations, economy, args.ware, args.addressed)
+    end
     for _, entries in ipairs({fleet, sites, economy}) do
         for _, row in ipairs(entries) do
             if #control >= 126 then incomplete=true; break end
@@ -433,6 +457,60 @@ local function sample(args)
     return {campaign=world, fleet=fleet, stations=sites, economy=economy, control=control, incomplete=incomplete}
 end
 
+-- Retain the owner's view. Only control gets a temporary additional target.
+-- Rebuild the same union before execution. Never drop a main-view row to fit it.
+local function merge(base, extra)
+    local result, seen = Json.array({}), {}
+    local function add(row)
+        local k = row.container_id and "c_"..row.container_id.."_"..row.ware_id
+            or row.order_id and "o_"..row.order_id or row.offer_id and "q_"..row.offer_id
+            or row.rule_id and "r_"..row.rule_id or row.module_id or row.ship_id or row.station_id
+        if not seen[k] then
+            if row.docking then
+                local copy = {}
+                for field,value in pairs(row) do copy[field] = value end
+                copy.docking = Json.array({})
+                for _,check in ipairs(row.docking) do table.insert(copy.docking,check) end
+                row = copy
+            end
+            seen[k] = row
+            table.insert(result,row)
+        elseif row.docking then
+            local current = seen[k]
+            for _,check in ipairs(row.docking) do
+                local found = false
+                for _,prev in ipairs(current.docking) do
+                    if prev.station_id == check.station_id then found = true end
+                end
+                if not found then table.insert(current.docking,check) end
+            end
+        end
+    end
+    for _,row in ipairs(base) do add(row) end
+    for _,row in ipairs(extra) do add(row) end
+    return result
+end
+
+local function sample(args)
+    local data = slice(args)
+    if args.target and args.world == world then
+        local ok, extra = pcall(slice,args.target)
+        if ok and not extra.incomplete then
+            local merged = merge(data.control,extra.control)
+            if #merged <= 128 then
+                data.control = merged
+                data.targeted = true
+                if args.inspect == "control" then data.details = extra.control end
+            else data.limit = true end
+        end
+    end
+    if args.inspect and args.inspect ~= "control" and args.world == world then
+        local ok, extra = pcall(slice,args.read)
+        if ok and not extra.incomplete then data.details = extra[args.inspect] end
+    end
+    return data
+end
+
 local function equal(a,b)
     if type(a) ~= "table" then return a == b end
     if type(b) ~= "table" then return false end
@@ -441,7 +519,7 @@ local function equal(a,b)
     return true
 end
 
--- Small rotating directory pages for the local picker. Never enter control or MCP.
+-- Rotating ownership pages shared by the picker and authorized Gateway reads.
 local function directory(args, data)
     local mode, start = args.kind, args.start
     local items = Json.array({})
@@ -456,16 +534,26 @@ local function directory(args, data)
         local ship = mode == "ships"
         local count = ship and C.GetNumAllFactionShips or C.GetNumAllFactionStations
         local list = ship and C.GetAllFactionShips or C.GetAllFactionStations
-        local n = math.min(8192,tonumber(count("player")))
+        local total = tonumber(count("player"))
+        local n = math.min(8192,total)
         if n == 0 then return page(0) end
         local buf = ffi.new("UniverseID[?]",n)
         n = math.min(n,tonumber(list(buf,n,"player")))
-        return page(n,function(i)
+        local result = page(n,function(i)
             local key = assert(id(buf[i-1]))
-            local name, code, sector, owned, fleet = GetComponentData(ConvertStringToLuaID(key),
-                "name","idcode","sector","isplayerowned","fleetname")
-            if owned and name then return {key=key,name=name,code=code,sector=sector,fleet=fleet} end
+            local lid = ConvertStringToLuaID(key)
+            local name, code, sector, owned, fleet, classid, purpose, lead = GetComponentData(lid,
+                "name","idcode","sector","isplayerowned","fleetname","classid","primarypurpose","isfleetlead")
+            if not owned or not name then return end
+            local row = {key=key,name=name,code=code,sector=sector}
+            if ship then
+                row.fleet, row.lead, row.commander = fleet, lead == true, id(GetCommander(lid))
+                row.ship_class, row.purpose = ship_class(key,classid), purpose
+            end
+            return row
         end)
+        result.expected = total
+        return result
     elseif mode == "ware" then
         local n = math.min(4096,tonumber(C.GetNumWares("economy",false,"","")))
         if n == 0 then return page(0) end
@@ -508,6 +596,7 @@ M.ops.sample = function(args, session)
         local ok, result = pcall(directory,args.directory,data)
         if ok then data.directory=result end
     end
+    args.inspect, args.read = nil, nil
     last = {rows=data.control, args=args, world=world, token=args.token}
     return data
 end

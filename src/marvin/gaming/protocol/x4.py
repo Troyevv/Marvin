@@ -127,7 +127,7 @@ class DockCheck(Model, frozen=True):
 
 
 class Ship(Property):
-    docking: list[DockCheck] = Field(default_factory=list, max_length=2)
+    docking: list[DockCheck] = Field(default_factory=list, max_length=3)
     dock_selectable: bool | None = None
     occupied: bool | None = None
     schema_id: Literal["x4.ship.v1"]
@@ -137,6 +137,7 @@ class Ship(Property):
     assignment: Name | None = None
     docked: bool | None = None
     ship_class: Name | None = None
+    purpose: Name | None = None
     fleet_name: Name | None = None
 
 
@@ -155,6 +156,63 @@ class Order(Model, frozen=True):
     target: ObjectID | None = None
     failure: Name | None = None
     marvin: bool = False
+
+
+DetailRow = Annotated[Ship | Station | Order | Cargo | Stockpile | Production | TradeRule | Quote,
+                      Field(discriminator="schema_id")]
+
+
+class OwnershipQuery(Model):
+    kind: Literal["ships", "stations", "fleets"]
+    search: Name | None = None
+    sector: Name | None = None
+    ship_class: Name | None = None
+    purpose: Name | None = None
+    fleet_id: ObjectID | None = None
+
+
+class DetailQuery(Model):
+    kind: Literal["detail"]
+    ship_id: ObjectID | None = None
+    station_id: ObjectID | None = None
+    commander_ship_id: ObjectID | None = None
+    ware_id: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")] | None = None
+    module_id: ObjectID | None = None
+
+    def selection(self, stream):
+        ids = [v for v in (self.ship_id, self.commander_ship_id, self.station_id, self.module_id) if v]
+        if (not ids or len(ids) != len(set(ids)) or any(int(v) >= 2**64 for v in ids)
+                or self.module_id and not self.station_id
+                or self.commander_ship_id and (not self.ship_id or self.station_id)
+                or stream == "fleet" and (self.station_id or self.commander_ship_id)
+                or stream == "stations" and self.ship_id
+                or stream == "economy" and (self.module_id or not (self.ship_id and self.station_id and self.ware_id))):
+            raise ValueError("invalid_argument")
+        return {k:v for k,v in dict(addressed=True, ships=[i for i in (self.ship_id, self.commander_ship_id) if i],
+                stations=[self.station_id] if self.station_id else [], ware=self.ware_id, module=self.module_id).items() if v}
+
+
+class PropertyEntry(Model):
+    name: Name
+    code: Name | None = None
+    sector: Name | None = None
+    ship_id: ObjectID | None = None
+    station_id: ObjectID | None = None
+    ship_class: Name | None = None
+    purpose: Name | None = None
+    commander_id: ObjectID | None = None
+    fleet_id: ObjectID | None = Field(None, description="Owned fleet leader ship ID")
+    fleet_name: Name | None = None
+    members: Position | None = Field(None, description="Known ships including leader")
+
+
+class OwnershipPage(Model):
+    kind: Literal["ships", "stations", "fleets"]
+    expected: Position = Field(description="X4 owned ships (also for fleets) or stations before filters")
+    loaded: Position
+    complete: bool
+    matched: Position
+    entries: list[PropertyEntry] = Field(max_length=40)
 
 
 class DockArgs(Model, frozen=True):

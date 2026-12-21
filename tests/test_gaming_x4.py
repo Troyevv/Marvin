@@ -420,7 +420,7 @@ class Headquarters(Peer):
 class X4Gateway(WireHarness):
     runtime_jobs = True
 
-    async def setup_peer(self, game, effect):
+    async def setup_peer(self, game, effect, streams=None):
         import asyncio
         from collections import deque
         from http.server import HTTPServer
@@ -454,7 +454,7 @@ class X4Gateway(WireHarness):
         def command(verb, **kw):
             return registry.configure(GamingRequest(op="gaming",panel_token="1"*64,action=verb,**kw))
 
-        sid = command("connect", adapter="x4_live", producer="marvin_x4", streams=["control"],
+        sid = command("connect", adapter="x4_live", producer="marvin_x4", streams=streams or ["control"],
                       game_id="x4", folder=f"http://127.0.0.1:{host.server_port}")["source_id"]
         selector = dict(source_id=sid,stream="control")
         for right in ("external",effect):
@@ -463,6 +463,99 @@ class X4Gateway(WireHarness):
             while registry.health.get(sid) != "ready":
                 await asyncio.sleep(.05)
         return command, registry, selector
+
+    async def test_property_to_confirmed_docking(self):
+        import asyncio
+
+        class Empire(Peer):
+            def call(self, op, args, session):
+                data = super().call(op, args, session)
+                if op != "sample":
+                    if op == "action":
+                        assert args["effect"]["subject"] == "77"
+                    return data
+                ship = dict(schema_id="x4.ship.v1", ship_id="77", name="Меркурий", code="AAA-077",
+                            ship_class="ship_m", purpose="trade", owned=True, pilot=True)
+                station = dict(schema_id="x4.station.v1", name="Склад", station_id="78", owned=True)
+                if args.get("read") == dict(addressed=True, ships=["77"]):
+                    data["details"] = [ship]
+                if args.get("read") == dict(addressed=True, stations=["78"]):
+                    data["details"] = [station]
+                if args.get("target") == dict(addressed=True, ships=["77"], stations=["78"]):
+                    ship.update(docking=[dict(station_id="78", possible=True)], occupied=False, dock_selectable=True)
+                    data["targeted"] = True
+                    data["control"].extend([ship,station])
+                    if args.get("inspect") == "control":
+                        data["details"] = [ship,station]
+                return data
+
+        game = Empire()
+        command, reg, selector = await self.setup_peer(game,"x4_queue_dock",["control","fleet","stations"])
+        sid = selector["source_id"]
+        for stream in ("fleet","stations"):
+            command("permit",source_id=sid,stream=stream,right="external",enabled=True)
+        async with asyncio.timeout(8):
+            while any(reg.health.get(item.id) != "ready" for item in reg.items.values() if item.source == sid):
+                await asyncio.sleep(.05)
+        point = reg.x4_points[sid]
+        ships = [dict(key="12",name="Асгард",fleet="Эскорт",lead=True,ship_class="ship_xl"),
+                 dict(key="22",name="Син",fleet="Эскорт",lead=True,ship_class="ship_l"),
+                 dict(key="77",name="Меркурий",code="AAA-077",sector="Край",fleet="Эскорт",
+                      commander="12",ship_class="ship_m",purpose="trade")]
+        for kind, rows in (("ships", ships), ("stations",[dict(key=str(i),name="Склад") for i in (2,4,78)])):
+            reg.x4.directory.accept(dict(session=point.session,epoch=point.stream_epoch,
+                directory=dict(kind=kind,items=rows,start=0,total=len(rows))))
+        async with self.connect() as peer:
+            async def call(name="query_state", stream="fleet", **kw):
+                result = await peer.call_tool("marvin_gaming_"+name,dict(source_id=sid,stream=stream,**kw))
+                self.assertFalse(result.isError, result.content)
+                return result.structuredContent["data"]
+
+            page = await call(x4=dict(kind="ships"),limit=2)
+            self.assertTrue(page["x4_catalog"]["complete"])
+            self.assertEqual(page["x4_catalog"]["expected"],3)
+            tail = await call(x4=dict(kind="ships"),limit=2,cursor=page["next_cursor"])
+            self.assertEqual(tail["x4_catalog"]["entries"][0]["ship_id"],"77")
+            fleets = (await call(x4=dict(kind="fleets")))["x4_catalog"]["entries"]
+            self.assertEqual([(r["fleet_id"],r["members"]) for r in fleets],[("12",2),("22",1)])
+            result = await call(x4=dict(kind="ships",search="мер 077",sector="Край",purpose="trade",
+                                        ship_class="ship_m",fleet_id="12"))
+            transport, = result["x4_catalog"]["entries"]
+            detail = dict(kind="detail", ship_id=transport["ship_id"])
+            vessel, = (await call(x4=detail))["x4_details"]
+            self.assertEqual(vessel["ship_class"],"ship_m")
+            stations = await call(stream="stations", x4=dict(kind="stations"))
+            dest = stations["x4_catalog"]["entries"][2]["station_id"]
+            station, = (await call(stream="stations",x4=dict(kind="detail",station_id=dest)))["x4_details"]
+            self.assertEqual(station["station_id"],"78")
+            pair = dict(detail,station_id=dest)
+            view = await call(stream="control",x4=pair)
+            self.assertTrue(view["x4_details"][0]["docking"][0]["possible"])
+            self.assertEqual(len((await call())["items"]),1)
+            plan = await call("prepare_action",stream="control",effect="x4_queue_dock",subject=vessel["ship_id"],
+                              arguments=dict(station_id=dest),view_revision=view["origin"]["view_revision"],
+                              idempotency_key="other-ship")
+            oid = plan["operation_id"]
+            self.assertIn("AAA-077",self.ops.get(oid).plan.steps[0].summary)
+            busy = await peer.call_tool("marvin_gaming_query_state",dict(**selector,x4=pair))
+            self.assertIn("busy",busy.content[0].text)
+            self.assertEqual(game.writes,0)
+            self.ops.decide(oid,plan["digest"],True)
+            self.jobs.wake.set()
+            async with asyncio.timeout(8):
+                while self.ops.get(oid).state in ("approved","running"):
+                    await asyncio.sleep(.05)
+            result = await call("get_action",stream="control",operation_id=oid)
+            self.assertEqual(result["state"],"succeeded",result)
+            self.assertEqual(result["receipt"]["evidence"],"310")
+            self.assertEqual(game.writes,1)
+            for x4 in (dict(kind="stations"), pair, dict(kind="detail",ship_id=str(2**64))):
+                bad = await peer.call_tool("marvin_gaming_query_state",dict(source_id=sid,stream="fleet",x4=x4))
+                self.assertTrue(bad.isError)
+            command("permit",source_id=sid,stream="fleet",right="local",enabled=False)
+            for x4 in (detail,dict(kind="ships")):
+                denied = await peer.call_tool("marvin_gaming_query_state",dict(source_id=sid,stream="fleet",x4=x4))
+                self.assertIn("permission_denied",denied.content[0].text)
 
     async def test_dock_preflight_and_signed_refusal(self):
         import asyncio
@@ -601,6 +694,39 @@ class X4Gateway(WireHarness):
 
 
 class Picker(unittest.TestCase):
+    def test_rotating_catalog(self):
+        from threading import RLock
+        from types import SimpleNamespace
+        from marvin.gaming.protocol.live_tools import StateQuery
+        from marvin.gaming.x4_live.directory import Directory
+        directory = Directory()
+        reg = SimpleNamespace(lock=RLock(),cursors={})
+        item = SimpleNamespace(epoch="binding",target=SimpleNamespace(stream="fleet"))
+        point = SimpleNamespace(session="a",stream_epoch=7,world=lambda:("world","branch","a"))
+        def page(**kwargs):
+            query = StateQuery(source_id="source",stream="fleet",limit=1,**kwargs)
+            return directory.catalog(reg,item,point,query,8)
+        def accept(start, total, expected, epoch=7):
+            rows = [dict(key=str(i+1),name="Эскорт",lead=i==0,commander=str(i) if i else None)
+                    for i in range(start,min(start+24,total))]
+            directory.accept(dict(session="a",epoch=epoch,directory=dict(kind="ships",items=rows,
+                                  start=start,total=total,expected=expected)))
+        accept(0,25,25)
+        first, cursor = page(x4=dict(kind="ships"))
+        self.assertFalse(first.complete)
+        accept(24,25,25)
+        second, _ = page(x4=dict(kind="ships"),cursor=cursor)
+        self.assertTrue(second.complete)
+        self.assertEqual(second.entries[0].ship_id,"2")
+        self.assertEqual(page(x4=dict(kind="fleets"))[0].entries[0].members,25)
+        with self.assertRaisesRegex(ValueError,"cursor_expired"):
+            page(x4=dict(kind="ships",search="Эскорт"),cursor=cursor)
+        accept(0,22,30)
+        self.assertFalse(page(x4=dict(kind="ships"))[0].complete)
+        accept(0,1,1,epoch=8)
+        with self.assertRaisesRegex(ValueError,"source_unavailable"):
+            page(x4=dict(kind="ships"))
+
     def test_scoped_pages(self):
         from marvin.gaming.x4_live.directory import Directory
         directory = Directory()

@@ -16,6 +16,7 @@ from .. import discovery
 from ..protocol.stream import current
 from ..protocol.x4 import STREAMS, EFFECTS
 from .directory import Directory, KINDS
+from . import inspection
 from .install import Deployment, BUNDLE, BUILD, build_id, write_json
 
 URL = "http://127.0.0.1:48766"
@@ -87,9 +88,22 @@ class Manager:
         self.checked = self.retry = 0
         self.status = ""
         self.scopes = {}
+        self.probes = {}
         self.directory = Directory()
         self.paths = []
         self.root = None
+
+    def check_world(self, item, anchor=None):
+        reg = self.service.connections
+        point = reg.x4_points.get(item.id)
+        if not point or not all(point.world()) or reg.freshness(item, point)[1]:
+            raise ValueError("source_unavailable")
+        if anchor and (point.world() != anchor.world() or point.stream_epoch != anchor.stream_epoch):
+            raise ValueError("x4_world")
+        return point
+
+    def query(self, item, query, generation, anchor):
+        return inspection.query(self, item, query, generation, anchor)
 
     def bindings(self):
         return [i for i in tuple(self.service.connections.items.values()) if i.adapter == "x4_live"]

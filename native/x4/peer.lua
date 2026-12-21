@@ -15,7 +15,8 @@ GetCommander = noop
 IsDockingPossible, CanTradeWith = yes, yes
 Helper = {traderuleOptions={{id=1,text="Все"},{id=2,text="Свои"}}}
 function GetComponentData(key, ...)
-    local data = {assignedpilot="20", sectorid="5", isplayerowned=true, name="Модуль", ispausedmanually=production, isfunctional=true}
+    local data = {assignedpilot="20", sectorid="5", isplayerowned=key~="98", name="Модуль",
+        classid="ship_m", primarypurpose="trade", isfleetlead=key==ship, ispausedmanually=production, isfunctional=true}
     local result = {}
     for i=1,select("#",...) do result[i] = data[select(i,...)] end
     return unpack(result, 1, select("#",...))
@@ -51,7 +52,7 @@ function C.PauseProductionModule(_,value) production=value end
 function C.IsGamePaused() return paused end
 function C.GetSubordinateGroupAssignment() return "" end
 function C.GetOrders3(buf,n) for i=1,n do buf[i-1]=queue[i] end; return n end
-function C.GetNumOrders() return #queue end
+function C.GetNumOrders(uid) return uid=="77" and 0 or #queue end
 function C.GetOrderID(_,i) return queue[i].id end
 function C.CreateOrder(_,name)
     table.insert(queue,{id=tostring(100+#queue), orderdef=name,state="setup"})
@@ -111,6 +112,20 @@ local function sample()
 end
 local page=request("sample",{ships={ship},stations={station},token="t",directory={kind="ships",start=0}})
 assert(page.data.directory.items[1].key==ship)
+local listed = page.data.directory.items[1]
+assert(listed.lead and listed.ship_class=="ship_m" and listed.purpose=="trade")
+local extra = request("sample",{ships={ship},stations={station},token="t",world="m123_456",inspect="control",
+    target={addressed=true, ships={"77"}, stations={station}}})
+assert(extra.ok and extra.data.targeted and extra.data.fleet[1].ship_id==ship)
+assert(extra.data.details[1].ship_id=="77" and extra.data.details[1].docking[1].possible)
+assert(extra.data.details[1].ship_class=="ship_m" and extra.data.details[1].purpose=="trade")
+local isolated = request("sample",{ships={ship},stations={station},token="t",world="m123_456",inspect="fleet",
+    read={addressed=true,ships={"77"}}})
+assert(isolated.data.details[1].ship_id=="77" and not isolated.data.details[1].docking)
+assert(isolated.data.control[1].ship_id==ship and not isolated.data.targeted)
+local denied = request("sample",{ships={ship},stations={station},token="t",world="m123_456",inspect="control",
+    target={addressed=true,ships={"98"}}})
+assert(denied.ok and not denied.data.targeted and not denied.data.details)
 local ingredient=page.data.stations[3].inputs[1]
 assert(ingredient.quantity==12 and ingredient.available==3)
 local evidence

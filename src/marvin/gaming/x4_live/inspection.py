@@ -1,0 +1,94 @@
+"""One bounded read on the next signed X4 poll, with an independent publication guard."""
+from concurrent.futures import Future
+from dataclasses import dataclass, field
+
+from ..protocol.connections import Binding
+from ..protocol.live_tools import StatePage, origin
+from ..protocol.stream import Point
+from ..protocol.x4 import Cargo, DetailQuery, Order, Production, Quote, Ship, Station, Stockpile, TradeRule
+
+
+@dataclass
+class Probe:
+    item: Binding
+    generation: int
+    point: Point
+    detail: DetailQuery
+    future: Future = field(default_factory=Future)
+
+
+def validate(detail, stream, rows):
+    ships = {v for v in (detail.ship_id, detail.commander_ship_id) if v}
+    stations = {detail.station_id} if detail.station_id else set()
+    seen = set()
+    for row in rows:
+        if isinstance(row, Ship):
+            valid = (stream in ("control", "fleet") and row.ship_id in ships and row.owned
+                     and all(d.station_id in stations for d in row.docking))
+            seen.add(row.ship_id)
+        elif isinstance(row, Station):
+            valid = stream in ("control", "stations") and row.station_id in stations and row.owned
+            seen.add(row.station_id)
+        elif isinstance(row, (Cargo, Order)):
+            valid = stream in ("control", "fleet") and (
+                row.container_id if isinstance(row, Cargo) else row.ship_id) in ships
+        elif isinstance(row, (Stockpile, Production)):
+            valid = stream in ("control", "stations") and (
+                row.container_id if isinstance(row, Stockpile) else row.station_id) in stations
+        elif isinstance(row, TradeRule):
+            valid = stream in ("control", "stations")
+        else:
+            valid = (isinstance(row, Quote) and stream in ("control", "economy") and row.exchange
+                     and row.ship_id == detail.ship_id and row.station_id == detail.station_id
+                     and row.ware_id == detail.ware_id)
+        if not valid:
+            raise ValueError("x4_incomplete")
+    if detail.module_id and not any(isinstance(r, Production) and r.module_id == detail.module_id for r in rows):
+        raise ValueError("x4_incomplete")
+    if stream != "economy" and seen != ships | stations:
+        raise ValueError("x4_incomplete")
+
+
+def query(manager, item, query, generation, anchor):
+    reg = manager.service.connections
+    if query.subject or query.cursor and isinstance(query.x4, DetailQuery):
+        raise ValueError("invalid_argument")
+    if not isinstance(query.x4, DetailQuery):
+        if query.schema_id:
+            raise ValueError("invalid_argument")
+        page, cursor = manager.directory.catalog(reg, item, anchor, query, generation)
+        return StatePage(view="state.v1", origin=origin(reg,item,anchor), items=[], next_cursor=cursor,
+                         x4_catalog=page)
+
+    stream = item.target.stream
+    query.x4.selection(stream)
+    if stream == "control" and reg.actions:
+        # A read must not evict the dependencies of an outstanding local confirmation.
+        ops = reg.actions.ops
+        if ops.core.run(lambda db: db.execute("""SELECT 1 FROM operations
+            WHERE owner=? AND kind='gaming_action' AND json_extract(manifest,'$.source_id')=?
+            AND state IN ('awaiting_approval','approved','running') LIMIT 1""", (ops.profile,item.source)).fetchone()):
+            raise ValueError("busy")
+    probe = Probe(item, generation, anchor, query.x4)
+    with reg.lock:
+        if item.id in manager.probes:
+            raise ValueError("busy")
+        manager.probes[item.id] = probe
+    try:
+        # No DB, registry or UI lock is held while waiting for the normal reader.
+        point, hello = probe.future.result(timeout=5)
+    except TimeoutError:
+        raise ValueError("source_unavailable") from None
+    finally:
+        with reg.lock:
+            manager.probes.pop(item.id, None)
+    if point.stream_epoch != anchor.stream_epoch or point.world() != anchor.world():
+        raise ValueError("x4_world")
+    if hello.x4_error or hello.x4_details is None:
+        raise ValueError(hello.x4_error or "x4_incomplete")
+    if stream == "control" and (point.position != hello.last or not point.complete):
+        raise ValueError("x4_incomplete")
+    validate(query.x4, stream, hello.x4_details)
+    rows = [r for r in hello.x4_details if not query.schema_id or r.schema_id == query.schema_id]
+    return StatePage(view="state.v1", origin=origin(reg,item,point), items=[], next_cursor=None,
+                     x4_details=rows)

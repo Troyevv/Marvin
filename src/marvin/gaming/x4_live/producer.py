@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from ..protocol.actions import Receipt, rejection
 from ..protocol.adapters import ADAPTERS
-from ..protocol.collect import Hello, REQUESTS, batch_from
+from ..protocol.collect import Hello, REQUESTS, X4Hello, X4Probe, batch_from
 from ..protocol.domain import Event
 from ..protocol.x4 import STREAMS, Transfer
 from ..protocol.x4_guard import guard
@@ -126,6 +126,8 @@ class Producer:
         self.allowed = set(allowed).intersection(ADAPTERS["x4_live"].actions)
         self.allowed.discard("x4_queue_trade")  # no documented price guarantee
         self.pending = {}
+        self.target = None
+        self.target_until = 0
         self.directory = None
         self.cursors = {}
         self.send = None
@@ -141,20 +143,26 @@ class Producer:
         self.reported = time.monotonic()
         status = self.bridge.status()
         changes = list(self.feeds["control"].changes) if self.feeds else []
-        rows = self.feeds["control"].rows.values() if self.feeds else []
-        selected = {name:[r[key] for r in rows if r["schema_id"] == schema] for name, key, schema in (
-            ("ships","ship_id","x4.ship.v1"), ("stations","station_id","x4.station.v1"))}
+        selected = {name:[r[key] for r in self.feeds[stream].rows.values() if r["schema_id"] == schema]
+                    for name, stream, key, schema in (("ships","fleet","ship_id","x4.ship.v1"),
+                    ("stations","stations","station_id","x4.station.v1"))} if self.feeds else {}
         self.send(dict(session=self.bridge.session, epoch=self.epoch, directory=page, status=status, selected=selected,
                        changes=changes, failure=failure))
 
-    def sample(self):
+    def sample(self, probe=None):
         link = self.bridge
         link.require_ready()
         session = link.session
-        if session == self.session and time.monotonic() - self.observed < .55:
+        if not probe and session == self.session and time.monotonic() - self.observed < .55:
             return
         token = uuid4().hex
-        args = dict(self.focus, token=token)
+        args = dict(self.focus, token=token, world=self.campaign)
+        if self.target and session == self.session and time.monotonic() < self.target_until:
+            args["target"] = self.target
+        inspecting = probe and probe.session == session == self.session and probe.epoch == self.epoch
+        if inspecting:
+            args["inspect"] = probe.stream
+            args["target" if probe.stream == "control" else "read"] = probe.x4.selection(probe.stream)
         if self.directory:
             kind = next(self.directory)
             args["directory"] = dict(kind=kind, start=self.cursors.get(kind, 0))
@@ -164,10 +172,17 @@ class Producer:
         campaign = data.get("campaign")
         if (session, campaign) != (self.session, self.campaign):
             self.pending.clear()
+            self.target = None
+            inspecting = False
             self.cursors.clear()
             self.epoch = max(self.epoch + 1, time.time_ns() // 1000)
             self.feeds = {name: Feed() for name in STREAMS}
             self.session, self.campaign = session, campaign
+        if not data.get("targeted"):
+            self.target = None
+        elif inspecting and probe.stream == "control":
+            self.target = args["target"]
+            self.target_until = time.monotonic() + 600
         self.token = token
         for stream, feed in self.feeds.items():
             scope = dict(version=1, game="x4", producer="marvin_x4", stream=stream,
@@ -181,6 +196,18 @@ class Producer:
             self.cursors[kind] = offset if offset < min(8192, page["total"]) else 0
         self.report(page)
         self.observed = time.monotonic()
+        if probe:
+            if not inspecting:
+                return dict(x4_error="x4_world")
+            if data.get("limit") and probe.stream == "control":
+                return dict(x4_error="resource_limit")
+            if data.get("details") is None or probe.stream == "control" and not data.get("targeted"):
+                return dict(x4_error="x4_incomplete")
+            details = [row for row in data["details"] if row["schema_id"] != "x4.ambient.v1"]
+            for row in details:
+                if row["schema_id"] == "x4.trade_offer.v1":
+                    row.setdefault("unit_price", None)
+            return dict(x4_details=details)
 
     def track(self):
         # A queue entry disappearing does not prove that cargo arrived.
@@ -298,13 +325,15 @@ class Producer:
                 raise ValueError("wrong_stream")
             return self.effect(route, req)
         if route == "hello":
-            self.sample()
+            probe = isinstance(req, X4Probe)
+            extra = self.sample(req if probe else None)
             feed = self.feeds[req.stream]
-            return Hello(version=1, game="x4", game_version="900", producer=req.producer,
+            reply = X4Hello if probe else Hello
+            return reply(version=1, game="x4", game_version="900", producer=req.producer,
                          producer_version="1", stream=req.stream, stream_epoch=self.epoch,
                          first=feed.position - len(feed.last.records) + 1, last=feed.position,
                          session=self.session, facts_version=1, actions=self.actions(req.stream),
-                         schemas=sorted(ADAPTERS["x4_live"].schemas), streams=list(STREAMS))
+                         schemas=sorted(ADAPTERS["x4_live"].schemas), streams=list(STREAMS), **(extra or {}))
         self.bridge.require_ready()
         if req.epoch != self.epoch or self.bridge.session != self.session:
             raise ValueError("gap")
@@ -324,7 +353,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path != "/v1/" + route or route not in REQUESTS or not 0 < size <= 8192:
                 raise ValueError("frame")
             raw = self.rfile.read(size)
-            req = REQUESTS[route].model_validate_json(raw)
+            model = X4Probe if route == "hello" and "x4" in json.loads(raw) else REQUESTS[route]
+            req = model.model_validate_json(raw)
 
             def sign(direction, body):
                 prefix = f"{direction}\n{route}\n{req.nonce}\n".encode()

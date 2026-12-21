@@ -1028,7 +1028,7 @@
           "items": {
             "$ref": "#/$defs/DockCheck"
           },
-          "maxItems": 2,
+          "maxItems": 3,
           "title": "Docking",
           "type": "array"
         },
@@ -1120,6 +1120,19 @@
           ],
           "default": null,
           "title": "Ship Class"
+        },
+        "purpose": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Purpose"
         },
         "fleet_name": {
           "anyOf": [

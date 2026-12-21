@@ -33,7 +33,7 @@ def capture(directory, profile):
         {"1":dict(docking=[dict(station_id="2", possible=True),dict(station_id="3", possible=False)])})
     game = dict(game_id="x4", title="X4: Foundations", profile_state="available", running=True, installed=True)
     info = dict(**state, live=True, enabled=True, testing=True, observed=datetime.now(UTC).isoformat(),
-                headline="На связи", root="D:/SteamLibrary/steamapps/common/X4 Foundations", version="1.1.1",
+                headline="На связи", root="D:/SteamLibrary/steamapps/common/X4 Foundations", version="1.1.2",
                 source="fixture", rights=dict(collect=4, local=4, external=4), sources=[
                     dict(name=k,label=v,rights=dict(collect=True,local=True,external=True)) for k,v in LABELS.items()],
                 selected=dict(ships=["1","4"], stations=["2","3"]), permissions=[
