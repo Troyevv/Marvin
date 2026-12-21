@@ -1,0 +1,1158 @@
+<!doctype html>
+<html lang="ru" data-theme="marvin">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EDGPT · Бортовая навигация</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #080e14; --panel: #0c151d; --edge: #263945; --inner: #0d1b25;
+  --ink: #e7f2f7; --muted: #9cb1bf; --accent: #8be5f6;
+  --accent-rgb: 139 229 246; --panel-rgb: 9 23 32; --success: #a0efc9;
+  --warn: #ffd08f; --danger: #ffa298; --cut: 22px;
+  --mono: "Bahnschrift", "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
+  --sans: "Geist", "Segoe UI", system-ui, sans-serif;
+}
+[data-theme="covas"] {
+  --bg: #100d0b; --panel: #19130f; --edge: #48362a; --inner: #22170f;
+  --ink: #fff1df; --muted: #c6ad96; --accent: #ffc083; --accent-rgb: 255 192 131;
+  --panel-rgb: 27 17 11; --cut: 30px;
+}
+* { box-sizing: border-box }
+body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at 38% 0, var(--inner), transparent 56%), var(--bg); color: var(--ink); font: 14px/1.48 var(--sans) }
+button, select { font: inherit; color: inherit; border: 1px solid var(--edge); background: var(--panel); border-radius: 3px }
+button { cursor: pointer }
+button:hover:not(:disabled), select:hover { border-color: var(--accent) }
+button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+button:disabled { opacity: .43; cursor: default }
+[data-theme="covas"] :is(button,select) { border-radius: 0 }
+main { width: min(1472px, calc(100% - 88px)); margin-inline: auto; padding: 21px 0 32px }
+.eyebrow, .telemetry, .phase-index, .source-status, .pad, .pad-label, .stat strong { font-family: var(--mono) }
+.eyebrow { font-size: 11px; letter-spacing: .14em; font-weight: 650 }
+.masthead { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--edge); padding-bottom: 16px }
+.brand { display: flex; gap: 11px; align-items: center; color: var(--muted) }
+.brand strong { color: var(--ink); font-size: 16px; letter-spacing: .16em }
+.brand i { width: 23px; height: 23px; border: 1px solid var(--accent); border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 9px rgb(var(--accent-rgb) / .2) }
+.brand i::after { content: ""; width: 7px; height: 7px; background: var(--accent); transform: rotate(45deg) }
+[data-theme="covas"] .brand i { border-radius: 1px; transform: rotate(45deg) }
+.theme, .tabs { display: flex; gap: 4px }
+.theme button { padding: 7px 12px; font: 600 11px var(--mono); letter-spacing: .08em }
+.theme [aria-pressed="true"], .tabs [aria-pressed="true"] { color: var(--accent); background: rgb(var(--accent-rgb) / .1); border-color: rgb(var(--accent-rgb) / .46) }
+.heading { display: flex; align-items: end; justify-content: space-between; gap: 14px; padding: 24px 0 19px }
+h1 { margin: 3px 0 0; font-size: clamp(30px, 4vw, 53px); line-height: 1.04; letter-spacing: -.05em; font-weight: 630 }
+.heading .eyebrow, .source-title { color: var(--accent) }
+.tabs button { padding: 8px 15px; min-width: 77px }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 292px; gap: 16px; align-items: start }
+.workspace, .rail { border: 1px solid var(--edge); background: var(--panel); min-width: 0 }
+.workspace-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; color: var(--muted); font-size: 12px }
+.source-status { color: var(--accent); display: inline-flex; align-items: center; gap: 8px; font-size: 11px }
+.source-status::before { content: ""; width: 6px; height: 6px; flex: 0 0 6px; background: currentColor; border-radius: 50%; box-shadow: 0 0 8px currentColor }
+.source-status[data-stale="true"] { color: var(--warn) }
+.scene { position: relative; isolation: isolate; display: grid; place-items: center; min-height: 526px; padding: 32px;
+  overflow: hidden; border-block: 1px solid var(--edge); background: #070d13 }
+.sky, .vignette { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none }
+.vignette { background:
+  linear-gradient(180deg, #0408108f, transparent 30%, transparent 62%, #04080dc7),
+  radial-gradient(ellipse at 52% 51%, transparent 26%, #040608d9 100%) }
+.scene::before, .scene::after { content: ""; position: absolute; z-index: -1; bottom: -34%; width: 80%; height: 50%; background: #05080c; border-top: 1px solid #536e7e78; pointer-events: none }
+.scene::before { left: -42%; transform: rotate(19deg) }
+.scene::after { right: -42%; transform: rotate(-19deg) }
+.hud { width: min(676px, 100%); --state: var(--accent); --border: rgb(var(--accent-rgb) / .37);
+  --shape: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+  position: relative; }
+[data-theme="covas"] .hud { --shape: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut))); }
+.hud[data-tone="success"], .command[data-tone="success"] { --state: var(--success) }
+.hud[data-tone="warn"], .command[data-tone="warn"] { --state: var(--warn) }
+.hud[data-tone="danger"], .command[data-tone="danger"] { --state: var(--danger) }
+.hud::before { content: ""; position: absolute; z-index: -1; inset: 14px; box-shadow: 0 16px 30px 11px #0009; pointer-events: none; }
+.instrument { clip-path: var(--shape); padding: 1px; background: linear-gradient(145deg, var(--border) 0 15%, rgb(var(--accent-rgb) / .14) 37% 66%, var(--border) 100%) border-box }
+.instrument::before { content: ""; position: absolute; z-index: 1; pointer-events: none; top: 0; left: 21%; width: 64px; height: 2px; background: var(--accent); box-shadow: 0 0 13px var(--accent); opacity: .86 }
+[data-theme="covas"] .instrument::before { left: 0; width: 78px }
+.instrument-inner { clip-path: var(--shape); background:
+  radial-gradient(ellipse at 73% 52%, rgb(var(--accent-rgb) / .06), transparent 61%),
+  linear-gradient(125deg, rgb(var(--panel-rgb) / .91), rgb(var(--panel-rgb) / .70) 65%, rgb(var(--panel-rgb) / .88)); }
+.hud-head { min-height: 41px; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 24px; color: var(--muted); border-bottom: 1px solid rgb(var(--accent-rgb) / .15) }
+.hud-head .telemetry { font-size: 10px; letter-spacing: .11em; color: var(--accent) }
+.signal { display: flex; align-items: center; gap: 8px }
+.signal::before { content: ""; width: 5px; height: 5px; transform: rotate(45deg); background: var(--state); box-shadow: 0 0 7px var(--state) }
+.instrument-body { display: grid; grid-template-columns: minmax(0, 1fr) 52%; align-items: center; position: relative; min-height: 236px; }
+.hud-copy { min-width: 0; padding: 18px 0 19px 24px; align-self: center; z-index: 1 }
+.hud h2 { margin: 0; font-size: clamp(18px, 2.15vw, 28px); line-height: 1.12; font-weight: 650; letter-spacing: -.026em; overflow-wrap: anywhere }
+h2,h3,p { margin: 0 }
+.subject { color: var(--muted); font-size: 12px; margin: 5px 0 0; overflow-wrap: anywhere }
+.reading { margin-top: 20px; position: relative; border-inline-start: 2px solid var(--state); padding-inline-start: 10px }
+.hero { color: var(--state); font-size: clamp(20px, 2.65vw, 36px); letter-spacing: -.04em; font-weight: 640; line-height: 1.05; margin: 0; overflow-wrap: anywhere }
+.hint { color: var(--ink); font-size: 12px; line-height: 1.33; margin-top: 6px; overflow-wrap: anywhere }
+.viz { position: relative; display: grid; place-items: center; width: 100%; height: 224px; min-width: 0; pointer-events: none; overflow: hidden; contain: paint }
+.viz canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hud[data-art="granted"] .viz { height: 243px }
+.authorization { position: relative; text-align: center; color: var(--state); padding-bottom: 3px; display: flex; flex-direction: column; align-items: center; }
+.badge-value { display: flex; align-items: baseline; gap: 5px }
+.badge-value small { color: var(--state); font: 650 18px var(--mono) }
+.pad-label { font-size: 10px; line-height: 1; letter-spacing: .23em; }
+.pad { font-size: clamp(58px, 7.5vw, 106px); font-weight: 650; line-height: 1.01; letter-spacing: -.09em; padding-inline-end: .1em; margin-top: 4px; font-variant-numeric: tabular-nums; text-shadow: 0 0 28px color-mix(in srgb, currentColor 32%, transparent) }
+.hud[data-art="cruise"] .instrument-body { grid-template-columns: minmax(0,1fr) 56%; }
+.hud[data-art="arrive"] .instrument-body { grid-template-columns: 46% minmax(0,1fr); }
+.hud[data-art="arrive"] .hud-copy { grid-area: 1 / 2; padding-inline: 5px 18px; }
+.hud[data-art="arrive"] .viz { grid-area: 1 / 1; }
+.hud[data-art="arrive"] .reading { border-inline-start: 0; padding-inline-start: 0; }
+.hud[data-art="request"] .reading { border-inline-start: 0; padding-inline-start: 0; }
+.hud[data-art="request"] .hint { margin-top: 9px; color: var(--muted); }
+.hud[data-art="request"] .instrument-body { grid-template-columns: minmax(0, 1fr) 48% }
+@media (min-width: 1030px), (min-width: 590px) and (max-width: 760px) {
+  .hud[data-art="docked"] .instrument-body { grid-template-columns: minmax(0, .9fr) 36% minmax(0, 1fr); }
+  .hud[data-art="docked"] .hud-copy { display: contents; }
+  .hud[data-art="docked"] .identity { grid-area: 1 / 1; padding-inline-start: 24px; }
+  .hud[data-art="docked"] .viz { grid-area: 1 / 2; }
+  .hud[data-art="docked"] .reading { grid-area: 1 / 3; margin-top: 0; padding-inline: 0 18px; border-inline-start: 0; }
+  .hud[data-art="docked"] .hero { font-size: clamp(17px, 2.45vw, 29px); }
+}
+.hud[data-art="docked"] .instrument-inner { background: radial-gradient(ellipse at 76% 57%, #183f3b55, transparent 63%), rgb(var(--panel-rgb) / .88) }
+.hud[data-art="route"] .instrument-body { grid-template-columns: minmax(0, 1fr) 55% }
+.hud-foot { padding: 10px 24px; border-top: 1px solid rgb(var(--accent-rgb) / .15); display: flex; align-items: center; flex-wrap: wrap; gap: 7px 14px; min-height: 42px; color: var(--muted); font-size: 11px }
+.hud-foot:empty { display: none }
+.stat { display: inline-flex; align-items: baseline; gap: 7px; }
+.stat strong { font-weight: 580; color: var(--ink); font-size: 13px }
+.pad-class { display: inline-flex; gap: 7px; align-items: baseline; padding-inline-start: 11px; border-inline-start: 1px solid rgb(var(--accent-rgb) / .17) }
+.pad-class b { color: var(--accent); font: 600 11px var(--mono) }
+.pad-class strong { color: var(--ink); font: 600 14px var(--mono) }
+.diagnostics { padding: 0 16px; color: var(--muted); font-size: 12px; }
+.diagnostics summary { cursor: pointer; min-height: 38px; padding: 10px 0; }
+.source-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 1px 0 14px; }
+.source-title { margin-bottom: 2px }
+.source-grid p { overflow-wrap: anywhere }
+.rail-top { padding: 15px 15px 12px; border-bottom: 1px solid var(--edge) }
+.rail-top label { display: block; font-size: 13px; font-weight: 650; margin-bottom: 8px; color: var(--muted) }
+.rail-top select { padding: 8px; width: 100%; min-height: 38px; }
+.steps { list-style: none; margin: 0; padding: 10px 12px; max-height: 354px; overflow: auto; scrollbar-color: var(--edge) var(--panel); }
+.steps li + li { margin-top: 3px }
+.steps button { display: grid; grid-template-columns: 26px 1fr; gap: 3px; align-items: center; width: 100%; min-height: 37px; text-align: left;
+  padding: 5px 7px; border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 13px }
+.steps button[aria-current="step"] { color: var(--ink); border-color: rgb(var(--accent-rgb) / .32); background: rgb(var(--accent-rgb) / .08); box-shadow: inset 2px 0 var(--accent) }
+.phase-index { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--edge); font-size: 9px }
+[data-theme="covas"] .phase-index { border-radius: 2px }
+.steps [aria-current="step"] .phase-index { background: var(--accent); border-color: var(--accent); color: var(--panel); font-weight: 700 }
+.controls { display: grid; grid-template-columns: 38px 1fr 38px; gap: 5px; padding: 12px 15px 10px; border-top: 1px solid var(--edge) }
+.controls button { min-height: 39px }
+.play { display: flex; justify-content: center; align-items: center; gap: 7px; border-color: rgb(var(--accent-rgb) / .31); background: rgb(var(--accent-rgb) / .08); color: var(--accent); font-size: 13px }
+.play::before { content: ""; width: 8px; height: 10px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%) }
+.play[data-playing="true"]::before { clip-path: polygon(0 0, 38% 0, 38% 100%, 0 100%, 0 0, 62% 0, 100% 0, 100% 100%, 62% 100%, 62% 0) }
+.shortcuts { color: var(--muted); font-size: 11px; margin: 0 15px 13px; display: block }
+.command { min-height: 526px; padding: 28px; background: radial-gradient(ellipse at 70% 8%, rgb(var(--accent-rgb) / .09), transparent 57%), var(--panel); border-block: 1px solid var(--edge); --state: var(--accent) }
+.command h2 { margin: 4px 0 3px; font-size: clamp(26px, 4vw, 48px); line-height: 1.09; letter-spacing: -.04em; font-weight: 650; overflow-wrap: anywhere }
+.command .eyebrow { color: var(--accent); }
+.command-state { margin: 15px 0 0; color: var(--muted); font-size: 13px }
+.action-list { list-style: none; margin: 0; padding: 0; }
+.action-list li { border-inline-start: 2px solid var(--state); padding: 6px 10px; background: rgb(var(--accent-rgb) / .04); }
+.action-list li + li { margin-top: 5px }
+.action-list strong { color: var(--state); display: block; font-size: 14px; }
+.action-list span { color: var(--muted); font-size: 12px; display: block; overflow-wrap: anywhere }
+.command-section .evidence-heading { margin-top: 16px }
+.command-split { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; margin-top: 20px }
+.command-section { min-width: 0; }
+.command-section h3 { font-size: 15px; margin-bottom: 7px }
+.facts { margin: 0 }
+.facts div { display: grid; grid-template-columns: minmax(82px, .70fr) 1fr; gap: 7px; padding: 8px 0; border-top: 1px solid var(--edge) }
+.facts dt, .timeline time { color: var(--muted); font-size: 12px }
+.facts dd { margin: 0; overflow-wrap: anywhere; font-size: 13px }
+.timeline { list-style: none; margin: 0; padding: 0; }
+.timeline li { display: grid; grid-template-columns: 52px 1fr; gap: 9px; padding: 8px 0; border-top: 1px solid var(--edge); overflow-wrap: anywhere }
+.timeline li:first-child b { color: var(--accent) }
+.timeline b { font-size: 12px; font-weight: 550 }
+.timeline time { font-family: var(--mono); font-size: 10px }
+.route-context { border: 1px solid var(--edge); padding: 8px 10px; margin-top: 10px; font-size: 12px; color: var(--muted) }
+.route-context strong { color: var(--ink) }
+.routemap { display: block; width: 100%; height: 104px; margin-top: 9px }
+[hidden] { display: none !important }
+@media (max-width: 1110px) { main { width: calc(100% - 46px) } .layout { grid-template-columns: minmax(0, 1fr) 252px } .scene { padding: 25px } }
+@media (max-width: 900px) { .scene { padding: 17px } .layout { grid-template-columns: minmax(0, 1fr) 229px; gap: 12px } .hud-copy { padding-inline-start: 17px } .hud-head,.hud-foot { padding-inline: 17px } }
+@media (max-width: 760px) {
+  main { width: calc(100% - 30px); padding-top: 14px }
+  .layout { grid-template-columns: 1fr }
+  .scene, .command { min-height: 386px }
+  .steps { max-height: 258px }
+}
+@media (max-width: 468px) {
+  main { width: calc(100% - 22px) }
+  .heading { align-items: start; flex-direction: column; gap: 12px }
+  .brand { gap: 8px } .brand span { display: none }
+  .scene { padding: 14px 11px; min-height: 326px }
+  .hud { --cut: 13px } [data-theme="covas"] .hud { --cut: 19px }
+  .hud-copy { padding-inline-start: 12px } .hud-head,.hud-foot { padding-inline: 13px }
+  .instrument-body { min-height: 188px; grid-template-columns: minmax(0, 1fr) 46%; }
+  .hud[data-art="route"] .instrument-body { grid-template-columns: minmax(0, 1fr) 49% }
+  .hud[data-art="request"] .instrument-body { grid-template-columns: minmax(0, 1fr) 43%; }
+  .viz,.hud[data-art="granted"] .viz { height: 164px }
+  .hud h2 { font-size: 17px } .hero { font-size: clamp(16px, 5vw, 22px) } .hint { font-size: 11px }
+  .reading { padding-inline-start: 7px; margin-top: 12px }
+  .pad { font-size: clamp(40px, 13vw, 60px) } .badge-value small { font-size: 13px } .badge-value { display: flex; align-items: baseline; gap: 5px }
+.badge-value small { color: var(--state); font: 650 18px var(--mono) }
+.pad-label { font-size: 8px; letter-spacing: .13em }
+  .command { padding: 16px } .command-split, .source-grid { grid-template-columns: 1fr; gap: 14px }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; scroll-behavior: auto !important } }
+</style>
+</head>
+<body>
+<main>
+<header class="masthead">
+  <div class="brand"><i aria-hidden="true"></i><strong>EDGPT</strong><span> / Elite Dangerous</span></div>
+  <div class="theme" role="group" aria-label="Тема">
+    <button type="button" data-theme-choice="marvin" aria-pressed="true">MARVIN</button>
+    <button type="button" data-theme-choice="covas" aria-pressed="false">COVAS</button>
+  </div>
+</header>
+<section class="heading" aria-labelledby="page-title">
+  <div><div class="eyebrow">ПРОТОТИП</div><h1 id="page-title">Бортовой навигатор</h1></div>
+  <div class="tabs" role="group" aria-label="Представление">
+    <button id="hudButton" aria-controls="scene" aria-pressed="true">HUD</button>
+    <button id="commandButton" aria-controls="command" aria-pressed="false">Command</button>
+  </div>
+</section>
+<div class="layout">
+  <section class="workspace" aria-label="Предварительный просмотр">
+    <div class="workspace-head"><span id="surfaceName">Пассивный HUD</span><span class="source-status" id="sourceHealth">Тестовые данные</span></div>
+    <div id="scene" class="scene">
+      <canvas class="sky" id="sky" aria-hidden="true"></canvas><div class="vignette" aria-hidden="true"></div>
+      <article id="hud" class="hud" aria-live="polite">
+        <div class="instrument"><div class="instrument-inner">
+          <div class="hud-head"><strong class="eyebrow" id="hudTheme">MARVIN</strong><span class="telemetry signal" id="hudChannel">НАВИГАЦИЯ</span></div>
+          <div class="instrument-body">
+            <div class="hud-copy" id="hudReading"></div>
+            <div class="viz"><canvas id="hudVisual" aria-hidden="true"></canvas><div class="authorization" id="authorization" hidden>
+              <span class="pad-label" id="badgeLabel"></span><div class="badge-value"><strong class="pad" id="pad"></strong><small id="badgeUnit"></small></div>
+            </div></div>
+          </div>
+          <div class="hud-foot" id="hudFacts"></div>
+        </div></div>
+      </article>
+    </div>
+    <section class="command" id="command" aria-label="Command" hidden></section>
+    <details class="diagnostics">
+      <summary>Диагностика наблюдения</summary>
+      <div class="source-grid">
+        <div><div class="source-title eyebrow">Источник</div><p id="observation"></p></div>
+        <div><div class="source-title eyebrow">Отображение</div><p id="behavior"></p></div>
+      </div>
+    </details>
+  </section>
+  <aside class="rail" aria-label="Управление прототипом">
+    <div class="rail-top"><label for="scenario">Сценарий полёта</label><select id="scenario"></select></div>
+    <ol class="steps" id="steps"></ol>
+    <div class="controls">
+      <button id="previous" type="button" aria-label="Предыдущее наблюдение">←</button>
+      <button id="play" class="play" type="button">Воспроизвести</button>
+      <button id="next" type="button" aria-label="Следующее наблюдение">→</button>
+    </div>
+    <small class="shortcuts">← → переключают этап</small>
+  </aside>
+</div>
+</main>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const unit = new Intl.NumberFormat("ru-RU", {maximumFractionDigits: 1});
+const format = (n, suffix = "") => unit.format(n) + (suffix ? " " + suffix : "");
+const clock = seconds => {
+  const s = Math.max(0, Math.round(seconds));
+  if (s >= 3600) return Math.floor(s / 3600) + " ч " + Math.floor(s / 60) % 60 + " мин";
+  return s >= 60 ? Math.floor(s / 60) + " мин " + s % 60 + " с" : s + " с";
+};
+
+const solace = {key:"solace", name:"Allied Solace", system:"Sun Wen", kind:"Мегакорабль", arrival:1840, source:"Docked · прошлый визит", seen:"18 декабря"};
+const wells = {key:"wells", name:"Wells Agricultural Assembly", system:"Sun Wen", kind:"Поселение", arrival:118, source:"Scan.DistanceFromArrivalLS · родительское тело", body:"sun-wen/3a", gravity:23.53596};
+const sunWen = {key:"sun-wen",name:"Sun Wen",system:"Гиперпространство",kind:"Конечная система"};
+const fowler = {key:"fowler", name:"Fowler Orbital", system:"Sun Wen", kind:"Аванпост", arrival:42, source:"Docked · прошлый визит", seen:"18 декабря"};
+
+const phases = {
+  route: ["Межзвёздный маршрут", "NavRoute · FSDJump", "route"],
+  target: ["Цель выбрана", "Status.Destination", "target"],
+  cruise: ["Суперкруиз", "SupercruiseEntry · Status", "cruise"],
+  arrive: ["Выход у цели", "SupercruiseExit · DestinationDrop", "arrive"],
+  glide: ["Планетарный подлёт", "ApproachBody · Status.Flags2", "cruise"],
+  request: ["Запрос стыковки", "DockingRequested", "request"],
+  granted: ["Допуск получен", "DockingGranted", "granted"],
+  denied: ["Отказ в стыковке", "DockingDenied", "exception"],
+  cancelled: ["Запрос отменён", "DockingCancelled", "exception"],
+  timeout: ["Допуск истёк", "DockingTimeout", "exception"],
+  docked: ["Корабль у причала", "Docked", "docked"],
+  release: ["Отстыковка", "Undocked · Status", "release"],
+  stale: ["Телеметрия недоступна", "Контроль свежести Status", "target"]
+};
+const event = (phase, target, details = {}) => {
+  const [label, source, art] = phases[phase];
+  return {phase, target, label, source, art, ...details};
+};
+
+// Synthetic route, actual module constants from EDCD Coriolis data, commit 0db9234b.
+const path = [
+  {name:"Ekonir", xyz:[0,0,0], star:"G"},
+  {name:"LHS 3447", xyz:[21,-6,9], star:"L"},
+  {name:"HIP 21559", xyz:[36,14,16], star:"K"},
+  {name:"HIP 24456", xyz:[56,0,20], star:"T"},
+  {name:"Sun Wen", xyz:[80,8,24], star:"M"}
+];
+const baseFsd = {opt:1050, mul:.012, exp:2.45, cap:5, variant:"5A · стандартный", known:true};
+const loadout = {dry:405, cargo:14, auxiliary:.46, capacity:32, reserve:3, scoop:true, boost:"none", fsd:baseFsd};
+const jump = (slot, d, fuel, at) => ({slot, d, fuel, at});
+const flights = [jump(1,23.62,1.63,52),jump(2,25.96,2.01,111),jump(3,24.74,2.11,190),jump(4,25.61,2.26,246)];
+const route = (index, main, overrides = {}) => ({
+  path, index, main, loadout, records:flights.slice(0,index), from:0, verified:true, ...overrides
+});
+const timingSamples = [167,188,194,203,220,237,251];
+const portHistory = {key:solace.key, origin:"arrival-star", comparable:true, durations:timingSamples};
+const scoSamples = [
+  {time:0, main:10.4, reservoir:.47}, {time:5, main:9.75, reservoir:.46}, {time:10, main:9.17, reservoir:.46},
+  {time:15, main:8.51, reservoir:.45}, {time:20, main:7.92, reservoir:.44}
+];
+const planetary = {
+  body:wells.body, radius:1480000, waypoint:{lat:-21.42,lon:87.45,port:wells.key},
+  fix:{lat:-20.32,lon:89.32,body:wells.body,fresh:true,hasLatLong:true}
+};
+const dockTelemetry = {exit:272, at:317, request:287, hull:"L", pads:{S:4,M:2,L:1}, pad:"01", refuel:true, own:true, station:solace.key};
+const fowlerTelemetry = {exit:280, at:314, hull:"L", pads:{S:4,M:2,L:0}, own:true, station:fowler.key};
+
+const scenarios = [
+  {name:"Межзвёздный маршрут и резерв", initial:1, steps:[
+    event("route",sunWen,{label:"Построен маршрут",route:route(0,13.5)}),
+    event("route",sunWen,{label:"Резерв ниже цели",route:route(1,11.7)}),
+    event("route",sunWen,{label:"Достигнута звезда класса K",route:route(2,9.62)}),
+    event("route",sunWen,{label:"Дозаправка подтверждена",source:"FuelScoop · Status",route:route(2,16.66,{scooped:7.04})}),
+    event("route",sunWen,{label:"Неизвестны параметры привода",route:route(3,14.45,{loadout:{...loadout,fsd:{...baseFsd,known:false}}})}),
+    event("route",sunWen,{label:"Финальный FSDJump",route:route(4,12.11,{arrived:true,scooped:7.04})}),
+    event("target",solace,{label:"Переход к внутрисистемной цели"})]},
+  {name:"Суперкруиз, история захода и SCO", initial:1, steps:[
+    event("target",solace),
+    event("cruise",solace,{label:"Вылет от звезды ввода",elapsed:24,history:portHistory,main:12.4,capacity:32}),
+    event("cruise",solace,{label:"SCO · окно ещё короткое",sco:true,elapsed:72,samples:scoSamples.slice(0,2),main:9.75,capacity:32,reserve:3}),
+    event("cruise",solace,{label:"Сходящийся расход SCO",sco:true,elapsed:87,samples:scoSamples,main:7.92,capacity:32,reserve:3}),
+    event("cruise",solace,{label:"Наблюдается перегрев",sco:true,overheat:true,elapsed:92,main:7.29,capacity:32,reserve:3}),
+    event("cruise",solace,{label:"SCO отключён · расчёт снят",sco:false,elapsed:96,main:7.14,capacity:32,reserve:3}),
+    event("arrive",solace,{label:"Выход у станции",elapsed:214,confirmed:true,dock:{...dockTelemetry,at:272}})]},
+  {name:"Поселение и планетарный подлёт", initial:2, steps:[
+    event("target",wells),
+    event("glide",wells,{label:"Гравитация известна · координаты неполны",geometry:{...planetary,fix:null}}),
+    event("glide",wells,{label:"Свежая позиция и точка поселения",source:"ApproachSettlement · Status · Scan",geometry:planetary}),
+    event("glide",wells,{label:"Новая точка по тому же телу",source:"Status · подтверждённый контекст тела",geometry:{...planetary,fix:{...planetary.fix,lat:-21.18,lon:87.99}}}),
+    event("glide",wells,{label:"Снимок относится к другому телу",geometry:{...planetary,fix:{...planetary.fix,body:"sun-wen/3b"}}}),
+    event("arrive",wells,{label:"Выход у поселения",elapsed:124,confirmed:true}),
+    event("docked",wells,{label:"Прибытие в поселение",dock:{...dockTelemetry,station:wells.key,at:349,exit:296,refuel:false}})]},
+  {name:"Станция, допуск и отстыковка", initial:2, steps:[
+    event("arrive",solace,{elapsed:208,confirmed:true,dock:{...dockTelemetry,at:272}}),
+    event("request",solace,{dock:{...dockTelemetry,at:287}}),
+    event("granted",solace,{dock:dockTelemetry}),
+    event("docked",solace,{dock:{...dockTelemetry,at:339},elapsed:208,main:7.14,capacity:32,
+      secondary:"В Command доступен контекст 1 связанной миссии."}),
+    event("release",solace,{dock:{...dockTelemetry,at:465},massLocked:true,main:16.4,capacity:32}),
+    event("release",solace,{label:"Масса больше не блокирует FSD",massLocked:false,main:16.4,capacity:32})]},
+  {name:"Размер площадки, отказ и повтор", initial:1, steps:[
+    event("target",fowler),
+    event("request",fowler,{label:"Для корабля L нет площадки",dock:fowlerTelemetry}),
+    event("denied",fowler,{label:"Отказ · корабль велик",source:"DockingDenied · TooLarge",dock:fowlerTelemetry,denial:"TooLarge"}),
+    event("target",solace,{label:"Выбрана другая станция"}),
+    event("request",solace,{dock:{...dockTelemetry,hull:"M",pads:{M:2},at:287}}),
+    event("granted",solace,{dock:{...dockTelemetry,hull:"M",pad:"03"}}),
+    event("cancelled",solace,{dock:{...dockTelemetry,hull:"M"}}),
+    event("request",solace,{dock:{...dockTelemetry,hull:"M",at:357,request:357}}),
+    event("granted",solace,{dock:{...dockTelemetry,hull:"M",pad:"02",at:367,request:357}}),
+    event("timeout",solace,{dock:{...dockTelemetry,hull:"M"}})]},
+  {name:"Смена цели и пропуски телеметрии", initial:1, steps:[
+    event("cruise",solace,{elapsed:87,history:portHistory,main:8.7,capacity:32}),
+    event("target",fowler,{label:"Выбрана другая станция",history:portHistory}),
+    event("stale",fowler,{stale:true,main:8.7,capacity:32}),
+    event("cruise",fowler,{label:"Вернулся подтверждённый Status",elapsed:18,main:8.4,capacity:32}),
+    event("arrive",fowler,{label:"Выход без совпадения с целью",confirmed:false}),
+    event("target",null,{label:"Цель снята"})]}
+];
+
+const median = values => {
+  const sorted = [...values].sort((a,b) => a-b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
+const distance = (a,b) => Math.hypot(...a.map((value,i) => value - b[i]));
+const pairwise = values => values.slice(1).map((next,i) => [values[i], next]);
+const sum = values => values.reduce((total,x) => total + x, 0);
+const metric = (label,value) => [label,String(value)];
+const finite = value => typeof value === "number" && Number.isFinite(value);
+const positive = value => finite(value) && value > 0;
+const scoopable = star => typeof star === "string" && /^[OBAFGKM]$/.test(star);
+
+function predictFuel(remaining, inventory, main, refillAt = -1) {
+  const f = inventory?.fsd;
+  if (!f?.known || ![f.opt, f.exp, f.cap, f.mul, inventory.dry, inventory.capacity].every(positive) ||
+      ![inventory.cargo, inventory.auxiliary, inventory.reserve, main].every(v => finite(v) && v >= 0) ||
+      main > inventory.capacity || inventory.reserve > inventory.capacity || inventory.boost !== "none") return null;
+  let fuel = refillAt === 0 && inventory.scoop && scoopable(remaining[0]?.star) ? inventory.capacity : main;
+  let firstBelowReserve = -1;
+  let consumed = 0;
+  let lowest = main;
+  for (const [i,[start,end]] of pairwise(remaining).entries()) {
+    const mass = inventory.dry + inventory.cargo + inventory.auxiliary + fuel;
+    const demand = f.mul * (distance(start.xyz,end.xyz) * mass / f.opt) ** f.exp;
+    if (demand > f.cap || demand > fuel) return {blocked:i+1, fuel, firstBelowReserve, consumed, lowest};
+    fuel -= demand;
+    consumed += demand;
+    lowest = Math.min(lowest, fuel);
+    if (fuel < inventory.reserve && firstBelowReserve < 0) firstBelowReserve = i+1;
+    if (i+1 === refillAt && scoopable(end.star) && inventory.scoop) fuel = inventory.capacity;
+  }
+  return {blocked:null, fuel, firstBelowReserve, consumed, lowest};
+}
+
+function scopeRoute(active) {
+  const {path,index,records,main,loadout} = active;
+  const left = path.slice(index);
+  const completeGeometry = path.every(stop => stop.xyz?.length === 3 && stop.xyz.every(finite));
+  const remainLy = completeGeometry ? sum(pairwise(left).map(([a,b]) => distance(a.xyz,b.xyz))) : null;
+  const directLy = completeGeometry && left.length ? distance(left[0].xyz,left.at(-1).xyz) : null;
+  const statsValid = records.length === index && records.every((rec,i) => rec.slot === i+1 && finite(rec.d) &&
+    finite(rec.fuel) && rec.d >= 0 && rec.fuel >= 0 && finite(rec.at) && rec.at > (records[i-1]?.at ?? active.from));
+  const summary = statsValid && records.length ? {
+    travelled:sum(records.map(r => r.d)), used:sum(records.map(r => r.fuel)), elapsed:records.at(-1).at - active.from
+  } : null;
+  const forecast = !active.arrived && active.verified && completeGeometry && left.length > 1 ?
+    predictFuel(left,loadout,main) : null;
+  const available = loadout?.scoop ? left.slice(0,-1).flatMap((node,i) => scoopable(node.star) ? [{node,i}] : []) : [];
+  const feasible = forecast ? available.map(({node,i}) => ({node,result:predictFuel(left,loadout,main,i)}))
+    .filter(x => x.result.blocked === null && x.result.firstBelowReserve < 0 && x.result.lowest >= loadout.reserve) : [];
+  return {left,remainLy,directLy,summary,forecast,firstOpportunity:available[0]?.node,firstRefill:feasible[0],lastRefill:feasible.at(-1)};
+}
+
+function scoConsumption(step) {
+  // Estimate the observed reduction of the combined fuel stock, not engine heat or speed.
+  if (!step.sco || !step.samples || !step.samples.every(s => [s.time,s.main,s.reservoir].every(finite)) ||
+      step.samples.length < 5 || step.samples.at(-1).main !== step.main || step.refill
+      || step.samples.at(-1).time - step.samples[0].time < 18) return null;
+  const rate = pairwise(step.samples).map(([a,b]) => {
+    const dt = b.time - a.time;
+    const balance = a.main + a.reservoir - b.main - b.reservoir;
+    return dt > 0 && dt <= 6 && balance > 0 && b.main <= a.main ? balance / dt : null;
+  });
+  if (rate.some(sample => !positive(sample))) return null;
+  const typical = median(rate);
+  if (rate.some(sample => Math.abs(sample - typical) / typical > .25)) return null;
+  return {perMinute:typical*60, remaining:step.main > step.reserve ? (step.main-step.reserve)/typical : null};
+}
+
+function surfaceArc(step) {
+  const geo = step.geometry;
+  if (!geo?.fix?.fresh || !geo.fix.hasLatLong || geo.fix.body !== geo.body || geo.body !== step.target.body ||
+      geo.waypoint?.port !== step.target.key || !positive(geo.radius)) return null;
+  const {fix:a,waypoint:b} = geo;
+  if (![a,b].every(p => finite(p.lat) && finite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180)) return null;
+  const rad = x => x * Math.PI / 180;
+  const h = Math.sin(rad(b.lat-a.lat)/2)**2 + Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(rad(b.lon-a.lon)/2)**2;
+  return 2 * geo.radius * Math.asin(Math.sqrt(Math.max(0,Math.min(1,h)))) / 1000;
+}
+
+const reading = (hero, hint, rows, extra = {}) => ({hero,hint,rows,...extra});
+function routeReading(active) {
+  const context = scopeRoute(active);
+  const {remainLy, directLy, summary, forecast, firstOpportunity, firstRefill, lastRefill} = context;
+  const rows = [metric("Прыжки", active.index+" / "+(active.path.length-1))];
+  if (remainLy !== null) rows.push(metric("Осталось по маршруту",format(remainLy,"св. л.")));
+  if (directLy !== null) rows.push(metric("До системы по прямой",format(directLy,"св. л.")));
+  if (summary) {
+    rows.push(metric("Пройдено",format(summary.travelled,"св. л.")), metric("Израсходовано на прыжки",format(summary.used,"т")),
+      metric("От начала до последнего прыжка",clock(summary.elapsed)));
+    if (summary.travelled > 0) rows.push(metric("Факт на 100 св. л.",format(100*summary.used/summary.travelled,"т")));
+  }
+  if (active.scooped) rows.push(metric("Подтверждённая дозаправка",format(active.scooped,"т")));
+  if (firstOpportunity) rows.push(metric("Звезда для забора",firstOpportunity.name+" · "+firstOpportunity.star));
+  if (firstRefill) {
+    rows.push(metric("При полном баке у "+firstRefill.node.name,"≈ "+format(firstRefill.result.fuel,"т")+" на финише"));
+    if (lastRefill.node !== firstRefill.node) rows.push(metric("Последняя подходящая остановка модели",lastRefill.node.name));
+  }
+  const clipped = rows.slice(0,2);
+  if (active.arrived && summary) return reading(format(summary.travelled,"св. л."),"Подтверждённый итог маршрута",rows,
+    {tone:"success",foot:[rows[0],metric("На прыжки",format(summary.used,"т")),metric("Прошло",clock(summary.elapsed))]});
+  if (forecast) {
+    rows.push(metric("Допущение","Только прыжки FSD · подтверждённые характеристики для модели · без фонового расхода"));
+    if (forecast.blocked !== null || forecast.firstBelowReserve >= 0) {
+      const bad = forecast.blocked ?? forecast.firstBelowReserve;
+      rows.push(metric(forecast.blocked !== null ? "Первый недоступный прыжок модели" : "Первое нарушение резерва",active.index+bad));
+      const suggested = firstRefill?.node;
+      const hint = suggested ? (suggested === context.left[0] ? "Пополните здесь · " : "Пополните у ") + suggested.name+" · "+suggested.star :
+        "Без подтверждённой остановки · проверьте маршрут";
+      const outcome = forecast.blocked !== null ? metric("Без дозаправки","Недостаточно на прыжке "+(active.index+bad)) :
+        metric("Без дозаправки на финише","≈ "+format(forecast.fuel,"т"));
+      return reading(forecast.blocked !== null ? "Запаса на маршрут не хватает" : "Резерв под риском",
+        hint,rows,{tone:"warn",foot:[outcome,metric("Резерв",format(active.loadout.reserve,"т"))]});
+    }
+    return reading("≈ "+format(forecast.fuel,"т"),"Модель остатка на финише · без дозаправки",rows,{foot:clipped});
+  }
+  return reading(remainLy === null ? "Маршрут сохранён" : format(remainLy,"св. л."),
+    "Топливный прогноз недоступен",rows,{foot:clipped});
+}
+
+function cruiseReading(step) {
+  const target = step.target;
+  const nominal = finite(target.arrival) ? metric(target.body ? "Тело от звезды ввода" : "От звезды ввода", format(target.arrival,"св. с.")) : null;
+  const rows = [nominal, finite(step.elapsed) ? metric("Прошло в этом этапе",clock(step.elapsed)) : null].filter(Boolean);
+  if (step.history?.key === target.key && step.history.comparable && step.history.origin === "arrival-star" && step.history.durations.length >= 5) {
+    const sample = step.history.durations;
+    rows.push(metric("Прошлые сопоставимые заходы",clock(median(sample))+" · "+sample.length+" наблюдений"));
+    const ordered = [...sample].sort((a,b)=>a-b);
+    rows.push(metric("Средняя половина выборки",clock(median(ordered.slice(0,Math.floor(sample.length/2))))+
+      " — "+clock(median(ordered.slice(Math.ceil(sample.length/2))))));
+  }
+  const rate = scoConsumption(step);
+  if (finite(step.main)) rows.push(metric("Основной бак",format(step.main,"т")));
+  if (rate) rows.push(metric("Наблюдаемый расход",format(rate.perMinute,"т/мин")));
+  if (step.overheat) return reading("Перегрев","Отключите SCO и проверьте состояние в игре",rows,{tone:"danger",foot:rows.slice(-2)});
+  if (finite(rate?.remaining)) return reading("≈ "+clock(Math.round(rate.remaining/5)*5),"До резерва · при прежнем темпе SCO",rows,
+    {tone:rate.remaining<60 ? "warn" : "normal",foot:[metric("Расход",format(rate.perMinute,"т/мин")),metric("Резерв",format(step.reserve,"т"))]});
+  if (step.sco) return reading(format(step.main,"т"),"В основном баке · оценка ещё недоступна",rows,{foot:rows.filter(r=>r!==nominal).slice(0,1)});
+  if (step.phase === "arrive") {
+    return reading(step.confirmed ? "Выход подтверждён" : "Выход не сопоставлен",
+      step.confirmed && finite(step.elapsed) ? "Подлёт занял "+clock(step.elapsed) : "Сверьте выбранный объект",
+      rows,{tone:step.confirmed ? "normal":"warn",foot:nominal?[nominal]:[]});
+  }
+  return reading(nominal ? nominal[1] : "Цель подтверждена",
+    nominal ? nominal[0] : "Данные о расстоянии отсутствуют",rows,{foot:rows.slice(nominal?1:0,3)});
+}
+
+function surfaceReading(step) {
+  const arcKm = surfaceArc(step);
+  const gravity = step.target.gravity;
+  const observed = finite(gravity) ? [metric("Гравитация поверхности",format(gravity/9.80665,"g"))] : [];
+  if (arcKm !== null) {
+    const printed = format(Math.round(arcKm),"км");
+    return reading("≈ "+printed,"По поверхности до поселения",[
+      metric("Дуга на теле",printed),...observed,metric("Входы расчёта","Status + ApproachSettlement · одно тело")
+    ], {tone:gravity/9.80665>=2 ? "warn":"normal",foot:observed});
+  }
+  return reading(observed[0]?.[1] || "Планетарный подлёт",
+    "Гравитация поверхности · дальность пока недоступна",observed,{tone:gravity/9.80665>=2?"warn":"normal"});
+}
+
+function dockReading(step) {
+  const d = step.dock?.own && step.dock.station === step.target.key ? step.dock : null;
+  const rows = [];
+  if (d && finite(d.at) && finite(d.exit) && d.at >= d.exit && step.phase !== "release") {
+    rows.push(metric(step.phase === "docked" ? "От выхода до стыковки" : "С выхода у цели",clock(d.at-d.exit)));
+  }
+  if (d?.hull) rows.push(metric("Размер корабля",d.hull));
+  if (d?.pads) rows.push(metric("Состав площадок",Object.entries(d.pads).map(([size,n])=>size+" "+n).join(" · ")));
+  if (finite(step.main)) rows.push(metric("Основной бак",format(step.main,"т")));
+  const compatible = ["S","M","L"].includes(d?.hull) && d.pads ? [..."SML".slice("SML".indexOf(d.hull))] : [];
+  const noFit = compatible.length && compatible.every(size=>d.pads[size]===0);
+  if (step.phase === "cancelled" || step.phase === "timeout") return reading(phases[step.phase][0],
+    "Прежняя площадка снята · запросите новый допуск в игре", rows.slice(0,1),{tone:"warn"});
+  if (noFit) return reading("Нужна площадка "+d.hull,"Подходящего размера у станции нет",rows,{tone:"warn",foot:rows.slice(0,2)});
+  if (step.phase === "granted" && d?.pad) return reading("Допуск получен","Назначение подтверждено журналом",[
+    ...rows,metric("Назначенная площадка",d.pad)
+  ],{badge:{label:"ПЛОЩАДКА",value:d.pad},foot:rows.slice(0,2)});
+  if (step.phase === "docked") {
+    if (d?.refuel) rows.push(metric("Заправка","Подтверждена при стыковке"));
+    if (finite(step.elapsed)) rows.push(metric("Подлёт в суперкруизе",clock(step.elapsed)));
+    return reading(rows[0]?.[1] || "Пристыкованы", rows[0]?.[0] || "Прибытие подтверждено журналом",
+      rows,{tone:"success",foot:rows.filter((r,i)=>i!==0 && r[0]!=="Размер корабля" && r[0]!=="Состав площадок").slice(0,2)});
+  }
+  if (step.phase === "release") return reading(step.massLocked ? "FSD заблокирован массой":"Корабль отстыкован",
+    step.massLocked ? "Дождитесь снятия блокировки по приборам" : "Сверьте запас перед следующим участком",rows,
+    {foot:rows.filter(r=>r[0]==="Основной бак"),tone:step.massLocked?"warn":"normal"});
+  return reading(step.phase === "denied" ? "Стыковка отклонена" : step.phase === "granted" ? "Допуск получен" : "Запрос передан",
+    d?.hull && compatible.some(size=>d.pads[size]>0) ? "Есть площадки размера "+d.hull+" или больше" : "Размер или назначение уточняется",
+    rows,{foot:rows.slice(0,2)});
+}
+
+function modelFor(step) {
+  if (step.stale || !step.target) return null;
+  if (step.route) return routeReading(step.route);
+  if (step.phase === "glide") return surfaceReading(step);
+  if (["request","granted","denied","cancelled","timeout","docked","release"].includes(step.phase)) return dockReading(step);
+  return cruiseReading(step);
+}
+
+const motion = matchMedia("(prefers-reduced-motion: reduce)");
+const themeStyle = () => getComputedStyle(document.documentElement);
+const clamp = (value) => Math.min(1, Math.max(0, value));
+const ease = (value) => 1 - (1 - clamp(value)) ** 3;
+
+function canvasFrame(canvas) {
+  const {width, height} = canvas.getBoundingClientRect();
+  if (!width || !height) return null;
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.round(width * ratio);
+  const h = Math.round(height * ratio);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  return {ctx, width, height};
+}
+
+function drawSky() {
+  const frame = canvasFrame(byId("sky"));
+  if (!frame) return;
+  const {ctx, width, height} = frame;
+  ctx.fillStyle = "#060b12";
+  ctx.fillRect(0, 0, width, height);
+  const glow = (x, y, radius, color) => {
+    const field = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    field.addColorStop(0, color);
+    field.addColorStop(1, "transparent");
+    ctx.fillStyle = field;
+    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  };
+  const warmth = document.documentElement.dataset.theme === "covas";
+  glow(width * .78, height * .32, width * .73, warmth ? "#59402d8f" : "#254764b8");
+  glow(width * .28, height * .68, width * .43, "#17263c75");
+  let seed = 59;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 430; i++) {
+    const x = random() * width;
+    const y = random() * height;
+    const magnitude = random() ** 3;
+    ctx.fillStyle = i % 13 === 0 ? "#ffc096" : "#d0e9fa";
+    ctx.globalAlpha = .15 + magnitude * .62;
+    const size = .55 + magnitude * 1.4;
+    ctx.fillRect(x, y, size, size);
+    if (magnitude > .90) {
+      ctx.globalAlpha = .32;
+      ctx.fillRect(x - 2, y + size / 2, 5, .6);
+      ctx.fillRect(x + size / 2, y - 2, .6, 5);
+    }
+  }
+  ctx.globalAlpha = 1;
+  // A fixed horizon in the test set. It never reacts to flight events.
+  const orbit = width * .94;
+  const planetY = height * 1.34;
+  const radius = width * .57;
+  const horizon = ctx.createRadialGradient(orbit, planetY, radius - 8, orbit, planetY, radius + 16);
+  horizon.addColorStop(0, "transparent");
+  horizon.addColorStop(.33, warmth ? "#cb704d78" : "#6ab5e380");
+  horizon.addColorStop(1, "transparent");
+  ctx.fillStyle = horizon;
+  ctx.beginPath();
+  ctx.arc(orbit, planetY, radius + 16, 0, 2 * Math.PI);
+  ctx.fill();
+  const surface = ctx.createLinearGradient(0, planetY - radius, 0, planetY);
+  surface.addColorStop(0, warmth ? "#241415" : "#101e33");
+  surface.addColorStop(.38, "#050910");
+  ctx.fillStyle = surface;
+  ctx.beginPath();
+  ctx.arc(orbit, planetY, radius, 0, 2 * Math.PI);
+  ctx.fill();
+}
+
+function trace(ctx, points, {alpha = 1, width = 1, fill = 0, closed = false} = {}) {
+  ctx.beginPath();
+  ctx.moveTo(...points[0]);
+  for (const point of points.slice(1)) ctx.lineTo(...point);
+  if (closed) ctx.closePath();
+  if (fill) {
+    ctx.globalAlpha = fill;
+    ctx.fill();
+  }
+  ctx.globalAlpha = alpha;
+  ctx.lineWidth = width;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+function arc(ctx, x, y, rx, ry, start, end, {alpha = 1, width = 1, rotation = 0} = {}) {
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, rotation, start, end);
+  ctx.globalAlpha = alpha;
+  ctx.lineWidth = width;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+function disk(ctx, x, y, radius, alpha = 1) {
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, 2 * Math.PI);
+  ctx.globalAlpha = alpha;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+function segmentGlow(ctx, points, alpha, width = 1.5) {
+  trace(ctx, points, {alpha: alpha * .08, width: width + 9});
+  trace(ctx, points, {alpha: alpha * .19, width: width + 3});
+  trace(ctx, points, {alpha, width});
+}
+
+function polygon(x, y, rx, ry, sides, angle) {
+  return Array.from({length: sides}, (_, i) => {
+    const t = angle + i * Math.PI * 2 / sides;
+    return [x + Math.cos(t) * rx, y + Math.sin(t) * ry];
+  });
+}
+
+function chamfer(x, y, width, height, cut) {
+  return [[x-width+cut,y-height], [x+width-cut,y-height], [x+width,y-height+cut], [x+width,y+height-cut],
+    [x+width-cut,y+height], [x-width+cut,y+height], [x-width,y+height-cut], [x-width,y-height+cut]];
+}
+
+function sideMarks(ctx, side, y, length, alpha) {
+  ctx.save();
+  ctx.scale(side, 1);
+  trace(ctx, [[length, y], [length + 15, y], [length + 21, y + 6], [length + 41, y + 6]], {alpha});
+  ctx.restore();
+}
+
+function cruiseArt(ctx, t, warm) {
+  // Symmetric FSD motif. Its sweep announces entry, with no speed scale or heading.
+  const turn = warm ? -.26 * (1 - t) : .22 * (1 - t);
+  ctx.rotate(turn);
+  const sweep = .28 + .72 * t;
+  const ellipse = (rx, ry, start, end, alpha, width, rotation = 0) =>
+    arc(ctx, 0, 0, rx, ry, start, end, {alpha, width, rotation});
+
+  for (const side of [-1, 1]) {
+    const center = side < 0 ? Math.PI : 0;
+    ellipse(125, 70, center - 1.13 * sweep, center + 1.13 * sweep, .27, 1);
+    ellipse(112, 63, center - .92 * sweep, center + .92 * sweep, .72, 1.4);
+    ellipse(98, 53, center - .80 * sweep, center + .80 * sweep, .25, 4);
+    ellipse(79, 45, center - 1.02, center + 1.02, .44, 1);
+    for (const y of [-25, 0, 25]) sideMarks(ctx, side, y, 112 + Math.abs(y) / 5, .19);
+  }
+  ellipse(74, 35, 0, Math.PI * 2, .19, 1, -.22);
+  ellipse(59, 24, 0, Math.PI * 2, .55, 1.2, -.22);
+  ellipse(57, 8, .15, Math.PI - .15, .55, 1.6, -.22);
+  trace(ctx, polygon(0, 0, 9, 9, 4, 0), {alpha: .9, fill: .23, closed: true});
+  ellipse(136 * t, 80 * t, 0, Math.PI * 2, (1 - t) * .32, 1);
+}
+
+function arrivalArt(ctx, t, warm) {
+  // The six panels form an event glyph, not a local position marker.
+  const sides = 6;
+  const start = warm ? 0 : -Math.PI / 2;
+  const rim = polygon(0, 0, 87, 77, sides, start);
+  const inner = polygon(0, 0, 54, 46, sides, start);
+  for (let i = 0; i < sides; i++) {
+    const j = (i + 1) % sides;
+    ctx.save();
+    ctx.translate((rim[i][0] + rim[j][0]) * (1 - t) / 4, (rim[i][1] + rim[j][1]) * (1 - t) / 4);
+    trace(ctx, [rim[i], rim[j], inner[j], inner[i]], {alpha: .55, fill: i % 2 ? .11 : .04, closed: true});
+    ctx.restore();
+  }
+  trace(ctx, polygon(0, 0, 38, 34, sides, start), {alpha: .28, closed: true});
+  trace(ctx, [[-19,-7],[-13,-14],[13,-14],[19,-7],[19,7],[13,14],[-13,14],[-19,7]], {alpha: .84, fill: .15, closed: true});
+  segmentGlow(ctx, [[-11,0],[11,0]], 1, 2);
+  for (const side of [-1, 1]) {
+    sideMarks(ctx, side, -12, 88, .53);
+    sideMarks(ctx, side, 6, 94, .22);
+    disk(ctx, side * 133, -6, 2.2, .75);
+  }
+}
+
+function requestArt(ctx, t, warm) {
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    for (let i = 0; i < 3; i++) {
+      const x = 33 + i * 24;
+      const height = 22 + i * 17;
+      const transmission = .40 + .54 * Math.max(0, 1 - Math.abs(t * 3 - i) * 1.15) * (1 - t ** 4);
+      if (warm) {
+        trace(ctx, [[x,-height],[x+10,-height+12],[x+10,height-12],[x,height]], {alpha: transmission, width: 2});
+      } else {
+        arc(ctx, 0, 0, x + 14, height * 1.72, -.6, .6, {alpha: transmission, width: 2});
+      }
+    }
+    trace(ctx, [[102,-56],[122,-56],[132,-46],[146,-46]], {alpha: .35});
+    trace(ctx, [[102,56],[122,56],[132,46],[146,46]], {alpha: .35});
+    for (let i = 0; i < 3; i++) disk(ctx, 118 + i * 11, 0, i === 0 ? 2.6 : 1.6, .37 - i * .06);
+    ctx.restore();
+  }
+  trace(ctx, chamfer(0, 0, 21, 21, 8), {alpha: .73, fill: .11, closed: true});
+  for (const y of [-8, 0, 8]) {
+    segmentGlow(ctx, [[-8 + Math.abs(y) / 2,y],[8 - Math.abs(y) / 2,y]], .88, 1.4);
+  }
+}
+
+function grantedArt(ctx, t, warm) {
+  // A flat instrument frame for a derived action value.
+  const separation = (1 - t) * 22;
+  const cut = warm ? 22 : 13;
+  trace(ctx, chamfer(0, 0, 88, 76, cut), {alpha: .32 + .3 * t, fill: .055, closed: true});
+  trace(ctx, chamfer(0, 0, 77, 65, cut - 4), {alpha: .25, fill: .07, closed: true});
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    ctx.translate(separation, 0);
+    trace(ctx, [[72,-85],[97,-85],[106,-76],[106,-38]], {alpha: .74, width: 1.2});
+    trace(ctx, [[72,85],[97,85],[106,76],[106,38]], {alpha: .74, width: 1.2});
+    trace(ctx, [[113,-22],[128,-22],[134,-16],[134,16],[128,22],[113,22]], {alpha: .49});
+    for (const y of [-13,-5,3,11]) trace(ctx, [[119,y],[127,y]], {alpha: .55});
+    segmentGlow(ctx, [[106,-25],[106,25]], .6 + .4 * t, 2);
+    ctx.restore();
+  }
+  segmentGlow(ctx, [[-25,-76],[25,-76]], .82, 2);
+  segmentGlow(ctx, [[-25,76],[25,76]], .82, 2);
+}
+
+function dockedArt(ctx, t, warm) {
+  const offset = (1 - t) * 31;
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    ctx.translate(offset, 0);
+    if (warm) {
+      trace(ctx, [[5,-83],[46,-83],[91,-42],[91,42],[46,83],[5,83]], {alpha: .59, width: 2});
+      trace(ctx, [[8,-73],[41,-73],[80,-37],[80,37],[41,73],[8,73]], {alpha: .25});
+    } else {
+      arc(ctx, 0, 0, 87, 81, -1.49, 1.49, {alpha: .66, width: 2});
+      arc(ctx, 0, 0, 78, 72, -1.49, 1.49, {alpha: .25});
+    }
+    sideMarks(ctx, 1, -6, 100, .55);
+    disk(ctx, 144, 0, 2, .76);
+    ctx.restore();
+  }
+  trace(ctx, polygon(0, 0, 52, 48, 6, -Math.PI / 2), {alpha: .55, fill: .16, closed: true});
+  const drawn = ease((t - .36) / .64);
+  if (drawn <= .38) {
+    segmentGlow(ctx, [[-24,-1],[-24 + 16 * drawn / .38,-1 + 16 * drawn / .38]], .95, 4);
+  } else {
+    const tail = (drawn - .38) / .62;
+    segmentGlow(ctx, [[-24,-1],[-8,15],[-8 + 34 * tail,15 - 33 * tail]], .95, 4);
+  }
+}
+
+function targetArt(ctx, t, warm) {
+  const sides = warm ? 6 : 8;
+  const radius = 72 - (1 - t) * 15;
+  for (let i = 0; i < 3; i++) {
+    trace(ctx, polygon(0, -17 + i * 17, radius - i * 10, 40 - i * 3, sides, 0),
+      {alpha: .3 + i * .21, fill: .055, closed: true});
+  }
+  for (const side of [-1, 1]) sideMarks(ctx, side, 9, 74, .41);
+}
+
+function exceptionArt(ctx, t, warm) {
+  const p = 62 + 20 * (1 - t);
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    trace(ctx, [[12,-p],[51,-p],[p,-37],[p,-15]], {alpha: .64, width: 2});
+    trace(ctx, [[12,p],[51,p],[p,37],[p,15]], {alpha: .64, width: 2});
+    sideMarks(ctx, 1, -13, p + 18, .27);
+    sideMarks(ctx, 1, 5, p + 12, .53);
+    ctx.restore();
+  }
+  trace(ctx, polygon(0, 0, 46, 46, warm ? 4 : 8, Math.PI / 4), {alpha: .55, fill: .11, closed: true});
+  segmentGlow(ctx, [[0,-17],[0,6]], .95, 3.5);
+  disk(ctx, 0, 16, 2.3);
+}
+
+function releaseArt(ctx, t, warm) {
+  const gap = 12 + t * 17;
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    if (warm) trace(ctx, [[gap,-64],[gap+47,-64],[gap+68,-43],[gap+68,43],[gap+47,64],[gap,64]], {alpha:.62,width:2});
+    else arc(ctx, gap, 0, 62, 69, -1.52, 1.52, {alpha:.66,width:2});
+    sideMarks(ctx, 1, -6, gap + 70, .38);
+    ctx.restore();
+  }
+  trace(ctx, [[-22,0],[22,0]], {alpha:.53,width:1.6});
+}
+
+function drawStarRoute(ctx, t, plan) {
+  if (!plan.path.every(stop => stop.xyz?.length === 3 && stop.xyz.every(finite))) return;
+  const xs = plan.path.map(node => node.xyz[0]);
+  const ys = plan.path.map(node => node.xyz[1]);
+  const xMiddle = (Math.max(...xs) + Math.min(...xs)) / 2;
+  const yMiddle = (Math.max(...ys) + Math.min(...ys)) / 2;
+  const scale = Math.min(232 / Math.max(1, Math.max(...xs) - Math.min(...xs)), 87 / Math.max(1, Math.max(...ys) - Math.min(...ys)));
+  const points = plan.path.map(({xyz:[x,y]}) => [(x - xMiddle) * scale, (yMiddle - y) * scale]);
+  const current = plan.index;
+  for (let i = 1; i < points.length; i++) {
+    ctx.setLineDash(i <= current ? [] : [4,5]);
+    trace(ctx, [points[i - 1], points[i]], {alpha: i <= current ? .86 : .32, width: i <= current ? 1.8 : 1});
+  }
+  ctx.setLineDash([]);
+  points.forEach(([x,y], i) => {
+    if (i === current) {
+      arc(ctx, x, y, 14 - 5 * t, 14 - 5 * t, 0, 2 * Math.PI, {alpha: .83, width: 1.4});
+    } else if (i === points.length - 1) {
+      trace(ctx, polygon(x, y, 8, 8, 4, 0), {alpha: .57, closed: true});
+    } else if (plan.loadout.scoop && i > current && scoopable(plan.path[i].star)) {
+      arc(ctx, x, y, 7, 7, 0, 2 * Math.PI, {alpha: .53});
+    }
+    disk(ctx, x, y, i === current ? 3.5 : 2.6, i <= current ? 1 : .65);
+  });
+}
+
+const artwork = {
+  cruise: [760, cruiseArt],
+  arrive: [550, arrivalArt],
+  request: [790, requestArt],
+  granted: [620, grantedArt],
+  docked: [720, dockedArt],
+  target: [420, targetArt],
+  exception: [420, exceptionArt],
+  release: [620, releaseArt],
+  route: [430, (ctx, t, _warm, step) => drawStarRoute(ctx, t, step.route)]
+};
+
+function prepareGauge(step) {
+  const frame = canvasFrame(byId("hudVisual"));
+  if (!frame) return null;
+  const {ctx, width, height} = frame;
+  const art = step.art;
+  const scale = Math.min(width / 302, height / (art === "granted" ? 205 : 198));
+  const color = getComputedStyle(byId("hud")).getPropertyValue("--state").trim();
+  const warm = document.documentElement.dataset.theme === "covas";
+  return (ratio) => {
+    ctx.clearRect(0, 0, width, height);
+    ctx.save();
+    ctx.translate(width / 2, height / 2);
+    ctx.scale(scale, scale);
+    ctx.strokeStyle = ctx.fillStyle = color;
+    artwork[art][1](ctx, ease(ratio), warm, step);
+    ctx.restore();
+  };
+}
+
+function drawCommandRoute(canvas, route) {
+  const frame = canvasFrame(canvas);
+  if (!frame) return;
+  const {ctx, width, height} = frame;
+  const scale = Math.min(width / 285, height / 88);
+  ctx.translate(width / 2, height / 2);
+  ctx.scale(scale, scale);
+  ctx.strokeStyle = ctx.fillStyle = themeStyle().getPropertyValue(route.arrived ? "--success" : "--accent").trim();
+  drawStarRoute(ctx, 1, route);
+}
+let scenarioIndex = 0;
+let stepIndex = scenarios[0].initial;
+let view = "hud";
+let playback = null;
+let frame = 0;
+let copyMotion;
+let padMotion;
+
+function animateGauge(step, animate) {
+  cancelAnimationFrame(frame);
+  frame = 0;
+  if (view !== "hud" || !step.target || step.stale || document.hidden) return;
+  const draw = prepareGauge(step);
+  if (!draw) return;
+  if (!animate || motion.matches) {
+    draw(1);
+    return;
+  }
+
+  const start = performance.now();
+  const duration = artwork[step.art][0];
+  const render = (now) => {
+    const elapsed = clamp((now - start) / duration);
+    draw(elapsed);
+    frame = elapsed < 1 ? requestAnimationFrame(render) : 0;
+  };
+  render(start);
+}
+
+function changeMotion(step, rightToLeft) {
+  copyMotion?.cancel();
+  padMotion?.cancel();
+  if (motion.matches || !step.target || step.stale || view !== "hud" || document.hidden) return;
+  const transform = rightToLeft ? "translateX(11px)" : "translateY(7px)";
+  const copy = step.art === "docked" ? byId("hudReading").querySelector(".reading") : byId("hudReading");
+  copyMotion = copy.animate(
+    [{opacity: .44, transform}, {opacity: 1, transform: "none"}],
+    {duration: rightToLeft ? 265 : 235, easing: "cubic-bezier(.15,.75,.22,1)"}
+  );
+  if (!byId("authorization").hidden) {
+    padMotion = byId("pad").animate(
+      [{opacity: .64, transform: "scale(.94)"}, {opacity: 1, transform: "scale(1.035)", offset: .62}, {opacity: 1, transform: "none"}],
+      {duration: 455, easing: "ease-out"}
+    );
+  }
+}
+
+function updateStage({animate = false} = {}) {
+  const step = scenarios[scenarioIndex].steps[stepIndex];
+  const subject = step.target;
+  const reading = modelFor(step);
+  const hud = byId("hud");
+  hud.hidden = !reading;
+  hud.dataset.art = step.art;
+  hud.dataset.tone = reading?.tone || "normal";
+  byId("surfaceName").textContent = view === "command" ? "Command · Навигация" : reading ? "Бортовой HUD" : "HUD без текущей цели";
+  byId("sourceHealth").dataset.stale = Boolean(step.stale);
+  byId("sourceHealth").textContent = step.stale ? "Источник недоступен" : "Тестовые данные";
+  byId("hudChannel").textContent = step.route ? "МАРШРУТ" : step.phase === "glide" ? "ПОВЕРХНОСТЬ" :
+    reading?.tone === "danger" || reading?.tone === "warn" ? "ВНИМАНИЕ" : ({
+      target:"НАЗНАЧЕНИЕ",cruise:"СУПЕРКРУИЗ",arrive:"ПОДЛЁТ",release:"ВЫЛЕТ"
+    }[step.phase] || "СТЫКОВКА");
+
+  const routeSubtitle = step.route ?
+    (step.route.arrived ? "Маршрут завершён" : "Текущая система · " + step.route.path[step.route.index].name) : "";
+  const title = '<h2>' + (subject?.name || "Цель не подтверждена") + '</h2><p class="subject">' +
+    (routeSubtitle || (subject ? subject.system + ' · ' + subject.kind : '')) + '</p>';
+  // The state, sources and values below come only from the self-contained test fixtures.
+  byId("hudReading").innerHTML = reading ?
+    '<div class="identity">' + title + '</div><div class="reading"><p class="hero">' +
+    reading.hero + '</p>' + (reading.hint ? '<p class="hint">' + reading.hint + '</p>' : '') + '</div>' : '';
+  const badge = reading?.badge;
+  byId("authorization").hidden = !badge;
+  byId("badgeLabel").textContent = badge?.label || "";
+  byId("pad").textContent = badge?.value || "";
+  byId("badgeUnit").textContent = badge?.unit || "";
+  byId("hudFacts").innerHTML = (reading?.foot || []).map(([key, value]) =>
+    '<span class="stat">' + key + ' <strong>' + value + '</strong></span>').join('');
+
+  const observed = scenarios[scenarioIndex].steps.slice(Math.max(0, stepIndex - 3), stepIndex + 1);
+  const history = observed.map((item, index) => ({...item, ordinal: stepIndex - observed.length + index + 2})).reverse();
+  const command = byId("command");
+  command.dataset.tone = reading?.tone || "normal";
+  const evidence = [...(reading?.rows || [])];
+  if (reading && subject.source) evidence.push(metric("Паспорт назначения",subject.source+(subject.seen ? " · "+subject.seen : "")));
+  if (step.route?.loadout.fsd.known) evidence.push(metric("Модель FSD",step.route.loadout.fsd.variant + " · EDCD Coriolis"));
+  command.innerHTML = '<div class="eyebrow">COMMAND / НАВИГАЦИЯ</div>' + title +
+    '<p class="command-state">' + step.label + '</p>' +
+    (step.route ? '<canvas class="routemap" aria-label="Тестовая проекция межзвёздного маршрута"></canvas>' : '') +
+    '<div class="command-split"><section class="command-section"><h3>Навигационные показания</h3>' +
+      (reading ? '<ul class="action-list"><li><strong>' + reading.hero + '</strong><span>' + reading.hint + '</span></li></ul>' :
+        '<p class="subject">' + (step.stale ? 'Текущие показания недоступны.' : 'Цель в игре не подтверждена.') + '</p>') +
+      (evidence.length ? '<h3 class="evidence-heading">Основания расчёта</h3><dl class="facts">' +
+        evidence.map(([key,value]) => '<div><dt>' + key + '</dt><dd>' + value + '</dd></div>').join('') + '</dl>' : '') +
+      (step.secondary ? '<p class="subject evidence-heading">' + step.secondary + '</p>' : '') + '</section>' +
+    '<section class="command-section"><h3>Наблюдения сеанса</h3><ol class="timeline">' +
+      history.map(item => '<li><time>Шаг ' + String(item.ordinal).padStart(2, '0') + '</time><b>' +
+        item.source + '</b></li>').join('') + '</ol></section></div>';
+  if (step.route && view === "command") drawCommandRoute(command.querySelector("canvas"), step.route);
+  byId("observation").textContent = step.source;
+  byId("behavior").textContent = step.stale ? "Текущие оценки сняты при потере источника." :
+    reading ? reading.hint : "Нет подтверждённой цели для текущего среза.";
+
+  for (const [index, button] of [...byId("steps").querySelectorAll("button")].entries()) {
+    if (index === stepIndex) {
+      button.setAttribute("aria-current", "step");
+      const list = byId("steps");
+      const row = button.getBoundingClientRect();
+      const bounds = list.getBoundingClientRect();
+      if (row.top < bounds.top || row.bottom > bounds.bottom) {
+        list.scrollTop += row.top - bounds.top - (bounds.height - row.height) / 2;
+      }
+    } else button.removeAttribute("aria-current");
+  }
+  byId("previous").disabled = stepIndex === 0;
+  byId("next").disabled = stepIndex === scenarios[scenarioIndex].steps.length - 1;
+  animateGauge(step, animate);
+  if (animate) changeMotion(step, document.documentElement.dataset.theme === "covas");
+}
+
+function stop() {
+  if (playback !== null) window.clearInterval(playback);
+  playback = null;
+  byId("play").dataset.playing = "false";
+  byId("play").textContent = "Воспроизвести";
+}
+
+function selectStep(index) {
+  const last = scenarios[scenarioIndex].steps.length - 1;
+  if (index < 0 || index > last || index === stepIndex) return;
+  stepIndex = index;
+  updateStage({animate: true});
+  if (index === last) stop();
+}
+
+function rebuildSteps() {
+  byId("steps").replaceChildren(...scenarios[scenarioIndex].steps.map((step, index) => {
+    const li = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    const number = document.createElement("span");
+    number.className = "phase-index";
+    number.setAttribute("aria-hidden", "true");
+    number.textContent = String(index + 1).padStart(2, "0");
+    button.append(number, document.createTextNode(step.label));
+
+    button.onclick = () => { stop(); selectStep(index); };
+    li.append(button);
+    return li;
+  }));
+}
+
+function setView(nextView) {
+  if (view === nextView) return;
+  view = nextView;
+  byId("scene").hidden = view !== "hud";
+  byId("command").hidden = view !== "command";
+  byId("hudButton").setAttribute("aria-pressed", view === "hud");
+  byId("commandButton").setAttribute("aria-pressed", view === "command");
+  drawSky();
+  updateStage();
+}
+
+for (const button of document.querySelectorAll("[data-theme-choice]")) {
+  button.onclick = () => {
+    if (document.documentElement.dataset.theme === button.dataset.themeChoice) return;
+    document.documentElement.dataset.theme = button.dataset.themeChoice;
+    byId("hudTheme").textContent = button.textContent;
+    for (const option of document.querySelectorAll("[data-theme-choice]")) option.setAttribute("aria-pressed", option === button);
+    drawSky();
+    updateStage();
+  };
+}
+byId("hudButton").onclick = () => setView("hud");
+byId("commandButton").onclick = () => setView("command");
+byId("scenario").replaceChildren(...scenarios.map((scenario, index) => new Option(scenario.name, index)));
+byId("scenario").onchange = event => {
+  stop();
+  scenarioIndex = Number(event.target.value);
+  stepIndex = scenarios[scenarioIndex].initial;
+  rebuildSteps();
+  updateStage({animate: true});
+};
+byId("previous").onclick = () => { stop(); selectStep(stepIndex - 1); };
+byId("next").onclick = () => { stop(); selectStep(stepIndex + 1); };
+byId("play").onclick = () => {
+  if (playback !== null) { stop(); return; }
+  selectStep(0);
+  byId("play").dataset.playing = "true";
+  byId("play").textContent = "Пауза";
+  playback = window.setInterval(() => selectStep(stepIndex + 1), 2300);
+};
+document.addEventListener("keydown", event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.target.closest("select") || !["ArrowLeft","ArrowRight"].includes(event.key)) return;
+  event.preventDefault();
+  stop();
+  selectStep(stepIndex + (event.key === "ArrowRight" ? 1 : -1));
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    stop();
+    cancelAnimationFrame(frame);
+    frame = 0;
+    copyMotion?.cancel();
+    padMotion?.cancel();
+  } else {
+    animateGauge(scenarios[scenarioIndex].steps[stepIndex], false);
+  }
+});
+motion.addEventListener("change", () => {
+  copyMotion?.cancel();
+  padMotion?.cancel();
+  animateGauge(scenarios[scenarioIndex].steps[stepIndex], false);
+});
+window.addEventListener("resize", () => {
+  const step = scenarios[scenarioIndex].steps[stepIndex];
+  if (view === "hud") {
+    drawSky();
+    animateGauge(step, false);
+  } else if (step.route) {
+    drawCommandRoute(byId("command").querySelector("canvas"), step.route);
+  }
+});
+rebuildSteps();
+drawSky();
+updateStage();
+</script>
+</body>
+</html>
