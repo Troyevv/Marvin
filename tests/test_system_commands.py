@@ -523,6 +523,23 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                             while self.ops.get(data["operation_id"]).state in ("approved", "running"):
                                 await asyncio.sleep(.02)
 
+    async def test_screenshot_revoked_during_final_permission_check(self):
+        module = self.system.commands
+        step = CommandStep(**{k: v for k, v in self.args.items() if k != "idempotency_key"})
+        root = module.prepare(step, "capture", generation=self.generation).operation_id
+        self.ops.decide(root, self.ops.get(root).digest, True, start_session=True)
+        publish = module.screenshot_check(self.generation)
+        self.assertIsNotNone(publish)
+        check = module.check
+
+        def revoke(epoch):
+            check(epoch)
+            module.stop_session()
+
+        with patch.object(module, "check", side_effect=revoke):
+            with self.assertRaisesRegex(ValueError, "cancelled"):
+                publish()
+
     async def test_session_screenshots_over_http(self):
         import base64
         from datetime import UTC, datetime

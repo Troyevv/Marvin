@@ -82,9 +82,16 @@ class Commands:
 
     def _require_session(self, root):
         active = self.session
-        if not active or active.root != root or active.remaining() <= 0 or not self._current(active.generation):
+        if not active or active.root != root:
             raise ValueError("cancelled")
         self.check(active.epoch)
+        if not self._current(active.generation):
+            raise ValueError("cancelled")
+        # A screenshot can be revoked while checking policy or tunnel liveness.
+        # Read the current deadline last, accepting a renewal of this root only.
+        active = self.session
+        if not active or active.root != root or active.remaining() <= 0:
+            raise ValueError("cancelled")
         return active
 
     def screenshot_check(self, generation):
