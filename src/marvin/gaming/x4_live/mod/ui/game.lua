@@ -133,12 +133,13 @@ end
 local function property(key, ship)
     local lid = ConvertStringToLuaID(key)
     local d = comp_data(lid, {"name", "idcode", "sector", "sectorid", "isplayerowned",
-                             "assignment", "assignedpilot", "isdocked", "class"})
+                             "fleetname", "assignment", "assignedpilot", "isdocked", "class"})
     assert(d.isplayerowned == true and d.name)
     local row = {name=d.name, code=d.idcode, owned=true, sector=d.sector, sector_id=id(d.sectorid)}
     if ship then
         row.schema_id, row.ship_id = "x4.ship.v1", key
         row.pilot, row.commander_id = id(d.assignedpilot) ~= nil, id(GetCommander(lid))
+        row.fleet_name = d.fleetname
         row.assignment, row.docked, row.ship_class = d.assignment, d.isdocked, d.class
     else
         row.schema_id, row.station_id = "x4.station.v1", key
@@ -249,7 +250,7 @@ local function inventory(row, out, requested)
         if count < 6 or ware == requested then
             local transport, volume = GetWareData(ware, "transport", "volume")
             local entry = {schema_id=row.ship_id and "x4.cargo.v1" or "x4.station_stock.v1",
-                container_id=row.ship_id or row.station_id, ware_id=ware, transport=transport,
+                container_id=row.ship_id or row.station_id, ware_id=ware, ware_name=GetWareData(ware,"name"), transport=transport,
                 quantity=amounts[ware] or 0, volume_m3=volume, reserved=reserved[ware] or 0}
             if row.station_id then
                 entry.buy_rule = tonumber(C.GetContainerTradeRuleID(container, "buy", ware))
@@ -269,23 +270,38 @@ local function production(station, out, requested)
             local d = GetProductionModuleData(module)
             local name, macro, hacked, works, paused = GetComponentData(module, "name", "macro",
                 "ishacked", "isfunctional", "ispausedmanually")
-            local spec = GetLibraryEntry(GetMacroData(macro, "infolibrary"), macro)
+            local function ingredient(r)
+                local ok, count = pcall(function() return tonumber(C.GetAmountOfWareAvailable(r.ware,module)) end)
+                return {ware_id=r.ware, ware_name=GetWareData(r.ware,"name"), quantity=r.amount,
+                        available=ok and count or nil}
+            end
             local reason = hacked and "hacked" or paused and "manual" or not works and "damaged"
                 or d.state == "waitingforresources" and "resources"
                 or d.state == "waitingforstorage" and "storage" or "unknown"
             local row = {schema_id="x4.production_module.v1", station_id=station, module_id=assert(id(module)),
                 name=name or macro, paused=paused, state=d.state, cause=reason, products=Json.array({}),
                 inputs=Json.array({}), remaining_s=d.remainingcycletime}
-            for _, p in ipairs(spec.products or {}) do
+            row.ordinal = i
+            if d.blueprintware and d.blueprintware ~= "" then
+                local resources = GetWareData(d.blueprintware,"resources")
+                for _, r in ipairs(resources or {}) do
+                    if #row.inputs < 12 then table.insert(row.inputs, ingredient(r)) else row.truncated=true end
+                end
+            else
+            local spec = GetLibraryEntry(GetMacroData(macro, "infolibrary"), macro)
+            for _, p in ipairs((spec or {}).products or {}) do
                 for _, current in ipairs(d.products or {}) do
                     if p.ware == current.ware then
-                        table.insert(row.products, {ware_id=p.ware, quantity=p.amount})
+                        if #row.products < 8 then
+                            table.insert(row.products, {ware_id=p.ware,ware_name=GetWareData(p.ware,"name"),quantity=p.amount})
+                        else row.truncated=true end
                         row.cycle_s = p.cycle
                         for _, r in ipairs(p.resources or {}) do
-                            table.insert(row.inputs, {ware_id=r.ware, quantity=r.amount})
+                            if #row.inputs < 12 then table.insert(row.inputs, ingredient(r)) else row.truncated=true end
                         end
                     end
                 end
+            end
             end
             table.insert(out, row)
         end
@@ -315,7 +331,7 @@ local function offers(ship, stations, out, requested)
             if price and (price < 0 or price % 1 ~= 0) then price = nil end
             table.insert(out, {schema_id="x4.trade_offer.v1", offer_id=id(o.id), station_id=key, ship_id=ship,
                 name=name, side=o.isbuyoffer and "sell" or "buy", exchange=exchange,
-                ware_id=o.ware, quantity=o.amount, transport=transport, volume_m3=volume, unit_price=price,
+                ware_id=o.ware, ware_name=GetWareData(o.ware,"name"), quantity=o.amount, transport=transport, volume_m3=volume, unit_price=price,
                 available=CanTradeWith(o.id, trader, o.minamount or 1) == true})
         end
     end
@@ -378,13 +394,15 @@ local function sample(args)
             if #control >= 126 then incomplete=true; break end
             if row.module_id then
                 local copy = {}
-                for k,v in pairs(row) do if k ~= "remaining_s" then copy[k] = v end end
+                for k,v in pairs(row) do if k ~= "remaining_s" and k ~= "inputs" then copy[k] = v end end
+                copy.inputs=Json.array({})
                 table.insert(control,copy)
             else table.insert(control,row) end
         end
     end
     local st = M.state()
-    table.insert(economy, {schema_id="x4.ambient.v1", game_seconds=st.game_time,
+    local ok, balance = pcall(function() return ConvertMoneyString(GetPlayerMoney(),false,true) end)
+    table.insert(economy, {balance_text=ok and balance or nil, schema_id="x4.ambient.v1", game_seconds=st.game_time,
         frame_ms=M.native.ticks(), paused=st.paused, incomplete=incomplete, balance=GetPlayerMoney(),
         ships=tonumber(C.GetNumAllFactionShips("player")), stations=tonumber(C.GetNumAllFactionStations("player"))})
     return {campaign=world, fleet=fleet, stations=sites, economy=economy, control=control, incomplete=incomplete}
@@ -398,11 +416,73 @@ local function equal(a,b)
     return true
 end
 
+-- Small rotating directory pages for the local picker. Never enter control or MCP.
+local function directory(args, data)
+    local mode, start = args.kind, args.start
+    local items = Json.array({})
+    local function page(total, at)
+        for i=start+1,math.min(start+24,total) do
+            local ok, row = pcall(at,i)
+            if ok and row then table.insert(items,row) end
+        end
+        return {kind=mode, start=start, total=total, items=items}
+    end
+    if mode == "ships" or mode == "stations" then
+        local ship = mode == "ships"
+        local count = ship and C.GetNumAllFactionShips or C.GetNumAllFactionStations
+        local list = ship and C.GetAllFactionShips or C.GetAllFactionStations
+        local n = math.min(8192,tonumber(count("player")))
+        if n == 0 then return page(0) end
+        local buf = ffi.new("UniverseID[?]",n)
+        n = math.min(n,tonumber(list(buf,n,"player")))
+        return page(n,function(i)
+            local key = assert(id(buf[i-1]))
+            local name, code, sector, owned, fleet = GetComponentData(ConvertStringToLuaID(key),
+                "name","idcode","sector","isplayerowned","fleetname")
+            if owned and name then return {key=key,name=name,code=code,sector=sector,fleet=fleet} end
+        end)
+    elseif mode == "ware" then
+        local n = math.min(4096,tonumber(C.GetNumWares("economy",false,"","")))
+        if n == 0 then return page(0) end
+        local buf = ffi.new("const char*[?]",n)
+        n = math.min(n,tonumber(C.GetWares(buf,n,"economy",false,"","")))
+        return page(n,function(i)
+            local key = ffi.string(buf[i-1])
+            return {key=key,name=GetWareData(key,"name") or key}
+        end)
+    elseif mode == "module" then
+        local groups, total = {}, 0
+        for _, row in ipairs(data.stations) do
+            if row.schema_id == "x4.station.v1" then
+                local modules = GetProductionModules(ConvertStringTo64Bit(row.station_id)) or {}
+                local count = math.min(#modules,512)
+                table.insert(groups,{station=row,modules=modules,count=count})
+                total=total+count
+            end
+        end
+        return page(total,function(i)
+            for _, group in ipairs(groups) do
+                if i <= group.count then
+                    local module = group.modules[i]
+                    local name = GetComponentData(module,"name")
+                    return {key=assert(id(module)),name=name,code=group.station.code,sector=group.station.sector,
+                        station=group.station.station_id,ordinal=i}
+                end
+                i=i-group.count
+            end
+        end)
+    end
+end
+
 M.ops.sample = function(args, session)
     assert(M.state().loaded)
     if not world then AddUITriggeredEvent("MarvinX4", "World", "") end
     if active ~= session then issued, pending, active = {}, nil, session end
     local data = sample(args)
+    if args.directory then
+        local ok, result = pcall(directory,args.directory,data)
+        if ok then data.directory=result end
+    end
     last = {rows=data.control, args=args, world=world, token=args.token}
     return data
 end
@@ -565,6 +645,56 @@ local function index_rows(list)
     return rows
 end
 
+-- Only compare the evidence used by this particular intent. Re-read game-only
+-- checks (permission to dock, capacity, group, cycle, etc.) in execute().
+local function dependencies(effect, list)
+    local op, key, a = effect.effect, effect.subject, effect.arguments
+    local rows = index_rows(list)
+    local subject = assert(rows[key])
+    local function identity(v)
+        return {v.schema_id, v.name, v.code, v.owned}
+    end
+    if op == "x4_set_production_paused" then
+        return {identity(rows[subject.station_id]),subject.station_id,subject.name,subject.ordinal,
+            subject.paused,subject.state,subject.cause,subject.products}
+    end
+    local out = {object=identity(subject), pilot=subject.pilot, commander=subject.commander_id,
+                 assignment=subject.assignment, orders={}}
+    if op == "x4_queue_dock" then
+        out.target = identity(rows[a.station_id])
+    elseif op == "x4_assign_commander" then
+        local commander = rows[a.commander_id]
+        out.target, out.parent = identity(commander), commander.commander_id
+    elseif op == "x4_set_trade_rule" then
+        out.rule = rows["r_" .. tostring(a.rule_id)]
+    elseif op == "x4_queue_transfer" then
+        out.target = identity(rows[a.from_id == key and a.to_id or a.from_id])
+    end
+    for _, row in ipairs(list) do
+        if row.order_id and row.ship_id == key then
+            table.insert(out.orders, row)
+        elseif op == "x4_queue_move" and row.sector_id == a.sector_id then
+            out.sector = row.sector or true
+        elseif op == "x4_set_trade_rule" and row.container_id == key and row.ware_id == a.ware_id then
+            out.previous = row[a.side .. "_rule"]
+            out.prior = rows["r_" .. tostring(out.previous)]
+        elseif op == "x4_queue_transfer" and row.ware_id == a.ware_id then
+            if row.container_id == a.from_id or row.container_id == a.to_id then
+                out[row.container_id] = {row.quantity, row.reserved, row.volume_m3, row.transport}
+            elseif row.exchange and row.ship_id == key and
+                row.station_id == (a.from_id == key and a.to_id or a.from_id) and
+                row.side == (a.to_id == key and "buy" or "sell") then
+                assert(not out.quote)
+                out.quote = row
+                for _, hold in ipairs(rows[a.to_id].storage or {}) do
+                    if hold.transport == row.transport then out.hold=hold end
+                end
+            end
+        end
+    end
+    return out
+end
+
 M.ops.action = function(args, session, deadline)
     local function valid()
         return active == session and last and world and world == last.world and args.token == last.token
@@ -572,8 +702,11 @@ M.ops.action = function(args, session, deadline)
     end
     if not valid() then return {status="rejected"} end
     local current = sample(last.args)
-    if not valid() or current.incomplete or not equal(last.rows, current.control) then return {status="rejected"} end
-    local rows = index_rows(last.rows)
+    local ok, match = pcall(function()
+        return equal(dependencies(args.effect, last.rows), dependencies(args.effect, current.control))
+    end)
+    if not valid() or current.incomplete or not ok or not match then return {status="rejected"} end
+    local rows = index_rows(current.control)
     local result = execute(args.effect, rows, function() assert(valid()) end)
     last = nil
     if not result then return {status="rejected"} end

@@ -145,6 +145,30 @@ class Plans(unittest.TestCase):
             query = Prepare.model_validate(example)
             effect = EFFECT.validate_python(query.model_dump(include={"effect","subject","arguments"}))
             self.assertTrue(validate_effect(effect, rows))
+            if effect.effect != "x4_queue_trade":
+                from marvin.gaming.x4_live.producer import Feed
+                feed = Feed()
+                scope = dict(version=1, game="x4", producer="marvin_x4", stream="control",
+                             campaign="world", branch="branch", session="one", stream_epoch=1)
+                other = data[0] | dict(ship_id="13")
+                feed.observe(data+[other], scope, True)
+                feed.observe(data+[other | dict(pilot=False)], scope, True)
+                self.assertTrue(feed.matches(1, effect), effect)
+                altered = [d.copy() for d in data]
+                index, field, value = {
+                    "x4_queue_dock":(1,"owned",False), "x4_queue_move":(1,"sector_id","7"),
+                    "x4_assign_commander":(0,"commander_id","2"), "x4_queue_transfer":(3,"reserved",5),
+                    "x4_cancel_pending_order":(5,"index",1), "x4_set_trade_rule":(3,"sell_rule",2),
+                    "x4_set_production_paused":(4,"paused",True),
+                }[effect.effect]
+                altered[index][field] = value
+                feed.observe(altered+[other], scope, True)
+                self.assertFalse(feed.matches(1, effect), effect)
+                feed.observe(data+[other], scope, True)
+                self.assertFalse(feed.matches(1, effect), effect)
+                self.assertFalse(feed.matches(99, effect))
+                feed.observe(data+[other], scope, False)
+                self.assertFalse(feed.matches(4, effect))
             with self.assertRaises(ValueError):
                 validate_effect(effect, [])
             with self.assertRaises(ValueError):
@@ -215,17 +239,35 @@ class DeploymentCases(unittest.TestCase):
 from test_probe import WireHarness
 
 
+class Headquarters(Peer):
+    quantity = 10
+    stopped = False
+
+    def call(self, op, args, session):
+        result = super().call(op, args, session)
+        if op == "sample":
+            result["stations"][0].update(code="KBM-359", sector="Край еретиков")
+            result["control"].extend([
+                dict(schema_id="x4.production_module.v1", station_id="2", module_id="209813",
+                     paused=self.stopped, state="producing", cause="unknown", ordinal=1,
+                     name="Энергоэлементы", products=[], inputs=[]),
+                dict(schema_id="x4.station_stock.v1", container_id="2", ware_id="ore",
+                     quantity=self.quantity, reserved=0, volume_m3=2, transport="solid"),
+            ])
+            result["fleet"][0]["docked"] = self.quantity % 2 == 0
+        return result
+
+
 class X4Gateway(WireHarness):
     runtime_jobs = True
 
-    async def test_authorized_docking_and_scope(self):
+    async def setup_peer(self, game, effect):
         import asyncio
         from collections import deque
         from http.server import HTTPServer
         import threading
         from unittest.mock import patch
         from marvin.core.ipc import GamingRequest
-        from marvin.gaming.protocol.live_tools import Query, execute
         from marvin.gaming.x4_live.producer import Handler
 
         await self.registry.change("gaming", True)
@@ -237,12 +279,17 @@ class X4Gateway(WireHarness):
         self.addCleanup(host.server_close)
         host.secret = b"x"*32
         host.seen = deque(maxlen=32)
-        game = Peer()
         path = Path(self.enterContext(tempfile.TemporaryDirectory()))/"receipts"
-        host.producer = Producer(game, path, {}, ["x4_queue_dock"])
+        host.producer = Producer(game, path, {}, [effect])
+        if isinstance(game, Headquarters):
+            for i in range(10):
+                game.quantity = i
+                host.producer.observed = 0
+                host.producer.sample()
+            # First read will re-anchor revision 11 after ten samples.
         threading.Thread(target=host.serve_forever, daemon=True).start()
         self.addCleanup(host.shutdown)
-        for method, result in (("sync", None), ("key", host.secret), ("allowed", ["x4_queue_dock"])):
+        for method, result in (("sync", None), ("key", host.secret), ("allowed", [effect])):
             self.enterContext(patch.object(manager,method,return_value=result))
 
         def command(verb, **kw):
@@ -251,11 +298,18 @@ class X4Gateway(WireHarness):
         sid = command("connect", adapter="x4_live", producer="marvin_x4", streams=["control"],
                       game_id="x4", folder=f"http://127.0.0.1:{host.server_port}")["source_id"]
         selector = dict(source_id=sid,stream="control")
-        for right in ("external","x4_queue_dock"):
+        for right in ("external",effect):
             command("permit",**selector,right=right,enabled=True)
         async with asyncio.timeout(8):
             while registry.health.get(sid) != "ready":
                 await asyncio.sleep(.05)
+        return command, registry, selector
+
+    async def test_authorized_docking_and_scope(self):
+        import asyncio
+        from marvin.gaming.protocol.live_tools import Query, execute
+        game = Peer()
+        command, registry, selector = await self.setup_peer(game, "x4_queue_dock")
         async with self.connect() as peer:
             async def call(name, **args):
                 reply = await peer.call_tool("marvin_gaming_"+name, selector | args)
@@ -285,3 +339,96 @@ class X4Gateway(WireHarness):
             command("permit", **selector,right="external",enabled=False)
             with self.assertRaises(ValueError):
                 execute(registry,Query(**selector),delivery=False)
+
+
+    async def test_pause_keeps_approval_11_to_14(self):
+        import asyncio
+        from marvin.gaming.protocol.stream import current
+        from marvin.gaming.x4_live.overview import recent
+        game = Headquarters()
+        effect = "x4_set_production_paused"
+        command, reg, selector = await self.setup_peer(game, effect)
+        item = reg.resolve(selector["source_id"], "control")
+        async with self.connect() as peer:
+            async def call(name, **args):
+                reply = await peer.call_tool("marvin_gaming_"+name, selector | args)
+                self.assertFalse(reply.isError, reply.content)
+                return reply.structuredContent["data"]
+
+            async def revision(number):
+                async with asyncio.timeout(6):
+                    while current(reg, item).revision < number:
+                        await asyncio.sleep(.05)
+                self.assertEqual(current(reg, item).revision, number)
+
+            await revision(11)
+            intent = dict(effect=effect, subject="209813", arguments=dict(paused=True),
+                          idempotency_key="pause", view_revision=current(reg, item).view_revision)
+            plan = await call("prepare_action", **intent)
+            oid = plan["operation_id"]
+            for number in (12,13,14):
+                game.quantity += 1
+                await revision(number)
+                pending = self.ops.pending()
+                self.assertEqual(pending["digest"], plan["digest"])
+                self.assertIn("KBM-359", pending["plan"]["steps"][0]["summary"])
+            self.assertEqual(game.writes, 0)
+            self.ops.decide(oid, plan["digest"], True)
+            self.jobs.wake.set()
+            async with asyncio.timeout(8):
+                while self.ops.get(oid).state in ("approved","running"):
+                    await asyncio.sleep(.05)
+            result = await call("get_action", operation_id=oid)
+            self.assertEqual(result["state"], "succeeded", result)
+            self.assertEqual((await call("prepare_action", **intent))["operation_id"], oid)
+            self.assertEqual(game.writes, 1)
+            intent.update(idempotency_key="changed", view_revision=current(reg, item).view_revision)
+            changed = await call("prepare_action", **intent)
+            game.stopped = True
+            await revision(15)
+            self.assertIsNone(self.ops.pending())
+            rejected = self.ops.get(changed["operation_id"])
+            self.assertEqual((rejected.state, rejected.error), ("cancelled","stale_target"))
+            history = recent(self.registry.modules["gaming"], item.source)
+            self.assertEqual([x["state"] for x in history], ["cancelled", "succeeded"])
+            self.assertEqual(game.writes, 1)
+            game.stopped = False
+            await revision(16)
+            intent.update(idempotency_key="race", view_revision=current(reg, item).view_revision)
+            race = await call("prepare_action", **intent)
+            game.stopped = True
+            await revision(17)
+            self.ops.decide(race["operation_id"], race["digest"], True)
+            details = self.ops.local_details(race["operation_id"])
+            self.assertEqual(details["error"], "stale_target")
+            self.assertFalse(details["denied"])
+            self.assertEqual(game.writes, 1)
+
+
+class Picker(unittest.TestCase):
+    def test_scoped_pages(self):
+        from marvin.gaming.x4_live.directory import Directory
+        directory = Directory()
+        for start in range(0, 1800, 24):
+            rows = [dict(key=str(i+1), name="Меркурий", code=f"RBT-{i:04}", sector="Край еретиков",
+                         fleet="Снабжение" if i%2 else "") for i in range(start,start+24)]
+            directory.accept(dict(session="a", epoch=1, directory=dict(kind="ships",items=rows,start=start,total=1800)))
+        page = directory.search("fleet","край снабж",2,{"fleet"},"a")
+        self.assertEqual((page["count"],len(page["items"]),page["more"]), (900,12,True))
+        self.assertEqual(directory.search("ships","rbt-1799",0,{"fleet"},"a")["items"][0]["key"], "1800")
+        self.assertFalse(directory.search("ships","",0,{"stations"},"a"))
+        self.assertFalse(directory.search("ships","",0,{"fleet"},"b"))
+        directory.accept(dict(session="a",epoch=2))
+        self.assertEqual(directory.search("ships","",0,{"fleet"},"a")["count"], 0)
+
+    def test_steam_single_manifest(self):
+        from unittest.mock import patch
+        from marvin.gaming.x4_live.runtime import choices
+        library = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        apps = library/"steamapps"
+        (apps/"common/X4 Foundations").mkdir(parents=True)
+        (apps/"common/X4 Foundations/X4.exe").touch()
+        (apps/"appmanifest_392160.acf").write_text('"appid" "392160" "StateFlags" "4" "installdir" "X4 Foundations"')
+        (apps/"appmanifest_11.acf").write_bytes(b"\xff")
+        with patch("marvin.gaming.discovery.libraries",return_value=[library]):
+            self.assertEqual(choices({}), [str((apps/"common/X4 Foundations").resolve())])

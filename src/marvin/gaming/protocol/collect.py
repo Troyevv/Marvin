@@ -232,7 +232,11 @@ async def private(client, registry, item, generation):
     if point and (hello.stream_epoch < point.stream_epoch or same and hello.last < point.position):
         raise ValueError("stale_target")
     snapshot = not same or point.position + 1 < hello.first or hello.session != point.session
-    if snapshot or hello.last > point.position:
+    # A same-world X4 re-anchor can skip intermediate deltas. Keep the
+    # intersection until commit. Producer checks every retained intermediate
+    # revision (including ones the collector missed) before dispatch.
+    stable_x4 = item.adapter == "x4_live" and same and hello.session == point.session
+    if not stable_x4 and (snapshot or hello.last > point.position):
         registry.offered.pop(item.id, None)
     raw = await request("snapshot" if snapshot else "changes", epoch=hello.stream_epoch,
                         ack=point.position if same else None, limit=128, wait_seconds=0 if snapshot else 15)

@@ -208,6 +208,23 @@ class Connections:
                 if not changed:
                     raise ValueError("permission_denied")
                 self.store.run(lambda db: [erase(db, i.id) for i in changed])
+            elif cmd.action == "x4_access" and type(cmd.enabled) is bool:
+                if cmd.right not in ("collect", "local", "external"):
+                    raise ValueError("invalid_argument")
+                group = [i for i in self.items.values() if i.adapter == "x4_live" and i.source == cmd.source_id]
+                if not group:
+                    raise ValueError("permission_denied")
+                changed = [i.model_copy(update=dict(epoch=uuid4().hex,
+                           permit=i.permit.model_copy(update={cmd.right:cmd.enabled})))
+                           for i in group if i.permit.allows(cmd.right) != cmd.enabled]
+                if not changed:
+                    return {"source_id":cmd.source_id}
+                def update_group(db):
+                    for child in changed:
+                        db.execute("UPDATE connections SET permit=?,epoch=? WHERE id=?",
+                                   (child.permit.model_dump_json(),child.epoch,child.id))
+                        db.execute("DELETE FROM observation_outbox WHERE source_id GLOB ?",(child.id+".*",))
+                self.store.run(update_group)
             elif cmd.action == "permit" and type(cmd.enabled) is bool:
                 stream = cmd.stream if "stream" in cmd.model_fields_set else None
                 item = self.resolve(cmd.source_id, stream)

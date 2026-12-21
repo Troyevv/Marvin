@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0-rc1",
+  "version": "1.1.0",
   "mod_id": "marvin_x4",
   "bridge": "1",
   "wire": 1,
@@ -12,14 +12,14 @@
   "qualified": [],
   "abi": "lua51_64.dll / Windows x64",
   "sha256": {
-    "content.xml": "9ada61c989540c101fc3d44f1d4c2711c275233514be1a6b9fc96a3a7efad179",
+    "content.xml": "5bcbedcbdb60a06e1d2f2ab70f656d460aaf2db2f84306df7b18c4cbd2ada836",
     "ui.xml": "f891f26c3623388295ca69a1bffed4cf5205295421dd4824859c492b2b69a0b7",
     "NOTICE.txt": "24ed3e33221669f75fd5afefd773be9853507923851f831bd52df886fbeb40f0",
     "LICENSE-x4-mcp.txt": "2666e5e193692fe2a8862d830e3c33284db539211eeb3a2e897e85fb51297d0d",
     "LICENSE-x4-llm-copilot.txt": "d1d92a4875c693d31ba6253140709695bf370f23f7ea8c09dd7b17790aca70b0",
     "ui/json.lua": "dbcb49d96c56c34294aa0d4d52698146e918bc37f7ea6d1d2e00d90acbac99ce",
     "ui/transport.lua": "d45c29524ea08591a1727ccb98c0bc6ecd65c861c082e548da45d290d09b76ce",
-    "ui/game.lua": "82c370a08b36c20ea425e6958ddfe61e3a8f3474bb968aa44624a44f758d50df",
+    "ui/game.lua": "d24327d13015db30536a1db7f005bc2bd6dbfab2e47bd8e31fd55308ad5c2c87",
     "md/MarvinX4.xml": "20004bba200962522173c034b8257816fb48027f045d7a0ff3250766509ec6dc",
     "MarvinX4.dll": "d2af0b24998966f88958cae445b399763e4670a224b2d486476e5c766530c455"
   }

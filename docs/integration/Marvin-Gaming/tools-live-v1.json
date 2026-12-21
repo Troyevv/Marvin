@@ -684,6 +684,19 @@
         "Ambient": {
           "additionalProperties": false,
           "properties": {
+            "balance_text": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Balance Text"
+            },
             "schema_id": {
               "const": "x4.ambient.v1",
               "title": "Schema Id",
@@ -804,6 +817,19 @@
               "pattern": "^[1-9][0-9]{0,19}$",
               "title": "Container Id",
               "type": "string"
+            },
+            "ware_name": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Ware Name"
             },
             "ware_id": {
               "pattern": "^[a-zA-Z0-9_-]{1,64}$",
@@ -1191,6 +1217,33 @@
         "Ingredient": {
           "additionalProperties": false,
           "properties": {
+            "available": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Available"
+            },
+            "ware_name": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Ware Name"
+            },
             "ware_id": {
               "pattern": "^[a-zA-Z0-9_-]{1,64}$",
               "title": "Ware Id",
@@ -1743,6 +1796,25 @@
         "Production": {
           "additionalProperties": false,
           "properties": {
+            "ordinal": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Ordinal"
+            },
+            "truncated": {
+              "default": false,
+              "title": "Truncated",
+              "type": "boolean"
+            },
             "schema_id": {
               "const": "x4.production_module.v1",
               "title": "Schema Id",
@@ -2030,6 +2102,19 @@
               ],
               "default": null,
               "title": "Ship Class"
+            },
+            "fleet_name": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Fleet Name"
             }
           },
           "required": [
@@ -2172,6 +2257,19 @@
               "pattern": "^[1-9][0-9]{0,19}$",
               "title": "Container Id",
               "type": "string"
+            },
+            "ware_name": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Ware Name"
             },
             "ware_id": {
               "pattern": "^[a-zA-Z0-9_-]{1,64}$",
@@ -2643,6 +2741,19 @@
             "exchange": {
               "title": "Exchange",
               "type": "boolean"
+            },
+            "ware_name": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Ware Name"
             },
             "ware_id": {
               "pattern": "^[a-zA-Z0-9_-]{1,64}$",
@@ -2933,6 +3044,19 @@
         "Ambient": {
           "additionalProperties": false,
           "properties": {
+            "balance_text": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Balance Text"
+            },
             "schema_id": {
               "const": "x4.ambient.v1",
               "title": "Schema Id",
@@ -3053,6 +3177,19 @@
               "pattern": "^[1-9][0-9]{0,19}$",
               "title": "Container Id",
               "type": "string"
+            },
+            "ware_name": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Ware Name"
             },
             "ware_id": {
               "pattern": "^[a-zA-Z0-9_-]{1,64}$",
@@ -3440,6 +3577,33 @@
         "Ingredient": {
           "additionalProperties": false,
           "properties": {
+            "available": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Available"
+            },
+            "ware_name": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Ware Name"
+            },
             "ware_id": {
               "pattern": "^[a-zA-Z0-9_-]{1,64}$",
               "title": "Ware Id",
@@ -3992,6 +4156,25 @@
         "Production": {
           "additionalProperties": false,
           "properties": {
+            "ordinal": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Ordinal"
+            },
+            "truncated": {
+              "default": false,
+              "title": "Truncated",
+              "type": "boolean"
+            },
             "schema_id": {
               "const": "x4.production_module.v1",
               "title": "Schema Id",
@@ -4279,6 +4462,19 @@
               ],
               "default": null,
               "title": "Ship Class"
+            },
+            "fleet_name": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Fleet Name"
             }
           },
           "required": [
@@ -4421,6 +4617,19 @@
               "pattern": "^[1-9][0-9]{0,19}$",
               "title": "Container Id",
               "type": "string"
+            },
+            "ware_name": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Ware Name"
             },
             "ware_id": {
               "pattern": "^[a-zA-Z0-9_-]{1,64}$",
@@ -4892,6 +5101,19 @@
             "exchange": {
               "title": "Exchange",
               "type": "boolean"
+            },
+            "ware_name": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Ware Name"
             },
             "ware_id": {
               "pattern": "^[a-zA-Z0-9_-]{1,64}$",

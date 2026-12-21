@@ -20,6 +20,7 @@ class Hold(Model, frozen=True):
 class Stock(Model, frozen=True):
     schema_id: Literal["x4.station_stock.v1", "x4.cargo.v1"]
     container_id: ObjectID
+    ware_name: Name | None = None
     ware_id: Key
     quantity: Position
     reserved: Position | None
@@ -38,11 +39,15 @@ class Stockpile(Stock):
 
 
 class Ingredient(Model, frozen=True):
+    available: Position | None = None
+    ware_name: Name | None = None
     ware_id: Key
     quantity: Position
 
 
 class Production(Model, frozen=True):
+    ordinal: Position | None = None
+    truncated: bool = False
     schema_id: Literal["x4.production_module.v1"]
     station_id: ObjectID
     module_id: ObjectID
@@ -63,6 +68,7 @@ class TradeRule(Model, frozen=True):
 
 
 class Ambient(Model, frozen=True):
+    balance_text: Name | None = None
     schema_id: Literal["x4.ambient.v1"]
     game_seconds: float = Field(ge=0, allow_inf_nan=False)
     paused: bool
@@ -81,6 +87,7 @@ class Quote(Model, frozen=True):
     name: Name
     side: Literal["buy", "sell"] = Field(description="Ship perspective")
     exchange: bool
+    ware_name: Name | None = None
     ware_id: Key
     quantity: Position
     transport: Key
@@ -122,6 +129,7 @@ class Ship(Property):
     assignment: Name | None = None
     docked: bool | None = None
     ship_class: Name | None = None
+    fleet_name: Name | None = None
 
 
 class Station(Property):

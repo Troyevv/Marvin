@@ -7,14 +7,16 @@ import json
 from pathlib import Path
 import sys
 import threading
+import itertools
 import time
 from uuid import uuid4
 
 from ..protocol.actions import Receipt
 from ..protocol.adapters import ADAPTERS
 from ..protocol.collect import Hello, REQUESTS, batch_from
-from ..protocol.domain import Entity, Event
-from ..protocol.x4 import STREAMS, Transfer, validate_effect
+from ..protocol.domain import Event
+from ..protocol.x4 import STREAMS, Transfer
+from .guard import guard
 from .bridge import GameBridge
 
 
@@ -33,6 +35,20 @@ class Feed:
         self.rows = {}
         self.position = self.revision = 0
         self.last = None
+        self.versions = {}
+        self.changes = deque(maxlen=8)
+
+    def matches(self, revision, effect):
+        # Immutable, validated entity versions. Share unchanged entries between samples.
+        # A missing baseline, interruption or observed change-and-back fails closed.
+        if revision not in self.versions:
+            return False
+        try:
+            expected = guard(effect, self.versions[revision].values())[0]
+            return all(guard(effect, rows.values())[0] == expected
+                       for rev, rows in self.versions.items() if rev > revision)
+        except ValueError:
+            return False
 
     def observe(self, rows, scope, complete):
         # In a Lua table assigning nil removes the key. The public wire
@@ -59,6 +75,26 @@ class Feed:
         batch = batch_from(json.dumps(dict(**scope, through=through, snapshot=snapshot, complete=complete,
                                             revision=self.revision + 1, records=entries),
                                       ensure_ascii=False).encode())
+        if scope["stream"] == "control":
+            if not complete:
+                self.versions.clear()
+            else:
+                prior = self.versions.get(self.revision, {})
+                view = {} if snapshot else prior.copy()
+                for entry in batch.records:
+                    view[entry.subject] = entry
+                self.versions[batch.revision] = view
+                # 300s approval window at one observation per 550ms, plus re-anchors.
+                if len(self.versions) > 600:
+                    del self.versions[next(iter(self.versions))]
+            details = []
+            for k in sorted(self.rows.keys() | fresh.keys()):
+                old, new = self.rows.get(k, {}), fresh.get(k, {})
+                if old != new:
+                    fields = sorted(f for f in old.keys() | new.keys() if old.get(f) != new.get(f))
+                    details.append(dict(subject=k, schema=(new or old)["schema_id"], fields=fields))
+            self.changes.append(dict(revision=batch.revision, count=len(details), changes=details[:8],
+                                     snapshot=snapshot, complete=complete))
         self.last, self.rows = batch, fresh
         self.position, self.revision = through, batch.revision
 
@@ -90,10 +126,26 @@ class Producer:
         self.allowed = set(allowed).intersection(ADAPTERS["x4_live"].actions)
         self.allowed.discard("x4_queue_trade")  # no documented price guarantee
         self.pending = {}
+        self.directory = None
+        self.cursors = {}
+        self.send = None
+        self.reported = 0
         self.session = self.campaign = None
         self.epoch = self.observed = 0
         self.feeds = {}
         self.receipts = json.loads(journal.read_text("utf8")) if journal.exists() else {}
+
+    def report(self, page=None, failure=False):
+        if not self.send or failure and time.monotonic() - self.reported < .8:
+            return
+        self.reported = time.monotonic()
+        status = self.bridge.status()
+        changes = list(self.feeds["control"].changes) if self.feeds else []
+        rows = self.feeds["control"].rows.values() if self.feeds else []
+        selected = {name:[r[key] for r in rows if r["schema_id"] == schema] for name, key, schema in (
+            ("ships","ship_id","x4.ship.v1"), ("stations","station_id","x4.station.v1"))}
+        self.send(dict(session=self.bridge.session, epoch=self.epoch, directory=page, status=status, selected=selected,
+                       changes=changes, failure=failure))
 
     def sample(self):
         link = self.bridge
@@ -102,12 +154,17 @@ class Producer:
         if session == self.session and time.monotonic() - self.observed < .55:
             return
         token = uuid4().hex
-        data = link.call("sample", dict(self.focus, token=token), session=session)
+        args = dict(self.focus, token=token)
+        if self.directory:
+            kind = next(self.directory)
+            args["directory"] = dict(kind=kind, start=self.cursors.get(kind, 0))
+        data = link.call("sample", args, session=session)
         if link.session != session:
             raise ValueError("stale_target")
         campaign = data.get("campaign")
         if (session, campaign) != (self.session, self.campaign):
             self.pending.clear()
+            self.cursors.clear()
             self.epoch = max(self.epoch + 1, time.time_ns() // 1000)
             self.feeds = {name: Feed() for name in STREAMS}
             self.session, self.campaign = session, campaign
@@ -118,6 +175,11 @@ class Producer:
                          branch=session if campaign else None)
             feed.observe(data[stream], scope, bool(stream == "control" and campaign and data[stream] and not data.get("incomplete")))
         self.track()
+        page = data.get("directory")
+        if page and self.directory and page["kind"] == kind:
+            offset = page["start"] + 24
+            self.cursors[kind] = offset if offset < min(8192, page["total"]) else 0
+        self.report(page)
         self.observed = time.monotonic()
 
     def track(self):
@@ -175,10 +237,8 @@ class Producer:
         feed = self.feeds["control"]
         if (req.effect.effect not in self.actions(req.stream) or req.epoch != self.epoch
                 or (req.campaign, req.branch, req.session) != feed.last.world()
-                or req.revision != feed.revision or req.expires <= time.time()):
+                or req.expires <= time.time() or not feed.matches(req.revision, req.effect)):
             return self.save(req, "rejected")
-        validate_effect(req.effect, [Entity(version=1, position=0, subject=k, occurred_ms=None,
-                                            kind="entity", data=v) for k, v in feed.rows.items()])
         unknown = self.save(req, "unknown")
         if req.expires <= time.time():
             return self.save(req, "rejected")
@@ -255,6 +315,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.seen.append(req.nonce)
             data = self.server.producer.request(route, req).model_dump_json().encode()
         except (OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError, RecursionError):
+            self.server.producer.report(failure=True)
             self.send_error(503)
             return
         self.send_response(200)
@@ -272,6 +333,13 @@ def main():
         server.secret = bytes.fromhex(config["secret"])
         server.seen = deque(maxlen=4096)
         server.producer = Producer(bridge, Path(config["journal"]), config["focus"], config["allowed"])
+        if config.get("diagnostics"):
+            def send(message):
+                sys.stdout.buffer.write(json.dumps(message, ensure_ascii=False).encode() + b"\n")
+                sys.stdout.buffer.flush()
+            server.producer.send = send
+            kinds = config.get("directory", [])
+            server.producer.directory = itertools.cycle(kinds) if kinds else None
         threading.Thread(target=server.serve_forever, daemon=True).start()
         sys.stdin.buffer.read(1)  # EOF on parent exit
         server.shutdown()

@@ -2,6 +2,7 @@
 local C, events, scripts, output, input = {}, {}, {}, {}, {}
 local ship, station, module = "18446744073709551614", "2", "11"
 local ms, connected, paused, production, rule, transfer = 1000, false, false, false, 1, false
+local amount = 6
 local queue = {{id="99", orderdef="MoveWait", state="started"}}
 local function same(a) return a end
 local function zero() return 0 end
@@ -20,10 +21,15 @@ function GetComponentData(key, ...)
     return unpack(result, 1, select("#",...))
 end
 function GetProductionModules() return {module} end
-function GetProductionModuleData() return {state="waitingforresources",products={}} end
+function GetProductionModuleData() return {state="waitingforresources",blueprintware="research",products={}} end
 function GetLibraryEntry() return {products={}} end
 GetMacroData = noop
-function GetWareData() return "solid", 2 end
+function GetWareData(_, field)
+    if field == "resources" then return {{ware="ore",amount=12}} end
+    return "solid", 2
+end
+function C.GetAmountOfWareAvailable() return 3 end
+function C.GetAllFactionShips(buf) buf[0]=ship; return 1 end
 function GetFreeCargoAfterTradeOrders() return 10 end
 function GetWareExchangeTradeList() return {{ware="ore", id="77",amount=6,isselloffer=true}} end
 function GetOrderParams(_,i) return {{value=queue[i].target}} end
@@ -33,7 +39,7 @@ C.GetCurrentGameTime = zero
 C.GetPlayerID, C.GetNumAllFactionShips, C.GetNumAllFactionStations = id, id, id
 C.GetNumCargoTransportTypes, C.GetCargoTransportTypes, C.GetPlayerOccupiedShipID = zero, zero, zero
 C.GetNumCargo = id
-function C.GetCargo(buf,_,key) buf[0]={ware="ore",amount=key==station and 6 or 0}; return 1 end
+function C.GetCargo(buf,_,key) buf[0]={ware="ore",amount=key==station and amount or 0}; return 1 end
 function C.GetNumContainerWareReservations2(key) return transfer and key==station and 1 or 0 end
 function C.GetContainerWareReservations2(buf,n)
     buf[0]={ware="ore", amount=2, reserverid=ship, tradedealid="72", isbuyreservation=false}
@@ -103,10 +109,15 @@ local function sample()
     assert(result.ok and not result.data.incomplete)
     assert(result.data.fleet[1].ship_id==ship)
 end
-local function run(key,action,args,delay)
+local page=request("sample",{ships={ship},stations={station},token="t",directory={kind="ships",start=0}})
+assert(page.data.directory.items[1].key==ship)
+local ingredient=page.data.stations[3].inputs[1]
+assert(ingredient.quantity==12 and ingredient.available==3)
+local function run(key,action,args,delay,before)
     local actionargs={token="t",campaign="m123_456", operation_id="op",
         effect={effect="x4_"..action,subject=key,arguments=args}}
     sample()
+    if before then before() end
     local response=request("action",actionargs,delay)
     if not response then return "closed" end
     assert(response.ok,action)
@@ -122,7 +133,14 @@ assert(run(ship,"queue_dock",dock)=="applied" and queue[1].id=="99" and queue[2]
 assert(run(ship,"cancel_pending_order",{order_id="101"})=="applied" and #queue==1)
 assert(run(ship,"queue_move",{sector_id="5"})=="applied")
 assert(run(ship,"assign_commander",{commander_id=station,assignment="trade",group=1})=="applied")
-assert(run(module,"set_production_paused",{paused=true})=="applied" and production)
+assert(run(module,"set_production_paused",{paused=true},nil,function() production=true end)=="rejected")
+production=false
+assert(run(module,"set_production_paused",{paused=true},nil,function()
+    amount=7
+    queue[1].state="started_elsewhere"
+end)=="applied" and production)
+queue[1].state="started"
+amount=6
 assert(run(module,"set_production_paused",{paused=false})=="applied" and not production)
 assert(run(station,"set_trade_rule",{ware_id="ore",side="sell",rule_id=2})=="applied" and rule==2)
 assert(run(ship,"queue_transfer",{from_id=station,to_id=ship,ware_id="ore",quantity=2})=="applied")

@@ -116,6 +116,21 @@ class Actions:
         registry.authorize(item, "collect")
         point = current(registry, item)
         step = decode(plan.steps[0])
+        if item.adapter == "x4_live" and plan.steps[0].precondition:
+            from ..x4_live.guard import control
+            if not point or registry.freshness(item, point)[1]:
+                raise ValueError("x4_disconnected")
+            if point.world() != (plan.campaign, plan.branch, plan.session) or point.stream_epoch != plan.stream_epoch:
+                raise ValueError("x4_world")
+            point, (proof, _, _) = control(registry, item, step)
+            if point.world() != (plan.campaign, plan.branch, plan.session) or point.stream_epoch != plan.stream_epoch:
+                raise ValueError("x4_world")
+            if (point.revision < plan.revision or proof != plan.steps[0].precondition
+                    or point.revision == plan.revision and point.view_revision != plan.view_revision):
+                raise ValueError("stale_target")
+            if step.effect not in origin(registry, item, point).actions:
+                raise ValueError("x4_unavailable")
+            return
         if (not point or point.view_revision != plan.view_revision or point.revision != plan.revision
                 or point.world() != (plan.campaign, plan.branch, plan.session)
                 or point.stream_epoch != plan.stream_epoch or step.effect not in origin(registry,item,point).actions):
@@ -141,14 +156,11 @@ class Actions:
                     raise ValueError("stale_target")
                 intent = step
                 if item.adapter == "x4_live":
-                    from .domain import RECORD
-                    from .x4 import validate_effect
-                    if step.effect not in origin(reg, item, point).actions or not point.complete:
+                    from ..x4_live.guard import control
+                    point, (proof, caption, summary) = control(reg, item, typed)
+                    if point.view_revision != query.view_revision or step.effect not in origin(reg, item, point).actions:
                         raise ValueError("stale_target")
-                    rows = reg.store.run(lambda db: db.execute(
-                        "SELECT body FROM live_state WHERE source=?", (item.id,)).fetchall())
-                    detail = validate_effect(typed, [RECORD.validate_json(row[0]) for row in rows])
-                    intent = GamingStep(**(step.model_dump() | {"description": step.description + " · " + detail}))
+                    intent = step.model_copy(update=dict(precondition=proof, caption=caption, summary=summary))
                 return GamingPlan(operation_id=oid, profile=profile, device_id=reg.device,
                     instance_id=self.instance, grants=(self.operation_grant, reg.grant),
                     policy_epoch=epoch, expires=expires, source_id=item.source, permit=item.epoch,
@@ -208,7 +220,7 @@ class Actions:
             except (ValueError, httpx.HTTPError, OSError):
                 raise ValueError("needs_review") from exc
         if receipt.status == "rejected":
-            raise ValueError("stale_target")
+            raise ValueError("x4_refused" if plan.steps[0].precondition else "stale_target")
         if receipt.status != "applied":
             raise ValueError("needs_review")
         return "applied"

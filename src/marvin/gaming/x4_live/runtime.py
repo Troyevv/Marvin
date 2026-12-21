@@ -4,6 +4,7 @@ import json
 import re
 import secrets
 import subprocess
+import threading
 import sys
 import time
 from uuid import uuid4
@@ -14,7 +15,8 @@ from marvin.pr_testing.isolation import is_test_profile
 from .. import discovery
 from ..protocol.stream import current
 from ..protocol.x4 import STREAMS, EFFECTS
-from .install import Deployment, BUILD, build_id, write_json
+from .directory import Directory, KINDS
+from .install import Deployment, BUNDLE, BUILD, build_id, write_json
 
 URL = "http://127.0.0.1:48766"
 TOOLS = ["marvin_gaming_query_state", "marvin_gaming_query_history"]
@@ -24,13 +26,28 @@ def choices(manual):
     result = []
     if "x4" in manual:
         result.append(str(manual["x4"]))
-    from marvin.steam.activity import installations
+    from .install import regular
     for library in discovery.libraries():
         try:
-            result.extend(str(path) for path, app in installations([library]).items() if app == 392160)
+            # One malformed unrelated Steam manifest must not hide X4.
+            root = Path(library).resolve(strict=True)
+            apps = (root / "steamapps").resolve(strict=True)
+            manifest = apps / "appmanifest_392160.acf"
+            regular(manifest)
+            if apps.parent != root or manifest.stat().st_size > 1024**2:
+                continue
+            fields = dict(re.findall(r'"(appid|installdir|StateFlags)"\s+"([^"]+)"',
+                                     manifest.read_text("utf-8-sig")))
+            folder = fields["installdir"]
+            if (fields["appid"] == "392160" and int(fields["StateFlags"]) & 4
+                    and Path(folder).name == folder and folder not in (".", "..")):
+                base = apps / "common"
+                game = (base / folder).resolve(strict=True)
+                if game.parent == base:
+                    result.append(str(game))
         except (OSError, ValueError, KeyError):
             continue
-    return list(dict.fromkeys(result))
+    return list(dict.fromkeys(v for v in result if (Path(v)/"X4.exe").is_file()))
 
 
 def focus(fields):
@@ -62,6 +79,7 @@ class Manager:
         self.checked = self.retry = 0
         self.status = ""
         self.scopes = {}
+        self.directory = Directory()
         self.paths = []
         self.root = None
 
@@ -79,6 +97,7 @@ class Manager:
         child, self.child = self.child, None
         self.secret = self.pid = None
         self.scopes.clear()
+        self.directory = Directory()
         for item in self.bindings():
             self.service.connections.offered.pop(item.id, None)
             self.service.connections.health[item.id] = "paused"
@@ -132,12 +151,17 @@ class Manager:
                 self.retry = time.monotonic() + 10
                 pair = (root/"extensions/marvin_x4/ui/pair.lua").read_text("utf8").split('"')[1]
                 self.secret = secrets.token_bytes(32)
-                config = dict(root=str(root), pair=pair, secret=self.secret.hex(),
+                kinds = [kind for kind, stream in KINDS.items() if any(
+                    i.target.stream == stream and i.permit.collect and i.permit.local for i in items)]
+                config = dict(root=str(root), pair=pair, secret=self.secret.hex(), diagnostics=True, directory=kinds,
                               journal=str(self.deploy.profile/"x4-receipts.json"), focus=state["focus"],
-                              allowed=self.allowed())
+                              allowed=self.allowed() if state["version"] == json.loads(
+                                  (BUNDLE/"manifest.json").read_text("utf8"))["version"] else [])
                 self.child = subprocess.Popen([sys.executable, "-I", "-m", "marvin.gaming.x4_live.producer"],
-                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), cwd=sys.prefix)
+                self.directory = Directory()
+                threading.Thread(target=self.directory.listen, args=(self.child.stdout,), daemon=True).start()
                 self.child.stdin.write(json.dumps(config).encode()+b"\n")
                 self.child.stdin.flush()
                 self.status = ""
@@ -161,7 +185,7 @@ class Manager:
                     continue
         return found[0] if len(found) == 1 else None
 
-    def panel(self):
+    def panel(self, cmd=None):
         state = self.deploy.read()
         status = self.status
         if not state:
@@ -192,7 +216,9 @@ class Manager:
                                 break
         if self.deploy.tx.exists():
             status = "Замена прервана. Закройте X4 и восстановите комплект."
-        return dict(status=status, testing=self.testing, paths=self.paths, root=state.get("root", ""),
+        from .overview import overview
+        info = overview(self, state, cmd) if cmd else {}
+        return dict(**info, status=status, testing=self.testing, paths=self.paths, root=state.get("root", ""),
                     version=state.get("version", ""), enabled=bool(state.get("enabled") and self.bindings()),
                     rollback=bool(state.get("previous")), repair=self.deploy.tx.exists(),
                     focus=state.get("focus", {}), supported=self.allowed())
@@ -204,6 +230,15 @@ class Manager:
         authorize = lambda: self.service.authorize(generation=generation)
         if cmd.game_id != "x4":
             raise ValueError("invalid_argument")
+        if verb == "access":
+            if cmd.right not in ("collect", "local", "external") or type(cmd.enabled) is not bool:
+                raise ValueError("invalid_argument")
+            self.service.connections.configure(cmd)
+            if cmd.right != "external":
+                self.close()
+                self.checked = self.retry = 0
+                self.sync()
+            return {}
         if verb in ("install", "remove", "rollback", "repair"):
             repair = self.deploy.tx.exists()
             if (verb == "repair") != repair:
@@ -215,12 +250,16 @@ class Manager:
             self.deploy.change(cmd.folder, verb, authorize)
             state = self.deploy.read()
         elif state and verb in ("enable", "disable", "focus"):
-            self.close()
+            if verb == "focus" and cmd.condition and (not cmd.snapshot_id or
+                    cmd.snapshot_id != self.directory.meta.get("session") or
+                    time.monotonic() - self.directory.updated > 5 or self.directory.meta.get("failure")):
+                raise ValueError("x4_session")
             if verb == "focus":
                 state["focus"] = focus(cmd.condition)
             else:
                 state["enabled"] = verb == "enable"
             authorize()
+            self.close()
             write_json(self.deploy.path, state)
         else:
             raise ValueError("invalid_argument")
