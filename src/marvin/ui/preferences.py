@@ -22,7 +22,18 @@ class Preferences(Model):
     mediaOpacity: int = Field(92, ge=85, le=100)
     mediaSeconds: Literal[0, 3, 5, 8, 10] = 5
     mediaMotion: bool = True
-    mediaVolumeOSD: bool = True
+    mediaPlayerVolumeOSD: bool = True
+    mediaSystemVolumeOSD: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def retire_endpoint_osd_default(cls, values):
+        # acceptance.1115 persisted the old system-only switch as True
+        # even when the owner had never opted into a second indicator.
+        if isinstance(values, dict) and "mediaVolumeOSD" in values:
+            return {k: v for k, v in values.items() if k != "mediaVolumeOSD"}
+        return values
+
     mediaGames: bool = True
     mediaPalette: Literal[0, 1, 2] = 0
     mediaScreen: str = Field("", max_length=256)

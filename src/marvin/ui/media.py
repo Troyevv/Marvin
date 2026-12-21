@@ -12,6 +12,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtQuick import QQuickImageProvider, QQuickWindow
 
 from marvin.core import ipc
+from marvin.media.audio import MIXER_ACTIONS
 from .flight_hotkey import parse_hotkey
 from .placement import foreground_screen, notification_point
 from .volume import OutputMonitor
@@ -204,6 +205,8 @@ class MediaHost(QObject):
         self.confirmed = None
         self.track_change = TrackChange()
         self.skip = None
+        self.volume_request = 0
+        self.volume_handled = 0
         self.reduced = False
         self.system_motion()
 
@@ -352,6 +355,10 @@ class MediaHost(QObject):
         self.revision = revision
         if self.data == data and self.confirmed is not None:
             return
+        if (data.get("error") or data.get("volume") is None
+                or data.get("source") != self.data.get("source")
+                or data.get("token") != self.data.get("token")):
+            self.cancel_player_volume()
         self.data = data
         self.transition = {}
         self._presentation(data)
@@ -443,7 +450,18 @@ class MediaHost(QObject):
         elif action not in {"games", "report", "collect", "add_game", "remove_game", "refresh"}:
             self.skip = None
 
+        volume_request = 0
+        if action in MIXER_ACTIONS and self.panel.prefs.mediaPlayerVolumeOSD and not self.panel.prefs.dnd:
+            self.volume_request += 1
+            volume_request = self.volume_request
+
         def done(reply):
+            if volume_request > self.volume_handled:
+                self.volume_handled = volume_request
+                if ("error" not in reply and self.data.get("volume") is not None
+                        and fields["source"] and fields["source"] == self.data.get("source")
+                        and fields["track"] and fields["track"] == self.data.get("token")):
+                    self.show_volume(reply.get("volume"), reply.get("muted"), False)
             if self.skip and self.skip[0] == ticket and "error" in reply:
                 self.skip = None
             if action == "report" and ticket != self.ticket:
@@ -500,19 +518,39 @@ class MediaHost(QObject):
                 pass
         self.player.hide()
 
+    def cancel_player_volume(self):
+        self.volume_handled = self.volume_request
+        if self.osd.isVisible() and not self.osd.property("system"):
+            self.osd.hide()
+
     def volume_settings(self):
-        enabled = self.panel.prefs.mediaVolumeOSD and not self.panel.closed
-        self.output.enable(enabled and self.panel.app.platformName() == "windows")
-        if not enabled or self.panel.prefs.dnd:
+        prefs = self.panel.prefs
+        enabled = not self.panel.closed and not prefs.dnd
+        # While player feedback is enabled, a real endpoint change must
+        # also retire a lingering player toast in favour of Windows.
+        self.output.enable(enabled and (prefs.mediaSystemVolumeOSD or prefs.mediaPlayerVolumeOSD)
+                           and self.panel.app.platformName() == "windows")
+        if not enabled or not prefs.mediaPlayerVolumeOSD:
+            self.cancel_player_volume()
+        if not enabled or (not prefs.mediaSystemVolumeOSD and self.osd.property("system")):
             self.osd.hide()
 
     @Slot(int, bool)
     def volume_changed(self, level, muted):
+        if not self.panel.prefs.mediaSystemVolumeOSD:
+            self.cancel_player_volume()
+            return
+        self.volume_handled = self.volume_request
+        self.show_volume(level, muted, True)
+
+    def show_volume(self, level, muted, system):
         prefs = self.panel.prefs
-        if self.panel.closed or not prefs.mediaVolumeOSD or prefs.dnd:
+        if (self.panel.closed or prefs.dnd
+                or not (prefs.mediaSystemVolumeOSD if system else prefs.mediaPlayerVolumeOSD)
+                or type(level) is not int or not 0 <= level <= 100 or type(muted) is not bool):
             return
         self.place_volume()
-        self.osd.present(level, muted)
+        self.osd.present(level, muted, system)
 
     def media_screen(self):
         panel = self.panel

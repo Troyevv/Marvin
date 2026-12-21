@@ -85,10 +85,24 @@ Item {
         }
         RowTitle { glyph:"timer";label:"Время показа";Select { field:"mediaSeconds";values:[0,3,5,8,10];labels:values.map(v=>v?v+" с":"Выкл.") } }
         RowTitle { height:38;glyph:"pulse";label:"Анимации";Toggle { hint:parent.label;checkedState:s.prefs.mediaMotion;onClicked:panel.preference("mediaMotion",!checkedState) } }
-        RowTitle {
-            height:38;glyph:"media-volume";label:"Громкость Windows"
-            Toggle { objectName:"volumeOsdToggle";hint:"Индикатор громкости Windows";checkedState:s.prefs.mediaVolumeOSD;onClicked:panel.preference("mediaVolumeOSD",!checkedState) }
+        component VolumeOption:Item {
+            required property string label
+            required property string field
+            width:s.listWidth;height:Math.max(38,caption.implicitHeight+10)
+            Glyph { y:8;width:21;height:21;symbol:"media-volume";color:Theme.text }
+            MediaText {
+                id:caption;x:32;width:parent.width-90;anchors.verticalCenter:parent.verticalCenter
+                text:parent.label;px:15;wrapMode:Text.WordWrap
+            }
+            Toggle {
+                objectName:parent.field+"Toggle";anchors.verticalCenter:parent.verticalCenter
+                hint:parent.field==="mediaSystemVolumeOSD" ? "Штатный индикатор Windows останется видимым" : parent.label
+                checkedState:s.prefs[parent.field]
+                onClicked:panel.preference(parent.field,!checkedState)
+            }
         }
+        VolumeOption { field:"mediaPlayerVolumeOSD";label:"Показывать индикатор громкости плеера" }
+        VolumeOption { field:"mediaSystemVolumeOSD";label:"Показывать индикатор системной громкости Marvin" }
         RowTitle { height:38;glyph:"media-games";label:"Показывать в играх";Toggle { hint:parent.label;checkedState:s.prefs.mediaGames;onClicked:panel.preference("mediaGames",!checkedState) } }
         Rectangle { width:s.listWidth;height:1;color:"#507997af" }
         MediaText { height:52;px:24;strong:true;text:"История" }

@@ -402,6 +402,24 @@ class Library(unittest.TestCase):
         self.enterContext(patch("marvin.media.service.artwork",side_effect=artwork))
         return service, live, sample, send, apps, levels
 
+    def test_mixer_confirmation_is_from_post_write_readback(self):
+        media, live, sample, send, apps, levels = self.three_players()
+        sample(0)
+        session = media.sessions[0]
+        self.assertEqual(media.selected, session.id)
+        # A Windows mixer can clamp or round an absolute request. Return only
+        # the values observed after the write, never the requested percentage.
+        for action in ("volume", "volume_up", "volume_down", "mute", "toggle_mute"):
+            with self.subTest(action=action), patch.object(audio, "mixer") as mixer:
+                mixer.return_value = (session.device, 37, True)
+                reply = send(action, session.id, session.token, 95)
+                self.assertEqual(reply, {"volume":37, "muted":True})
+                mixer.assert_called_once_with(session.app, action, 95, session.device)
+                mixer.return_value = None
+                rejected = send(action, session.id, session.token, 95)
+                self.assertIn("error", rejected)
+                self.assertNotIn("volume", rejected)
+
     def test_hidden_mixer_recovers_when_playback_starts(self):
         media, live, sample, _, apps, levels = self.three_players()
         for source in live:
@@ -525,7 +543,8 @@ class Library(unittest.TestCase):
                 previous = levels.copy()
                 if old["source"]!=ids[i]:
                     self.assertIn("error",send("volume",old["source"],old["token"],5))
-                self.assertEqual(send("volume",ids[i],view["token"],30+second),{})
+                self.assertEqual(send("volume",ids[i],view["token"],30+second),
+                                 {"volume":30+second, "muted":False})
                 self.assertEqual(levels,previous|{apps[i]:30+second})
                 self.assertEqual(send("pause",ids[i],view["token"]),{})
                 if i:

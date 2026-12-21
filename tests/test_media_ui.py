@@ -55,7 +55,7 @@ class MediaUI(unittest.TestCase):
             host.accept(dict(source="player", title=title, token=title, artist="Artist", playing=playing,
                              status="PLAYING" if playing else "PAUSED", revision=host.revision+1,
                              stamp=round(time.time()*1000), position=position, duration=100000,
-                             caps=["play","pause","seek"], cover="demo") | kw)
+                             caps=["play","pause","seek"], cover="demo", volume=46, muted=False) | kw)
 
         update()
         w.go("media","",0)
@@ -110,6 +110,20 @@ class MediaUI(unittest.TestCase):
             self.assertFalse(seek.isVisible())
             self.assertEqual(clock.property("text"),"—")
             update()
+            # Drive the actual volume control in both interactive surfaces.
+            volume = visual_item(window, "mediaVolume")
+            point = volume.mapToScene(QPointF(volume.width()*.8,volume.height()/2)).toPoint()
+            request.reset_mock()
+            QTest.mouseClick(window,Qt.LeftButton,Qt.NoModifier,point)
+            replies = [c.args for c in request.call_args_list if c.args and c.args[0]=="media"
+                       and c.args[1]["action"]=="volume"]
+            self.assertEqual(len(replies),1)
+            self.assertFalse(host.osd.isVisible())
+            replies[0][2]({"volume":73,"muted":False})
+            self.assertTrue(host.osd.isVisible())
+            self.assertEqual(host.osd.property("level"),73)
+            self.assertFalse(host.osd.property("system"))
+            host.osd.hide()
         host.restore()
         osd = host.osd
         self.assertTrue(osd.flags() & Qt.WindowDoesNotAcceptFocus)
@@ -122,24 +136,58 @@ class MediaUI(unittest.TestCase):
         def level(value, mute=False):
             data = VolumeNotification(level=value,muted=mute)
             self.assertEqual(callback.methods[3](callback.pointer,c.pointer(data)),0)
+        level(.32)
+        self.assertFalse(osd.isVisible())
+        self.assertEqual(shows,[])
+        host.send("volume",{"value":83})
+        pending = request.call_args.args[2]
+        host.send("mute",{"value":1})
+        request.call_args.args[2]({"volume":74,"muted":True})
+        self.assertTrue(QTest.qWaitForWindowExposed(osd))
+        self.assertEqual(visual_item(osd,"volumeContext").property("text"),"Медиа · Без звука")
+        pending({"volume":83,"muted":False})
+        self.assertEqual(osd.property("level"),74)
+        self.assertTrue(osd.property("muted"))
+        level(.33)
+        self.assertFalse(osd.isVisible())  # yield to the native Windows indicator
+        for bad in ({"error":"stale"},{"volume":None},{"volume":55},{"volume":101,"muted":False}):
+            host.send("volume_up",{})
+            request.call_args.args[2](bad)
+            self.assertFalse(osd.isVisible())
+        host.send("volume_up",{})
+        pending=request.call_args.args[2]
+        update(title="Different")
+        pending({"volume":94,"muted":True})
+        self.assertFalse(osd.isVisible())
+        panel.preference("mediaSystemVolumeOSD",True)
+        shows.clear()
         level(.36)
         self.assertTrue(QTest.qWaitForWindowExposed(osd))
+        self.assertTrue(osd.property("system"))
+        self.assertEqual(visual_item(osd,"volumeContext").property("text"),"Система")
         QTest.qWait(350)
-        face = osd.findChild(QObject,"volumeFace")
+        face = visual_item(osd,"volumeFace")
         self.assertIsNotNone(face)
         self.assertEqual(osd.property("level"),36)
         area=panel.work_rect(osd.screen())
         self.assertAlmostEqual(osd.geometry().center().x(),area.center().x(),delta=1)
         self.assertTrue(area.contains(osd.geometry()))
+        host.send("volume_down",{})
+        request.call_args.args[2]({"volume":36,"muted":False})
+        self.assertFalse(osd.property("system"))
+        self.assertIs(visual_item(osd,"volumeFace"),face)
+        self.assertEqual(visual_item(osd,"volumeContext").property("text"),"Медиа")
         level(.52)
+        self.assertTrue(osd.property("system"))
         level(.45)
         level(.45,True)
+        self.assertEqual(visual_item(osd,"volumeContext").property("text"),"Система · Без звука")
         self.assertTrue(osd.property("muted"))
         self.assertEqual(osd.property("level"),45)
         self.assertEqual(osd.property("exposure"),1)
         QTest.qWait(1250)
         level(.45,True)  # duplicates must not extend the deadline
-        self.assertIs(osd.findChild(QObject,"volumeFace"),face)
+        self.assertIs(visual_item(osd,"volumeFace"),face)
         self.assertEqual(shows,[True])
         QTest.qWait(650)
         self.assertFalse(osd.isVisible())
@@ -149,11 +197,11 @@ class MediaUI(unittest.TestCase):
         self.assertEqual(count,len(frames))
         level(.45)
         self.assertTrue(osd.isVisible())
-        panel.preference("mediaVolumeOSD",False)
+        panel.preference("mediaSystemVolumeOSD",False)
         self.assertFalse(osd.isVisible())
         level(.92)
         self.assertFalse(osd.isVisible())
-        panel.preference("mediaVolumeOSD",True)
+        panel.preference("mediaSystemVolumeOSD",True)
         host.output.stop = None
         level(.12)  # stale endpoint callback
         self.assertFalse(osd.isVisible())
@@ -203,6 +251,14 @@ class MediaUI(unittest.TestCase):
         prefs = Preferences.model_validate({"version":1,"assistant":"covas","screen":"Second"})
         from marvin.ui.flight_hotkey import parse_hotkey
         self.assertEqual(prefs.mediaHotkey, "Ctrl+Alt+P")
+        self.assertTrue(prefs.mediaPlayerVolumeOSD)
+        self.assertFalse(prefs.mediaSystemVolumeOSD)
+        for old in (True,False):
+            upgraded = Preferences.model_validate({"version":1,"mediaVolumeOSD":old,"assistant":"covas","screen":"Second"})
+            self.assertEqual(upgraded,prefs)
+            upgraded.mediaSystemVolumeOSD = True
+            upgraded.mediaPlayerVolumeOSD = False
+            self.assertEqual(Preferences.model_validate_json(upgraded.model_dump_json()),upgraded)
         self.assertEqual(parse_hotkey(prefs.mediaHotkey)[:2], (3,ord("P")))
         self.assertNotIn(prefs.mediaHotkey, (prefs.gameplayHotkey,prefs.hotkey,"Ctrl+Alt+F12"))
         for chord in ("Ctrl+Alt+M","Alt+Shift+M"):
@@ -415,6 +471,22 @@ class MediaUI(unittest.TestCase):
         for field, action in (("mediaNext", "next"), ("mediaPrevious", "previous"), ("mediaToggle", "toggle"),
                               ("mediaLouder", "volume_up"), ("mediaQuieter", "volume_down"), ("mediaMute", "toggle_mute")):
             self.assertEqual(press(field), [dict(target, action=action)])
+            if field in ("mediaLouder","mediaQuieter","mediaMute"):
+                level = 54 if field == "mediaLouder" else 48
+                muted = field == "mediaMute"
+                request.call_args.args[2]({"volume":level,"muted":muted})
+                self.assertTrue(QTest.qWaitForWindowExposed(host.osd))
+                self.assertFalse(host.osd.property("system"))
+                self.assertEqual(host.osd.property("level"),level)
+                self.assertEqual(host.osd.property("muted"),muted)
+                if native:
+                    self.assertEqual(keys.api.GetForegroundWindow(), int(fixture.winId()))
+        panel.preference("mediaPlayerVolumeOSD",False)
+        self.assertFalse(host.osd.isVisible())
+        press("mediaLouder")
+        panel.preference("mediaPlayerVolumeOSD",True)
+        request.call_args.args[2]({"volume":70,"muted":False})
+        self.assertFalse(host.osd.isVisible())
         host.assign("mediaNext", "Ctrl+Alt+Z")
         self.assertEqual(press("mediaNext"), [dict(target, action="next")])
         host.assign("mediaPrevious", "")

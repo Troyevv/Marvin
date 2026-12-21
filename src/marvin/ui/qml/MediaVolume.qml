@@ -9,11 +9,17 @@ Window {
     flags:Qt.FramelessWindowHint|Qt.Tool|Qt.WindowStaysOnTopHint|Qt.WindowDoesNotAcceptFocus|Qt.WindowTransparentForInput
     property int level:0
     property bool muted:false
+    property bool system:false
+    property bool switching:false
     property real exposure:0
     readonly property bool motion:panel.preferences.animations && panel.preferences.mediaMotion && !panel.media.reducedMotion
-    function present(value,silent){
+    function present(value,silent,endpoint){
+        if(visible && system===endpoint && level===value && muted===silent)return
+        switching=system!==endpoint
+        system=endpoint
         level=value
         muted=silent
+        switching=false
         if(!visible){
             exposure=motion?0:1
             show()
@@ -56,8 +62,8 @@ Window {
             property real quiet:osd.muted?1:0
             property real kick:0
             readonly property color ink:Qt.tint(scene.accent,Qt.alpha("#ff7873",quiet))
-            Behavior on fill { enabled:osd.motion;NumberAnimation {duration:125;easing.type:Easing.OutCubic} }
-            Behavior on quiet { enabled:osd.motion;NumberAnimation {duration:145;easing.type:Easing.InOutSine} }
+            Behavior on fill { enabled:osd.motion && !osd.switching;NumberAnimation {duration:125;easing.type:Easing.OutCubic} }
+            Behavior on quiet { enabled:osd.motion && !osd.switching;NumberAnimation {duration:145;easing.type:Easing.InOutSine} }
             function pulse(){kick=.14;settle.restart()}
             NumberAnimation {id:settle;target:face;property:"kick";to:0;duration:200;easing.type:Easing.OutCubic}
             MediaScene {
@@ -72,8 +78,14 @@ Window {
                 Glyph { anchors.fill:parent;symbol:"media-volume";color:face.ink;opacity:1-face.quiet }
                 Glyph { anchors.fill:parent;symbol:"media-muted";color:face.ink;opacity:face.quiet }
             }
+            MediaText {
+                objectName:"volumeContext"
+                x:57;y:7;width:144;height:16;px:12;strong:true
+                color:Qt.tint(Theme.text,Qt.alpha(face.ink,.55))
+                text:(osd.system?"Система":"Медиа")+(osd.muted?" · Без звука":"")
+            }
             Item {
-                x:58;y:12;width:142;height:32
+                x:58;y:23;width:142;height:24
                 Repeater {
                     model:29
                     Rectangle {
