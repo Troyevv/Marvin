@@ -1,0 +1,98 @@
+[m160p0]
+C8B4AAD6CF6C22B4336F0E457D60A80663A02A64806FE00C631FB71C4766F83C
+m160p0 exit 0 done samples 399 sec 22.7
+[0016.76] ScriptLog: S1T loaded 0 175 0 0 0 0 424
+[0016.76] ScriptLog: S1A external in 5 0 0
+[0016.76] ScriptLog: S1A external out 5 0 -15
+[0016.76] GRS1Cash: S1A input 160 0 0.0000 160 0 160
+[0016.79] GRS1Cash: S1A PreEndOfMonth 1 0 1 160 106 54 0 424
+[0016.79] ScriptLog: S1T accepted 1 175 0 106 54 0 424
+[0016.79] ScriptLog: S1DONE month
+
+[m160p10]
+C8B4AAD6CF6C22B4336F0E457D60A80663A02A64806FE00C631FB71C4766F83C
+m160p10 exit 0 done samples 394 sec 22.0
+[0016.16] ScriptLog: S1T loaded 0 175 0 0 0 0 424
+[0016.16] ScriptLog: S1A external in 5 0 0
+[0016.16] ScriptLog: S1A external out 5 0 -15
+[0016.16] GRS1Cash: S1A input 160 0 0.0000 160 16 176
+[0016.20] GRS1Cash: S1A PreEndOfMonth 1 0 1 176 116 60 0 424
+[0016.20] ScriptLog: S1T accepted 1 175 0 116 60 0 424
+[0016.20] ScriptLog: S1DONE month
+
+[m160x10]
+C8B4AAD6CF6C22B4336F0E457D60A80663A02A64806FE00C631FB71C4766F83C
+m160x10 exit 0 done samples 396 sec 22.8
+[0016.06] ScriptLog: S1T loaded 0 175 0 0 0 0 424
+[0016.06] ScriptLog: S1A external in 5 0 0
+[0016.06] ScriptLog: S1A external out 5 0 -15
+[0016.06] GRS1Cash: S1A input 160 0 0.0000 160 -16 144
+[0016.10] GRS1Cash: S1A PreEndOfMonth 1 0 1 144 96 48 0 424
+[0016.10] ScriptLog: S1T accepted 1 175 0 96 48 0 424
+[0016.10] ScriptLog: S1DONE month
+
+[m160x30]
+C8B4AAD6CF6C22B4336F0E457D60A80663A02A64806FE00C631FB71C4766F83C
+m160x30 exit 0 done samples 395 sec 22.1
+[0016.02] ScriptLog: S1T loaded 0 175 0 0 0 0 424
+[0016.02] ScriptLog: S1A external in 5 0 0
+[0016.02] ScriptLog: S1A external out 5 0 -15
+[0016.02] GRS1Cash: S1A input 160 0 0.0000 160 -48 112
+[0016.05] GRS1Cash: S1A PreEndOfMonth 1 0 1 112 74 38 0 424
+[0016.05] ScriptLog: S1T accepted 1 175 0 74 38 0 424
+[0016.05] ScriptLog: S1DONE month
+
+[m600p0]
+C8B4AAD6CF6C22B4336F0E457D60A80663A02A64806FE00C631FB71C4766F83C
+m600p0 exit 0 done samples 396 sec 22.6
+[0016.59] ScriptLog: S1T loaded 0 175 0 0 0 0 424
+[0016.59] ScriptLog: S1A external in 6 0 0
+[0016.59] ScriptLog: S1A external out 6 0 425
+[0016.59] GRS1Cash: S1A input 600 0 0.0000 600 0 600
+[0016.63] GRS1Cash: S1A PreEndOfMonth 1 0 1 600 400 200 0 424
+[0016.63] ScriptLog: S1T accepted 1 175 0 400 200 0 424
+[0016.63] ScriptLog: S1DONE month
+
+[m600p10]
+C8B4AAD6CF6C22B4336F0E457D60A80663A02A64806FE00C631FB71C4766F83C
+m600p10 exit 0 done samples 397 sec 22.0
+[0016.15] ScriptLog: S1T loaded 0 175 0 0 0 0 424
+[0016.15] ScriptLog: S1A external in 6 0 0
+[0016.15] ScriptLog: S1A external out 6 0 425
+[0016.15] GRS1Cash: S1A input 600 0 0.0000 600 60 660
+[0016.18] GRS1Cash: S1A PreEndOfMonth 1 0 1 660 440 220 0 424
+[0016.18] ScriptLog: S1T accepted 1 175 0 440 220 0 424
+[0016.18] ScriptLog: S1DONE month
+
+[m600x10]
+C8B4AAD6CF6C22B4336F0E457D60A80663A02A64806FE00C631FB71C4766F83C
+m600x10 exit 0 done samples 393 sec 22.3
+[0016.32] ScriptLog: S1T loaded 0 175 0 0 0 0 424
+[0016.32] ScriptLog: S1A external in 6 0 0
+[0016.32] ScriptLog: S1A external out 6 0 425
+[0016.32] GRS1Cash: S1A input 600 0 0.0000 600 -60 540
+[0016.35] GRS1Cash: S1A PreEndOfMonth 1 0 1 540 360 180 0 424
+[0016.35] ScriptLog: S1T accepted 1 175 0 360 180 0 424
+[0016.35] ScriptLog: S1DONE month
+
+[m600p30]
+C8B4AAD6CF6C22B4336F0E457D60A80663A02A64806FE00C631FB71C4766F83C
+m600p30 exit 0 done samples 395 sec 23.4
+[0017.31] ScriptLog: S1T loaded 0 175 0 0 0 0 424
+[0017.31] ScriptLog: S1A external in 6 0 0
+[0017.31] ScriptLog: S1A external out 6 0 425
+[0017.31] GRS1Cash: S1A input 600 0 0.0000 600 180 780
+[0017.33] GRS1Cash: S1A PreEndOfMonth 1 0 1 780 520 260 0 424
+[0017.33] ScriptLog: S1T accepted 1 175 0 520 260 0 424
+[0017.33] ScriptLog: S1DONE month
+
+[m600x30]
+C8B4AAD6CF6C22B4336F0E457D60A80663A02A64806FE00C631FB71C4766F83C
+m600x30 exit 0 done samples 364 sec 22.5
+[0016.26] ScriptLog: S1T loaded 0 175 0 0 0 0 424
+[0016.26] ScriptLog: S1A external in 6 0 0
+[0016.26] ScriptLog: S1A external out 6 0 425
+[0016.26] GRS1Cash: S1A input 600 0 0.0000 600 -180 420
+[0016.30] GRS1Cash: S1A PreEndOfMonth 1 0 1 420 280 140 0 424
+[0016.30] ScriptLog: S1T accepted 1 175 0 280 140 0 424
+[0016.30] ScriptLog: S1DONE month

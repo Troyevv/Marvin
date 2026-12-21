@@ -1,0 +1,84 @@
+[chargezero]
+C8B4AAD6CF6C22B4336F0E457D60A80663A02A64806FE00C631FB71C4766F83C
+chargezero exit 0 done samples 430 sec 23.4
+[0016.45] ScriptLog: S1T loaded 0 175 0 0 0 0 424
+[0017.45] ScriptLog: S1T setup 0 150 25 30 17 0 424
+[0017.45] GRS1Cash: S1A input 150 20 0.2500 135 0 135
+[0017.47] GRS1Cash: S1A PreEndOfMonth 1 47 1 135 120 62 0 424
+[0017.47] ScriptLog: S1T accepted 1 135 25 120 62 0 424
+[0017.48] ScriptLog: S1DONE month
+
+[charge2]
+C8B4AAD6CF6C22B4336F0E457D60A80663A02A64806FE00C631FB71C4766F83C
+charge2 exit 0 done samples 425 sec 22.8
+[0015.75] ScriptLog: S1T loaded 0 175 0 0 0 0 424
+[0016.76] ScriptLog: S1T setup 0 150 25 30 17 0 424
+[0016.76] GRS1Cash: S1A input 150 20 0.2500 135 52 181
+[0016.79] GRS1Cash: S1A PreEndOfMonth 1 47 1 181 152 76 0 424
+[0016.79] ScriptLog: S1T accepted 1 135 25 152 76 0 424
+[0016.79] ScriptLog: S1DONE month
+
+[pickup]
+05716690830EFBE5A37A97B3FAAC9DCFE27160400398912210A096814F4FEB88
+pickup exit 0 done samples 425 sec 22.6
+[0013.90] GRS1Cash: S1A S1ColdLoad 1 47 1 181 152 76 0 424
+[0015.84] ScriptLog: S1T loaded 1 135 25 152 76 0 424
+[0016.82] GRS1Cash: S1A ResourceCacheSupplies 1 47 1 181 152 76 0 652
+[0016.83] ScriptLog: S1T after 1 135 25 152 76 0 652
+[0016.83] ScriptLog: S1DONE instant needsScan 0
+
+[verifyinst]
+68C7E2A676570085D52A82B429005387F333142B7E38E94A7AA26C80FF89BD88
+verifyinst exit 0 done samples 434 sec 22.7
+[0014.09] GRS1Cash: S1A S1ColdLoad 1 47 1 181 152 76 0 652
+[0016.01] ScriptLog: S1T loaded 1 135 25 152 76 0 652
+[0017.01] ScriptLog: S1T after 1 135 25 152 76 0 652
+[0017.01] ScriptLog: S1DONE instant needsScan 0
+
+[pickupclean]
+05716690830EFBE5A37A97B3FAAC9DCFE27160400398912210A096814F4FEB88
+pickupclean exit 0 done samples 462 sec 23.6
+[0013.83] GRS1Cash: S1A S1ColdLoad 1 47 1 181 152 76 0 424
+[0015.77] ScriptLog: S1T loaded 1 135 25 152 76 0 424
+[0016.77] ScriptLog: S1T closing eAlert_ResourceCacheAvailable
+[0016.83] GRS1Cash: S1A ResourceCacheSupplies 1 47 1 181 152 76 0 652
+[0017.77] ScriptLog: S1T closing eAlert_InstantResourceCache
+[0017.82] ScriptLog: S1T clean 1 135 25 0 0 0 652
+[0017.83] ScriptLog: S1DONE clean
+
+[cleancold]
+181C5E098B0B38B6895B1157BB539928CD9216128A7FF1766138D9B23148D303
+cleancold exit 0 done samples 430 sec 22.7
+[0013.95] GRS1Cash: S1A S1ColdLoad 1 47 1 181 0 0 0 652
+[0015.87] ScriptLog: S1T loaded 1 135 25 0 0 0 652
+[0016.87] ScriptLog: S1T after 1 135 25 0 0 0 652
+[0016.87] ScriptLog: S1DONE instant needsScan 0
+
+[scans]
+05716690830EFBE5A37A97B3FAAC9DCFE27160400398912210A096814F4FEB88
+scans exit 0 done samples 495 sec 25.0
+[0014.08] GRS1Cash: S1A S1ColdLoad 1 47 1 181 152 76 0 424
+[0016.01] ScriptLog: S1T loaded 1 135 25 152 76 0 424
+[0017.07] ScriptLog: S1T fixture paused map, no trip commanded
+[0017.07] ScriptLog: S1T map eSMS_Default 1 1
+[0017.07] ScriptLog: S1T gate 1 1 1 eSMS_Default
+[0017.07] GRS1Cash: S1A ResourceCacheSupplies 1 47 1 181 76 76 1 500
+[0017.07] ScriptLog: S1T part 1 135 25 76 76 1 500
+[0018.00] ScriptLog: S1T map eSMS_Default 1 1
+[0018.00] ScriptLog: S1T gate 1 1 1 eSMS_Default
+[0018.00] GRS1Cash: S1A ResourceCacheSupplies 1 47 1 181 0 76 2 576
+[0018.00] ScriptLog: S1T part 1 135 25 0 76 2 576
+[0018.07] ScriptLog: S1T map eSMS_Default 1 1
+[0018.07] ScriptLog: S1T gate 1 1 1 eSMS_Default
+[0018.07] GRS1Cash: S1A ResourceCacheSupplies 1 47 1 181 0 0 3 652
+[0018.07] ScriptLog: S1T part 1 135 25 0 0 3 652
+[0019.00] ScriptLog: S1T final 1 135 25 0 0 3 652
+[0019.00] ScriptLog: S1DONE final
+
+[scancold]
+2F902379BDE35F73228FB1EDEAA2F2362A5C6A82AE13308D134617F896B9AA29
+scancold exit 0 done samples 427 sec 22.7
+[0014.01] GRS1Cash: S1A S1ColdLoad 1 47 1 181 0 0 3 652
+[0015.94] ScriptLog: S1T loaded 1 135 25 0 0 3 652
+[0016.94] ScriptLog: S1T after 1 135 25 0 0 3 652
+[0016.94] ScriptLog: S1DONE instant needsScan 0
