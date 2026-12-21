@@ -284,6 +284,9 @@ class LivingCareersTests(unittest.TestCase):
         self.assertIsNone(launch.find(".//teleport_player"))
         self.assertEqual(self.exact(launch, "$L.$SeatAfter"), "player.age + 15s")
         tick = self.library("HangarTick")
+        # In X4 9.00 a seated player is also reported as the assigned pilot.
+        check = next(n for n in tick.iter("do_elseif") if n.get("value").startswith("$L.$State == 'handoff' or"))
+        self.assertIn("($S.assignedpilot and player.controlled != $S)", check.find("do_if").get("value"))
         handoff = next(n for n in tick.iter("do_elseif") if "and $L.$SeatAfter?" in n.get("value"))
         guard = handoff.find("do_if")
         for check in ("player.container != $L.$BoardRequest", "player.sector != $S.sector",

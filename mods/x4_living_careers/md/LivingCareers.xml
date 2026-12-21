@@ -1288,7 +1288,8 @@
           </do_elseif>
           <do_elseif value="$L.$State == 'handoff' or $L.$State == 'issued'">
             <do_if value="$S.commander or $S.iscommandeered or $S.cargo.count or $S.people.count or $S.allsubordinates.count or not Service.$Active or $L.$Contract != Service.$Contract or @$L.$Withdrawn or $S.dock
-              or not $S.isplayerowned or not $S.isnpcassignmentrestricted or $S.assignedpilot">
+              or not $S.isplayerowned or not $S.isnpcassignmentrestricted
+              or ($S.assignedpilot and player.controlled != $S)">
               <run_actions ref="Land"/>
             </do_if>
             <do_elseif value="$L.$State == 'handoff' and $L.$SeatAfter? and player.ship != $S">
