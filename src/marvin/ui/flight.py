@@ -305,7 +305,7 @@ class FlightHost(QObject):
                 # Keep the instrument persistent. Warnings and navigation still
                 # compete for the existing contextual HUD, never a second dial.
                 primary = self.last_view.get("primary")
-                if not primary or primary.get("sample") or primary.get("science"):
+                if not primary or primary.get("sample") or primary.get("science") or primary.get("category") == "assistant":
                     self.hud.hide()
                     return
             else:

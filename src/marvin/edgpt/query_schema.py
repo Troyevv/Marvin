@@ -86,3 +86,15 @@ ACTIVITY_PLANS = (
     """CREATE INDEX plan_candidates ON entities(edition,scope,object) WHERE section='missions'
        AND owner='' AND json_extract(data,'$.status') IN ('active','complete')""",
 )
+
+# v10 allowed only the last edition in each scope to be live. Older "active"
+# entries are historical (completion is derived), never resurrect them.
+ACTIVITY_HEADS = (
+    "ALTER TABLE activity_plans ADD COLUMN head INTEGER NOT NULL DEFAULT 0",
+    """UPDATE activity_plans SET head=1 WHERE (scope,revision) IN
+       (SELECT scope,max(revision) FROM activity_plans GROUP BY scope)""",
+    """CREATE UNIQUE INDEX plan_head ON activity_plans(scope,json_extract(content,'$.plan_id'))
+       WHERE head=1""",
+    """CREATE UNIQUE INDEX plan_active ON activity_plans(scope)
+       WHERE head=1 AND json_extract(content,'$.status')='active'""",
+)

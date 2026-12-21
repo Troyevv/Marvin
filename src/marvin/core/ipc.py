@@ -184,7 +184,10 @@ class CodexConnection(RetryComponent):
 class ActivityRequest(RetryComponent):
     op: Literal["edgpt_plan"]
     action: Literal["overview", "preview", "apply"]
-    operation: Literal["start", "revise", "pause", "resume", "cancel"] = "start"
+    operation: Literal["start", "revise", "pause", "resume", "cancel", "block", "unblock"] = "start"
+    plan_id: str = Field("", max_length=64)
+    engineering_id: str = Field("", max_length=64)
+    obstacle: Literal["", "docking", "service", "materials", "board", "other"] = ""
     key: Id | None = None
     digest: str = Field("", max_length=64)
     context: str = Field("", max_length=128)
