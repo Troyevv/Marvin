@@ -87,8 +87,7 @@ class Gateway(FastMCP):
 
     def streamable_http_app(self):
         app = super().streamable_http_app()
-        if self.device_id is None:
-            app.add_middleware(PublicationGuard)
+        app.add_middleware(PublicationGuard)
         return app
 
     def admit_dot_call(self):
@@ -359,7 +358,7 @@ class Gateway(FastMCP):
                             reply = await self._dispatch(binding, arguments, epoch)
                         else:
                             reply = await super().call_tool(name, arguments)
-                            await bind_publication(permissions, self)
+                        await bind_publication(permissions, self)
                 finally:
                     call_id.reset(token)
                 if binding:

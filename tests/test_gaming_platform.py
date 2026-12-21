@@ -1,0 +1,568 @@
+"""Platform contracts on disposable profiles. No game installation or external delivery."""
+
+from contextlib import closing
+from pathlib import Path
+import tempfile
+import unittest
+
+from marvin.core.ipc import GamingRequest
+from marvin.core.storage import Store
+from marvin.gaming.protocol.connections import Connections
+from marvin.gaming.descriptor import SCHEMA
+from marvin.mcp.access import LocalAccess
+
+
+def command(action, **kwargs):
+    return GamingRequest(op="gaming", panel_token="a" * 64, action=action, **kwargs)
+
+
+class Transition(unittest.TestCase):
+    def test_existing_rows_backup_and_rollback(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        schemas = {"gaming": (SCHEMA[0], SCHEMA[1][:3])}
+        with closing(Store(root, "gaming", schemas=schemas)) as old:
+            old.db.execute("""INSERT INTO sources(id,game,root,identity,profile,budget,backup,latest)
+                              VALUES('old','x4','folder','[]','p','{}','{}','good')""")
+            old.db.execute("INSERT INTO snapshots VALUES('good','old','hash','{}','[]')")
+            old.db.commit()
+        with closing(Store(root, "gaming")) as current:
+            self.assertEqual(list(map(tuple, current.db.execute("SELECT * FROM gaming_registry"))),
+                             [("old", "x4", "save", "p")])
+            self.assertEqual(current.db.execute("SELECT digest FROM snapshots").fetchone()[0], "hash")
+        with closing(Store(root / "backups/before-v3", "gaming", schemas=schemas)) as old:
+            self.assertEqual(old.db.execute("SELECT latest FROM sources").fetchone()[0], "good")
+
+
+class Profile(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        (self.root / "profile").mkdir()
+        self.store = self.enterContext(closing(Store(self.root / "profile", "gaming")))
+        self.access = LocalAccess()
+        self.access.module("gaming", True)
+        self.access.configure({"gaming_read"})
+        from marvin.system.file_scope import FileScope
+        from marvin.gaming.module import open_journal
+        self.registry = Connections(self.store, self.access, file_scope=FileScope)
+        self.registry.open_file = open_journal
+
+    def bind(self, adapter="journal", producer="peer", **kw):
+        file = self.root / (producer + ".jsonl")
+        file.touch()
+        result = self.registry.configure(command("connect", adapter=adapter, producer=producer,
+            game_id="example", folder=kw.get("folder", str(file))))
+        return self.registry.items[result["source_id"]]
+
+    def grant(self, item, right="external", enabled=True):
+        self.registry.configure(command("permit", source_id=item.id, right=right, enabled=enabled))
+        return self.registry.items[item.id]
+
+
+class Rights(Profile):
+    def test_delivery_epoch_and_outbox(self):
+        from marvin.core.observations import drain_outbox, Receipt
+        sink = []
+        def accept(event):
+            self.registry.check_event(event.kind, event.subject_id)
+            sink.append(event)
+            return Receipt(status="accepted", event_id="b"*32)
+        self.registry.publisher = accept
+        item = self.grant(self.grant(self.bind(), "external"), "notify")
+        generation = self.registry.authorize(item, "collect")
+        ingest(self.registry,item,generation,batch())
+        self.assertEqual(drain_outbox(self.store,accept), 2)
+        ingest(self.registry,item,generation,batch())
+        self.assertFalse(drain_outbox(self.store,accept))
+        ingest(self.registry,item,generation,batch(3,1))
+        self.grant(item, "external", False)
+        self.assertFalse(drain_outbox(self.store,accept))
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.registry.check_event(sink[0].kind,sink[0].subject_id)
+
+    def test_restore_cannot_grant(self):
+        a = self.bind()
+        b = self.grant(self.bind("api"))
+        with self.assertRaises(ValueError):
+            self.registry.authorize(a, "external")
+        backup = self.root / "copy"
+        self.store.backup(backup)
+        self.registry.configure(command("disconnect", source_id=a.id))
+        self.grant(b, "external", False)
+        with self.assertRaises(ValueError):
+            self.registry.authorize(b, "external")
+        self.store.restore(backup)
+        restored = Connections(self.store, self.access)
+        self.assertEqual(list(restored.items), [b.id])
+        self.assertFalse(any(restored.items[b.id].permit.model_dump().values()))
+
+
+import asyncio
+import json
+from unittest.mock import patch
+
+from marvin.gaming.protocol.collect import lines
+from marvin.gaming.protocol.live_tools import Query, History, execute
+from marvin.gaming.protocol.stream import Batch, current, ingest, replay
+from test_probe import WireHarness
+
+
+def batch(end=2, count=2, **changes):
+    values = dict(version=1, producer="peer", stream="main", game="example", campaign="world",
+                  branch="one", session="run", stream_epoch=1, revision=end,
+                  through=end, snapshot=False, complete=True, records=[
+                      dict(version=1, subject=f"k{n}", position=n, occurred_ms=None,
+                           kind="transition", value=n, unit="count")
+                      for n in range(end-count+1, end+1)])
+    return Batch(**(values | changes))
+
+
+class Flow(Profile):
+    def test_partial_rotation_gap_and_branch(self):
+        item = self.grant(self.bind())
+        file = Path(item.target.location)
+        generation = self.registry.authorize(item, "collect")
+        read = lambda: lines(self.registry, item, generation)
+        file.write_text(batch().model_dump_json())
+        self.assertFalse(read())
+        self.assertIsNone(current(self.registry, item))
+        with file.open("a") as out:
+            out.write("\n")
+            out.flush()
+            self.assertTrue(read())
+        old = current(self.registry, item)
+        file.rename(file.with_suffix(".old"))
+        file.write_text(batch().model_dump_json()+"\n")
+        read()
+        self.assertEqual(current(self.registry, item).view_revision, old.view_revision)
+        with self.assertRaisesRegex(ValueError, "gap"):
+            ingest(self.registry, item, generation, batch(5))
+        ingest(self.registry, item, generation, batch(5, snapshot=True, branch="two"))
+        self.assertTrue(current(self.registry, item).gap)
+        with self.assertRaises(ValueError):
+            ingest(self.registry, item, generation, batch(6,1))
+        history = execute(self.registry, History(source_id=item.id, branch="one"), delivery=False)
+        self.assertEqual([r.position for r in history.items], [1,2])
+        self.assertEqual(set(replay(self.store.db, item.id)), {"k4","k5"})
+
+    def test_transaction_replay_and_delivery(self):
+        self.registry.publisher = lambda obs: None
+        item = self.grant(self.grant(self.bind()), "notify")
+        generation = self.registry.authorize(item, "collect")
+        write = lambda b: ingest(self.registry, item, generation, b)
+        with patch("marvin.gaming.protocol.stream.compact", side_effect=ValueError("crash")), self.assertRaises(ValueError):
+            write(batch())
+        self.assertIsNone(current(self.registry, item))
+        self.assertEqual(replay(self.store.db, item.id), {})
+        self.assertEqual(write(batch()), write(batch()))
+        self.assertEqual(self.store.db.execute("SELECT COUNT(*) FROM observation_outbox").fetchone()[0], 2)
+        changed = batch()
+        changed.records[0] = changed.records[0].model_copy(update={"value":42})
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            write(changed)
+        with patch("marvin.gaming.protocol.stream.WINDOW", 3):
+            self.grant(item, "notify", False)
+            with self.assertRaisesRegex(ValueError, "permission_denied"):
+                write(batch(4))
+            item = self.registry.items[item.id]
+            write(batch(4))
+            self.assertEqual(len(replay(self.store.db, item.id)), 4)
+            self.assertEqual(current(self.registry, item).earliest, 2)
+
+
+class LiveWire(WireHarness):
+    runtime_jobs = True
+
+    async def test_stream(self):
+        await self.registry.change("gaming", True)
+        self.addAsyncCleanup(self.registry.change, "gaming", False)
+        self.access.configure({"gaming_read", "jobs"})
+        registry = self.registry.modules["gaming"].connections
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        file = folder / "test.jsonl"
+        file.write_text(batch(snapshot=True).model_dump_json()+"\n")
+        sid = registry.configure(command("connect", adapter="journal", producer="peer",
+                                  game_id="example", folder=str(file)))["source_id"]
+        metrics = folder / "metrics.ndjson"
+        metrics.write_text(batch(8,1,snapshot=True,producer="sensor").model_dump_json()+"\n")
+        sensor = registry.configure(command("connect",adapter="telemetry",producer="sensor",
+                                    game_id="example",folder=str(metrics)))["source_id"]
+        async with self.connect() as peer:
+            async def call(name, **args):
+                reply = await peer.call_tool("marvin_gaming_"+name,args)
+                self.assertFalse(reply.isError, reply.content)
+                return reply.structuredContent["data"]
+            self.assertFalse((await call("list_sources"))["items"])
+            registry.configure(command("permit",source_id=sid,right="external",enabled=True))
+            registry.configure(command("permit",source_id=sensor,right="external",enabled=True))
+            async with asyncio.timeout(6):
+                while not all(current(registry,registry.items[k]) for k in (sid,sensor)):
+                    await asyncio.sleep(.05)
+            both = await call("list_sources",campaign="world",branch="one")
+            self.assertEqual({r["source_id"]:r["position"] for r in both["items"]},{sid:2,sensor:8})
+            self.assertEqual((await call("query_state",source_id=sensor))["items"][0]["value"],8)
+            first = await call("query_state",source_id=sid,limit=1)
+            self.assertEqual(first["items"][0]["value"], 1)
+            self.assertNotIn(str(folder), json.dumps(first))
+            item = registry.items[sid]
+            ingest(registry,item,registry.authorize(item,"collect"),batch(3,1))
+            self.assertTrue((await peer.call_tool("marvin_gaming_query_state",
+                dict(source_id=sid,limit=1,cursor=first["next_cursor"]))).isError)
+            self.assertEqual(len((await call("query_history",source_id=sid,after_position=2))["items"]),1)
+            registry.configure(command("disconnect",source_id=sid))
+            self.assertEqual([r["source_id"] for r in (await call("list_sources"))["items"]],[sensor])
+            self.assertTrue((await peer.call_tool("marvin_gaming_query_state",dict(source_id=sid))).isError)
+
+
+class Contract(unittest.TestCase):
+    def test_adapter_declarations_are_portable(self):
+        # Compile an extra trusted descriptor in an isolated interpreter before
+        # composing any wire models. No plugin path or dynamic product loading.
+        import subprocess
+        import sys
+        subprocess.run([sys.executable, "-c", """
+import sys
+from typing import Literal
+from marvin.core.config import Model
+from marvin.gaming.protocol import adapters as a
+
+class Meter(Model):
+    schema_id: Literal["test.meter.v1"]
+    available: bool
+
+class Params(Model):
+    enabled: bool
+
+class SetMeter(Model):
+    effect: Literal["set_meter"]
+    subject: str
+    arguments: Params
+
+class Reading(Model):
+    schema_id: Literal["test.reading.v1"]
+    origin: str
+
+def label(row):
+    return str(row.available)
+
+a.ADAPTERS["sample"] = a.Adapter("Test","private", {Meter:label}, (Reading,),
+    {"set_meter":(SetMeter,"Test",lambda step: str(step.arguments.enabled))})
+a.ADAPTERS["feed"] = a.Adapter("Test","api", {Meter:label}, game="sample", producer="provider",
+    feeds={"main":a.Feed("Test","https://example.invalid/values",30)}, update=lambda *args: False)
+a.ENTITIES,a.EVENTS,a.EFFECTS = a.compile_catalogue(a.ADAPTERS)
+from marvin.gaming.protocol import domain, collect, actions
+from marvin.gaming.protocol.stream import Batch
+from marvin.gaming.protocol.connections import Connections
+
+assert not any(n=="marvin.server" or n.startswith("marvin.server.") for n in sys.modules)
+item=Connections.bind(None,"","feed")
+assert item.game=="sample" and item.driver.feeds[item.target.stream].seconds==30
+assert any(c["id"]=="feed" for c in a.choices())
+assert "test.meter.v1" in str(Batch.model_json_schema())
+assert "test.reading.v1" in str(Batch.model_json_schema())
+assert "set_meter" in str(collect.ActionRequest.model_json_schema())
+step=domain.EFFECT.validate_python({"effect":"set_meter","subject":"a","arguments":{"enabled":True}})
+assert domain.describe(step).endswith("True")
+assert isinstance(actions.Prepare(source_id="a",view_revision="1"*32,idempotency_key="k",
+                                  **step.model_dump()).arguments,Params)
+"""], check=True, timeout=30)
+
+    def test_adapter_rejects_duplicate_or_unsafe_registration(self):
+        from marvin.gaming.protocol.adapters import ADAPTERS, Adapter, Feed, compile_catalogue
+        from marvin.gaming.protocol.standard import Stock
+        from typing import Literal
+        from marvin.core.config import Model
+        class Duplicate(Model):
+            schema_id: Literal["inventory.stock.v1"]
+            other: bool
+        with self.assertRaisesRegex(ValueError,"schema_conflict"):
+            compile_catalogue(ADAPTERS | {"other":Adapter("test","lines",{Duplicate:str})})
+        with self.assertRaisesRegex(ValueError,"invalid_adapter"):
+            compile_catalogue({"other":Adapter("test","api",game="x",producer="peer",
+                feeds={"main":Feed("test","http://example.invalid",10)},update=lambda *args:False)})
+        with self.assertRaisesRegex(ValueError,"action_conflict"):
+            compile_catalogue({"other":Adapter("test","private",commands={"external":(Stock,"Test",str)})})
+
+
+    def test_exchange(self):
+        import jsonschema
+        from marvin.gaming.protocol.collect import REQUESTS, Hello
+        from marvin.gaming.protocol.actions import Receipt
+
+        def load(name):
+            path = Path(__file__).parents[1] / "docs/integration/Marvin-Gaming" / (name+"-v1.json")
+            return json.loads(path.read_text(encoding="utf-8"))
+
+        examples = load("exchange")
+        schemas = load("requests")
+        self.assertEqual(schemas,{name:model.model_json_schema() for name,model in REQUESTS.items()})
+        for name, request in REQUESTS.items():
+            reply = {"hello": Hello, "snapshot": Batch, "changes": Batch}.get(name, Receipt)
+            schema = load(reply.__name__.lower())
+            self.assertEqual(schema,reply.model_json_schema())
+            jsonschema.validate(examples["requests"][name],schemas[name])
+            jsonschema.validate(examples[name],schema)
+            request.model_validate(examples["requests"][name])
+            reply.model_validate(examples[name])
+
+
+class Domain(Profile):
+    def test_multiple_streams_typed_history_and_withdrawal(self):
+        from marvin.gaming.protocol.live_tools import Catalogue
+        r = self.registry
+        opts = dict(adapter="producer", producer="peer", game_id="example",
+                    folder="https://example.invalid", streams=["inventory","events"])
+        sid = r.configure(command("connect", **opts))["source_id"]
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            r.configure(command("connect", **(opts | {"streams":["new","events"]})))
+        self.assertEqual(len(r.items),2)
+        with self.assertRaisesRegex(ValueError,"invalid_argument"):
+            execute(r,Query(source_id=sid),delivery=False)
+        for name in opts["streams"]:
+            r.configure(command("permit",source_id=sid,stream=name,right="external",enabled=True))
+        stock = dict(version=1,position=1,subject="crate",kind="entity",occurred_ms=None,
+            data=dict(schema_id="inventory.stock.v1",item="ore",location="dock",count=12,reserved=False))
+        moved = dict(version=1,position=1,subject="crate",kind="event",occurred_ms=1234,
+            data=dict(schema_id="inventory.transfer.v1",item="ore",origin="dock",destination="ship",quantity=3))
+        for name, row in zip(opts["streams"], (stock,moved)):
+            item = r.resolve(sid,name)
+            data = batch(1,1,snapshot=name=="inventory",stream=name,records=[row])
+            ingest(r,item,r.authorize(item,"collect"),data)
+        rows = execute(r,Catalogue(),delivery=False).items
+        self.assertEqual({(i.source_id,i.stream,i.position) for i in rows},{(sid,n,1) for n in opts["streams"]})
+        hist = History(source_id=sid,stream="events",kind="event",schema_id="inventory.transfer.v1")
+        self.assertEqual(execute(r,hist,delivery=False).items[0].data.destination,"ship")
+        self.assertEqual(execute(r,Query(source_id=sid,stream="events"),delivery=False).items,[])
+        self.assertEqual(replay(self.store.db,r.resolve(sid,"events").id),{})
+        for change in (dict(schema_id="inventory.stock.v2"),dict(count=True),dict(raw="secret")):
+            with self.assertRaises(ValueError):
+                batch(1,1,records=[stock | {"data":stock["data"] | change}])
+        r.configure(command("permit",source_id=sid,stream="events",right="external",enabled=False))
+        with self.assertRaisesRegex(ValueError,"permission_denied"):
+            execute(r,hist,delivery=False)
+        restored = Connections(self.store,self.access)
+        self.assertEqual(execute(restored,Query(source_id=sid,stream="inventory"),delivery=False).items[0].data.count,12)
+        restored.configure(command("disconnect",source_id=sid))
+        self.assertFalse(restored.items)
+        self.assertFalse(self.store.db.execute("SELECT 1 FROM live_facts").fetchone())
+
+    def test_match_and_market(self):
+        from marvin.gaming.protocol.gw2 import update
+        r = self.registry
+        sid = r.configure(command("connect",adapter="api",streams=["market","wvw"]))["source_id"]
+        teams = dict(red=101,green=103,blue=121)
+        node = dict(id="38-20",type="Tower",owner="Red",points_capture=25,
+                    last_flipped=None,claimed_by="private")
+        match = dict(id="2-1",start_time="2026-01-01T10:00:00Z",end_time="2026-01-08T10:00:00Z",
+            worlds=teams,scores=teams,kills=teams,deaths=teams,victory_points=teams,maps=[dict(id=38,objectives=[node])])
+        for stream in ("market","wvw"):
+            r.configure(command("permit",source_id=sid,stream=stream,right="external",enabled=True))
+        def publish(stream,data):
+            item=r.resolve(sid,stream)
+            return update(r,item,r.authorize(item,"collect"),json.dumps(data).encode())
+        self.assertTrue(publish("wvw",match))
+        self.assertFalse(publish("wvw",match))
+        node["owner"]="Blue"
+        self.assertTrue(publish("wvw",match))
+        result=execute(r,History(source_id=sid,stream="wvw",schema_id="match.objective.v1"),delivery=False)
+        self.assertEqual([row.data.owner for row in result.items],["Red","Blue"])
+        self.assertNotIn("private",result.model_dump_json())
+        market = [dict(id=k,whitelisted=True,buys=dict(quantity=3,unit_price=4),
+                   sells=dict(quantity=9,unit_price=7)) for k in (19721,19750,19701)]
+        self.assertTrue(publish("market",market))
+        with self.assertRaisesRegex(ValueError,"stale_target"):
+            publish("market",market[:-1])
+        quotes=execute(r,Query(source_id=sid,stream="market"),delivery=False)
+        self.assertEqual(quotes.items[0].data.sells.unit_price,7)
+        self.assertEqual((quotes.origin.position,result.origin.position),(3,5))
+
+
+class Network(Profile):
+    def test_signed_private_reader_version_and_target(self):
+        import hashlib
+        import hmac
+        import os
+        import httpx
+        from marvin.gaming.protocol.collect import private, retry_after
+        key = "a"*32
+        self.enterContext(patch.dict(os.environ, MARVIN_GAMING_peer=key))
+        item = self.bind("producer", folder="https://example.invalid")
+        exchange = json.loads((Path(__file__).parents[1] / "docs/integration/Marvin-Gaming/exchange-v1.json").read_text())
+        requests = []
+        def respond(request):
+            route = request.url.path.split("/")[-1]
+            data = json.loads(request.content)
+            requests.append((route, data.get("ack")))
+            body = json.dumps(exchange[route]).encode()
+            def signature(direction, content):
+                return hmac.digest(key.encode(), f"{direction}\n{route}\n{data['nonce']}\n".encode()+content,
+                                   hashlib.sha256).hex()
+            self.assertEqual(request.headers["X-Gaming-Signature"],signature("request",request.content))
+            return httpx.Response(200,headers={"X-Gaming-Signature":signature("response",body)},
+                                  stream=httpx.ByteStream(body))
+
+        async def run():
+            reg = self.registry
+            async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+                for _ in range(2):
+                    self.assertTrue(await private(client,reg,item,reg.authorize(item,"collect")))
+                self.assertEqual(requests[-1],("changes",2))
+                before = current(reg, item)
+                self.assertEqual(reg.offered[item.id][0], ["priority"])
+                exchange["hello"]["actions"] = []
+                exchange["changes"] = batch(3, 0).model_dump()
+                self.assertFalse(await private(client,reg,item,reg.authorize(item,"collect")))
+                self.assertEqual(reg.offered[item.id][0], [])
+                self.assertEqual(current(reg, item), before)
+                exchange["hello"]["last"] = 4
+                exchange["changes"] = batch(4, 1, snapshot=True, branch="alternate", revision=1).model_dump()
+                self.assertTrue(await private(client,reg,item,reg.authorize(item,"collect")))
+                self.assertEqual(current(reg,item).branch,"alternate")
+                exchange["hello"]["schemas"] = ["inventory.stock.v2"]
+                with self.assertRaisesRegex(ValueError, "unsupported_version"):
+                    await private(client,reg,item,reg.authorize(item,"collect"))
+                exchange["hello"]["schemas"] = []
+                exchange["hello"]["version"] = 2
+                with self.assertRaisesRegex(ValueError, "unsupported_version"):
+                    await private(client,reg,item,reg.authorize(item,"collect"))
+                exchange["hello"].update(version=1,producer="other")
+                with self.assertRaisesRegex(ValueError, "stale_target"):
+                    await private(client,reg,item,reg.authorize(item,"collect"))
+        asyncio.run(run())
+        self.assertEqual(retry_after("73"), 73)
+        with self.assertRaises(ValueError):
+            self.bind("producer", folder="http://example.invalid")
+
+    def test_concurrent_registry(self):
+        self.store.db.execute("""INSERT INTO sources(id,game,root,identity,profile,budget,backup)
+                                VALUES('old','example','folder','[]','p','{}','{}')""")
+        self.bind("journal")
+        self.bind("telemetry","metrics")
+        self.bind("api")
+        self.bind("producer",folder="http://127.0.0.1:8089")
+        self.assertEqual({row[0] for row in self.store.db.execute("SELECT adapter FROM gaming_registry")},
+                         {"save","journal","telemetry","api","producer"})
+
+
+class ActionWire(WireHarness):
+    runtime_jobs = True
+
+    async def test_owner_and_receipt(self):
+        import hmac
+        import os
+        from marvin.gaming.protocol.live_tools import SPECS
+        from marvin.gaming.protocol.actions import ACTIONS
+        import jsonschema
+        key = "x"*32
+        self.enterContext(patch.dict(os.environ,MARVIN_GAMING_peer=key))
+        exchange = json.loads((Path(__file__).parents[1] / "docs/integration/Marvin-Gaming/exchange-v1.json").read_text())
+        exchange["hello"].update(last=2,actions=["priority","dispatch","unknown"])
+        payloads = []
+        exchange["changes"] = batch(2,0).model_dump()
+        effects = []
+        receipts = {}
+
+        async def handler(reader, writer):
+            try:
+                head = (await reader.readuntil(b"\r\n\r\n")).decode().split("\r\n")
+                route = head[0].split()[1].split("/")[-1]
+                headers = dict(line.lower().split(": ",1) for line in head[1:] if line)
+                body = await reader.readexactly(int(headers["content-length"]))
+                params = json.loads(body)
+                def sign(side, data):
+                    return hmac.digest(key.encode(),f"{side}\n{route}\n{params['nonce']}\n".encode()+data,"sha256").hex()
+                if sign("request",body) != headers["x-gaming-signature"]:
+                    return
+                if route == "action":
+                    if params["revision"] != 2 or params["session"] != "run" or params["branch"] != "one":
+                        return
+                    effects.append(params["operation_id"])
+                    payloads.append(params["effect"])
+                    receipts[effects[-1]] = dict(operation_id=effects[-1], digest=params["digest"],
+                                                 status="applied", revision=3)
+                    return  # Drop the response after the effect.
+                result = receipts[params["operation_id"]] if route == "receipt" else exchange[route]
+                raw = json.dumps(result).encode()
+                writer.write(("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\n"
+                              f"X-Gaming-Signature: {sign('response',raw)}\r\nContent-Length: {len(raw)}\r\n\r\n").encode()+raw)
+                await writer.drain()
+            finally:
+                writer.close()
+        server = await asyncio.start_server(handler,"127.0.0.1",0)
+        self.addCleanup(server.close)
+        await self.registry.change("gaming", True)
+        self.addAsyncCleanup(self.registry.change, "gaming", False)
+        self.access.configure({"gaming_read", "operations", "jobs"})
+        registry = self.registry.modules["gaming"].connections
+        sid = registry.configure(command("connect", adapter="producer", producer="peer",
+            game_id="example", folder="http://127.0.0.1:"+str(server.sockets[0].getsockname()[1])))["source_id"]
+        for right in ("priority","dispatch","external"):
+            registry.configure(command("permit",source_id=sid,right=right,enabled=True))
+        async with asyncio.timeout(8):
+            while registry.health.get(sid) != "ready":
+                await asyncio.sleep(.05)
+        async with self.connect() as peer:
+            contract = {}
+            for tool in (await peer.list_tools()).tools:
+                if tool.name.startswith("marvin_gaming_"):
+                    suffix = tool.name.removeprefix("marvin_gaming_")
+                    sample = {"source_id":"a"*32}
+                    if suffix == "list_sources":
+                        sample = {}
+                    if suffix == "prepare_action":
+                        sample.update(effect="priority", subject="zone",value=4,view_revision="b"*32,idempotency_key="demo")
+                    if suffix == "get_action":
+                        sample.update(operation_id="c"*32)
+                    jsonschema.validate(sample, tool.inputSchema)
+                    (SPECS | ACTIONS)[suffix][0].model_validate(sample)
+                    contract[tool.name] = dict(inputSchema=tool.inputSchema, outputSchema=tool.outputSchema, example=sample)
+            self.assertEqual(len(contract), 7)
+            path = Path(__file__).parents[1] / "docs/integration/Marvin-Gaming/tools-live-v1.json"
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")),contract)
+            async def call(name, **args):
+                reply = await peer.call_tool("marvin_gaming_"+name,dict(source_id=sid,**args))
+                self.assertFalse(reply.isError, reply.content)
+                return reply.structuredContent["data"]
+            listed = await call("list_actions")
+            offer = listed["origin"]
+            self.assertEqual(offer["actions"],["dispatch","priority"])
+            self.assertEqual([c["effect"] for c in listed["capabilities"]],offer["actions"])
+            args = dict(effect="priority",subject="zone",value=4,view_revision=offer["view_revision"],idempotency_key="apply")
+            plan = await call("prepare_action",**args)
+            self.assertEqual(plan,await call("prepare_action",**args))
+            self.assertFalse(effects)
+            oid = plan["operation_id"]
+            self.assertEqual(self.ops.pending()["plan"]["operation_id"],oid)
+            with self.assertRaises(ValueError):
+                self.ops.decide(oid,"0"*64,True)
+            self.ops.decide(oid,plan["digest"],True)
+            self.jobs.wake.set()
+            async with asyncio.timeout(8):
+                while self.ops.get(oid).state in ("approved","running"):
+                    await asyncio.sleep(.05)
+            result = await call("get_action",operation_id=oid)
+            self.assertEqual(result["state"],"succeeded",result)
+            self.assertEqual(result["receipt"]["revision"],3)
+            self.assertEqual(effects,[oid])
+            self.assertEqual((await call("prepare_action",**args))["operation_id"],oid)
+            shipment = dict(effect="dispatch",subject="ore",arguments=dict(destination="port",quantity=25))
+            jsonschema.validate(shipment,json.loads(listed["capabilities"][0]["arguments_schema"]))
+            base = dict(view_revision=offer["view_revision"],idempotency_key="shipment")
+            for bad in (dict(quantity=0),dict(unlisted=True)):
+                invalid = shipment | dict(arguments=shipment["arguments"] | bad)
+                self.assertTrue((await peer.call_tool("marvin_gaming_prepare_action",
+                    dict(source_id=sid,**base,**invalid))).isError)
+            shipment_plan=await call("prepare_action",**base,**shipment)
+            self.assertEqual(shipment_plan["effect"],shipment)
+            other=shipment_plan["operation_id"]
+            self.ops.decide(other,shipment_plan["digest"],True)
+            self.jobs.wake.set()
+            async with asyncio.timeout(8):
+                while self.ops.get(other).state in ("approved","running"):
+                    await asyncio.sleep(.05)
+            self.assertEqual(self.ops.get(other).state,"succeeded")
+            self.assertEqual(payloads[-1],shipment)
+            cancel = await call("prepare_action", **(args | {"idempotency_key":"cancel"}))
+            registry.configure(command("permit",source_id=sid,right="priority",enabled=False))
+            with self.assertRaises(ValueError):
+                self.ops.decide(cancel["operation_id"],cancel["digest"],True)
+            self.assertEqual(effects,[oid,other])

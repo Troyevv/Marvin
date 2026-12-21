@@ -21,7 +21,8 @@ class Repository:
         return self.store.run(lambda db: db.execute(sql, params).fetchall())
 
     def restore(self, profiles):
-        rows = self.execute("""SELECT s.*,p.metadata FROM sources s LEFT JOIN snapshots p
+        rows = self.execute("""SELECT s.*,p.metadata FROM gaming_registry r JOIN sources s
+                                ON r.id=s.id AND r.adapter='save' AND r.binding=s.profile LEFT JOIN snapshots p
                                 ON p.source=s.id AND s.latest=p.id""")
         sources = {}
         for row in rows:

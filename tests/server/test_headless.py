@@ -68,7 +68,7 @@ class HeadlessTests(unittest.TestCase):
             self.assertFalse(list(Path(sys.prefix).rglob("*.dll")))
             self.assertIs(core.registry.catalog, CATALOG)
             self.assertIs(core.registry.core.schemas, CATALOG.schemas)
-            self.assertEqual(set(CATALOG.modules), {"core", "linux", "n8n"})
+            self.assertEqual(set(CATALOG.modules), {"core", "linux", "n8n", "gaming"})
             self.assertEqual(CATALOG.bindings["server_read"], "core/1/read")
             self.assertEqual(core.registry.modules, {})
             for grant in ("server_read", "read", "desktop_capture", "unknown"):

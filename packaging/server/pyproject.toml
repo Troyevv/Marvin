@@ -51,3 +51,7 @@ build-backend = "hatchling.build"
 "../../src/marvin/mcp/results.py" = "marvin/mcp/results.py"
 "../../src/marvin/mcp/policy.py" = "marvin/mcp/policy.py"
 "../../src/marvin/server" = "marvin/server"
+# Portable Gaming only. Keep the Desktop runtime, discovery and decoders out.
+"../../src/marvin/gaming/__init__.py" = "marvin/gaming/__init__.py"
+"../../src/marvin/gaming/descriptor.py" = "marvin/gaming/descriptor.py"
+"../../src/marvin/gaming/protocol" = "marvin/gaming/protocol"

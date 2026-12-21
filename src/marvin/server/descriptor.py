@@ -2,6 +2,7 @@
 
 from marvin.core.contract import Catalog, Manifest, Permission
 from marvin.core.schema import CORE_SCHEMA
+from marvin.gaming.descriptor import SCHEMA as GAMING_SCHEMA
 
 
 CATALOG = Catalog((
@@ -13,6 +14,9 @@ CATALOG = Catalog((
         Permission("server_workflow_catalog", "Чтение каталога и схем доступных workflow", "read"),
         Permission("server_workflow_read", "Запуск зарегистрированных workflow чтения", "read"),
         Permission("server_workflow_change", "Подготовка изменений через workflow", "control"),
+    )),
+    Manifest("gaming", 1, default_enabled=False, schema=GAMING_SCHEMA, permissions=(
+        Permission("server_gaming", "Gaming · разрешённые игровые источники", "read"),
     )),
     Manifest("linux", 1, builtin=True, permissions=(
         Permission("server_command", "Команды Linux в активной сессии", "control"),

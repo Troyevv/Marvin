@@ -1,0 +1,184 @@
+{
+  "hello": {
+    "version": 1,
+    "producer": "peer",
+    "game": "example",
+    "game_version": "1",
+    "producer_version": "1",
+    "stream": "main",
+    "stream_epoch": 1,
+    "first": 1,
+    "last": 3,
+    "session": "run",
+    "facts_version": 1,
+    "actions": [
+      "priority"
+    ]
+  },
+  "snapshot": {
+    "campaign": "world",
+    "branch": "one",
+    "session": "run",
+    "version": 1,
+    "game": "example",
+    "producer": "peer",
+    "stream": "main",
+    "stream_epoch": 1,
+    "revision": 2,
+    "through": 2,
+    "snapshot": true,
+    "complete": true,
+    "records": [
+      {
+        "version": 1,
+        "position": 1,
+        "subject": "k1",
+        "kind": "transition",
+        "value": 1,
+        "unit": "count",
+        "occurred_ms": null
+      },
+      {
+        "version": 1,
+        "position": 2,
+        "subject": "k2",
+        "kind": "transition",
+        "value": 2,
+        "unit": "count",
+        "occurred_ms": null
+      }
+    ]
+  },
+  "changes": {
+    "campaign": "world",
+    "branch": "one",
+    "session": "run",
+    "version": 1,
+    "game": "example",
+    "producer": "peer",
+    "stream": "main",
+    "stream_epoch": 1,
+    "revision": 3,
+    "through": 3,
+    "snapshot": false,
+    "complete": true,
+    "records": [
+      {
+        "version": 1,
+        "position": 3,
+        "subject": "k3",
+        "kind": "transition",
+        "value": 3,
+        "unit": "count",
+        "occurred_ms": null
+      }
+    ]
+  },
+  "ack": 3,
+  "recovery": {
+    "campaign": "world",
+    "branch": "one",
+    "session": "run",
+    "version": 1,
+    "game": "example",
+    "producer": "peer",
+    "stream": "main",
+    "stream_epoch": 1,
+    "revision": 9,
+    "through": 9,
+    "snapshot": true,
+    "complete": true,
+    "records": [
+      {
+        "version": 1,
+        "position": 8,
+        "subject": "k8",
+        "kind": "transition",
+        "value": 8,
+        "unit": "count",
+        "occurred_ms": null
+      },
+      {
+        "version": 1,
+        "position": 9,
+        "subject": "k9",
+        "kind": "transition",
+        "value": 9,
+        "unit": "count",
+        "occurred_ms": null
+      }
+    ]
+  },
+  "requests": {
+    "hello": {
+      "version": 1,
+      "producer": "peer",
+      "game": "example",
+      "stream": "main",
+      "nonce": "00000000000000000000000000000000"
+    },
+    "snapshot": {
+      "version": 1,
+      "producer": "peer",
+      "game": "example",
+      "stream": "main",
+      "nonce": "00000000000000000000000000000001",
+      "epoch": 1,
+      "ack": null,
+      "limit": 128,
+      "wait_seconds": 0
+    },
+    "changes": {
+      "version": 1,
+      "producer": "peer",
+      "game": "example",
+      "stream": "main",
+      "nonce": "00000000000000000000000000000002",
+      "epoch": 1,
+      "ack": 2,
+      "limit": 128,
+      "wait_seconds": 15
+    },
+    "action": {
+      "version": 1,
+      "producer": "peer",
+      "game": "example",
+      "stream": "main",
+      "nonce": "00000000000000000000000000000003",
+      "operation_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "epoch": 1,
+      "campaign": "world",
+      "branch": "one",
+      "session": "run",
+      "revision": 3,
+      "expires": 1900000000,
+      "effect": {
+        "effect": "priority",
+        "subject": "k1",
+        "value": 4
+      }
+    },
+    "receipt": {
+      "version": 1,
+      "producer": "peer",
+      "game": "example",
+      "stream": "main",
+      "nonce": "00000000000000000000000000000004",
+      "operation_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  },
+  "action": {
+    "operation_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "applied",
+    "revision": 4
+  },
+  "receipt": {
+    "operation_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "status": "applied",
+    "revision": 4
+  }
+}

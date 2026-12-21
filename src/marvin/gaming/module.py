@@ -1,6 +1,7 @@
 """One Runtime provider. Jobs serializes heavy work across all save sources."""
 
 import asyncio
+from contextlib import contextmanager
 import json
 import os
 import re
@@ -15,12 +16,21 @@ import pysqlite3
 from marvin.core.models import now
 from marvin.core.modules import Module
 from marvin.system.directory_watch import DirectoryWatch
-from marvin.system.file_scope import filesystem_errors
+from marvin.system.file_scope import FileScope, filesystem_errors, open_file
 
 from . import discovery, profiles
 from .descriptor import DESCRIPTOR, JOB, READ
 from .imports import copy_input, effective, run_decoder
 from .repository import Repository
+
+
+@contextmanager
+def open_journal(store, item):
+    path = Path(item.target.location)
+    scope = FileScope(store.path.parent)
+    scope.entries[item.id] = path.parent, item.target.identity
+    with scope.pinned(path.name, item.id) as leaf, open_file(leaf, append_reader=True) as stream:
+        yield stream
 
 
 def build(context):
@@ -43,19 +53,27 @@ class Gaming(Module):
         if self.jobs:
             self.jobs.register_handler(JOB, self.run, inspect=self.inspect)
 
+    def bind_operations(self, operations):
+        from marvin.gaming.protocol.actions import Actions
+        self.actions = Actions(self, operations)
+
     def assistant_context(self, process, pid):
         from .read import assistant_context
         return assistant_context(self, process)
 
     def register_tools(self, gateway):
-        from .tools import register
+        from .tools import register, register_live
 
         register(gateway, self)
+        register_live(gateway, self)
 
     def initialize(self):
         self.repo = Repository(self.store)
         root = self.repo.directory
         self.profiles, self.errors = profiles.load(root / "gaming-profiles")
+        from marvin.gaming.protocol.connections import Connections
+        self.connections = Connections(self.store, self.access, file_scope=FileScope)
+        self.connections.open_file = open_journal
         self.sources = self.repo.restore(self.profiles)
         self.games, self.live = {}, set()
         self.manual = {k: Path(v) for k, v in self.repo.execute("SELECT game,root FROM installations")}
@@ -82,11 +100,22 @@ class Gaming(Module):
         self.loop = asyncio.get_running_loop()
         await asyncio.to_thread(self.initialize)
         await super().start()
+        from marvin.gaming.protocol.collect import Supervisor
+
+        if self.jobs.operations and not hasattr(self, "actions"):
+            self.bind_operations(self.jobs.operations)
+        self.connections.actions = getattr(self, "actions", None)
+        self.connections.publisher = self.publish_observation
+        self.supervisor = Supervisor(self.connections)
         self.observer = asyncio.create_task(self.observe())
+
+    def authorize_observation(self, kind, subject):
+        self.connections.check_event(kind, subject)
 
     async def stop(self):
         await super().stop()
         if self.observer:
+            await self.supervisor.close()
             self.observer.cancel()
             await asyncio.gather(self.observer, return_exceptions=True)
             self.observer = None

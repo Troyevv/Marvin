@@ -249,7 +249,13 @@ class StationSearch(RetryComponent):
 class GamingRequest(Model):
     op: Literal["gaming"]
     panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
-    action: Literal["read", "install", "allow", "revoke", "automatic", "remote", "budget", "cancel", "refresh"]
+    action: Literal["read", "install", "allow", "revoke", "automatic", "remote", "budget", "cancel", "refresh",
+                    "connect", "permit", "disconnect"]
+    adapter: str | None = Field(None, max_length=64)
+    producer: str = Field("", max_length=64)
+    stream: str = Field("main", max_length=64)
+    streams: list[str] = Field(default_factory=list, max_length=8)
+    right: str | None = Field(None, max_length=64)
     game_id: str = Field("", max_length=128)
     source_id: str = Field("", max_length=128)
     snapshot_id: str = Field("", max_length=128)

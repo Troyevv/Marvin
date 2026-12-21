@@ -1,0 +1,454 @@
+{
+  "hello": {
+    "additionalProperties": false,
+    "properties": {
+      "version": {
+        "const": 1,
+        "title": "Version",
+        "type": "integer"
+      },
+      "producer": {
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+        "title": "Producer",
+        "type": "string"
+      },
+      "game": {
+        "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+        "title": "Game",
+        "type": "string"
+      },
+      "stream": {
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+        "title": "Stream",
+        "type": "string"
+      },
+      "nonce": {
+        "pattern": "^[0-9a-f]{32}$",
+        "title": "Nonce",
+        "type": "string"
+      }
+    },
+    "required": [
+      "version",
+      "producer",
+      "game",
+      "stream",
+      "nonce"
+    ],
+    "title": "Request",
+    "type": "object"
+  },
+  "snapshot": {
+    "additionalProperties": false,
+    "properties": {
+      "version": {
+        "const": 1,
+        "title": "Version",
+        "type": "integer"
+      },
+      "producer": {
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+        "title": "Producer",
+        "type": "string"
+      },
+      "game": {
+        "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+        "title": "Game",
+        "type": "string"
+      },
+      "stream": {
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+        "title": "Stream",
+        "type": "string"
+      },
+      "nonce": {
+        "pattern": "^[0-9a-f]{32}$",
+        "title": "Nonce",
+        "type": "string"
+      },
+      "epoch": {
+        "maximum": 9007199254740991,
+        "minimum": 0,
+        "title": "Epoch",
+        "type": "integer"
+      },
+      "ack": {
+        "anyOf": [
+          {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Ack"
+      },
+      "limit": {
+        "const": 128,
+        "title": "Limit",
+        "type": "integer"
+      },
+      "wait_seconds": {
+        "const": 0,
+        "title": "Wait Seconds",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "version",
+      "producer",
+      "game",
+      "stream",
+      "nonce",
+      "epoch",
+      "ack",
+      "limit",
+      "wait_seconds"
+    ],
+    "title": "SnapshotRequest",
+    "type": "object"
+  },
+  "changes": {
+    "additionalProperties": false,
+    "properties": {
+      "version": {
+        "const": 1,
+        "title": "Version",
+        "type": "integer"
+      },
+      "producer": {
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+        "title": "Producer",
+        "type": "string"
+      },
+      "game": {
+        "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+        "title": "Game",
+        "type": "string"
+      },
+      "stream": {
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+        "title": "Stream",
+        "type": "string"
+      },
+      "nonce": {
+        "pattern": "^[0-9a-f]{32}$",
+        "title": "Nonce",
+        "type": "string"
+      },
+      "epoch": {
+        "maximum": 9007199254740991,
+        "minimum": 0,
+        "title": "Epoch",
+        "type": "integer"
+      },
+      "ack": {
+        "anyOf": [
+          {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Ack"
+      },
+      "limit": {
+        "const": 128,
+        "title": "Limit",
+        "type": "integer"
+      },
+      "wait_seconds": {
+        "const": 15,
+        "title": "Wait Seconds",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "version",
+      "producer",
+      "game",
+      "stream",
+      "nonce",
+      "epoch",
+      "ack",
+      "limit",
+      "wait_seconds"
+    ],
+    "title": "ChangesRequest",
+    "type": "object"
+  },
+  "action": {
+    "$defs": {
+      "Dispatch": {
+        "additionalProperties": false,
+        "properties": {
+          "effect": {
+            "const": "dispatch",
+            "title": "Effect",
+            "type": "string"
+          },
+          "subject": {
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+            "title": "Subject",
+            "type": "string"
+          },
+          "arguments": {
+            "$ref": "#/$defs/Shipment"
+          }
+        },
+        "required": [
+          "effect",
+          "subject",
+          "arguments"
+        ],
+        "title": "Dispatch",
+        "type": "object"
+      },
+      "Pause": {
+        "additionalProperties": false,
+        "properties": {
+          "effect": {
+            "const": "pause",
+            "title": "Effect",
+            "type": "string"
+          },
+          "subject": {
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+            "title": "Subject",
+            "type": "string"
+          },
+          "value": {
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Value",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "effect",
+          "subject",
+          "value"
+        ],
+        "title": "Pause",
+        "type": "object"
+      },
+      "Priority": {
+        "additionalProperties": false,
+        "properties": {
+          "effect": {
+            "const": "priority",
+            "title": "Effect",
+            "type": "string"
+          },
+          "subject": {
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+            "title": "Subject",
+            "type": "string"
+          },
+          "value": {
+            "maximum": 9,
+            "minimum": 0,
+            "title": "Value",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "effect",
+          "subject",
+          "value"
+        ],
+        "title": "Priority",
+        "type": "object"
+      },
+      "Shipment": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+            "title": "Destination",
+            "type": "string"
+          },
+          "quantity": {
+            "maximum": 10000,
+            "minimum": 1,
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "destination",
+          "quantity"
+        ],
+        "title": "Shipment",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "version": {
+        "const": 1,
+        "title": "Version",
+        "type": "integer"
+      },
+      "producer": {
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+        "title": "Producer",
+        "type": "string"
+      },
+      "game": {
+        "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+        "title": "Game",
+        "type": "string"
+      },
+      "stream": {
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+        "title": "Stream",
+        "type": "string"
+      },
+      "nonce": {
+        "pattern": "^[0-9a-f]{32}$",
+        "title": "Nonce",
+        "type": "string"
+      },
+      "operation_id": {
+        "pattern": "^[0-9a-f]{32}$",
+        "title": "Operation Id",
+        "type": "string"
+      },
+      "digest": {
+        "pattern": "^[0-9a-f]{64}$",
+        "title": "Digest",
+        "type": "string"
+      },
+      "epoch": {
+        "maximum": 9007199254740991,
+        "minimum": 0,
+        "title": "Epoch",
+        "type": "integer"
+      },
+      "campaign": {
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+        "title": "Campaign",
+        "type": "string"
+      },
+      "branch": {
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+        "title": "Branch",
+        "type": "string"
+      },
+      "session": {
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+        "title": "Session",
+        "type": "string"
+      },
+      "revision": {
+        "maximum": 9007199254740991,
+        "minimum": 0,
+        "title": "Revision",
+        "type": "integer"
+      },
+      "expires": {
+        "maximum": 9007199254740991,
+        "minimum": 0,
+        "title": "Expires",
+        "type": "integer"
+      },
+      "effect": {
+        "discriminator": {
+          "mapping": {
+            "dispatch": "#/$defs/Dispatch",
+            "pause": "#/$defs/Pause",
+            "priority": "#/$defs/Priority"
+          },
+          "propertyName": "effect"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/Priority"
+          },
+          {
+            "$ref": "#/$defs/Pause"
+          },
+          {
+            "$ref": "#/$defs/Dispatch"
+          }
+        ],
+        "title": "Effect"
+      }
+    },
+    "required": [
+      "version",
+      "producer",
+      "game",
+      "stream",
+      "nonce",
+      "operation_id",
+      "digest",
+      "epoch",
+      "campaign",
+      "branch",
+      "session",
+      "revision",
+      "expires",
+      "effect"
+    ],
+    "title": "ActionRequest",
+    "type": "object"
+  },
+  "receipt": {
+    "additionalProperties": false,
+    "properties": {
+      "version": {
+        "const": 1,
+        "title": "Version",
+        "type": "integer"
+      },
+      "producer": {
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+        "title": "Producer",
+        "type": "string"
+      },
+      "game": {
+        "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+        "title": "Game",
+        "type": "string"
+      },
+      "stream": {
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+        "title": "Stream",
+        "type": "string"
+      },
+      "nonce": {
+        "pattern": "^[0-9a-f]{32}$",
+        "title": "Nonce",
+        "type": "string"
+      },
+      "operation_id": {
+        "pattern": "^[0-9a-f]{32}$",
+        "title": "Operation Id",
+        "type": "string"
+      },
+      "digest": {
+        "pattern": "^[0-9a-f]{64}$",
+        "title": "Digest",
+        "type": "string"
+      }
+    },
+    "required": [
+      "version",
+      "producer",
+      "game",
+      "stream",
+      "nonce",
+      "operation_id",
+      "digest"
+    ],
+    "title": "ReceiptRequest",
+    "type": "object"
+  }
+}

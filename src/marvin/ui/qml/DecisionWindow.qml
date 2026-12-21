@@ -157,8 +157,24 @@ Window {
                     Layout.fillWidth: true
                     sourceComponent: CommandDecision { operation: dialog.d }
                 }
+                ColumnLayout {
+                    visible:dialog.operation && dialog.plan.action === "gaming_action"
+                    Layout.fillWidth:true
+                    property var effect:dialog.steps[0] || ({})
+                    id:gameDecision
+                    Txt { Layout.fillWidth:true; strong:true; text:"Игровое действие · "+(dialog.plan.game || "") }
+                    Fact { Layout.fillWidth:true; label:"Изменение"; glyph:"gaming"
+                        value:gameDecision.effect.description || (gameDecision.effect.effect+" · "+gameDecision.effect.subject+" · "+gameDecision.effect.value) }
+                    Fact { Layout.fillWidth:true; label:"Устройство · источник · поток"; glyph:"link"
+                        value:[dialog.plan.device_id,dialog.plan.producer,dialog.plan.stream].join(" · ") }
+                    Fact { Layout.fillWidth:true; label:"Кампания · ветка · сеанс"; glyph:"gaming"
+                        value:[dialog.plan.campaign,dialog.plan.branch,dialog.plan.session].join(" · ") }
+                    Txt { Layout.fillWidth:true; text:"Только для ревизии "+dialog.plan.revision+" до "+
+                        new Date((dialog.plan.expires || 0)*1000).toLocaleTimeString()+". Автоматического отката нет." }
+                    Txt { Layout.fillWidth:true; visible:dialog.kind === "result"; text:Theme.status(dialog.d.state || "") }
+                }
                 OperationView {
-                    visible: dialog.operation && !["file_changes", "application_lifecycle", "windows_command"].includes(dialog.plan.action)
+                    visible: dialog.operation && !["gaming_action", "file_changes", "application_lifecycle", "windows_command"].includes(dialog.plan.action)
                     operation: visible ? dialog.d : ({})
                     Layout.fillWidth: true
                 }

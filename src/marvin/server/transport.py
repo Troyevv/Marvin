@@ -204,6 +204,13 @@ class LocalMCP:
                 session = (self.shell.session or "") if admin else None
                 token = admin_session.set(session)
                 try:
+                    gaming = self.core.registry.modules.get("gaming")
+                    if gaming and gaming.state == "running":
+                        try:
+                            await asyncio.to_thread(gaming.publish)
+                        except ValueError:
+                            self.gateway.remove_group("gaming")
+                            gaming.visible = None
                     linux = self.core.registry.modules.get("linux")
                     if isinstance(linux, Linux):
                         try:

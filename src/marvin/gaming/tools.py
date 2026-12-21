@@ -90,3 +90,36 @@ def register(gateway, service):
 
     for name, spec in TOOLS.items():
         install(name, *spec)
+
+
+def register_live(gateway, service):
+    from marvin.mcp.probe import READ, WRITE
+    from marvin.core.models import now
+    from marvin.gaming.protocol.live_tools import SPECS, HELP, execute
+
+    def install(name, model, output, description):
+        async def handler(**kwargs):
+            data = await asyncio.to_thread(execute, service.connections, model.model_validate(kwargs))
+            point = getattr(data, "origin", None)
+            limits = [k for k in ("stale", "gap") if point and getattr(point, k)]
+            if point and not point.complete:
+                limits.append("partial")
+            result = Result[output](data=data, meta=dict(source="gaming", source_time=None,
+                observed_at=point.observed if point else None, generated_at=now(),
+                revision=point.view_revision if point else None, completeness="partial" if limits else "complete",
+                limitations=limits))
+            if len(result.model_dump_json().encode()) > 32768:
+                raise ValueError("resource_limit")
+            return result
+
+        handler.__name__ = "marvin_gaming_" + name
+        handler.__signature__ = inspect.Signature([
+            inspect.Parameter(k, inspect.Parameter.KEYWORD_ONLY, annotation=f.rebuild_annotation(),
+                              default=inspect.Parameter.empty if f.is_required() else f.get_default())
+            for k, f in model.model_fields.items()], return_annotation=Result[output])
+        gateway.guarded("gaming_read", annotations=WRITE if name.startswith(("prepare", "request")) else READ,
+                        description=description + HELP)(handler)
+
+    from marvin.gaming.protocol.actions import ACTIONS
+    for name, spec in (SPECS | ACTIONS).items():
+        install(name, *spec)

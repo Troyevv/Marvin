@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 
-async def serve(core, port, systemd, directory=None, provision=False, admin=None, policy_socket=None):
+async def serve(core, port, systemd, directory=None, provision=False, admin=None, policy_socket=None, gaming=False):
     from contextlib import AsyncExitStack
     from .linux import Linux
     from .n8n.history import read_file
@@ -20,6 +20,9 @@ async def serve(core, port, systemd, directory=None, provision=False, admin=None
         local_server(core, port, systemd=systemd) as (server, listener),
         AsyncExitStack() as stack,
     ):
+        if gaming:
+            from .gaming import Gaming
+            await stack.enter_async_context(core.registry.provider(Gaming(core)))
         shell = None
         if not admin:
             await stack.enter_async_context(core.registry.provider(Linux(core)))
@@ -56,6 +59,7 @@ def main():
     parser.add_argument("--profile", required=True, type=Path, help="Отдельный каталог Marvin Server")
     parser.add_argument("--systemd", action="store_true", help="LoadCredential=marvin-route, 127.0.0.1:8766")
     parser.add_argument("--port", type=int, help="Автономный порт 127.0.0.1, по умолчанию выбирает ОС")
+    parser.add_argument("--gaming", action="store_true", help="Подключить провайдер игровых данных")
     parser.add_argument("--admin", type=Path, help="Закрытый каталог административного подключения")
     parser.add_argument("--workflows", type=Path, help="Доверенный каталог настроек регистрации n8n")
     parser.add_argument("--provision-workflows", action="store_true", help="Только начальная подготовка каталога")
@@ -81,9 +85,10 @@ def main():
 
     try:
         with open_core(args.profile, create=not args.systemd) as core:
-            policy_socket = args.profile.absolute().parent / "operator.sock" if args.systemd else None
+            gaming = args.gaming or args.systemd and os.environ.get("MARVIN_GAMING_ENABLED") == "1"
+            policy_socket = args.profile.absolute().parent / "operator.sock" if args.systemd or gaming else None
             asyncio.run(serve(core, port, args.systemd, args.workflows, args.provision_workflows,
-                              args.admin, policy_socket))
+                              args.admin, policy_socket, gaming))
             # Only an orderly return after draining the listeners can hand off
             # this particular systemd invocation to a waiting offline restore.
             if args.systemd and (invocation := os.environ.get("INVOCATION_ID")):

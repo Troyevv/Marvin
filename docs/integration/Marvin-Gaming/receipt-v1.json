@@ -1,0 +1,46 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "operation_id": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Operation Id",
+      "type": "string"
+    },
+    "digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Digest",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "accepted",
+        "applied",
+        "rejected",
+        "unknown"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "revision": {
+      "anyOf": [
+        {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Revision"
+    }
+  },
+  "required": [
+    "operation_id",
+    "digest",
+    "status",
+    "revision"
+  ],
+  "title": "Receipt",
+  "type": "object"
+}

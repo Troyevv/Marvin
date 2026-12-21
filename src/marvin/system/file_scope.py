@@ -658,8 +658,11 @@ def open_file(
     create=False,
     delete_access=False,
     shell=False,
+    append_reader=False,
 ):
-    """Acquire one leaf handle, exclude writers and inspect the opened object."""
+    """Exclude writers except for explicitly shared, read-only append streams."""
+    if append_reader and (write or create or delete_access or shell):
+        raise ValueError("invalid_argument")
     if os.name == "nt":
         import msvcrt
         import win32file
@@ -673,7 +676,7 @@ def open_file(
         handle = win32file.CreateFile(
             str(path),
             access,
-            1 | (4 if shell else 0),
+            1 | (4 if shell else 0) | (wc.FILE_SHARE_WRITE if append_reader else 0),
             None,
             wc.CREATE_NEW if create else wc.OPEN_EXISTING,
             0x00200000,

@@ -34,6 +34,7 @@ class PolicyTests(unittest.TestCase):
     def test_fixed_bindings_all_closed_and_no_implicit_grants(self):
         self.assertEqual(CATALOG.bindings, {
             "server_read": "core/1/read",
+            "server_gaming": "gaming/1/read",
             "server_operations": "core/1/control",
             "server_workflow_catalog": "n8n/1/read",
             "server_workflow_read": "n8n/1/read",
@@ -66,6 +67,7 @@ class PolicyTests(unittest.TestCase):
     def test_owner_revocation_and_durable_identities(self):
         with open_core(self.profile) as core:
             access = core.registry.access
+            access.module("gaming", True)
             for grant in CATALOG.owners:
                 core.set_policy(grant, "always")
             ids = {g: access.grant_identity(g) for g in CATALOG.owners}
@@ -73,6 +75,7 @@ class PolicyTests(unittest.TestCase):
             self.assertTrue(all(UUID(key).version == 4 for key in ids.values()))
         with open_core(self.profile) as core:
             access = core.registry.access
+            access.module("gaming", True)
             for grant in ids:
                 self.assertEqual(access.grant_identity(grant), ids[grant])
             for owner in (None, "desktop", "unknown"):
@@ -86,6 +89,7 @@ class PolicyTests(unittest.TestCase):
                     self.assertEqual(access.grant_identity(grant), ids[grant])
         with open_core(self.profile) as core:
             access = core.registry.access
+            access.module("gaming", True)
             for grant, owner in CATALOG.owners.items():
                 if owner == "n8n":
                     self.denied(access, grant)
