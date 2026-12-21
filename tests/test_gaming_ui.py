@@ -104,7 +104,6 @@ async def serve_gaming(profile, access, pipe):
 class GamingUI(unittest.TestCase):
     def verify_access(self, theme):
         from PySide6.QtCore import QUrl
-        from test_gaming import paradox_saves
 
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve(strict=True)
         profile = root / "marvin"
@@ -127,6 +126,7 @@ class GamingUI(unittest.TestCase):
             self.assertEqual(runtime.exitcode, 0)
 
         self.addCleanup(end)
+        from test_gaming import paradox_saves
 
         def receive(step=None):
             if step is not None:
@@ -310,29 +310,30 @@ class GamingUI(unittest.TestCase):
         QTest.qWait(120)
         return query, wait, visual, click
 
+    @staticmethod
+    def run_isolated(test, timeout, **env):
+        # A script entry point makes spawn reload the entire Qt/MCP test
+        # module in every decoder. unittest.__main__ leaves workers lean.
+        paths = [str(Path(__file__).resolve().parent)]
+        if os.getenv("PYTHONPATH"):
+            paths.append(os.environ["PYTHONPATH"])
+        subprocess.run(
+            [sys.executable, "-m", "unittest", test],
+            env=dict(os.environ, PYTHONPATH=os.pathsep.join(paths),
+                     QT_QPA_PLATFORM="windows" if os.name == "nt" else "offscreen",
+                     QT_QUICK_BACKEND="software", **env),
+            check=True,
+            timeout=timeout,
+        )
+
     @unittest.skipUnless(os.name == "nt" and os.getenv("MARVIN_TEST_LIVE_DOWNLOAD"), "Windows originals")
     def test_originals(self):
-        subprocess.run(
-            [sys.executable, str(Path(__file__).with_name("gaming_originals.py"))],
-            env=dict(os.environ, QT_QPA_PLATFORM="windows", QT_QUICK_BACKEND="software"),
-            check=True,
-            timeout=540,
-        )
+        self.run_isolated("gaming_originals.Originals.test_originals", 540)
 
     def test_access(self):
         if "GAMING_TEST_THEME" not in os.environ:
             for theme in ("marvin", "covas"):
-                subprocess.run(
-                    [sys.executable, __file__, "GamingUI.test_access"],
-                    check=True,
-                    timeout=90,
-                    env=dict(
-                        os.environ,
-                        GAMING_TEST_THEME=theme,
-                        QT_QPA_PLATFORM="windows" if os.name == "nt" else "offscreen",
-                        QT_QUICK_BACKEND="software",
-                    ),
-                )
+                self.run_isolated("test_gaming_ui.GamingUI.test_access", 90, GAMING_TEST_THEME=theme)
             return
         QApplication.setAttribute(Qt.AA_DontUseNativeDialogs)
         self.app = QApplication.instance() or QApplication([])

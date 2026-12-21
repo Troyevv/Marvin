@@ -1,6 +1,7 @@
 """Public original game files, product UI over IPC, Jobs, watcher and HTTP MCP."""
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 import hashlib
 import json
@@ -391,8 +392,13 @@ class Originals(WireHarness):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve(strict=True)
         cache = Path(os.environ.get("MARVIN_G10_ORIGINALS", root))
         samples = {}
-        for case in CASES:
-            samples.setdefault(case[0], []).append((case, await asyncio.to_thread(fetch, case, cache)))
+        # Fetch independent, pinned files in bounded parallelism. Keep the
+        # original order for discovery, watcher updates and binary refusals.
+        loop = asyncio.get_running_loop()
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            paths = await asyncio.gather(*(loop.run_in_executor(pool, fetch, case, cache) for case in CASES))
+        for case, path in zip(CASES, paths, strict=True):
+            samples.setdefault(case[0], []).append((case, path))
         # Optional public X4 reference from #288. Only use a private copy.
         if x4 := os.getenv("MARVIN_G10_X4"):
             with Path(x4).open("rb") as stream:

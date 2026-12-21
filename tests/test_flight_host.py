@@ -6,6 +6,7 @@ It does not validate Win32 registration, foreground or physical input; those
 have a separate Windows driver and live game acceptance.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -26,22 +27,30 @@ class FlightHostTests(unittest.TestCase):
                      logicalDpi=96, logicalBaseDpi=96, dpr=1.5),
             ]
             (root / "screens.json").write_text(json.dumps({"screens": screens}), encoding="utf-8")
-            for profile in ("marvin", "covas"):
+
+            def run(profile, scenario):
+                directory = root / (profile + "-" + scenario)
+                directory.mkdir()
+                return subprocess.run(
+                    [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), scenario, profile, str(directory)],
+                    cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=35,
+                    env=os.environ | {
+                        "QT_QPA_PLATFORM": "offscreen:configfile=screens.json",
+                        "QT_QUICK_BACKEND": "software", "QT_SCALE_FACTOR": "1",
+                        "PYTHONFAULTHANDLER": "1",
+                        "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+                    },
+                )
+
+            # Offscreen profiles have independent processes and data directories.
+            # Only the parent reports subtests. Keep all 24 clean launches.
+            with ThreadPoolExecutor(max_workers=2) as pool:
                 for scenario in ("compact", "hud_cards", "science", "stream", "scheduled", "stations", "navigation", "lifecycle", "hotkey_context", "geometry", "small_client", "answers"):
-                    with self.subTest(profile=profile, scenario=scenario):
-                        directory = root / (profile + "-" + scenario)
-                        directory.mkdir()
-                        process = subprocess.run(
-                            [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), scenario, profile, str(directory)],
-                            cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=35,
-                            env=os.environ | {
-                                "QT_QPA_PLATFORM": "offscreen:configfile=screens.json",
-                                "QT_QUICK_BACKEND": "software", "QT_SCALE_FACTOR": "1",
-                                "PYTHONFAULTHANDLER": "1",
-                                "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
-                            },
-                        )
-                        self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+                    pair = {profile: pool.submit(run, profile, scenario) for profile in ("marvin", "covas")}
+                    for profile, task in pair.items():
+                        with self.subTest(profile=profile, scenario=scenario):
+                            process = task.result()
+                            self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
 
 
 def flight_snapshot():

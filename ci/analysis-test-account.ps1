@@ -75,6 +75,9 @@ exit $LASTEXITCODE
     $child = Start-Process $shell -WindowStyle Hidden -Credential $credential -LoadUserProfile -WorkingDirectory $checkout -PassThru -ArgumentList "-NoProfile -NonInteractive -File `"$script`" `"$Python`""
     if (!$child.WaitForExit(600000)) {
         $child.Kill($true)
+        $null = $child.WaitForExit(5000)
+        $log = Join-Path $work 'result.log'
+        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 30 }
         throw 'Ordinary Windows cases timed out'
     }
     $log = Join-Path $work 'result.log'

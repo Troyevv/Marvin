@@ -29,7 +29,7 @@ def named_case(name, succeeds=True, trace=None):
 
 
 def execute(mode, *, image_exists=True, load_error=None, ordinary_exit=0, main_success=True, event="pull_request",
-            ordinary_id="test_system_files.FileTests.test_scan"):
+            ordinary_id="test_system_files.FileTests.test_scan", extra=()):
     output, errors = io.StringIO(), io.StringIO()
     with tempfile.TemporaryDirectory() as directory:
         image = Path(directory, "Marvin исходники", "MarvinDirectoryScan.dll")
@@ -53,7 +53,7 @@ def execute(mode, *, image_exists=True, load_error=None, ordinary_exit=0, main_s
         native = SimpleNamespace(shell32=SimpleNamespace(IsUserAnAdmin=lambda: mode == "runtime"))
         ordinary = named_case(ordinary_id)
         trace = []
-        selected = [ordinary]
+        selected = [ordinary, *map(named_case, extra)]
         if mode == "runtime":
             selected.append(named_case("test_runtime.RuntimeTests.test_runtime", main_success, trace))
         suite = unittest.TestSuite(selected)
@@ -64,11 +64,14 @@ def execute(mode, *, image_exists=True, load_error=None, ordinary_exit=0, main_s
         loader.loadTestsFromNames.return_value = suite
         result = SimpleNamespace(code=None, error=None, reader=reader, snapshot=snapshot, image=str(image))
         result.trace = trace
+        result.batches = []
 
         def run_analysis(args):
             result.selected = Path(args[args.index("-Selection") + 1]).read_text(encoding="utf8").splitlines()
+            result.batches.append(result.selected)
             trace.append("ordinary")
-            return SimpleNamespace(returncode=ordinary_exit)
+            code = ordinary_exit if isinstance(ordinary_exit, int) else next(ordinary_exit)
+            return SimpleNamespace(returncode=code)
 
         with (patch.dict(sys.modules, {"os": windows, "marvin": package, "marvin.system": system,
                                       reader.__name__: reader, snapshot.__name__: snapshot}),
@@ -126,6 +129,18 @@ class SuiteBoundaryTests(unittest.TestCase):
         self.assertEqual(result.trace, ["ordinary", "main"])
         self.assertEqual(result.selected, ["test_system_files.FileTests.test_scan"])
         self.assertEqual(result.code, 0)
+
+    def test_full_windows_batches_keep_modules_and_propagate_either_failure(self):
+        names = ["test_gaming.Wire.one", "test_gaming.Wire.two", "test_gaming.Wire.three",
+                 "test_system_files.Files.one", "test_system_lifecycle.Lifecycle.one"]
+        for codes in ((7, 0), (0, 9), (0, 0)):
+            with self.subTest(codes=codes):
+                result = execute("runtime", ordinary_id=names[0], extra=names[1:], ordinary_exit=iter(codes))
+                self.assertIsNone(result.error)
+                self.assertEqual(result.batches, [names[:3], names[3:]])
+                self.assertEqual(result.trace, ["ordinary", "ordinary", "main"])
+                self.assertEqual(bool(result.code), any(codes))
+                self.assertIn('"ordinary_tests": 5', result.output)
 
     def test_storage_bootstrap_faults_run_under_the_ordinary_account(self):
         for method in ("test_core_wal_refusal_is_fatal", "test_global_sqlite_incompatibility_is_fatal",
