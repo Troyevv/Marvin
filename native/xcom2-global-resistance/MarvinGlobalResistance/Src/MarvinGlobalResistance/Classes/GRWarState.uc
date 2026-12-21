@@ -43,6 +43,7 @@ struct GRMember
     var int Experience;
     var int Wounds;
     var bool bIdentified;
+    var bool Unavailable;
     var TAppearance Appearance;
     var string FirstName;
     var string LastName;

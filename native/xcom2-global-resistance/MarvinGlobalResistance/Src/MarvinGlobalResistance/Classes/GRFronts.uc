@@ -424,7 +424,11 @@ static function Advance(GRWarState W)
     Armor=ArmorTier(W.NextStepTime);
     Enemy=EnemyTier();
     for(I=0;I<W.Roster.Length;++I)
-        if(W.Roster[I].Wounds>0) --W.Roster[I].Wounds;
+        if(W.Roster[I].Wounds>0)
+        {
+            --W.Roster[I].Wounds;
+            if(W.Roster[I].Wounds==0) W.Roster[I].Unavailable=false;
+        }
     N=W.Regions.Length;
     for(I=0;I<N;++I)
     {

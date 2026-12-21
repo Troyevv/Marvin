@@ -20,10 +20,16 @@
     <Content Include="Config\XComSchedules.ini"><SubType>Content</SubType></Content>
     <Content Include="Localization\MarvinGlobalResistance.int"><SubType>Content</SubType></Content>
     <Content Include="Localization\MarvinGlobalResistance.rus"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\GRAmounts.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRDeployment.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GREventListener.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRFronts.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRMissionSite.uc"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\GRMonthly.uc"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\GRReceipt.uc"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\GRReportEvent.uc"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\GRReportLine.uc"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\GRTrip.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRWarRules.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRWarState.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRWarTests.uc"><SubType>Content</SubType></Content>

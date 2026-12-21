@@ -203,10 +203,17 @@ static event OnPreMission(XComGameState StartGameState, XComGameState_MissionSit
 {
     if (GRMissionSite(MissionState) != none)
         class'GRDeployment'.static.Prepare(StartGameState, GRMissionSite(MissionState), FindWar());
+    else class'GRTrip'.static.Depart(StartGameState,MissionState,FindWar());
+}
+
+static event ModifyStrategyStartState(XComGameState StartState)
+{
+    class'GRTrip'.static.ReturnTrip(StartState);
 }
 
 static event OnPostMission()
 {
+    class'GRTrip'.static.Apply(FindWar());
     // A transfer can change the roster at the same six-hour step. As on
     // save load, publish the restored strategy baseline in a fresh session.
     default.TestPauseConflict = 0;
