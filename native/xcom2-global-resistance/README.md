@@ -1,5 +1,7 @@
 # Global Resistance · экспериментальная сборка WotC
 
+[Итог #307 и игровая приёмка R5](Story-Regression-307.md) · сюжетная операция завершена, отдельно указаны ограничения проверки «Аватара».
+
 [Проверка #307 на Windows после восстановления профиля](Save-Regression-307.md) · лечение, повторный вылет, однократность наград и часы геосферы.
 
 [Архитектура и ограничения](../../docs/integration/Marvin-Gaming/Global-Resistance.md) · [Нативная проверка #307](https://github.com/Troyevv/Marvin/issues/307) · [Первый прогон](Native-Results.md) · [Повторные проверки и кандидат d63e31ea](Regression-307.md)
