@@ -310,7 +310,9 @@ class MediaUI(unittest.TestCase):
             update(True, "C", 87000, rate=rate)
             at = host.card["at"]
             self.assertAlmostEqual(card.positionAt(at+1000), host.card["point"]+1000*rate, delta=.01)
-            self.assertEqual(card.positionAt(at+5000), -1)
+            # Real desktop Spotify publishes playing samples about 4.5 s apart.
+            self.assertAlmostEqual(card.positionAt(at+4550),host.card["point"]+4550*rate,delta=.01)
+            self.assertEqual(card.positionAt(at+6100), -1)
         ignored = host.revision-1
         update(False, revision=ignored)
         self.assertTrue(host.data["playing"])

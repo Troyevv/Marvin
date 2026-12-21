@@ -121,6 +121,11 @@ def foreground():
     return None
 
 
+# Spotify can send consecutive playing positions 4.5 s apart. Leave room
+# for panel delivery without extending the listening-history freshness limit.
+PLAYING_POSITION_MS = 6000
+
+
 class TrackChange:
     """Join independently published GSMTC timeline and title changes once."""
 
@@ -376,19 +381,19 @@ class MediaHost(QObject):
         position, duration = data.get("position"), data.get("duration")
         playing = status == "PLAYING"
         rate = data.get("rate") or 1
+        freshness = PLAYING_POSITION_MS if playing else 4000
         valid = (duration and duration > 0 and position is not None and 0 <= position <= duration
-                 and -1000 <= age < 4000)
+                 and -1000 <= age < freshness)
         point = min(duration, position + (max(0, age)*rate if playing else 0)) if valid else None
         reason, direction = "", 0
-        if same:
-            # A token can also rotate when only the mixer changes.
-            if self.skip:
-                ticket, origin, rev, expiry, sign = self.skip
-                if now > expiry or old.get("token") != origin:
-                    self.skip = None
-                elif self.revision > rev and data.get("token") != origin:
-                    direction = sign
-                    self.skip = None
+        # A token can also rotate when only the mixer changes.
+        if same and self.skip:
+            ticket, origin, rev, expiry, sign = self.skip
+            if now > expiry or old.get("token") != origin:
+                self.skip = None
+            elif self.revision > rev and data.get("token") != origin:
+                direction = sign
+                self.skip = None
         track_changed = self.track_change.observe(data, now, valid, direction)
         if not track_changed:
             direction = 0
@@ -412,7 +417,7 @@ class MediaHost(QObject):
                                          "duration", "position", "stamp", "rate", "playing")}
         if reason or not same or any(self.card.get(k) != v for k, v in card.items()):
             self.card = dict(card, reason=reason, direction=direction, at=now, point=point,
-                             validUntil=now+4000-age if playing and valid else None)
+                             validUntil=now+freshness-age if playing and valid else None)
             # Reverse a closing window before its last animation sample can
             # retire the Loader. A new Loader reads the snapshot on creation.
             if reason and self.allowed():
