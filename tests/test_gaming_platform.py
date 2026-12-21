@@ -202,6 +202,48 @@ def xcom_frame(step, *, campaign="10000000-0000-0000-0000-000000000001",
 
 
 class XcomJournal(Profile):
+    def test_stage_two_reads_only_committed_player_visible_data(self):
+        from marvin.gaming.protocol import xcom2
+
+        path = self.root / "Launch.log"
+        path.touch()
+        result = self.registry.configure(command("connect", adapter="journal", producer="global_resistance",
+                                                game_id="steam:268500", folder=str(path)))
+        item = self.grant(self.registry.items[result["source_id"]])
+        generation = self.registry.authorize(item, "collect")
+        ids = xcom_frame(1)[0]
+        front = dict(region="WorldRegion_EastAF", control=100, conflict=15, round=1, advantage=6,
+                     forces=[[1, 12, 12, 9], [33, 8, 8, 0], [2, 3, 3, 34], [34, 8, 8, 0]])
+        report = dict(region="WorldRegion_NorthAF", as_of=56, band=0,
+                      resistance_min=20, advent_min=15, fighting=False)
+        frame = dict(version=2, campaign=ids["campaign"], session=ids["session"], revision=1, step=56,
+                     capacity=12, weapon=1, armor=0, force_level=2, supply_pct=0, regions=[front, report])
+
+        def emit():
+            with path.open("a") as out:
+                out.write("[0016.62] MarvinGlobalResistance: MARVIN_GR_V2 " + json.dumps(frame) + "\n")
+            return lines(self.registry, item, generation)
+
+        self.assertTrue(emit())
+        state = execute(self.registry, Query(source_id=item.id, schema_id="xcom2.global_resistance.war.v2"),
+                        delivery=False)
+        self.assertEqual(len(state.items), 1)
+        war = state.items[0].data
+        self.assertEqual(war.regions[0].forces[2], [2, 3, 3, 34])
+        self.assertNotIn("control", war.regions[1].model_dump())
+        with self.assertLogs("marvin.gaming.protocol", "WARNING"):
+            for invalid in [dict(report, control=25), dict(report, as_of=57), front]:
+                frame["regions"][1] = invalid
+                self.assertFalse(emit())
+        frame["regions"][1] = report
+        front["forces"][0][2] = 13
+        with self.assertRaises(ValueError):
+            xcom2.FrameV2.model_validate_json(json.dumps(frame))
+        self.assertEqual(current(self.registry, item).revision, 1)
+        docs = Path(__file__).parents[1] / "docs/integration/Marvin-Gaming"
+        self.assertEqual(json.loads((docs / "xcom2-frame-v2.json").read_text(encoding="utf-8")),
+                         xcom2.FrameV2.model_json_schema())
+
     def test_bad_prefix_and_failed_commit_are_retryable(self):
         path = self.root / "Launch.log"
         path.write_bytes(b"MARVIN_GR_V1 \xff\n")
