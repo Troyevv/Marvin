@@ -1,5 +1,5 @@
 """Owner-only, fixed files, no archive paths or scripts from the game directory."""
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import hashlib
 import json
 from pathlib import Path
@@ -86,6 +86,18 @@ def closed():
         raise ValueError("x4_running")
 
 
+def discard_stage(stage, hashes):
+    # A failed switch can leave a paired DLL and its staging directory behind.
+    # Preserve foreign or modified content even in the private staging area.
+    if stage.exists() and contents(stage) == hashes:
+        shutil.rmtree(stage)
+    dll = stage.with_suffix(".dll")
+    if dll.exists():
+        regular(dll)
+        if dll.stat().st_size <= 1024**2 and digest(dll.read_bytes()) == hashes[DLL]:
+            dll.unlink()
+
+
 class Deployment:
     def __init__(self, profile):
         self.profile = profile
@@ -151,6 +163,10 @@ class Deployment:
                     if before:
                         old.rename(target)
                 self.verify(root, before)
+            if after and txn.get("stage"):
+                if not re.fullmatch(r"\.marvin-x4-[0-9a-f]{32}", txn["stage"]):
+                    raise ValueError("x4_conflict")
+                discard_stage(root / txn["stage"], after["hashes"])
             self.tx.unlink()
 
     def change(self, folder, verb, authorize):
@@ -162,7 +178,7 @@ class Deployment:
         before = self.read()
         if before and Path(folder) != Path(before["root"]):
             raise ValueError("x4_conflict")
-        with self.target(folder, before.get("identity")) as (root, ident):
+        with self.target(folder, before.get("identity")) as (root, ident), ExitStack() as cleanup:
             self.verify(root, before)
             if verb != "remove":
                 if build_id(root) != BUILD:
@@ -200,6 +216,7 @@ class Deployment:
                 hashes = contents(stage)
                 if hashes != {name:digest(data) for name,data in files.items()}:
                     raise ValueError("x4_bundle")
+                cleanup.callback(discard_stage, stage, hashes)
                 with stage.with_suffix(".dll").open("xb") as file:
                     file.write(files[DLL])
                 after = dict(root=str(root), identity=ident, hashes=hashes, version=version,
@@ -212,7 +229,7 @@ class Deployment:
                 self.verify(root, before)
                 closed()
                 authorize()
-                write_json(self.tx, dict(before=before, after=after, saved=saved.name))
+                write_json(self.tx, dict(before=before, after=after, saved=saved.name, stage=stage.name))
                 try:
                     if before:
                         mod.rename(saved)

@@ -73,6 +73,25 @@ class X4Peer(unittest.TestCase):
 
 
 class Telemetry(unittest.TestCase):
+    def test_lua_nil_fields(self):
+        # Actual Lua JSON encoding omits nil keys, e.g. for an internal transfer.
+        from marvin.gaming.x4_live.producer import Feed
+        feed = Feed()
+        scope = dict(version=1, game="x4", producer="marvin_x4", stream="economy",
+                     campaign="world", branch="branch", session="one", stream_epoch=1)
+        quote = dict(schema_id="x4.trade_offer.v1", offer_id="77", station_id="2", ship_id="1",
+                     name="Штаб", exchange=True, side="buy", ware_id="ore", quantity=6,
+                     volume_m3=2, transport="solid", available=True)
+        ambient = dict(schema_id="x4.ambient.v1", game_seconds=0, paused=False, frame_ms=1234,
+                       ships=1, stations=1, incomplete=False)
+        feed.observe([quote.copy(), ambient.copy()], scope, False)
+        data = [rec.data for rec in feed.last.records]
+        self.assertIsNone(data[0].unit_price)
+        self.assertIsNone(data[1].balance)
+        feed.observe([quote | dict(unit_price=0), ambient | dict(balance=0)], scope, False)
+        self.assertEqual(feed.last.records[0].data.unit_price, 0)
+        self.assertEqual(feed.last.records[1].data.balance, 0)
+
     def test_scope_and_delta(self):
         from marvin.gaming.x4_live.producer import Feed
         feed = Feed()
@@ -178,6 +197,7 @@ class DeploymentCases(unittest.TestCase):
             self.change()
         self.deployment.verify(self.game, before)
         self.assertFalse(self.deployment.tx.exists())
+        self.assertFalse(list(self.game.glob(".marvin-x4-*")))
 
     def test_foreign_content(self):
         self.mod.mkdir(parents=True)

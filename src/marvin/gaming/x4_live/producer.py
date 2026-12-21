@@ -35,6 +35,13 @@ class Feed:
         self.last = None
 
     def observe(self, rows, scope, complete):
+        # In a Lua table assigning nil removes the key. The public wire
+        # distinguishes an unknown price or balance from a confirmed zero.
+        for row in rows:
+            if row["schema_id"] == "x4.trade_offer.v1":
+                row.setdefault("unit_price", None)
+            elif row["schema_id"] == "x4.ambient.v1":
+                row.setdefault("balance", None)
         fresh = {key(d): d for d in rows}
         if len(fresh) != len(rows):
             raise ValueError("duplicate")

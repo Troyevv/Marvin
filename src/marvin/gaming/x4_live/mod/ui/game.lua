@@ -133,12 +133,12 @@ end
 local function property(key, ship)
     local lid = ConvertStringToLuaID(key)
     local d = comp_data(lid, {"name", "idcode", "sector", "sectorid", "isplayerowned",
-                             "assignment", "pilot", "isdocked", "class"})
+                             "assignment", "assignedpilot", "isdocked", "class"})
     assert(d.isplayerowned == true and d.name)
     local row = {name=d.name, code=d.idcode, owned=true, sector=d.sector, sector_id=id(d.sectorid)}
     if ship then
         row.schema_id, row.ship_id = "x4.ship.v1", key
-        row.pilot, row.commander_id = id(d.pilot) ~= nil, id(GetCommander(lid))
+        row.pilot, row.commander_id = id(d.assignedpilot) ~= nil, id(GetCommander(lid))
         row.assignment, row.docked, row.ship_class = d.assignment, d.isdocked, d.class
     else
         row.schema_id, row.station_id = "x4.station.v1", key
@@ -418,6 +418,20 @@ local function append(ship, target, name, extra)
     return assert(id(C.GetOrderID(uid, idx)))
 end
 
+local function reservations(quote, key, quantity)
+    local target = ConvertStringTo64Bit(quote.station_id)
+    local n = C.GetNumContainerWareReservations2(target,false,false,true)
+    assert(n <= 512)
+    local buf = ffi.new("WareReservationInfo2[?]", n)
+    local matches = 0
+    for i=0,C.GetContainerWareReservations2(buf,n,target,false,false,true)-1 do
+        if id(buf[i].reserverid) == key and ffi.string(buf[i].ware) == quote.ware_id
+           and tonumber(buf[i].amount) == quantity and id(buf[i].tradedealid)
+           and buf[i].isbuyreservation == (quote.side == "sell") then matches = matches + 1 end
+    end
+    return matches
+end
+
 local function exchange(effect, rows, check)
     local a, key = effect.arguments, effect.subject
     local transfer = effect.effect == "x4_queue_transfer"
@@ -453,6 +467,7 @@ local function exchange(effect, rows, check)
             and row.quantity - row.reserved >= quantity then enough=true end
     end
     if not enough or GetFreeCargoAfterTradeOrders(ConvertStringToLuaID(a.to_id),a.ware_id) < quantity then return end
+    if reservations(quote,key,quantity) ~= 0 then return end
     local before = orders(key)
     check()
     AddTradeToShipQueue(trade, ship, quantity, false)
@@ -599,19 +614,7 @@ M.ops.verify = function(args, session)
     for i, old in ipairs(p.before) do
         if queue[i].order_id ~= old.order_id then return {status="unknown"} end
     end
-    if p.quote then
-        local target = ConvertStringTo64Bit(p.quote.station_id)
-        local n = C.GetNumContainerWareReservations2(target,false,false,true)
-        assert(n <= 512)
-        local buf = ffi.new("WareReservationInfo2[?]", n)
-        local matches = 0
-        for i=0,C.GetContainerWareReservations2(buf,n,target,false,false,true)-1 do
-            if id(buf[i].reserverid) == p.ship and ffi.string(buf[i].ware) == p.quote.ware_id
-               and tonumber(buf[i].amount) == p.quantity and id(buf[i].tradedealid)
-               and buf[i].isbuyreservation == (p.quote.side == "sell") then matches = matches + 1 end
-        end
-        if matches ~= 1 then return {status="unknown"} end
-    end
+    if p.quote and reservations(p.quote, p.ship, p.quantity) ~= 1 then return {status="unknown"} end
     issued[p.order_id] = p.ship
     pending = nil
     return {status="applied", evidence=p.order_id}

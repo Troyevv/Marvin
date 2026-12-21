@@ -14,7 +14,7 @@ GetCommander = noop
 IsDockingPossible, CanTradeWith = yes, yes
 Helper = {traderuleOptions={{id=1,text="Все"},{id=2,text="Свои"}}}
 function GetComponentData(key, ...)
-    local data = {pilot="20", sectorid="5", isplayerowned=true, name="Модуль", ispausedmanually=production, isfunctional=true}
+    local data = {assignedpilot="20", sectorid="5", isplayerowned=true, name="Модуль", ispausedmanually=production, isfunctional=true}
     local result = {}
     for i=1,select("#",...) do result[i] = data[select(i,...)] end
     return unpack(result, 1, select("#",...))
@@ -60,6 +60,20 @@ function AddUITriggeredEvent() events.MarvinX4World(nil,"m123_456") end
 DebugError=print
 MarvinX4Pair="fixture"
 dofile("mod/ui/json.lua")
+if arg[1] == "native" then
+    dofile("mod/ui/transport.lua")
+    dofile("mod/ui/game.lua")
+    local m=assert(package.loadlib("MarvinX4.dll","luaopen_marvin_x4"))()
+    local start=m.ticks()
+    repeat
+        scripts.onUpdate()
+        local t=m.ticks()
+        repeat until m.ticks()-t>=12
+    until m.ticks()-start>=2800
+    m.close()
+    assert(#queue==2 and queue[1].id=="99" and queue[2].target==station)
+    return
+end
 local json = MarvinX4Json
 package.loadlib=function()
     return function() return {
@@ -112,6 +126,7 @@ assert(run(module,"set_production_paused",{paused=true})=="applied" and producti
 assert(run(module,"set_production_paused",{paused=false})=="applied" and not production)
 assert(run(station,"set_trade_rule",{ware_id="ore",side="sell",rule_id=2})=="applied" and rule==2)
 assert(run(ship,"queue_transfer",{from_id=station,to_id=ship,ware_id="ore",quantity=2})=="applied")
+assert(run(ship,"queue_transfer",{from_id=station,to_id=ship,ware_id="ore",quantity=2})=="rejected")
 local n=#queue
 paused=true
 assert(run(ship,"queue_dock",dock)=="rejected")
