@@ -2,6 +2,7 @@
 
 import base64
 import os
+import time
 from collections import OrderedDict
 from ctypes.wintypes import MSG
 from uuid import uuid4
@@ -74,6 +75,8 @@ class Shortcut(QAbstractNativeEventFilter):
         if not bytes(kind).startswith(b"windows"):
             return False
         event = MSG.from_address(int(message))
+        if event.message == 0x001A:  # WM_SETTINGCHANGE
+            self.host.system_motion()
         if event.message != 0x312:
             return False
         # RegisterHotKey consumes the chord before a QML key handler sees it.
@@ -129,8 +132,10 @@ class MediaHost(QObject):
     feedback = Signal(str)
     state = Property("QVariantMap", lambda s: s.data, notify=changed)
     revision = -2
-    previous = None
-    pending_track = None
+    compactChanged = Signal()
+    compact = Property("QVariantMap", lambda s: s.card, notify=compactChanged)
+    motionChanged = Signal()
+    reducedMotion = Property(bool, lambda s: s.reduced, notify=motionChanged)
     target = None
     ticket = ""
 
@@ -141,9 +146,25 @@ class MediaHost(QObject):
         self.covers = Covers()
         self.key = Shortcut(self)
         self.errors = {}
-        self.alert = QTimer(self)
-        self.alert.setSingleShot(True)
-        self.alert.timeout.connect(self.announce)
+        self.card = {}
+        self.confirmed = None
+        self.skip = None
+        self.reduced = False
+        self.system_motion()
+
+    def system_motion(self):
+        # Qt 6.11 exposes contrast but no reduced-motion style hint.
+        if os.name == "nt":
+            import ctypes
+            enabled = ctypes.c_int()
+            if ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(enabled), 0):
+                if self.reduced != (not enabled.value):
+                    self.reduced = not enabled.value
+                    self.motionChanged.emit()
+
+    @Slot(result=float)
+    def clock(self):
+        return time.monotonic() * 1000
 
     def bind(self):
         p = self.panel
@@ -254,33 +275,91 @@ class MediaHost(QObject):
         if revision != self.revision:
             self.panel.request("media", {"action":"view"}, self.accept, key="media-view", trusted=True)
 
+    def allowed(self):
+        prefs = self.panel.prefs
+        return (prefs.mediaSeconds and not prefs.dnd and not self.player.isVisible()
+                and (prefs.mediaGames or not self.data.get("game")))
+
+    def suppress(self):
+        if self.toast.isVisible() and not self.toast.property("example"):
+            self.toast.dismiss()
+
     def accept(self, data):
-        self.revision = data.get("revision", -1)
-        if self.data == data:
+        revision = data.get("revision", -1)
+        if self.panel.closed or (revision >= 0 and revision < self.data.get("revision", -1)):
+            return
+        self.revision = revision
+        if self.data == data and self.confirmed is not None:
             return
         self.data = data
         self.changed.emit()
-        track = tuple(data.get(k) for k in ("source","title","artist","album"))
-        if not track[0] or (self.previous and track[0] != self.previous[0] and not data.get("playing")):
-            self.previous = None
-            self.toast.hide()
-        if not track[0] or not track[1] or not data.get("playing") or track == self.previous:
-            self.alert.stop()
-            self.pending_track = None
-        elif track != self.pending_track or not self.alert.isActive():
-            self.pending_track = track
-            self.alert.start(45)
-
-    def announce(self):
-        # A pause can cancel the delay. Only consume a stable playing track,
-        # including intentional suppression, so resume never replays a toast.
-        if self.pending_track is None:
+        if not self.allowed():
+            self.suppress()
+        source = data.get("source")
+        status = data.get("status", "PLAYING" if data.get("playing") else "PAUSED")
+        if data.get("error") or status == "CHANGING" or (not source and data.get("sources")):
             return
-        self.previous, self.pending_track = self.pending_track, None
-        prefs = self.panel.prefs
-        if (prefs.mediaSeconds and not prefs.dnd
-                and (prefs.mediaGames or not self.data.get("game")) and not self.player.isVisible()):
-            self.show(False, False)
+        old = self.confirmed
+        self.confirmed = data
+        same = old and source and old.get("source") == source
+        if not same:
+            self.skip = None
+        if not source or status not in ("PLAYING", "PAUSED"):
+            self.suppress()
+            self.skip = None
+            return
+
+        now = self.clock()
+        stamp = data.get("stamp") or 0
+        age = time.time()*1000 - stamp
+        position, duration = data.get("position"), data.get("duration")
+        playing = status == "PLAYING"
+        rate = data.get("rate") or 1
+        valid = (duration and duration > 0 and position is not None and 0 <= position <= duration
+                 and -1000 <= age < 4000)
+        point = min(duration, position + (max(0, age)*rate if playing else 0)) if valid else None
+        reason, direction = "", 0
+        if same:
+            # A token also rotates on mixer changes. A title edit alone is
+            # ambiguous without a transport command or a new timeline boundary.
+            changed = any(old.get(k) != data.get(k) for k in ("title", "artist"))
+            if self.skip:
+                ticket, origin, rev, expiry, sign = self.skip
+                if now > expiry or old.get("token") != origin:
+                    self.skip = None
+                elif changed and revision > rev and data.get("token") != origin:
+                    direction = sign
+                    self.skip = None
+            boundary = (valid and stamp > (old.get("stamp") or 0)
+                        and (duration != old.get("duration")
+                             or (position <= 3000 and (old.get("position") or 0) > position + 750)))
+            if old.get("status") in ("STOPPED", "CLOSED", "OPENED"):
+                reason = "start" if playing else ""
+            elif changed and (direction or boundary):
+                reason = "track"
+            elif playing != bool(old.get("playing")):
+                reason = "resume" if playing else "pause"
+        elif old is not None and not old.get("source") and old.get("sources") == [] and playing:
+            reason = "start"
+        elif old and old.get("source") and not any(
+                s["id"] == old["source"] for s in data.get("sources", ())):
+            self.suppress()
+            return
+
+        # Do not publish a new animation target for mixer or revision noise.
+        card = {k: data.get(k) for k in ("source", "title", "artist", "cover", "tones",
+                                         "duration", "position", "stamp", "rate", "playing")}
+        if reason or not same or any(self.card.get(k) != v for k, v in card.items()):
+            self.card = dict(card, reason=reason, direction=direction, at=now, point=point,
+                             validUntil=now+4000-age if playing and valid else None)
+            # Reverse a closing window before its last animation sample can
+            # retire the Loader. A new Loader reads the snapshot on creation.
+            if reason and self.allowed():
+                live = self.toast.isVisible() and not self.toast.property("example")
+                self.show(False, False)
+                if not live:
+                    return
+            self.compactChanged.emit()
 
     @Slot(str, "QVariantMap")
     def send(self, action, fields):
@@ -292,7 +371,15 @@ class MediaHost(QObject):
         elif action not in {"games","collect","add_game","remove_game","select"}:
             fields.update(source=self.data.get("source",""),track=self.data.get("token",""))
 
+        if action in ("next", "previous"):
+            self.skip = (ticket, fields["track"], self.data.get("revision", -1),
+                         self.clock()+3000, 1 if action == "next" else -1)
+        elif action not in {"games", "report", "collect", "add_game", "remove_game", "refresh"}:
+            self.skip = None
+
         def done(reply):
+            if self.skip and self.skip[0] == ticket and "error" in reply:
+                self.skip = None
             if action == "report" and ticket != self.ticket:
                 return
             self.feedback.emit(reply.get("error",""))
@@ -350,6 +437,8 @@ class MediaHost(QObject):
     def layout(self, *_):
         if self.panel.closed:
             return
+        if not self.allowed():
+            self.suppress()
         for window in (self.toast, self.player):
             if window.isVisible():
                 self.place(window, window is self.player)
@@ -385,6 +474,6 @@ class MediaHost(QObject):
         window.setGeometry(QRect(point,size))
 
     def close(self):
-        self.alert.stop()
+        self.toast.hide()
         self.panel.app.removeNativeEventFilter(self.key)
         self.key.close()

@@ -13,7 +13,7 @@ Item {
     onMotionChanged:if(!motion && dissolve.running) {dissolve.stop();front.opacity=1;previous=""}
     function swap(){
         dissolve.stop()
-        previous=current
+        previous=motion && visible && cover ? current : ""
         current=cover
         front.opacity=1
         if(motion && visible && previous && current) dissolve.restart()

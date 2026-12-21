@@ -112,10 +112,12 @@ Item {
             width:(s.expanded?820:368)*ratio;height:(s.expanded?346:90)*ratio
             x:14+Math.max(0,parent.width-width-28)*(s.prefs[s.anchorKey]%3)/2
             y:14+Math.max(0,parent.height-height-28)*Math.floor(s.prefs[s.anchorKey]/3)/2
-            MediaPlayer {
+            Loader {
                 width:s.expanded?820:368;height:s.expanded?346:90;transformOrigin:Item.TopLeft;scale:parent.ratio
-                session:s.demo;demo:true;expanded:s.expanded;compact:!s.expanded
+                sourceComponent:s.expanded ? playerPreview : toastPreview
             }
+            Component { id:playerPreview; MediaPlayer { session:s.demo;demo:true;expanded:true } }
+            Component { id:toastPreview; MediaToast { session:s.demo } }
         }
     }
     MediaText {

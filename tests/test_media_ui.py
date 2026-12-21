@@ -3,6 +3,7 @@
 import os
 import base64
 import threading
+import time
 import subprocess
 import sys
 import tempfile
@@ -46,56 +47,117 @@ class MediaUI(unittest.TestCase):
         self.addCleanup(close_panel, panel)
         panel.timer.stop()
         host = panel.media
-        shown = []
-        present = host.show
+        panel.preference("animations", True)
+        panel.preference("mediaMotion", True)
+        panel.preference("mediaSeconds", 10)
+        panel.window.hide()
+        toast = host.toast
+        events, visibility, frames = [], [], []
+        toast.visibleChanged.connect(lambda *_: visibility.append(toast.isVisible()))
+        toast.frameSwapped.connect(lambda: frames.append(time.monotonic()))
+        self.enterContext(patch.object(host, "show", wraps=host.show))
 
-        def record(expanded, demo):
-            present(expanded, demo)
-            if not expanded and not demo:
-                shown.append(host.data["title"])
+        def update(playing, title="A", position=37000, **kw):
+            host.accept(dict(source="player", title=title, token=title, artist="Artist", playing=playing,
+                             status="PLAYING" if playing else "PAUSED", revision=host.revision+1,
+                             stamp=round(time.time()*1000), position=position, duration=100000) | kw)
+            if host.show.call_count > len(events):
+                events.append(host.card["reason"])
 
-        self.enterContext(patch.object(host,"show",side_effect=record))
-
-        def update(title, playing):
-            host.accept(dict(source="player", title=title, artist="Artist", playing=playing,
-                             status="PLAYING" if playing else "PAUSED", revision=host.revision+1))
-
-        def expect(title, sequence):
-            update(title, True)
-            update(title, True)
-            QTest.qWait(140)
-            self.assertEqual(shown, sequence)
-            self.assertTrue(host.toast.isVisible())
-            host.toast.hide()
-            for _ in range(3):
-                update(title, False)
-                update(title, True)
-            QTest.qWait(100)
-            self.assertEqual(shown, sequence)
-            self.assertFalse(host.toast.isVisible())
-
-        expect("A", ["A"])
-        expect("B", ["A","B"])
-        for title, sequence in (("C","ABC"), ("D","ABCD")):
-            # External playback status can change within the toast delay.
-            update(title, True)
-            update(title, False)
-            QTest.qWait(110)
-            self.assertFalse(host.toast.isVisible())
-            expect(title, list(sequence))
-        update("E", False)
-        QTest.qWait(100)
-        self.assertFalse(host.toast.isVisible())
-        expect("E", list("ABCDE"))
+        update(True)  # attaching to an existing session
+        self.assertFalse(toast.isVisible())
+        update(False)
+        self.assertTrue(QTest.qWaitForWindowExposed(toast))
+        card = toast.findChild(QObject, "mediaSurface")
+        self.assertEqual(card.property("fraction"), .37)
+        QTest.qWait(550)
+        before = len(frames)
+        self.assertFalse(card.property("moving"))
+        QTest.qWait(2050)
+        self.assertEqual(len(frames), before)
+        for pos in (0, 1000, 37000, 98000, 100000):
+            update(False, position=pos)
+            self.assertEqual(card.property("fraction"), pos/100000)
+        for fields in (dict(stamp=1), dict(duration=None), dict(position=None)):
+            update(False, **fields)
+            self.assertEqual(card.property("fraction"), -1)
+        update(False)
+        update(True)
+        QTest.qWait(150)
+        if not host.reduced:
+            self.assertGreater(card.property("flare").toVariant()["strength"], .7)
+        update(False)
+        self.assertEqual(card.property("fraction"), .37)
+        QTest.qWait(45)
+        update(True)
+        for _ in range(3):
+            host.accept(host.data)
+            update(True, token="device", volume=32)
+        update(False, status="CHANGING")
+        host.accept(dict(error="transient", revision=host.revision+1))
+        update(True, "A edited", cover="demo")
+        self.assertEqual(events, ["pause", "resume", "pause", "resume"])
+        toast.dismiss()
+        QTest.qWait(80)
+        if not host.reduced:
+            self.assertTrue(0 < toast.property("exposure") < 1)
+        host.send("next", {})
+        update(True, "B", 0)
+        self.assertEqual(host.card["direction"], 1)
+        self.assertFalse(toast.property("closing"))
+        QTest.qWait(60)
+        host.send("previous", {})
+        update(True, "A edited", 0)
+        self.assertEqual(host.card["direction"], -1)
+        QTest.qWait(20)
+        host.send("next", {})
+        update(True, "C", 0)
+        QTest.qWait(450)
+        self.assertEqual(visibility, [True])
+        self.assertEqual(card.property("current").property("content")["title"], "C")
+        self.assertEqual(events[-3:], ["track"]*3)
+        for rate in (.5, 1, 1.5):
+            update(True, "C", 87000, rate=rate)
+            at = host.card["at"]
+            self.assertAlmostEqual(card.positionAt(at+1000), host.card["point"]+1000*rate, delta=.01)
+            self.assertEqual(card.positionAt(at+5000), -1)
+        ignored = host.revision-1
+        update(False, revision=ignored)
+        self.assertTrue(host.data["playing"])
+        update(True, "C", 87000)
+        update(True, "D", 120)
+        self.assertEqual(host.card["direction"], 0)
+        self.assertEqual(events[-1], "track")
+        update(False, "D", 120)
+        self.assertEqual(card.property("fraction"), .0012)
+        panel.preference("mediaMotion", False)
+        update(True, "D", 120)
+        self.assertEqual(card.property("blend"), 1)
+        self.assertIsNone(card.property("wake"))
         panel.preference("dnd", True)
-        update("F", True)
-        QTest.qWait(110)
-        panel.preference("dnd", False)
-        update("F", False)
-        update("F", True)
+        self.assertFalse(toast.isVisible())
+        panel.preference("mediaMotion", True)
         QTest.qWait(100)
-        self.assertEqual(shown, list("ABCDE"))
-        expect("G", list("ABCDEG"))
+        self.assertIsNone(toast.findChild(QObject, "mediaSurface"))
+        before = len(frames)
+        with patch.object(host, "prepareCover", wraps=host.prepareCover) as covers:
+            for i in range(12):
+                update(bool(i%2), cover=str(i%10)*64)
+            host.coverReady.emit("a"*64)
+            QTest.qWait(750)
+            covers.assert_not_called()
+        self.assertEqual(len(frames), before)
+        panel.preference("dnd", False)
+        panel.preference("mediaSeconds", 0)
+        update(False)
+        self.assertFalse(toast.isVisible())
+        panel.preference("mediaSeconds", 3)
+        host.accept(dict(sources=[], revision=host.revision+1))
+        update(True)
+        self.assertEqual(events[-1], "start")
+        host.accept(dict(sources=[], revision=host.revision+1))
+        QTest.qWait(400)
+        self.assertFalse(toast.isVisible())
 
     def test_shortcuts_hidden(self):
         if __name__ != "__main__":
@@ -210,7 +272,6 @@ class MediaUI(unittest.TestCase):
         def track(title, cover):
             host.accept(dict(source="Spotify", title=title, artist="Test", playing=True,
                              status="PLAYING", revision=host.revision+1, cover=cover, tones=tones))
-            host.alert.stop()
 
         def frame(expected):
             art = visual_item(w, "mediaArtwork")
@@ -479,9 +540,12 @@ class MediaUI(unittest.TestCase):
                     self.assertEqual(art.property("current"),new)
                 panel.media.restore()
                 panel.media.accept(dict(panel.media.data,playing=True))
-                self.assertTrue(panel.media.alert.isActive())
+                self.assertTrue(panel.media.toast.isVisible())
                 panel.media.accept(dict(panel.media.data,source=sources[0]["id"],playing=False))
-                self.assertFalse(panel.media.alert.isActive())
+                self.assertEqual(panel.media.card["source"],sources[0]["id"])
+                self.assertFalse(panel.media.toast.property("closing"))
+                panel.media.accept(dict(sources=[],revision=panel.media.revision+1))
+                QTest.qWait(350)
                 self.assertFalse(panel.media.toast.isVisible())
                 self.assertFalse(any(c.args and c.args[0]=="media" and c.args[1]["action"] in
                                      {"collect","play","volume","delete"} for c in request.call_args_list))

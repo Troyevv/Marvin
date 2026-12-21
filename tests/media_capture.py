@@ -73,8 +73,7 @@ def audit(panel,view,variants):
             toast.resize(368,90)
             player.resize(820,346)
             for data in variants:
-                panel.media.accept(data)
-                panel.media.alert.stop()
+                panel.media.accept(dict(data,stamp=round(time.time()*1000)))
                 wait(130)
                 for surface,window in zip(surfaces,(toast,player,view)):
                     shot=window.grabWindow()
@@ -121,7 +120,6 @@ def audit(panel,view,variants):
     panel.preference('animations',True)
     for v in variants*3:
         panel.media.accept(v)
-        panel.media.alert.stop()
         wait(180)
     print("hidden frames",counts)
     assert counts==[0,0]
@@ -141,8 +139,7 @@ def matrix(panel, view, theme, variants, folder):
         window.present(False)
     try:
         for i, data in enumerate(variants):
-            panel.media.accept(data)
-            panel.media.alert.stop()
+            panel.media.accept(dict(data,stamp=round(time.time()*1000)))
             for mode in range(3):
                 panel.preference("mediaPalette",mode)
                 toast.resize(368,90)
@@ -152,7 +149,7 @@ def matrix(panel, view, theme, variants, folder):
                     surface=window.findChild(QObject,"mediaSurface")
                     assert surface
                     accent=surface.property("ink").name()
-                    for name in ("mediaSeek","mediaVolume"):
+                    for name in (("mediaWave",) if window is toast else ("mediaSeek","mediaVolume")):
                         assert surface.findChild(QObject,name).property("accent").name()==accent
                     if mode:
                         fixed=fixed or accent
@@ -180,8 +177,7 @@ def record(panel,variants,folder):
     panel.preference("animations",True)
     panel.preference("mediaMotion",True)
     def change(n):
-        panel.media.accept(variants[n])
-        panel.media.alert.stop()
+        panel.media.accept(dict(variants[n],stamp=round(time.time()*1000),duration=268000+1000*n))
     def show(n):
         change(n)
         toast.present(False)
@@ -248,7 +244,7 @@ def capture(folder, extra=False):
             games=[dict(name="Elite Dangerous",ms=31320000,cover=art(10,884,603,81)),
                    dict(name="Forza Horizon 5",ms=18960000,cover=art(10,884,704,81))])
         session=dict(title="Low Tide",artist="Sable North",album="Salt Atlas",collecting=True,playing=True,
-            position=102000,duration=268000,source="fixture",cover=blue,
+            position=102000,duration=268000,stamp=round(time.time()*1000),source="fixture",cover=blue,
             sources=[dict(id="fixture",label="Spotify")],caps=["pause","previous","next","seek","shuffle","repeat"],
             volume=68,shuffle=True,repeat=0,tones=tones)
         variants=[]
@@ -262,7 +258,6 @@ def capture(folder, extra=False):
         panel.window.hide()
         panel.preference("animations",False)
         panel.media.accept(session)
-        panel.media.alert.stop()
         view=QQuickView(panel.engine,None)
         view.setColor(QColor("#06121a"))
         view.setResizeMode(QQuickView.SizeRootObjectToView)
@@ -304,6 +299,7 @@ def capture(folder, extra=False):
                 width,height=(820,346) if large else (368,90)
                 window.resize(width,height)
                 print("Media window",number,flush=True)
+                panel.media.accept(dict(session,stamp=round(time.time()*1000)))
                 window.present(False)
                 wait(220)
                 shot=window.grabWindow()
@@ -341,7 +337,6 @@ def capture(folder, extra=False):
                 render(theme+"-empty",0,{})
                 render(theme+"-empty-year",1,{},"year")
                 panel.media.accept(session)
-                panel.media.alert.stop()
                 render(theme+"-rank",1,library|dict(rows=[dict(r,ms=60000,count=2) for r in tracks],
                     section="tracks",offset=0,size=3),"list")
                 view.resize(470,1310)
@@ -349,16 +344,19 @@ def capture(folder, extra=False):
                     render(f"{theme}-narrow-{tab}",tab,library)
                 view.resize(1536,1024)
                 render(theme+"-wide",0,library)
-                matrix(panel,view,theme,variants,folder)
+                # This colour sheet deliberately shows both windows together.
+                # Production dismisses the passive surface when a player opens.
+                with patch.object(panel.media, "suppress"):
+                    matrix(panel,view,theme,variants,folder)
                 panel.media.accept(session)
-                panel.media.alert.stop()
         view.hide()
         if extra:
             panel.preference("assistant","marvin")
             record(panel,variants,folder)
             panel.preference("animations",False)
             view.show()
-            audit(panel,view,variants)
+            with patch.object(panel.media, "suppress"):
+                audit(panel,view,variants)
             view.hide()
         from shiboken6 import delete
         print("Disposing Media view",flush=True)
