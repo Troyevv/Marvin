@@ -1,0 +1,4 @@
+[GRS1ReportLine]
+BeforeRegion="Before adjustment"
+RegionPart="Regional contribution"
+RateSuffix="rate"
