@@ -169,8 +169,133 @@ class Flow(Profile):
             self.assertEqual(current(self.registry, item).earliest, 2)
 
 
+def xcom_frame(step, *, campaign="10000000-0000-0000-0000-000000000001",
+               session="20000000-0000-0000-0000-000000000001", magnetic=False):
+    def formation(identifier):
+        return dict(id=identifier, strength=10, experience=step, losses=0, recruits=0)
+
+    def region(name, slot):
+        return dict(region=name, control=15 - 30 * slot, conflict=0, round=0, advantage=0,
+                    resistance_initiated=False, last_conflict=0, last_winner=0, resistance=formation(slot * 2 + 1),
+                    advent=formation(slot * 2 + 2))
+
+    data = dict(version=1, campaign=campaign, session=session, step=step, magnetic=magnetic,
+                regions=[region("WorldRegion_US", 0), region("WorldRegion_EastUS", 1)])
+    return data, "[0123.12] MarvinGlobalResistance: MARVIN_GR_V1 " + json.dumps(data) + "\n"
+
+
+class XcomJournal(Profile):
+    def test_partial_duplicate_reload_rotation_and_revocation(self):
+        path = self.root / "Launch.log"
+        path.write_text("[0000.50] Log: unrelated\n")
+        result = self.registry.configure(command("connect", adapter="journal", producer="global_resistance",
+                                                game_id="steam:268500", folder=str(path)))
+        item = self.registry.items[result["source_id"]]
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            execute(self.registry, Query(source_id=item.id), delivery=False)
+        item = self.grant(item)
+        generation = self.registry.authorize(item, "collect")
+        read = lambda: lines(self.registry, item, generation)
+        first = xcom_frame(6)[1]
+        with path.open("a") as out:
+            out.write(first.rstrip("\n"))
+        self.assertFalse(read())
+        self.assertIsNone(current(self.registry, item))
+        with path.open("a") as out:
+            out.write("\n" + first)
+        self.assertTrue(read())
+        self.assertTrue(read())
+        older = current(self.registry, item)
+        self.assertEqual(older.position, 1)
+        self.assertEqual(older.revision, 12)
+
+        with path.open("a") as out:
+            out.write(xcom_frame(6, magnetic=True)[1])
+        self.assertTrue(read())
+        state = execute(self.registry, Query(source_id=item.id, schema_id="xcom2.global_resistance.v1"), delivery=False)
+        self.assertEqual(len(state.items), 1)
+        self.assertTrue(state.items[0].data.magnetic)
+        self.assertIsNone(state.items[0].occurred_ms)
+
+        session = "20000000-0000-0000-0000-000000000002"
+        rolled_back = xcom_frame(2, session=session)[1]
+        path.rename(self.root / "Launch-previous.log")
+        path.write_text(first + rolled_back)
+        self.assertTrue(read())
+        active = current(self.registry, item)
+        self.assertEqual(active.position, 3)
+        self.assertEqual(active.revision, 4)
+        self.assertNotEqual(active.branch, older.branch)
+        self.assertEqual(active.campaign, older.campaign)
+        self.assertEqual(replay(self.store.db, item.id).keys(), {"war"})
+        history = execute(self.registry, History(source_id=item.id, branch=older.branch), delivery=False)
+        self.assertEqual({row.position for row in history.items}, {1, 2})
+
+        restored = Connections(self.store, self.access, file_scope=self.registry.file_scope)
+        restored.open_file = self.registry.open_file
+        restored_item = restored.items[item.id]
+        self.assertEqual(current(restored, restored_item), active)
+        self.assertFalse(lines(restored, restored_item, restored.authorize(restored_item, "collect")))
+        self.grant(item, enabled=False)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            execute(self.registry, Query(source_id=item.id), delivery=False)
+
+    def test_invalid_frame_preserves_projection_and_log_scope(self):
+        from marvin.gaming.protocol import xcom2
+        path = self.root / "Launch.log"
+        example, frame = xcom_frame(1)
+        path.write_text(frame)
+        with self.assertRaisesRegex(ValueError, "invalid_argument"):
+            self.registry.configure(command("connect", adapter="journal", producer="peer",
+                                            game_id="steam:268500", folder=str(path)))
+        result = self.registry.configure(command("connect", adapter="journal", producer="global_resistance",
+                                                game_id="steam:268500", folder=str(path)))
+        item = self.registry.items[result["source_id"]]
+        generation = self.registry.authorize(item, "collect")
+        self.assertTrue(lines(self.registry, item, generation))
+        original = current(self.registry, item)
+        example["version"] = 2
+        with path.open("a") as out:
+            out.write("MARVIN_GR_V1 " + json.dumps(example) + "\n")
+        with self.assertRaises(ValueError):
+            lines(self.registry, item, generation)
+        self.assertEqual(current(self.registry, item), original)
+        docs = Path(__file__).parents[1] / "docs/integration/Marvin-Gaming"
+        self.assertEqual(json.loads((docs / "xcom2-frame-v1.json").read_text(encoding="utf-8")),
+                         xcom2.Frame.model_json_schema())
+
+
 class LiveWire(WireHarness):
     runtime_jobs = True
+
+    async def test_xcom_snapshot_through_gateway(self):
+        await self.registry.change("gaming", True)
+        self.addAsyncCleanup(self.registry.change, "gaming", False)
+        self.access.configure({"gaming_read", "jobs"})
+        registry = self.registry.modules["gaming"].connections
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        file = folder / "Launch.log"
+        file.write_text("ScriptLog: unrelated user data\n" + xcom_frame(7, magnetic=True)[1])
+        sid = registry.configure(command("connect", adapter="journal", producer="global_resistance",
+                                         game_id="steam:268500", folder=str(file)))["source_id"]
+        async with self.connect() as peer:
+            reply = await peer.call_tool("marvin_gaming_list_sources", {})
+            self.assertEqual(reply.structuredContent["data"]["items"], [])
+            registry.configure(command("permit", source_id=sid, right="external", enabled=True))
+            async with asyncio.timeout(6):
+                while not current(registry, registry.items[sid]):
+                    await asyncio.sleep(.05)
+            reply = await peer.call_tool("marvin_gaming_query_state",
+                                         dict(source_id=sid, schema_id="xcom2.global_resistance.v1"))
+            self.assertFalse(reply.isError, reply.content)
+            data = reply.structuredContent["data"]
+            self.assertEqual(data["origin"]["actions"], [])
+            self.assertEqual(data["items"][0]["data"]["step"], 7)
+            self.assertTrue(data["items"][0]["data"]["magnetic"])
+            self.assertNotIn(str(file), json.dumps(data))
+            self.assertNotIn("unrelated", json.dumps(data))
+            registry.configure(command("permit", source_id=sid, right="external", enabled=False))
+            self.assertTrue((await peer.call_tool("marvin_gaming_query_state", dict(source_id=sid))).isError)
 
     async def test_stream(self):
         await self.registry.change("gaming", True)

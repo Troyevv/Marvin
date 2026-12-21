@@ -4,6 +4,7 @@ import asyncio
 from contextlib import contextmanager
 import hashlib
 import hmac
+import io
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,7 @@ from marvin.core.models import now
 from marvin.core.operations import Digest, Id as OperationId
 from marvin.core.observations import drain_outbox
 from .connections import endpoint
+from . import xcom2
 from .models import Id, Key
 from .stream import Batch, Position, current, ingest
 from .domain import Effect, Fact
@@ -84,28 +86,46 @@ def lines(registry, item, generation):
         if (point and point.file_id == file_id and info.st_size >= point.offset
                 and suffix(stream, point.offset) == point.prefix):
             offset = point.offset
-        stream.seek(offset)
-        # Windows FileScope returns an unbuffered handle. A byte-at-a-time
-        # readline on that handle can monopolize the reader for a large batch.
-        if os.name == "nt":
-            import io
-            reader = io.BufferedReader(stream)
-            try:
+        # Windows FileScope returns an unbuffered handle. Buffer line reads,
+        # then detach before using the underlying stream for the checkpoint.
+        reader = io.BufferedReader(stream) if os.name == "nt" else stream
+        try:
+            if item.adapter == "journal" and xcom2.is_log(item.game, item.target.producer):
+                def seen(campaign, session):
+                    return registry.store.run(lambda db: db.execute(
+                        "SELECT 1 FROM live_facts WHERE source=? AND campaign=? AND session=? LIMIT 1",
+                        (item.id, campaign, session),
+                    ).fetchone()) is not None
+
+                batch, end = xcom2.next_frame(reader, offset, info.st_size, point, item.target.stream, seen)
+                if batch is None and (point is None or offset != point.offset or end <= offset):
+                    return False
+                if batch is None:
+                    # Keep file progress after unrelated lines without publishing a new observation.
+                    batch = Batch(version=1, game=item.game, producer=item.target.producer,
+                                  stream=item.target.stream, campaign=point.campaign, branch=point.branch,
+                                  session=point.session, stream_epoch=point.stream_epoch, through=point.position,
+                                  revision=point.revision, snapshot=True, complete=point.complete, records=[])
+                    changed = False
+                else:
+                    changed = True
+            else:
+                reader.seek(offset)
                 raw = reader.readline(LIMIT + 1)
-            finally:
+                if len(raw) > LIMIT:
+                    raise ValueError("resource_limit")
+                if not raw.endswith(b"\n"):
+                    return False
+                end = reader.tell()
+                batch = batch_from(raw)
+                changed = True
+        finally:
+            if reader is not stream:
                 reader.detach()
-        else:
-            raw = stream.readline(LIMIT + 1)
-        if len(raw) > LIMIT:
-            raise ValueError("resource_limit")
-        if not raw.endswith(b"\n"):
-            return False
-        end = offset + len(raw)
         digest = suffix(stream, end)
-    batch = batch_from(raw)
     ingest(registry, item, generation, batch, expected=point,
            continuation=dict(offset=end, file_id=file_id, prefix=digest))
-    return True
+    return changed
 
 
 class Hello(Model):

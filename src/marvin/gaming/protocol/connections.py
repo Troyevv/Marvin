@@ -13,6 +13,7 @@ from marvin.core.config import Model
 
 from .models import Id, Key
 from .adapters import ADAPTERS, EFFECTS
+from .xcom2 import LOG_SUFFIX, is_log
 
 MAX_CONNECTIONS = 16
 MAX_STREAMS = 16
@@ -144,7 +145,8 @@ class Connections:
         identity = None
         if driver.transport == "lines":
             path = Path(location)
-            if path.suffix.lower() not in {".jsonl", ".ndjson"}:
+            suffixes = {LOG_SUFFIX} if adapter == "journal" and is_log(game, producer) else {".jsonl", ".ndjson"}
+            if path.suffix.lower() not in suffixes:
                 raise ValueError("invalid_argument")
             if self.file_scope:
                 scope = self.file_scope(self.store.path.parent)

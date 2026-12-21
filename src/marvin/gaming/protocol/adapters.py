@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from pydantic import TypeAdapter
 
-from . import gw2, standard
+from . import gw2, standard, xcom2
 from .models import Id, Key
 
 
@@ -88,7 +88,7 @@ def compile_catalogue(adapters):
 
 ADAPTERS = {
     "save": Adapter("Сохранение","jobs"),
-    "journal": Adapter("Журнал","lines",standard.ENTITIES,standard.EVENTS),
+    "journal": Adapter("Журнал","lines",standard.ENTITIES | {xcom2.War: xcom2.summary},standard.EVENTS),
     "telemetry": Adapter("Телеметрия","lines",standard.ENTITIES,standard.EVENTS),
     "producer": Adapter("Внешний источник","private",standard.ENTITIES,standard.EVENTS,standard.EFFECTS),
     "api": gw2.adapter(),

@@ -1,0 +1,191 @@
+class X2DownloadableContentInfo_MarvinGlobalResistance extends X2DownloadableContentInfo
+    config(MarvinGlobalResistance)
+    dependson(GRWarState);
+
+const SaveVersion = 1;
+const StepHours = 6;
+const MaxStepsPerUpdate = 4;
+
+var config bool bExportToGameLog;
+var private string ExportSession;
+
+static function GRWarState FindWar()
+{
+    return GRWarState(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'GRWarState', true));
+}
+
+static event InstallNewCampaign(XComGameState StartState)
+{
+    local GRWarState War;
+
+    War = GRWarState(StartState.CreateNewStateObject(class'GRWarState'));
+    War.SchemaVersion = SaveVersion;
+    War.CampaignKey = `FXSLIVE.GetGUID();
+    War.NextConflictId = 1;
+    default.ExportSession = "";
+}
+
+static function bool CanStart()
+{
+    return class'XComGameState_HeadquartersXCom'.static.IsObjectiveCompleted('T0_M7_WelcomeToGeoscape');
+}
+
+static function bool InitializeRegions(GRWarState War, TDateTime Now)
+{
+    local XComGameState_HeadquartersXCom HQ;
+    local XComGameState_WorldRegion First, Candidate, Neighbor;
+    local StateObjectReference Link;
+
+    HQ = `XCOMHQ;
+    if (HQ == none)
+        return false;
+
+    First = XComGameState_WorldRegion(`XCOMHISTORY.GetGameStateForObjectID(HQ.StartingRegion.ObjectID));
+    if (First == none)
+        return false;
+
+    // Stable ordering even when the map provides its adjacency list in a different order.
+    foreach First.LinkedRegions(Link)
+    {
+        Candidate = XComGameState_WorldRegion(`XCOMHISTORY.GetGameStateForObjectID(Link.ObjectID));
+        if (Candidate != none && Candidate.ObjectID != First.ObjectID &&
+            (Neighbor == none || Candidate.ObjectID < Neighbor.ObjectID))
+            Neighbor = Candidate;
+    }
+    if (Neighbor == none)
+        return false;
+
+    War.RandomState = First.ObjectID % 65536;
+    War.Regions.AddItem(class'GRWarRules'.static.CreateRegion(First.GetReference(), First.GetMyTemplateName(), 0));
+    War.Regions.AddItem(class'GRWarRules'.static.CreateRegion(Neighbor.GetReference(), Neighbor.GetMyTemplateName(), 1));
+    War.NextStepTime = Now;
+    class'X2StrategyGameRulesetDataStructures'.static.AddHours(War.NextStepTime, StepHours);
+    return true;
+}
+
+static function XComGameState_Tech MagneticResearch()
+{
+    local XComGameState_HeadquartersXCom HQ;
+    local XComGameState_Tech Tech;
+    local StateObjectReference TechRef;
+
+    HQ = `XCOMHQ;
+    if (HQ == none || !HQ.IsTechResearched('MagnetizedWeapons'))
+        return none;
+
+    foreach HQ.TechsResearched(TechRef)
+    {
+        Tech = XComGameState_Tech(`XCOMHISTORY.GetGameStateForObjectID(TechRef.ObjectID));
+        if (Tech != none && Tech.GetMyTemplateName() == 'MagnetizedWeapons')
+            return Tech;
+    }
+    return none;
+}
+
+static function bool IsDue(TDateTime Due, TDateTime Now)
+{
+    return !class'X2StrategyGameRulesetDataStructures'.static.LessThan(Now, Due);
+}
+
+static event UpdateDLC()
+{
+    local GRWarState War;
+    local XComGameState Pending;
+    local TDateTime Now;
+    local int Steps;
+    local XComGameState_Tech Research;
+
+    War = FindWar();
+    if (War == none || War.SchemaVersion != SaveVersion)
+        return;
+
+    Now = class'XComGameState_GeoscapeEntity'.static.GetCurrentTime();
+    if (War.Regions.Length == 0)
+    {
+        if (!CanStart())
+            return;
+    }
+    else if (!IsDue(War.NextStepTime, Now))
+        return;
+
+    Pending = class'XComGameStateContext_ChangeContainer'.static.CreateChangeState("Global Resistance: advance war");
+    War = GRWarState(Pending.ModifyStateObject(class'GRWarState', War.ObjectID));
+    if (War.Regions.Length == 0 && !InitializeRegions(War, Now))
+    {
+        `XCOMHISTORY.CleanupPendingGameState(Pending);
+        return;
+    }
+
+    Research = MagneticResearch();
+    while (Steps < MaxStepsPerUpdate && IsDue(War.NextStepTime, Now))
+    {
+        // A queued step before the actual WotC completion date still uses legacy equipment.
+        class'GRWarRules'.static.Tick(War,
+            Research != none && IsDue(Research.CompletionTime, War.NextStepTime));
+        class'X2StrategyGameRulesetDataStructures'.static.AddHours(War.NextStepTime, StepHours);
+        ++Steps;
+    }
+
+    `GAMERULES.SubmitGameState(Pending);
+    Publish();
+}
+
+static event OnLoadedSavedGameToStrategy()
+{
+    default.ExportSession = "";
+    Publish();
+}
+
+static function Publish()
+{
+    local GRWarState War;
+    local GRRegion Region;
+    local string Message;
+    local bool bMagnetic;
+    local int i;
+
+    if (!default.bExportToGameLog)
+        return;
+
+    War = FindWar();
+    if (War == none || War.SchemaVersion != SaveVersion || War.Regions.Length != 2)
+        return;
+
+    if (default.ExportSession == "")
+        default.ExportSession = `FXSLIVE.GetGUID();
+
+    bMagnetic = MagneticResearch() != none;
+    Message = "{\"version\":1,\"campaign\":\"" $ War.CampaignKey $
+        "\",\"session\":\"" $ default.ExportSession $ "\",\"step\":" $ War.Step $
+        ",\"magnetic\":" $ (bMagnetic ? "true" : "false") $ ",\"regions\":[";
+    for (i = 0; i < War.Regions.Length; ++i)
+    {
+        Region = War.Regions[i];
+        if (i > 0)
+            Message $= ",";
+        Message $= "{\"region\":\"" $ string(Region.RegionTemplate) $ "\",\"control\":" $ Region.Control $
+            ",\"conflict\":" $ Region.ConflictId $ ",\"round\":" $ Region.CombatRound $
+            ",\"advantage\":" $ Region.Advantage $ ",\"resistance_initiated\":" $
+            (Region.bResistanceInitiated ? "true" : "false") $ ",\"last_conflict\":" $ Region.LastConflictId $
+            ",\"last_winner\":" $ Region.LastWinner $ ",\"resistance\":" $ FormationJson(Region.Resistance) $
+            ",\"advent\":" $ FormationJson(Region.Advent) $ "}";
+    }
+    CHReleaseLog("MARVIN_GR_V1 " $ Message $ "]}", 'MarvinGlobalResistance');
+}
+
+static function string FormationJson(GRFormation Formation)
+{
+    return "{\"id\":" $ Formation.Id $ ",\"strength\":" $ Formation.Strength $
+        ",\"experience\":" $ Formation.Experience $ ",\"losses\":" $ Formation.Losses $
+        ",\"recruits\":" $ Formation.Recruits $ "}";
+}
+
+exec function GRPublish()
+{
+    Publish();
+}
+
+exec function GRTestRules()
+{
+    class'GRWarTests'.static.Run();
+}
