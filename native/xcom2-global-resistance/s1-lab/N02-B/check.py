@@ -13,7 +13,10 @@ assert 'Line.LossTuple = XComLWTuple(D)' in event
 assert 'Current != Receipt' in line and 'Receipt.ReadAmount(Drop)' in line
 ops = re.findall(r'Host.MC\.(\w+)\(', line)
 assert ops==['BeginFunctionOp','QueueString','QueueString','QueueBoolean']+['QueueString']*4+['EndOp']
-assert 'QueueString("+" $ Credit $ Drop)' in line
+assert 'QueueString(Value)' in line
+assert 'FormatCredit(Drop,Delta,Value,Detail)' in line
+assert 'Value = "+" $ class' in line and 'm_strCreditsPrefix $ Drop' in line
+assert 'Delta = Drop - Receipt.BaseNet' in line
 assert 'QueueString(LossTuple.Data[0].s)' in line and 'LossTuple.Data[1].s' in line
 assert 'GetChildByName' in line and 'DisableNavigation()' in line
 for lang in ('rus','int'):
