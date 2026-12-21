@@ -14,6 +14,7 @@ from PySide6.QtQuick import QQuickImageProvider, QQuickWindow
 from marvin.core import ipc
 from .flight_hotkey import parse_hotkey
 from .placement import foreground_screen, notification_point
+from .volume import OutputMonitor
 
 
 class Covers(QQuickImageProvider):
@@ -120,6 +121,53 @@ def foreground():
     return None
 
 
+class TrackChange:
+    """Join independently published GSMTC timeline and title changes once."""
+
+    def __init__(self):
+        self.identity = None
+        self.timeline = None
+        self.pending = ''
+        self.until = 0
+
+    def observe(self, data, now, valid, direction=0):
+        # Keep the last usable values through transient empty metadata/timelines.
+        title = data.get('title')
+        identity = (title, data.get('artist')) if title else None
+        changed = bool(identity and self.identity and identity != self.identity)
+        if identity:
+            self.identity = identity
+        boundary = False
+        if valid:
+            stamp, duration, position = data['stamp'], data['duration'], data['position']
+            if self.timeline:
+                last, length, point = self.timeline
+                boundary = stamp >= last and (duration != length or
+                                              (position <= 3000 and point > position + 750))
+                # An unrelated seek invalidates evidence from an earlier reset.
+                advance = (stamp - last) * (data.get('rate') or 1) if data.get('playing') else 0
+                if stamp >= last and not boundary and abs(position - point - advance) > 1500:
+                    self.pending = ''
+            if not self.timeline or stamp >= self.timeline[0]:
+                self.timeline = stamp, duration, position
+        if now > self.until:
+            self.pending = ''
+        # A local skip may already have consumed the new title. Discard its
+        # trailing timeline so a later metadata correction cannot reuse it.
+        if self.pending == 'consumed' and boundary and not changed:
+            self.pending = ''
+            return False
+        if (changed and (direction or boundary or self.pending == 'timeline')
+                or boundary and self.pending == 'title'):
+            self.pending = 'consumed' if direction and not boundary and self.pending != 'timeline' else ''
+            self.until = now + 4000
+            return True
+        if changed or boundary:
+            self.pending = 'title' if changed else 'timeline'
+            self.until = now + 4000
+        return False
+
+
 class MediaHost(QObject):
     changed = Signal()
     shortcutsChanged = Signal()
@@ -130,7 +178,7 @@ class MediaHost(QObject):
     coverReady = Signal(str)
     profiles = Signal("QVariantMap")
     feedback = Signal(str)
-    state = Property("QVariantMap", lambda s: s.data, notify=changed)
+    state = Property("QVariantMap", lambda s: s.data | s.transition, notify=changed)
     revision = -2
     compactChanged = Signal()
     compact = Property("QVariantMap", lambda s: s.card, notify=compactChanged)
@@ -147,7 +195,9 @@ class MediaHost(QObject):
         self.key = Shortcut(self)
         self.errors = {}
         self.card = {}
+        self.transition = {}
         self.confirmed = None
+        self.track_change = TrackChange()
         self.skip = None
         self.reduced = False
         self.system_motion()
@@ -171,6 +221,12 @@ class MediaHost(QObject):
         self.toast = p.window.findChild(QQuickWindow,"mediaToast")
         self.player = p.window.findChild(QQuickWindow,"mediaPlayer")
         self.player.retired.connect(self.restore)
+        self.osd = p.window.findChild(QQuickWindow,"mediaVolumeOSD")
+        self.output = OutputMonitor(self)
+        self.output.changed.connect(self.volume_changed)
+        p.preferencesChanged.connect(self.volume_settings)
+        self.osd.screenChanged.connect(self.layout)
+        self.volume_settings()
         p.app.installNativeEventFilter(self.key)
         for field in ACTIONS:
             try:
@@ -292,7 +348,11 @@ class MediaHost(QObject):
         if self.data == data and self.confirmed is not None:
             return
         self.data = data
+        self.transition = {}
+        self._presentation(data)
         self.changed.emit()
+
+    def _presentation(self, data):
         if not self.allowed():
             self.suppress()
         source = data.get("source")
@@ -302,7 +362,8 @@ class MediaHost(QObject):
         old = self.confirmed
         self.confirmed = data
         same = old and source and old.get("source") == source
-        if not same:
+        if not same or status not in ("PLAYING", "PAUSED"):
+            self.track_change = TrackChange()
             self.skip = None
         if not source or status not in ("PLAYING", "PAUSED"):
             self.suppress()
@@ -320,22 +381,21 @@ class MediaHost(QObject):
         point = min(duration, position + (max(0, age)*rate if playing else 0)) if valid else None
         reason, direction = "", 0
         if same:
-            # A token also rotates on mixer changes. A title edit alone is
-            # ambiguous without a transport command or a new timeline boundary.
-            changed = any(old.get(k) != data.get(k) for k in ("title", "artist"))
+            # A token can also rotate when only the mixer changes.
             if self.skip:
                 ticket, origin, rev, expiry, sign = self.skip
                 if now > expiry or old.get("token") != origin:
                     self.skip = None
-                elif changed and revision > rev and data.get("token") != origin:
+                elif self.revision > rev and data.get("token") != origin:
                     direction = sign
                     self.skip = None
-            boundary = (valid and stamp > (old.get("stamp") or 0)
-                        and (duration != old.get("duration")
-                             or (position <= 3000 and (old.get("position") or 0) > position + 750)))
+        track_changed = self.track_change.observe(data, now, valid, direction)
+        if not track_changed:
+            direction = 0
+        if same:
             if old.get("status") in ("STOPPED", "CLOSED", "OPENED"):
                 reason = "start" if playing else ""
-            elif changed and (direction or boundary):
+            elif track_changed:
                 reason = "track"
             elif playing != bool(old.get("playing")):
                 reason = "resume" if playing else "pause"
@@ -346,6 +406,7 @@ class MediaHost(QObject):
             self.suppress()
             return
 
+        self.transition = dict(reason=reason, direction=direction)
         # Do not publish a new animation target for mixer or revision noise.
         card = {k: data.get(k) for k in ("source", "title", "artist", "cover", "tones",
                                          "duration", "position", "stamp", "rate", "playing")}
@@ -434,6 +495,42 @@ class MediaHost(QObject):
                 pass
         self.player.hide()
 
+    def volume_settings(self):
+        enabled = self.panel.prefs.mediaVolumeOSD and not self.panel.closed
+        self.output.enable(enabled and self.panel.app.platformName() == "windows")
+        if not enabled or self.panel.prefs.dnd:
+            self.osd.hide()
+
+    @Slot(int, bool)
+    def volume_changed(self, level, muted):
+        prefs = self.panel.prefs
+        if self.panel.closed or not prefs.mediaVolumeOSD or prefs.dnd:
+            return
+        self.place_volume()
+        self.osd.present(level, muted)
+
+    def media_screen(self):
+        panel = self.panel
+        preferred = next((s for s,k in panel.display_keys.items() if k == panel.prefs.mediaScreen and k), None)
+        return preferred or foreground_screen(panel.app) or panel.app.primaryScreen()
+
+    def place_volume(self):
+        screen = self.media_screen()
+        if not screen:
+            return
+        area = self.panel.work_rect(screen)
+        scale = min(self.panel.prefs.scale / 100, area.width()/272, area.height()/65)
+        size = QSize(round(272*scale), round(65*scale))
+        x = area.x() + (area.width()-size.width())//2
+        y = max(area.top(), area.bottom()+1-size.height()-round(32*scale))
+        for window in (self.toast, self.player, *self.neighbors):
+            if window.isVisible() and window.screen() == screen and window.geometry().intersects(
+                    QRect(x,y,size.width(),size.height())):
+                y = max(area.top(), window.y()-size.height()-8)
+        if self.osd.screen() != screen:
+            self.osd.setScreen(screen)
+        self.osd.setGeometry(x,y,size.width(),size.height())
+
     def layout(self, *_):
         if self.panel.closed:
             return
@@ -442,11 +539,12 @@ class MediaHost(QObject):
         for window in (self.toast, self.player):
             if window.isVisible():
                 self.place(window, window is self.player)
+        if self.osd.isVisible():
+            self.place_volume()
 
     def place(self, window, expanded):
         panel, prefs = self.panel, self.panel.prefs
-        screen = next((s for s,k in panel.display_keys.items() if k == prefs.mediaScreen and k), None)
-        screen = screen or foreground_screen(panel.app) or panel.app.primaryScreen()
+        screen = self.media_screen()
         if not screen:
             return
         area = panel.work_rect(screen)
@@ -475,5 +573,7 @@ class MediaHost(QObject):
 
     def close(self):
         self.toast.hide()
+        self.osd.hide()
+        self.output.close()
         self.panel.app.removeNativeEventFilter(self.key)
         self.key.close()

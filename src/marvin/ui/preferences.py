@@ -22,6 +22,7 @@ class Preferences(Model):
     mediaOpacity: int = Field(92, ge=85, le=100)
     mediaSeconds: Literal[0, 3, 5, 8, 10] = 5
     mediaMotion: bool = True
+    mediaVolumeOSD: bool = True
     mediaGames: bool = True
     mediaPalette: Literal[0, 1, 2] = 0
     mediaScreen: str = Field("", max_length=256)

@@ -3,10 +3,8 @@ import QtQuick.Controls.Basic
 import "media.js" as M
 import "."
 
-Item {
+MediaPlayback {
     id:player
-    objectName:"mediaSurface"
-    required property var session
     property bool demo:false
     property real inset:0
     property real headerEdge:0
@@ -42,30 +40,41 @@ Item {
     }
     property bool expanded:false
     property var recent:[]
-    readonly property bool page:!expanded
-    readonly property bool motion:panel.preferences.animations && panel.preferences.mediaMotion
-    readonly property bool active: visible && !!Window.window?.visible && Window.window.visibility!==Window.Minimized
+    page:!expanded
     readonly property bool live:!!session.source
     readonly property string track:session.title || (live?"Без названия":"Нет активной медиасессии")
     readonly property bool playing:!!session.playing
     readonly property real u:page?(shortPage?.60:.66):.51
-    readonly property color ink:scene.accent
     readonly property string reason:"Плеер не поддерживает это действие"
     readonly property string mixer:session.volumeReason || "Не удалось однозначно определить аудиосессию приложения"
     readonly property string bindingKey:(session.source||"")+"/"+(session.token||"")
-    property double now:Date.now()
-    readonly property var point:session.position==null?null:Math.min(session.duration||Infinity,session.position+
-        (playing && session.stamp?Math.max(0,now-session.stamp)*(session.rate||1):0))
     function can(k){return (session.caps||[]).includes(k)}
     function command(k,value){ if(!demo)panel.media.send(k,{value:value||0}) }
-    onSessionChanged:now=Date.now()
-    Timer { interval:250;repeat:true;running:player.active && player.playing && !!player.session.stamp && player.session.position!=null;onTriggered:player.now=Date.now() }
-    MediaScene { id:scene;anchors.fill:parent;opacity:player.page?1:panel.preferences.mediaOpacity/100;tones:player.session.tones || {};player:player.expanded }
-    MediaCover {
-        id:art;visible:player.live;cover:player.session.cover||""
-        objectName:"mediaArtwork";width:player.page?player.artSize:302
-        x:player.page?(player.stacked?(parent.width-width)/2:player.inset):28
-        y:player.page?player.contentTop+(player.stacked?0:Math.max(0,(info.height-height)/2)):22
+    artRect:Qt.rect(page?(stacked?(width-artSize)/2:inset):28,
+                    page?contentTop+(stacked?0:Math.max(0,(info.height-artSize)/2)):22,
+                    page?artSize:302,page?artSize:302)
+    textRect:Qt.rect(info.x,info.y,info.width,191*u)
+    titles:Component {
+        Item {
+            readonly property var trackData:parent?.trackData||{}
+            MediaText {
+                id:title;objectName:"mediaTrackTitle"
+                width:parent.width;height:87*player.u;px:74*player.u
+                strong:true;font.letterSpacing:3*player.u;font.capitalization:Font.AllUppercase
+                text:parent.trackData.title||"Без названия";fontSizeMode:Text.Fit;minimumPixelSize:player.page?19:16
+                maximumLineCount:2;wrapMode:Text.Wrap
+            }
+            MediaText {
+                y:90*player.u;px:40*player.u;width:parent.width
+                height:49*player.u;fontSizeMode:Text.Fit;minimumPixelSize:player.page?15:12
+                text:parent.trackData.artist||""
+            }
+            MediaText {
+                objectName:"mediaAlbum";y:140*player.u;px:31*player.u;color:player.ink;width:parent.width
+                height:48*player.u;fontSizeMode:Text.Fit;minimumPixelSize:player.page?14:12
+                text:parent.trackData.album||""
+            }
+        }
     }
     MediaBrand { visible:player.expanded;x:350;y:32;px:13 }
     MediaSource {
@@ -80,28 +89,11 @@ Item {
     }
     Item {
         id:info;objectName:"mediaControls";visible:player.live
-        readonly property real slotWidth:player.stacked?player.room:player.room-art.width-player.inset
+        readonly property real slotWidth:player.stacked?player.room:player.room-player.artRect.width-player.inset
         width:player.page?Math.min(820,slotWidth):433
         height:player.page?450*player.u:250
         x:player.page?parent.width-player.inset-(slotWidth+width)/2:351
-        y:player.page?player.contentTop+(player.stacked?art.height+20:Math.max(0,(art.height-height)/2)):65
-        MediaText {
-            id:title;objectName:"mediaTrackTitle"
-            width:parent.width;height:87*player.u;px:74*player.u
-            strong:true;font.letterSpacing:3*player.u;font.capitalization:Font.AllUppercase
-            text:player.track;fontSizeMode:Text.Fit;minimumPixelSize:player.page?19:16
-            maximumLineCount:2;wrapMode:Text.Wrap
-        }
-        MediaText {
-            y:90*player.u;px:40*player.u;width:parent.width
-            height:49*player.u;fontSizeMode:Text.Fit;minimumPixelSize:player.page?15:12
-            text:player.session.artist||""
-        }
-        MediaText {
-            objectName:"mediaAlbum";y:140*player.u;px:31*player.u;color:player.ink;width:parent.width
-            height:48*player.u;fontSizeMode:Text.Fit;minimumPixelSize:player.page?14:12
-            text:player.session.album||""
-        }
+        y:player.page?player.contentTop+(player.stacked?player.artRect.height+20:Math.max(0,(player.artRect.height-height)/2)):65
         MouseArea {
             id:metadata;objectName:"openTrackInfo"
             visible:!player.demo;width:parent.width;height:191*player.u
@@ -116,13 +108,20 @@ Item {
         MediaScale {
             id:seek;bindingKey:player.bindingKey;objectName:"mediaSeek";width:parent.width;y:205*player.u;height:42*player.u
             line:9*player.u;accent:player.ink
-            visible:!!player.session.duration && player.point!=null
-            value:visible?Math.min(1,player.point/player.session.duration):0
+            visible:player.fraction>=0
+            value:player.fraction
+            wave:true
+            MediaWave {
+                anchors.fill:parent
+                playback:player
+                progress:seek.shown
+                preview:seek.preview
+            }
             reason:player.can("seek")?"":player.reason
             onSetValue:f=>player.command("seek",100*f)
         }
-        MediaText { objectName:"mediaClock";y:243*player.u;px:22*player.u;text:M.clock(player.point);font.features:{"tnum":1} }
-        MediaText { y:243*player.u;px:22*player.u;anchors.right:parent.right;text:M.clock(player.session.duration);font.features:{"tnum":1} }
+        MediaText { objectName:"mediaClock";y:243*player.u;px:22*player.u;text:M.clock(seek.preview?seek.shown*player.session.duration:player.point<0?null:player.point);font.features:{"tnum":1} }
+        MediaText { objectName:"mediaDuration";y:243*player.u;px:22*player.u;anchors.right:parent.right;text:M.clock(player.session.duration);font.features:{"tnum":1} }
         MediaText { visible:!seek.visible;y:211*player.u;px:23*player.u;text:"Позиция недоступна";color:Theme.muted }
         Row {
             anchors.horizontalCenter:parent.horizontalCenter;y:285*player.u

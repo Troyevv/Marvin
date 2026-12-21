@@ -85,6 +85,10 @@ Item {
         }
         RowTitle { glyph:"timer";label:"Время показа";Select { field:"mediaSeconds";values:[0,3,5,8,10];labels:values.map(v=>v?v+" с":"Выкл.") } }
         RowTitle { height:38;glyph:"pulse";label:"Анимации";Toggle { hint:parent.label;checkedState:s.prefs.mediaMotion;onClicked:panel.preference("mediaMotion",!checkedState) } }
+        RowTitle {
+            height:38;glyph:"media-volume";label:"Громкость Windows"
+            Toggle { objectName:"volumeOsdToggle";hint:"Индикатор громкости Windows";checkedState:s.prefs.mediaVolumeOSD;onClicked:panel.preference("mediaVolumeOSD",!checkedState) }
+        }
         RowTitle { height:38;glyph:"media-games";label:"Показывать в играх";Toggle { hint:parent.label;checkedState:s.prefs.mediaGames;onClicked:panel.preference("mediaGames",!checkedState) } }
         Rectangle { width:s.listWidth;height:1;color:"#507997af" }
         MediaText { height:52;px:24;strong:true;text:"История" }

@@ -24,6 +24,181 @@ from control_center_capture import close_panel, loaded_page
 
 
 class MediaUI(unittest.TestCase):
+    def test_wave_seek_and_system_volume(self):
+        if __name__ != "__main__":
+            subprocess.run([sys.executable, __file__, "MediaUI.test_wave_seek_and_system_volume"],
+                           check=True, env=dict(os.environ,QT_QPA_PLATFORM="offscreen",QT_QUICK_BACKEND="software"))
+            return
+        import ctypes as c
+        from marvin.ui.volume import EndpointCallback, VolumeNotification, OutputMonitor
+        from control_center_capture import visual_item
+
+        app = QApplication.instance() or QApplication([])
+        profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        request = self.enterContext(patch.object(RuntimePanel,"request"))
+        self.enterContext(patch.object(OutputMonitor,"enable"))
+        panel = RuntimePanel(Mock(),LocalAccess(),profile,Mock(),Mock(),"a"*64)
+        self.addCleanup(close_panel, panel)
+        panel.timer.stop()
+        panel.preference("animations", True)
+        panel.preference("mediaMotion", True)
+        panel.preference("mediaSeconds", 0)
+        host = panel.media
+        w = panel.window
+        w.setProperty("firstExposure", False)
+        w.setProperty("booting", False)
+        w.showNormal()
+        w.resize(1268, 924)
+        self.assertTrue(QTest.qWaitForWindowExposed(w))
+
+        def update(playing=False, title="Low Tide", position=37000, **kw):
+            host.accept(dict(source="player", title=title, token=title, artist="Artist", playing=playing,
+                             status="PLAYING" if playing else "PAUSED", revision=host.revision+1,
+                             stamp=round(time.time()*1000), position=position, duration=100000,
+                             caps=["play","pause","seek"], cover="demo") | kw)
+
+        update()
+        w.go("media","",0)
+        loaded_page(w, "MediaPage.qml", "mediaPage")
+        for window in (w, host.player):
+            if window is host.player:
+                w.hide()
+                host.show(True,False)
+                self.assertTrue(QTest.qWaitForWindowExposed(window))
+            QTest.qWait(450)
+            wave = visual_item(window,"mediaWave")
+            seek = visual_item(window,"mediaSeek")
+            clock = visual_item(window,"mediaClock")
+            self.assertEqual(clock.property("text"),"0:37")
+            self.assertEqual(visual_item(window,"mediaDuration").property("text"),"1:40")
+            self.assertAlmostEqual(wave.property("progress"),.37)
+            def point(fraction):
+                return seek.mapToScene(QPointF(seek.width()*fraction,seek.height()/2)).toPoint()
+            request.reset_mock()
+            QTest.mousePress(window,Qt.LeftButton,Qt.NoModifier,point(.2))
+            QTest.mouseMove(window,point(.74),20)
+            QTest.qWait(50)
+            self.assertTrue(seek.property("dragging"))
+            self.assertAlmostEqual(wave.property("progress"),.74,delta=.01)
+            self.assertIn(clock.property("text"),("1:13","1:14"))
+            QTest.mouseRelease(window,Qt.LeftButton,Qt.NoModifier,point(.74))
+            calls = [c.args[1] for c in request.call_args_list if c.args and c.args[0]=="media" and c.args[1]["action"]=="seek"]
+            self.assertEqual(len(calls),1)
+            self.assertAlmostEqual(calls[0]["value"],74,delta=1)
+            update(position=74000)
+            self.assertFalse(seek.property("preview"))
+            QTest.keyClick(window,Qt.Key_Right)
+            self.assertAlmostEqual(seek.property("shown"),.765,delta=.005)
+            update(position=76500)
+            QTest.mousePress(window,Qt.LeftButton,Qt.NoModifier,point(.6))
+            update(True,"Second",0)
+            request.reset_mock()
+            QTest.mouseRelease(window,Qt.LeftButton,Qt.NoModifier,point(.9))
+            self.assertFalse(any(c.args and c.args[0]=="media" and c.args[1]["action"]=="seek"
+                                 for c in request.call_args_list))
+            update(False,"Second",12000)
+            QTest.qWait(550)
+            surface = visual_item(window,"mediaSurface")
+            self.assertFalse(surface.property("moving"))
+            update(True,"Second",12000)
+            self.assertAlmostEqual(wave.property("progress"),.12,delta=.01)
+            if not host.reduced:
+                self.assertIsNotNone(surface.property("wake"))
+            update(False, caps=[])
+            self.assertTrue(seek.property("reason"))
+            update(position=None)
+            self.assertFalse(seek.isVisible())
+            self.assertEqual(clock.property("text"),"—")
+            update()
+        host.restore()
+        osd = host.osd
+        self.assertTrue(osd.flags() & Qt.WindowDoesNotAcceptFocus)
+        self.assertTrue(osd.flags() & Qt.WindowTransparentForInput)
+        frames, shows = [], []
+        osd.frameSwapped.connect(lambda:frames.append(1))
+        osd.visibleChanged.connect(lambda *_:shows.append(osd.isVisible()))
+        token = host.output.stop = threading.Event()
+        callback = EndpointCallback(lambda level, mute: host.output.received.emit(token,level,mute))
+        def level(value, mute=False):
+            data = VolumeNotification(level=value,muted=mute)
+            self.assertEqual(callback.methods[3](callback.pointer,c.pointer(data)),0)
+        level(.36)
+        self.assertTrue(QTest.qWaitForWindowExposed(osd))
+        QTest.qWait(350)
+        face = osd.findChild(QObject,"volumeFace")
+        self.assertIsNotNone(face)
+        self.assertEqual(osd.property("level"),36)
+        area=panel.work_rect(osd.screen())
+        self.assertAlmostEqual(osd.geometry().center().x(),area.center().x(),delta=1)
+        self.assertTrue(area.contains(osd.geometry()))
+        level(.52)
+        level(.45)
+        level(.45,True)
+        self.assertTrue(osd.property("muted"))
+        self.assertEqual(osd.property("level"),45)
+        self.assertEqual(osd.property("exposure"),1)
+        QTest.qWait(1250)
+        level(.45,True)  # duplicates must not extend the deadline
+        self.assertIs(osd.findChild(QObject,"volumeFace"),face)
+        self.assertEqual(shows,[True])
+        QTest.qWait(650)
+        self.assertFalse(osd.isVisible())
+        self.assertIsNone(osd.findChild(QObject,"volumeFace"))
+        count = len(frames)
+        QTest.qWait(300)
+        self.assertEqual(count,len(frames))
+        level(.45)
+        self.assertTrue(osd.isVisible())
+        panel.preference("mediaVolumeOSD",False)
+        self.assertFalse(osd.isVisible())
+        level(.92)
+        self.assertFalse(osd.isVisible())
+        panel.preference("mediaVolumeOSD",True)
+        host.output.stop = None
+        level(.12)  # stale endpoint callback
+        self.assertFalse(osd.isVisible())
+
+    def test_external_track_event_order(self):
+        from marvin.ui.media import TrackChange
+
+        # A Windows player can update its timeline before MediaProperties,
+        # or vice versa. A new media title need not advance the timeline stamp.
+        def sample(title, position, duration=210000, stamp=1000, **extra):
+            return dict(title=title, artist="Band", duration=duration, position=position,
+                        stamp=stamp, playing=True) | extra
+
+        end = sample("A",209700)
+        reset = sample("A",0,230000,1300)
+        new = sample("B",0,230000,1300)
+        for observations in (
+            [end, reset, new],
+            [end, sample("B",209700), new],
+            [end, new],
+            [end, sample("A",0), sample("B",0)],
+            [end, sample("A",0,230000,1300),sample("A",320,230000,1620),sample("B",320,230000,1620)],
+            [end, sample("B",45000,220000,1400)],  # switched remotely partway through
+        ):
+            detector = TrackChange()
+            events = [detector.observe(s,i*240,True) for i,s in enumerate(observations)]
+            self.assertEqual(events,[False]*(len(events)-1)+[True])
+            final = observations[-1]
+            for i, patch_data in enumerate(({}, {"cover":"late"}, {"volume":22}, {"token":"device"},
+                                            {"album":"remaster"}, {"artist":"Band (edited)"})):
+                self.assertFalse(detector.observe(final | patch_data,2000+i*70,True))
+
+        detector = TrackChange()
+        self.assertFalse(detector.observe(end,0,True))
+        self.assertFalse(detector.observe(reset,10,True))  # seek only
+        self.assertFalse(detector.observe(new,5000,True))  # stale boundary
+        self.assertFalse(detector.observe(new | {"title":"Correction"},5010,True))
+        self.assertFalse(detector.observe(new | {"duration":220000},5011,False))
+
+        detector = TrackChange()
+        detector.observe(end,0,True)
+        self.assertTrue(detector.observe(end | {"title":"B"},10,True,1))
+        self.assertFalse(detector.observe(new,20,True))
+        self.assertFalse(detector.observe(new | {"artist":"Updated"},30,True))
+
     def test_settings_upgrade(self):
         prefs = Preferences.model_validate({"version":1,"assistant":"covas","screen":"Second"})
         from marvin.ui.flight_hotkey import parse_hotkey
@@ -66,6 +241,21 @@ class MediaUI(unittest.TestCase):
 
         update(True)  # attaching to an existing session
         self.assertFalse(toast.isVisible())
+        # Automatic Spotify transition, with two separate notifications.
+        # The second packet retains the timestamp of the position reset.
+        stamp = round(time.time()*1000)
+        update(True,position=0,duration=110000,stamp=stamp)
+        self.assertFalse(toast.isVisible())
+        update(True,"B",0,duration=110000,stamp=stamp)
+        self.assertTrue(QTest.qWaitForWindowExposed(toast))
+        self.assertEqual(events,["track"])
+        update(True,"B",20,duration=110000,stamp=stamp,cover="demo")
+        self.assertEqual(events,["track"])
+        update(True,"A",37000,duration=100000,stamp=stamp)
+        self.assertEqual(events,["track","track"])
+        self.assertEqual(visibility,[True])
+        host.show.reset_mock()
+        events.clear()
         update(False)
         self.assertTrue(QTest.qWaitForWindowExposed(toast))
         card = toast.findChild(QObject, "mediaSurface")

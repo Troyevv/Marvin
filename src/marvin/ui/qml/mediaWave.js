@@ -62,11 +62,13 @@ function gradient(ctx,ink,colors){
   for(const stop of colors)linear.addColorStop(stop[0],tint(ink,stop[1],stop[2]));
   return linear;
 }
-function drawMeter(ctx,f,phase,energy,ink,flare){
+function drawMeter(ctx,f,phase,energy,ink,flare,sx,inset,sy,amplitude,glow){
   ctx.reset();
   const height=ribbon.height, left=ribbon.left, right=ribbon.right;
 
   if(f<0)return;
+  ctx.translate(inset-left*sx,sy*13.5*(1-amplitude));
+  ctx.scale(sx,sy*amplitude);
   const head=lerp(left,right,f);
   const full=samples(right,phase,energy*.64,flare,false);
   body(ctx,full);
@@ -85,7 +87,7 @@ function drawMeter(ctx,f,phase,energy,ink,flare){
     const center=wavePoint(glowX,phase,energy,flare).center;
     const spread=Math.min(25,flare.spread*1.27);
     const softness=ctx.createRadialGradient(glowX,center,0,glowX,center,spread);
-    const brightness=energy*flare.accent*flare.strength;
+    const brightness=energy*flare.accent*flare.strength*glow;
     softness.addColorStop(0,tint(ink,.38,.43*brightness));
     softness.addColorStop(.42,tint(ink,.16,.22*brightness));
     softness.addColorStop(1,tint(ink,.10,0));
@@ -95,9 +97,9 @@ function drawMeter(ctx,f,phase,energy,ink,flare){
   body(ctx,points);
   if(energy>.015){
     // Two faint strokes keep the halo local without a per-frame blur.
-    ctx.strokeStyle=tint(ink,.15,.032*energy);
+    ctx.strokeStyle=tint(ink,.15,.032*energy*glow);
     ctx.lineWidth=7;ctx.stroke();
-    ctx.strokeStyle=tint(ink,.15,.055*energy);
+    ctx.strokeStyle=tint(ink,.15,.055*energy*glow);
     ctx.lineWidth=3.5;ctx.stroke();
     ctx.fillStyle=tint(ink,-.22,.33*energy);
     ctx.fill();
