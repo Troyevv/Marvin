@@ -17,6 +17,15 @@ var private config string ExportSession;
 // Transient test request, cleared on every load. Never written to the ini.
 var private config int TestPauseConflict;
 
+// The stock militia is flagged as civilian. Generic ADVENT scoring excludes
+// civilian targets. Only the intervention roster uses these combatants.
+static event OnPostTemplatesCreated()
+{
+    class'GRCombat'.static.RegisterFighter('CivilianMilitia', 'GRFighter');
+    class'GRCombat'.static.RegisterFighter('CivilianMilitiaM2', 'GRFighterM2');
+    class'GRCombat'.static.RegisterFighter('CivilianMilitiaM3', 'GRFighterM3');
+}
+
 static function GRWarState FindWar()
 {
     return GRWarState(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'GRWarState', true));

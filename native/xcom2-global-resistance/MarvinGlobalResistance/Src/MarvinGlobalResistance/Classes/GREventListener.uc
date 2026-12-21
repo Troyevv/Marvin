@@ -16,6 +16,8 @@ static function array<X2DataTemplate> CreateTemplates()
     Tactical.RegisterInTactical = true;
     Tactical.AddCHEvent('PostMissionObjectivesSpawned', AlignInterventionMap, ELD_Immediate);
     Tactical.AddCHEvent('PostAliensSpawned', BindDeployment, ELD_Immediate);
+    Tactical.AddCHEvent('OnTacticalBeginPlay', class'GRCombat'.static.Engage, ELD_Immediate);
+    Tactical.AddCHEvent('OverrideEnemyFactionsAlertsOutsideVision', class'GRCombat'.static.AllowContact, ELD_Immediate);
     Tactical.AddCHEvent('OnDistributeTacticalGameEndXp', SettleDeployment, ELD_Immediate);
     Templates.AddItem(Tactical);
 

@@ -4,6 +4,7 @@ var int ConflictId;
 var int ResistanceCount;
 var int AdventCount;
 var bool bMagnetic;
+var bool MilitiaAttacks;
 var int WeaponLevel, ArmorLevel, EnemyLevel;
 
 static function SyncSites(XComGameState Pending, GRWarState War)
@@ -78,6 +79,7 @@ static function SyncSites(XComGameState Pending, GRWarState War)
 
 function Refresh(GRWarState.GRRegion Front, GRWarState War)
 {
+    MilitiaAttacks = Front.bResistanceInitiated;
     ResistanceCount = War.Ready(Front.Resistance.Id);
     AdventCount = War.Ready(Front.Advent.Id);
     WeaponLevel = class'GRFronts'.static.WeaponTier();
@@ -116,11 +118,15 @@ function bool CacheSelectedMissionData(int ForceLevel, int AlertLevel)
             SelectedMissionData.SelectedEncounters.Remove(i, 1);
             continue;
         }
+        // Keep the three lanes and the stock spawn search. Bring the attacker
+        // towards the defender's line, without moving the XCOM insertion.
+        if (bAlly == MilitiaAttacks)
+            Entry.EncounterSpawnInfo.EncounterZoneOffsetAlongLOP += bAlly ? -3.0 : 3.0;
         Entry.EncounterSpawnInfo.MaxGroupSize = Count;
         Entry.EncounterSpawnInfo.SelectedCharacterTemplateNames.Length = Count;
         for (j = 0; j < Count; ++j)
             Entry.EncounterSpawnInfo.SelectedCharacterTemplateNames[j] =
-                bAlly ? (WeaponLevel==2 ? 'CivilianMilitiaM3' : (bMagnetic ? 'CivilianMilitiaM2' : 'CivilianMilitia')) :
+                bAlly ? class'GRCombat'.static.Fighter(WeaponLevel) :
                 (EnemyLevel==2 ? 'AdvTrooperM3' : (EnemyLevel==1 ? 'AdvTrooperM2' : 'AdvTrooperM1'));
         SelectedMissionData.SelectedEncounters[i] = Entry;
     }

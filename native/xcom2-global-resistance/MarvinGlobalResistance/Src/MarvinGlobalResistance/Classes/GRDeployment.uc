@@ -63,10 +63,9 @@ function bool BindUnit(XComGameState StartState, XComGameState_Unit Unit, bool b
         return false;
     Weapon = Unit.GetItemInSlot(eInvSlot_PrimaryWeapon, StartState);
     ExpectedWeapon = bAlly ? class'GRWarRules'.static.ResistanceWeapon(bMagnetic) : 'AdvTrooperM1_WPN';
-    ExpectedTemplate = bAlly ? (bMagnetic ? 'CivilianMilitiaM2' : 'CivilianMilitia') : 'AdvTrooperM1';
+    ExpectedTemplate = bAlly ? class'GRCombat'.static.Fighter(WeaponLevel) : 'AdvTrooperM1';
     if(bAlly && WeaponLevel==2)
     {
-        ExpectedTemplate='CivilianMilitiaM3';
         ExpectedWeapon='MilitiaRifle_BM';
     }
     if(!bAlly && EnemyLevel>0)
@@ -139,6 +138,15 @@ function Bind(XComGameState StartState)
         }
     }
     bBound = bValid && Count == Slots.Length && Count > 0;
+    if (bBound)
+    {
+        foreach StartState.IterateByClassType(class'XComGameState_AIGroup', Group)
+        {
+            if ((Group.TeamName == eTeam_Resistance && Group.EncounterID == 'GRMilitia') ||
+                (Group.TeamName == eTeam_Alien && Group.EncounterID == 'GRAdvent'))
+                Group.bProcessedScamper = true;
+        }
+    }
     CHReleaseLog("MARVIN_GR_BOUND " $ ConflictId @ Count @ Slots.Length @ int(bBound), 'MarvinGlobalResistance');
 }
 
