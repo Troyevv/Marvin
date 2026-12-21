@@ -67,3 +67,48 @@ static function Run()
 
     CHReleaseLog("MARVIN_GR_TEST_RULES " $ (bPassed ? "PASS" : "FAIL"), 'MarvinGlobalResistance');
 }
+
+// Optional evidence for native acceptance only. Never change the game state,
+// publish personal details, or add fields to the Marvin protocol.
+static function TraceStrategy(GRWarState War)
+{
+    local XComGameState_HeadquartersAlien Aliens;
+    local XComGameState_HeadquartersXCom HQ;
+    local XComGameState_AdventChosen Chosen;
+    local XComGameState_MissionSite Mission;
+    local XComGameState_Tech Research;
+    local GRWarState.GRMember Member;
+    local TDateTime Now;
+    local string Members, Summary;
+
+    HQ = `XCOMHQ;
+    Aliens = XComGameState_HeadquartersAlien(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersAlien', true));
+    if (HQ == none || Aliens == none)
+        return;
+
+    Now = class'XComGameState_GeoscapeEntity'.static.GetCurrentTime();
+    Research = HQ.GetCurrentResearchTech();
+    Summary = "MARVIN_GR_AUDIT " $ War.Step @ "minute=" $
+        (class'X2StrategyGameRulesetDataStructures'.static.GetHour(Now) * 60 +
+        class'X2StrategyGameRulesetDataStructures'.static.GetMinute(Now));
+    Summary $= " due=" $ class'X2StrategyGameRulesetDataStructures'.static.DifferenceInMinutes(War.NextStepTime, Now);
+    Summary $= " force=" $ Aliens.GetForceLevel() @ "doom=" $ Aliens.GetCurrentDoom() @ "chosen=" $ int(Aliens.bChosenActive);
+    Summary $= " supplies=" $ HQ.GetSupplies() @ "intel=" $ HQ.GetIntel() @ "crew=" $ HQ.Crew.Length;
+    Summary $= " techs=" $ HQ.TechsResearched.Length @ "project=" $ (Research == none ? "none" : string(Research.GetMyTemplateName()));
+    Summary $= " story=" $ int(class'XComGameState_HeadquartersXCom'.static.IsObjectiveCompleted('XP0_M1_LostAndAbandonedComplete'));
+    foreach `XCOMHISTORY.IterateByClassType(class'XComGameState_AdventChosen', Chosen)
+        Summary $= " C=" $ Chosen.ObjectID $ "/" $ int(Chosen.bMetXCom) $ "/" $ int(Chosen.bDefeated) $ "/" $ Chosen.KnowledgeScore;
+    CHReleaseLog(Summary, 'MarvinGlobalResistance');
+
+    foreach `XCOMHISTORY.IterateByClassType(class'XComGameState_MissionSite', Mission)
+    {
+        if (Mission.Available)
+            CHReleaseLog("MARVIN_GR_MAP " $ War.Step @ Mission.ObjectID @ string(Mission.Source) @ Mission.Rewards.Length @ Mission.Doom, 'MarvinGlobalResistance');
+    }
+    foreach War.Roster(Member)
+    {
+        if (Member.bIdentified || Member.Wounds > 0)
+            Members $= " " $ Member.Formation $ "/" $ Member.Serial $ "/" $ Member.Wounds $ "/" $ Member.Experience $ "/" $ int(Member.bIdentified);
+    }
+    CHReleaseLog("MARVIN_GR_ROSTER " $ War.Step $ Members, 'MarvinGlobalResistance');
+}

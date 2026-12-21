@@ -7,6 +7,7 @@ const StepHours = 6;
 const MaxStepsPerUpdate = 4;
 
 var config bool bExportToGameLog;
+var config bool bTraceAcceptance;
 // Mutable class default for this runtime only. Reset on campaign start and load. Never call SaveConfig.
 var private config string ExportSession;
 
@@ -186,6 +187,8 @@ static function Publish()
     if (default.ExportSession == "")
         default.ExportSession = `FXSLIVE.GetGUID();
 
+    if (default.bTraceAcceptance)
+        class'GRWarTests'.static.TraceStrategy(War);
     bMagnetic = MagneticResearch() != none;
     Message = "{\"version\":1,\"campaign\":\"" $ War.CampaignKey $
         "\",\"session\":\"" $ default.ExportSession $ "\",\"step\":" $ War.Step $

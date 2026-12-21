@@ -76,6 +76,13 @@ function bool BindUnit(XComGameState StartState, XComGameState_Unit Unit, bool b
             Unit.SetTAppearance(Member.Appearance);
             Unit.SetCharacterName(Member.FirstName, Member.LastName, "");
         }
+        if (bAlly && class'X2DownloadableContentInfo_MarvinGlobalResistance'.default.bTraceAcceptance)
+        {
+            CHReleaseLog("MARVIN_GR_IDENTITY " $ ConflictId @ Member.Formation @ Member.Serial @
+                Member.Wounds @ Member.Experience @ int(Member.bIdentified) @
+                int(Member.bIdentified && Member.Appearance == Unit.kAppearance &&
+                    Member.FirstName == Unit.GetFirstName() && Member.LastName == Unit.GetLastName()), 'MarvinGlobalResistance');
+        }
         // M2 also doubles default HP. Magnetic research grants a rifle only.
         if (bAlly && bMagnetic)
         {
