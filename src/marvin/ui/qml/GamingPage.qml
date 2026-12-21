@@ -22,6 +22,12 @@ ColumnLayout {
     property int currentPage: 0
     property int record: -1
     property string gameId: ""
+    readonly property bool x4: gameId === "x4"
+    property bool browse: false
+    readonly property bool catalogue: !x4 || browse
+    property string pickKind: ""
+    property string pickQuery: ""
+    property int pickPage: 0
     property string sourceId: ""
     property string viewId: ""
     property string pinned: ""
@@ -99,6 +105,11 @@ ColumnLayout {
     }
     function refresh() {
         if (!shown || !allowed) return
+        if (x4 && tab !== 1) {
+            issue("read", {catalog_revision:catalogRevision, tab:tab, page:pickPage, search:pickQuery,
+                           condition:pickKind ? {picker:pickKind} : null})
+            return
+        }
         issue("read", {catalog_revision:catalogRevision, tab:tab, view_id:viewId, page:currentPage, search:search.text,
                        snapshot_id:tab === 1 ? pinned : "", condition:filterBy})
     }
@@ -111,6 +122,9 @@ ColumnLayout {
     }
     function selectGame(key, sid) {
         if (ticket && action !== "read") return
+        browse = false
+        pickKind = pickQuery = ""
+        pickPage = 0
         gameId = key
         sourceId = sid || ""
         dataSet = {}
@@ -120,11 +134,15 @@ ColumnLayout {
         resetRows()
         refresh()
     }
+    function scrollToTop() { shell.briefingScroll.contentY = 0 }
     function switchTab(index) {
+        if (x4) scrollToTop()
         if (index === 1 && tab !== 1) {
             pinned = ""
             currentPage = 0
         }
+        pickKind = pickQuery = ""
+        pickPage = 0
         tab = index
         record = -1
         confirming = false
@@ -198,6 +216,8 @@ ColumnLayout {
                 }
                 return
             }
+            if (page.action === "x4_install") page.tab = 2
+            if (page.action === "x4_focus") page.pickKind = ""
             if (page.action === "connect") {
                 page.addingStream = false
                 page.expandedStream = result.source_id
@@ -227,6 +247,9 @@ ColumnLayout {
         Layout.fillWidth: true
         Action { text: "Модули"; glyph:"caret-left"; variant:"link"; onClicked: shell.go("modules","") }
         Note { text: "/    Gaming" }
+        Action { visible: page.x4 && !page.assistantOpen; variant:"link"
+            text:page.browse ? "Свернуть каталог" : "Сменить игру"
+            onClicked:page.browse = !page.browse }
         Action {
             visible: !page.running
             text: page.mod.paused ? "Продолжить" : "Включить модуль"
@@ -239,7 +262,7 @@ ColumnLayout {
         columns: page.narrow ? 1 : 2
         RowLayout {
             Tile { glyph: page.mod.icon || "gaming"; implicitWidth: 34; implicitHeight: 34 }
-            Title { text: "Marvin Gaming"; size: page.narrow ? 20 : 25 }
+            Title { text: page.x4 && !page.assistantOpen ? "X4: Foundations" : "Marvin Gaming"; size: page.narrow ? 20 : 25 }
         }
         MarvinButton {
             objectName: "openAssistantSettings"
@@ -259,7 +282,7 @@ ColumnLayout {
         sourceComponent: Component { AssistantSettings {} }
     }
     Note {
-        visible: !page.assistantOpen && page.liveGames.length > 0
+        visible: !page.assistantOpen && page.catalogue && page.liveGames.length > 0
         text: "Запущено " + page.liveGames.length + " · " + page.liveGames.slice(0,5).map(g=>g.title).join(", ")
     }
     Box {
@@ -273,7 +296,7 @@ ColumnLayout {
         objectName: "gamingTabs"
         visible: !page.assistantOpen && page.allowed
         Layout.fillWidth: true
-        labels: ["Обзор","Данные","Источники"]
+        labels: page.x4 ? ["Обзор","Сохранения","Подключение"] : ["Обзор","Данные","Источники"]
         selected: page.tab
         tabHeight: 36
         onPick: index => page.switchTab(index)
@@ -289,7 +312,7 @@ ColumnLayout {
     Note { visible: !page.assistantOpen && !!page.dataSet.invalid_profiles; color: Theme.amber
         text: "Не удалось загрузить профили (" + (page.dataSet.invalid_profiles || 0) + "). Проверьте версию и формат." }
     GridLayout {
-        visible: !page.assistantOpen && page.allowed
+        visible: !page.assistantOpen && page.catalogue && page.allowed
         Layout.fillWidth: true
         columns: page.narrow ? 1 : 2
         columnSpacing: 12
@@ -326,12 +349,12 @@ ColumnLayout {
             Keys.onDownPressed: if (gameGrid.count) { gameGrid.currentIndex = 0; gameGrid.forceActiveFocus() }
         }
     }
-    Note { visible: !page.assistantOpen && page.allowed && !!page.catalogRevision && !gameGrid.count
+    Note { visible: !page.assistantOpen && page.catalogue && page.allowed && !!page.catalogRevision && !gameGrid.count
         text: gameSearch.text ? "Ничего не найдено. Измените запрос." : "Нет игр для отображения" }
     GridView {
         id: gameGrid
         objectName: "gamingCatalog"
-        visible: !page.assistantOpen && page.allowed && count > 0
+        visible: !page.assistantOpen && page.catalogue && page.allowed && count > 0
         Layout.fillWidth: true; Layout.minimumWidth: 0
         readonly property int columns: Math.max(1, Math.floor((width - 12) / 244))
         cellWidth: Math.floor((width - 12) / columns)
@@ -398,8 +421,12 @@ ColumnLayout {
         }
     }
     Note { visible: !page.assistantOpen && !!page.notice; text: page.notice; color: page.warning ? Theme.danger : Theme.green }
+    X4Center {
+        host: page
+        visible: page.allowed && !page.assistantOpen && page.x4 && page.tab !== 1 && !!page.dataSet.x4
+    }
     Box {
-        visible: !page.assistantOpen && !!page.game.game_id
+        visible: !page.assistantOpen && !!page.game.game_id && (!page.x4 || page.tab === 1)
         GridLayout {
             columns: page.narrow ? 1 : 2; Layout.fillWidth: true
             ColumnLayout {
@@ -492,7 +519,7 @@ ColumnLayout {
     }
     ColumnLayout {
         objectName: "gamingOverview"
-        visible: !page.assistantOpen && !!page.game.game_id && page.tab === 0
+        visible: !page.assistantOpen && !!page.game.game_id && !page.x4 && page.tab === 0
         Layout.fillWidth: true; spacing: 9
         RowLayout {
             Layout.fillWidth: true
@@ -678,86 +705,12 @@ ColumnLayout {
         onRejected: if (page.allowed) { page.warning = false; page.notice = "Выбор папки отменён." }
     }
     Box {
-        visible: !page.assistantOpen && page.tab === 2 && !!page.game.game_id
+        visible: !page.assistantOpen && page.tab === 2 && !page.x4 && !!page.game.game_id
         Title { text: "Источники"; size: 20 }
         SettingRow {
             Layout.fillWidth: true; title:"Обнаружение игры"; titleSize: 14; descriptionSize: 12
             description: page.gameStatus(page.game)
             Action { visible: page.supported; text:"Указать папку игры"; onClicked: page.chooseFolder(true) }
-        }
-        ColumnLayout {
-            id: x4
-            objectName: "gamingX4"
-            visible: page.gameId === "x4" && !!page.dataSet.x4
-            Layout.fillWidth: true
-            spacing: 9
-            property string confirm: ""
-            property string targetPath: ""
-            readonly property var info: page.dataSet.x4 || ({})
-            readonly property bool installed: !!info.root
-            readonly property string path: info.root || (info.paths?.length === 1 ? info.paths[0] : installations.currentText)
-            function plan(verb) { targetPath = path; confirm = verb }
-            onVisibleChanged: if (!visible) confirm = ""
-            Rule {}
-            RowLayout {
-                Layout.fillWidth: true
-                Tile { glyph:"gaming"; implicitWidth:30; implicitHeight:30 }
-                ColumnLayout {
-                    Layout.fillWidth:true; spacing:2
-                    Title { text:"X4 · Живые данные" + (x4.installed ? "  ·  "+x4.info.version : "") }
-                    Note { text:x4.info.status || ""; color: Theme.blue }
-                }
-            }
-            Note {
-                text:x4.info.testing ? "PR Testing · выберите отдельную установку или виртуальную машину и копию сохранения. Удалите мод до выхода из тестового профиля."
-                                     : "Тестовый комплект для Steam 9.00 Hotfix 1. До проверки в игре доступны только чтения."
-            }
-            Choice {
-                id: installations
-                visible: !x4.installed && model.length > 1
-                Layout.fillWidth:true; Layout.minimumWidth:0
-                model:x4.info.paths || []
-                currentIndex:-1
-                displayText:currentIndex < 0 ? "Выберите установку X4" : currentText
-            }
-            Note { text:x4.path || "Укажите папку с X4.exe кнопкой выше."; wrapMode:Text.WrapAnywhere }
-            Flow {
-                Layout.fillWidth:true; spacing:6; visible:!x4.confirm
-                Action { text:"Восстановить"; visible:!!x4.info.repair; onClicked:x4.plan("repair") }
-                Action { objectName:"x4Install"; selected:true; visible:!x4.info.repair && !!x4.path
-                    text:x4.installed ? "Обновить мод" : "Установить мод"; onClicked:x4.plan("install") }
-                Action { visible:x4.installed && !x4.info.repair; text:x4.info.enabled ? "Отключить мост" : "Включить мост"
-                    onClicked:page.issue(x4.info.enabled ? "x4_disable" : "x4_enable") }
-                Action { visible:!!x4.info.rollback && !x4.info.repair; text:"Откатить"; onClicked:x4.plan("rollback") }
-                Action { visible:x4.installed && !x4.info.repair; variant:"danger"; text:"Удалить мод"; onClicked:x4.plan("remove") }
-            }
-            ColumnLayout {
-                visible:!!x4.confirm; Layout.fillWidth:true
-                Title { text:({install:"Установить комплект 1.0.0-rc1 и включить сбор?", rollback:"Вернуть предыдущую версию?",
-                        remove:"Удалить мод, DLL и историю подключения?", repair:"Завершить восстановление?"})[x4.confirm] || "" }
-                Note { text:"Закройте X4. Изменятся только extensions/marvin_x4 и MarvinX4.dll рядом с X4.exe. Сохраните резервную копию игры. Возможна отметка modified. Удаление её не снимает." }
-                Note { text:"Для загрузки DLL требуется выключенный Protected UI Mode. Эта настройка влияет на все моды. Marvin не меняет её. С включённой защитой используйте сохранения." }
-                Flow {
-                    Layout.fillWidth:true; spacing:6
-                    Action { text:"Подтвердить"; selected:true; enabled:x4.targetPath === x4.path
-                        onClicked:{ page.issue("x4_"+x4.confirm, {folder:x4.targetPath}); x4.confirm="" } }
-                    Action { text:"Отмена"; onClicked:x4.confirm="" }
-                }
-            }
-            ColumnLayout {
-                Layout.fillWidth:true; visible:x4.installed && !x4.info.repair
-                Note { text:"Для ChatGPT раскройте нужные потоки ниже и включите выдачу через MCP. Для приказов нужны «Управление», разрешение Operations и локальное решение. Рыночные сделки закрыты до проверки цены." }
-                Note { text:"В фокусе до двух кораблей и двух станций. Укажите игровые числовые ID через запятую. Первым укажите перевозчика. Пустое поле оставляет автоматический выбор." }
-                GridLayout {
-                    Layout.fillWidth:true; columns:page.narrow ? 1 : 2
-                    Entry { id:ships; Layout.fillWidth:true; Layout.minimumWidth:0; placeholderText:"Корабли"; Accessible.name:placeholderText; text:(x4.info.focus?.ships || []).join(",") }
-                    Entry { id:stations; Layout.fillWidth:true; Layout.minimumWidth:0; placeholderText:"Станции"; Accessible.name:placeholderText; text:(x4.info.focus?.stations || []).join(",") }
-                    Entry { id:ware; Layout.fillWidth:true; Layout.minimumWidth:0; placeholderText:"Код товара"; Accessible.name:placeholderText; text:x4.info.focus?.ware || "" }
-                    Entry { id:production; Layout.fillWidth:true; Layout.minimumWidth:0; placeholderText:"ID модуля"; Accessible.name:placeholderText; text:x4.info.focus?.module || "" }
-                }
-                Action { text:"Обновить выбор"; onClicked:page.issue("x4_focus",{condition:{
-                    ships:ships.text.trim(),stations:stations.text.trim(),ware:ware.text.trim(),module:production.text.trim()}}) }
-            }
         }
         Rule {}
         SettingRow {
