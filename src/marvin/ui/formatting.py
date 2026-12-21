@@ -33,6 +33,7 @@ EVENTS = {
     "operation.prepared": "План подготовлен",
     "operation.approved": "План подтверждён",
     "operation.session_started": "Автономная сессия открыта",
+    "operation.session_extended": "Автономная сессия продлена",
     "operation.session_authorized": "Команда разрешена в сессии",
     "operation.session_revoked": "Автономная сессия остановлена",
     "operation.session_expired": "Время автономной сессии истекло",
