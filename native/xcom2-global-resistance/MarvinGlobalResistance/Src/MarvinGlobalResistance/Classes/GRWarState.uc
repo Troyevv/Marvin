@@ -151,7 +151,6 @@ var int LastOperationBattle, LastOperationSite, LastOperationSeed;
 var int LastResultId;
 var GREntry LastResult;
 var int MigrationStep;
-var bool SupplyBlocked;
 
 function LogEntry(GREntry Entry)
 {
@@ -205,7 +204,6 @@ function bool Contact(int Index)
 function int Rate()
 {
     local int I, N, Sum;
-    if (SupplyBlocked) return 0;
     for(I=Max(0,Days.Length-7); I<Days.Length; ++I)
     {
         if(!Days[I].Observed) continue;

@@ -70,7 +70,7 @@ static function EventListenerReturn Contribute(Object D,Object S,XComGameState G
     local XComGameState_WorldRegion W;
     local int Raw, Bonus, Adjustment;
     local float Loss;
-    if (G == none) return ELR_NoInterrupt;
+    if (G == none || class'GRFronts'.static.Locked()) return ELR_NoInterrupt;
     foreach G.IterateByClassType(class'GRReceipt',P) break;
     if (P == none || P.Used) return ELR_NoInterrupt;
     P.Used = true;

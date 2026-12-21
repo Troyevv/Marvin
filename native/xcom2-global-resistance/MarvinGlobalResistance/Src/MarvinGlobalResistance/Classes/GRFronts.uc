@@ -358,7 +358,7 @@ static function Intervention(GRWarState W,int I,out GRWarState.GRRegion R,int Ou
     E.LostR=W.Regions[I].Resistance.Strength-R.Resistance.Strength;
     E.LostA=W.Regions[I].Advent.Strength-R.Advent.Strength;
     E.Wounded=Injured;
-    E.Saved=R.Resistance.Strength;
+    E.Saved=W.Ready(R.Resistance.Id)+Injured;
     E.Earned=XP;
     RecordLoss(W,S,E.LostR,E.LostA);
     R.LastIntervention=R.ConflictId;

@@ -99,7 +99,8 @@ var GRWarState W;
 var int View, RegionIndex, ForceID, OffsetGR, RowCount, ActiveBattle;
 var bool OnlyBattles, FromMap, FallenView;
 var UIButton Rows[9], Tabs[5], Prev, More, Go, ReturnBtn, Leave;
-var UIText Headline, Subhead, Details, Caption, Footer, Pager;
+var UIX2PanelHeader Headline;
+var UIText Subhead, Details, Caption, Footer, Pager;
 var array<int> Targets;
 var array<string> Lines;
 
@@ -132,6 +133,7 @@ simulated function UIButton MakeButton(string LabelGR,int PosX,int PosY)
     B=Spawn(class'UIButton',self);
     B.InitButton(,LabelGR,ClickGR);
     B.SetResizeToText(true);
+    B.SetFontSize(23);
     B.AnchorCenter();
     B.SetPosition(PosX,PosY);
     return B;
@@ -154,6 +156,7 @@ simulated function Box(int PosX,int PosY,int Span,int Depth,string Tint)
     BG=Spawn(class'UIBGBox',self).InitBG(,PosX,PosY,Span,Depth);
     BG.AnchorCenter();
     BG.SetBGColor(Tint);
+    BG.SetAlpha(Tint=="gray" ? 83 : 94);
     BG.DisableNavigation();
 }
 
@@ -162,12 +165,15 @@ simulated function InitScreen(XComPlayerController InitController,UIMovie InitMo
     local int I;
     super.InitScreen(InitController,InitMovie,InitName);
     Box(-788,-446,1576,892,"gray");
-    Box(-782,-440,1564,880,"gray");
     Box(-782,-440,1564,82,"cyan");
     Box(-748,-272,640,594,"gray");
     Box(-92,-272,840,594,"gray");
     Box(-92,-272,4,594,"cyan_highlight");
-    Headline=MakeText(-732,-430,1100);
+    Headline=Spawn(class'UIX2PanelHeader',self).InitPanelHeader('GRHeader',TitleGR,WarTab);
+    Headline.AnchorCenter();
+    Headline.SetPosition(-746,-437);
+    Headline.SetHeaderWidth(1160);
+    Headline.DisableNavigation();
     Tabs[0]=MakeButton(MapTab,-726,-333);
     Tabs[1]=MakeButton(FightTab,-458,-333);
     Tabs[2]=MakeButton(ArmyTab,-180,-333);
@@ -177,10 +183,10 @@ simulated function InitScreen(XComPlayerController InitController,UIMovie InitMo
     Subhead=MakeText(-52,-254,780);
     Details=MakeText(-52,-193,760);
     Footer=MakeText(-726,342,1120);
-    Pager=MakeText(-494,256,145);
+    Pager=MakeText(-474,256,145);
     for(I=0;I<9;++I) Rows[I]=MakeButton(" ",-719,-197+I*49);
-    Prev=MakeButton("<<",-716,258);
-    More=MakeButton(">>",-210,258);
+    Prev=MakeButton(PrevTab,-716,258);
+    More=MakeButton(NextTab,-318,258);
     Go=MakeButton(DetailsTab,392,351);
     Leave=MakeButton(CloseTab,524,-414);
     ReturnBtn=MakeButton(BackTab,-726,387);
@@ -236,7 +242,7 @@ simulated function string Band(int Value)
 
 simulated function Overview()
 {
-    local int I,NR,NA,DR,DA,LR,LA,CR,CA,Won,Lost,Amount,Known,Active;
+    local int I,NR,NA,DR,DA,LR,LA,CR,CA,Won,Lost,Amount,Known,Active,LowR,LowA,Spread;
     local GRWarState.GRRegion R;
     local GRWarState.GRSector S;
     local GRReceipt Receipt;
@@ -260,7 +266,13 @@ simulated function Overview()
             Lost+=S.Defeats;
             LabelGR=Holder(R.Control) @ SignGR(R.Control);
         }
-        else LabelGR="~" $ Holder(S.ReportControl*25);
+        else
+        {
+            LabelGR="~" $ Holder(S.ReportControl*25);
+            LowR+=(S.ReportR/5)*5;
+            LowA+=(S.ReportA/5)*5;
+            Spread+=4;
+        }
         if(Seen ? R.ConflictId>0 : S.ReportBattle)
         {
             ++Active;
@@ -271,10 +283,24 @@ simulated function Overview()
     }
     Caption.SetHTMLText(Hue((OnlyBattles ? FightTab : MapTab) @ Lines.Length,28));
     Subhead.SetHTMLText(Hue(WarTab @ Known $ "/" $ W.Regions.Length,33));
-    Body=Hue(LocalHint,22) $ "<br><br>";
+    Body="";
+    if(Spread>0)
+        Body=Hue(Total @ "~" $ (NR+LowR) $ "-" $ (NR+LowR+Spread) $ " / " $ (NA+LowA) $ "-" $ (NA+LowA+Spread),26) $ "<br>";
+    Body $= Hue(LocalHint,22) $ "<br>";
     Body $= Hue(Friend @ NR,28,eUIState_Good) $ "     /     " $ Hue(Opposition @ NA,28,eUIState_Bad) $ "<br>";
     Body $= Shift @ CR $ " / " $ CA $ "       " $ StatWin @ Won $ " / " $ Lost $ "<br>";
     Body $= Losses @ DR $ " / " $ DA $ "      " $ Fighting @ Active $ "<br>";
+    if(Known<W.Regions.Length)
+    {
+        for(I=W.Journal.Length-1;I>=0;--I)
+        {
+            if(W.Step-W.Journal[I].AtStep>=120) break;
+            if(W.Journal[I].Kind!=0 || !W.Contact(W.Journal[I].RegionIndex)) continue;
+            LR+=W.Journal[I].LostR;
+            LA+=W.Journal[I].LostA;
+        }
+        Body $= LastDays @ LR $ " / " $ LA $ "<br>";
+    }
     if(Known==W.Regions.Length)
     {
         for(I=Max(0,W.Days.Length-30);I<W.Days.Length;++I)
@@ -285,12 +311,12 @@ simulated function Overview()
         Body $= LastDays @ LR $ " / " $ LA $ "<br>";
         if(W.Dominant!=0) Body $= Held @ (W.Dominant>0 ? Friend : Opposition) $ "<br>";
     }
-    Body $= "<br>" $ Hue(Tech,21) $ "<br>" $ Gear() $ "     /     ADVENT FL " $ class'GRFronts'.static.ForceLevel() $ "<br><br>";
+    Body $= Hue(Tech,22) $ "<br>" $ Gear() $ "     /     ADVENT FL " $ class'GRFronts'.static.ForceLevel() $ "<br><br>";
     Body $= Hue(SupplyHint @ SignGR(W.Rate()) $ "%",26,W.Rate()<0 ? eUIState_Bad : eUIState_Good) $ "<br>" $ IndexHint;
     Receipt=GRReceipt(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'GRReceipt',true));
     if(Receipt!=none && Receipt.ReadAmount(Amount))
         Body $= "<br>" $ LastDrop @ Receipt.BaseNet @ SignGR(Amount-Receipt.BaseNet) @ "=" @ Amount;
-    Details.SetHTMLText(Hue(Body,23));
+    Details.SetHTMLText(Hue(Body,25));
     Footer.SetHTMLText(Hue(Active==0 ? Peace : WarTip));
 }
 
@@ -364,6 +390,8 @@ simulated function RegionPage()
         Body $= "<br>" $ Hue(Fighting @ "#" $ R.ConflictId @ RoundGR @ R.CombatRound $ "/" $ W.Rules.Rounds,26,eUIState_Warning);
         Body $= "<br>" $ Attack @ (R.bResistanceInitiated ? Friend : Opposition);
         Body $= "<br>" $ Live @ A @ "/" @ B $ "      " $ Losses @ (S.StartR-R.Resistance.Strength) @ "/" @ (S.StartA-R.Advent.Strength);
+        if(View==5)
+            Body $= "<br>" $ Wounds @ (R.Resistance.Strength-A) $ "       " $ Score @ SignGR(R.Advantage);
         Body $= "<br>" $ Estimate @ (P>1 ? Friend : (P< -1 ? Opposition : Unknown));
         LeftTime=HoursLeft();
         Body $= "<br>" $ WaitFor @ LeftTime @ Hours $ "     /     " $ Remain @ (LeftTime+6*Max(0,W.Rules.Rounds-R.CombatRound-1)) @ Hours;
@@ -385,7 +413,7 @@ simulated function RegionPage()
         Body $= "<br><br>" $ Peace $ "<br>" $ StatWin @ S.Victories @ "/" @ S.Defeats;
         Footer.SetHTMLText(Hue(RosterHint));
     }
-    Details.SetHTMLText(Hue(Body,23));
+    Details.SetHTMLText(Hue(Body,25));
 }
 
 simulated function ArmyPage()
@@ -447,7 +475,7 @@ simulated function PersonPage()
         Body $= "<br>#" $ E.Battle @ ResultName(Slot<2 ? E.Outcome : -E.Outcome) $ "    /    " $ Losses @ (Slot<2 ? E.LostR : E.LostA);
         ++Seen;
     }
-    Details.SetHTMLText(Hue(Body,23));
+    Details.SetHTMLText(Hue(Body,25));
     Footer.SetHTMLText(Hue(RosterHint));
     Go.SetText(FallenView ? Personnel : Archive);
     Go.Show();
@@ -512,7 +540,11 @@ simulated function RenderGR()
     Lines.Length=0;
     Targets.Length=0;
     Go.Hide();
-    Headline.SetHTMLText(Hue(View==5 ? (TitleGR @ "/" @ DetailsTab) : TitleGR,39));
+    Headline.SetText(TitleGR,View==5 ? DetailsTab : (View==0 ? WarTab : (View==3 ? BookTab : (View==4 ? ResultTab : (View==6 ? ArmyTab : LocationGR(RegionIndex))))));
+    for(I=0;I<5;++I)
+        Tabs[I].SetSelected((I==0 && !OnlyBattles && (View==0 || View==1)) ||
+            (I==1 && (View==5 || (OnlyBattles && View<=1))) || (I==2 && (View==2 || View==6)) ||
+            (I==3 && View==3) || (I==4 && View==4));
     if(View==0) Overview();
     else if(View==1 || View==5) RegionPage();
     else if(View==2) PersonPage();

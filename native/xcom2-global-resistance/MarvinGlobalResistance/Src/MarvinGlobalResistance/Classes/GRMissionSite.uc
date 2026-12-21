@@ -71,6 +71,7 @@ static function SyncSites(XComGameState Pending, GRWarState War)
         }
         else
             Site = GRMissionSite(Pending.ModifyStateObject(class'GRMissionSite', Site.ObjectID));
+        Site.Available=true;
         Site.Refresh(Front,War);
     }
 }

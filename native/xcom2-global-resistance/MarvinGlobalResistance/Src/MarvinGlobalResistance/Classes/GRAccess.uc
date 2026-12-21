@@ -7,11 +7,20 @@ event OnInit(UIScreen Screen)
     B=Screen.Spawn(class'UIButton',Screen);
     B.InitButton('GRAccess',class'GRCommand'.default.TitleGR,Open);
     B.SetResizeToText(true);
+    B.SetFontSize(23);
     B.DisableNavigation();
     B.AnchorTopLeft();
     B.SetPosition(62,202);
     B.Hide();
     Screen.SetTimer(0.75,true,'Refresh',self);
+}
+
+event OnLoseFocus(UIScreen Screen)
+{
+    local UIButton B;
+    if(!Screen.IsA('UIStrategyMap') && !Screen.IsA('UIFacilityGrid')) return;
+    B=UIButton(Screen.GetChildByName('GRAccess',false));
+    if(B!=none) B.Hide();
 }
 
 function Refresh()
