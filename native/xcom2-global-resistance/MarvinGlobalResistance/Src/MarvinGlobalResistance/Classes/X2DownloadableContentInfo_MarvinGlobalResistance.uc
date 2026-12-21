@@ -141,8 +141,30 @@ static event OnLoadedSavedGameToStrategy()
 
 static event OnLoadedSavedGameToTactical()
 {
+    local GRDeployment Deployment;
+    local XComGameState_BattleData Battle;
+
     // A tactical rewind can return to strategy without a strategy load callback.
     default.ExportSession = "";
+    Battle = XComGameState_BattleData(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_BattleData', true));
+    if (Battle == none || GRMissionSite(`XCOMHISTORY.GetGameStateForObjectID(Battle.m_iMissionID)) == none)
+        return;
+
+    Deployment = GRDeployment(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'GRDeployment', true));
+    if (Deployment == none || Deployment.SiteId != Battle.m_iMissionID)
+    {
+        CHReleaseLog("MARVIN_GR_REJECTED missing saved deployment " $ Battle.m_iMissionID, 'MarvinGlobalResistance');
+        return;
+    }
+    CHReleaseLog("MARVIN_GR_RESUME " $ Deployment.ConflictId @ Deployment.Slots.Length @ int(Deployment.bBound), 'MarvinGlobalResistance');
+    // LoadTacticalGame calls HideLoadingScreen only while a movie is playing.
+    // On a cold resume it can have ended before this tick. Restore rendering
+    // just for our saved mission without stopping any playing cinematic.
+    if (!class'XComEngine'.static.IsAnyMoviePlaying())
+    {
+        class'Helpers'.static.SetGameRenderingEnabled(true, 0);
+        CHReleaseLog("MARVIN_GR_RENDER " $ Deployment.ConflictId, 'MarvinGlobalResistance');
+    }
 }
 
 static function Publish()
