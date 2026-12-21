@@ -35,6 +35,14 @@ Copy-Item "$Sdk\XComGame\Script\Manifest.txt" "$dev\XComGame\Script\"
 Copy-Item "$dev\Development\SrcOrig" "$dev\Development\Src" -Recurse
 Copy-Item "$Highlander\Src\*" "$dev\Development\Src\" -Recurse -Force
 Copy-Item "$src\Config","$src\Src" $stage -Recurse
+# The WotC compiler can miss struct declarations in LF-only .uc files.
+# Normalize only the disposable copies, including sources fetched from GitHub.
+Get-ChildItem "$stage\Src","$stage\Config" -Recurse -File | Where-Object {
+    $_.Extension -in '.uc','.ini'
+} | ForEach-Object {
+    $content = [IO.File]::ReadAllText($_.FullName)
+    [IO.File]::WriteAllText($_.FullName, ($content -replace '\r?\n', [Environment]::NewLine))
+}
 Copy-Item "$stage\Src\*" "$dev\Development\Src\" -Recurse -Force
 Set-Content -Encoding ASCII "$stage\$mod.XComMod" -Value @(
     '[mod]','publishedFileId=0','Title=Marvin Global Resistance',
