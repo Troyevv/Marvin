@@ -1,6 +1,7 @@
 class GRWarRules extends Object dependson(GRWarState);
 
 const MaxStrength = 12;
+const ReserveStrength = 10;
 const RoundsPerConflict = 4;
 const MagneticBonus = 3;
 
@@ -76,11 +77,12 @@ static function Advance(out GRRegion Region, int Step, bool bMagnetic, out int R
 
     if (Region.ConflictId == 0)
     {
-        if (Step % 2 == 0)
-        {
+        // Restore a depleted formation faster during its downtime. Above
+        // reserve strength, replacing losses takes longer for either side.
+        if (Region.Resistance.Strength < ReserveStrength || Step % 2 == 0)
             Recover(Region.Resistance);
+        if (Region.Advent.Strength < ReserveStrength || Step % 2 == 0)
             Recover(Region.Advent);
-        }
 
         if (Step < Region.EligibleStep || Region.Resistance.Strength < 4 || Region.Advent.Strength < 4)
             return;
