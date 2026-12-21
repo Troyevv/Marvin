@@ -81,6 +81,8 @@ class Shortcut(QAbstractNativeEventFilter):
             self.host.system_motion()
         if event.message != 0x312:
             return False
+        if self.host.output.hotkey(event.wParam, event.lParam):
+            return True, 0
         # RegisterHotKey consumes the chord before a QML key handler sees it.
         if self.host.capturing:
             flight = self.host.panel.flightHotkeyActive
@@ -177,6 +179,9 @@ class TrackChange:
 class MediaHost(QObject):
     changed = Signal()
     shortcutsChanged = Signal()
+    outputStatusChanged = Signal()
+    outputStatus = Property(str, lambda s: s.output_status, notify=outputStatusChanged)
+    output_status = ""
     capturing = ""
     shortcutErrors = Property("QVariantMap", lambda s: s.errors, notify=shortcutsChanged)
     recording = Property(str, lambda s: s.capturing, notify=shortcutsChanged)
@@ -231,7 +236,9 @@ class MediaHost(QObject):
         self.player.retired.connect(self.restore)
         self.osd = p.window.findChild(QQuickWindow,"mediaVolumeOSD")
         self.output = OutputMonitor(self)
-        self.output.changed.connect(self.volume_changed)
+        self.output.changed.connect(self.external_volume)
+        self.output.confirmed.connect(self.volume_changed)
+        self.output.status.connect(self.output_status_changed)
         p.preferencesChanged.connect(self.volume_settings)
         self.osd.screenChanged.connect(self.layout)
         self.volume_settings()
@@ -529,11 +536,26 @@ class MediaHost(QObject):
         # While player feedback is enabled, a real endpoint change must
         # also retire a lingering player toast in favour of Windows.
         self.output.enable(enabled and (prefs.mediaSystemVolumeOSD or prefs.mediaPlayerVolumeOSD)
-                           and self.panel.app.platformName() == "windows")
+                           and self.panel.app.platformName() == "windows", prefs.mediaSystemVolumeOSD)
         if not enabled or not prefs.mediaPlayerVolumeOSD:
             self.cancel_player_volume()
         if not enabled or (not prefs.mediaSystemVolumeOSD and self.osd.property("system")):
             self.osd.hide()
+
+    @Slot(str)
+    def output_status_changed(self, message):
+        if message != self.output_status:
+            self.output_status = message
+            self.outputStatusChanged.emit()
+        if self.osd.property("system"):
+            self.osd.hide()
+
+    @Slot(int, bool)
+    def external_volume(self, level, muted):
+        # A different handler (e.g. Windows itself) may already be showing
+        # feedback. Only a readback for our own key can open the system OSD.
+        self.volume_handled = self.volume_request
+        self.osd.hide()
 
     @Slot(int, bool)
     def volume_changed(self, level, muted):

@@ -14,6 +14,79 @@ from marvin.media import audio, games, history, palette
 from marvin.media.service import Media
 
 
+class VolumeKeys(unittest.TestCase):
+    def test_only_three_keys_and_atomic_release(self):
+        from queue import SimpleQueue
+        from unittest.mock import Mock, call
+        from marvin.ui import volume as v
+        api = Mock()
+        monitor = v.OutputMonitor(None)
+        monitor.commands = SimpleQueue()
+        token = monitor.stop = object()
+        messages = []
+        monitor.status.connect(messages.append)
+        with patch.object(v.c, "windll", create=True) as win:
+            win.user32 = api
+            monitor.register(token,True)
+            api.RegisterHotKey.assert_not_called()
+            monitor.capture = True
+            api.RegisterHotKey.side_effect = [True,True,False]
+            monitor.register(token,True)
+            base = monitor.base
+            self.assertEqual(api.RegisterHotKey.call_args_list, [
+                call(None,base,0x4000,0xAD),call(None,base+1,0,0xAE),call(None,base+2,0,0xAF)])
+            self.assertEqual(api.UnregisterHotKey.call_args_list,[call(None,base),call(None,base+1)])
+            self.assertFalse(monitor.registered)
+            self.assertTrue(messages[-1])
+            api.RegisterHotKey.side_effect = None
+            monitor.register(token,True)
+            self.assertFalse(messages[-1])
+            self.assertFalse(monitor.hotkey(base,0xAD<<16))
+            self.assertFalse(monitor.hotkey(monitor.base,0xAD<<16 | 2))
+            self.assertFalse(monitor.hotkey(monitor.base,0xB0<<16))
+            for identifier, key in monitor.registered.items():
+                self.assertTrue(monitor.hotkey(identifier,key<<16))
+                self.assertEqual(monitor.commands.get_nowait(),key)
+            monitor.register(object(),False)
+            self.assertEqual(len(monitor.registered),3)
+            monitor.register(token,False)
+            self.assertFalse(monitor.registered)
+            self.assertFalse(monitor.hotkey(monitor.base,0xAD<<16))
+            self.assertTrue(monitor.commands.empty())
+            self.assertEqual(api.UnregisterHotKey.call_count,5)
+            api.SetWindowsHookExW.assert_not_called()
+
+    def test_endpoint_step_mute_and_no_callback_echo(self):
+        from marvin.ui import volume as v
+        from unittest.mock import Mock
+        device = object()
+        external = Mock()
+        callback = v.EndpointCallback(external)
+        writes = []
+        def change(obj,slot,*args):
+            self.assertIs(obj,device)
+            writes.append(slot)
+            self.assertEqual(bytes(args[-1].contents),bytes(v.CONTEXT))
+            if slot == 14:
+                self.assertEqual(args[0].value,0)
+        with patch.object(v,"invoke",side_effect=change), patch.object(v,"out") as get:
+            get.side_effect = [v.UInt(1),v.Float(.61),v.UInt(0)]*3
+            for key in (v.UP,v.DOWN,v.MUTE):
+                level, mute = v.adjust(device,key)
+                self.assertAlmostEqual(level,.61)
+                self.assertFalse(mute)
+            self.assertEqual(writes,[17,14,18,14,14])
+            with self.assertRaises(ValueError):
+                v.adjust(device,0xB3)
+        data = v.VolumeNotification(context=v.CONTEXT,level=.61,muted=False)
+        callback.notify(None,v.c.pointer(data))
+        external.assert_not_called()
+        data = v.VolumeNotification(level=.42,muted=True)
+        callback.notify(None,v.c.pointer(data))
+        callback.notify(None,v.c.pointer(data))
+        external.assert_called_once()
+
+
 class Library(unittest.TestCase):
     def setUp(self):
         self.profile = Path(self.enterContext(tempfile.TemporaryDirectory()))

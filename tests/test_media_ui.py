@@ -132,11 +132,11 @@ class MediaUI(unittest.TestCase):
         osd.frameSwapped.connect(lambda:frames.append(1))
         osd.visibleChanged.connect(lambda *_:shows.append(osd.isVisible()))
         token = host.output.stop = threading.Event()
-        callback = EndpointCallback(lambda level, mute: host.output.received.emit(token,level,mute))
-        def level(value, mute=False):
+        callback = EndpointCallback(lambda level, mute: host.output.received.emit(token,level,mute,False))
+        def external(value, mute=False):
             data = VolumeNotification(level=value,muted=mute)
             self.assertEqual(callback.methods[3](callback.pointer,c.pointer(data)),0)
-        level(.32)
+        external(.32)
         self.assertFalse(osd.isVisible())
         self.assertEqual(shows,[])
         host.send("volume",{"value":83})
@@ -148,7 +148,7 @@ class MediaUI(unittest.TestCase):
         pending({"volume":83,"muted":False})
         self.assertEqual(osd.property("level"),74)
         self.assertTrue(osd.property("muted"))
-        level(.33)
+        external(.33)
         self.assertFalse(osd.isVisible())  # yield to the native Windows indicator
         for bad in ({"error":"stale"},{"volume":None},{"volume":55},{"volume":101,"muted":False}):
             host.send("volume_up",{})
@@ -161,6 +161,11 @@ class MediaUI(unittest.TestCase):
         self.assertFalse(osd.isVisible())
         panel.preference("mediaSystemVolumeOSD",True)
         shows.clear()
+        external(.35)
+        self.assertFalse(osd.isVisible())  # unclaimed hardware input belongs to Windows
+
+        def level(value, mute=False):
+            host.output.confirmed.emit(round(value*100),mute)
         level(.36)
         self.assertTrue(QTest.qWaitForWindowExposed(osd))
         self.assertTrue(osd.property("system"))
@@ -203,7 +208,8 @@ class MediaUI(unittest.TestCase):
         self.assertFalse(osd.isVisible())
         panel.preference("mediaSystemVolumeOSD",True)
         host.output.stop = None
-        level(.12)  # stale endpoint callback
+        external(.12)  # stale endpoint callback
+        host.output.received.emit(token,.12,False,True)
         self.assertFalse(osd.isVisible())
 
     def test_external_track_event_order(self):
@@ -487,6 +493,44 @@ class MediaUI(unittest.TestCase):
         panel.preference("mediaPlayerVolumeOSD",True)
         request.call_args.args[2]({"volume":70,"muted":False})
         self.assertFalse(host.osd.isVisible())
+        if native:
+            # Exercise the actual user32 registrations and WM_HOTKEY path.
+            # Only the output device is simulated on the hosted Windows desktop.
+            from marvin.ui.volume import UP, DOWN, MUTE
+            observed = []
+            def endpoint(stop, publish, ready, commands):
+                ready()
+                while not stop.is_set():
+                    key = commands.get()
+                    if stop.is_set():
+                        return
+                    observed.append(key)
+                    publish(.59 if key == UP else .55, key == MUTE, True)
+
+            output = host.output
+            with patch("marvin.ui.volume.listen",side_effect=endpoint):
+                panel.preference("mediaSystemVolumeOSD",True)
+                for _ in range(100):
+                    if output.registered or host.output_status:
+                        break
+                    QTest.qWait(20)
+                self.assertEqual(set(output.registered.values()),{UP, DOWN, MUTE},host.output_status)
+                for index,key in enumerate((UP, DOWN, MUTE),1):
+                    keys.chord(key)
+                    QTest.qWait(200)
+                    self.assertEqual(observed,[UP, DOWN, MUTE][:index])
+                    self.assertTrue(host.osd.isVisible())
+                    self.assertTrue(host.osd.property("system"))
+                    self.assertEqual(host.osd.property("level"),59 if key == UP else 55)
+                    self.assertEqual(host.osd.property("muted"),key == MUTE)
+                    self.assertEqual(keys.api.GetForegroundWindow(),int(fixture.winId()))
+                panel.preference("mediaSystemVolumeOSD",False)
+                self.assertFalse(output.registered)
+                self.assertFalse(host.osd.isVisible())
+                for key in (UP, DOWN, MUTE):
+                    self.assertTrue(keys.api.RegisterHotKey(None,0x3900,0,key))
+                    self.assertTrue(keys.api.UnregisterHotKey(None,0x3900))
+                print("Volume keys: native WM_HOTKEY, focus and release OK",flush=True)
         host.assign("mediaNext", "Ctrl+Alt+Z")
         self.assertEqual(press("mediaNext"), [dict(target, action="next")])
         host.assign("mediaPrevious", "")

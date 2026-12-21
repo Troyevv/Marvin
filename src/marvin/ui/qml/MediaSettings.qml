@@ -96,13 +96,20 @@ Item {
             }
             Toggle {
                 objectName:parent.field+"Toggle";anchors.verticalCenter:parent.verticalCenter
-                hint:parent.field==="mediaSystemVolumeOSD" ? "Штатный индикатор Windows останется видимым" : parent.label
+                hint:parent.field==="mediaSystemVolumeOSD" ? "Marvin управляет клавишами громкости и отключения звука. Выключите, чтобы вернуть их Windows." : parent.label
                 checkedState:s.prefs[parent.field]
                 onClicked:panel.preference(parent.field,!checkedState)
             }
         }
         VolumeOption { field:"mediaPlayerVolumeOSD";label:"Показывать индикатор громкости плеера" }
         VolumeOption { field:"mediaSystemVolumeOSD";label:"Показывать индикатор системной громкости Marvin" }
+        MediaText {
+            objectName:"volumeKeyStatus";x:32;width:s.listWidth-32;px:13
+            color:Theme.warm?"#ffce98":"#a8defa"
+            wrapMode:Text.WordWrap
+            text:s.prefs.mediaSystemVolumeOSD && panel.media.outputStatus ? panel.media.outputStatus
+                 : "При включении Marvin обрабатывает клавиши громкости и отключения звука."
+        }
         RowTitle { height:38;glyph:"media-games";label:"Показывать в играх";Toggle { hint:parent.label;checkedState:s.prefs.mediaGames;onClicked:panel.preference("mediaGames",!checkedState) } }
         Rectangle { width:s.listWidth;height:1;color:"#507997af" }
         MediaText { height:52;px:24;strong:true;text:"История" }
