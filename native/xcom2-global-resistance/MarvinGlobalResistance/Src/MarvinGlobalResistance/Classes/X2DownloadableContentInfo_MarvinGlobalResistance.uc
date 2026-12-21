@@ -205,11 +205,6 @@ static event OnPreMission(XComGameState StartGameState, XComGameState_MissionSit
         class'GRDeployment'.static.Prepare(StartGameState, GRMissionSite(MissionState), FindWar());
 }
 
-static event ModifyStrategyStartState(XComGameState StartState)
-{
-    class'GRDeployment'.static.ReturnToWar(StartState);
-}
-
 static event OnPostMission()
 {
     // A transfer can change the roster at the same six-hour step. As on

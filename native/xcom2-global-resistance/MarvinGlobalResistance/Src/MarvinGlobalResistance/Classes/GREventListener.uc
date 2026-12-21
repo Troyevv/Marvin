@@ -15,6 +15,7 @@ static function array<X2DataTemplate> CreateTemplates()
     `CREATE_X2TEMPLATE(class'CHEventListenerTemplate', Tactical, 'GRDeploymentListener');
     Tactical.RegisterInTactical = true;
     Tactical.AddCHEvent('PostAliensSpawned', BindDeployment, ELD_Immediate);
+    Tactical.AddCHEvent('OnDistributeTacticalGameEndXp', SettleDeployment, ELD_Immediate);
     Templates.AddItem(Tactical);
 
     `CREATE_X2TEMPLATE(class'CHEventListenerTemplate', Selection, 'GRSelectionListener');
@@ -80,5 +81,12 @@ static function EventListenerReturn SelectSite(Object EventData, Object EventSou
 {
     if (GRMissionSite(EventSource) != none)
         GRMissionSite(EventSource).MissionSelected();
+    return ELR_NoInterrupt;
+}
+
+static function EventListenerReturn SettleDeployment(Object EventData, Object EventSource,
+    XComGameState GameState, Name EventID, Object CallbackData)
+{
+    class'GRDeployment'.static.Settle(GameState);
     return ELR_NoInterrupt;
 }

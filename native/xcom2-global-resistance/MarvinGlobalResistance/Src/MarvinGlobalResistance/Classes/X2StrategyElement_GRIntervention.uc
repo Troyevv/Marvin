@@ -32,5 +32,17 @@ static function bool Successful(XComGameState_BattleData BattleDataState)
 
 static function Retire(XComGameState NewGameState, XComGameState_MissionSite MissionState)
 {
+    local GRWarState War;
+    local int i;
+
+    War = class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.FindWar();
+    if (War != none)
+    {
+        i = War.Regions.Find('LastIntervention', GRMissionSite(MissionState).ConflictId);
+        if (i != INDEX_NONE)
+            CHReleaseLog("MARVIN_GR_TRANSFER " $ War.Regions[i].LastIntervention @ War.Regions[i].Resistance.Strength @ War.Regions[i].Advent.Strength, 'MarvinGlobalResistance');
+        else
+            CHReleaseLog("MARVIN_GR_REJECTED " $ GRMissionSite(MissionState).ConflictId @ "strategy", 'MarvinGlobalResistance');
+    }
     MissionState.RemoveEntity(NewGameState);
 }

@@ -29,6 +29,9 @@ static function Prepare(XComGameState StartState, GRMissionSite Site, GRWarState
     if (i == INDEX_NONE || War.Regions[i].Site.ObjectID != Site.ObjectID)
         return;
     Front = War.Regions[i];
+    // Carry the existing strategy object into tactical history so the normal
+    // reverse transfer sees the latest version with the same ObjectID.
+    StartState.ModifyStateObject(class'GRWarState', War.ObjectID);
     Deployment = GRDeployment(StartState.CreateNewStateObject(class'GRDeployment'));
     Deployment.SiteId = Site.ObjectID;
     Deployment.ConflictId = Site.ConflictId;
@@ -41,7 +44,7 @@ static function Prepare(XComGameState StartState, GRMissionSite Site, GRWarState
         Slot.bAlly = Member.Formation == Front.Resistance.Id;
         Deployment.Slots.AddItem(Slot);
     }
-    CHReleaseLog("MARVIN_GR_DEPART " $ Site.ConflictId @ Front.CombatRound @ Site.ResistanceCount @ Site.AdventCount @ Site.bMagnetic, 'MarvinGlobalResistance');
+    CHReleaseLog("MARVIN_GR_DEPART " $ Site.ConflictId @ Front.CombatRound @ Site.ResistanceCount @ Site.AdventCount @ int(Site.bMagnetic), 'MarvinGlobalResistance');
 }
 
 function bool BindUnit(XComGameState StartState, XComGameState_Unit Unit, bool bAlly)
@@ -114,7 +117,7 @@ function Bind(XComGameState StartState)
         }
     }
     bBound = bValid && Count == Slots.Length && Count > 0;
-    CHReleaseLog("MARVIN_GR_BOUND " $ ConflictId @ Count @ Slots.Length @ bBound, 'MarvinGlobalResistance');
+    CHReleaseLog("MARVIN_GR_BOUND " $ ConflictId @ Count @ Slots.Length @ int(bBound), 'MarvinGlobalResistance');
 }
 
 function bool Collect(out GRWarState.GRRegion Front, GRWarState War)
@@ -175,33 +178,66 @@ function bool Collect(out GRWarState.GRRegion Front, GRWarState War)
     return true;
 }
 
-static function ReturnToWar(XComGameState StartState)
+// The XP event supplies the mutable cleanup transaction, before EndTacticalPlay.
+// No nested submission and no second award from strategy mission delegates.
+static function Settle(XComGameState Pending)
 {
+    local XComGameStateHistory History;
+    local XComGameState Archive;
     local GRDeployment Deployment;
     local GRWarState War;
     local XComGameState_BattleData Battle;
     local GRWarState.GRRegion Front;
     local int i;
 
-    Deployment = GRDeployment(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'GRDeployment', true));
+    History = `XCOMHISTORY;
+    Deployment = GRDeployment(History.GetSingleGameStateObjectForClass(class'GRDeployment', true));
+    Battle = XComGameState_BattleData(History.GetSingleGameStateObjectForClass(class'XComGameState_BattleData', true));
+    if (Battle == none)
+        return;
     if (Deployment == none)
+    {
+        if (GRMissionSite(History.GetGameStateForObjectID(Battle.m_iMissionID)) != none)
+            CHReleaseLog("MARVIN_GR_REJECTED missing deployment " $ Battle.m_iMissionID, 'MarvinGlobalResistance');
         return;
-    foreach StartState.IterateByClassType(class'GRWarState', War)
-        break;
-    foreach StartState.IterateByClassType(class'XComGameState_BattleData', Battle)
-        break;
-    if (War == none || Battle == none || Battle.m_iMissionID != Deployment.SiteId)
+    }
+    CHReleaseLog("MARVIN_GR_SETTLE " $ Deployment.ConflictId @ Deployment.SiteId @ Battle.m_iMissionID @ int(Deployment.bBound) @ Deployment.Slots.Length, 'MarvinGlobalResistance');
+    if (Battle.m_iMissionID != Deployment.SiteId)
         return;
+
+    War = GRWarState(History.GetSingleGameStateObjectForClass(class'GRWarState', true));
+    if (War == none)
+    {
+        // The first native build saved only GRDeployment in tactical.
+        // Look up that save's pre-mission object exactly as WotC does on return.
+        Archive = History.GetGameStateFromHistory(History.FindStartStateIndex() - 1, eReturnType_Copy, false);
+        if (Archive != none)
+        {
+            foreach Archive.IterateByClassType(class'GRWarState', War)
+                break;
+        }
+    }
+    if (War == none)
+    {
+        CHReleaseLog("MARVIN_GR_REJECTED missing strategy", 'MarvinGlobalResistance');
+        return;
+    }
+    War = GRWarState(Pending.ModifyStateObject(class'GRWarState', War.ObjectID));
+    if (War == none)
+    {
+        CHReleaseLog("MARVIN_GR_REJECTED missing mutable war", 'MarvinGlobalResistance');
+        return;
+    }
     i = War.Regions.Find('ConflictId', Deployment.ConflictId);
-    if (i == INDEX_NONE)
+    if (i == INDEX_NONE || War.Regions[i].LastIntervention == Deployment.ConflictId)
         return;
     Front = War.Regions[i];
     if (!Deployment.Collect(Front, War))
     {
-        CHReleaseLog("MARVIN_GR_REJECTED " $ Deployment.ConflictId, 'MarvinGlobalResistance');
+        CHReleaseLog("MARVIN_GR_REJECTED " $ Deployment.ConflictId @ Front.Site.ObjectID @ Front.Resistance.Strength @ Front.Advent.Strength, 'MarvinGlobalResistance');
         return;
     }
     class'GRWarRules'.static.FinishIntervention(Front, War.Step);
     War.Regions[i] = Front;
-    CHReleaseLog("MARVIN_GR_RETURN " $ Deployment.ConflictId @ Battle.bMissionAborted @ Battle.bLocalPlayerWon @ Front.Resistance.Strength @ Front.Advent.Strength @ Front.ConflictId, 'MarvinGlobalResistance');
+    CHReleaseLog("MARVIN_GR_RETURN " $ Deployment.ConflictId @ int(Battle.bMissionAborted) @ int(Battle.bLocalPlayerWon) @ Front.Resistance.Strength @ Front.Advent.Strength @ Front.ConflictId, 'MarvinGlobalResistance');
 }

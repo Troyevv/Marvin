@@ -55,5 +55,15 @@ static function Run()
     class'GRWarRules'.static.Advance(Second, 2, true, StateB, NextB);
     bPassed = bPassed && Second.Advantage > First.Advantage && StateA == StateB;
 
+    First.Site.ObjectID = 42;
+    Second = First;
+    class'GRWarRules'.static.FinishIntervention(First, 2);
+    bPassed = bPassed && First.LastIntervention == 1 && First.Site.ObjectID == 0 &&
+        First.ConflictId == 1 && First.Control == Second.Control && First.CombatRound == Second.CombatRound;
+    Second.Advent.Strength = 0;
+    class'GRWarRules'.static.FinishIntervention(Second, 2);
+    bPassed = bPassed && Second.ConflictId == 0 && Second.LastWinner == 1 &&
+        Second.LastConflictId == 1 && Second.Control == First.Control + 20;
+
     CHReleaseLog("MARVIN_GR_TEST_RULES " $ (bPassed ? "PASS" : "FAIL"), 'MarvinGlobalResistance');
 }
