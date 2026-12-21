@@ -15,6 +15,7 @@ Window {
     property real availableHeight:800
     property real contentScale:1
     property bool engineeringOpen:false
+    property string engineeringGoal:""
     property bool sourceExpanded:false
     property var scienceAtlas:null
     property var planTarget:null
@@ -168,7 +169,7 @@ Window {
                 Loader {
                     id:page
                     Layout.fillWidth:true;Layout.fillHeight:true
-                    sourceComponent:command.section==="missions" ? planPage : command.section==="ship" && command.engineeringOpen ? engineeringPage : command.section==="navigation" ? navigationPage : command.section==="encyclopedia" ? stationPage : command.section==="research" ? sciencePage : existingPage
+                    sourceComponent:command.section==="missions" || command.section==="advice" ? planPage : command.section==="ship" && command.engineeringOpen ? engineeringPage : command.section==="navigation" ? navigationPage : command.section==="encyclopedia" ? stationPage : command.section==="research" ? sciencePage : existingPage
                     active:command.loaded
                 }
                 Rectangle { Layout.fillWidth:true;height:1;color:FlightTheme.edge }
@@ -180,7 +181,7 @@ Window {
                         size:14;color:FlightTheme.muted;Layout.fillWidth:true;maximumLineCount:1;elide:Text.ElideRight
                     }
                     FlightButton {
-                        visible:command.section==="navigation" || command.section==="advice"
+                        visible:command.section==="navigation"
                         text:command.flight.plan_key?"Проверить план":"План сдачи";glyph:"list-checks"
                         selected:!!command.flight.plan_key
                         onClicked:panel.selectFlightSection("missions")
@@ -210,6 +211,12 @@ Window {
     Component {
         id:planPage
         FlightPlan {
+            assistant:command.section==="advice"
+            onEngineeringRequested:goal=>{
+                command.engineeringGoal=goal
+                command.engineeringOpen=true
+                panel.selectFlightSection("ship")
+            }
             flight:command.flight
             opened:command.visible
             onDestination:target=>{
@@ -247,7 +254,10 @@ Window {
     }
     Component {
         id:engineeringPage
-        FlightEngineering {}
+        FlightEngineering {
+            initialGoal:command.engineeringGoal
+            onGoalConsumed:command.engineeringGoal=""
+        }
     }
     Component {
         id:navigationPage

@@ -19,7 +19,7 @@ SECTIONS = ("navigation", "missions", "research", "port", "ship", "combat", "adv
 CATEGORY_SECTION = {
     "navigation": "navigation", "warnings": "navigation", "missions": "missions",
     "exploration": "research", "station": "port", "inventory": "ship",
-    "combat": "combat", "commander": "advice",
+    "assistant": "advice", "combat": "combat", "commander": "advice",
 }
 
 
@@ -264,6 +264,10 @@ class FlightState:
         incoming_scope = snapshot.get("scope"), snapshot.get("session")
         if incoming_scope == previous_scope and snapshot.get("data_revision", 0) < self.snapshot.get("data_revision", 0):
             return
+        if (incoming_scope == previous_scope and snapshot.get("active")
+                and "plan_revision" in snapshot
+                and snapshot["plan_revision"] < self.snapshot.get("plan_revision", 0)):
+            return
         if (reset or not snapshot.get("active") or snapshot.get("system") != self.snapshot.get("system")
                 or snapshot.get("context") != self.snapshot.get("context")
                 or (snapshot.get("hud") or {}).get("ship") != (self.snapshot.get("hud") or {}).get("ship")):
@@ -487,6 +491,12 @@ class FlightState:
             elif primary and now < self.navigation_until:
                 candidates.append(Candidate(primary.get("semantic_key", "navigation"), 2, primary,
                                             until=self.navigation_until, selected=True))
+            assistant = value.get("assistant")
+            if assistant and now >= (value.get("hud") or {}).get("busy_until", 0):
+                # Live navigation, station guidance, field measurements and
+                # safety alerts take precedence. No queue or replay on resume.
+                if not candidates:
+                    candidates.append(Candidate(assistant["semantic_key"], 3, assistant))
         winner = choose(candidates, now, self.winner)
         self.winner = winner.key if winner else ""
         value["primary"] = winner.card if winner else None

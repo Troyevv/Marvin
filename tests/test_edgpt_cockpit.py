@@ -21,9 +21,9 @@ from marvin.ui.preferences import Preferences
 
 
 class FlightFixture(unittest.TestCase):
-    def setUp(self):
+    def setUp(self, *, schemas=None):
         path = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.store = Store(path, "edgpt")
+        self.store = Store(path, "edgpt", schemas=schemas)
         self.addCleanup(self.store.close)
         self.logs = path / "Journal"
         self.logs.mkdir()
