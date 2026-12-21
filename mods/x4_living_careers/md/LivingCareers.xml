@@ -39,7 +39,7 @@
             <check_value value="$Active"/>
           </conditions>
           <actions>
-            <do_if value="@$Commander and (not @$Commander.isoperational or $Commander.trueowner != faction.argon)">
+            <do_if value="$Commander? and (not @$Commander.isoperational or $Commander.trueowner != faction.argon)">
               <run_actions ref="CloseDuty">
                 <param name="Outcome" value="'failed'"/>
                 <param name="Message" value="{1950311,13}"/>
@@ -97,7 +97,7 @@
         <set_value name="$Target" exact="null"/>
         <do_if value="$Type == 'Patrol'">
           <set_value name="$Target" exact="@$Order.$space"/>
-          <do_if value="not @$Target.isclass.sector">
+          <do_if value="not @$Target.isclass.sector and not @$Target.isclass.zone">
             <set_value name="$Target" exact="null"/>
           </do_if>
         </do_if>
@@ -139,8 +139,9 @@
         <do_elseif value="@Service.$DutyOpen">
           <set_value name="$Nearby" exact="if $Type == 'Patrol' then Service.$Commander else $Target"/>
           <do_if value="@player.controlled.isplayerowned and player.controlled == player.ship
+            and not @player.ship.dock
             and $Nearby.isoperational and player.sector == $Nearby.sector
-            and ($Type != 'Patrol' or player.sector == $Target)
+            and ($Type != 'Patrol' or player.sector == (if $Target.isclass.sector then $Target else $Target.sector))
             and player.ship.distanceto.{$Nearby} le 20km">
             <set_value name="Service.$Elapsed" operation="add" exact="[player.age - Service.$LastSample, 10s].min"/>
           </do_if>

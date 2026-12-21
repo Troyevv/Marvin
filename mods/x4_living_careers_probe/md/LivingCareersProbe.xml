@@ -36,6 +36,10 @@
                 <break/>
               </do_if>
             </do_for_each>
+            <do_if value="not @$Wing.isoperational and @player.controlled.isplayerowned
+              and player.controlled.isclass.ship and not player.controlled.commander">
+              <set_value name="$Wing" exact="player.controlled"/>
+            </do_if>
             <debug_text text="'LC-PROBE baseline controlled=%1 seat=%2 lead=%3 wing=%4'.[@player.controlled.idcode, @player.occupiedship.idcode, @$Lead.idcode, @$Wing.idcode]"/>
             <do_if value="@$Wing.isoperational and @$Lead.isoperational">
               <set_object_commander object="$Wing" commander="$Lead" assignment="assignment.defence" informfleetmanager="false"/>
@@ -140,6 +144,31 @@
               <set_owner object="$Loan" faction="$LoanOwner" overridenpc="true"/>
               <debug_text text="'LC-PROBE loan returned ship=%1 owner=%2 order=%3 pilot=%4'.[@$Loan.idcode, @$Loan.trueowner.id, @$Loan.order.id, @$Loan.assignedpilot.name]"/>
             </do_if>
+          </actions>
+        </cue>
+        <cue name="StartService">
+          <delay exact="65s"/>
+          <actions>
+            <set_value name="$Representative" exact="@md.$FactionData.{faction.argon}.$Representative"/>
+            <do_if value="@$Representative.exists and not @md.LivingCareers.Service.$Active">
+              <signal_cue_instantly cue="md.LivingCareers.Service.Toggle" param="$Representative"/>
+              <debug_text text="'LC-PROBE service hired=%1'.[@md.LivingCareers.Service.$Active]"/>
+              <signal_cue cue="InspectService"/>
+            </do_if>
+            <do_else>
+              <debug_text text="'LC-PROBE service smoke skipped: no native representative or contract already active'"/>
+            </do_else>
+          </actions>
+        </cue>
+        <cue name="InspectService">
+          <conditions>
+            <event_cue_signalled/>
+          </conditions>
+          <delay exact="25s"/>
+          <actions>
+            <debug_text text="'LC-PROBE service assigned=%1 order=%2 hasMission=%3'.[@md.LivingCareers.Service.$Commander.idcode, @md.LivingCareers.Service.$Commander.order.id, md.LivingCareers.Service.hasmission]"/>
+            <signal_cue_instantly cue="md.LivingCareers.Service.Toggle" param="$Representative"/>
+            <debug_text text="'LC-PROBE service resigned active=%1 hasMission=%2'.[@md.LivingCareers.Service.$Active, md.LivingCareers.Service.hasmission]"/>
           </actions>
         </cue>
       </cues>
