@@ -4,8 +4,8 @@
     <t id="1">Enlist for military service</t>
     <t id="2">Leave military service</t>
     <t id="3">Living Careers military service</t>
-    <t id="4">You have enlisted with the Argon Federation. Command will assign you to an active commander.</t>
-    <t id="5">Your contract has ended. You can enlist again with the faction representative.</t>
+    <t id="4">You have enlisted. Employer: %s. Command will assign you to an active commander.</t>
+    <t id="5">Your contract has ended. You can enlist again with a faction representative.</t>
     <t id="6">Assigned commander: %s (%s).</t>
     <t id="7">No suitable order is available. Await an assignment or a new order.</t>
     <t id="8">Military service: patrol</t>

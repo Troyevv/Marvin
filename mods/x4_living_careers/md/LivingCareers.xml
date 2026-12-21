@@ -1,15 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <mdscript name="LivingCareers" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
   <cues>
-    <cue name="Service" namespace="this">
+    <cue name="Service" namespace="this" version="2">
       <actions>
         <set_value name="$Active" exact="false"/>
       </actions>
+      <patch sinceversion="2">
+        <do_if value="$Active and not @$Employer">
+          <set_value name="$Employer" exact="faction.argon"/>
+          <do_if value="not @$DutyOpen and @$SeenTarget">
+            <set_value name="$OfferAgainAt" exact="player.age + 1min"/>
+          </do_if>
+        </do_if>
+      </patch>
       <cues>
         <cue name="Toggle" instantiate="true">
           <conditions>
             <event_cue_signalled/>
-            <check_value value="@event.param.exists and event.param.owner == faction.argon"/>
+            <check_value value="@event.param.exists and (event.param.owner == faction.argon or event.param.owner == faction.antigone)
+              and (not $Active or event.param.owner == $Employer)"/>
           </conditions>
           <actions>
             <do_if value="$Active">
@@ -23,14 +32,28 @@
               <remove_value name="$SeenTarget"/>
               <remove_value name="$NextSearch"/>
               <remove_value name="$NextPay"/>
-              <write_to_logbook category="upkeep" title="{1950311,3}" text="{1950311,5}" faction="faction.argon.name"/>
+              <write_to_logbook category="upkeep" title="{1950311,3}" text="{1950311,5}" faction="$Employer.name"/>
+              <remove_value name="$Employer"/>
+              <remove_value name="$OfferAgainAt"/>
             </do_if>
             <do_else>
+              <set_value name="$Employer" exact="event.param.owner"/>
               <set_value name="$Active" exact="true"/>
               <set_value name="$NextSearch" exact="player.age"/>
               <set_value name="$NextPay" exact="player.age + 5min"/>
-              <write_to_logbook category="upkeep" title="{1950311,3}" text="{1950311,4}" faction="faction.argon.name"/>
+              <write_to_logbook category="upkeep" title="{1950311,3}" text="{1950311,4}.[$Employer.name]" faction="$Employer.name"/>
             </do_else>
+          </actions>
+        </cue>
+
+        <cue name="Restore" instantiate="true">
+          <conditions>
+            <event_universe_generated/>
+            <check_value value="$Active and @$DutyOpen"/>
+          </conditions>
+          <actions>
+            <set_value name="$SampleShip" exact="null"/>
+            <set_value name="$LastSample" exact="player.age"/>
           </actions>
         </cue>
 
@@ -39,7 +62,7 @@
             <check_value value="$Active"/>
           </conditions>
           <actions>
-            <do_if value="$Commander? and (not @$Commander.isoperational or $Commander.trueowner != faction.argon)">
+            <do_if value="$Commander? and (not @$Commander.isoperational or $Commander.trueowner != $Employer)">
               <run_actions ref="CloseDuty">
                 <param name="Outcome" value="'failed'"/>
                 <param name="Message" value="{1950311,13}"/>
@@ -47,11 +70,12 @@
               <remove_value name="$Commander"/>
               <remove_value name="$SeenType"/>
               <remove_value name="$SeenTarget"/>
-              <write_to_logbook category="upkeep" title="{1950311,3}" text="{1950311,14}" faction="faction.argon.name"/>
+              <remove_value name="$OfferAgainAt"/>
+              <write_to_logbook category="upkeep" title="{1950311,3}" text="{1950311,14}" faction="$Employer.name"/>
             </do_if>
             <do_if value="not @$Commander and player.age ge $NextSearch">
               <set_value name="$NextSearch" exact="player.age + 1min"/>
-              <find_ship_by_true_owner name="$Candidates" space="player.galaxy" faction="faction.argon"
+              <find_ship_by_true_owner name="$Candidates" space="player.galaxy" faction="$Employer"
                 primarypurpose="purpose.fight" jobtags="tag.military" class="[class.ship_m, class.ship_l, class.ship_xl]"
                 multiple="true" sortbygatedistancefrom="player.entity"/>
               <do_for_each name="$Candidate" in="$Candidates">
@@ -59,7 +83,7 @@
                   and (@$Candidate.order.id == 'Patrol' or @$Candidate.order.id == 'Escort')">
                   <set_value name="$Commander" exact="$Candidate"/>
                   <write_to_logbook category="upkeep" title="{1950311,3}"
-                    text="{1950311,6}.[$Commander.knownname, $Commander.idcode]" object="$Commander" interaction="showonmap" faction="faction.argon.name"/>
+                    text="{1950311,6}.[$Commander.knownname, $Commander.idcode]" object="$Commander" interaction="showonmap" faction="$Employer.name"/>
                   <break/>
                 </do_if>
               </do_for_each>
@@ -67,10 +91,10 @@
 
             <do_if value="@$Commander.isoperational">
               <run_actions ref="ObserveDuty"/>
-              <do_if value="player.age ge $NextPay">
+              <do_if value="$Active and player.age ge $NextPay">
                 <set_value name="$NextPay" exact="player.age + 5min"/>
                 <reward_player money="1000Cr"/>
-                <write_to_logbook category="upkeep" title="{1950311,15}" money="1000Cr" faction="faction.argon.name"/>
+                <write_to_logbook category="upkeep" title="{1950311,15}" money="1000Cr" faction="$Employer.name"/>
               </do_if>
             </do_if>
           </actions>
@@ -114,43 +138,57 @@
           <set_value name="$Type" exact="null"/>
         </do_else>
 
-        <do_if value="$Type != @Service.$SeenType or $Target != @Service.$SeenTarget">
+        <set_value name="$Changed" exact="$Type != @Service.$SeenType or $Target != @Service.$SeenTarget"/>
+        <do_if value="$Changed">
           <run_actions ref="CloseDuty">
             <param name="Outcome" value="'failed'"/>
             <param name="Message" value="{1950311,13}"/>
           </run_actions>
           <set_value name="Service.$SeenType" exact="$Type"/>
           <set_value name="Service.$SeenTarget" exact="$Target"/>
-          <do_if value="$Target">
-            <create_mission cue="Service" type="missiontype.patrol" faction="faction.argon" difficulty="level.easy" abortable="true"
-              name="if $Type == 'Patrol' then {1950311,8} else {1950311,9}"
-              description="if $Type == 'Patrol' then {1950311,10} else {1950311,11}">
-              <objective step="1" action="if $Type == 'Patrol' then objective.flyto else objective.escort"
-                object="$Target" text="if $Type == 'Patrol' then {1950311,17} else {1950311,18}"/>
-            </create_mission>
-            <set_value name="Service.$DutyOpen" exact="true"/>
-            <set_value name="Service.$Elapsed" exact="0s"/>
-            <set_value name="Service.$LastSample" exact="player.age"/>
+          <remove_value name="Service.$OfferAgainAt"/>
+          <do_if value="not $Target">
+            <write_to_logbook category="upkeep" title="{1950311,3}" text="{1950311,7}" faction="Service.$Employer.name"/>
           </do_if>
-          <do_else>
-            <write_to_logbook category="upkeep" title="{1950311,3}" text="{1950311,7}" faction="faction.argon.name"/>
-          </do_else>
         </do_if>
-        <do_elseif value="@Service.$DutyOpen">
+
+        <set_value name="$RestoreDuty" exact="@Service.$DutyOpen and not Service.hasmission"/>
+        <do_if value="$Target and not Service.hasmission
+          and ($Changed or $RestoreDuty or (@Service.$OfferAgainAt and player.age ge Service.$OfferAgainAt))">
+          <create_mission cue="Service" type="missiontype.patrol" faction="Service.$Employer" difficulty="level.easy" abortable="true"
+            name="if $Type == 'Patrol' then {1950311,8} else {1950311,9}"
+            description="if $Type == 'Patrol' then {1950311,10} else {1950311,11}">
+            <objective step="1" action="if $Type == 'Patrol' then objective.flyto else objective.escort"
+              object="$Target" text="if $Type == 'Patrol' then {1950311,17} else {1950311,18}"/>
+          </create_mission>
+          <do_if value="Service.hasmission">
+            <set_value name="Service.$DutyOpen" exact="true"/>
+            <do_if value="not $RestoreDuty or not Service.$Elapsed?">
+              <set_value name="Service.$Elapsed" exact="0s"/>
+            </do_if>
+            <set_value name="Service.$SampleShip" exact="null"/>
+            <set_value name="Service.$LastSample" exact="player.age"/>
+            <remove_value name="Service.$OfferAgainAt"/>
+          </do_if>
+        </do_if>
+        <do_elseif value="$Target and @Service.$DutyOpen and Service.hasmission">
           <set_value name="$Nearby" exact="if $Type == 'Patrol' then Service.$Commander else $Target"/>
-          <do_if value="@player.controlled.isplayerowned and player.controlled == player.ship
-            and not @player.ship.dock
+          <set_value name="$Participating" exact="@player.controlled.isplayerowned and player.controlled == player.ship
+            and not @player.ship.dock and player.ship.speed gt 5m
             and $Nearby.isoperational and player.sector == $Nearby.sector
             and ($Type != 'Patrol' or player.sector == (if $Target.isclass.sector then $Target else $Target.sector))
-            and player.ship.distanceto.{$Nearby} le 20km">
+            and player.ship.distanceto.{$Nearby} le 20km"/>
+          <do_if value="$Participating and @Service.$SampleShip == player.ship">
             <set_value name="Service.$Elapsed" operation="add" exact="[player.age - Service.$LastSample, 10s].min"/>
           </do_if>
+          <set_value name="Service.$SampleShip" exact="if $Participating then player.ship else null"/>
           <set_value name="Service.$LastSample" exact="player.age"/>
           <do_if value="Service.$Elapsed ge 60s">
             <run_actions ref="CloseDuty">
               <param name="Outcome" value="'completed'"/>
               <param name="Message" value="{1950311,12}"/>
             </run_actions>
+            <set_value name="Service.$OfferAgainAt" exact="player.age + 1min"/>
           </do_if>
         </do_elseif>
       </actions>
@@ -164,18 +202,21 @@
       <actions>
         <do_if value="@Service.$DutyOpen">
           <set_value name="Service.$DutyOpen" exact="false"/>
-          <do_if value="$Outcome == 'completed'">
-            <remove_mission cue="Service" type="completed"/>
+          <do_if value="Service.hasmission">
+            <do_if value="$Outcome == 'completed'">
+              <remove_mission cue="Service" type="completed"/>
+            </do_if>
+            <do_elseif value="$Outcome == 'failed'">
+              <remove_mission cue="Service" type="failed"/>
+            </do_elseif>
+            <do_else>
+              <remove_mission cue="Service" type="aborted"/>
+            </do_else>
           </do_if>
-          <do_elseif value="$Outcome == 'failed'">
-            <remove_mission cue="Service" type="failed"/>
-          </do_elseif>
-          <do_else>
-            <remove_mission cue="Service" type="aborted"/>
-          </do_else>
           <remove_value name="Service.$Elapsed"/>
           <remove_value name="Service.$LastSample"/>
-          <write_to_logbook category="upkeep" title="{1950311,3}" text="$Message" faction="faction.argon.name"/>
+          <remove_value name="Service.$SampleShip"/>
+          <write_to_logbook category="upkeep" title="{1950311,3}" text="$Message" faction="Service.$Employer.name"/>
         </do_if>
       </actions>
     </library>

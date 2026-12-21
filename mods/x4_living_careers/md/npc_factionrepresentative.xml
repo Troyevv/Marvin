@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <diff>
   <add sel="/mdscript/cues//cue[@name='ConversationStarted']/actions/add_player_choice[@section='cFinish']" pos="before">
-    <do_if value="$Faction == faction.argon">
+    <do_if value="($Faction == faction.argon or $Faction == faction.antigone)
+      and (not @md.LivingCareers.Service.$Active or $Faction == @md.LivingCareers.Service.$Employer)">
       <add_player_choice_sub section="cLivingCareers_Toggle"
         text="if @md.LivingCareers.Service.$Active then {1950311,2} else {1950311,1}"/>
     </do_if>
   </add>
   <add sel="/mdscript/cues//cue[@name='ConversationNextSection']/actions/do_if[@value=&quot;event.param == 'cFactionRepresentative_licences'&quot;]" pos="after">
-    <do_elseif value="event.param == 'cLivingCareers_Toggle' and $Faction == faction.argon">
+    <do_elseif value="event.param == 'cLivingCareers_Toggle' and ($Faction == faction.argon or $Faction == faction.antigone)">
       <signal_cue_instantly cue="md.LivingCareers.Service.Toggle" param="$FactionRepresentative"/>
       <add_player_choice_return text="{1002,20}" position="bottom_right"/>
     </do_elseif>
