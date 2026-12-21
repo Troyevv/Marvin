@@ -467,4 +467,4 @@ class PlanTransport(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertTrue((output / theme / "replay.json").is_file())
-                self.assertEqual(len(list((output / theme).glob("*.png"))), 11)
+                self.assertEqual(len(list((output / theme).glob("*.png"))), 12)

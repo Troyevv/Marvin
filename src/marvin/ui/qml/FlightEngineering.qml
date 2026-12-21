@@ -29,7 +29,7 @@ Item {
     property var progress: []
     property var detail: ({})
     property var decision: null
-    property var command: null
+    property var pendingChange: null
     property string pilot: ""
     property string tab: "Обзор"
     property string pending: ""
@@ -80,7 +80,7 @@ Item {
         request("detail", {plan_id:p.plan_id, section:"configuration"})
     }
     function prepare(cmd) {
-        command = cmd
+        pendingChange = cmd
         request("preview", {body:JSON.stringify(cmd), pilot:pilot})
     }
     function transition(op) {
@@ -208,7 +208,7 @@ Item {
                     RowLayout {
                         FlightButton {text:"Подтвердить";enabled:!root.pending;onClicked:{
                             const d=root.decision
-                            root.request("apply",{body:JSON.stringify(root.command),pilot:root.pilot,
+                            root.request("apply",{body:JSON.stringify(root.pendingChange),pilot:root.pilot,
                                 key:d.key,proposed_id:d.proposed_id,digest:d.digest,deadline:d.deadline})
                         }}
                         FlightButton {text:"Назад";onClicked:root.decision=null}
