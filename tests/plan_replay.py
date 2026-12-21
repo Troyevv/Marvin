@@ -65,6 +65,12 @@ async def serve(directory, token, module, channel):
                     pass
                 while module.store.run(advance):
                     pass
+            elif action == "engineering":
+                from test_edgpt_engineering import Create, catalog, targets
+                goal = Create(op="create", title="Перехватчик", ship_id="42",
+                              catalog_version=catalog()["version"], targets=targets(module.engineering),
+                              activate=True)
+                module.engineering.change("fixture", goal, lambda: None, lambda _: None)
             elif action == "rebuild":
                 rebuild(module.store)
             else:
@@ -271,6 +277,35 @@ def run(panel, channel, theme, open_command):
     assert [r["key"] for r in result["rows"] if r["status"] == "done"] == ["4101", "4102"]
     assert result["current"]["key"] == "4103"
     capture(command, "07-resume")
+    panel.selectFlightSection("advice")
+    poll()
+    until(lambda: plan_ready() and find("planAction").property("text") == result["current"]["instruction"], "assistant")
+    capture(command, "08-assistant")
+    click("planBlock")
+    click("planReason_service")
+    until(lambda: plan_ready() and find("planBlock").property("text") == "Снять препятствие", "block")
+    poll()
+    click("flightCloseButton")
+    until(lambda: (panel.flight.view().get("primary") or {}).get("category") == "assistant", "plan HUD")
+    capture(hud, "09-assistant-hud")
+    open_command()
+    click("planPause")
+    until(lambda: plan_ready() and overview()["status"] == "paused", "assistant pause")
+    from test_edgpt_engineering import scenario
+    append(*[dict(event=name, **data) for name, data in scenario()[len(LOGIN):]])
+    advance_fixture("engineering")
+    click("assistantTab_options")
+    page = command.findChild(QObject, "courierPlan")
+    until(plan_ready, "options")
+    assert QMetaObject.invokeMethod(page, "reload", Qt.ConnectionType.DirectConnection)
+    click("engineeringPreview")
+    until(lambda: plan_ready() and find("planConfirm").property("text") == "Принять план", "engineering consent")
+    click("planConfirm")
+    until(lambda: plan_ready() and find("planAction").property("text") == "Соберите материалы", "materials")
+    assert sum(m["deficit"] for m in overview()["materials"]) == 4
+    capture(command, "10-materials")
+    click("assistantTab_history")
+    capture(command, "11-history")
     advance_fixture("trace")
     evidence.update(remaining=3, revision=result["revision"], first=result["current"]["key"])
     (output / "replay.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")

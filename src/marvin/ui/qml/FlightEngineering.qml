@@ -5,6 +5,8 @@ import QtQuick.Layouts
 Item {
     id: root
     objectName: "flightEngineering"
+    property string initialGoal:""
+    signal goalConsumed()
     property var materialGroups: ({})
     property var engineersRu: ({})
     property var effectsRu: ({})
@@ -126,7 +128,9 @@ Item {
             root.pending = ""
             if (r.error) {root.error=r.error; root.decision=null; return}
             if (root.action === "overview") {
-                const previous = root.plan.plan_id
+                const requested = root.initialGoal
+                const previous = requested || root.plan.plan_id
+                if(requested)root.goalConsumed()
                 const shipId = root.ship.ship_id
                 if (root.pilot !== r.pilot) root.resetEditor()
                 root.materialGroups=r.material_groups || ({});root.pilot = r.pilot; root.engineersRu = r.engineers || ({}); root.blueprintsRu = r.blueprints || ({}); root.effectsRu = r.effects || ({})
@@ -135,7 +139,7 @@ Item {
                 root.ship = root.ships.find(s=>s.ship_id===shipId) || root.ships.find(s=>s.current) || root.ships[0] || ({})
                 const p = root.plans.find(p=>p.plan_id===previous)
                 if (previous && !p) root.resetEditor()
-                if (p) root.openPlan(p, root.tab, root.slot.slot)
+                if (p) root.openPlan(p, requested?"Материалы":root.tab, root.slot.slot)
             } else if (root.action === "options") {
                 root.options=r
                 const planTarget=root.tab==="Инженеры" && root.targets.find(t=>t.slot_id===r.slot_id)

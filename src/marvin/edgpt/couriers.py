@@ -46,14 +46,19 @@ class CourierReview:
         self.now = now.timestamp()
         self.rules = {"courier": self.check}
         self.missions = {}
+        self.fresh = set()
         self.ports = {}
         self.redirects = {}
         self.outcomes = {}
 
     def mission(self, key):
         if key not in self.missions:
-            row = self.db.execute("""SELECT data FROM entities WHERE edition=? AND scope=?
-                    AND section='missions' AND owner='' AND object=?""", (*self.base, key)).fetchone()
+            row = self.db.execute("""SELECT data,json_extract(field_sources,'$.status')>=s.first_seq
+                    FROM entities e JOIN sessions s ON s.edition=e.edition AND s.scope=e.scope AND s.id=?
+                    WHERE e.edition=? AND e.scope=? AND section='missions' AND owner='' AND object=?""",
+                    (self.flight["session"], *self.base, key)).fetchone()
+            if row and row[1]:
+                self.fresh.add(key)
             data = json.loads(row[0]) if row else {}
             # A partial redirect must not inherit the station of a previous leg.
             if "NewDestinationSystem" in data or "NewDestinationStation" in data:
@@ -104,9 +109,17 @@ class CourierReview:
         identity = self.port(target) if target["system"] and target["station"] else None
         return "/".join(identity) if identity and all(identity) else ""
 
+    @cached_property
+    def own_location(self):
+        row = self.db.execute("""SELECT o.raw FROM entities e JOIN observations o ON e.seq=o.seq
+            WHERE e.edition=? AND e.scope=? AND e.section='navigation' AND e.owner=?
+            AND e.object='location'""", (*self.base, self.flight["session"])).fetchone()
+        data = json.loads(row[0]) if row else {}
+        return bool(self.flight["system_address"] and not any(data.get(k) for k in ("Taxi", "Multicrew", "OnFoot")))
+
     def here(self, target):
         port = self.port(target)
-        return bool(port and all(port) and port == (self.flight["system_address"], self.flight["docked_market"]))
+        return bool(self.own_location and port and all(port) and port == (self.flight["system_address"], self.flight["docked_market"]))
 
     def check(self, step):
         identity = step.key, step.target["system"], step.target["station"]
@@ -117,15 +130,24 @@ class CourierReview:
     def assess(self, step):
         data = self.mission(step.key)
         if self.plan.get("started") and any(s["key"] == step.key for s in self.plan["steps"]):
+            existing = next(s["target"] for s in self.plan["steps"] if s["key"] == step.key)
+            floor = existing.get("floor", self.plan["floor"])
+            started = existing.get("started", self.plan["started"])
             done = self.db.execute("""SELECT o.source_time FROM game_history h JOIN observations o ON o.seq=h.seq
                 WHERE h.edition=? AND h.scope=? AND h.section='missions' AND h.object=?
                 AND h.action='MissionCompleted' AND h.seq>? ORDER BY h.ordering DESC LIMIT 1""",
-                (*self.base, step.key, self.plan["floor"])).fetchone()
+                (*self.base, step.key, floor)).fetchone()
             # Journal times have second precision. The ingest fence also excludes pre-activation records.
-            if done and (instant(done[0]) or 0) >= int(instant(self.plan["started"])):
+            if done and (instant(done[0]) or 0) >= int(instant(started)):
                 return Outcome("done", "Сдано", done[0])
         if data.get("status") in ("failed", "abandoned"):
             return Outcome("blocked", "Провалена" if data["status"] == "failed" else "Отменена в игре")
+        if step.key not in self.fresh:
+            return Outcome("check", "Дождитесь списка миссий текущей сессии")
+        if self.flight["vehicle"] != "Ship" or not self.flight["hud"]["ship"]:
+            return Outcome("check", "Дождитесь подтверждения своего корабля")
+        if not self.own_location:
+            return Outcome("check", "Уточните местоположение корабля")
         if data.get("status") not in ("active", "complete") or not courier(data):
             return Outcome("check", "Проверьте статус в транзакциях")
         target = review_target(data)
@@ -140,6 +162,8 @@ class CourierReview:
                            alert="redirect" if step.target["system"] and step.target["station"] else "",
                            deadline=target["expiry"])
         port = self.port(target)
+        if step.target.get("stop") and step.target["stop"] != "/".join(port):
+            return Outcome("check", "Идентификатор порта изменился · сверьте назначение")
         if not all(port):
             return Outcome("check", "Порт не подтверждён · сверьте в игре", deadline=target["expiry"])
         fields = dict(deadline=target["expiry"], group="/".join(port))
@@ -160,7 +184,10 @@ class CourierReview:
         row = self.db.execute("""SELECT data FROM entities WHERE edition=? AND scope=?
                 AND section='navigation' AND owner=? AND object='route'""",
                 (*self.base, self.flight["session"])).fetchone()
-        stops = json.loads(row[0]).get("stops", []) if row else []
+        path = json.loads(row[0]) if row else {}
+        if not path.get("ship_id") or path["ship_id"] != self.flight["hud"]["ship"]:
+            return {}
+        stops = path.get("stops", [])
         positions = {}
         for index, stop in enumerate(stops[route.get("jump_index") or 0:]):
             positions.setdefault(str(stop.get("SystemAddress") or ""), index)

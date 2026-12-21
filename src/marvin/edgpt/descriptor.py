@@ -5,7 +5,7 @@ from .projection_schema import MIGRATION as GAME_PROJECTIONS
 from .query_schema import EXPEDITION_NOTES, GALAXY_NOTES, SURFACE_NOTES
 from .query_schema import MIGRATION as GAME_QUERIES
 from .schema import MIGRATION
-from .query_schema import ACTIVITY_PLANS, ENGINEERING_PLANS
+from .query_schema import ACTIVITY_HEADS, ACTIVITY_PLANS, ENGINEERING_PLANS
 from .initiative import KINDS
 from .session_events import MIGRATION as SESSION_EVENTS
 
@@ -24,6 +24,7 @@ SCHEMA = (
         EXPEDITION_NOTES,
         ENGINEERING_PLANS,
         ACTIVITY_PLANS,
+        ACTIVITY_HEADS,
     ),
 )
 

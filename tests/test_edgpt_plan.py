@@ -301,6 +301,104 @@ class Plan(FlightFixture):
         self.assertFalse(self.plan()["history"])
 
 
+    def change(self, operation, **fields):
+        state = self.plan()
+        args = dict(operation=operation, context=state["context"], revision=state["revision"], **fields)
+        check = self.plan("preview", **args)
+        return self.plan("apply", **args, key=check["key"], digest=check["digest"])
+
+    def test_multiple_pauses_obstacle_and_single_active_head(self):
+        self.append(self.dock(), self.delivery(1), self.delivery(2))
+        self.change("start", selection=["1"])
+        first = self.plan()["plan_id"]
+        self.change("block", obstacle="service")
+        self.assertEqual(self.page()["flight"]["assistant"]["detail"], "Услуга недоступна")
+        self.change("pause")
+        self.change("start", selection=["2"])
+        second = self.plan()["plan_id"]
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            self.change("resume", plan_id=first)
+        self.change("pause")
+        self.assertEqual([p["id"] for p in self.plan()["paused"]], [second, first])
+        self.change("resume", plan_id=first)
+        self.assertEqual(self.plan()["current"]["obstacle"], "Услуга недоступна")
+        self.change("unblock")
+        self.assertNotIn("obstacle", self.plan()["current"])
+        self.append(("MissionCompleted", {"MissionID": 1}))
+        self.assertEqual(self.plan()["status"], "completed")
+        self.change("resume", plan_id=second)
+        self.assertEqual(self.plan()["current"]["key"], "2")
+        self.assertFalse(self.plan()["paused"])
+        self.assertEqual(self.store.db.execute("SELECT count(*) FROM activity_plans WHERE head=1").fetchone()[0], 1)
+
+    def test_cockpit_plan_uses_live_prerequisites_without_delivery_credit(self):
+        from marvin.ui.flight_state import FlightState
+
+        self.append(self.dock("B", 2, 8), self.dock(), self.delivery(1, "B"))
+        self.change("start", selection=["1"])
+        hud = FlightState()
+        def action():
+            flight = self.page()["flight"]
+            hud.accept(flight, now=self.clock.timestamp(), reset=True)
+            card = hud.view(self.clock.timestamp())["primary"]
+            self.assertEqual(card["completed"], 0)
+            return card["title"]
+
+        self.assertEqual(action(), "Постройте маршрут")
+        self.append(("NavRoute", {"Route": self.route_stops(2)}))
+        self.assertEqual(action(), "Следуйте по маршруту")
+        self.append(("NavRouteClear", {}), ("FSDJump", dict(StarSystem="B", SystemAddress=2)))
+        self.assertEqual(action(), "Пристыкуйтесь в целевом порту")
+        self.append(self.dock("B", 2, 8))
+        self.assertEqual(action(), "Сдайте задание")
+        self.module.available = False
+        hud.accept(self.page()["flight"])
+        self.assertIsNone(hud.view()["primary"])
+        self.module.available = True
+        self.append(("Embark", dict(Taxi=True)))
+        self.assertIsNone(self.page()["flight"]["assistant"])
+        self.assertEqual(self.plan()["current"]["status"], "check")
+
+    def test_new_criterion_rejects_late_receipt_and_relogin_needs_current_status(self):
+        self.append(self.dock(), self.delivery(1), self.delivery(2))
+        self.change("start", selection=["1"])
+        old = self.clock.isoformat()
+        self.append(("RefuelAll", {"Amount": 1}))
+        self.change("revise", selection=["1", "2"])
+        self.append(("MissionCompleted", {"MissionID": 2, "timestamp": old}))
+        self.assertNotEqual(self.plan()["rows"][1]["status"], "done")
+        self.append(("Shutdown", {}))
+        self.file = self.logs / "Journal.02.log"
+        self.append(LOGIN[0], ("Commander", dict(FID="F-TEST", Name="Pilot")), LOGIN[2], self.dock())
+        self.assertEqual(self.plan()["current"]["status"], "check")
+        self.append(("Missions", {"Active": [{"MissionID": 1}]}))
+        self.assertEqual(self.plan()["current"]["instruction"], "Сдайте задание")
+
+    def test_engineering_link_rechecks_stock_ship_and_existing_reserve(self):
+        from test_edgpt_engineering import EngineeringPlans, Create, catalog, scenario, targets
+        self.append(*scenario()[len(LOGIN):])
+        service = EngineeringPlans(self.module.game)
+        cmd = Create(op="create", title="Перехватчик", ship_id="42", catalog_version=catalog()["version"],
+                     targets=targets(service), activate=True, select_for_guidance=True, expected_focus_revision=0)
+        ref = service.change("goal", cmd, lambda: None, lambda _: None)["plan_id"]
+        self.assertEqual(self.plan()["engineering"][0]["id"], ref)
+        self.change("start", engineering_id=ref)
+        state = self.plan()
+        self.assertEqual(state["current"]["kind"], "acquire_materials")
+        self.assertEqual(sum(m["deficit"] for m in state["materials"]), 4)
+        self.assertEqual(self.page()["flight"]["assistant"]["title"], "Соберите материалы")
+        self.change("pause")
+        self.assertTrue(service.detail(ref)["plan"]["reserve_held"])
+        self.append(*[("MaterialCollected", dict(Name=name, Count=2, Category="Manufactured"))
+                      for name in ("configurablecomponents", "pharmaceuticalisolators")])
+        self.change("resume")
+        self.assertEqual(self.plan()["current"]["kind"], "engineer_module")
+        self.assertEqual(self.page()["flight"]["assistant"]["completed"], 1)
+        self.append(("Loadout", dict(Ship="python", ShipID=43, Modules=[])))
+        self.assertEqual(self.plan()["current"]["status"], "check")
+        self.assertTrue(self.page()["flight"]["assistant"]["attention"])
+
+
 class PlanTransport(unittest.TestCase):
     def test_command_guidance_and_hud_over_runtime_ipc(self):
         script = Path(__file__).with_name("test_flight_host.py").resolve()
@@ -319,4 +417,4 @@ class PlanTransport(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertTrue((output / theme / "replay.json").is_file())
-                self.assertEqual(len(list((output / theme).glob("*.png"))), 7)
+                self.assertEqual(len(list((output / theme).glob("*.png"))), 11)

@@ -24,9 +24,10 @@ Window {
     readonly property var record:flight.primary || ({})
     readonly property var instrument:record.instrument || ({})
     readonly property var plan:flight.route || ({})
+    readonly property bool assistant:record.category==="assistant"
     readonly property bool route:instrument.kind==="route"
     readonly property bool arrived:route && plan.status==="arrived"
-    readonly property color accent:arrived ? FlightTheme.good : FlightTheme.tone(instrument.tone)
+    readonly property color accent:assistant && record.attention ? FlightTheme.caution : arrived ? FlightTheme.good : FlightTheme.tone(instrument.tone)
     readonly property string recordKey:record.semantic_key || record.id || ""
     readonly property bool critical:record.level===0 || record.level==="P0"
     readonly property var readings:(instrument.readings || []).slice(0,2)
@@ -84,7 +85,37 @@ Window {
                     size:12;color:FlightTheme.muted
                 }
             }
+            ColumnLayout {
+                visible:hud.assistant;Layout.fillWidth:true;spacing:6
+                Txt {
+                    objectName:"planHudDestination";Layout.fillWidth:true
+                    text:hud.record.destination || "";strong:true;size:17;color:hud.accent
+                    maximumLineCount:2;elide:Text.ElideRight
+                }
+                Txt {
+                    Layout.fillWidth:true;text:hud.record.detail || "";color:FlightTheme.bright
+                    size:14;maximumLineCount:2;elide:Text.ElideRight
+                }
+                RowLayout {
+                    Layout.fillWidth:true;spacing:4
+                    Repeater {
+                        model:hud.record.steps || []
+                        Rectangle {
+                            required property int index
+                            required property bool modelData
+                            Layout.fillWidth:true;height:4
+                            color:modelData?FlightTheme.good:index+1===hud.record.stage?hud.accent:FlightTheme.edge
+                        }
+                    }
+                }
+                Txt {
+                    objectName:"planHudProgress";Layout.fillWidth:true;size:14;color:FlightTheme.paper
+                    text:hud.assistant ? (hud.record.attention?"Нужна сверка":"Сопровождение")+
+                        "  ·  Этап "+hud.record.stage+"  ·  Готово "+hud.record.completed+" из "+hud.record.steps.length : ""
+                }
+            }
             RowLayout {
+                visible:!hud.assistant
                 Layout.fillWidth:true;spacing:3
                 FlightFrame {
                     Layout.preferredWidth:hud.route ? Math.max(112,body.width*.32) : body.width*.57
@@ -107,7 +138,7 @@ Window {
             }
             FlightSegments { Layout.fillWidth:true;Layout.leftMargin:3;route:hud.route?hud.plan:({}) }
             FlightFrame {
-                Layout.fillWidth:true;Layout.preferredHeight:Math.max(39,nextRow.implicitHeight+12)
+                visible:!hud.assistant;Layout.fillWidth:true;Layout.preferredHeight:Math.max(39,nextRow.implicitHeight+12)
                 ink:hud.accent;cut:10
                 RowLayout {
                     id:nextRow;anchors.centerIn:parent;width:parent.width-24;spacing:7
