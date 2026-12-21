@@ -136,6 +136,12 @@ static event OnLoadedSavedGameToStrategy()
     Publish();
 }
 
+static event OnLoadedSavedGameToTactical()
+{
+    // A tactical rewind can return to strategy without a strategy load callback.
+    default.ExportSession = "";
+}
+
 static function Publish()
 {
     local GRWarState War;

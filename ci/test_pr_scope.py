@@ -51,6 +51,11 @@ class RoutingTests(unittest.TestCase):
                      "src/marvin/steam/new.py", "unknown", ".github/workflows/runtime.yml"):
             self.assertEqual(jobs(path), 11, path)
 
+    def test_xcom_sources_run_gaming_contract_tests(self):
+        for path in ("native/xcom2-global-resistance/MarvinGlobalResistance/Src/GRWarRules.uc",
+                     "docs/integration/Marvin-Gaming/xcom2-frame-v1.json"):
+            self.assertIn("gaming", plan([path])["domains"])
+
     def test_analysis_uses_system_runtime_and_packaged_acceptance(self):
         for module in ("test_system_files", "test_file_analytics", "test_native_file_snapshot", "test_native_directory_scan",
                        "test_snapshot_visibility", "test_snapshot_visibility_windows", "test_file_analytics_migration", "test_volume_history", "test_file_analysis_security"):
