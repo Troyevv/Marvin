@@ -146,6 +146,13 @@ function string GetMissionTypeString()
     return GetMissionSource().MissionPinLabel;
 }
 
+// Direct map interactions come through DisplaySelectionPrompt. The Highlander
+// listener also covers HQ shortcuts that call OnMissionSelected themselves.
+function MissionSelected()
+{
+    class'UIMission_GRIntervention'.static.Present(self);
+}
+
 function DestinationReached()
 {
     if (!IsLive())

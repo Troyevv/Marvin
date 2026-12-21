@@ -15,8 +15,10 @@ static function Present(GRMissionSite Selected)
     local GRWarState War;
     local int Index;
 
-    if(Selected==none || `HQPRES==none || `XCOMHQ==none || `XCOMHQ.IsCurrentlyInFlight() ||
-        !class'CHHelpers'.static.GeoscapeReadyForUpdate()) return;
+    // A selected pin can put the globe in its flight UI state before takeoff.
+    // Block actual travel and modal screens, not that transient map state.
+    if(Selected==none || `HQPRES==none || UIStrategyMap(`SCREENSTACK.GetCurrentScreen())==none ||
+        !AircraftReady()) return;
     Current=GRMissionSite(`XCOMHISTORY.GetGameStateForObjectID(Selected.ObjectID));
     if(Current==none || Current.ConflictId!=Selected.ConflictId || !Current.IsLive()) return;
     War=class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.FindWar();
@@ -29,6 +31,14 @@ static function Present(GRMissionSite Selected)
     `SCREENSTACK.Push(Blades);
     if(`GAME.GetGeoscape().IsScanning())
         `HQPRES.StrategyMap2D.ToggleScan();
+}
+
+static function bool AircraftReady()
+{
+    local XComGameState_Skyranger Transport;
+    if(`XCOMHQ==none || `XCOMHQ.bReturningFromMission || `XCOMHQ.IsCurrentlyInFlight()) return false;
+    Transport=`XCOMHQ.GetSkyranger();
+    return Transport==none || !Transport.IsCurrentlyInFlight();
 }
 
 simulated function Describe(GRWarState War,GRWarState.GRRegion Front)
@@ -79,7 +89,7 @@ simulated function bool CanTakeMission()
 {
     local GRMissionSite Site;
     Site=GRMissionSite(GetMission());
-    return Site!=none && Site.ConflictId==BattleID && Site.IsLive() && !`XCOMHQ.IsCurrentlyInFlight();
+    return Site!=none && Site.ConflictId==BattleID && Site.IsLive() && AircraftReady();
 }
 
 simulated public function OnLaunchClicked(UIButton Button)
