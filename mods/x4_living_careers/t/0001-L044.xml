@@ -5,7 +5,7 @@
     <t id="2">Leave military service</t>
     <t id="3">Living Careers military service</t>
     <t id="4">Enlisted with %s. Check flight clearance with your representative.</t>
-    <t id="5">Your contract has ended. You can enlist again with a faction representative.</t>
+    <t id="5">Service ended. Return outstanding equipment before signing again.</t>
     <t id="6">Assigned commander %s — %s.</t>
     <t id="7">No suitable order is available. Await an assignment or a new order.</t>
     <t id="8">Unit patrol</t>
@@ -55,7 +55,7 @@
     <t id="86">Service record · %s XP</t>
     <t id="87">Pilot · 120,000 Cr/h</t>
     <t id="88">Faction fighter</t>
-    <t id="89">The faction wharf builds your fighter. Wait for delivery and launch from Ships and forces. The faction resumes control upon docking.</t>
+    <t id="89">The wharf uses its own stock. Check delivery and launch in Ships and forces. Reissue of the same class takes two game hours.</t>
     <t id="90">Enlist and request S</t>
     <t id="91">Enlist with personal S</t>
     <t id="92">Voluntary use of your ship. Repairs and losses are at your expense. Fly manually for credit.</t>
@@ -116,7 +116,7 @@
     <t id="153">Recall pending at wharf</t>
     <t id="154">Returning %s. Disembark at a station, remove cargo and detach subordinates.</t>
     <t id="155">%s needs %s × %s</t>
-    <t id="156">Flying %s. Fly manually. Docking or leaving the seat ends the sortie.</t>
+    <t id="156">Flying %s. Fly manually and step onto the station after docking.</t>
     <t id="157">Fighter %s checked in at %s. Return confirmed.</t>
     <t id="158">Repairs to %s complete. Returning to base.</t>
     <t id="159">Repair unconfirmed. Hull damage, a working wharf and 30 minutes since the last request are required.</t>
@@ -132,6 +132,8 @@
     <t id="169">Return outstanding</t>
     <t id="170">An earlier contract or asset return is pending. Check the log.</t>
     <t id="171">Discharge and return</t>
-    <t id="172">Carry no cargo during service. Land at the representative’s station. Leaving the seat returns the ship to its faction.</t>
+    <t id="172">Keep the fighter empty and do not change assignments. At base, step onto the station to return control to the faction.</t>
+    <t id="173">%s en route · %s</t>
+    <t id="174">%s. To return the fighter, clear cargo and assignments and step onto the station. In space you can retake the controls.</t>
   </page>
 </language>

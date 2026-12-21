@@ -116,7 +116,7 @@
     <do_elseif value="event.param == 'cLivingCareers_Ship' and $Faction == @md.LivingCareers.Service.$Employer">
       <set_value name="$LCAsset" exact="@md.LivingCareers.Service.$Lease"/>
       <do_if value="$LCAsset">
-        <add_player_choice section="cLivingCareers_Ship" text="$LCAsset.$Status" tooltip="{1950311,172}" selectable="false"/>
+        <add_player_choice section="cLivingCareers_Ship" text="if $LCAsset.$State == 'delivery' and @$LCAsset.$Hull.sector then {1950311,173}.[$LCAsset.$Code,$LCAsset.$Hull.sector.knownname] else $LCAsset.$Status" tooltip="if $LCAsset.$State == 'delivery' then $LCAsset.$Status else {1950311,172}" selectable="false"/>
         <do_if value="$LCAsset.$State == 'ready' and not @$LCAsset.$Withdrawn">
           <add_player_choice_sub section="cLivingCareers_Action" text="{1950311,163}" tooltip="{1950311,172}"
             selectable="@$LCAsset.$Hull.dock.container == player.container" choiceparam="[$LCSerial,'board',$LCAsset.$Number]"/>

@@ -216,6 +216,34 @@ class LivingCareersTests(unittest.TestCase):
             self.assertIn(order.get("object"), ("$S", "$L.$Hull"))
             self.assertIn(order.get("id"), ("'Wait'", "'DockAndWait'", "'Repair'"))
 
+    def test_custody_is_retained_until_safe_exit(self):
+        land = self.library("Land").find("do_if")
+        guard = land.find("do_if")
+        for term in ("player.controlled == $S", "player.ship == $S", "player.occupiedship == $S",
+                     "$S.cargo.count", "$S.people.count", "$S.allsubordinates.count", "$S.commander", "$S.assignedpilot"):
+            self.assertIn(term, guard.get("value"))
+        self.assertEqual(self.exact(guard, "$L.$State"), "'disembark'")
+        self.assertIsNone(guard.find(".//set_owner"))
+        self.assertIsNotNone(land.find("do_else//set_owner"))
+        check = next(node for node in self.library("HangarTick").iter("do_elseif")
+                     if node.get("value") == "$L.$State == 'disembark'")
+        self.assertIn("not @$L.$Withdrawn", check.find("do_if").get("value"))
+        self.assertIn("not $S.dock", check.find("do_if").get("value"))
+        self.assertIsNotNone(check.find("do_else/run_actions[@ref='Land']"))
+
+    def test_renewal_cannot_bypass_airframe_cooldown(self):
+        request = self.library("RequestFighter").find("do_if")
+        self.assertIn("$NextIssue", request.find("do_if").get("value"))
+        retry = request.find("do_elseif").get("value")
+        self.assertIn("Service.$Post le Service.$File.$LastPost", retry)
+        self.assertIn("Service.$File.$LastDelivery + 120min", retry)
+        self.assertIsNotNone(request.find("do_else/run_actions[@ref='Dispatch']"))
+        receipt = self.library("Receive").find("do_if")
+        self.assertEqual(self.exact(receipt, "$L.$File.$LastDelivery"), "player.age")
+        self.assertEqual(self.exact(receipt, "$L.$File.$LastPost"), "$L.$Post")
+        for name in ("Release", "Sign"):
+            self.assertNotIn("$LastDelivery", ET.tostring(self.library(name), encoding="unicode"))
+
     def test_loss_and_repair_never_mint_a_ship_or_cash(self):
         loss = self.md.find(".//cue[@name='Loss']")
         self.assertIn("event.object == @$Lease.$Hull", loss.find(".//check_value").get("value"))

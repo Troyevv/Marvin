@@ -125,8 +125,7 @@
             <check_value value="@$Lease.$State == 'queued' and event.param3 == @$Lease.$Task and event.object == $Lease.$Yard"/>
           </conditions>
           <actions>
-            <debug_text text="'LC120 start task=%1 yard=%2'.[event.param3,event.object.idcode]"/>
-          <set_value name="$Lease.$Processing" exact="true"/>
+            <set_value name="$Lease.$Processing" exact="true"/>
             <set_value name="$Lease.$Status" exact="{1950311,148}.[$Lease.$Yard.idcode]"/>
           </actions>
         </cue>
@@ -219,7 +218,10 @@
               <do_if value="not @$Commander and player.age ge $NextSearch">
                 <run_actions ref="Assign"/>
               </do_if>
-              <do_if value="@$Commander.isoperational">
+              <!-- Keep the billet while waiting for delivery. Only dispatch a
+                   pilot with flight access. Never lose an open assignment. -->
+              <do_if value="@$Commander.isoperational and ($Personal or @$DutyOpen or not $Lease?
+                or @$Lease.$State == 'issued')">
                 <run_actions ref="ObserveDuty"/>
               </do_if>
               <do_if value="player.age ge $PayDue">
@@ -689,7 +691,8 @@
           ((Service.$Personal and $Ship.isplayerowned and $Ship != @Service.$Lease.$Hull and ($Ship.isclass.ship_s or (Service.$Post ge 2 and $Ship.isclass.ship_m)))
           or (@Service.$Lease.$State == 'issued' and Service.$Lease.$Contract == Service.$Contract
             and Service.$Lease.$Hull == $Ship and $Ship.isplayerowned and $Ship.isnpcassignmentrestricted
-            and not @Service.$Lease.$Withdrawn and player.occupiedship == $Ship))"/>
+            and not @Service.$Lease.$Withdrawn and not $Ship.commander and not $Ship.allsubordinates.count
+            and not $Ship.cargo.count and not $Ship.people.count and player.occupiedship == $Ship))"/>
       </actions>
     </library>
 
@@ -936,6 +939,11 @@
           <do_if value="Service.$File.$NextIssue? and player.age lt Service.$File.$NextIssue">
             <run_actions ref="Record"><param name="Text" value="{1950311,143}.[Service.$File.$NextIssue.formatted.default]"/></run_actions>
           </do_if>
+          <do_elseif value="Service.$File.$LastDelivery? and Service.$Post le Service.$File.$LastPost
+            and player.age lt Service.$File.$LastDelivery + 120min">
+            <set_value name="$RetryAt" exact="Service.$File.$LastDelivery + 120min"/>
+            <run_actions ref="Record"><param name="Text" value="{1950311,143}.[$RetryAt.formatted.default]"/></run_actions>
+          </do_elseif>
           <do_else>
             <set_value name="Service.$File.$Requests" exact="(if Service.$File.$Requests? then Service.$File.$Requests else 0) + 1"/>
             <set_value name="Service.$Lease" exact="table[$Contract=Service.$Contract, $Number=Service.$File.$Requests,
@@ -959,7 +967,7 @@
             canbuildfor="$L.$Employer" hascontrolentity="controlpost.shiptrader"/>
           <set_value name="$Priority" exact="0"/>
           <do_for_each name="$Y" in="$Yards">
-            <do_if value="$Y.trueowner == $L.$Employer and $Y.isoperational and $Y.freebuildprocessors.count">
+            <do_if value="$Y.trueowner == $L.$Employer and $Y.isoperational and $Y.freebuildprocessors.count and $Y.gatedistance.{$L.$Home} ge 0">
               <get_ship_build_wares object="$Y" result="$Types" otherfaction="$L.$Employer" requireblueprints="true" canbuild="true"/>
               <set_value name="$Options" exact="if $L.$Employer == faction.argon then [macro.ship_arg_s_fighter_02_a_macro,macro.ship_arg_s_fighter_01_a_macro,macro.ship_arg_s_fighter_04_a_macro]
                 else [macro.ship_arg_s_fighter_01_b_macro,macro.ship_arg_s_fighter_02_b_macro,macro.ship_arg_s_fighter_04_a_macro]"/>
@@ -970,7 +978,7 @@
                 <do_if value="$Y.canbuildmacro.{$M} and $Types.indexof.{$M.ware}">
                   <set_value name="$Score" exact="(if $Y.cargo.{ware.hullparts}.count ge 100 then 10 else 1)
                     + (if $Y.cargo.{ware.weaponcomponents}.count ge 50 then 15 else 0)
-                    + (if $Y.sector == $L.$Home.sector then 3 else 0) + (if not $Y.builds.queued.count then 5 else 0)"/>
+                    + (if not $Y.builds.queued.count then 5 else 0) + 10 - [$Y.gatedistance.{$L.$Home}, 10].min"/>
                   <do_if value="$Score gt $Priority">
                     <set_value name="$Priority" exact="$Score"/>
                     <set_value name="$L.$Macro" exact="$M"/>
@@ -1009,7 +1017,6 @@
     <library name="Reconcile" purpose="run_actions">
       <actions>
         <do_if value="Service.$Lease? and Service.$Lease.$State != 'review'">
-          <debug_text text="'LC120 review previous=%1 valid=%2 hull=%3 job=%4 owner=%5 assigned=%6'.[Service.$Lease.$State,@Service.$Lease.$Task.exists,@Service.$Lease.$Hull.idcode,@Service.$Lease.$Hull.job,@Service.$Lease.$Hull.trueowner.id,@Service.$Lease.$Hull.assignedpilot.owner.id]"/>
           <set_value name="Service.$Lease.$State" exact="'review'"/>
           <set_value name="Service.$Lease.$Status" exact="{1950311,147}"/>
           <write_to_logbook category="upkeep" title="{1950311,3}" text="{1950311,147}" faction="Service.$Lease.$Employer.name"/>
@@ -1064,13 +1071,15 @@
       <actions>
         <set_value name="$L" exact="Service.$Lease"/>
         <set_value name="$S" exact="@$Build.buildobject"/>
-        <debug_text text="'LC120 complete same=%1 yard=%2 fact=%3 stock=%4 ship=%5 ready=%6 job=%7 cmd=%8 arms=%9'.[$Build == $L.$Task,$Build.object == $L.$Yard,$Build.faction == $L.$Employer,@$L.$Bill.keys.count,@$S.idcode,@$S.isoperational,@$S.job,@$S.commander.idcode,@$S.weapons.operational.count]"/>
-        <debug_text text="'LC120 delivery fee=%1 transfer=%2 macro=%3 actual=%4 requisition=%5 S=%6 processing=%7'.[@$Build.price,@$Build.transferredamount,@$S.macro == $L.$Macro,@$S.trueowner.id,@$S.iscommandeered,@$S.isclass.ship_s,@$L.$Processing]"/>
         <do_if value="$Build == $L.$Task and $Build.object == $L.$Yard and $Build.faction == $L.$Employer
           and $L.$Yard.trueowner == $L.$Employer and $Build.price == 0Cr and $Build.transferredamount == 0Cr
           and $L.$Bill.keys.count gt 0 and @$L.$Processing
           and @$S.isoperational and $S.isclass.ship_s and $S.macro == $L.$Macro and $S.trueowner == $L.$Employer
           and (not @$S.job or @$S.job == '') and not $S.commander and not $S.iscommandeered">
+          <!-- No repeated withdrawals and free orders by signing again.
+               A promotion can still unlock one heavier airframe immediately. -->
+          <set_value name="$L.$File.$LastDelivery" exact="player.age"/>
+          <set_value name="$L.$File.$LastPost" exact="$L.$Post"/>
           <set_value name="$L.$Hull" exact="$S"/>
           <set_value name="$L.$Code" exact="$S.idcode"/>
           <add_to_group groupname="Service.$Airframes" object="$S" replace="true"/>
@@ -1084,6 +1093,7 @@
             <set_value name="$L.$State" exact="'delivery'"/>
             <set_value name="$L.$Status" exact="{1950311,152}.[$S.idcode,$L.$Home.idcode]"/>
             <run_actions ref="Record"><param name="Text" value="$L.$Status"/></run_actions>
+            <show_help custom="$L.$Status" duration="8s"/>
           </do_else>
         </do_if>
         <do_else>
@@ -1100,7 +1110,7 @@
         <set_value name="$S" exact="$L.$Hull"/>
         <do_if value="Service.$Active and $L.$Contract == Service.$Contract and $L.$State == 'launch'
           and (player.ship == $S or (@$L.$BoardRequest == player.container and player.container.isclass.station
-            and $S.sector == player.sector and $S.distanceto.{player.container} le 15km)) and not $S.dock and not $S.assigneddock and not $S.commander
+            and $S.sector == player.sector and $S.distanceto.{player.container} le 15km)) and not $S.dock and not $S.assigneddock and not $S.commander and not $S.allsubordinates.count
           and $S.isoperational and $S.trueowner == $L.$Employer and (not @$S.job or @$S.job == '')
           and $S.idcode == $L.$Code and not $S.iscommandeered and $S.assignedpilot == $L.$Pilot">
           <set_value name="$L.$State" exact="'handoff'"/>
@@ -1128,26 +1138,40 @@
         <set_value name="$L" exact="Service.$Lease"/>
         <set_value name="$S" exact="@$L.$Hull"/>
         <do_if value="@$S.isoperational and $S.idcode == $L.$Code and (not @$S.job or @$S.job == '') and $S.macro == $L.$Macro
-          and ($L.$State == 'issued' or $L.$State == 'handoff') and ($S.isplayerowned or $S.trueowner == $L.$Employer)">
-          <set_value name="$L.$State" exact="'landing'"/>
-          <remove_value name="$L.$Until"/>
-          <remove_value name="Service.$SampleShip"/>
-          <do_if value="$S.isplayerowned">
-            <set_owner object="$S" faction="$L.$Employer" overridenpc="false"/>
-          </do_if>
-          <do_if value="$S.trueowner == $L.$Employer">
-            <set_object_npc_assignment_restricted object="$S" restricted="false"/>
-            <remove_value name="$L.$Staffed"/>
-            <do_if value="not $S.assignedpilot and @$L.$Pilot.exists and $L.$Pilot.owner == $L.$Employer and not $L.$Pilot.assignedcontrolled">
-              <assign_control_entity object="$S" actor="$L.$Pilot" post="controlpost.aipilot" transfer="true"/>
+          and ($L.$State == 'issued' or $L.$State == 'handoff' or $L.$State == 'disembark') and ($S.isplayerowned or $S.trueowner == $L.$Employer)">
+          <!-- No transfer while the pilot, squad or private property is aboard.
+               Keep the existing locks and the same ledger entry until clear. -->
+          <do_if value="$S.isplayerowned and (player.controlled == $S or player.ship == $S or player.occupiedship == $S
+            or $S.cargo.count or $S.people.count or $S.assignedpilot or $S.allsubordinates.count or $S.commander or $S.iscommandeered)">
+            <do_if value="$L.$State != 'disembark'">
+              <set_value name="$L.$State" exact="'disembark'"/>
+              <set_value name="$L.$Status" exact="{1950311,174}.[$S.idcode]"/>
+              <show_help custom="$L.$Status" duration="12s"/>
+              <write_to_logbook category="upkeep" title="{1950311,3}" text="$L.$Status" faction="$L.$Employer.name"/>
+              <remove_value name="Service.$SampleShip"/>
             </do_if>
-            <set_value name="$L.$State" exact="if $S.dock then 'parked' else 'delivery'"/>
-            <remove_value name="$L.$Travel"/>
-            <set_value name="$L.$Boarded" exact="true"/>
-            <remove_value name="$L.$BoardRequest"/>
           </do_if>
           <do_else>
-            <run_actions ref="Reconcile"/>
+            <set_value name="$L.$State" exact="'landing'"/>
+            <remove_value name="$L.$Until"/>
+            <remove_value name="Service.$SampleShip"/>
+            <do_if value="$S.isplayerowned">
+              <set_owner object="$S" faction="$L.$Employer" overridenpc="false"/>
+            </do_if>
+            <do_if value="$S.trueowner == $L.$Employer">
+              <set_object_npc_assignment_restricted object="$S" restricted="false"/>
+              <remove_value name="$L.$Staffed"/>
+              <do_if value="not $S.assignedpilot and @$L.$Pilot.exists and $L.$Pilot.owner == $L.$Employer and not $L.$Pilot.assignedcontrolled">
+                <assign_control_entity object="$S" actor="$L.$Pilot" post="controlpost.aipilot" transfer="true"/>
+              </do_if>
+              <set_value name="$L.$State" exact="if $S.dock then 'parked' else 'delivery'"/>
+              <remove_value name="$L.$Travel"/>
+              <set_value name="$L.$Boarded" exact="true"/>
+              <remove_value name="$L.$BoardRequest"/>
+            </do_if>
+            <do_else>
+              <run_actions ref="Reconcile"/>
+            </do_else>
           </do_else>
         </do_if>
         <do_else>
@@ -1221,12 +1245,20 @@
         </do_elseif>
         <do_elseif value="$L.$State != 'review'">
           <set_value name="$S" exact="@$L.$Hull"/>
-          <do_if value="not @$S.isoperational or $S.macro != $L.$Macro or $S.idcode != $L.$Code or (@$S.job and @$S.job != '')
-            or $S.commander or $S.iscommandeered">
+          <do_if value="not @$S.isoperational or $S.macro != $L.$Macro or $S.idcode != $L.$Code or (@$S.job and @$S.job != '')">
             <run_actions ref="Reconcile"/>
           </do_if>
+          <do_elseif value="$L.$State == 'disembark'">
+            <do_if value="Service.$Active and not @$L.$Withdrawn and $L.$Contract == Service.$Contract
+              and $S.isplayerowned and $S.isnpcassignmentrestricted and not $S.dock and not $S.commander and not $S.iscommandeered
+              and player.controlled == $S and player.occupiedship == $S and not $S.cargo.count and not $S.people.count and not $S.allsubordinates.count">
+              <set_value name="$L.$State" exact="'issued'"/>
+              <set_value name="$L.$Status" exact="{1950311,156}.[$S.idcode]"/>
+            </do_if>
+            <do_else><run_actions ref="Land"/></do_else>
+          </do_elseif>
           <do_elseif value="$L.$State == 'handoff' or $L.$State == 'issued'">
-            <do_if value="not Service.$Active or $L.$Contract != Service.$Contract or @$L.$Withdrawn or $S.dock
+            <do_if value="$S.commander or $S.iscommandeered or $S.cargo.count or $S.people.count or $S.allsubordinates.count or not Service.$Active or $L.$Contract != Service.$Contract or @$L.$Withdrawn or $S.dock
               or not $S.isplayerowned or not $S.isnpcassignmentrestricted or player.ship != $S">
               <run_actions ref="Land"/>
             </do_if>
@@ -1241,7 +1273,7 @@
               <run_actions ref="Land"/>
             </do_elseif>
           </do_elseif>
-          <do_elseif value="$S.trueowner != $L.$Employer">
+          <do_elseif value="$S.trueowner != $L.$Employer or $S.commander or $S.iscommandeered">
             <run_actions ref="Reconcile"/>
           </do_elseif>
           <do_else>
