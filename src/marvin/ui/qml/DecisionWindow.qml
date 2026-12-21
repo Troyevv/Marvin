@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Window
+import "X4Reason.js" as X4
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 
@@ -13,6 +14,7 @@ Window {
     readonly property var plan: d.plan || ({})
     readonly property bool operation: kind === "plan" || kind === "result"
     readonly property var steps: plan.steps || []
+    readonly property bool x4: operation && plan.action === "gaming_action" && plan.game === "x4" && !!steps[0]?.caption
     readonly property bool rollback: !!plan.rollback_of
     readonly property string hive: plan.elevation ? "HKLM" : "HKCU"
     readonly property string heading: ({
@@ -56,6 +58,7 @@ Window {
     }
     readonly property string consentKey: kind === "plan" ? d.digest : kind === "capture" ? d.requestId : ""
     onConsentKeyChanged: {
+        if (x4Technical) x4Technical.expanded = false
         scroll.contentY = 0;
         deny.forceActiveFocus();
     }
@@ -101,7 +104,7 @@ Window {
                     Layout.fillWidth: true
                 }
                 Txt {
-                    text: dialog.operation ? "Система · локальное решение" : dialog.kind === "capture"
+                    text: dialog.x4 ? "Gaming · X4: Foundations" : dialog.operation ? "Система · локальное решение" : dialog.kind === "capture"
                                              ? (dialog.d.engineering ? "EDGPT · Инженерия" : dialog.d.archive ? "EDGPT · личный справочник" : dialog.d.file ? "Однократный запрос · System" : "Однократный запрос · Desktop") : "Локальная история"
                     color: Theme.muted
                 }
@@ -158,7 +161,32 @@ Window {
                     sourceComponent: CommandDecision { operation: dialog.d }
                 }
                 ColumnLayout {
-                    visible:dialog.operation && dialog.plan.action === "gaming_action"
+                    visible: dialog.x4
+                    Layout.fillWidth: true
+                    spacing: 12
+                    Txt { Layout.fillWidth:true; size:21; strong:true; text:gameDecision.effect.caption || "" }
+                    Card {
+                        Layout.fillWidth:true; pad:15; color:Theme.raised
+                        Txt { Layout.fillWidth:true; strong:true; text:gameDecision.effect.summary || "" }
+                        Txt { Layout.fillWidth:true; color:Theme.muted; size:14; text:X4.consequence(gameDecision.effect) }
+                    }
+                    Txt { Layout.fillWidth:true; visible:dialog.kind === "plan"; size:14
+                        text:"Подтвердите до " + new Date((dialog.plan.expires || 0)*1000).toLocaleTimeString() +
+                             ". Перед отправкой сверим условия в игре. Автоматического отката нет." }
+                    Txt { Layout.fillWidth:true; visible:dialog.kind === "result"; strong:true
+                        color: dialog.d.state === "succeeded" ? Theme.green : Theme.amber
+                        text:X4.reason(dialog.d) }
+                    Disclosure {
+                        id:x4Technical
+                        Layout.fillWidth:true
+                        Txt { Layout.fillWidth:true; size:13; wrapMode:Text.WrapAnywhere
+                            text:[gameDecision.effect.arguments_json, "Ревизия " + dialog.plan.revision,
+                                dialog.plan.campaign, dialog.plan.branch, dialog.plan.session, dialog.plan.source_id,
+                                dialog.plan.operation_id, dialog.d.digest, dialog.d.error].filter(Boolean).join("\n") }
+                    }
+                }
+                ColumnLayout {
+                    visible:dialog.operation && dialog.plan.action === "gaming_action" && !dialog.x4
                     Layout.fillWidth:true
                     property var effect:dialog.steps[0] || ({})
                     id:gameDecision
@@ -495,7 +523,8 @@ Window {
             manualWidth = false;
             lastAuto = Qt.size(0,0);
             Qt.callLater(fitContent);
-            scroll.contentY = 0;
+            if (x4Technical) x4Technical.expanded = false
+        scroll.contentY = 0;
             deny.forceActiveFocus();
         }
     }

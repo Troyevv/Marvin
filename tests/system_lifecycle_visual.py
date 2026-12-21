@@ -5,7 +5,7 @@ import sys
 import tempfile
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QPointF, QTimer
+from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -84,7 +84,12 @@ def capture(profile, dest):
     access.configure({"system_app_inventory", "system_app_control", "operations"})
     scenario = "active"
 
+    extensions = []
+
     def request(panel, op, fields=None, callback=None, **options):
+        if op == "command_session_extend":
+            assert options["trusted"]
+            extensions.append(fields)
         if op == "system_control_targets":
             rows = inventory(fields["kind"]) if scenario == "active" else []
             data = dict(
@@ -195,15 +200,38 @@ def capture(profile, dest):
             panel.set_dialog(dict(op, plan=dict(plan, verification_code="073125")))
             shot(panel.consent, "command-session-offer")
             assert visual_item(panel.consent, "approveDecision").property("text") == "Только эту команду"
-            assert visual_item(panel.consent, "approveCommandSession").isVisible()
+            duration = visual_item(panel.consent, "commandSessionDuration")
+            assert duration.property("minutes") == 10
+            approve = visual_item(panel.consent, "approveCommandSession")
+            for index, label in enumerate(("10 минут", "30 минут", "1 час", "2 часа")):
+                duration.setProperty("currentIndex", index)
+                assert approve.property("text") == "Разрешить на " + label
             panel.set_dialog({})
-            panel.command_session = dict(id="1"*32, code="073125", seconds=525)
+            panel.command_session = dict(id="1"*32, code="073125", seconds=7200, revision=0)
             panel.commandSessionChanged.emit()
             window.go("history", "", 1)
             panel.historyReady.emit(dict(items=[dict(kind="action", module="system", title="Windows PowerShell",
                                     summary="Get-Date", event="operation.prepared", delivery="succeeded",
                                     object_id="1"*32, at="2026-12-13T10:00:00Z")], counts={}, next=0))
             shot(window, "command-session-minimum")
+            bar = visual_item(window, "commandSessionBar")
+            assert bar.property("remaining") == "2:00:00"
+
+            def click(name):
+                button = visual_item(window, name)
+                center = button.mapToScene(button.boundingRect().center()).toPoint()
+                QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, center)
+                QTest.qWait(50)
+
+            click("extendCommandSession")
+            shot(window, "command-session-extension")
+            choice = visual_item(window, "commandExtensionDuration")
+            choice.setProperty("currentIndex", 2)
+            assert not extensions
+            click("confirmCommandExtension")
+            assert extensions == [dict(id="1"*32, revision=0, minutes=60)]
+            panel.command_session = dict(panel.command_session, revision=1, seconds=10799)
+            panel.commandSessionChanged.emit()
             window.resize(1920, 1080)
             shot(window, "command-session-active")
             assert visual_item(window, "stopCommandSession").isVisible()

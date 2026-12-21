@@ -1,1 +1,3 @@
 src/marvin/edgpt/engineering/catalog.json text eol=lf
+src/marvin/gaming/x4_live/mod/** text eol=lf
+src/marvin/gaming/x4_live/MarvinX4.dll binary

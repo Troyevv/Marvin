@@ -1,0 +1,6 @@
+Marvin Gaming · X4 v1
+https://github.com/arslanrakh/x4-mcp/tree/d0c3a9080dae1de999a00483d0df557c0856873a
+DLL, build and smoke, extension, codec, transport, state helpers, cookbook, server/bridge.py
+Modified for a bounded, paired, fixed protocol. See LICENSE-x4-mcp.txt.
+https://github.com/LucidPaths/x4-llm-copilot/tree/cbdd9d3d845df4db250c9350744b6af7135b423f
+ambient.lua, adapted proximity and trade reads. See LICENSE-x4-llm-copilot.txt.

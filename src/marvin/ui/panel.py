@@ -850,6 +850,8 @@ class RuntimePanel(QObject):
                 self.desktop_targets = []
                 self.desktop_inventory_state = "unavailable"
                 self.desktopChanged.emit()
+            elif key == "command-extend":
+                self.error("Продление не подтверждено. Проверьте оставшееся время и доступ к командам.")
             elif key == "appearance":
                 self.error("Не удалось сохранить appearance.json в профиле Marvin.")
             else:
@@ -912,7 +914,10 @@ class RuntimePanel(QObject):
             and self.current_plan["plan"]["expires"] <= time.time()
             and self.dialog.get("kind") == "plan"
         ):
+            previous = self.dialog["plan"]
             self.set_dialog({})
+            if previous.get("game") == "x4" and previous.get("action") == "gaming_action":
+                self.operationDetails(previous["operation_id"])
         if self.media_dirty is not None and "media-view" not in self.pending and self.media_dirty.is_set():
             self.media_dirty.clear()
             self.media_host.sync(None)
@@ -1609,6 +1614,13 @@ class RuntimePanel(QObject):
                 trusted=True,
             )
 
+    @Slot(str, int, int)
+    def extendCommandSession(self, oid, revision, minutes):
+        if oid == self.command_session.get("id") and revision == self.command_session.get("revision"):
+            self.request("command_session_extend", dict(id=oid, revision=revision, minutes=minutes),
+                         key="command-extend", trusted=True)
+            self.last_events = 0
+
     @Slot()
     def stopCommandSession(self):
         if self.command_session:
@@ -1665,7 +1677,10 @@ class RuntimePanel(QObject):
         if self.dialog.get("kind") == "plan" and (
             not op or self.dialog["digest"] != op["digest"]
         ):
+            previous = self.dialog["plan"]
             self.set_dialog({})
+            if not op and previous.get("game") == "x4" and previous.get("action") == "gaming_action":
+                self.operationDetails(previous["operation_id"])
         if op and op["digest"] != self.submitted and not self.capture_request:
             try:
                 self.try_require("operations")
@@ -1788,12 +1803,12 @@ class RuntimePanel(QObject):
         elif not data and window is not None:
             window.hide()
 
-    @Slot(str, str)
-    def startCommandSession(self, oid, digest):
-        self.decide(oid, digest, True, start_session=True)
+    @Slot(str, str, int)
+    def startCommandSession(self, oid, digest, minutes):
+        self.decide(oid, digest, True, start_session=True, minutes=minutes)
 
     @Slot(str, str, bool)
-    def decide(self, oid, digest, allow, *, start_session=False):
+    def decide(self, oid, digest, allow, *, start_session=False, minutes=10):
         op = self.current_plan
         if (
             not op
@@ -1809,7 +1824,7 @@ class RuntimePanel(QObject):
         self.set_dialog({})
         self.request(
             "operation_decide",
-            dict(id=oid, digest=digest, allow=allow, start_session=start_session),
+            dict(id=oid, digest=digest, allow=allow, start_session=start_session, minutes=minutes),
             lambda _: self.operationDetails(oid),
             key="decision",
             trusted=True,
@@ -1917,6 +1932,11 @@ class RuntimePanel(QObject):
                         raise ValueError("permission_denied")
                     if not protect_consent(int(self.consent.winId())):
                         raise ValueError("unsupported")
+                    # Private runtime-to-panel payload, never an MCP argument.
+                    if details.get("session_approved") is True:
+                        self.check_consent(req)
+                        self.reply_capture(req)
+                        return
                 else:
                     self.fixture.setProperty("desktopMode", False)
                     recipient = (req.payload or {}).get("recipient")

@@ -1,6 +1,7 @@
 """Interactive Windows CI on a disposable desktop. Only timing/size leave memory."""
 
 import base64
+from contextlib import contextmanager
 import json
 import time
 from io import BytesIO
@@ -34,6 +35,7 @@ def prepare_game(profile, binary):
     assert not errors and "synthetic" in games, errors
 
 
+@contextmanager
 def dot_peer(port):
     """Only the disposable subscription and remote viewer are synthetic."""
     import httpx
@@ -41,6 +43,7 @@ def dot_peer(port):
     from marvin.desktop.assistant import Assistant
     from marvin.dot.events import Subscription
 
+    import os
     import secrets
     transport = secrets.token_hex(32)
 
@@ -98,12 +101,16 @@ def dot_peer(port):
             tunnel = assistant.desktop.panel.tunnel
             assert tunnel.child is None
             tunnel.transport_tag = transport
+            # Stand in for the managed child only on this disposable loopback peer.
+            tunnel._command_generation = secrets.token_hex(16)
+            tunnel._command_live = lambda: True
             stamp = requests.permission_generation()
             requests.sub = Subscription("test", "https://example.org/callback", bytes(32),
                                         stamp, time.time()+300)
             requests.sender = send
         return original(assistant, route, epoch)
-    return patch.object(Assistant, "recipient", recipient)
+    with patch.object(Assistant, "recipient", recipient), patch.dict(os.environ, MARVIN_TEST_TRANSPORT=transport):
+        yield
 
 
 def run(panel, out, spin, wait, call, remote, click):
@@ -113,6 +120,7 @@ def run(panel, out, spin, wait, call, remote, click):
 
     from PySide6.QtTest import QTest
     from PySide6.QtCore import QObject, QEvent
+    from control_center_capture import visual_item
     from marvin.ui.preferences import Preferences
 
     host, center = panel.game_assistant, panel.window
@@ -497,7 +505,6 @@ def run(panel, out, spin, wait, call, remote, click):
             expected = marker + (f" / {amount}" if index else "")
             assert host.state["text"] == expected
             assert host.card.findChild(QObject, "gameResponse").property("markdown") == expected
-            from control_center_capture import visual_item
             assert expected in visual_item(host.card, "responseText-0").property("text")
             if index:
                 assert host.state["rich"]["blocks"][0]["items"][0]["value"] == amount
@@ -512,6 +519,52 @@ def run(panel, out, spin, wait, call, remote, click):
     panel.fixture.removeEventFilter(observer)
     gaming("revoke", source_id=source)
     panel.grant("gaming_read", False)
+    # One painted decision, two actual WGC captures on the same local hop,
+    # then the very same request must go back to manual consent.
+    for grant in ("system_command", "operations", "jobs"):
+        panel.grant(grant, True)
+    wait(lambda: not panel.access_pending)
+    tag = os.environ["MARVIN_TEST_TRANSPORT"]
+    first = remote("system_prepare_command", dict(shell="cmd", command="echo marker",
+                   cwd=str(panel.profile), timeout=10, idempotency_key="capture-session"), transport=tag)
+    wait(first.done)
+    plan = first.result()["structuredContent"]["data"]
+    assert plan["state"] == "awaiting_approval" and plan["verification_code"]
+    wait(lambda: panel.dialog.get("kind") == "plan" and panel.presented == panel.dialog["digest"])
+    click(panel.consent, "approveCommandSession")
+    wait(lambda: panel.command_session.get("id") == plan["operation_id"])
+    wait(lambda: panel.dialog.get("kind") == "result")
+    panel.closeDialog()
+    for revision in (0, 1):
+        if revision:
+            bar = visual_item(center, "commandSessionBar")
+            collapsed = bar.height()
+            click(center, "extendCommandSession")
+            # The second row becomes visible before Qt lays it out inside the bar.
+            wait(lambda: bar.property("extending") and bar.height() > collapsed)
+            click(center, "confirmCommandExtension")
+            assert not bar.property("extending")
+            wait(lambda: panel.command_session.get("revision") == 1)
+        previous = panel.fixture.property("code")
+        job = remote("desktop_get_screenshot", {"target": target}, transport=tag)
+        wait(lambda: job.done() or panel.dialog.get("kind") == "capture")
+        assert job.done() and not job.result()["isError"], "Expected automatic WGC frame"
+        marker = panel.fixture.property("code")
+        assert marker != previous
+        png = base64.b64decode(job.result()["content"][-1]["data"], validate=True)
+        assert visual_code(png) == marker
+        print("Session WGC marker verified over HTTP MCP, revision", revision, flush=True)
+    click(center, "stopCommandSession")
+    wait(lambda: not panel.command_session)
+    job = remote("desktop_get_screenshot", {"target": target}, transport=tag)
+    wait(lambda: job.done() or panel.dialog.get("kind") == "capture")
+    assert not job.done()
+    click(panel.consent, "declineDecision")
+    wait(job.done)
+    assert job.result()["isError"] and all(b["type"] != "image" for b in job.result()["content"])
+    panel.grant("system_command", False)
+    panel.grant("operations", False)
+    wait(lambda: not panel.access_pending)
     # A different window from the same PID covers every pixel of the selected one.
     cover = QWidget(
         None,

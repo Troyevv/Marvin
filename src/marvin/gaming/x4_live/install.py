@@ -1,0 +1,253 @@
+"""Owner-only, fixed files, no archive paths or scripts from the game directory."""
+from contextlib import contextmanager, ExitStack
+import hashlib
+import json
+from pathlib import Path
+import re
+import secrets
+import shutil
+import stat
+from uuid import uuid4
+
+import psutil
+
+from marvin.system.file_scope import FileScope, is_link, directory_lock
+
+BUNDLE = Path(__file__).parent
+DLL = "MarvinX4.dll"
+MOD = "marvin_x4"
+BUILD = "27093066"
+FILES = ("content.xml", "ui.xml", "NOTICE.txt", "LICENSE-x4-mcp.txt", "LICENSE-x4-llm-copilot.txt",
+         "ui/json.lua", "ui/transport.lua", "ui/game.lua", "md/MarvinX4.xml")
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def write_json(path, value):
+    tmp = path.with_name(uuid4().hex + ".tmp")
+    with tmp.open("x", encoding="utf-8") as file:
+        json.dump(value, file)
+    tmp.replace(path)
+
+
+def regular(path):
+    info = path.lstat()
+    if is_link(info) or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError("x4_conflict")
+
+
+def contents(mod):
+    # Reject foreign files, junctions and renamed subdirectories before replacing anything.
+    result = {}
+    for folder in (mod, mod/"ui", mod/"md"):
+        if is_link(folder.lstat()) or not folder.is_dir():
+            raise ValueError("x4_conflict")
+        for path in folder.iterdir():
+            if path in (mod/"ui", mod/"md"):
+                continue
+            regular(path)
+            name = path.relative_to(mod).as_posix()
+            if name not in (*FILES, "ui/pair.lua", DLL) or path.stat().st_size > 1024**2:
+                raise ValueError("x4_conflict")
+            result[name] = digest(path.read_bytes())
+    if set(result) != {*FILES, "ui/pair.lua", DLL}:
+        raise ValueError("x4_conflict")
+    return result
+
+
+def payload(pair):
+    manifest = json.loads((BUNDLE / "manifest.json").read_text("utf8"))
+    data = {name:(BUNDLE / "mod" / name).read_bytes() for name in FILES}
+    data[DLL] = (BUNDLE/DLL).read_bytes()
+    if ({k:digest(v) for k,v in data.items()} != manifest["sha256"]
+            or manifest["wire"] != 1 or manifest["mod_id"] != MOD):
+        raise ValueError("x4_bundle")
+    data["ui/pair.lua"] = f'MarvinX4Pair = "{pair}"\n'.encode()
+    return data
+
+
+def build_id(root):
+    manifest = root.parent.parent / "appmanifest_392160.acf"
+    try:
+        regular(manifest)
+        if manifest.stat().st_size < 1024**2 and root.parent.name.lower() == "common":
+            fields = dict(re.findall(r'"(buildid|appid|installdir)"\s+"([^"]+)"', manifest.read_text("utf-8-sig")))
+            if fields.get("appid") == "392160" and fields.get("installdir") == root.name:
+                return fields.get("buildid")
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def closed():
+    if any((p.info["name"] or "").casefold() == "x4.exe" for p in psutil.process_iter(["name"])):
+        raise ValueError("x4_running")
+
+
+def discard_stage(stage, hashes):
+    # A failed switch can leave a paired DLL and its staging directory behind.
+    # Preserve foreign or modified content even in the private staging area.
+    if stage.exists() and contents(stage) == hashes:
+        shutil.rmtree(stage)
+    dll = stage.with_suffix(".dll")
+    if dll.exists():
+        regular(dll)
+        if dll.stat().st_size <= 1024**2 and digest(dll.read_bytes()) == hashes[DLL]:
+            dll.unlink()
+
+
+class Deployment:
+    def __init__(self, profile):
+        self.profile = profile
+        self.path = profile/"x4-install.json"
+        self.tx = profile/"x4-swap.json"
+
+    def read(self):
+        return json.loads(self.path.read_text("utf8")) if self.path.exists() else {}
+
+    @contextmanager
+    def target(self, folder, identity=None):
+        scope = FileScope(self.profile)
+        token = scope.select(str(folder))
+        root = scope.current(token)[0]
+        with directory_lock(root):
+            info = root.stat()
+            actual = [info.st_dev, info.st_ino]
+            if identity and identity != [str(v) for v in actual]:
+                raise ValueError("stale_target")
+            regular(root/"X4.exe")
+            extensions = root/"extensions"
+            if extensions.exists() and (is_link(extensions.lstat()) or not extensions.is_dir()):
+                raise ValueError("x4_conflict")
+            yield root, [str(v) for v in actual]
+
+    @staticmethod
+    def verify(root, state):
+        mod, dll = root/"extensions"/MOD, root/DLL
+        if not state:
+            if any(path.exists() or path.is_symlink() or path.is_junction() for path in (mod,dll)):
+                raise ValueError("x4_conflict")
+            return
+        regular(dll)
+        if (contents(mod) != state["hashes"] or dll.stat().st_size > 1024**2
+                or digest(dll.read_bytes()) != state["hashes"][DLL]):
+            raise ValueError("x4_conflict")
+
+    def restore(self):
+        txn = json.loads(self.tx.read_text("utf8"))
+        before, after = txn["before"], txn["after"]
+        state = before or after
+        with self.target(state["root"], state["identity"]) as (root, _):
+            closed()
+            if self.read() == after and before != after:
+                self.verify(root, after)
+            else:
+                saved = root / txn["saved"]
+                if not re.fullmatch(r"\.marvin-x4-[0-9a-f]{32}", txn["saved"]):
+                    raise ValueError("x4_conflict")
+                for target, old in ((root/"extensions"/MOD, saved), (root/DLL, saved.with_suffix(".dll"))):
+                    if before and not old.exists():
+                        continue
+                    if target.exists():
+                        if target.name == DLL:
+                            regular(target)
+                            if digest(target.read_bytes()) != after["hashes"][DLL]:
+                                raise ValueError("x4_conflict")
+                            target.unlink()
+                        else:
+                            if contents(target) != after["hashes"]:
+                                raise ValueError("x4_conflict")
+                            shutil.rmtree(target)
+                    if before:
+                        old.rename(target)
+                self.verify(root, before)
+            if after and txn.get("stage"):
+                if not re.fullmatch(r"\.marvin-x4-[0-9a-f]{32}", txn["stage"]):
+                    raise ValueError("x4_conflict")
+                discard_stage(root / txn["stage"], after["hashes"])
+            self.tx.unlink()
+
+    def change(self, folder, verb, authorize):
+        closed()
+        if self.tx.exists():
+            authorize()
+            self.restore()
+            return
+        before = self.read()
+        if before and Path(folder) != Path(before["root"]):
+            raise ValueError("x4_conflict")
+        with self.target(folder, before.get("identity")) as (root, ident), ExitStack() as cleanup:
+            self.verify(root, before)
+            if verb != "remove":
+                if build_id(root) != BUILD:
+                    raise ValueError("x4_build")
+                try:
+                    regular(root/"lua51_64.dll")
+                except FileNotFoundError:
+                    raise ValueError("x4_abi") from None
+            if verb not in ("install", "remove", "rollback") or not before and verb != "install":
+                raise ValueError("invalid_argument")
+            mod, dll = root/"extensions"/MOD, root/DLL
+            saved = root / (".marvin-x4-" + uuid4().hex)
+            stage = root / (".marvin-x4-" + uuid4().hex)
+            previous = before.get("previous")
+            after = {}
+            if verb == "rollback":
+                if not previous or not re.fullmatch(r"\.marvin-x4-[0-9a-f]{32}", previous["folder"]):
+                    raise ValueError("invalid_argument")
+                backup = root / previous["folder"]
+                if contents(backup) != previous["hashes"] or previous["wire"] != 1:
+                    raise ValueError("x4_conflict")
+                files = {name:(backup/name).read_bytes() for name in previous["hashes"]}
+                version = previous["version"]
+            elif verb == "install":
+                files = payload(secrets.token_hex(32))
+                version = json.loads((BUNDLE/"manifest.json").read_text())["version"]
+            authorize()
+            if verb != "remove":
+                stage.mkdir()
+                (stage/"ui").mkdir()
+                (stage/"md").mkdir()
+                for name, data in files.items():
+                    with (stage/name).open("xb") as file:
+                        file.write(data)
+                hashes = contents(stage)
+                if hashes != {name:digest(data) for name,data in files.items()}:
+                    raise ValueError("x4_bundle")
+                cleanup.callback(discard_stage, stage, hashes)
+                with stage.with_suffix(".dll").open("xb") as file:
+                    file.write(files[DLL])
+                after = dict(root=str(root), identity=ident, hashes=hashes, version=version,
+                             wire=1, enabled=True, focus=before.get("focus", {}))
+                if before:
+                    after["previous"] = dict(folder=saved.name, hashes=before["hashes"],
+                                             wire=before["wire"], version=before["version"])
+            mod.parent.mkdir(exist_ok=True)
+            with directory_lock(mod.parent):
+                self.verify(root, before)
+                closed()
+                authorize()
+                write_json(self.tx, dict(before=before, after=after, saved=saved.name, stage=stage.name))
+                try:
+                    if before:
+                        mod.rename(saved)
+                        dll.rename(saved.with_suffix(".dll"))
+                    if after:
+                        stage.with_suffix(".dll").rename(dll)
+                        stage.rename(mod)
+                    self.verify(root, after)
+                    write_json(self.path, after)
+                    self.tx.unlink()
+                except Exception:
+                    self.restore()
+                    raise
+            if before:
+                saved.with_suffix(".dll").unlink(missing_ok=True)
+                if not after and contents(saved) == before["hashes"]:
+                    shutil.rmtree(saved)
+            if previous and re.fullmatch(r"\.marvin-x4-[0-9a-f]{32}", previous["folder"]):
+                backup = root / previous["folder"]
+                if backup.exists() and contents(backup) == previous["hashes"]:
+                    shutil.rmtree(backup)

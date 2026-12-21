@@ -4,7 +4,9 @@ import asyncio
 from contextlib import contextmanager
 import hashlib
 import hmac
+import io
 import json
+import logging
 import os
 from pathlib import Path
 import stat
@@ -22,6 +24,7 @@ from marvin.core.models import now
 from marvin.core.operations import Digest, Id as OperationId
 from marvin.core.observations import drain_outbox
 from .connections import endpoint
+from . import xcom2
 from .models import Id, Key
 from .stream import Batch, Position, current, ingest
 from .domain import Effect, Fact
@@ -74,38 +77,100 @@ def batch_from(raw):
     return Batch.model_validate(data)
 
 
-def lines(registry, item, generation):
-    registry.authorize(item, "collect", generation)
-    point = current(registry, item)
-    with journal(registry, item) as stream:
-        info = os.fstat(stream.fileno())
-        file_id = f"{info.st_dev}.{info.st_ino}"
-        offset = 0
-        if (point and point.file_id == file_id and info.st_size >= point.offset
-                and suffix(stream, point.offset) == point.prefix):
-            offset = point.offset
-        stream.seek(offset)
-        # Windows FileScope returns an unbuffered handle. A byte-at-a-time
-        # readline on that handle can monopolize the reader for a large batch.
-        if os.name == "nt":
-            import io
-            reader = io.BufferedReader(stream)
-            try:
-                raw = reader.readline(LIMIT + 1)
-            finally:
-                reader.detach()
-        else:
-            raw = stream.readline(LIMIT + 1)
+def warn_invalid(registry, item, generation, count):
+    # No paths, raw data, validation messages or identifiers in the log.
+    with registry.lock:
+        registry.authorize(item, "collect", generation)
+        stamp = time.monotonic()
+        if stamp < registry.file_warnings.get(item.id, 0):
+            return
+        registry.file_warnings[item.id] = stamp + 60
+    logging.getLogger(__name__).warning("Gaming %s: skipped %d invalid line(s) in scan", item.adapter, count)
+
+
+def next_batch(reader, offset, size, point, item, seen):
+    gr = item.adapter == "journal" and xcom2.is_log(item.game, item.target.producer)
+    start = xcom2.start_offset(reader, offset, size) if gr else offset
+    reader.seek(start)
+    invalid = 0
+    end = start
+    while end < size and end - start < LIMIT:
+        raw = reader.readline(min(LIMIT + 1, size - end))
         if len(raw) > LIMIT:
             raise ValueError("resource_limit")
         if not raw.endswith(b"\n"):
+            break
+        end = reader.tell()
+        if gr:
+            marker = xcom2.MARKER.match(raw.removeprefix(b"\xef\xbb\xbf"))
+            if not marker:
+                continue
+            raw = marker.string[marker.end():]
+        # Only decoding is recoverable. Session lookups and ingest can fail
+        # independently and must leave the entire checkpoint unchanged.
+        try:
+            if gr:
+                if len(raw) > 4096:
+                    raise ValueError("resource_limit")
+                frame = xcom2.Frame.model_validate_json(raw)
+            else:
+                return batch_from(raw), end, invalid
+        except (ValueError, RecursionError):
+            invalid += 1
+            continue
+        batch = xcom2.batch_from_frame(frame, point, item.target.stream, seen)
+        if batch:
+            return batch, end, invalid
+    return None, end, invalid
+
+
+def lines(registry, item, generation):
+    registry.authorize(item, "collect", generation)
+    point = current(registry, item)
+
+    def seen(campaign, session):
+        return registry.store.run(lambda db: db.execute(
+            "SELECT 1 FROM live_facts WHERE source=? AND campaign=? AND session=? LIMIT 1",
+            (item.id, campaign, session),
+        ).fetchone()) is not None
+
+    with journal(registry, item) as stream:
+        info = os.fstat(stream.fileno())
+        file_id = f"{info.st_dev}.{info.st_ino}"
+        cursor = (dict(file_id=point.file_id, offset=point.offset, prefix=point.prefix)
+                  if point else registry.initial_offsets.get(item.id))
+        offset = 0
+        if (cursor and cursor["file_id"] == file_id and info.st_size >= cursor["offset"]
+                and suffix(stream, cursor["offset"]) == cursor["prefix"]):
+            offset = cursor["offset"]
+        # Windows FileScope returns an unbuffered handle. Buffer line reads,
+        # then detach before using the underlying stream for the checkpoint.
+        reader = io.BufferedReader(stream) if os.name == "nt" else stream
+        try:
+            batch, end, invalid = next_batch(reader, offset, info.st_size, point, item, seen)
+        finally:
+            if reader is not stream:
+                reader.detach()
+        if batch is None and end <= offset:
             return False
-        end = offset + len(raw)
-        digest = suffix(stream, end)
-    batch = batch_from(raw)
-    ingest(registry, item, generation, batch, expected=point,
-           continuation=dict(offset=end, file_id=file_id, prefix=digest))
-    return True
+        continuation = dict(offset=end, file_id=file_id, prefix=suffix(stream, end))
+    if invalid:
+        warn_invalid(registry, item, generation, invalid)
+    changed = batch is not None
+    if not changed:
+        if point is None:
+            # No world to commit yet. A restart can safely rescan this prefix.
+            with registry.lock:
+                registry.authorize(item, "collect", generation)
+                registry.initial_offsets[item.id] = continuation
+            return False
+        # The duplicate path commits only file progress, never a new observation.
+        batch = Batch(version=1, game=item.game, producer=item.target.producer,
+                      stream=item.target.stream, campaign=point.campaign, branch=point.branch,
+                      session=point.session, stream_epoch=point.stream_epoch, through=point.position,
+                      revision=point.revision, snapshot=True, complete=point.complete, records=[])
+    ingest(registry, item, generation, batch, expected=point, continuation=continuation)
+    return changed
 
 
 class Hello(Model):
@@ -163,9 +228,12 @@ REQUESTS = {"hello": Request, "snapshot": SnapshotRequest, "changes": ChangesReq
             "action": ActionRequest, "receipt": ReceiptRequest}
 
 
-def signed(item, route, payload):
+def signed(item, route, payload, registry=None):
     target = item.target
-    key = os.environ.get("MARVIN_GAMING_" + target.producer, "").encode()
+    if item.adapter == "x4_live":
+        key = registry.x4.key(item)
+    else:
+        key = os.environ.get("MARVIN_GAMING_" + target.producer, "").encode()
     if len(key) < 32:
         raise ValueError("permission_denied")
     nonce = uuid4().hex
@@ -205,7 +273,7 @@ async def receive(response):
 async def private(client, registry, item, generation):
     async def request(route, **data):
         registry.authorize(item, "collect", generation)
-        options, verify = signed(item, route, data)
+        options, verify = signed(item, route, data, registry)
         async with client.stream("POST", **options) as response:
             return verify(response, await receive(response))
 
@@ -229,7 +297,11 @@ async def private(client, registry, item, generation):
     if point and (hello.stream_epoch < point.stream_epoch or same and hello.last < point.position):
         raise ValueError("stale_target")
     snapshot = not same or point.position + 1 < hello.first or hello.session != point.session
-    if snapshot or hello.last > point.position:
+    # A same-world X4 re-anchor can skip intermediate deltas. Keep the
+    # intersection until commit. Producer checks every retained intermediate
+    # revision (including ones the collector missed) before dispatch.
+    stable_x4 = item.adapter == "x4_live" and same and hello.session == point.session
+    if not stable_x4 and (snapshot or hello.last > point.position):
         registry.offered.pop(item.id, None)
     raw = await request("snapshot" if snapshot else "changes", epoch=hello.stream_epoch,
                         ack=point.position if same else None, limit=128, wait_seconds=0 if snapshot else 15)
@@ -242,6 +314,8 @@ async def private(client, registry, item, generation):
     updated = await asyncio.to_thread(ingest, registry, item, generation, batch,
                                       actions=hello.actions, expected=point)
     registry.authorize(item, "collect", generation)
+    if item.adapter == "x4_live":
+        registry.x4_points[item.id] = updated
     if updated.position >= hello.last:
         registry.offered[item.id] = (sorted(set(hello.actions).intersection(item.driver.actions)), generation)
     return updated != point
@@ -371,6 +445,8 @@ class Supervisor:
                     if changed and item.permit.notify:
                         self.pending.set()
                     delay = 0.01 if changed else min(3, max(0.25, delay * 1.5))
+                    if item.adapter == "x4_live":
+                        delay = .65
                     if driver == "lines":
                         delay = min(delay, 0.75)
                     if driver == "api":
@@ -380,6 +456,9 @@ class Supervisor:
                     registry.health[item.id] = {"gap":"gap", "permission_denied":"denied",
                         "unsupported_version":"incompatible", "resource_limit":"limited"}.get(str(exc), "error")
                     delay = min(60, max(1, delay * 2))
+                    if item.adapter == "x4_live":
+                        delay = 1.5
+                        registry.offered.pop(item.id, None)
                     if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
                         delay = max(delay, retry_after(exc.response.headers.get("Retry-After", "")))
                         registry.health[item.id] = "limited"

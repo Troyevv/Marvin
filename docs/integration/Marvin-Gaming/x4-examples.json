@@ -1,0 +1,101 @@
+[
+  {
+    "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "stream": "control",
+    "view_revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "idempotency_key": "demo_queue_dock",
+    "effect": "x4_queue_dock",
+    "subject": "18446744073709551614",
+    "arguments": {
+      "station_id": "2"
+    }
+  },
+  {
+    "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "stream": "control",
+    "view_revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "idempotency_key": "demo_queue_move",
+    "effect": "x4_queue_move",
+    "subject": "18446744073709551614",
+    "arguments": {
+      "sector_id": "5"
+    }
+  },
+  {
+    "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "stream": "control",
+    "view_revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "idempotency_key": "demo_assign_commander",
+    "effect": "x4_assign_commander",
+    "subject": "18446744073709551614",
+    "arguments": {
+      "commander_id": "2",
+      "assignment": "trade",
+      "group": 1
+    }
+  },
+  {
+    "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "stream": "control",
+    "view_revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "idempotency_key": "demo_set_trade_rule",
+    "effect": "x4_set_trade_rule",
+    "subject": "2",
+    "arguments": {
+      "side": "sell",
+      "ware_id": "ore",
+      "rule_id": 2
+    }
+  },
+  {
+    "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "stream": "control",
+    "view_revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "idempotency_key": "demo_set_production_paused",
+    "effect": "x4_set_production_paused",
+    "subject": "11",
+    "arguments": {
+      "paused": true
+    }
+  },
+  {
+    "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "stream": "control",
+    "view_revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "idempotency_key": "demo_queue_trade",
+    "effect": "x4_queue_trade",
+    "subject": "18446744073709551614",
+    "arguments": {
+      "offer_id": "32",
+      "side": "buy",
+      "ware_id": "ore",
+      "quantity": 5,
+      "unit_price_limit": 150
+    }
+  },
+  {
+    "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "stream": "control",
+    "view_revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "idempotency_key": "demo_queue_transfer",
+    "effect": "x4_queue_transfer",
+    "subject": "18446744073709551614",
+    "arguments": {
+      "from_id": "2",
+      "to_id": "18446744073709551614",
+      "ware_id": "ore",
+      "quantity": 5
+    }
+  },
+  {
+    "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "stream": "control",
+    "view_revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "idempotency_key": "demo_cancel_pending_order",
+    "effect": "x4_cancel_pending_order",
+    "subject": "18446744073709551614",
+    "arguments": {
+      "order_id": "22"
+    }
+  }
+]

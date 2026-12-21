@@ -33,6 +33,19 @@
         }
       ],
       "title": "Revision"
+    },
+    "evidence": {
+      "anyOf": [
+        {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Evidence"
     }
   },
   "required": [

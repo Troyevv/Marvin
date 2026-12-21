@@ -90,6 +90,16 @@ class Gateway(FastMCP):
         app.add_middleware(PublicationGuard)
         return app
 
+    def command_generation(self):
+        tunnel = getattr(self.probe.window, "tunnel", None)
+        try:
+            request = self.get_context().request_context.request
+        except ValueError:  # In-process calls (including P5) have no local tunnel hop.
+            return None
+        if tunnel is not None and request is not None:
+            return tunnel.command_generation(request.headers)
+        return None
+
     def admit_dot_call(self):
         # Shared endpoint; account/client names do not partition the budget.
         moment = time.monotonic()
