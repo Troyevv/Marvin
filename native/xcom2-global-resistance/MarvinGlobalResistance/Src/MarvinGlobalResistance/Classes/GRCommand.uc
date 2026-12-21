@@ -538,7 +538,7 @@ simulated function RegionPage()
 }
 simulated function ArmyPage()
 {
-    local int I,J,N,A,B;
+    local int I,J,N,A,B,LR,LA;
     local GRWarState.GRFormation F;
     HeadingGR=ArmyTab;
     for(I=0;I<W.Regions.Length;++I)
@@ -558,9 +558,21 @@ simulated function ArmyPage()
     StrengthGR(127,A,B);
     PairGR(231,Field,string(N*2));
     PairGR(274,Resting,string(N*2));
-    BandGR(350,Tech);
-    PairGR(412,Friend,Gear(),Forest);
-    PairGR(469,PowerGR,string(class'GRFronts'.static.ForceLevel()),AlienRed);
+    for(I=W.Journal.Length-1;I>=0;--I)
+    {
+        if(W.Step-W.Journal[I].AtStep>=120) break;
+        // A tactical intervention can also close the battle. Only the
+        // resolution carries the combined toll, so never add both records.
+        if(W.Journal[I].Kind!=0 || !W.Contact(W.Journal[I].RegionIndex)) continue;
+        LR+=W.Journal[I].LostR;
+        LA+=W.Journal[I].LostA;
+    }
+    BandGR(336,RoundLoss @ "  /  " @ LastDays);
+    PairGR(391,Friend @ LR,Opposition @ LA);
+    PageGR.SplitBar(0,438,867,LR,LA);
+    BandGR(492,Tech);
+    PairGR(546,Friend,Gear(),Forest);
+    PairGR(591,PowerGR,string(class'GRFronts'.static.ForceLevel()),AlienRed);
     HintGR=StrengthHint;
 }
 
@@ -724,7 +736,12 @@ simulated function MemorialGR()
     }
     TitleLine(InMemory,AmberGR);
     HintGR=DeadHint;
-    if(ItemsGR.Length==0) { PageGR.PrintGR(0,128,862,EmptyGR,26,GrayGR,"center"); return; }
+    if(ItemsGR.Length==0)
+    {
+        PageGR.Badge(378,172,114,Emblem(true),AmberGR);
+        PageGR.PrintGR(0,339,862,EmptyGR,26,GrayGR,"center");
+        return;
+    }
     if(SelectedGR<0) SelectedGR=ItemsGR[OffsetGR].Target;
     K=W.Fallen[SelectedGR];
     J=LookupGR(K.Formation,K.Battle,Allied);
@@ -789,7 +806,12 @@ simulated function HistoryPage()
         ShowRecord(W.Journal[SelectedGR]);
     }
     else if(View==4 && W.LastResultId>0 && W.Contact(W.LastResult.RegionIndex)) ShowRecord(W.LastResult);
-    else TitleLine(EmptyGR);
+    else
+    {
+        TitleLine(HeadingGR);
+        PageGR.Badge(378,172,114,class'UIUtilities_Image'.const.EventQueue_Council,GrayGR);
+        PageGR.PrintGR(0,339,860,EmptyGR,31,AquaGR,"center");
+    }
     HintGR=LocalHint;
 }
 
@@ -815,7 +837,7 @@ simulated function RenderGR()
     OffsetGR=Clamp(OffsetGR,0,Max(0,ItemsGR.Length-1)/8*8);
     RowCount=Min(8,ItemsGR.Length-OffsetGR);
     RailGR.PrintGR(-757,-282,569,HeadingGR @ "  /  " @ ItemsGR.Length,26);
-    if(RowCount==0) RailGR.PrintGR(-759,-164,563,View==1 ? IntellHint : (OnlyBattles ? Peace : EmptyGR),23,GrayGR);
+    if(RowCount==0 && View<=2) RailGR.PrintGR(-759,-164,563,View==1 ? IntellHint : (OnlyBattles ? Peace : EmptyGR),23,GrayGR);
     if((View==3 || View==4) && RowCount>1)
         RailGR.Block(-741,-207,2,(RowCount-1)*66,GrayGR);
     for(I=0;I<8;++I)
