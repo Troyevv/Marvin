@@ -3,7 +3,7 @@
   <PropertyGroup>
     <Guid>eddfd7af-b620-4aa9-9230-36186d912a84</Guid>
     <Name>MarvinGlobalResistance</Name>
-    <Description>Global Resistance research build for XCOM 2: War of the Chosen</Description>
+    <Description>Global Resistance Stage 2 for XCOM 2: War of the Chosen</Description>
     <SteamPublishID>0</SteamPublishID>
     <AssemblyName>MarvinGlobalResistance</AssemblyName>
     <RootNamespace>MarvinGlobalResistance</RootNamespace>
@@ -22,6 +22,7 @@
     <Content Include="Localization\MarvinGlobalResistance.rus"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRDeployment.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GREventListener.uc"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\GRFronts.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRMissionSite.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRWarRules.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRWarState.uc"><SubType>Content</SubType></Content>

@@ -2,7 +2,7 @@ class X2DownloadableContentInfo_MarvinGlobalResistance extends X2DownloadableCon
     config(MarvinGlobalResistance)
     dependson(GRWarState);
 
-const SaveVersion = 1;
+const SaveVersion = 2;
 const StepHours = 6;
 const MaxStepsPerUpdate = 4;
 
@@ -35,39 +35,6 @@ static function bool CanStart()
     return class'XComGameState_HeadquartersXCom'.static.IsObjectiveCompleted('T0_M7_WelcomeToGeoscape');
 }
 
-static function bool InitializeRegions(GRWarState War, TDateTime Now)
-{
-    local XComGameState_HeadquartersXCom HQ;
-    local XComGameState_WorldRegion First, Candidate, Neighbor;
-    local StateObjectReference Link;
-
-    HQ = `XCOMHQ;
-    if (HQ == none)
-        return false;
-
-    First = XComGameState_WorldRegion(`XCOMHISTORY.GetGameStateForObjectID(HQ.StartingRegion.ObjectID));
-    if (First == none)
-        return false;
-
-    // Stable ordering even when the map provides its adjacency list in a different order.
-    foreach First.LinkedRegions(Link)
-    {
-        Candidate = XComGameState_WorldRegion(`XCOMHISTORY.GetGameStateForObjectID(Link.ObjectID));
-        if (Candidate != none && Candidate.ObjectID != First.ObjectID &&
-            (Neighbor == none || Candidate.ObjectID < Neighbor.ObjectID))
-            Neighbor = Candidate;
-    }
-    if (Neighbor == none)
-        return false;
-
-    War.RandomState = First.ObjectID % 65536;
-    War.Regions.AddItem(class'GRWarRules'.static.CreateRegion(First.GetReference(), First.GetMyTemplateName(), 0));
-    War.Regions.AddItem(class'GRWarRules'.static.CreateRegion(Neighbor.GetReference(), Neighbor.GetMyTemplateName(), 1));
-    War.NextStepTime = Now;
-    class'X2StrategyGameRulesetDataStructures'.static.AddHours(War.NextStepTime, StepHours);
-    return true;
-}
-
 static function XComGameState_Tech MagneticResearch()
 {
     local XComGameState_HeadquartersXCom HQ;
@@ -98,39 +65,28 @@ static event UpdateDLC()
     local XComGameState Pending;
     local TDateTime Now;
     local int Steps;
-    local XComGameState_Tech Research;
-
+    if (`XCOMHQ == none || `XCOMHQ.bReturningFromMission) return;
     War = FindWar();
-    if (War == none || War.SchemaVersion != SaveVersion)
-        return;
-
+    if (War == none || War.SchemaVersion < 1 || War.SchemaVersion > SaveVersion) return;
     Now = class'XComGameState_GeoscapeEntity'.static.GetCurrentTime();
-    if (default.bTraceAcceptance && default.TestPauseConflict > 0 &&
-        class'GRWarTests'.static.PauseBeforeFinalRound(War, Now, default.TestPauseConflict))
-        default.TestPauseConflict = 0;
-    if (War.Regions.Length == 0)
+    if (War.Sectors.Length == 0)
     {
-        if (!CanStart())
-            return;
+        if (!CanStart() || `XCOMHQ.SelectedDestination.ObjectID > 0) return;
     }
-    else if (!IsDue(War.NextStepTime, Now) && War.Roster.Length > 0)
-        return;
+    else if (War.SchemaVersion != SaveVersion || War.Sectors.Length != War.Regions.Length ||
+             !IsDue(War.NextStepTime, Now)) return;
 
     Pending = class'XComGameStateContext_ChangeContainer'.static.CreateChangeState("Global Resistance: advance war");
     War = GRWarState(Pending.ModifyStateObject(class'GRWarState', War.ObjectID));
-    if (War.Regions.Length == 0 && !InitializeRegions(War, Now))
+    if (War.Sectors.Length == 0 && !class'GRFronts'.static.Bootstrap(War, Now))
     {
         `XCOMHISTORY.CleanupPendingGameState(Pending);
         return;
     }
 
-    War.SyncRoster();
-    Research = MagneticResearch();
     while (Steps < MaxStepsPerUpdate && IsDue(War.NextStepTime, Now))
     {
-        // A queued step before the actual WotC completion date still uses legacy equipment.
-        class'GRWarRules'.static.Tick(War,
-            Research != none && IsDue(Research.CompletionTime, War.NextStepTime));
+        class'GRFronts'.static.Advance(War);
         class'X2StrategyGameRulesetDataStructures'.static.AddHours(War.NextStepTime, StepHours);
         ++Steps;
     }
