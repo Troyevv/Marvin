@@ -146,6 +146,9 @@ def overview(manager, state, cmd):
     version = json.loads((BUNDLE/"manifest.json").read_text("utf8"))["version"]
     update = bool(state and state["version"] != version)
     hint = ""
+    existing = [] if state else [folder for folder in manager.paths if any(
+        (Path(folder)/f).exists() for f in ("extensions/marvin_x4","MarvinX4.dll"))]
+    recoverable = existing if not manager.testing and not items else []
     if manager.deploy.tx.exists():
         hint = "Закройте X4 и восстановите прерванное обновление."
     elif state and build_id(Path(state["root"])) != BUILD:
@@ -154,9 +157,9 @@ def overview(manager, state, cmd):
         hint = "Закройте игру и обновите мод для поиска и новых проверок приказов."
     elif not state and len(manager.paths) == 1 and build_id(Path(manager.paths[0])) != BUILD:
         hint = "Нужна Steam X4 9.00 Hotfix 1. Проверьте версию и папку игры или откройте сохранения."
-    elif not state and len(manager.paths) == 1 and any((Path(manager.paths[0])/f).exists()
-            for f in ("extensions/marvin_x4","MarvinX4.dll")):
-        hint = "Найден мод вне текущего профиля. Удалите его в прежнем профиле или используйте чистую установку."
+    elif len(manager.paths) == 1 and existing:
+        hint = ("Найден мод вне профиля. Закройте X4. Можно проверить комплект и заново связать его с Marvin."
+                if recoverable else "Найден мод вне профиля. Используйте отдельную чистую установку для приёмки.")
     elif not state:
         hint = "Закройте игру перед установкой. Для приёмки используйте отдельную установку и копию сохранения."
     elif not state["enabled"]:
@@ -217,7 +220,7 @@ def overview(manager, state, cmd):
     return dict(**compact(rows), live=live, headline=status, selected=selected, filters=filters, hint=hint, rights=rights, sources=sources,
                 observed=session.observed if session else None, directory=directory, history=history,
                 changes=meta.get("changes", [])[-4:] if control and control.permit.local and live else [],
-                versionAvailable=version, update=update, link=link if readable else {},
+                versionAvailable=version, recoverable=recoverable, update=update, link=link if readable else {},
                 source=control.source if control else "",
                 permissions=[dict(key=k, name=EFFECTS[k][1], enabled=bool(control and control.permit.allows(k)),
                                   ready=bool(live and control and control.permit.external and k in available))

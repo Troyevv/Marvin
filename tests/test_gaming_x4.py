@@ -218,6 +218,48 @@ class DeploymentCases(unittest.TestCase):
     def change(self, verb="install"):
         self.deployment.change(str(self.game), verb, lambda: None)
 
+    def test_explicit_recovery_rotates_pair_even_on_rollback(self):
+        self.change()
+        old = self.deployment.read()
+        self.deployment.path.unlink()
+        with self.assertRaisesRegex(ValueError, "x4_conflict"):
+            self.change()
+        self.change("recover")
+        fresh = self.deployment.read()
+        self.assertNotEqual(fresh["hashes"], old["hashes"])
+        self.assertEqual(fresh["focus"], {})
+        self.change("rollback")
+        back = self.deployment.read()
+        self.assertNotEqual(back["hashes"], old["hashes"])
+        self.deployment.verify(self.game, back)
+        self.change("remove")
+
+    def test_untracked_files_are_not_overwritten(self):
+        self.change()
+        self.deployment.path.unlink()
+        for name in ("ui/game.lua", "ui/pair.lua", "MarvinX4.dll", None):
+            path = self.mod/name if name else self.game/"MarvinX4.dll"
+            data = path.read_bytes()
+            path.write_bytes(data+b" ")
+            with self.assertRaisesRegex(ValueError, "x4_conflict"):
+                self.change("recover")
+            self.assertEqual(path.read_bytes(), data+b" ")
+            self.assertFalse(self.deployment.read())
+            path.write_bytes(data)
+
+    def test_interrupted_recovery_restores_unmanaged_pair(self):
+        from unittest.mock import patch
+        self.change()
+        before = self.deployment.read()
+        self.deployment.path.unlink()
+        with patch.object(Path, "rename", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.change("recover")
+        self.assertTrue(self.deployment.tx.exists())
+        self.change("repair")
+        self.assertFalse(self.deployment.read())
+        self.deployment.verify(self.game, before)
+        self.assertFalse(list(self.game.glob(".marvin-x4-*")))
+
     def test_change_and_rollback(self):
         self.change()
         original = self.deployment.read()["hashes"]

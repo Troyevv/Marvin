@@ -246,6 +246,10 @@ class Manager:
             if not repair and (not cmd.folder or cmd.folder not in (
                     [state["root"]] if state else choices(self.service.manual))):
                 raise ValueError("stale_target")
+            if verb == "install" and cmd.condition and cmd.condition.get("recover") is True:
+                if self.testing or state or self.bindings():
+                    raise ValueError("x4_conflict")
+                verb = "recover"
             self.close()
             self.deploy.change(cmd.folder, verb, authorize)
             state = self.deploy.read()

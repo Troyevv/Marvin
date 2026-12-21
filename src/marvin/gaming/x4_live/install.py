@@ -68,6 +68,29 @@ def payload(pair):
     return data
 
 
+def verified_installation(root, identity):
+    # #304, 31a1c4d9: SHA-256 of json.dumps(manifest["sha256"], sort_keys=True).
+    # Never execute, export or reuse another profile's pairing secret.
+    mod = root/"extensions"/MOD
+    try:
+        hashes = contents(mod)
+        pair = (mod/"ui/pair.lua").read_bytes()
+        files = {k:v for k,v in hashes.items() if k != "ui/pair.lua"}
+        manifest = json.loads((BUNDLE/"manifest.json").read_text("utf8"))
+        if files == manifest["sha256"]:
+            version = manifest["version"]
+        elif digest(json.dumps(files, sort_keys=True).encode()) == (
+                "5a4d5ee5e6fb98871129853b226f7470cee07a0e832674b111b5f47039733b2d"):
+            version = "1.1.0"
+        else:
+            raise ValueError("x4_conflict")
+        if not re.fullmatch(rb'MarvinX4Pair = "[0-9a-f]{64}"\n', pair) or digest(pair) != hashes["ui/pair.lua"]:
+            raise ValueError("x4_conflict")
+    except FileNotFoundError:
+        raise ValueError("x4_conflict") from None
+    return dict(root=str(root), identity=identity, hashes=hashes, version=version, wire=1)
+
+
 def build_id(root):
     manifest = root.parent.parent / "appmanifest_392160.acf"
     try:
@@ -179,6 +202,12 @@ class Deployment:
         if before and Path(folder) != Path(before["root"]):
             raise ValueError("x4_conflict")
         with self.target(folder, before.get("identity")) as (root, ident), ExitStack() as cleanup:
+            recovering = verb == "recover"
+            if recovering:
+                if before:
+                    raise ValueError("stale_target")
+                before = verified_installation(root, ident)
+                verb = "install"
             self.verify(root, before)
             if verb != "remove":
                 if build_id(root) != BUILD:
@@ -201,6 +230,8 @@ class Deployment:
                 if contents(backup) != previous["hashes"] or previous["wire"] != 1:
                     raise ValueError("x4_conflict")
                 files = {name:(backup/name).read_bytes() for name in previous["hashes"]}
+                if previous.get("rekey"):
+                    files["ui/pair.lua"] = payload(secrets.token_hex(32))["ui/pair.lua"]
                 version = previous["version"]
             elif verb == "install":
                 files = payload(secrets.token_hex(32))
@@ -223,7 +254,7 @@ class Deployment:
                              wire=1, enabled=True, focus=before.get("focus", {}))
                 if before:
                     after["previous"] = dict(folder=saved.name, hashes=before["hashes"],
-                                             wire=before["wire"], version=before["version"])
+                                             wire=before["wire"], version=before["version"], rekey=recovering)
             mod.parent.mkdir(exist_ok=True)
             with directory_lock(mod.parent):
                 self.verify(root, before)

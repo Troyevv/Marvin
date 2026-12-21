@@ -9,6 +9,7 @@ ColumnLayout {
     required property var host
     readonly property var info: host.dataSet.x4 || ({})
     readonly property bool installed: !!info.root
+    readonly property bool recover: !!info.recoverable?.includes(path)
     readonly property bool settings: host.tab === 2
     readonly property bool setup: !installed || !!info.update || !!info.repair
     readonly property bool ready: !host.ticket || host.action === "read"
@@ -79,7 +80,8 @@ ColumnLayout {
                 Action { text:"Восстановить"; visible:!!center.info.repair; onClicked:center.plan("repair") }
                 Action { objectName:"x4Install"; variant:"primary"
                     visible:!center.info.repair && !!center.path && center.setup
-                    text:center.installed ? "Обновить мод" : "Установить мод"; onClicked:center.plan("install") }
+                    text:center.recover ? "Проверить и подключить" : center.installed ? "Обновить мод" : "Установить мод"
+                    onClicked:center.plan(center.recover ? "recover" : "install") }
                 Action { visible:!center.installed && !center.info.repair; variant:"link"
                     text:center.path ? "Другая папка" : "Выбрать папку"; onClicked:host.chooseFolder(true) }
                 Action { visible:center.installed && !center.info.repair
@@ -89,14 +91,22 @@ ColumnLayout {
             ColumnLayout {
                 visible:!!center.confirm; Layout.fillWidth:true
                 Heading { text:({install:center.installed ? "Обновить и включить мод?" : "Установить мод и разрешить сбор и просмотр в Marvin?",
+                    recover:"Проверить, обновить и подключить мод к этому профилю?",
                     rollback:"Вернуть предыдущую версию?", remove:"Удалить мод, DLL и данные подключения?",
                     repair:"Восстановить установку?"})[center.confirm] || "" }
+                Note { visible:center.confirm === "recover"
+                    text:"Только неизменённый комплект Marvin 1.10 или 1.11. Прежняя связь перестанет работать. Включатся сбор и локальный просмотр. Передача данных останется выключенной." }
                 Note { text:"Закройте X4. Будут изменены extensions/marvin_x4 и MarvinX4.dll рядом с X4.exe. Возможна постоянная отметка modified. Используйте копию сохранения." }
                 Note { text:"Загрузка DLL требует отключения Protected UI Mode для всех модов. Marvin не меняет эту настройку. Для чтения сохранений можно оставить защиту включённой." }
                 Flow {
                     Layout.fillWidth:true; spacing:6
                     Action { text:"Подтвердить"; selected:true; enabled:center.ready && center.targetPath === center.path
-                        onClicked:{ host.issue("x4_"+center.confirm,{folder:center.targetPath}); center.confirm="" } }
+                        onClicked:{
+                            if (center.confirm === "recover")
+                                host.issue("x4_install",{folder:center.targetPath,condition:{recover:true}})
+                            else host.issue("x4_"+center.confirm,{folder:center.targetPath})
+                            center.confirm=""
+                        } }
                     Action { text:"Отмена"; onClicked:center.confirm="" }
                 }
             }
