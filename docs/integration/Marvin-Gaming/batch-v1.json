@@ -1,5 +1,85 @@
 {
   "$defs": {
+    "Ambient": {
+      "additionalProperties": false,
+      "properties": {
+        "balance_text": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Balance Text"
+        },
+        "schema_id": {
+          "const": "x4.ambient.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "game_seconds": {
+          "minimum": 0,
+          "title": "Game Seconds",
+          "type": "number"
+        },
+        "paused": {
+          "title": "Paused",
+          "type": "boolean"
+        },
+        "frame_ms": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Frame Ms",
+          "type": "integer"
+        },
+        "balance": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "GetPlayerMoney raw units, not converted credits",
+          "title": "Balance"
+        },
+        "ships": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Ships",
+          "type": "integer"
+        },
+        "stations": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Stations",
+          "type": "integer"
+        },
+        "incomplete": {
+          "title": "Incomplete",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schema_id",
+        "game_seconds",
+        "paused",
+        "frame_ms",
+        "balance",
+        "ships",
+        "stations",
+        "incomplete"
+      ],
+      "title": "Ambient",
+      "type": "object"
+    },
     "Capture": {
       "additionalProperties": false,
       "properties": {
@@ -44,6 +124,108 @@
       "title": "Capture",
       "type": "object"
     },
+    "Cargo": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "x4.cargo.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "container_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "title": "Container Id",
+          "type": "string"
+        },
+        "ware_name": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ware Name"
+        },
+        "ware_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Ware Id",
+          "type": "string"
+        },
+        "quantity": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Quantity",
+          "type": "integer"
+        },
+        "reserved": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reserved"
+        },
+        "volume_m3": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Volume M3",
+          "type": "integer"
+        },
+        "transport": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Transport",
+          "type": "string"
+        },
+        "buy_rule": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Buy Rule"
+        },
+        "sell_rule": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sell Rule"
+        }
+      },
+      "required": [
+        "schema_id",
+        "container_id",
+        "ware_id",
+        "quantity",
+        "reserved",
+        "volume_m3",
+        "transport"
+      ],
+      "title": "Cargo",
+      "type": "object"
+    },
     "Entity": {
       "additionalProperties": false,
       "properties": {
@@ -85,16 +267,25 @@
           "discriminator": {
             "mapping": {
               "inventory.stock.v1": "#/$defs/Stock",
-              "market.quote.v1": "#/$defs/Quote",
+              "market.quote.v1": "#/$defs/marvin__gaming__protocol__standard__Quote",
               "match.objective.v1": "#/$defs/Objective",
               "match.score.v1": "#/$defs/Score",
+              "x4.ambient.v1": "#/$defs/Ambient",
+              "x4.cargo.v1": "#/$defs/Cargo",
+              "x4.production_module.v1": "#/$defs/Production",
+              "x4.rule.v1": "#/$defs/TradeRule",
+              "x4.ship.v1": "#/$defs/Ship",
+              "x4.ship_order.v1": "#/$defs/marvin__gaming__protocol__x4__Order",
+              "x4.station.v1": "#/$defs/Station",
+              "x4.station_stock.v1": "#/$defs/Stockpile",
+              "x4.trade_offer.v1": "#/$defs/marvin__gaming__protocol__x4__Quote",
               "xcom2.global_resistance.v1": "#/$defs/War"
             },
             "propertyName": "schema_id"
           },
           "oneOf": [
             {
-              "$ref": "#/$defs/Quote"
+              "$ref": "#/$defs/marvin__gaming__protocol__standard__Quote"
             },
             {
               "$ref": "#/$defs/Score"
@@ -107,6 +298,33 @@
             },
             {
               "$ref": "#/$defs/War"
+            },
+            {
+              "$ref": "#/$defs/Stockpile"
+            },
+            {
+              "$ref": "#/$defs/Cargo"
+            },
+            {
+              "$ref": "#/$defs/Ambient"
+            },
+            {
+              "$ref": "#/$defs/TradeRule"
+            },
+            {
+              "$ref": "#/$defs/marvin__gaming__protocol__x4__Quote"
+            },
+            {
+              "$ref": "#/$defs/Production"
+            },
+            {
+              "$ref": "#/$defs/Ship"
+            },
+            {
+              "$ref": "#/$defs/Station"
+            },
+            {
+              "$ref": "#/$defs/marvin__gaming__protocol__x4__Order"
             }
           ],
           "title": "Data"
@@ -164,7 +382,9 @@
           "discriminator": {
             "mapping": {
               "inventory.transfer.v1": "#/$defs/Transfer",
-              "match.capture.v1": "#/$defs/Capture"
+              "match.capture.v1": "#/$defs/Capture",
+              "x4.trade_event.v1": "#/$defs/TradeEvent",
+              "x4.transfer_event.v1": "#/$defs/TransferEvent"
             },
             "propertyName": "schema_id"
           },
@@ -174,6 +394,12 @@
             },
             {
               "$ref": "#/$defs/Transfer"
+            },
+            {
+              "$ref": "#/$defs/TradeEvent"
+            },
+            {
+              "$ref": "#/$defs/TransferEvent"
             }
           ],
           "title": "Data"
@@ -300,6 +526,84 @@
       "title": "Formation",
       "type": "object"
     },
+    "Hold": {
+      "additionalProperties": false,
+      "properties": {
+        "transport": {
+          "maxLength": 128,
+          "title": "Transport",
+          "type": "string"
+        },
+        "capacity_m3": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Capacity M3",
+          "type": "integer"
+        },
+        "free_m3": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Free M3",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "transport",
+        "capacity_m3",
+        "free_m3"
+      ],
+      "title": "Hold",
+      "type": "object"
+    },
+    "Ingredient": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Available"
+        },
+        "ware_name": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ware Name"
+        },
+        "ware_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Ware Id",
+          "type": "string"
+        },
+        "quantity": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Quantity",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ware_id",
+        "quantity"
+      ],
+      "title": "Ingredient",
+      "type": "object"
+    },
     "Objective": {
       "additionalProperties": false,
       "properties": {
@@ -366,63 +670,117 @@
       "title": "Objective",
       "type": "object"
     },
-    "Order": {
+    "Production": {
       "additionalProperties": false,
       "properties": {
-        "quantity": {
-          "maximum": 9007199254740991,
-          "minimum": 0,
-          "title": "Quantity",
-          "type": "integer"
+        "ordinal": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ordinal"
         },
-        "unit_price": {
-          "description": "Copper per item",
-          "maximum": 9007199254740991,
-          "minimum": 0,
-          "title": "Unit Price",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "quantity",
-        "unit_price"
-      ],
-      "title": "Order",
-      "type": "object"
-    },
-    "Quote": {
-      "additionalProperties": false,
-      "properties": {
+        "truncated": {
+          "default": false,
+          "title": "Truncated",
+          "type": "boolean"
+        },
         "schema_id": {
-          "const": "market.quote.v1",
+          "const": "x4.production_module.v1",
           "title": "Schema Id",
           "type": "string"
         },
-        "item_id": {
-          "maximum": 9007199254740991,
-          "minimum": 0,
-          "title": "Item Id",
-          "type": "integer"
+        "station_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "title": "Station Id",
+          "type": "string"
         },
-        "tradable": {
-          "title": "Tradable",
+        "module_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "title": "Module Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 128,
+          "title": "Name",
+          "type": "string"
+        },
+        "paused": {
+          "title": "Paused",
           "type": "boolean"
         },
-        "buys": {
-          "$ref": "#/$defs/Order"
+        "state": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "State",
+          "type": "string"
         },
-        "sells": {
-          "$ref": "#/$defs/Order"
+        "cause": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Cause",
+          "type": "string"
+        },
+        "products": {
+          "items": {
+            "$ref": "#/$defs/Ingredient"
+          },
+          "maxItems": 8,
+          "title": "Products",
+          "type": "array"
+        },
+        "inputs": {
+          "items": {
+            "$ref": "#/$defs/Ingredient"
+          },
+          "maxItems": 12,
+          "title": "Inputs",
+          "type": "array"
+        },
+        "cycle_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cycle S"
+        },
+        "remaining_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remaining S"
         }
       },
       "required": [
         "schema_id",
-        "item_id",
-        "tradable",
-        "buys",
-        "sells"
+        "station_id",
+        "module_id",
+        "name",
+        "paused",
+        "state",
+        "cause",
+        "products",
+        "inputs"
       ],
-      "title": "Quote",
+      "title": "Production",
       "type": "object"
     },
     "Region": {
@@ -579,6 +937,233 @@
       "title": "Score",
       "type": "object"
     },
+    "Ship": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 128,
+          "title": "Name",
+          "type": "string"
+        },
+        "sector_id": {
+          "anyOf": [
+            {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sector Id"
+        },
+        "sector": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sector"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        },
+        "owned": {
+          "title": "Owned",
+          "type": "boolean"
+        },
+        "storage": {
+          "items": {
+            "$ref": "#/$defs/Hold"
+          },
+          "maxItems": 8,
+          "title": "Storage",
+          "type": "array"
+        },
+        "schema_id": {
+          "const": "x4.ship.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "ship_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "title": "Ship Id",
+          "type": "string"
+        },
+        "pilot": {
+          "title": "Pilot",
+          "type": "boolean"
+        },
+        "commander_id": {
+          "anyOf": [
+            {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Commander Id"
+        },
+        "assignment": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Assignment"
+        },
+        "docked": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Docked"
+        },
+        "ship_class": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ship Class"
+        },
+        "fleet_name": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fleet Name"
+        }
+      },
+      "required": [
+        "name",
+        "owned",
+        "schema_id",
+        "ship_id",
+        "pilot"
+      ],
+      "title": "Ship",
+      "type": "object"
+    },
+    "Station": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 128,
+          "title": "Name",
+          "type": "string"
+        },
+        "sector_id": {
+          "anyOf": [
+            {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sector Id"
+        },
+        "sector": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sector"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        },
+        "owned": {
+          "title": "Owned",
+          "type": "boolean"
+        },
+        "storage": {
+          "items": {
+            "$ref": "#/$defs/Hold"
+          },
+          "maxItems": 8,
+          "title": "Storage",
+          "type": "array"
+        },
+        "schema_id": {
+          "const": "x4.station.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "station_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "title": "Station Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "owned",
+        "schema_id",
+        "station_id"
+      ],
+      "title": "Station",
+      "type": "object"
+    },
     "Stock": {
       "additionalProperties": false,
       "properties": {
@@ -616,6 +1201,211 @@
         "reserved"
       ],
       "title": "Stock",
+      "type": "object"
+    },
+    "Stockpile": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "x4.station_stock.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "container_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "title": "Container Id",
+          "type": "string"
+        },
+        "ware_name": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ware Name"
+        },
+        "ware_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Ware Id",
+          "type": "string"
+        },
+        "quantity": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Quantity",
+          "type": "integer"
+        },
+        "reserved": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reserved"
+        },
+        "volume_m3": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Volume M3",
+          "type": "integer"
+        },
+        "transport": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Transport",
+          "type": "string"
+        },
+        "buy_rule": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Buy Rule"
+        },
+        "sell_rule": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sell Rule"
+        }
+      },
+      "required": [
+        "schema_id",
+        "container_id",
+        "ware_id",
+        "quantity",
+        "reserved",
+        "volume_m3",
+        "transport"
+      ],
+      "title": "Stockpile",
+      "type": "object"
+    },
+    "TradeEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "x4.trade_event.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "ship_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "title": "Ship Id",
+          "type": "string"
+        },
+        "station_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "title": "Station Id",
+          "type": "string"
+        },
+        "ware_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Ware Id",
+          "type": "string"
+        },
+        "quantity": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Quantity",
+          "type": "integer"
+        },
+        "order_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "title": "Order Id",
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "reserved",
+            "loaded",
+            "delivered",
+            "unconfirmed"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "reservation",
+            "cargo_delta"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "side": {
+          "enum": [
+            "buy",
+            "sell"
+          ],
+          "title": "Side",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_id",
+        "ship_id",
+        "station_id",
+        "ware_id",
+        "quantity",
+        "order_id",
+        "stage",
+        "source",
+        "side"
+      ],
+      "title": "TradeEvent",
+      "type": "object"
+    },
+    "TradeRule": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "x4.rule.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "rule_id": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Rule Id",
+          "type": "integer"
+        },
+        "name": {
+          "maxLength": 128,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_id",
+        "rule_id",
+        "name"
+      ],
+      "title": "TradeRule",
       "type": "object"
     },
     "Transfer": {
@@ -658,6 +1448,81 @@
       "title": "Transfer",
       "type": "object"
     },
+    "TransferEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "x4.transfer_event.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "ship_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "title": "Ship Id",
+          "type": "string"
+        },
+        "station_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "title": "Station Id",
+          "type": "string"
+        },
+        "ware_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Ware Id",
+          "type": "string"
+        },
+        "quantity": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Quantity",
+          "type": "integer"
+        },
+        "order_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "title": "Order Id",
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "reserved",
+            "loaded",
+            "delivered",
+            "unconfirmed"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "reservation",
+            "cargo_delta"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "side": {
+          "enum": [
+            "buy",
+            "sell"
+          ],
+          "title": "Side",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_id",
+        "ship_id",
+        "station_id",
+        "ware_id",
+        "quantity",
+        "order_id",
+        "stage",
+        "source",
+        "side"
+      ],
+      "title": "TransferEvent",
+      "type": "object"
+    },
     "War": {
       "additionalProperties": false,
       "properties": {
@@ -695,6 +1560,255 @@
         "regions"
       ],
       "title": "War",
+      "type": "object"
+    },
+    "marvin__gaming__protocol__standard__Order": {
+      "additionalProperties": false,
+      "properties": {
+        "quantity": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Quantity",
+          "type": "integer"
+        },
+        "unit_price": {
+          "description": "Copper per item",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Unit Price",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "quantity",
+        "unit_price"
+      ],
+      "title": "Order",
+      "type": "object"
+    },
+    "marvin__gaming__protocol__standard__Quote": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "market.quote.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "item_id": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Item Id",
+          "type": "integer"
+        },
+        "tradable": {
+          "title": "Tradable",
+          "type": "boolean"
+        },
+        "buys": {
+          "$ref": "#/$defs/marvin__gaming__protocol__standard__Order"
+        },
+        "sells": {
+          "$ref": "#/$defs/marvin__gaming__protocol__standard__Order"
+        }
+      },
+      "required": [
+        "schema_id",
+        "item_id",
+        "tradable",
+        "buys",
+        "sells"
+      ],
+      "title": "Quote",
+      "type": "object"
+    },
+    "marvin__gaming__protocol__x4__Order": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "x4.ship_order.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "ship_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "title": "Ship Id",
+          "type": "string"
+        },
+        "order_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "title": "Order Id",
+          "type": "string"
+        },
+        "order": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Order",
+          "type": "string"
+        },
+        "state": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "State",
+          "type": "string"
+        },
+        "index": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Index",
+          "type": "integer"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        },
+        "failure": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Failure"
+        },
+        "marvin": {
+          "default": false,
+          "title": "Marvin",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schema_id",
+        "ship_id",
+        "order_id",
+        "order",
+        "state",
+        "index"
+      ],
+      "title": "Order",
+      "type": "object"
+    },
+    "marvin__gaming__protocol__x4__Quote": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "x4.trade_offer.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "offer_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "title": "Offer Id",
+          "type": "string"
+        },
+        "station_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "title": "Station Id",
+          "type": "string"
+        },
+        "ship_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "title": "Ship Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 128,
+          "title": "Name",
+          "type": "string"
+        },
+        "side": {
+          "description": "Ship perspective",
+          "enum": [
+            "buy",
+            "sell"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "exchange": {
+          "title": "Exchange",
+          "type": "boolean"
+        },
+        "ware_name": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ware Name"
+        },
+        "ware_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Ware Id",
+          "type": "string"
+        },
+        "quantity": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Quantity",
+          "type": "integer"
+        },
+        "transport": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Transport",
+          "type": "string"
+        },
+        "volume_m3": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Volume M3",
+          "type": "integer"
+        },
+        "unit_price": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Raw integral X4 offer.price per unit, null if unconfirmed",
+          "title": "Unit Price"
+        },
+        "available": {
+          "title": "Available",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schema_id",
+        "offer_id",
+        "station_id",
+        "ship_id",
+        "name",
+        "side",
+        "exchange",
+        "ware_id",
+        "quantity",
+        "transport",
+        "volume_m3",
+        "unit_price",
+        "available"
+      ],
+      "title": "Quote",
       "type": "object"
     }
   },

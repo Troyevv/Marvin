@@ -914,7 +914,10 @@ class RuntimePanel(QObject):
             and self.current_plan["plan"]["expires"] <= time.time()
             and self.dialog.get("kind") == "plan"
         ):
+            previous = self.dialog["plan"]
             self.set_dialog({})
+            if previous.get("game") == "x4" and previous.get("action") == "gaming_action":
+                self.operationDetails(previous["operation_id"])
         if self.media_dirty is not None and "media-view" not in self.pending and self.media_dirty.is_set():
             self.media_dirty.clear()
             self.media_host.sync(None)
@@ -1674,7 +1677,10 @@ class RuntimePanel(QObject):
         if self.dialog.get("kind") == "plan" and (
             not op or self.dialog["digest"] != op["digest"]
         ):
+            previous = self.dialog["plan"]
             self.set_dialog({})
+            if not op and previous.get("game") == "x4" and previous.get("action") == "gaming_action":
+                self.operationDetails(previous["operation_id"])
         if op and op["digest"] != self.submitted and not self.capture_request:
             try:
                 self.try_require("operations")

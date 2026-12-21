@@ -59,6 +59,10 @@ class Gaming(Module):
 
     def assistant_context(self, process, pid):
         from .read import assistant_context
+        if process.casefold() == "x4.exe" and getattr(self, "x4", None):
+            live = self.x4.assistant(pid)
+            if live:
+                return live
         return assistant_context(self, process)
 
     def register_tools(self, gateway):
@@ -74,6 +78,9 @@ class Gaming(Module):
         from marvin.gaming.protocol.connections import Connections
         self.connections = Connections(self.store, self.access, file_scope=FileScope)
         self.connections.open_file = open_journal
+        from .x4_live.runtime import Manager
+        self.x4 = self.connections.x4 = Manager(self)
+        self.connections.x4_points = {}
         self.sources = self.repo.restore(self.profiles)
         self.games, self.live = {}, set()
         self.manual = {k: Path(v) for k, v in self.repo.execute("SELECT game,root FROM installations")}
@@ -122,6 +129,7 @@ class Gaming(Module):
 
         def close():
             with self.lock:
+                self.x4.close()
                 for source in self.sources.values():
                     source.close()
                 self.sources = {}
@@ -158,6 +166,8 @@ class Gaming(Module):
     def discover(self):
         profiles, manual = self.profiles, self.manual.copy()
         games, live = discovery.discover(profiles, manual)
+        from .x4_live.runtime import choices
+        self.x4.paths = choices(manual)
         suggestions = {k: discovery.roots(p) for k, p in self.profiles.items()}
         with self.lock:
             if self.state == "running" and self.profiles is profiles and self.manual == manual:
@@ -184,6 +194,7 @@ class Gaming(Module):
         with self.lock:
             if self.state != "running":
                 return
+            self.x4.sync()
             for source in self.sources.values():
                 try:
                     generation = self.authorize(source)

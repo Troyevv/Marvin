@@ -228,9 +228,12 @@ REQUESTS = {"hello": Request, "snapshot": SnapshotRequest, "changes": ChangesReq
             "action": ActionRequest, "receipt": ReceiptRequest}
 
 
-def signed(item, route, payload):
+def signed(item, route, payload, registry=None):
     target = item.target
-    key = os.environ.get("MARVIN_GAMING_" + target.producer, "").encode()
+    if item.adapter == "x4_live":
+        key = registry.x4.key(item)
+    else:
+        key = os.environ.get("MARVIN_GAMING_" + target.producer, "").encode()
     if len(key) < 32:
         raise ValueError("permission_denied")
     nonce = uuid4().hex
@@ -270,7 +273,7 @@ async def receive(response):
 async def private(client, registry, item, generation):
     async def request(route, **data):
         registry.authorize(item, "collect", generation)
-        options, verify = signed(item, route, data)
+        options, verify = signed(item, route, data, registry)
         async with client.stream("POST", **options) as response:
             return verify(response, await receive(response))
 
@@ -294,7 +297,11 @@ async def private(client, registry, item, generation):
     if point and (hello.stream_epoch < point.stream_epoch or same and hello.last < point.position):
         raise ValueError("stale_target")
     snapshot = not same or point.position + 1 < hello.first or hello.session != point.session
-    if snapshot or hello.last > point.position:
+    # A same-world X4 re-anchor can skip intermediate deltas. Keep the
+    # intersection until commit. Producer checks every retained intermediate
+    # revision (including ones the collector missed) before dispatch.
+    stable_x4 = item.adapter == "x4_live" and same and hello.session == point.session
+    if not stable_x4 and (snapshot or hello.last > point.position):
         registry.offered.pop(item.id, None)
     raw = await request("snapshot" if snapshot else "changes", epoch=hello.stream_epoch,
                         ack=point.position if same else None, limit=128, wait_seconds=0 if snapshot else 15)
@@ -307,6 +314,8 @@ async def private(client, registry, item, generation):
     updated = await asyncio.to_thread(ingest, registry, item, generation, batch,
                                       actions=hello.actions, expected=point)
     registry.authorize(item, "collect", generation)
+    if item.adapter == "x4_live":
+        registry.x4_points[item.id] = updated
     if updated.position >= hello.last:
         registry.offered[item.id] = (sorted(set(hello.actions).intersection(item.driver.actions)), generation)
     return updated != point
@@ -436,6 +445,8 @@ class Supervisor:
                     if changed and item.permit.notify:
                         self.pending.set()
                     delay = 0.01 if changed else min(3, max(0.25, delay * 1.5))
+                    if item.adapter == "x4_live":
+                        delay = .65
                     if driver == "lines":
                         delay = min(delay, 0.75)
                     if driver == "api":
@@ -445,6 +456,9 @@ class Supervisor:
                     registry.health[item.id] = {"gap":"gap", "permission_denied":"denied",
                         "unsupported_version":"incompatible", "resource_limit":"limited"}.get(str(exc), "error")
                     delay = min(60, max(1, delay * 2))
+                    if item.adapter == "x4_live":
+                        delay = 1.5
+                        registry.offered.pop(item.id, None)
                     if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
                         delay = max(delay, retry_after(exc.response.headers.get("Retry-After", "")))
                         registry.health[item.id] = "limited"

@@ -251,7 +251,8 @@ class GamingRequest(Model):
     op: Literal["gaming"]
     panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
     action: Literal["read", "install", "allow", "revoke", "automatic", "remote", "budget", "cancel", "refresh",
-                    "connect", "permit", "disconnect"]
+                    "connect", "permit", "disconnect", "x4_install", "x4_remove", "x4_rollback",
+                    "x4_access", "x4_enable", "x4_disable", "x4_focus", "x4_repair"]
     adapter: str | None = Field(None, max_length=64)
     producer: str = Field("", max_length=64)
     stream: str = Field("main", max_length=64)

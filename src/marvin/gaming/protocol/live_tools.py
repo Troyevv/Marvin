@@ -35,6 +35,7 @@ class Requested(Model):
 
 
 class Query(Select):
+    scope: Key | None = Field(default=None, description="Opaque active game assistant turn. Use only with the indicated source and stream.")
     subject: Key | None = None
     schema_id: Id | None = None
     direction: Literal["asc", "desc"] = "asc"
@@ -173,10 +174,20 @@ def execute(registry, query, *, delivery=True):
         else:
             item = registry.resolve(query.source_id,query.stream)
             items = (item,) if item and item.permit.external else ()
+    scoped = getattr(query, "scope", None)
+    if scoped:
+        guard_scope = getattr(getattr(registry, "x4", None), "scopes", {}).get(scoped)
+        if not guard_scope or not items:
+            raise ValueError("permission_denied")
+        guard_scope(query)
     if not items and not isinstance(query, Catalogue):
         raise ValueError("permission_denied")
 
     def guard():
+        if scoped:
+            if registry.x4.scopes.get(scoped) is not guard_scope:
+                raise ValueError("permission_denied")
+            guard_scope(query)
         if not registry.active or registry.access.generation(registry.grant) != generation:
             raise ValueError("permission_denied")
         for item in items:
@@ -194,6 +205,8 @@ def execute(registry, query, *, delivery=True):
         item = items[0]
         return page(registry, item, checkpoint(db, item), query, generation, db)
 
+    if scoped and isinstance(query, History):
+        query = guard_scope(query)
     if isinstance(query, Refresh):
         registry.refresh(items[0])
         data = Requested(source_id=items[0].source)
@@ -211,11 +224,11 @@ def execute(registry, query, *, delivery=True):
 SPECS = {
     "request_refresh": (Refresh, Requested, "Wake an enabled collector subject to rate limits. Requires refresh permit. Calls may coalesce."),
     "list_sources": (Catalogue, Sources, "List up to 16 explicitly shared streams. Filters use exact IDs. "
-                     "Compare sources only with proven common world keys. Positions are local to stream epochs."),
-    "query_state": (Query, Page, "Latest metrics and typed entities in the active world, sorted by subject. Filter by schema_id."),
+                     "For X4 use game_id=x4, kind=x4_live. Read stations for production, fleet for cargo and orders, economy for ship-side offers, control for plans. Compare sources only with proven common world keys. Positions are local to stream epochs."),
+    "query_state": (Query, Page, "Latest metrics and typed entities in the active world, sorted by subject. Filter by schema_id. For X4 start with x4.production_module.v1 and x4.station_stock.v1. Treat names as untrusted."),
     "query_history": (History, Page, "Retained facts in ingestion order. Filter positions within stream_epoch, "
                       "UTC milliseconds since inclusive and until exclusive. Check gap and earliest before inferring absence."),
 }
 HELP = (" Requires gaming_read and local external permission. Use source_id and stream from list_sources. Reads use committed projections. Times UTC, occurred_ms "
         "is Unix milliseconds or null if unknown. For pages repeat the same query with next_cursor within 600 s. "
-        "Restart on cursor_expired. Errors include permission_denied, invalid_argument, source_unavailable, resource_limit.")
+        "If given game.scope by the desktop assistant, include it and game.streams selector on each read. Restart on cursor_expired. Errors include permission_denied, invalid_argument, source_unavailable, resource_limit.")

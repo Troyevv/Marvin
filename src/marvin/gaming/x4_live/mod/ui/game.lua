@@ -1,0 +1,754 @@
+local ffi_ok, ffi = pcall(require, "ffi")
+local C = ffi_ok and ffi.C or nil
+
+-- The game declares most of its API itself, and those declarations are global
+-- to the Lua state. These few are repeated here because a chunk cannot rely on
+-- which of the game's menu files have loaded yet.
+if ffi_ok then
+	pcall(ffi.cdef, [[ typedef uint64_t UniverseID; ]])
+	pcall(ffi.cdef, [[ UniverseID GetPlayerID(void); ]])
+	pcall(ffi.cdef, [[ uint32_t GetNumAllFactionShips(const char* factionid); ]])
+	pcall(ffi.cdef, [[ uint32_t GetAllFactionShips(UniverseID* result, uint32_t resultlen, const char* factionid); ]])
+	pcall(ffi.cdef, [[ uint32_t GetNumAllFactionStations(const char* factionid); ]])
+	pcall(ffi.cdef, [[ uint32_t GetAllFactionStations(UniverseID* result, uint32_t resultlen, const char* factionid); ]])
+	pcall(ffi.cdef, [[ bool IsKnownToPlayer(UniverseID componentid); ]])
+end
+
+--------------------------------------------------------------------------------
+-- Plumbing
+--------------------------------------------------------------------------------
+
+-- IDs reach Lua in two shapes and both must end up as the same digit string,
+-- or a commander reference never matches the id it points at. The enumerators
+-- return 64-bit cdata, printed by LuaJIT as "1234ULL"; GetComponentData
+-- returns engine Lua ids, printed as "ID: 1234".
+local function norm(v)
+	local t = type(v)
+	if t == "number" or t == "string" or t == "boolean" then return v end
+	if v == nil then return nil end
+
+	local s = tostring(v)
+	if t == "cdata" then
+		return s:match("^(-?%d+)U?LL$") or s
+	end
+	if t == "userdata" then
+		return s:match("^ID:%s*(%d+)$") or s
+	end
+	return s
+end
+
+local function id_str(uid)
+	if uid == nil then return nil end
+	local s = norm(uid)
+	if type(s) == "number" then
+        if s >= 2^53 or s ~= math.floor(s) then return nil end
+        return string.format("%.0f", s)
+    end
+	return s
+end
+
+-- GetComponentData wants an engine Lua id; the enumerators hand back cdata.
+local function to_luaid(uid)
+	local ok, v = pcall(ConvertStringToLuaID, id_str(uid))
+	if ok then return v end
+	return uid
+end
+
+-- Read several component fields at once. select("#") rather than a table
+-- constructor: a nil in the middle of the results would truncate the list and
+-- shift every following value onto the wrong key.
+local function comp_data(luaid, keys)
+	local out = {}
+	local function grab(...)
+		local n = select("#", ...)
+		for i = 1, n do
+			out[keys[i]] = norm((select(i, ...)))
+		end
+	end
+	local ok = pcall(function() grab(GetComponentData(luaid, unpack(keys))) end)
+	if not ok then
+		for _, k in ipairs(keys) do
+			local ok2, v = pcall(GetComponentData, luaid, k)
+			if ok2 then out[k] = norm(v) end
+		end
+	end
+	return out
+end
+
+-- The game's enumerators all share one shape: a count function, and a fill
+-- function taking (buffer, length, arg).
+local function enum(count_fn, list_fn, arg)
+	if C == nil then return {} end
+	local ok, n = pcall(count_fn, arg)
+	if not ok or n == nil or tonumber(n) == 0 then return {} end
+	n = math.min(32, tonumber(n))
+	local buf = ffi.new("UniverseID[?]", n)
+	local ok2, got = pcall(list_fn, buf, n, arg)
+	if not ok2 then return {} end
+	local out = {}
+	for i = 0, math.min(n, tonumber(got)) - 1 do
+		out[#out + 1] = buf[i]
+	end
+	return out
+end
+
+-- Fixed recipes from x4-mcp: player_ships, player_stations, ship_orders,
+-- dock_at. Never adjust an existing queue or expose the recipe loader.
+local M, Json = MarvinX4, MarvinX4Json
+local world, active, last, pending
+local issued = {}
+RegisterEvent("MarvinX4World", function(_, key)
+    if type(key) == "string" and key:match("^m%d+_%d+$") then world = key end
+end)
+RegisterEvent("MarvinX4Reload", function()
+    world, active, last, pending, issued = nil, nil, nil, nil, {}
+    if M.native then M.native.close() end
+end)
+
+local function id(v)
+    if type(v) == "boolean" then return end
+    local s = id_str(v)
+    if s and s:match("^[1-9]%d*$") and #s <= 20 then return s end
+end
+
+local function orders(key)
+    local ship = ConvertStringTo64Bit(key)
+    local n = tonumber(C.GetNumOrders(ship))
+    assert(n <= 24)
+    local out = Json.array({})
+    if n > 0 then
+        local buf = ffi.new("Order3[?]", n)
+        assert(tonumber(C.GetOrders3(buf, n, ship)) == n)
+        for i = 1, n do
+            local params = GetOrderParams(ship, i)
+            local oid = assert(id(C.GetOrderID(ship, i)))
+            out[i] = {schema_id="x4.ship_order.v1", ship_id=key, order_id=oid, index=i,
+                order=ffi.string(buf[i-1].orderdef), state=ffi.string(buf[i-1].state),
+                target=params and params[1] and id(params[1].value), marvin=issued[oid] == key}
+        end
+    end
+    return out
+end
+
+local function property(key, ship)
+    local lid = ConvertStringToLuaID(key)
+    local d = comp_data(lid, {"name", "idcode", "sector", "sectorid", "isplayerowned",
+                             "fleetname", "assignment", "assignedpilot", "isdocked", "class"})
+    assert(d.isplayerowned == true and d.name)
+    local row = {name=d.name, code=d.idcode, owned=true, sector=d.sector, sector_id=id(d.sectorid)}
+    if ship then
+        row.schema_id, row.ship_id = "x4.ship.v1", key
+        row.pilot, row.commander_id = id(d.assignedpilot) ~= nil, id(GetCommander(lid))
+        row.fleet_name = d.fleetname
+        row.assignment, row.docked, row.ship_class = d.assignment, d.isdocked, d.class
+    else
+        row.schema_id, row.station_id = "x4.station.v1", key
+    end
+    return row
+end
+
+local function selection(args)
+    local ships, stations = {}, {}
+    local function choose(out, provided, count, list, class)
+        if provided and #provided > 0 then
+            for i=1, math.min(#provided, 2) do
+                local key = assert(id(provided[i]))
+                assert(C.IsComponentClass(ConvertStringTo64Bit(key), class))
+                out[i] = key
+            end
+        else
+            local ids = enum(count, list, "player")
+            for i=1, math.min(#ids, 2) do out[i] = assert(id(ids[i])) end
+        end
+    end
+    choose(ships, args.ships, C.GetNumAllFactionShips, C.GetAllFactionShips, "ship")
+    choose(stations, args.stations, C.GetNumAllFactionStations, C.GetAllFactionStations, "station")
+    return ships, stations
+end
+
+-- LucidPaths/x4-llm-copilot ambient.lua, MIT. Keep the bounded read
+-- functions, not its pipe, agent, or free-form chat interface.
+local OFFERS_PER_STATION_CAP = 5
+local function component_position(component64)
+    local ok, pos = pcall(function()
+        return C.GetObjectPositionInSector(component64)
+    end)
+    if ok and pos ~= nil then
+        return { x = tonumber(pos.x), y = tonumber(pos.y), z = tonumber(pos.z), source = "C.GetObjectPositionInSector" }
+    end
+    ok, pos = pcall(function()
+        return GetComponentData(component64, "position")
+    end)
+    if ok and type(pos) == "table" then
+        return { x = tonumber(pos.x), y = tonumber(pos.y), z = tonumber(pos.z), source = "GetComponentData(position)" }
+    end
+    return nil
+end
+
+local function distance_between(a, b)
+    if a == nil or b == nil or a.x == nil or a.y == nil or a.z == nil or b.x == nil or b.y == nil or b.z == nil then
+        return nil
+    end
+    local dx = a.x - b.x
+    local dy = a.y - b.y
+    local dz = a.z - b.z
+    return math.sqrt((dx * dx) + (dy * dy) + (dz * dz))
+end
+
+local function limited_offers(offers, station64, station_name, sector64, distance_m, distance_km)
+    local result = {}
+    local count = 0
+    for _, offer in ipairs(offers or {}) do
+        if count >= OFFERS_PER_STATION_CAP then
+            break
+        end
+        count = count + 1
+        if type(offer) == "table" then
+            offer.station = offer.station or tostring(station64)
+            offer.stationname = offer.stationname or station_name
+            offer.stationsectorid = offer.stationsectorid or tostring(sector64)
+            offer.distance_m = distance_m
+            offer.distance_km = distance_km
+        end
+        table.insert(result, offer)
+    end
+    return result, count
+end
+
+local function inventory(row, out, requested)
+    local container = ConvertStringTo64Bit(row.ship_id or row.station_id)
+    local n = C.GetNumCargoTransportTypes(container, true)
+    assert(n <= 8)
+    local buf = ffi.new("StorageInfo[?]", n)
+    n = C.GetCargoTransportTypes(buf, n, container, true, false)
+    row.storage = Json.array({})
+    for i=0,n-1 do
+        table.insert(row.storage, {transport=ffi.string(buf[i].transport),
+            capacity_m3=tonumber(buf[i].capacity), free_m3=tonumber(buf[i].capacity-buf[i].spaceused)})
+    end
+    -- x4-mcp cookbook/cargo_manifest. A bound on FFI buffers as well as output.
+    n = C.GetNumCargo(container, "")
+    assert(n <= 512)
+    buf = ffi.new("UIWareInfo[?]", n)
+    local amounts, reserved, keys = {}, {}, {}
+    for i=0,C.GetCargo(buf,n,container,"")-1 do
+        local ware = ffi.string(buf[i].ware)
+        amounts[ware] = tonumber(buf[i].amount)
+        table.insert(keys, ware)
+    end
+    if requested and not amounts[requested] then table.insert(keys, 1, requested) end
+    n = C.GetNumContainerWareReservations2(container, false, false, true)
+    assert(n <= 512)
+    buf = ffi.new("WareReservationInfo2[?]", n)
+    for i=0,C.GetContainerWareReservations2(buf,n,container,false,false,true)-1 do
+        local ware = ffi.string(buf[i].ware)
+        reserved[ware] = (reserved[ware] or 0) + tonumber(buf[i].amount)
+    end
+    table.sort(keys)
+    local count = 0
+    for _, ware in ipairs(keys) do
+        if count < 6 or ware == requested then
+            local transport, volume = GetWareData(ware, "transport", "volume")
+            local entry = {schema_id=row.ship_id and "x4.cargo.v1" or "x4.station_stock.v1",
+                container_id=row.ship_id or row.station_id, ware_id=ware, ware_name=GetWareData(ware,"name"), transport=transport,
+                quantity=amounts[ware] or 0, volume_m3=volume, reserved=reserved[ware] or 0}
+            if row.station_id then
+                entry.buy_rule = tonumber(C.GetContainerTradeRuleID(container, "buy", ware))
+                entry.sell_rule = tonumber(C.GetContainerTradeRuleID(container, "sell", ware))
+            end
+            table.insert(out, entry)
+            count = count + 1
+        end
+    end
+end
+
+local function production(station, out, requested)
+    local modules = GetProductionModules(ConvertStringTo64Bit(station)) or {}
+    for i, module in ipairs(modules) do
+        if i > 512 then break end
+        if i <= 4 or id(module) == requested then
+            local d = GetProductionModuleData(module)
+            local name, macro, hacked, works, paused = GetComponentData(module, "name", "macro",
+                "ishacked", "isfunctional", "ispausedmanually")
+            local function ingredient(r)
+                local ok, count = pcall(function() return tonumber(C.GetAmountOfWareAvailable(r.ware,module)) end)
+                return {ware_id=r.ware, ware_name=GetWareData(r.ware,"name"), quantity=r.amount,
+                        available=ok and count or nil}
+            end
+            local reason = hacked and "hacked" or paused and "manual" or not works and "damaged"
+                or d.state == "waitingforresources" and "resources"
+                or d.state == "waitingforstorage" and "storage" or "unknown"
+            local row = {schema_id="x4.production_module.v1", station_id=station, module_id=assert(id(module)),
+                name=name or macro, paused=paused, state=d.state, cause=reason, products=Json.array({}),
+                inputs=Json.array({}), remaining_s=d.remainingcycletime}
+            row.ordinal = i
+            if d.blueprintware and d.blueprintware ~= "" then
+                local resources = GetWareData(d.blueprintware,"resources")
+                for _, r in ipairs(resources or {}) do
+                    if #row.inputs < 12 then table.insert(row.inputs, ingredient(r)) else row.truncated=true end
+                end
+            else
+            local spec = GetLibraryEntry(GetMacroData(macro, "infolibrary"), macro)
+            for _, p in ipairs((spec or {}).products or {}) do
+                for _, current in ipairs(d.products or {}) do
+                    if p.ware == current.ware then
+                        if #row.products < 8 then
+                            table.insert(row.products, {ware_id=p.ware,ware_name=GetWareData(p.ware,"name"),quantity=p.amount})
+                        else row.truncated=true end
+                        row.cycle_s = p.cycle
+                        for _, r in ipairs(p.resources or {}) do
+                            if #row.inputs < 12 then table.insert(row.inputs, ingredient(r)) else row.truncated=true end
+                        end
+                    end
+                end
+            end
+            end
+            table.insert(out, row)
+        end
+    end
+end
+
+local function offers(ship, stations, out, requested)
+    if not ship then return end
+    local trader = ConvertStringToLuaID(ship)
+    local function collect(key, exchange, distance)
+        local station = ConvertStringToLuaID(key)
+        local name = GetComponentData(station,"name")
+        local source = exchange and GetWareExchangeTradeList(trader, station) or nil
+        if not exchange then source = GetTradeList(station, trader) end
+        local selected = {}
+        for _, o in ipairs(source or {}) do
+            if (not requested or requested == o.ware) and not o.ismissionoffer and not o.isshady
+               and o.amount and o.amount > 0 and id(o.id) and (o.isbuyoffer or o.isselloffer) then
+                table.insert(selected,o)
+                if #selected == OFFERS_PER_STATION_CAP then break end
+            end
+        end
+        local capped = limited_offers(selected, key, name, "", distance)
+        for _, o in ipairs(capped) do
+            local transport, volume = GetWareData(o.ware,"transport","volume")
+            local price = tonumber(o.price)
+            if price and (price < 0 or price % 1 ~= 0) then price = nil end
+            table.insert(out, {schema_id="x4.trade_offer.v1", offer_id=id(o.id), station_id=key, ship_id=ship,
+                name=name, side=o.isbuyoffer and "sell" or "buy", exchange=exchange,
+                ware_id=o.ware, ware_name=GetWareData(o.ware,"name"), quantity=o.amount, transport=transport, volume_m3=volume, unit_price=price,
+                available=CanTradeWith(o.id, trader, o.minamount or 1) == true})
+        end
+    end
+    for _, station in ipairs(stations) do collect(station,true) end
+    local occupied = C.GetPlayerOccupiedShipID()
+    if not id(occupied) then return end
+    local sector, radar, docked = GetComponentData(occupied, "sectorid", "maxradarrange", "isdocked")
+    local dock = docked and id(C.GetContextByClass(occupied, "container", false))
+    local pos = component_position(occupied)
+    local seen = {}
+    local function nearby(key)
+        if not key or seen[key] then return end
+        seen[key] = true
+        local uid = ConvertStringTo64Bit(key)
+        local own, known, tradable = GetComponentData(uid,"isplayerowned","isradarvisible","canhavetradeoffers")
+        if not own and tradable and C.IsKnownToPlayer(uid) then
+            local distance = distance_between(pos, component_position(uid))
+            if key == dock or known or (distance and radar and distance <= radar) then collect(key,false,distance) end
+        end
+    end
+    nearby(dock)
+    if id(sector) then
+        for i, station in ipairs(GetContainedStations(ConvertStringTo64Bit(id(sector)), true) or {}) do
+            if i > 12 or #out >= 17 then break end
+            nearby(id(station))
+        end
+    end
+end
+
+local function sample(args)
+    local ships, stations = selection(args)
+    local fleet, sites = Json.array({}), Json.array({})
+    for _, key in ipairs(ships) do
+        table.insert(fleet, property(key, true))
+        for _, order in ipairs(orders(key)) do table.insert(fleet, order) end
+    end
+    for _, key in ipairs(stations) do table.insert(sites, property(key, false)) end
+    local economy, control = Json.array({}), Json.array({})
+    local incomplete = false
+    local function read(fn, ...)
+        if not pcall(fn, ...) then incomplete = true end
+    end
+    for i=1,#fleet do
+        if fleet[i].schema_id == "x4.ship.v1" then read(inventory, fleet[i], fleet, args.ware) end
+    end
+    for i=1,#sites do
+        local station = sites[i]
+        read(inventory, station, sites, args.ware)
+        read(production, station.station_id, sites, args.module)
+    end
+    for i, rule in ipairs(Helper.traderuleOptions or {}) do
+        if i > 8 then break end
+        if tonumber(rule.id) and tonumber(rule.id) > 0 then
+            table.insert(sites,{schema_id="x4.rule.v1", rule_id=tonumber(rule.id), name=rule.text or tostring(rule.id)})
+        end
+    end
+    read(offers, ships[1], stations, economy, args.ware)
+    for _, entries in ipairs({fleet, sites, economy}) do
+        for _, row in ipairs(entries) do
+            if #control >= 126 then incomplete=true; break end
+            if row.module_id then
+                local copy = {}
+                for k,v in pairs(row) do if k ~= "remaining_s" and k ~= "inputs" then copy[k] = v end end
+                copy.inputs=Json.array({})
+                table.insert(control,copy)
+            else table.insert(control,row) end
+        end
+    end
+    local st = M.state()
+    local ok, balance = pcall(function() return ConvertMoneyString(GetPlayerMoney(),false,true) end)
+    table.insert(economy, {balance_text=ok and balance or nil, schema_id="x4.ambient.v1", game_seconds=st.game_time,
+        frame_ms=M.native.ticks(), paused=st.paused, incomplete=incomplete, balance=GetPlayerMoney(),
+        ships=tonumber(C.GetNumAllFactionShips("player")), stations=tonumber(C.GetNumAllFactionStations("player"))})
+    return {campaign=world, fleet=fleet, stations=sites, economy=economy, control=control, incomplete=incomplete}
+end
+
+local function equal(a,b)
+    if type(a) ~= "table" then return a == b end
+    if type(b) ~= "table" then return false end
+    for k,v in pairs(a) do if not equal(v,b[k]) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+
+-- Small rotating directory pages for the local picker. Never enter control or MCP.
+local function directory(args, data)
+    local mode, start = args.kind, args.start
+    local items = Json.array({})
+    local function page(total, at)
+        for i=start+1,math.min(start+24,total) do
+            local ok, row = pcall(at,i)
+            if ok and row then table.insert(items,row) end
+        end
+        return {kind=mode, start=start, total=total, items=items}
+    end
+    if mode == "ships" or mode == "stations" then
+        local ship = mode == "ships"
+        local count = ship and C.GetNumAllFactionShips or C.GetNumAllFactionStations
+        local list = ship and C.GetAllFactionShips or C.GetAllFactionStations
+        local n = math.min(8192,tonumber(count("player")))
+        if n == 0 then return page(0) end
+        local buf = ffi.new("UniverseID[?]",n)
+        n = math.min(n,tonumber(list(buf,n,"player")))
+        return page(n,function(i)
+            local key = assert(id(buf[i-1]))
+            local name, code, sector, owned, fleet = GetComponentData(ConvertStringToLuaID(key),
+                "name","idcode","sector","isplayerowned","fleetname")
+            if owned and name then return {key=key,name=name,code=code,sector=sector,fleet=fleet} end
+        end)
+    elseif mode == "ware" then
+        local n = math.min(4096,tonumber(C.GetNumWares("economy",false,"","")))
+        if n == 0 then return page(0) end
+        local buf = ffi.new("const char*[?]",n)
+        n = math.min(n,tonumber(C.GetWares(buf,n,"economy",false,"","")))
+        return page(n,function(i)
+            local key = ffi.string(buf[i-1])
+            return {key=key,name=GetWareData(key,"name") or key}
+        end)
+    elseif mode == "module" then
+        local groups, total = {}, 0
+        for _, row in ipairs(data.stations) do
+            if row.schema_id == "x4.station.v1" then
+                local modules = GetProductionModules(ConvertStringTo64Bit(row.station_id)) or {}
+                local count = math.min(#modules,512)
+                table.insert(groups,{station=row,modules=modules,count=count})
+                total=total+count
+            end
+        end
+        return page(total,function(i)
+            for _, group in ipairs(groups) do
+                if i <= group.count then
+                    local module = group.modules[i]
+                    local name = GetComponentData(module,"name")
+                    return {key=assert(id(module)),name=name,code=group.station.code,sector=group.station.sector,
+                        station=group.station.station_id,ordinal=i}
+                end
+                i=i-group.count
+            end
+        end)
+    end
+end
+
+M.ops.sample = function(args, session)
+    assert(M.state().loaded)
+    if not world then AddUITriggeredEvent("MarvinX4", "World", "") end
+    if active ~= session then issued, pending, active = {}, nil, session end
+    local data = sample(args)
+    if args.directory then
+        local ok, result = pcall(directory,args.directory,data)
+        if ok then data.directory=result end
+    end
+    last = {rows=data.control, args=args, world=world, token=args.token}
+    return data
+end
+
+local function append(ship, target, name, extra)
+    local uid = ConvertStringTo64Bit(ship)
+    if not C.IsOrderSelectableFor(name, uid) then return nil end
+    local idx = C.CreateOrder(uid, name, false)
+    assert(idx > 0)
+    SetOrderParam(uid, idx, 1, nil, ConvertStringToLuaID(target))
+    if extra then extra(uid, idx) end
+    C.EnableOrder(uid, idx)
+    return assert(id(C.GetOrderID(uid, idx)))
+end
+
+local function reservations(quote, key, quantity)
+    local target = ConvertStringTo64Bit(quote.station_id)
+    local n = C.GetNumContainerWareReservations2(target,false,false,true)
+    assert(n <= 512)
+    local buf = ffi.new("WareReservationInfo2[?]", n)
+    local matches = 0
+    for i=0,C.GetContainerWareReservations2(buf,n,target,false,false,true)-1 do
+        if id(buf[i].reserverid) == key and ffi.string(buf[i].ware) == quote.ware_id
+           and tonumber(buf[i].amount) == quantity and id(buf[i].tradedealid)
+           and buf[i].isbuyreservation == (quote.side == "sell") then matches = matches + 1 end
+    end
+    return matches
+end
+
+local function exchange(effect, rows, check)
+    local a, key = effect.arguments, effect.subject
+    local transfer = effect.effect == "x4_queue_transfer"
+    local ship = ConvertStringTo64Bit(key)
+    local quote, quantity = nil, a.quantity
+    if not quantity or quantity < 1 or quantity % 1 ~= 0 or quantity > 2147483647 then return end
+    for _, row in pairs(rows) do
+        if row.offer_id and row.ship_id == key and row.ware_id == a.ware_id and row.exchange == transfer then
+            local match = (not transfer and row.offer_id == a.offer_id and a.side == row.side) or
+                (transfer and (row.side == "buy" and a.to_id == key and a.from_id == row.station_id or
+                row.side == "sell" and a.from_id == key and a.to_id == row.station_id))
+            if match then
+                if quote then return end
+                quote = row
+            end
+        end
+    end
+    if not quote or not quote.available or quantity > quote.quantity then return end
+    local trade = ConvertStringToLuaID(quote.offer_id)
+    if not CanTradeWith(trade, ConvertStringToLuaID(key), quantity) then return end
+    if not transfer then
+        local price = quote.unit_price
+        if not price or (a.side == "buy" and (price > a.unit_price_limit or GetPlayerMoney() < price * quantity))
+            or (a.side == "sell" and price < a.unit_price_limit) then return end
+        -- X4's UI takes no limit. No build is qualified for a price guarantee yet.
+        return nil
+    end
+    local src, dst = rows[a.from_id], rows[a.to_id]
+    if not src or not dst or not src.owned or not dst.owned then return end
+    local enough = false
+    for _,row in pairs(rows) do
+        if row.container_id == a.from_id and row.ware_id == a.ware_id and row.reserved
+            and row.quantity - row.reserved >= quantity then enough=true end
+    end
+    if not enough or GetFreeCargoAfterTradeOrders(ConvertStringToLuaID(a.to_id),a.ware_id) < quantity then return end
+    if reservations(quote,key,quantity) ~= 0 then return end
+    local before = orders(key)
+    check()
+    AddTradeToShipQueue(trade, ship, quantity, false)
+    local oid = assert(id(C.GetOrderID(ship,#before+1)))
+    return {before=before, order_id=oid, quote=quote, quantity=quantity}
+end
+
+local function execute(effect, rows, check)
+    local a, key, op = effect.arguments, effect.subject, effect.effect
+    local target, name, extra
+    local subject = rows[key]
+    if not subject then return end
+    local uid = ConvertStringTo64Bit(key)
+    if op == "x4_set_production_paused" then
+        if not subject.module_id or not rows[subject.station_id] or type(a.paused) ~= "boolean"
+           or subject.paused == a.paused then return end
+        check()
+        C.PauseProductionModule(uid, a.paused)
+        return {module=key, paused=a.paused}
+    elseif op == "x4_set_trade_rule" then
+        if not subject.station_id or not rows["r_" .. tostring(a.rule_id)]
+           or (a.side ~= "sell" and a.side ~= "buy") then return end
+        for _,stock in pairs(rows) do
+            if stock.container_id == key and stock.ware_id == a.ware_id then
+                local other = a.side == "buy" and "sell" or "buy"
+                local prior = C.GetContainerTradeRuleID(uid, other, a.ware_id)
+                check()
+                C.SetContainerTradeRule(uid, a.rule_id, a.side, a.ware_id, true)
+                return {rule=a, other=other, prior=prior}
+            end
+        end
+        return
+    end
+    if not subject.ship_id or not subject.pilot or id(C.GetPlayerOccupiedShipID()) == key then return end
+    if op == "x4_queue_dock" then
+        target, name = a.station_id, "DockAndWait"
+        if not rows[target] or not rows[target].station_id or not IsDockingPossible(uid,
+            ConvertStringTo64Bit(target), nil, true) then return end
+    elseif op == "x4_queue_move" then
+        target, name = a.sector_id, "MoveToObject"
+        local sector = ConvertStringTo64Bit(target)
+        if not C.IsComponentClass(sector, "sector") or not C.IsKnownToPlayer(sector) then return end
+    elseif op == "x4_assign_commander" then
+        target, name = a.commander_id, "AssignCommander"
+        local commander = rows[target]
+        if not commander or not commander.owned or target == key or
+            not ((a.assignment == "trade" and commander.station_id) or
+                 (a.assignment == "defence" and commander.ship_id)) then return end
+        local node = target
+        for i=1,16 do
+            if not node then break end
+            if node == key or i == 16 then return end
+            node = id(GetCommander(ConvertStringToLuaID(node)))
+        end
+        if not a.group or a.group < 1 or a.group > 10 or a.group % 1 ~= 0 then return end
+        local group = ffi.string(C.GetSubordinateGroupAssignment(ConvertStringTo64Bit(target),a.group))
+        if group ~= "" and group ~= a.assignment then return end
+        -- x4-mcp assign_subordinate_to_commander; do not promote the order.
+        extra = function(ship, idx)
+            SetOrderParam(ship, idx, 2, a.assignment, nil)
+            SetOrderParam(ship, idx, 3, a.group, nil)
+            SetOrderParam(ship, idx, 4, true, nil)
+            SetOrderParam(ship, idx, 5, true, nil)
+        end
+    elseif op == "x4_cancel_pending_order" then
+        local queue = orders(key)
+        for i, order in ipairs(queue) do
+            if order.order_id == a.order_id and i > 1 and order.marvin and order.state == "setup"
+               and C.RemoveOrder(uid, i, false, true) and id(C.GetOrderID(uid,i)) == a.order_id then
+                check()
+                if not C.RemoveOrder(uid,i,false,false) then return end
+                table.remove(queue,i)
+                return {cancel=a.order_id, remaining=queue}
+            end
+        end
+        return
+    elseif op == "x4_queue_transfer" or op == "x4_queue_trade" then
+        return exchange(effect,rows,check)
+    else return end
+    local before = orders(key)
+    check()
+    local oid = append(key, target, name, extra)
+    if oid then return {order_id=oid, before=before, target=target, name=name} end
+end
+
+local function index_rows(list)
+    local rows = {}
+    for i, row in ipairs(list) do
+        local key = row.offer_id and "q_" .. row.offer_id or row.order_id and "o_" .. row.order_id
+            or row.rule_id and "r_" .. tostring(row.rule_id) or row.container_id and "c_" .. i
+            or row.module_id or row.ship_id or row.station_id
+        assert(key and not rows[key])
+        rows[key] = row
+    end
+    return rows
+end
+
+-- Only compare the evidence used by this particular intent. Re-read game-only
+-- checks (permission to dock, capacity, group, cycle, etc.) in execute().
+local function dependencies(effect, list)
+    local op, key, a = effect.effect, effect.subject, effect.arguments
+    local rows = index_rows(list)
+    local subject = assert(rows[key])
+    local function identity(v)
+        return {v.schema_id, v.name, v.code, v.owned}
+    end
+    if op == "x4_set_production_paused" then
+        return {identity(rows[subject.station_id]),subject.station_id,subject.name,subject.ordinal,
+            subject.paused,subject.state,subject.cause,subject.products}
+    end
+    local out = {object=identity(subject), pilot=subject.pilot, commander=subject.commander_id,
+                 assignment=subject.assignment, orders={}}
+    if op == "x4_queue_dock" then
+        out.target = identity(rows[a.station_id])
+    elseif op == "x4_assign_commander" then
+        local commander = rows[a.commander_id]
+        out.target, out.parent = identity(commander), commander.commander_id
+    elseif op == "x4_set_trade_rule" then
+        out.rule = rows["r_" .. tostring(a.rule_id)]
+    elseif op == "x4_queue_transfer" then
+        out.target = identity(rows[a.from_id == key and a.to_id or a.from_id])
+    end
+    for _, row in ipairs(list) do
+        if row.order_id and row.ship_id == key then
+            table.insert(out.orders, row)
+        elseif op == "x4_queue_move" and row.sector_id == a.sector_id then
+            out.sector = row.sector or true
+        elseif op == "x4_set_trade_rule" and row.container_id == key and row.ware_id == a.ware_id then
+            out.previous = row[a.side .. "_rule"]
+            out.prior = rows["r_" .. tostring(out.previous)]
+        elseif op == "x4_queue_transfer" and row.ware_id == a.ware_id then
+            if row.container_id == a.from_id or row.container_id == a.to_id then
+                out[row.container_id] = {row.quantity, row.reserved, row.volume_m3, row.transport}
+            elseif row.exchange and row.ship_id == key and
+                row.station_id == (a.from_id == key and a.to_id or a.from_id) and
+                row.side == (a.to_id == key and "buy" or "sell") then
+                assert(not out.quote)
+                out.quote = row
+                for _, hold in ipairs(rows[a.to_id].storage or {}) do
+                    if hold.transport == row.transport then out.hold=hold end
+                end
+            end
+        end
+    end
+    return out
+end
+
+M.ops.action = function(args, session, deadline)
+    local function valid()
+        return active == session and last and world and world == last.world and args.token == last.token
+            and args.campaign == world and M.native.ticks() <= deadline and not M.state().paused
+    end
+    if not valid() then return {status="rejected"} end
+    local current = sample(last.args)
+    local ok, match = pcall(function()
+        return equal(dependencies(args.effect, last.rows), dependencies(args.effect, current.control))
+    end)
+    if not valid() or current.incomplete or not ok or not match then return {status="rejected"} end
+    local rows = index_rows(current.control)
+    local result = execute(args.effect, rows, function() assert(valid()) end)
+    last = nil
+    if not result then return {status="rejected"} end
+    result.ship, result.op = args.effect.subject, args.operation_id
+    pending = result
+    return {status="accepted"}
+end
+
+M.ops.verify = function(args, session)
+    local p = pending
+    assert(session == active and p and p.op == args.operation_id)
+    local function verified(ok, evidence)
+        if not ok then return {status="unknown"} end
+        pending = nil
+        return {status="applied", evidence=evidence}
+    end
+    local uid = ConvertStringTo64Bit(p.ship)
+    if p.module then
+        return verified(GetComponentData(uid,"ispausedmanually") == p.paused, p.module)
+    end
+    if p.rule then
+        local a = p.rule
+        return verified(tonumber(C.GetContainerTradeRuleID(uid,a.side,a.ware_id)) == a.rule_id and
+            C.GetContainerTradeRuleID(uid,p.other,a.ware_id) == p.prior, tostring(a.rule_id))
+    end
+    local queue = orders(p.ship)
+    if p.cancel then
+        if #queue ~= #p.remaining then return {status="unknown"} end
+        for i, row in ipairs(queue) do
+            if row.order_id ~= p.remaining[i].order_id then return {status="unknown"} end
+        end
+        issued[p.cancel] = nil
+        return verified(true, p.cancel)
+    end
+    local tail = queue[#queue]
+    if #queue ~= #p.before + 1 or tail.order_id ~= p.order_id or (not p.quote and tail.target ~= p.target)
+       or (not p.quote and tail.order ~= p.name) or tail.state == "failed" then return {status="unknown"} end
+    for i, old in ipairs(p.before) do
+        if queue[i].order_id ~= old.order_id then return {status="unknown"} end
+    end
+    if p.quote and reservations(p.quote, p.ship, p.quantity) ~= 1 then return {status="unknown"} end
+    issued[p.order_id] = p.ship
+    pending = nil
+    return {status="applied", evidence=p.order_id}
+end

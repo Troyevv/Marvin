@@ -60,7 +60,7 @@ def ordinary_analysis_case(test_id):
         "test_file_analysis_security", "test_bootstrap", "test_dev_profiles", "test_r18_integration",
         "test_tunnel_client", "test_profile_relaunch", "test_pr_testing", "test_system_lifecycle",
         "test_native_approval", "test_policy_crash", "test_dot_runtime", "test_pr_launch", "test_pr_preparation", "test_probe", "test_dot",
-        "test_backend_storage_isolation", "test_gaming", "test_gaming_platform", "test_system_diagnostics", "test_overlay_geometry", "test_dot_ui",
+        "test_backend_storage_isolation", "test_gaming", "test_gaming_platform", "test_gaming_x4", "test_system_diagnostics", "test_overlay_geometry", "test_dot_ui",
     }
 
 

@@ -22,6 +22,12 @@ ColumnLayout {
     property int currentPage: 0
     property int record: -1
     property string gameId: ""
+    readonly property bool x4: gameId === "x4"
+    property bool browse: false
+    readonly property bool catalogue: !x4 || browse
+    property string pickKind: ""
+    property string pickQuery: ""
+    property int pickPage: 0
     property string sourceId: ""
     property string viewId: ""
     property string pinned: ""
@@ -99,6 +105,11 @@ ColumnLayout {
     }
     function refresh() {
         if (!shown || !allowed) return
+        if (x4 && tab !== 1) {
+            issue("read", {catalog_revision:catalogRevision, tab:tab, page:pickPage, search:pickQuery,
+                           condition:pickKind ? {picker:pickKind} : null})
+            return
+        }
         issue("read", {catalog_revision:catalogRevision, tab:tab, view_id:viewId, page:currentPage, search:search.text,
                        snapshot_id:tab === 1 ? pinned : "", condition:filterBy})
     }
@@ -111,6 +122,9 @@ ColumnLayout {
     }
     function selectGame(key, sid) {
         if (ticket && action !== "read") return
+        browse = false
+        pickKind = pickQuery = ""
+        pickPage = 0
         gameId = key
         sourceId = sid || ""
         dataSet = {}
@@ -120,11 +134,15 @@ ColumnLayout {
         resetRows()
         refresh()
     }
+    function scrollToTop() { shell.briefingScroll.contentY = 0 }
     function switchTab(index) {
+        if (x4) scrollToTop()
         if (index === 1 && tab !== 1) {
             pinned = ""
             currentPage = 0
         }
+        pickKind = pickQuery = ""
+        pickPage = 0
         tab = index
         record = -1
         confirming = false
@@ -198,13 +216,16 @@ ColumnLayout {
                 }
                 return
             }
+            if (page.action === "x4_install") page.tab = 2
+            if (page.action === "x4_focus") page.pickKind = ""
             if (page.action === "connect") {
                 page.addingStream = false
                 page.expandedStream = result.source_id
             }
             if (page.action === "disconnect") page.removingStream = page.expandedStream = ""
             page.warning = false
-            page.notice = ({connect:"Подключение добавлено.", disconnect:"Доступ отозван.", budget: "Бюджет сохранён для следующего импорта.", allow:"Чтение сохранений разрешено.",
+            page.notice = ({x4_install:"Мод установлен. Запустите X4 и загрузите копию сохранения.", x4_rollback:"Предыдущий комплект восстановлен.",
+                x4_remove:"Мод удалён. Сохранения не изменены.", x4_focus:"Выбор обновлён. Ожидаем новый снимок.",connect:"Подключение добавлено.", disconnect:"Доступ отозван.", budget: "Бюджет сохранён для следующего импорта.", allow:"Чтение сохранений разрешено.",
                 revoke:"Доступ отозван.", cancel:"Запрошена отмена.", install:"Установка проверена."})[page.action]
                 || ({unchanged:"Изменений файлов нет", waiting_for_save:"Ожидание сохранения",
                      queued:"Импорт в очереди", already_running:"Задание выполняется", deferred:"Обработка отложена"})[result.disposition] || ""
@@ -226,6 +247,9 @@ ColumnLayout {
         Layout.fillWidth: true
         Action { text: "Модули"; glyph:"caret-left"; variant:"link"; onClicked: shell.go("modules","") }
         Note { text: "/    Gaming" }
+        Action { visible: page.x4 && !page.assistantOpen; variant:"link"
+            text:page.browse ? "Свернуть каталог" : "Сменить игру"
+            onClicked:page.browse = !page.browse }
         Action {
             visible: !page.running
             text: page.mod.paused ? "Продолжить" : "Включить модуль"
@@ -238,7 +262,7 @@ ColumnLayout {
         columns: page.narrow ? 1 : 2
         RowLayout {
             Tile { glyph: page.mod.icon || "gaming"; implicitWidth: 34; implicitHeight: 34 }
-            Title { text: "Marvin Gaming"; size: page.narrow ? 20 : 25 }
+            Title { text: page.x4 && !page.assistantOpen ? "X4: Foundations" : "Marvin Gaming"; size: page.narrow ? 20 : 25 }
         }
         MarvinButton {
             objectName: "openAssistantSettings"
@@ -258,7 +282,7 @@ ColumnLayout {
         sourceComponent: Component { AssistantSettings {} }
     }
     Note {
-        visible: !page.assistantOpen && page.liveGames.length > 0
+        visible: !page.assistantOpen && page.catalogue && page.liveGames.length > 0
         text: "Запущено " + page.liveGames.length + " · " + page.liveGames.slice(0,5).map(g=>g.title).join(", ")
     }
     Box {
@@ -272,7 +296,7 @@ ColumnLayout {
         objectName: "gamingTabs"
         visible: !page.assistantOpen && page.allowed
         Layout.fillWidth: true
-        labels: ["Обзор","Данные","Источники"]
+        labels: page.x4 ? ["Обзор","Сохранения","Подключение"] : ["Обзор","Данные","Источники"]
         selected: page.tab
         tabHeight: 36
         onPick: index => page.switchTab(index)
@@ -288,7 +312,7 @@ ColumnLayout {
     Note { visible: !page.assistantOpen && !!page.dataSet.invalid_profiles; color: Theme.amber
         text: "Не удалось загрузить профили (" + (page.dataSet.invalid_profiles || 0) + "). Проверьте версию и формат." }
     GridLayout {
-        visible: !page.assistantOpen && page.allowed
+        visible: !page.assistantOpen && page.catalogue && page.allowed
         Layout.fillWidth: true
         columns: page.narrow ? 1 : 2
         columnSpacing: 12
@@ -325,12 +349,12 @@ ColumnLayout {
             Keys.onDownPressed: if (gameGrid.count) { gameGrid.currentIndex = 0; gameGrid.forceActiveFocus() }
         }
     }
-    Note { visible: !page.assistantOpen && page.allowed && !!page.catalogRevision && !gameGrid.count
+    Note { visible: !page.assistantOpen && page.catalogue && page.allowed && !!page.catalogRevision && !gameGrid.count
         text: gameSearch.text ? "Ничего не найдено. Измените запрос." : "Нет игр для отображения" }
     GridView {
         id: gameGrid
         objectName: "gamingCatalog"
-        visible: !page.assistantOpen && page.allowed && count > 0
+        visible: !page.assistantOpen && page.catalogue && page.allowed && count > 0
         Layout.fillWidth: true; Layout.minimumWidth: 0
         readonly property int columns: Math.max(1, Math.floor((width - 12) / 244))
         cellWidth: Math.floor((width - 12) / columns)
@@ -397,8 +421,12 @@ ColumnLayout {
         }
     }
     Note { visible: !page.assistantOpen && !!page.notice; text: page.notice; color: page.warning ? Theme.danger : Theme.green }
+    X4Center {
+        host: page
+        visible: page.allowed && !page.assistantOpen && page.x4 && page.tab !== 1 && !!page.dataSet.x4
+    }
     Box {
-        visible: !page.assistantOpen && !!page.game.game_id
+        visible: !page.assistantOpen && !!page.game.game_id && (!page.x4 || page.tab === 1)
         GridLayout {
             columns: page.narrow ? 1 : 2; Layout.fillWidth: true
             ColumnLayout {
@@ -491,7 +519,7 @@ ColumnLayout {
     }
     ColumnLayout {
         objectName: "gamingOverview"
-        visible: !page.assistantOpen && !!page.game.game_id && page.tab === 0
+        visible: !page.assistantOpen && !!page.game.game_id && !page.x4 && page.tab === 0
         Layout.fillWidth: true; spacing: 9
         RowLayout {
             Layout.fillWidth: true
@@ -677,7 +705,7 @@ ColumnLayout {
         onRejected: if (page.allowed) { page.warning = false; page.notice = "Выбор папки отменён." }
     }
     Box {
-        visible: !page.assistantOpen && page.tab === 2 && !!page.game.game_id
+        visible: !page.assistantOpen && page.tab === 2 && !page.x4 && !!page.game.game_id
         Title { text: "Источники"; size: 20 }
         SettingRow {
             Layout.fillWidth: true; title:"Обнаружение игры"; titleSize: 14; descriptionSize: 12
@@ -751,7 +779,7 @@ ColumnLayout {
                             RowLayout {
                                 required property var modelData
                                 Layout.fillWidth:true; spacing:8
-                                Note { text:modelData.subject; wrapMode:Text.WrapAnywhere }
+                                Note { text:modelData.subject; wrapMode:Text.WrapAnywhere; visible:line.modelData.producer !== "marvin_x4" }
                                 Title { text:String(modelData.value)+" "+modelData.unit; color:Theme.blue; size:14; wrapMode:Text.WrapAnywhere }
                             }
                         }

@@ -7,8 +7,30 @@ from .read import capabilities, filtered, status
 
 
 def configure(service, cmd):
+    if cmd.action.startswith("x4_"):
+        messages = {"x4_session":"Сеанс изменился. Откройте список заново.",
+                    "x4_build":"Нужна отдельная установка Steam X4 9.00 Hotfix 1 (27093066). Проверьте папку и манифест Steam.",
+                    "x4_conflict":"Папка мода или DLL изменена. Чужие файлы не заменены.",
+                    "x4_abi":"Не найдена игровая lua51_64.dll. Проверьте установку X4.",
+                    "x4_running":"Закройте X4 перед изменением файлов.",
+                    "x4_bundle":"Контрольная сумма комплекта неверна. Обновите Marvin.",
+                    "stale_target":"Папка игры изменилась. Выберите её заново."}
+        try:
+            return service.x4.command(cmd)
+        except OSError:
+            return {"error":"Нет доступа к файлам. Закройте игру и проверьте права на папку."}
+        except ValueError as exc:
+            return {"error":messages.get(str(exc), "Проверьте установку игры, выбранные объекты и доступ Gaming.")}
+    if cmd.action == "connect" and cmd.adapter == "x4_live":
+        raise ValueError("permission_denied")
     if cmd.action in ("connect", "permit", "disconnect"):
-        return service.connections.configure(cmd)
+        result = service.connections.configure(cmd)
+        if cmd.action == "permit" and cmd.right in ("local","collect") and any(
+                i.source == cmd.source_id for i in service.x4.bindings()):
+            service.x4.close()
+            service.x4.checked = service.x4.retry = 0
+            service.x4.sync()
+        return result
     if cmd.action in ("allow", "install"):
         profile = service.profiles.get(cmd.game_id)
         if not profile or not cmd.folder:
@@ -96,7 +118,7 @@ def command(service, cmd):
     if cmd.action != "read":
         return configure(service, cmd)
     reply = dict(catalog_revision=service.catalog_revision)
-    if cmd.tab == 2:
+    if cmd.game_id != "x4" and cmd.tab == 2:
         from .protocol.adapters import choices
         reply["adapters"] = choices()
         reply["connections"] = service.connections.panel()
@@ -126,6 +148,8 @@ def command(service, cmd):
     if not game:
         return reply
     key = game["game_id"]
+    if key == "x4" and cmd.tab != 1:
+        reply["x4"] = service.x4.panel(cmd)
     reply["folders"] = service.proposals.get(key, [])[:16]
     sources = [s for s in service.sources.values() if s.profile.game_id == key]
     reply["game"]["capabilities"] = capabilities(bool(sources), key in service.profiles)
@@ -150,7 +174,7 @@ def command(service, cmd):
         budget=(source.budget or Budget()).model_dump(),
         effective=limits.model_dump() if limits else None,
     )
-    if not source.latest:
+    if not reply["latest_snapshot"]:
         return reply
     try:
         with source.scope.pinned(".", source.token, directory=True):
@@ -158,7 +182,13 @@ def command(service, cmd):
     except (ValueError, OSError):
         reply["source"]["state"] = "unavailable"
         return reply
-    snapshot = cmd.snapshot_id or source.latest["snapshot_id"]
+    if key == "x4" and cmd.tab != 1 and not cmd.snapshot_id:
+        # Keep the save reference on live pages without decoding the entire
+        # save projection on each telemetry refresh.
+        service.authorize(source, generation)
+        reply["ref"] = reply["latest_snapshot"]
+        return reply
+    snapshot = cmd.snapshot_id or reply["latest_snapshot"]["snapshot_id"]
     ref, projection = service.repo.projection(source.id, snapshot)
     reply["ref"] = ref
     reply["sections"] = projection["sections"][:2]
