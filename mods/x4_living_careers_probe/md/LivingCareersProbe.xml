@@ -1,175 +1,134 @@
 <?xml version="1.0" encoding="utf-8"?>
 <mdscript name="LivingCareersProbe" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+  <!-- Opt-in, disposable save only. No job ship may be loaned, moved, ordered or destroyed. -->
   <cues>
-    <cue name="Diagnostics" namespace="this">
+    <cue name="LoanTrial" namespace="this">
+      <delay exact="10s"/>
       <actions>
-        <debug_text text="'LC-PROBE ready'"/>
+        <set_value name="$Origin" exact="@player.controlled"/>
+        <set_value name="$Representative" exact="@md.$FactionData.{faction.argon}.$Representative"/>
+        <do_if value="@$Origin.isplayerowned and @$Origin.isclass.ship and not $Origin.dock
+          and not $Origin.commander and @$Representative.exists and not @md.LivingCareers.Service.$Active">
+          <signal_cue_instantly cue="md.LivingCareers.Toggle" param="$Representative"/>
+          <do_if value="@md.LivingCareers.Service.$Active and @md.LivingCareers.Service.$Employer == faction.argon">
+            <signal_cue cue="Issue"/>
+          </do_if>
+        </do_if>
+        <debug_text text="'LC103 origin=%1 active=%2'.[@$Origin.idcode, @md.LivingCareers.Service.$Active]"/>
       </actions>
       <cues>
-        <cue name="Controlled" instantiate="true">
-          <conditions>
-            <event_player_started_control/>
-          </conditions>
-          <actions>
-            <debug_text text="'LC-PROBE controls=%1 owner=%2 seated=%3'.[@event.param.idcode, @event.param.trueowner.id, @player.occupiedship.idcode]"/>
-          </actions>
-        </cue>
-        <cue name="Released" instantiate="true">
-          <conditions>
-            <event_player_stopped_control/>
-          </conditions>
-          <actions>
-            <debug_text text="'LC-PROBE released=%1 owner=%2'.[@event.param.idcode, @event.param.trueowner.id]"/>
-          </actions>
-        </cue>
-        <cue name="CrossFaction">
-          <delay exact="8s"/>
-          <actions>
-            <find_ship_by_true_owner name="$Lead" space="player.galaxy" faction="faction.argon" class="[class.ship_l, class.ship_xl]"
-              primarypurpose="purpose.fight" jobtags="tag.military" sortbygatedistancefrom="player.entity"/>
-            <find_ship name="$Owned" space="player.galaxy" owner="faction.player" class="[class.ship_s, class.ship_m]" multiple="true"
-              sortbygatedistancefrom="player.entity"/>
-            <do_for_each name="$Candidate" in="$Owned">
-              <do_if value="$Candidate.isoperational and $Candidate.assignedpilot and not $Candidate.commander
-                and $Candidate != player.controlled and not $Candidate.orders.count">
-                <set_value name="$Wing" exact="$Candidate"/>
-                <break/>
-              </do_if>
-            </do_for_each>
-            <do_if value="not @$Wing.isoperational and @player.controlled.isplayerowned
-              and player.controlled.isclass.ship and not player.controlled.commander">
-              <set_value name="$Wing" exact="player.controlled"/>
-            </do_if>
-            <debug_text text="'LC-PROBE baseline controlled=%1 seat=%2 lead=%3 wing=%4'.[@player.controlled.idcode, @player.occupiedship.idcode, @$Lead.idcode, @$Wing.idcode]"/>
-            <do_if value="@$Wing.isoperational and @$Lead.isoperational">
-              <set_object_commander object="$Wing" commander="$Lead" assignment="assignment.defence" informfleetmanager="false"/>
-              <debug_text text="'LC-PROBE assigned commander=%1 owner=%2 leadHasWing=%3 wingOrder=%4 leadOrder=%5'.[@$Wing.commander.idcode, @$Wing.trueowner.id, @$Lead.subordinates.indexof.{$Wing}, @$Wing.order.id, @$Lead.order.id]"/>
-              <signal_cue cue="CheckAssignment"/>
-            </do_if>
-            <do_else>
-              <signal_cue cue="VisitSeat"/>
-            </do_else>
-          </actions>
-        </cue>
-        <cue name="CheckAssignment">
-          <conditions>
-            <event_cue_signalled/>
-          </conditions>
+        <cue name="Issue">
+          <conditions><event_cue_signalled/></conditions>
           <delay exact="15s"/>
           <actions>
-            <debug_text text="'LC-PROBE after 15s commander=%1 owner=%2 leadHasWing=%3 wingOrder=%4 leadOrder=%5'.[@$Wing.commander.idcode, @$Wing.trueowner.id, @$Lead.subordinates.indexof.{$Wing}, @$Wing.order.id, @$Lead.order.id]"/>
-            <do_if value="@$Wing.isoperational and $Wing.commander == $Lead">
-              <remove_object_commander object="$Wing"/>
-            </do_if>
-            <debug_text text="'LC-PROBE after remove commander=%1 leadHasWing=%2'.[@$Wing.commander.idcode, @$Lead.subordinates.indexof.{$Wing}]"/>
-            <signal_cue cue="VisitSeat"/>
-          </actions>
-        </cue>
-        <cue name="VisitSeat">
-          <conditions>
-            <event_cue_signalled/>
-          </conditions>
-          <actions>
-            <set_value name="$Origin" exact="@player.ship"/>
-            <do_if value="@$Origin.isplayerowned and @$Lead.isoperational">
-              <set_value name="$Owner" exact="$Lead.trueowner"/>
-              <debug_text text="'LC-PROBE trying teleport with control to %1, owner=%2, pilot=%3'.[$Lead.idcode, $Owner.id, @$Lead.assignedpilot.name]"/>
-              <teleport_player object="$Lead" control="true" instant="true"/>
-              <signal_cue cue="CheckSeat"/>
-            </do_if>
-          </actions>
-        </cue>
-        <cue name="CheckSeat">
-          <conditions>
-            <event_cue_signalled/>
-          </conditions>
-          <delay exact="8s"/>
-          <actions>
-            <debug_text text="'LC-PROBE foreign seat target=%1 owner=%2 context=%3 seat=%4 controlled=%5'.[@$Lead.idcode, @$Lead.trueowner.id, @player.ship.idcode, @player.occupiedship.idcode, @player.controlled.idcode]"/>
-            <do_if value="player.controlled != $Lead and @$Origin.isoperational">
-              <teleport_player object="$Origin" control="true" instant="true"/>
-              <signal_cue cue="TrialLoan"/>
-            </do_if>
-          </actions>
-        </cue>
-        <cue name="TrialLoan">
-          <conditions>
-            <event_cue_signalled/>
-          </conditions>
-          <delay exact="5s"/>
-          <actions>
-            <find_ship_by_true_owner name="$LoanCandidates" space="$Origin.sector" faction="faction.argon"
-              class="[class.ship_s, class.ship_m]" multiple="true" sortbydistanceto="$Origin"/>
-            <do_for_each name="$Candidate" in="$LoanCandidates">
-              <do_if value="$Candidate.isoperational and not $Candidate.commander and not $Candidate.subordinates.count">
-                <set_value name="$Loan" exact="$Candidate"/>
-                <break/>
-              </do_if>
-            </do_for_each>
-            <do_if value="@$Loan.isoperational and player.ship == $Origin">
-              <set_value name="$LoanOwner" exact="$Loan.trueowner"/>
-              <debug_text text="'LC-PROBE loan baseline ship=%1 owner=%2 order=%3 pilot=%4'.[$Loan.idcode, $LoanOwner.id, @$Loan.order.id, @$Loan.assignedpilot.name]"/>
-              <set_owner object="$Loan" faction="faction.player" overridenpc="true"/>
-              <debug_text text="'LC-PROBE loan granted ship=%1 owner=%2 order=%3 pilot=%4'.[$Loan.idcode, $Loan.trueowner.id, @$Loan.order.id, @$Loan.assignedpilot.name]"/>
-              <do_if value="$Loan.isplayerowned">
-                <teleport_player object="$Loan" control="true" instant="true"/>
-                <signal_cue cue="InspectLoan"/>
+            <set_value name="$Lead" exact="@md.LivingCareers.Service.$Commander"/>
+            <do_if value="@$Lead.isoperational and $Lead.trueowner == faction.argon and player.controlled == $Origin">
+              <create_ship name="$Loan" macro="ship_arg_s_scout_01_a_macro" sector="$Origin.sector">
+                <owner exact="faction.argon"/>
+                <pilot><select faction="faction.argon" tags="tag.aipilot"/></pilot>
+                <loadout><level exact="0.8"/></loadout>
+                <safepos object="$Origin" exact="2km"/>
+              </create_ship>
+              <set_value name="$Pilot" exact="@$Loan.assignedpilot"/>
+              <debug_text text="'LC103 created ship=%1 owner=%2 pilot=%3 job=%4'.[@$Loan.idcode, @$Loan.trueowner.id, @$Pilot.exists, @$Loan.job]"/>
+              <do_if value="@$Loan.isoperational and not @$Loan.job and $Loan.trueowner == faction.argon">
+                <set_owner object="$Loan" faction="faction.player" overridenpc="true"/>
+                <do_if value="$Loan.isplayerowned">
+                  <set_object_sellable object="$Loan" sellable="false"/>
+                  <set_object_commander object="$Loan" commander="$Lead" assignment="assignment.defence" informfleetmanager="false"/>
+                  <debug_text text="'LC103 grant owner=%1 commander=%2 expected=%3 reverse=%4 pilot=%5'.[$Loan.trueowner.id, @$Loan.commander.idcode, $Lead.idcode, @$Lead.subordinates.indexof.{$Loan}, @$Loan.assignedpilot == $Pilot]"/>
+                  <signal_cue cue="Board"/>
+                  <signal_cue cue="TrackLoss"/>
+                </do_if>
               </do_if>
             </do_if>
-            <do_else>
-              <debug_text text="'LC-PROBE loan skipped: no eligible ship or player did not return to origin'"/>
-            </do_else>
           </actions>
         </cue>
-        <cue name="InspectLoan">
-          <conditions>
-            <event_cue_signalled/>
-          </conditions>
-          <delay exact="8s"/>
+        <cue name="Board">
+          <conditions><event_cue_signalled/></conditions>
+          <delay exact="12s"/>
           <actions>
-            <debug_text text="'LC-PROBE loan seat target=%1 owner=%2 context=%3 seat=%4 controlled=%5'.[@$Loan.idcode, @$Loan.trueowner.id, @player.ship.idcode, @player.occupiedship.idcode, @player.controlled.idcode]"/>
-            <do_if value="@$Origin.isoperational">
-              <teleport_player object="$Origin" control="true" instant="true"/>
+            <do_if value="@$Loan.isplayerowned and player.controlled == $Origin">
+              <teleport_player object="$Loan" control="true" instant="true" force="true"/>
+              <set_value name="$Issued" exact="true"/>
+            </do_if>
+          </actions>
+        </cue>
+        <cue name="Sample" instantiate="true" checkinterval="10s">
+          <conditions><check_value value="@$Issued and @$Loan.isoperational"/></conditions>
+          <actions>
+            <debug_text text="'LC103 ship=%1 pilot=%2 controls=%3 seat=%4 v=%5 commander=%6 reverse=%7 wingOrder=%8 leadOrder=%9'.[$Loan.idcode, @$Loan.assignedpilot.exists, @player.controlled.idcode, @player.occupiedship.idcode, $Loan.speed, @$Loan.commander.idcode, @$Lead.subordinates.indexof.{$Loan}, @$Loan.order.id, @$Lead.order.id]"/>
+            <debug_text text="'LC103 ap=%1 duty=%2 elapsed=%3 mission=%4 target=%5 range=%6'.[@player.autopilottarget.idcode, @md.LivingCareers.Service.$DutyOpen, @md.LivingCareers.Service.$Elapsed, md.LivingCareers.Service.hasmission, @md.LivingCareers.Service.$SeenTarget.idcode, @$Loan.distanceto.{$Lead}]"/>
+          </actions>
+        </cue>
+        <cue name="AfterLoad">
+          <conditions>
+            <event_universe_generated/>
+            <check_value value="@$Issued and @$Loan.isoperational"/>
+          </conditions>
+          <actions>
+            <debug_text text="'LC103 restored ship=%1 pilot=%2 lead=%3 controls=%4'.[$Loan.idcode, @$Loan.assignedpilot.exists, @$Loan.commander.idcode, @player.controlled.idcode]"/>
+            <signal_cue cue="LeaveSeat"/>
+          </actions>
+        </cue>
+        <cue name="LeaveSeat">
+          <conditions><event_cue_signalled/></conditions>
+          <delay exact="90s"/>
+          <actions>
+            <do_if value="@$Loan.isplayerowned and @$Origin.isoperational and $Origin.isplayerowned">
+              <do_if value="$Loan.commander == $Lead">
+                <remove_object_commander object="$Loan"/>
+              </do_if>
+              <do_if value="player.ship == $Loan">
+                <teleport_player object="$Origin" control="true" instant="true" force="true"/>
+              </do_if>
               <signal_cue cue="ReturnLoan"/>
             </do_if>
           </actions>
         </cue>
         <cue name="ReturnLoan">
-          <conditions>
-            <event_cue_signalled/>
-          </conditions>
-          <delay exact="5s"/>
+          <conditions><event_cue_signalled/></conditions>
+          <delay exact="15s"/>
           <actions>
-            <do_if value="@$Loan.isplayerowned and player.ship == $Origin and player.controlled != $Loan">
-              <set_owner object="$Loan" faction="$LoanOwner" overridenpc="true"/>
-              <debug_text text="'LC-PROBE loan returned ship=%1 owner=%2 order=%3 pilot=%4'.[@$Loan.idcode, @$Loan.trueowner.id, @$Loan.order.id, @$Loan.assignedpilot.name]"/>
-            </do_if>
-          </actions>
-        </cue>
-        <cue name="StartService">
-          <delay exact="65s"/>
-          <actions>
-            <set_value name="$Representative" exact="@md.$FactionData.{faction.argon}.$Representative"/>
-            <do_if value="@$Representative.exists and not @md.LivingCareers.Service.$Active">
+            <do_if value="@$Loan.isplayerowned and not @$Loan.job and not $Loan.commander
+              and player.ship == $Origin and player.controlled != $Loan and player.occupiedship != $Loan
+              and @$Representative.exists and @md.LivingCareers.Service.$Active and @md.LivingCareers.Service.$Employer == faction.argon">
               <signal_cue_instantly cue="md.LivingCareers.Toggle" param="$Representative"/>
-              <debug_text text="'LC-PROBE service hired=%1'.[@md.LivingCareers.Service.$Active]"/>
-              <signal_cue cue="InspectService"/>
+              <do_if value="not @md.LivingCareers.Service.$Active">
+                <set_value name="$Issued" exact="false"/>
+                <set_object_sellable object="$Loan" sellable="true"/>
+                <set_owner object="$Loan" faction="faction.argon" overridenpc="true"/>
+                <debug_text text="'LC103 return ship=%1 owner=%2 pilot=%3 control=%4 active=%5'.[$Loan.idcode, $Loan.trueowner.id, @$Loan.assignedpilot.exists, @player.controlled.idcode, @md.LivingCareers.Service.$Active]"/>
+                <do_if value="$Loan.trueowner == faction.argon and not @$Loan.job and not $Loan.commander and not $Origin.commander">
+                  <set_object_commander object="$Loan" commander="$Origin" assignment="assignment.defence" informfleetmanager="false"/>
+                  <debug_text text="'LC103 inverse commander=%1 expected=%2 owner=%3'.[@$Loan.commander.idcode, $Origin.idcode, $Loan.trueowner.id]"/>
+                  <signal_cue cue="Detach"/>
+                </do_if>
+              </do_if>
             </do_if>
-            <do_else>
-              <debug_text text="'LC-PROBE service smoke skipped: no native representative or contract already active'"/>
-            </do_else>
           </actions>
         </cue>
-        <cue name="InspectService">
-          <conditions>
-            <event_cue_signalled/>
-          </conditions>
-          <delay exact="25s"/>
+        <cue name="Detach">
+          <conditions><event_cue_signalled/></conditions>
+          <delay exact="20s"/>
           <actions>
-            <debug_text text="'LC-PROBE service assigned=%1 order=%2 hasMission=%3'.[@md.LivingCareers.Service.$Commander.idcode, @md.LivingCareers.Service.$Commander.order.id, md.LivingCareers.Service.hasmission]"/>
-            <signal_cue_instantly cue="md.LivingCareers.Toggle" param="$Representative"/>
-            <debug_text text="'LC-PROBE service resigned active=%1 hasMission=%2'.[@md.LivingCareers.Service.$Active, md.LivingCareers.Service.hasmission]"/>
+            <debug_text text="'LC103 inverse later commander=%1 reverse=%2 order=%3'.[@$Loan.commander.idcode, @$Origin.subordinates.indexof.{$Loan}, @$Loan.order.id]"/>
+            <do_if value="@$Loan.isoperational and $Loan.commander == $Origin">
+              <remove_object_commander object="$Loan"/>
+            </do_if>
           </actions>
+        </cue>
+        <cue name="TrackLoss">
+          <conditions><event_cue_signalled/></conditions>
+          <cues>
+            <cue name="Lost">
+              <conditions><event_object_destroyed object="$Loan"/></conditions>
+              <actions>
+                <debug_text text="'LC103 destroyed issued=%1 active=%2'.[@$Issued, @md.LivingCareers.Service.$Active]"/>
+                <set_value name="$Issued" exact="false"/>
+              </actions>
+            </cue>
+          </cues>
         </cue>
       </cues>
     </cue>
