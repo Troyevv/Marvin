@@ -64,6 +64,17 @@ def ordinary_analysis_case(test_id):
     }
 
 
+def ordinary_batches(selected):
+    # Discovery groups cases by module. Split near the midpoint without
+    # repeating module fixtures or reordering tests.
+    boundaries = [i for i in range(1, len(selected))
+                  if selected[i - 1].partition(".")[0] != selected[i].partition(".")[0]]
+    if not boundaries:
+        return [selected]
+    mid = min(boundaries, key=lambda i: abs(2 * i - len(selected)))
+    return [selected[:mid], selected[mid:]]
+
+
 def run_ordinary_cases(selected):
     with tempfile.TemporaryDirectory() as directory:
         selection = Path(directory, "cases.txt")
@@ -138,7 +149,11 @@ if __name__ == "__main__":
                         runner.addTest(case)
                 if ordinary:
                     ordinary_count = len(ordinary)
-                    ordinary_result = run_ordinary_cases(ordinary)
+                    batches = ordinary_batches(ordinary) if plan["full"] else [ordinary]
+                    for batch in batches:
+                        print(f"Ordinary Windows: {len(batch)} tests, {batch[0]} .. {batch[-1]}", flush=True)
+                        code = run_ordinary_cases(batch)
+                        ordinary_result = ordinary_result or code
                     suite = runner
     else:
         raise ValueError(mode)
