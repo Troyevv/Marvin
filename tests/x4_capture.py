@@ -91,6 +91,20 @@ def capture(directory, profile):
             point = item.mapToScene(item.boundingRect().center()).toPoint()
             QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point)
 
+        def click_command(item, action):
+            # A fast reply can trigger the next read before mouseClick returns.
+            # Check exactly one write from this click, including its refresh.
+            start = len(sent)
+            click(item)
+            deadline = time.monotonic() + 3
+            while evaluate("!!mainLoader.item.ticket") and time.monotonic() < deadline:
+                QTest.qWait(20)
+            batch = sent[start:]
+            writes = [entry for entry in batch if entry["action"] != "read"]
+            assert [entry["action"] for entry in writes] == [action], batch
+            assert batch[-1]["action"] == "read" and not evaluate("!!mainLoader.item.ticket"), batch
+            return writes[0]
+
         def frame(name, win):
             QTest.qWait(150)
             assert win.isVisible() and win.grabWindow().save(str(directory / (theme+"-"+name+".png")))
@@ -123,14 +137,12 @@ def capture(directory, profile):
             frame("picker",window)
             apply = visual(window.contentItem(), "x4Apply")
             assert apply.isEnabled()
-            click(apply)
-            assert sent[-1]["condition"]["ships"] == "1,7", sent[-1]
-            QTest.qWait(100)
+            focus = click_command(apply, "x4_focus")
+            assert focus["condition"]["ships"] == "1,7" and focus["snapshot_id"] == "fixture", focus
             evaluate("mainLoader.item.switchTab(2)")
             frame("access",window)
-            click(visual(window.contentItem(), "x4Access-external-switch"))
-            assert sent[-1]["action"] == "x4_access" and not sent[-1]["enabled"], sent[-1]
-            QTest.qWait(100)
+            change = click_command(visual(window.contentItem(), "x4Access-external-switch"), "x4_access")
+            assert change["right"] == "external" and change["enabled"] is False, change
             current = info.copy()
             info.update(live=False, enabled=False, source="", root="", observed=None, paths=[current["root"]],
                         headline="Требуется установка", hint="Закройте игру перед установкой. Используйте копию сохранения.")
