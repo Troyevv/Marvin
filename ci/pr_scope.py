@@ -91,7 +91,7 @@ def plan(paths, protected=()):
             cockpit = True
             continue
         if (path.parts[:2] == ("native", "xcom2-global-resistance")
-                or name == "docs/integration/Marvin-Gaming/xcom2-frame-v1.json"):
+                or name in {"docs/integration/Marvin-Gaming/xcom2-frame-v1.json", "tests/xcom2_native_acceptance.py"}):
             # Windows WotC is qualified separately. Marvin CI owns the transport and published frame.
             domains.add("gaming")
             continue

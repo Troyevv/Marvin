@@ -53,7 +53,7 @@ class RoutingTests(unittest.TestCase):
 
     def test_xcom_sources_run_gaming_contract_tests(self):
         for path in ("native/xcom2-global-resistance/MarvinGlobalResistance/Src/GRWarRules.uc",
-                     "docs/integration/Marvin-Gaming/xcom2-frame-v1.json"):
+                     "docs/integration/Marvin-Gaming/xcom2-frame-v1.json", "tests/xcom2_native_acceptance.py"):
             self.assertIn("gaming", plan([path])["domains"])
 
     def test_analysis_uses_system_runtime_and_packaged_acceptance(self):
