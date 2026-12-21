@@ -120,6 +120,7 @@ def run(panel, out, spin, wait, call, remote, click):
 
     from PySide6.QtTest import QTest
     from PySide6.QtCore import QObject, QEvent
+    from control_center_capture import visual_item
     from marvin.ui.preferences import Preferences
 
     host, center = panel.game_assistant, panel.window
@@ -504,7 +505,6 @@ def run(panel, out, spin, wait, call, remote, click):
             expected = marker + (f" / {amount}" if index else "")
             assert host.state["text"] == expected
             assert host.card.findChild(QObject, "gameResponse").property("markdown") == expected
-            from control_center_capture import visual_item
             assert expected in visual_item(host.card, "responseText-0").property("text")
             if index:
                 assert host.state["rich"]["blocks"][0]["items"][0]["value"] == amount
@@ -537,8 +537,13 @@ def run(panel, out, spin, wait, call, remote, click):
     panel.closeDialog()
     for revision in (0, 1):
         if revision:
+            bar = visual_item(center, "commandSessionBar")
+            collapsed = bar.height()
             click(center, "extendCommandSession")
+            # The second row becomes visible before Qt lays it out inside the bar.
+            wait(lambda: bar.property("extending") and bar.height() > collapsed)
             click(center, "confirmCommandExtension")
+            assert not bar.property("extending")
             wait(lambda: panel.command_session.get("revision") == 1)
         previous = panel.fixture.property("code")
         job = remote("desktop_get_screenshot", {"target": target}, transport=tag)
