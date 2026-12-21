@@ -1,5 +1,5 @@
 [GRIntervention X2MissionSourceTemplate]
-MissionPinLabel="GR | Бой Сопротивления"
+MissionPinLabel="Бой Сопротивления"
 MissionFlavorText="Сопротивление уже ведёт бой с ADVENT. Успейте вмешаться до его завершения."
 
 [GRReportLine]
@@ -18,7 +18,6 @@ BackTab="НАЗАД"
 CloseTab="ЗАКРЫТЬ"
 NextTab="ДАЛЕЕ"
 PrevTab="РАНЕЕ"
-DeployTab="ВМЕШАТЬСЯ"
 DetailsTab="БРИФИНГ"
 WarTab="СВОДКА ПО МИРУ"
 Friend="Сопротивление"
@@ -101,3 +100,14 @@ BattleRole="Вмешательство XCOM"
 TotalGR="С начала наблюдения"
 DaysAgo="дн."
 WarTip="Война продолжается при любом контроле."
+
+[UIMission_GRIntervention]
+Offensive="НАСТУПЛЕНИЕ СОПРОТИВЛЕНИЯ"
+Defensive="ОБОРОНА СОПРОТИВЛЕНИЯ"
+AttackGoal="Поддержите наступление и уничтожьте силы «Адвента»."
+DefenseGoal="Помогите Сопротивлению отбить атаку. Уничтожьте силы «Адвента»."
+ForecastLabel="Без XCOM"
+FavoredR="вероятна победа Сопротивления."
+FavoredA="вероятна победа «Адвента»."
+EvenOdds="исход неясен."
+TimeLimit="До конца боя — не более"

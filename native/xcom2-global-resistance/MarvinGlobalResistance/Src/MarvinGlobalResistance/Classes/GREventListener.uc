@@ -81,7 +81,7 @@ static function EventListenerReturn SelectSite(Object EventData, Object EventSou
     XComGameState GameState, Name EventID, Object CallbackData)
 {
     if (GRMissionSite(EventSource) != none)
-        GRMissionSite(EventSource).MissionSelected();
+        class'UIMission_GRIntervention'.static.Present(GRMissionSite(EventSource));
     return ELR_NoInterrupt;
 }
 

@@ -133,7 +133,7 @@ function bool IsLive()
     local int i;
 
     War = class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.FindWar();
-    if (War == none || !Available || ConflictId == 0)
+    if (War == none || bRemoved || !Available || ConflictId == 0)
         return false;
     i = War.Regions.Find('ConflictId', ConflictId);
     return i != INDEX_NONE && War.SchemaVersion==2 && War.Contact(i) && !class'GRFronts'.static.Locked() &&
@@ -144,12 +144,6 @@ function bool IsLive()
 function string GetMissionTypeString()
 {
     return GetMissionSource().MissionPinLabel;
-}
-
-function MissionSelected()
-{
-    if (IsLive())
-        class'GRCommand'.static.Display(ConflictId);
 }
 
 function DestinationReached()

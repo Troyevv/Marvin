@@ -11,7 +11,6 @@ var localized string BackTab;
 var localized string CloseTab;
 var localized string NextTab;
 var localized string PrevTab;
-var localized string DeployTab;
 var localized string DetailsTab;
 var localized string WarTab;
 var localized string Friend;
@@ -104,7 +103,7 @@ var UIText Subhead, Details, Caption, Footer, Pager;
 var array<int> Targets;
 var array<string> Lines;
 
-static function Display(optional int BattleID)
+static function Display()
 {
     local GRCommand Panel;
     local UIScreen Host;
@@ -118,12 +117,6 @@ static function Display(optional int BattleID)
     Panel=`HQPRES.Spawn(class'GRCommand',`HQPRES);
     Panel.W=StateGR;
     Panel.FromMap=Host.IsA('UIStrategyMap');
-    if(BattleID>0)
-    {
-        Panel.RegionIndex=Max(0,StateGR.Regions.Find('ConflictId',BattleID));
-        Panel.ActiveBattle=BattleID;
-        Panel.View=5;
-    }
     `SCREENSTACK.Push(Panel);
 }
 
@@ -337,12 +330,6 @@ simulated function ForceRow(int I,int Slot,optional bool WithPlace)
     AddRow((Slot<2 ? TagRF : TagAD) @ "#" $ F.Id $ "   /   " $ Duty $ "   /   " $ W.Ready(F.Id) $ "/" $ F.Strength,I*4+Slot);
 }
 
-simulated function int HoursLeft()
-{
-    return Clamp(FCeil(float(class'X2StrategyGameRulesetDataStructures'.static.DifferenceInSeconds(W.NextStepTime,
-        class'XComGameState_GeoscapeEntity'.static.GetCurrentTime()))/3600.0),0,6);
-}
-
 simulated function GRMissionSite CurrentSite()
 {
     local GRMissionSite Site;
@@ -354,7 +341,7 @@ simulated function GRMissionSite CurrentSite()
 
 simulated function RegionPage()
 {
-    local int I,J,N,A,B,P,LeftTime;
+    local int I,J,A,B,P,LeftTime;
     local string Body;
     local XComGameState_WorldRegion Reg;
     local GRWarState.GRRegion R;
@@ -384,25 +371,22 @@ simulated function RegionPage()
     if(S.SupportedUntil>W.Step) Body $= Boost @ (S.SupportedUntil-W.Step)*6 @ Hours $ "<br>";
     if(R.ConflictId>0)
     {
-        N=class'GRFronts'.static.EnemyTier();
-        P=class'GRFronts'.static.Power(W,R.Resistance.Id,class'GRFronts'.static.WeaponTier(),class'GRFronts'.static.ArmorTier())-
-            class'GRFronts'.static.Power(W,R.Advent.Id,N,N)+R.Advantage;
+        P=class'GRFronts'.static.Outlook(W,R);
         Body $= "<br>" $ Hue(Fighting @ "#" $ R.ConflictId @ RoundGR @ R.CombatRound $ "/" $ W.Rules.Rounds,26,eUIState_Warning);
         Body $= "<br>" $ Attack @ (R.bResistanceInitiated ? Friend : Opposition);
         Body $= "<br>" $ Live @ A @ "/" @ B $ "      " $ Losses @ (S.StartR-R.Resistance.Strength) @ "/" @ (S.StartA-R.Advent.Strength);
-        if(View==5)
-            Body $= "<br>" $ Wounds @ (R.Resistance.Strength-A) $ "       " $ Score @ SignGR(R.Advantage);
+        Body $= "<br>" $ Wounds @ (R.Resistance.Strength-A) $ "       " $ Score @ SignGR(R.Advantage);
         Body $= "<br>" $ Estimate @ (P>1 ? Friend : (P< -1 ? Opposition : Unknown));
-        LeftTime=HoursLeft();
-        Body $= "<br>" $ WaitFor @ LeftTime @ Hours $ "     /     " $ Remain @ (LeftTime+6*Max(0,W.Rules.Rounds-R.CombatRound-1)) @ Hours;
-        if(View!=5) ActiveBattle=R.ConflictId;
+        LeftTime=class'GRFronts'.static.HoursLeft(W);
+        Body $= "<br>" $ WaitFor @ LeftTime @ Hours $ "     /     " $ Remain @ class'GRFronts'.static.WindowHours(W,R) @ Hours;
+        ActiveBattle=R.ConflictId;
         Site=CurrentSite();
         if(Site!=none)
         {
             Speed=`XCOMHQ.MaxSpeedFlying;
             Distance=`XCOMHQ.GetDistance(`XCOMHQ.Get2DLocation(),`XCOMHQ.GetClosestWrappedCoordinate(`XCOMHQ.Get2DLocation(),Site.Get2DLocation()));
             if(Speed>0) Body $= "<br>" $ Arrival @ Max(1,FCeil(1.414*Distance/Speed*`XCOMHQ.InFlightTimeScale/3600.0)) @ Hours;
-            Go.SetText(View==5 ? DeployTab : DetailsTab);
+            Go.SetText(DetailsTab);
             Go.Show();
         }
         Body $= "<br>" $ Hue(Risk,21,eUIState_Warning);
@@ -540,13 +524,13 @@ simulated function RenderGR()
     Lines.Length=0;
     Targets.Length=0;
     Go.Hide();
-    Headline.SetText(TitleGR,View==5 ? DetailsTab : (View==0 ? WarTab : (View==3 ? BookTab : (View==4 ? ResultTab : (View==6 ? ArmyTab : LocationGR(RegionIndex))))));
+    Headline.SetText(TitleGR,(View==0 ? WarTab : (View==3 ? BookTab : (View==4 ? ResultTab : (View==6 ? ArmyTab : LocationGR(RegionIndex))))));
     for(I=0;I<5;++I)
         Tabs[I].SetSelected((I==0 && !OnlyBattles && (View==0 || View==1)) ||
-            (I==1 && (View==5 || (OnlyBattles && View<=1))) || (I==2 && (View==2 || View==6)) ||
+            (I==1 && OnlyBattles && View<=1) || (I==2 && (View==2 || View==6)) ||
             (I==3 && View==3) || (I==4 && View==4));
     if(View==0) Overview();
-    else if(View==1 || View==5) RegionPage();
+    else if(View==1) RegionPage();
     else if(View==2) PersonPage();
     else if(View==6) ArmyPage();
     else HistoryPage();
@@ -581,7 +565,7 @@ simulated function NavigateGR(int Page)
 simulated function BackGR()
 {
     if(View==0) CloseScreen();
-    else if(View==2 || View==5) NavigateGR(1);
+    else if(View==2) NavigateGR(1);
     else NavigateGR(0);
 }
 
@@ -605,15 +589,14 @@ simulated function ClickGR(UIButton B)
             OffsetGR=0;
             RenderGR();
         }
-        else if(View==1) NavigateGR(5);
-        else if(View==5)
+        else if(View==1)
         {
             W=class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.FindWar();
             if(W==none) return;
             Site=CurrentSite();
             if(Site==none || `XCOMHQ.IsCurrentlyInFlight()) return;
             CloseScreen();
-            Site.ConfirmSelection();
+            Site.MissionSelected();
         }
         return;
     }
@@ -633,7 +616,7 @@ simulated function ClickGR(UIButton B)
             RegionIndex=Target;
             NavigateGR(1);
         }
-        else if(View==1 || View==5 || View==6)
+        else if(View==1 || View==6)
         {
             ForceID=Target;
             RegionIndex=Target/4;

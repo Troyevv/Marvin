@@ -35,6 +35,7 @@
     <Content Include="Src\MarvinGlobalResistance\Classes\GRWarRules.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRWarState.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRWarTests.uc"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\UIMission_GRIntervention.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\X2DownloadableContentInfo_MarvinGlobalResistance.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\X2StrategyElement_GRIntervention.uc"><SubType>Content</SubType></Content>
   </ItemGroup>

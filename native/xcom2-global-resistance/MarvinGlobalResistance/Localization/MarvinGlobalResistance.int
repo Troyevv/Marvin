@@ -1,5 +1,5 @@
 [GRIntervention X2MissionSourceTemplate]
-MissionPinLabel="GR | Resistance under fire"
+MissionPinLabel="Resistance battle"
 MissionFlavorText="Resistance fighters are already engaged. Intervene before the battle ends."
 
 [GRReportLine]
@@ -18,7 +18,6 @@ BackTab="BACK"
 CloseTab="CLOSE"
 NextTab="NEXT"
 PrevTab="PREVIOUS"
-DeployTab="INTERVENE"
 DetailsTab="BRIEFING"
 WarTab="WORLD OVERVIEW"
 Friend="Resistance"
@@ -101,3 +100,14 @@ BattleRole="XCOM intervention"
 TotalGR="Since observation began"
 DaysAgo="d"
 WarTip="The war continues at any level of control."
+
+[UIMission_GRIntervention]
+Offensive="RESISTANCE OFFENSIVE"
+Defensive="RESISTANCE DEFENSE"
+AttackGoal="Support the offensive and eliminate ADVENT forces."
+DefenseGoal="Help the Resistance repel the assault. Eliminate ADVENT forces."
+ForecastLabel="Without XCOM,"
+FavoredR="the Resistance is favored."
+FavoredA="ADVENT is favored."
+EvenOdds="the outcome is uncertain."
+TimeLimit="Battle ends within"

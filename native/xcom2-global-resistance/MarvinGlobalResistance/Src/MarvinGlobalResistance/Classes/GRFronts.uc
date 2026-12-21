@@ -268,6 +268,26 @@ static function int Power(GRWarState W,int Id,int Weapon,int Armor)
     return N+Min(3,XP/(4*N))+(Weapon==2 ? 5 : 3*Weapon)+Armor;
 }
 
+// Read the same forecast in the regional dossier and the stock mission blades.
+// Never advance the battle or its random stream when previewing a deployment.
+static function int Outlook(GRWarState W,GRWarState.GRRegion R)
+{
+    local int Enemy;
+    Enemy=EnemyTier();
+    return Power(W,R.Resistance.Id,WeaponTier(),ArmorTier())-Power(W,R.Advent.Id,Enemy,Enemy)+R.Advantage;
+}
+
+static function int HoursLeft(GRWarState W)
+{
+    return Clamp(FCeil(float(class'X2StrategyGameRulesetDataStructures'.static.DifferenceInSeconds(W.NextStepTime,
+        class'XComGameState_GeoscapeEntity'.static.GetCurrentTime()))/3600.0),0,6);
+}
+
+static function int WindowHours(GRWarState W,GRWarState.GRRegion R)
+{
+    return HoursLeft(W)+6*Max(0,W.Rules.Rounds-R.CombatRound-1);
+}
+
 static function Hit(GRWarState W,out GRWarState.GRFormation F,int Armor,int Battle,out int Seed)
 {
     local int I,N;
