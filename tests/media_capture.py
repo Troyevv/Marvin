@@ -87,6 +87,14 @@ def audit(panel,view,variants):
                         test("text",110,15,160,40,fg)
                         test("seek",110,64,200,6,ink)
                         test("bars",327,45,19,29,ink)
+                        # Include the lighter COVAS filaments between the
+                        # coarse grid points used for the larger controls.
+                        background=max(bright(shot,x,y) for x in range(315,358) for y in range(20,34))
+                        for state in ("mediaPlayingLabel","mediaPausedLabel"):
+                            label=surface.findChild(QObject,state)
+                            assert not label.property("truncated")
+                            contrast=lum(label.property("color").getRgb())/background
+                            assert contrast>=4.5, (theme,mode,data["title"],state,contrast)
                     else:
                         # The page now reflows independently of the overlay.
                         # Probe actual logical bounds, including the movable transport.

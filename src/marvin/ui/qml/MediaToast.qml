@@ -79,7 +79,7 @@ Item {
         else if(allowPulse && decor && positionAt(now)>=0 && (event==="resume" || event==="start" || event==="track")){
             wake=Wave.pulse(event,now,2+203*positionAt(now)/s.duration,Wave.wakeAt(wake,now))
         }
-        tick(now)
+        tick(now,true)
     }
     function syncPosition(s,now,old,changed,event){
         correction=0
@@ -115,7 +115,7 @@ Item {
         }
         pending={slot:free,content:s,offset}
     }
-    function tick(now){
+    function tick(now,immediate=false){
         let dt=last?Math.min(45,now-last):0
         if(pose){
             let t=elapsed(pose,now)
@@ -145,7 +145,10 @@ Item {
         if(!flare)wake=null
         let p=positionAt(now)
         let next=p<0 ? -1 : unit(p/anchor.duration)
-        if(next!==fraction || (next>=0 && (energy || wake || moving))){
+        // With motion disabled the path is static. Skip subpixel updates
+        // smaller than the prototype's 0.0001 fraction, except on events.
+        let redraw=immediate || decor || !last || next<0 || next===1 || Math.abs(next-fraction)>=.0001
+        if(redraw && (next!==fraction || (next>=0 && (energy || wake || moving)))){
             fraction=next
             meter.requestPaint()
         }
@@ -247,12 +250,15 @@ Item {
                 horizontalAlignment:Text.AlignHCenter
             }
             Label {
-                text:"Играет";color:Qt.tint(card.ink,"#4fffffff")
+                objectName:"mediaPlayingLabel";text:"Играет"
+                // Preserve the reference tint at 92%. Compensate for a white
+                // scene behind the card at the lowest background opacity.
+                color:Qt.tint(card.ink,Qt.rgba(1,1,1,.31+.20*card.unit((92-panel.preferences.mediaOpacity)/7)))
                 opacity:card.smooth((card.blend-.43)/.57)
                 y:card.decor?4.5*(1-card.blend):0
             }
             Label {
-                text:"Пауза";opacity:card.smooth((.57-card.blend)/.57)
+                objectName:"mediaPausedLabel";text:"Пауза";opacity:card.smooth((.57-card.blend)/.57)
                 y:card.decor?-4.5*card.blend:0
             }
         }
