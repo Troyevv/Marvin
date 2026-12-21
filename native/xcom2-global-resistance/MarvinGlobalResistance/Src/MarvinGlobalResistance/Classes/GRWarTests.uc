@@ -33,8 +33,8 @@ static function Run()
     bPassed = bPassed && Completed > 1 && Losses > 0 && bResistanceWon && bAdventWon;
     bPassed = bPassed && class'GRWarRules'.static.Power(First.Resistance, true) >
         class'GRWarRules'.static.Power(First.Resistance, false);
-    bPassed = bPassed && class'GRWarRules'.static.ResistanceWeapon(false) == 'AssaultRifle_CV' &&
-        class'GRWarRules'.static.ResistanceWeapon(true) == 'AssaultRifle_MG';
+    bPassed = bPassed && class'GRWarRules'.static.ResistanceWeapon(false) == 'MilitiaRifle_CV' &&
+        class'GRWarRules'.static.ResistanceWeapon(true) == 'MilitiaRifle_MG';
 
     class'X2StrategyGameRulesetDataStructures'.static.SetTime(Earlier, 6, 0, 0, 3, 5, 2035);
     Completion = Earlier;

@@ -11,14 +11,23 @@
   </PropertyGroup>
   <ItemGroup>
     <Content Include="Config\XComEditor.ini"><SubType>Content</SubType></Content>
+    <Content Include="Config\XComEncounters.ini"><SubType>Content</SubType></Content>
     <Content Include="Config\XComEngine.ini"><SubType>Content</SubType></Content>
     <Content Include="Config\XComGame.ini"><SubType>Content</SubType></Content>
+    <Content Include="Config\XComGameData.ini"><SubType>Content</SubType></Content>
     <Content Include="Config\XComMarvinGlobalResistance.ini"><SubType>Content</SubType></Content>
+    <Content Include="Config\XComMissionSources.ini"><SubType>Content</SubType></Content>
+    <Content Include="Config\XComSchedules.ini"><SubType>Content</SubType></Content>
+    <Content Include="Localization\MarvinGlobalResistance.int"><SubType>Content</SubType></Content>
+    <Content Include="Localization\MarvinGlobalResistance.rus"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\GRDeployment.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GREventListener.uc"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\GRMissionSite.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRWarRules.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRWarState.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRWarTests.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\X2DownloadableContentInfo_MarvinGlobalResistance.uc"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\X2StrategyElement_GRIntervention.uc"><SubType>Content</SubType></Content>
   </ItemGroup>
   <Import Project="$(MSBuildLocalExtensionPath)\XCOM2.targets" />
 </Project>

@@ -38,7 +38,7 @@ static function int Power(GRWarState.GRFormation Formation, bool bMagnetic)
 
 static function name ResistanceWeapon(bool bMagnetic)
 {
-    return bMagnetic ? 'AssaultRifle_MG' : 'AssaultRifle_CV';
+    return bMagnetic ? 'MilitiaRifle_MG' : 'MilitiaRifle_CV';
 }
 
 static function Recover(out GRWarState.GRFormation Formation)
@@ -124,11 +124,24 @@ static function Tick(GRWarState War, bool bMagnetic)
     local int i;
     local GRWarState.GRRegion Region;
 
+    War.SyncRoster();
     ++War.Step;
     for (i = 0; i < War.Regions.Length; ++i)
     {
         Region = War.Regions[i];
         Advance(Region, War.Step, bMagnetic, War.RandomState, War.NextConflictId);
+        War.SyncForce(Region.Resistance, War.Regions[i].ConflictId > 0, War.Regions[i].ConflictId == 0);
+        War.SyncForce(Region.Advent, War.Regions[i].ConflictId > 0, War.Regions[i].ConflictId == 0);
         War.Regions[i] = Region;
     }
+}
+
+static function FinishIntervention(out GRWarState.GRRegion Front, int Step)
+{
+    Front.LastIntervention = Front.ConflictId;
+    Front.Site.ObjectID = 0;
+    // Evacuating the squad or losing crates says nothing about which
+    // formation controls the field. Survivors keep fighting on the next tick.
+    if (Front.Advent.Strength == 0 || Front.Resistance.Strength == 0)
+        CompleteConflict(Front, Clamp(Front.Resistance.Strength - Front.Advent.Strength, -1, 1), Step);
 }

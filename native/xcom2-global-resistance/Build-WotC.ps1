@@ -66,6 +66,11 @@ try {
 $out = "$Work\TestProfile\XComGame\Mods\$mod"
 New-Item -ItemType Directory -Path "$out\Script" | Out-Null
 Copy-Item "$stage\Config" $out -Recurse
+Copy-Item "$src\Localization" $out -Recurse
+Get-ChildItem "$out\Localization" -File | ForEach-Object {
+    $text = [IO.File]::ReadAllText($_.FullName)
+    [IO.File]::WriteAllText($_.FullName, ($text -replace "\r?\n", [Environment]::NewLine), [Text.Encoding]::Unicode)
+}
 Copy-Item "$stage\$mod.XComMod" $out
 Copy-Item $package "$out\Script\"
 Compress-Archive -LiteralPath $out -DestinationPath "$Work\$mod.zip"

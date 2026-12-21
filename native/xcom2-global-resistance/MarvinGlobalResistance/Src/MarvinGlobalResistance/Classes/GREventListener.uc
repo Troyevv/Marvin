@@ -5,12 +5,22 @@ var config string TraceFixtureType;
 static function array<X2DataTemplate> CreateTemplates()
 {
     local array<X2DataTemplate> Templates;
-    local CHEventListenerTemplate Research, Fixture;
+    local CHEventListenerTemplate Research, Fixture, Tactical, Selection;
 
     `CREATE_X2TEMPLATE(class'CHEventListenerTemplate', Research, 'GRResearchListener');
     Research.RegisterInStrategy = true;
     Research.AddCHEvent('ResearchCompleted', OnResearchCompleted, ELD_OnStateSubmitted);
     Templates.AddItem(Research);
+
+    `CREATE_X2TEMPLATE(class'CHEventListenerTemplate', Tactical, 'GRDeploymentListener');
+    Tactical.RegisterInTactical = true;
+    Tactical.AddCHEvent('PostAliensSpawned', BindDeployment, ELD_Immediate);
+    Templates.AddItem(Tactical);
+
+    `CREATE_X2TEMPLATE(class'CHEventListenerTemplate', Selection, 'GRSelectionListener');
+    Selection.RegisterInStrategy = true;
+    Selection.AddCHEvent('StrategyMapMissionSiteSelected', SelectSite, ELD_Immediate);
+    Templates.AddItem(Selection);
 
     if (default.TraceFixtureType != "")
     {
@@ -52,5 +62,23 @@ static function EventListenerReturn TraceFixture(Object EventData, Object EventS
                 string(Group.TeamName) @ string(Group.EncounterID) @ string(Group.PrePlacedEncounterTag) @
                 string(Group.m_arrMembers.Length), 'MarvinGlobalResistance');
     }
+    return ELR_NoInterrupt;
+}
+
+static function EventListenerReturn BindDeployment(Object EventData, Object EventSource,
+    XComGameState StartState, Name EventID, Object CallbackData)
+{
+    local GRDeployment Deployment;
+
+    foreach StartState.IterateByClassType(class'GRDeployment', Deployment)
+        Deployment.Bind(StartState);
+    return ELR_NoInterrupt;
+}
+
+static function EventListenerReturn SelectSite(Object EventData, Object EventSource,
+    XComGameState GameState, Name EventID, Object CallbackData)
+{
+    if (GRMissionSite(EventSource) != none)
+        GRMissionSite(EventSource).MissionSelected();
     return ELR_NoInterrupt;
 }

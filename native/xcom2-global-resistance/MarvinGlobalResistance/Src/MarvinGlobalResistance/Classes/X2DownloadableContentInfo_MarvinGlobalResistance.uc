@@ -106,7 +106,7 @@ static event UpdateDLC()
         if (!CanStart())
             return;
     }
-    else if (!IsDue(War.NextStepTime, Now))
+    else if (!IsDue(War.NextStepTime, Now) && War.Roster.Length > 0)
         return;
 
     Pending = class'XComGameStateContext_ChangeContainer'.static.CreateChangeState("Global Resistance: advance war");
@@ -117,6 +117,7 @@ static event UpdateDLC()
         return;
     }
 
+    War.SyncRoster();
     Research = MagneticResearch();
     while (Steps < MaxStepsPerUpdate && IsDue(War.NextStepTime, Now))
     {
@@ -127,6 +128,7 @@ static event UpdateDLC()
         ++Steps;
     }
 
+    class'GRMissionSite'.static.SyncSites(Pending, War);
     `GAMERULES.SubmitGameState(Pending);
     Publish();
 }
@@ -195,4 +197,23 @@ exec function GRPublish()
 exec function GRTestRules()
 {
     class'GRWarTests'.static.Run();
+}
+
+static event OnPreMission(XComGameState StartGameState, XComGameState_MissionSite MissionState)
+{
+    if (GRMissionSite(MissionState) != none)
+        class'GRDeployment'.static.Prepare(StartGameState, GRMissionSite(MissionState), FindWar());
+}
+
+static event ModifyStrategyStartState(XComGameState StartState)
+{
+    class'GRDeployment'.static.ReturnToWar(StartState);
+}
+
+static event OnPostMission()
+{
+    // A transfer can change the roster at the same six-hour step. As on
+    // save load, publish the restored strategy baseline in a fresh session.
+    default.ExportSession = "";
+    Publish();
 }

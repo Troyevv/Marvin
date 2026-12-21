@@ -1,0 +1,207 @@
+class GRDeployment extends XComGameState_BaseObject dependson(GRWarState);
+
+// Created only in the tactical start state. Saved with the battle, discarded
+// on return. Identity remains strategy-owned even if control changes in combat.
+struct GRSlot
+{
+    var GRWarState.GRMember Member;
+    var StateObjectReference UnitRef;
+    var bool bAlly;
+};
+
+var int SiteId;
+var int ConflictId;
+var bool bMagnetic;
+var array<GRSlot> Slots;
+var bool bBound;
+
+static function Prepare(XComGameState StartState, GRMissionSite Site, GRWarState War)
+{
+    local GRDeployment Deployment;
+    local GRWarState.GRRegion Front;
+    local GRWarState.GRMember Member;
+    local GRSlot Slot;
+    local int i;
+
+    if (Site == none || War == none)
+        return;
+    i = War.Regions.Find('ConflictId', Site.ConflictId);
+    if (i == INDEX_NONE || War.Regions[i].Site.ObjectID != Site.ObjectID)
+        return;
+    Front = War.Regions[i];
+    Deployment = GRDeployment(StartState.CreateNewStateObject(class'GRDeployment'));
+    Deployment.SiteId = Site.ObjectID;
+    Deployment.ConflictId = Site.ConflictId;
+    Deployment.bMagnetic = Site.bMagnetic;
+    foreach War.Roster(Member)
+    {
+        if (Member.Formation != Front.Resistance.Id && Member.Formation != Front.Advent.Id)
+            continue;
+        Slot.Member = Member;
+        Slot.bAlly = Member.Formation == Front.Resistance.Id;
+        Deployment.Slots.AddItem(Slot);
+    }
+    CHReleaseLog("MARVIN_GR_DEPART " $ Site.ConflictId @ Front.CombatRound @ Site.ResistanceCount @ Site.AdventCount @ Site.bMagnetic, 'MarvinGlobalResistance');
+}
+
+function bool BindUnit(XComGameState StartState, XComGameState_Unit Unit, bool bAlly)
+{
+    local XComGameState_Item Weapon;
+    local GRWarState.GRMember Member;
+    local int i, Health, Aim;
+    local name ExpectedWeapon, ExpectedTemplate;
+
+    if (Unit == none)
+        return false;
+    Weapon = Unit.GetItemInSlot(eInvSlot_PrimaryWeapon, StartState);
+    ExpectedWeapon = bAlly ? class'GRWarRules'.static.ResistanceWeapon(bMagnetic) : 'AdvTrooperM1_WPN';
+    ExpectedTemplate = bAlly ? (bMagnetic ? 'CivilianMilitiaM2' : 'CivilianMilitia') : 'AdvTrooperM1';
+    if (Weapon == none || Weapon.GetMyTemplateName() != ExpectedWeapon || Unit.GetMyTemplateName() != ExpectedTemplate)
+    {
+        CHReleaseLog("MARVIN_GR_LOADOUT_MISMATCH " $ Unit.GetMyTemplateName() @ ExpectedWeapon, 'MarvinGlobalResistance');
+        return false;
+    }
+
+    for (i = 0; i < Slots.Length; ++i)
+    {
+        if (Slots[i].bAlly != bAlly || Slots[i].UnitRef.ObjectID != 0)
+            continue;
+        Member = Slots[i].Member;
+        Slots[i].UnitRef = Unit.GetReference();
+        if (bAlly && Member.bIdentified)
+        {
+            Unit.SetTAppearance(Member.Appearance);
+            Unit.SetCharacterName(Member.FirstName, Member.LastName, "");
+        }
+        // M2 also doubles default HP. Magnetic research grants a rifle only.
+        if (bAlly && bMagnetic)
+        {
+            Health = class'X2CharacterTemplateManager'.static.GetCharacterTemplateManager().FindCharacterTemplate('CivilianMilitia').GetCharacterBaseStat(eStat_HP);
+            Unit.SetBaseMaxStat(eStat_HP, Health);
+        }
+        Health = Max(1, int(Unit.GetMaxStat(eStat_HP)) - Member.Wounds);
+        Unit.SetCurrentStat(eStat_HP, Health);
+        Aim = int(Unit.GetBaseStat(eStat_Offense)) + Min(3, Member.Experience / 4);
+        Unit.SetBaseMaxStat(eStat_Offense, Aim);
+        Unit.SetCurrentStat(eStat_Offense, Aim);
+        CHReleaseLog("MARVIN_GR_UNIT " $ ConflictId @ Member.Formation @ Member.Serial @ Unit.ObjectID @ string(Unit.GetTeam()) @ Weapon.GetMyTemplateName() @ Health @ Aim, 'MarvinGlobalResistance');
+        return true;
+    }
+    return false;
+}
+
+function Bind(XComGameState StartState)
+{
+    local XComGameState_AIGroup Group;
+    local XComGameState_Unit Unit;
+    local StateObjectReference Ref;
+    local int Count;
+    local bool bValid;
+
+    if (bBound)
+        return;
+    bValid = true;
+    foreach StartState.IterateByClassType(class'XComGameState_AIGroup', Group)
+    {
+        if (Group.TeamName != eTeam_Resistance && Group.TeamName != eTeam_Alien)
+            continue;
+        foreach Group.m_arrMembers(Ref)
+        {
+            Unit = XComGameState_Unit(StartState.GetGameStateForObjectID(Ref.ObjectID));
+            if (Unit == none || Unit.GetTeam() != Group.TeamName || !BindUnit(StartState, Unit, Group.TeamName == eTeam_Resistance))
+                bValid = false;
+            ++Count;
+        }
+    }
+    bBound = bValid && Count == Slots.Length && Count > 0;
+    CHReleaseLog("MARVIN_GR_BOUND " $ ConflictId @ Count @ Slots.Length @ bBound, 'MarvinGlobalResistance');
+}
+
+function bool Collect(out GRWarState.GRRegion Front, GRWarState War)
+{
+    local GRSlot Slot;
+    local XComGameState_Unit Unit;
+    local GRWarState.GRMember Member;
+    local int i, Kills;
+    local array<int> Seen;
+
+    if (!bBound || ConflictId != Front.ConflictId || Front.LastIntervention == ConflictId ||
+        SiteId != Front.Site.ObjectID || Slots.Length != Front.Resistance.Strength + Front.Advent.Strength)
+        return false;
+
+    // Validate the entire transfer before touching the strategic roster.
+    foreach Slots(Slot)
+    {
+        if (Seen.Find(Slot.UnitRef.ObjectID) != INDEX_NONE ||
+            War.MemberIndex(Slot.Member.Formation, Slot.Member.Serial) == INDEX_NONE ||
+            XComGameState_Unit(`XCOMHISTORY.GetGameStateForObjectID(Slot.UnitRef.ObjectID)) == none)
+            return false;
+        Seen.AddItem(Slot.UnitRef.ObjectID);
+    }
+
+    foreach Slots(Slot)
+    {
+        Unit = XComGameState_Unit(`XCOMHISTORY.GetGameStateForObjectID(Slot.UnitRef.ObjectID));
+        i = War.MemberIndex(Slot.Member.Formation, Slot.Member.Serial);
+        Kills = Unit.GetNumKills();
+        if (Slot.bAlly)
+            Front.Resistance.Experience += Kills;
+        else
+            Front.Advent.Experience += Kills;
+        if (Unit.IsDead())
+        {
+            if (Slot.bAlly)
+                class'GRWarRules'.static.LoseMember(Front.Resistance);
+            else
+                class'GRWarRules'.static.LoseMember(Front.Advent);
+            War.Roster.Remove(i, 1);
+            continue;
+        }
+
+        Member = War.Roster[i];
+        Member.Wounds = Max(0, int(Unit.GetMaxStat(eStat_HP) - Unit.GetCurrentStat(eStat_HP)));
+        Member.Experience += 1 + Kills;
+        if (Slot.bAlly)
+        {
+            Member.Appearance = Unit.kAppearance;
+            Member.FirstName = Unit.GetFirstName();
+            Member.LastName = Unit.GetLastName();
+            Member.bIdentified = true;
+        }
+        War.Roster[i] = Member;
+    }
+    ++Front.Resistance.Experience;
+    ++Front.Advent.Experience;
+    return true;
+}
+
+static function ReturnToWar(XComGameState StartState)
+{
+    local GRDeployment Deployment;
+    local GRWarState War;
+    local XComGameState_BattleData Battle;
+    local GRWarState.GRRegion Front;
+    local int i;
+
+    Deployment = GRDeployment(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'GRDeployment', true));
+    if (Deployment == none)
+        return;
+    foreach StartState.IterateByClassType(class'GRWarState', War)
+        break;
+    foreach StartState.IterateByClassType(class'XComGameState_BattleData', Battle)
+        break;
+    if (War == none || Battle == none || Battle.m_iMissionID != Deployment.SiteId)
+        return;
+    i = War.Regions.Find('ConflictId', Deployment.ConflictId);
+    if (i == INDEX_NONE)
+        return;
+    Front = War.Regions[i];
+    if (!Deployment.Collect(Front, War))
+    {
+        CHReleaseLog("MARVIN_GR_REJECTED " $ Deployment.ConflictId, 'MarvinGlobalResistance');
+        return;
+    }
+    class'GRWarRules'.static.FinishIntervention(Front, War.Step);
+    War.Regions[i] = Front;
+    CHReleaseLog("MARVIN_GR_RETURN " $ Deployment.ConflictId @ Battle.bMissionAborted @ Battle.bLocalPlayerWon @ Front.Resistance.Strength @ Front.Advent.Strength @ Front.ConflictId, 'MarvinGlobalResistance');
+}
