@@ -6,6 +6,7 @@ from typing import Literal
 from uuid import uuid4
 
 import httpx
+from pydantic import Field
 
 from marvin.core.config import Model
 from marvin.core.operations import GamingPlan, GamingStep, Id, Digest, canonical
@@ -51,6 +52,7 @@ class Receipt(Model):
     digest: Digest
     status: Literal["accepted", "applied", "rejected", "unknown"]
     revision: Position | None
+    evidence: Key | None = Field(None, exclude_if=lambda value: value is None)
 
 
 class Status(Model):
@@ -79,7 +81,9 @@ def decode(step):
     if not step.arguments_json:
         return EFFECT.validate_python(dict(effect=step.effect, subject=step.subject, value=step.value))
     typed = EFFECT.validate_json(step.arguments_json)
-    if (typed.effect, typed.subject, describe(typed)) != (step.effect, step.subject, step.description):
+    title = describe(typed)
+    if ((typed.effect, typed.subject) != (step.effect, step.subject)
+            or not (step.description == title or typed.effect.startswith("x4_") and step.description.startswith(title + " · "))):
         raise ValueError("conflict")
     return typed
 
@@ -135,6 +139,7 @@ class Actions:
                 point = current(reg, item)
                 if not point or not all(point.world()) or query.view_revision != point.view_revision:
                     raise ValueError("stale_target")
+                intent = step
                 if item.adapter == "x4_live":
                     from .domain import RECORD
                     from .x4 import validate_effect
@@ -142,14 +147,15 @@ class Actions:
                         raise ValueError("stale_target")
                     rows = reg.store.run(lambda db: db.execute(
                         "SELECT body FROM live_state WHERE source=?", (item.id,)).fetchall())
-                    validate_effect(typed, [RECORD.validate_json(row[0]) for row in rows])
+                    detail = validate_effect(typed, [RECORD.validate_json(row[0]) for row in rows])
+                    intent = GamingStep(**(step.model_dump() | {"description": step.description + " · " + detail}))
                 return GamingPlan(operation_id=oid, profile=profile, device_id=reg.device,
                     instance_id=self.instance, grants=(self.operation_grant, reg.grant),
                     policy_epoch=epoch, expires=expires, source_id=item.source, permit=item.epoch,
                     game=item.game, producer=item.target.producer, stream=item.target.stream,
                     stream_epoch=point.stream_epoch, campaign=point.campaign, branch=point.branch,
                     session=point.session, revision=point.revision, view_revision=point.view_revision,
-                    steps=(step,), idempotency_key=query.idempotency_key)
+                    steps=(intent,), idempotency_key=query.idempotency_key)
 
             op = self.ops.prepare_provider("gaming_action", item.epoch + "." + query.idempotency_key,
                                            query.model_dump(), build, epoch)

@@ -13,8 +13,8 @@ from uuid import uuid4
 from ..protocol.actions import Receipt
 from ..protocol.adapters import ADAPTERS
 from ..protocol.collect import Hello, REQUESTS, batch_from
-from ..protocol.domain import Entity
-from ..protocol.x4 import STREAMS, validate_effect
+from ..protocol.domain import Entity, Event
+from ..protocol.x4 import STREAMS, Transfer, validate_effect
 from .bridge import GameBridge
 
 
@@ -55,6 +55,15 @@ class Feed:
         self.last, self.rows = batch, fresh
         self.position, self.revision = through, batch.revision
 
+    def event(self, data):
+        if self.last.snapshot or len(self.last.records) >= 128:
+            return False
+        self.position += 1
+        event = Event(kind="event", version=1, position=self.position, occurred_ms=time.time_ns() // 1_000_000,
+                      subject="o_" + data["order_id"], data=data)
+        self.last = self.last.model_copy(update=dict(records=[*self.last.records, event], through=self.position))
+        return True
+
     def read(self, ack, snapshot):
         if ack == self.position and not snapshot:
             return self.last.model_copy(update=dict(snapshot=False, records=[]))
@@ -72,6 +81,8 @@ class Producer:
     def __init__(self, bridge, journal, focus, allowed):
         self.bridge, self.path, self.focus = bridge, journal, focus
         self.allowed = set(allowed).intersection(ADAPTERS["x4_live"].actions)
+        self.allowed.discard("x4_queue_trade")  # no documented price guarantee
+        self.pending = {}
         self.session = self.campaign = None
         self.epoch = self.observed = 0
         self.feeds = {}
@@ -89,6 +100,7 @@ class Producer:
             raise ValueError("stale_target")
         campaign = data.get("campaign")
         if (session, campaign) != (self.session, self.campaign):
+            self.pending.clear()
             self.epoch = max(self.epoch + 1, time.time_ns() // 1000)
             self.feeds = {name: Feed() for name in STREAMS}
             self.session, self.campaign = session, campaign
@@ -98,15 +110,45 @@ class Producer:
                          stream_epoch=self.epoch, session=session, campaign=campaign,
                          branch=session if campaign else None)
             feed.observe(data[stream], scope, bool(stream == "control" and campaign and data[stream] and not data.get("incomplete")))
+        self.track()
         self.observed = time.monotonic()
+
+    def track(self):
+        # A queue entry disappearing does not prove that cargo arrived.
+        # Only report observed two-sided deltas. Unknown coverage stays unknown.
+        feed = self.feeds["economy"]
+        control = self.feeds["control"].rows
+        for oid, (record, before) in list(self.pending.items()):
+            if record["stage"] == "reserved":
+                if feed.event(record):
+                    record["stage"] = "unconfirmed"
+                continue
+            if "o_" + oid in control:
+                continue
+            amounts = self.amounts(record)
+            qty = record["quantity"]
+            stage = "unconfirmed"
+            if None not in (*amounts, *before):
+                diff = amounts[0] - before[0], amounts[1] - before[1]
+                if record["side"] == "buy" and diff == (qty, -qty):
+                    stage = "loaded"
+                elif record["side"] == "sell" and diff == (-qty, qty):
+                    stage = "delivered"
+            if feed.event(record | dict(stage=stage, source="cargo_delta")):
+                del self.pending[oid]
+
+    def amounts(self, record):
+        stock = {d["container_id"]: d["quantity"] for d in self.feeds["control"].rows.values()
+                 if "container_id" in d and d["ware_id"] == record["ware_id"]}
+        return stock.get(record["ship_id"]), stock.get(record["station_id"])
 
     def actions(self, stream):
         if stream != "control" or not self.campaign or self.bridge.paused or not self.feeds[stream].last.complete:
             return []
         return sorted(self.allowed)
 
-    def save(self, request, status, revision=None):
-        receipt = Receipt(operation_id=request.operation_id, digest=request.digest, status=status, revision=revision)
+    def save(self, request, status, revision=None, evidence=None):
+        receipt = Receipt(operation_id=request.operation_id, digest=request.digest, status=status, revision=revision, evidence=evidence)
         self.receipts[request.operation_id] = receipt.model_dump()
         while len(self.receipts) > 256:
             del self.receipts[next(iter(self.receipts))]
@@ -145,7 +187,17 @@ class Producer:
         proof = self.bridge.call("verify", dict(operation_id=req.operation_id), session=req.session)
         if proof.get("status") != "applied" or not proof.get("evidence"):
             return unknown
-        return self.save(req, "applied", feed.revision)
+        evidence = proof["evidence"]
+        if isinstance(req.effect, Transfer):
+            a = req.effect.arguments
+            loading = req.effect.subject == a.to_id
+            record = dict(schema_id="x4.transfer_event.v1", stage="reserved", order_id=evidence,
+                          source="reservation", ship_id=req.effect.subject, ware_id=a.ware_id,
+                          station_id=a.from_id if loading else a.to_id,
+                          side="buy" if loading else "sell", quantity=a.quantity)
+            if len(self.pending) < 64:
+                self.pending[evidence] = record, self.amounts(record)
+        return self.save(req, "applied", feed.revision, evidence)
 
     def request(self, route, req):
         if req.game != "x4" or req.producer != "marvin_x4" or req.stream not in STREAMS:

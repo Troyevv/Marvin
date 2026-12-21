@@ -151,6 +151,96 @@ class Dock(Model, frozen=True):
     arguments: DockArgs
 
 
+class MoveArgs(Model, frozen=True):
+    sector_id: ObjectID
+
+
+class Move(Model, frozen=True):
+    effect: Literal["x4_queue_move"]
+    subject: ObjectID
+    arguments: MoveArgs
+
+
+class AssignArgs(Model, frozen=True):
+    commander_id: ObjectID
+    assignment: Literal["defence", "trade"]
+    group: int = Field(default=1, ge=1, le=10)
+
+
+class Assign(Model, frozen=True):
+    effect: Literal["x4_assign_commander"]
+    subject: ObjectID
+    arguments: AssignArgs
+
+
+class RuleArgs(Model, frozen=True):
+    ware_id: Key
+    side: Literal["buy", "sell"] = Field(description="Station perspective")
+    rule_id: int = Field(gt=0, le=2147483647)
+
+
+class SetRule(Model, frozen=True):
+    effect: Literal["x4_set_trade_rule"]
+    subject: ObjectID = Field(description="Owned station ID")
+    arguments: RuleArgs
+
+
+class PauseArgs(Model, frozen=True):
+    paused: bool
+
+
+class SetPause(Model, frozen=True):
+    effect: Literal["x4_set_production_paused"]
+    subject: ObjectID = Field(description="Production module ID, not station")
+    arguments: PauseArgs
+
+
+Quantity = Annotated[int, Field(gt=0, le=2147483647)]
+
+
+class TradeArgs(Model, frozen=True):
+    offer_id: ObjectID
+    side: Literal["buy", "sell"] = Field(description="Ship perspective")
+    ware_id: Key
+    quantity: Quantity
+    unit_price_limit: Position = Field(description="Maximum buy / minimum sell, raw X4 price units per item")
+
+
+class Trade(Model, frozen=True):
+    effect: Literal["x4_queue_trade"]
+    subject: ObjectID
+    arguments: TradeArgs
+
+
+class TransferArgs(Model, frozen=True):
+    from_id: ObjectID
+    to_id: ObjectID
+    ware_id: Key
+    quantity: Quantity
+
+
+class Transfer(Model, frozen=True):
+    effect: Literal["x4_queue_transfer"]
+    subject: ObjectID = Field(description="Owned ship, exactly one endpoint")
+    arguments: TransferArgs
+
+
+class CancelArgs(Model, frozen=True):
+    order_id: ObjectID
+
+
+class Cancel(Model, frozen=True):
+    effect: Literal["x4_cancel_pending_order"]
+    subject: ObjectID
+    arguments: CancelArgs
+
+
+def trade_detail(e):
+    a = e.arguments
+    side = "покупка ≤" if a.side == "buy" else "продажа ≥"
+    return f"{a.ware_id} × {a.quantity} · {side} {a.unit_price_limit} за ед. · заявка {a.offer_id}"
+
+
 ENTITIES = {
     Stockpile: lambda d: f"{d.ware_id} · {d.quantity} ед.",
     Cargo: lambda d: f"{d.ware_id} · {d.quantity} ед.",
@@ -165,15 +255,83 @@ ENTITIES = {
 }
 EVENTS = (TradeEvent, TransferEvent)
 EFFECTS = {
+    "x4_queue_move": (Move, "Полёт в сектор в конце очереди", lambda e: f"сектор {e.arguments.sector_id}"),
+    "x4_assign_commander": (Assign, "Назначить командира", lambda e:
+        f"{e.arguments.commander_id} · {e.arguments.assignment} · группа {e.arguments.group}"),
+    "x4_set_trade_rule": (SetRule, "Правило станции", lambda e:
+        f"{e.arguments.ware_id} · {'покупка' if e.arguments.side == 'buy' else 'продажа'} → {e.arguments.rule_id}"),
+    "x4_set_production_paused": (SetPause, "Производство", lambda e:
+        "ручная пауза" if e.arguments.paused else "снять ручную паузу"),
+    "x4_queue_trade": (Trade, "Торговый приказ", trade_detail),
+    "x4_queue_transfer": (Transfer, "Поставить перевозку в очередь", lambda e:
+        f"{e.arguments.from_id} → {e.arguments.to_id} · {e.arguments.ware_id} × {e.arguments.quantity}"),
+    "x4_cancel_pending_order": (Cancel, "Отменить ожидающий приказ Marvin", lambda e: e.arguments.order_id),
     "x4_queue_dock": (Dock, "Стыковка в конце очереди", lambda e: f"станция {e.arguments.station_id}"),
 }
 
 
 def validate_effect(step, rows):
+    """Validate the immutable preview against exactly the control slice used by the game."""
     index = {row.subject: row.data for row in rows}
-    ship = index.get(step.subject)
-    if not isinstance(ship, Ship) or not ship.owned or not ship.pilot:
-        raise ValueError("stale_target")
-    station = index.get(step.arguments.station_id)
-    if not isinstance(station, Station) or not station.owned:
-        raise ValueError("stale_target")
+    entity = index.get(step.subject)
+    a = step.arguments
+
+    def require(ok):
+        if not ok:
+            raise ValueError("stale_target")
+
+    def label(data):
+        return " ".join(data.name.split())[:48]
+
+    if isinstance(step, SetPause):
+        require(isinstance(entity, Production) and entity.paused != a.paused)
+        parent = index.get(entity.station_id)
+        require(isinstance(parent, Station) and parent.owned)
+        return f"{label(parent)} · {label(entity)}"
+    if isinstance(step, SetRule):
+        rule = index.get(f"r_{a.rule_id}")
+        require(isinstance(entity, Station) and entity.owned and isinstance(rule, TradeRule))
+        stock = next((v for v in index.values() if isinstance(v, Stockpile)
+                      and v.container_id == step.subject and v.ware_id == a.ware_id), None)
+        require(stock is not None)
+        prior = stock.buy_rule if a.side == "buy" else stock.sell_rule
+        require(prior is not None and prior != a.rule_id)
+        return f"{label(entity)} · {prior or 'наследуется'} → {label(rule)}"
+    require(isinstance(entity, Ship) and entity.owned and entity.pilot)
+    if isinstance(step, Dock):
+        station = index.get(a.station_id)
+        require(isinstance(station, Station) and station.owned)
+        return f"{label(entity)} → {label(station)}"
+    if isinstance(step, Move):
+        require(any(isinstance(v, Property) and v.sector_id == a.sector_id for v in index.values()))
+    if isinstance(step, Assign):
+        commander = index.get(a.commander_id)
+        require(isinstance(commander, Station if a.assignment == "trade" else Ship) and commander.owned)
+        require(a.commander_id != step.subject and entity.commander_id != a.commander_id)
+        return f"{label(entity)} → {label(commander)}"
+    if isinstance(step, Cancel):
+        order = index.get("o_" + a.order_id)
+        require(isinstance(order, Order) and order.ship_id == step.subject and order.marvin
+                and order.index > 1 and order.state == "setup")
+    if isinstance(step, (Trade, Transfer)):
+        if isinstance(step, Transfer):
+            require((step.subject == a.from_id) != (step.subject == a.to_id))
+            side = "buy" if step.subject == a.to_id else "sell"
+            target = a.from_id if side == "buy" else a.to_id
+            require(isinstance(index.get(target), Station) and index[target].owned)
+            offers = [v for v in index.values() if isinstance(v, Quote) and v.exchange
+                      and v.ship_id == step.subject and v.station_id == target
+                      and v.ware_id == a.ware_id and v.side == side]
+            require(len(offers) == 1)
+            quote = offers[0]
+        else:
+            quote = index.get("q_" + a.offer_id)
+            require(isinstance(quote, Quote) and not quote.exchange and quote.ship_id == step.subject
+                    and quote.side == a.side and quote.ware_id == a.ware_id and quote.unit_price is not None)
+            require(quote.unit_price <= a.unit_price_limit if a.side == "buy" else quote.unit_price >= a.unit_price_limit)
+        require(quote.available and quote.quantity >= a.quantity)
+        detail = f"{label(entity)} · {label(quote)}"
+        if isinstance(step, Trade):
+            detail += f" · итого {quote.unit_price * a.quantity} ед. X4"
+        return detail
+    return label(entity)

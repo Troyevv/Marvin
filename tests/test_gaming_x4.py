@@ -94,3 +94,43 @@ class Telemetry(unittest.TestCase):
         self.assertFalse(feed.last.complete)
         with self.assertRaises(ValueError):
             feed.observe(rows + rows[:1], scope, False)
+
+
+class Plans(unittest.TestCase):
+    def test_closed_contracts_and_limits(self):
+        from marvin.gaming.protocol.domain import EFFECT, Entity
+        from marvin.gaming.protocol.x4 import validate_effect
+        from marvin.gaming.x4_live.producer import key
+        from marvin.gaming.protocol.actions import Prepare
+        import json
+        ship = "18446744073709551614"
+        data = Peer().call("sample", {}, Peer.session)["control"] + [
+            dict(schema_id="x4.rule.v1", rule_id=2, name="Свои"),
+            dict(schema_id="x4.station_stock.v1", container_id="2", ware_id="ore", quantity=8,
+                 reserved=0, volume_m3=2, transport="solid", sell_rule=0),
+            dict(schema_id="x4.production_module.v1", station_id="2", module_id="11", name="Модуль",
+                 paused=False, state="waitingforresources", cause="resources", products=[], inputs=[]),
+            dict(schema_id="x4.ship_order.v1", order_id="22", ship_id=ship, order="DockAndWait",
+                 state="setup", marvin=True, index=2),
+        ]
+        data[1]["sector_id"] = "5"
+        for exchange in [True, False]:
+            data.append(dict(schema_id="x4.trade_offer.v1", offer_id="31" if exchange else "32",
+                station_id="2", ship_id=ship, name="Штаб", exchange=exchange, side="buy", ware_id="ore",
+                quantity=5, unit_price=150, volume_m3=2, transport="solid", available=True))
+        rows = [Entity(kind="entity",version=1,position=i,occurred_ms=None,subject=key(d),data=d)
+                for i,d in enumerate(data)]
+        examples = json.loads((Path(__file__).parents[1]/"docs/integration/Marvin-Gaming/x4-examples.json").read_text())
+        self.assertEqual(len(examples), 8)
+        for example in examples:
+            query = Prepare.model_validate(example)
+            effect = EFFECT.validate_python(query.model_dump(include={"effect","subject","arguments"}))
+            self.assertTrue(validate_effect(effect, rows))
+            with self.assertRaises(ValueError):
+                validate_effect(effect, [])
+            with self.assertRaises(ValueError):
+                Prepare.model_validate(example | {"arguments":example["arguments"] | {"lua":"text"}})
+            if effect.effect == "x4_queue_trade":
+                with self.assertRaises(ValueError):
+                    validate_effect(effect.model_copy(update={"arguments":effect.arguments.model_copy(
+                        update={"unit_price_limit":149})}), rows)

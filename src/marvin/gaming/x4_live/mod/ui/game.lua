@@ -414,16 +414,136 @@ local function append(ship, target, name, extra)
     return assert(id(C.GetOrderID(uid, idx)))
 end
 
-local function execute(effect, rows, check)
+local function exchange(effect, rows, check)
     local a, key = effect.arguments, effect.subject
-    local station = a.station_id
-    if effect.effect ~= "x4_queue_dock" or not rows[key].pilot or not rows[station]
-       or not rows[station].station_id or not IsDockingPossible(ConvertStringTo64Bit(key),
-            ConvertStringTo64Bit(station), nil, true) then return nil end
+    local transfer = effect.effect == "x4_queue_transfer"
+    local ship = ConvertStringTo64Bit(key)
+    local quote, quantity = nil, a.quantity
+    if not quantity or quantity < 1 or quantity % 1 ~= 0 or quantity > 2147483647 then return end
+    for _, row in pairs(rows) do
+        if row.offer_id and row.ship_id == key and row.ware_id == a.ware_id and row.exchange == transfer then
+            local match = (not transfer and row.offer_id == a.offer_id and a.side == row.side) or
+                (transfer and (row.side == "buy" and a.to_id == key and a.from_id == row.station_id or
+                row.side == "sell" and a.from_id == key and a.to_id == row.station_id))
+            if match then
+                if quote then return end
+                quote = row
+            end
+        end
+    end
+    if not quote or not quote.available or quantity > quote.quantity then return end
+    local trade = ConvertStringToLuaID(quote.offer_id)
+    if not CanTradeWith(trade, ConvertStringToLuaID(key), quantity) then return end
+    if not transfer then
+        local price = quote.unit_price
+        if not price or (a.side == "buy" and (price > a.unit_price_limit or GetPlayerMoney() < price * quantity))
+            or (a.side == "sell" and price < a.unit_price_limit) then return end
+        -- X4's UI takes no limit. No build is qualified for a price guarantee yet.
+        return nil
+    end
+    local src, dst = rows[a.from_id], rows[a.to_id]
+    if not src or not dst or not src.owned or not dst.owned then return end
+    local enough = false
+    for _,row in pairs(rows) do
+        if row.container_id == a.from_id and row.ware_id == a.ware_id and row.reserved
+            and row.quantity - row.reserved >= quantity then enough=true end
+    end
+    if not enough or GetFreeCargoAfterTradeOrders(ConvertStringToLuaID(a.to_id),a.ware_id) < quantity then return end
     local before = orders(key)
     check()
-    local oid = append(key, station, "DockAndWait")
-    if oid then return {order_id=oid, before=before, target=station, name="DockAndWait"} end
+    AddTradeToShipQueue(trade, ship, quantity, false)
+    local oid = assert(id(C.GetOrderID(ship,#before+1)))
+    return {before=before, order_id=oid, quote=quote, quantity=quantity}
+end
+
+local function execute(effect, rows, check)
+    local a, key, op = effect.arguments, effect.subject, effect.effect
+    local target, name, extra
+    local subject = rows[key]
+    if not subject then return end
+    local uid = ConvertStringTo64Bit(key)
+    if op == "x4_set_production_paused" then
+        if not subject.module_id or not rows[subject.station_id] or type(a.paused) ~= "boolean"
+           or subject.paused == a.paused then return end
+        check()
+        C.PauseProductionModule(uid, a.paused)
+        return {module=key, paused=a.paused}
+    elseif op == "x4_set_trade_rule" then
+        if not subject.station_id or not rows["r_" .. tostring(a.rule_id)]
+           or (a.side ~= "sell" and a.side ~= "buy") then return end
+        for _,stock in pairs(rows) do
+            if stock.container_id == key and stock.ware_id == a.ware_id then
+                local other = a.side == "buy" and "sell" or "buy"
+                local prior = C.GetContainerTradeRuleID(uid, other, a.ware_id)
+                check()
+                C.SetContainerTradeRule(uid, a.rule_id, a.side, a.ware_id, true)
+                return {rule=a, other=other, prior=prior}
+            end
+        end
+        return
+    end
+    if not subject.ship_id or not subject.pilot or id(C.GetPlayerOccupiedShipID()) == key then return end
+    if op == "x4_queue_dock" then
+        target, name = a.station_id, "DockAndWait"
+        if not rows[target] or not rows[target].station_id or not IsDockingPossible(uid,
+            ConvertStringTo64Bit(target), nil, true) then return end
+    elseif op == "x4_queue_move" then
+        target, name = a.sector_id, "MoveToObject"
+        local sector = ConvertStringTo64Bit(target)
+        if not C.IsComponentClass(sector, "sector") or not C.IsKnownToPlayer(sector) then return end
+    elseif op == "x4_assign_commander" then
+        target, name = a.commander_id, "AssignCommander"
+        local commander = rows[target]
+        if not commander or not commander.owned or target == key or
+            not ((a.assignment == "trade" and commander.station_id) or
+                 (a.assignment == "defence" and commander.ship_id)) then return end
+        local node = target
+        for i=1,16 do
+            if not node then break end
+            if node == key or i == 16 then return end
+            node = id(GetCommander(ConvertStringToLuaID(node)))
+        end
+        if not a.group or a.group < 1 or a.group > 10 or a.group % 1 ~= 0 then return end
+        local group = ffi.string(C.GetSubordinateGroupAssignment(ConvertStringTo64Bit(target),a.group))
+        if group ~= "" and group ~= a.assignment then return end
+        -- x4-mcp assign_subordinate_to_commander; do not promote the order.
+        extra = function(ship, idx)
+            SetOrderParam(ship, idx, 2, a.assignment, nil)
+            SetOrderParam(ship, idx, 3, a.group, nil)
+            SetOrderParam(ship, idx, 4, true, nil)
+            SetOrderParam(ship, idx, 5, true, nil)
+        end
+    elseif op == "x4_cancel_pending_order" then
+        local queue = orders(key)
+        for i, order in ipairs(queue) do
+            if order.order_id == a.order_id and i > 1 and order.marvin and order.state == "setup"
+               and C.RemoveOrder(uid, i, false, true) and id(C.GetOrderID(uid,i)) == a.order_id then
+                check()
+                if not C.RemoveOrder(uid,i,false,false) then return end
+                table.remove(queue,i)
+                return {cancel=a.order_id, remaining=queue}
+            end
+        end
+        return
+    elseif op == "x4_queue_transfer" or op == "x4_queue_trade" then
+        return exchange(effect,rows,check)
+    else return end
+    local before = orders(key)
+    check()
+    local oid = append(key, target, name, extra)
+    if oid then return {order_id=oid, before=before, target=target, name=name} end
+end
+
+local function index_rows(list)
+    local rows = {}
+    for i, row in ipairs(list) do
+        local key = row.offer_id and "q_" .. row.offer_id or row.order_id and "o_" .. row.order_id
+            or row.rule_id and "r_" .. tostring(row.rule_id) or row.container_id and "c_" .. i
+            or row.module_id or row.ship_id or row.station_id
+        assert(key and not rows[key])
+        rows[key] = row
+    end
+    return rows
 end
 
 M.ops.action = function(args, session, deadline)
@@ -433,8 +553,7 @@ M.ops.action = function(args, session, deadline)
     end
     local current = sample(last.args)
     if not valid() or current.incomplete or not equal(last.rows, current.control) then return {status="rejected"} end
-    local rows = {}
-    for _, row in ipairs(last.rows) do rows[row.order_id and "o_" .. row.order_id or row.ship_id or row.station_id] = row end
+    local rows = index_rows(last.rows)
     local result = execute(args.effect, rows, function() assert(valid()) end)
     last = nil
     if not result then return {status="rejected"} end
@@ -446,12 +565,47 @@ end
 M.ops.verify = function(args, session)
     local p = pending
     assert(session == active and p and p.op == args.operation_id)
+    local function verified(ok, evidence)
+        if not ok then return {status="unknown"} end
+        pending = nil
+        return {status="applied", evidence=evidence}
+    end
+    local uid = ConvertStringTo64Bit(p.ship)
+    if p.module then
+        return verified(GetComponentData(uid,"ispausedmanually") == p.paused, p.module)
+    end
+    if p.rule then
+        local a = p.rule
+        return verified(tonumber(C.GetContainerTradeRuleID(uid,a.side,a.ware_id)) == a.rule_id and
+            C.GetContainerTradeRuleID(uid,p.other,a.ware_id) == p.prior, tostring(a.rule_id))
+    end
     local queue = orders(p.ship)
+    if p.cancel then
+        if #queue ~= #p.remaining then return {status="unknown"} end
+        for i, row in ipairs(queue) do
+            if row.order_id ~= p.remaining[i].order_id then return {status="unknown"} end
+        end
+        issued[p.cancel] = nil
+        return verified(true, p.cancel)
+    end
     local tail = queue[#queue]
-    if #queue ~= #p.before + 1 or tail.order_id ~= p.order_id or tail.target ~= p.target
-       or tail.order ~= p.name or tail.state == "failed" then return {status="unknown"} end
+    if #queue ~= #p.before + 1 or tail.order_id ~= p.order_id or (not p.quote and tail.target ~= p.target)
+       or (not p.quote and tail.order ~= p.name) or tail.state == "failed" then return {status="unknown"} end
     for i, old in ipairs(p.before) do
         if queue[i].order_id ~= old.order_id then return {status="unknown"} end
+    end
+    if p.quote then
+        local target = ConvertStringTo64Bit(p.quote.station_id)
+        local n = C.GetNumContainerWareReservations2(target,false,false,true)
+        assert(n <= 512)
+        local buf = ffi.new("WareReservationInfo2[?]", n)
+        local matches = 0
+        for i=0,C.GetContainerWareReservations2(buf,n,target,false,false,true)-1 do
+            if id(buf[i].reserverid) == p.ship and ffi.string(buf[i].ware) == p.quote.ware_id
+               and tonumber(buf[i].amount) == p.quantity and id(buf[i].tradedealid)
+               and buf[i].isbuyreservation == (p.quote.side == "sell") then matches = matches + 1 end
+        end
+        if matches ~= 1 then return {status="unknown"} end
     end
     issued[p.order_id] = p.ship
     pending = nil
