@@ -183,6 +183,7 @@ static function bool Bootstrap(GRWarState W,TDateTime Now)
         S.ReportControl=Clamp(R.Control/25,-1,1);
         S.ReportR=R.Resistance.Strength+S.Militia.Reserve.Strength;
         S.ReportA=R.Advent.Strength+S.Garrison.Reserve.Strength;
+        S.ReportBattle=R.ConflictId>0;
         S.IntelStep=W.Step;
         W.Sectors.AddItem(S);
     }
@@ -338,6 +339,7 @@ static function Intervention(GRWarState W,int I,out GRWarState.GRRegion R,int Ou
     E.LostR=W.Regions[I].Resistance.Strength-R.Resistance.Strength;
     E.LostA=W.Regions[I].Advent.Strength-R.Advent.Strength;
     E.Wounded=Injured;
+    E.Saved=R.Resistance.Strength;
     E.Earned=XP;
     RecordLoss(W,S,E.LostR,E.LostA);
     R.LastIntervention=R.ConflictId;
@@ -391,6 +393,7 @@ static function Day(GRWarState W)
         W.Sectors[I].ReportControl=Clamp(W.Regions[I].Control/25,-1,1);
         W.Sectors[I].ReportR=W.Regions[I].Resistance.Strength+W.Sectors[I].Militia.Reserve.Strength;
         W.Sectors[I].ReportA=W.Regions[I].Advent.Strength+W.Sectors[I].Garrison.Reserve.Strength;
+        W.Sectors[I].ReportBattle=W.Regions[I].ConflictId>0;
         W.Sectors[I].IntelStep=W.Step;
         if(!W.Contact(I)) continue;
         World=XComGameState_WorldRegion(`XCOMHISTORY.GetGameStateForObjectID(W.Regions[I].WorldRegion.ObjectID));

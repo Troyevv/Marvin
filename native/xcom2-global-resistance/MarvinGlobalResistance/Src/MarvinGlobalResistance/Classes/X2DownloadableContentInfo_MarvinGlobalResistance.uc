@@ -7,6 +7,7 @@ const StepHours = 6;
 const MaxStepsPerUpdate = 4;
 
 var config bool bExportToGameLog;
+var config bool bEnableExistingCampaign;
 var config bool bTraceAcceptance;
 // Mutable class default for this runtime only. Reset on campaign start and load. Never call SaveConfig.
 var private config string ExportSession;
@@ -67,11 +68,27 @@ static event UpdateDLC()
     local int Steps;
     if (`XCOMHQ == none || `XCOMHQ.bReturningFromMission) return;
     War = FindWar();
+    if (War == none && default.bEnableExistingCampaign && CanStart() && !`XCOMHQ.CurrentlyInFlight &&
+        `XCOMHQ.SelectedDestination.ObjectID==0 && !class'GRFronts'.static.Locked())
+    {
+        Pending=class'XComGameStateContext_ChangeContainer'.static.CreateChangeState("GR: enable in existing campaign");
+        InstallNewCampaign(Pending);
+        foreach Pending.IterateByClassType(class'GRWarState',War) break;
+        Now=class'XComGameState_GeoscapeEntity'.static.GetCurrentTime();
+        if(War==none || !class'GRFronts'.static.Bootstrap(War,Now))
+        {
+            `XCOMHISTORY.CleanupPendingGameState(Pending);
+            return;
+        }
+        `GAMERULES.SubmitGameState(Pending);
+        Publish();
+        return;
+    }
     if (War == none || War.SchemaVersion < 1 || War.SchemaVersion > SaveVersion) return;
     Now = class'XComGameState_GeoscapeEntity'.static.GetCurrentTime();
     if (War.Sectors.Length == 0)
     {
-        if (!CanStart() || `XCOMHQ.SelectedDestination.ObjectID > 0) return;
+        if (!CanStart() || `XCOMHQ.CurrentlyInFlight || `XCOMHQ.SelectedDestination.ObjectID > 0) return;
     }
     else if (War.SchemaVersion != SaveVersion || War.Sectors.Length != War.Regions.Length ||
              !IsDue(War.NextStepTime, Now)) return;

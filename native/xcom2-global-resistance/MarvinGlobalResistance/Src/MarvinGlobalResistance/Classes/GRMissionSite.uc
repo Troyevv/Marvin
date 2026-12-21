@@ -148,7 +148,7 @@ function string GetMissionTypeString()
 function MissionSelected()
 {
     if (IsLive())
-        ConfirmSelection();
+        class'GRCommand'.static.Display(ConflictId);
 }
 
 function DestinationReached()

@@ -20,7 +20,9 @@
     <Content Include="Config\XComSchedules.ini"><SubType>Content</SubType></Content>
     <Content Include="Localization\MarvinGlobalResistance.int"><SubType>Content</SubType></Content>
     <Content Include="Localization\MarvinGlobalResistance.rus"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\GRAccess.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRAmounts.uc"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\GRCommand.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRDeployment.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GREventListener.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRFronts.uc"><SubType>Content</SubType></Content>

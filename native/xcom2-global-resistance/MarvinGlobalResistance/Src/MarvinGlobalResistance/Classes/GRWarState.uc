@@ -43,10 +43,10 @@ struct GRMember
     var int Experience;
     var int Wounds;
     var bool bIdentified;
-    var bool Unavailable;
     var TAppearance Appearance;
     var string FirstName;
     var string LastName;
+    var bool Unavailable;
 };
 
 var array<GRMember> Roster;
@@ -72,6 +72,7 @@ struct GRSector
     var int ReportControl;
     var int ReportR;
     var int ReportA;
+    var bool ReportBattle;
     var int StartR;
     var int StartA;
     var int DisruptedUntil;
@@ -98,6 +99,7 @@ struct GREntry
     var int Kind;
     var int Wounded;
     var int Earned;
+    var int Saved;
 };
 
 struct GRMemorial
