@@ -253,7 +253,7 @@ Item {
                 objectName:"mediaPlayingLabel";text:"Играет"
                 // Preserve the reference tint at 92%. Compensate for a white
                 // scene behind the card at the lowest background opacity.
-                color:Qt.tint(card.ink,Qt.rgba(1,1,1,.31+.20*card.unit((92-panel.preferences.mediaOpacity)/7)))
+                color:Qt.tint(card.ink,Qt.rgba(1,1,1,.31+.32*card.unit((92-panel.preferences.mediaOpacity)/7)))
                 opacity:card.smooth((card.blend-.43)/.57)
                 y:card.decor?4.5*(1-card.blend):0
             }
