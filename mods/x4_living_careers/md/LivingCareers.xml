@@ -1073,7 +1073,7 @@
         <set_value name="$S" exact="@$Build.buildobject"/>
         <do_if value="$Build == $L.$Task and $Build.object == $L.$Yard and $Build.faction == $L.$Employer
           and $L.$Yard.trueowner == $L.$Employer and $Build.price == 0Cr and $Build.transferredamount == 0Cr
-          and $L.$Bill.keys.count gt 0 and @$L.$Processing
+          and $L.$Bill.keys.count gt 0 and (@$L.$Processing or @$L.$Withdrawn)
           and @$S.isoperational and $S.isclass.ship_s and $S.macro == $L.$Macro and $S.trueowner == $L.$Employer
           and (not @$S.job or @$S.job == '') and not $S.commander and not $S.iscommandeered">
           <!-- No repeated withdrawals and free orders by signing again.
@@ -1180,6 +1180,24 @@
       </actions>
     </library>
 
+    <!-- A request to abort is not a receipt. Keep the saved task and the
+         event subscriptions alive even if the wharf temporarily refuses.
+         Only the exact queued, unstarted, own-faction build is cancellable. -->
+    <library name="RetryWithdrawal" purpose="run_actions">
+      <actions>
+        <set_value name="$L" exact="Service.$Lease"/>
+        <set_value name="$Y" exact="@$L.$Yard"/>
+        <set_value name="$B" exact="@$L.$Task"/>
+        <do_if value="@$L.$Withdrawn and $L.$State == 'queued' and @$B.exists and $B.isshipbuild
+          and @$Y.isoperational and $Y.trueowner == $L.$Employer and $B.object == $Y
+          and $B.faction == $L.$Employer and $B.macro == $L.$Macro and $Y.builds.queued.indexof.{$B} gt 0
+          and $B.price == 0Cr and $B.transferredamount == 0Cr and not $B.iscancelled
+          and not @$L.$Processing and not $B.isprocessing and $Y.canabortbuild.{$B}">
+          <abort_build container="$Y" build="$B"/>
+        </do_if>
+      </actions>
+    </library>
+
     <library name="Withdraw" purpose="run_actions">
       <actions>
         <set_value name="$L" exact="Service.$Lease"/>
@@ -1189,10 +1207,7 @@
         </do_if>
         <do_elseif value="$L.$State == 'queued'">
           <set_value name="$L.$Status" exact="{1950311,153}"/>
-          <do_if value="@$L.$Task.exists and @$L.$Yard.isoperational and $L.$Task.object == $L.$Yard
-            and $L.$Task.faction == $L.$Employer and not $L.$Task.isprocessing and $L.$Yard.canabortbuild.{$L.$Task}">
-            <abort_build container="$L.$Yard" build="$L.$Task"/>
-          </do_if>
+          <run_actions ref="RetryWithdrawal"/>
         </do_elseif>
         <do_elseif value="$L.$State != 'review'">
           <set_value name="$L.$Status" exact="{1950311,154}.[$L.$Code]"/>
@@ -1219,6 +1234,16 @@
           <do_if value="@$B.iscancelled">
             <run_actions ref="CloseAsset"><param name="Text" value="{1950311,149}"/></run_actions>
           </do_if>
+          <!-- Do not move a withdrawn order to terminal review on a missing
+               reference. A late cancellation or completion still needs it. -->
+          <do_elseif value="@$L.$Withdrawn">
+            <do_if value="@$B.exists and $B.object == $Y and $B.faction == $L.$Employer and $B.isprocessing">
+              <set_value name="$L.$Processing" exact="true"/>
+            </do_if>
+            <do_else>
+              <run_actions ref="RetryWithdrawal"/>
+            </do_else>
+          </do_elseif>
           <do_elseif value="not @$Y.isoperational or not @$B.exists or $B.object != $Y or $Y.trueowner != $L.$Employer
             or $B.macro != $L.$Macro or $B.faction != $L.$Employer">
             <run_actions ref="Reconcile"/>
@@ -1227,7 +1252,7 @@
             <set_value name="$L.$Processing" exact="true"/>
             <set_value name="$L.$Status" exact="{1950311,148}.[$Y.idcode]"/>
           </do_elseif>
-          <do_elseif value="not @$L.$Withdrawn">
+          <do_else>
             <set_value name="$Missing" exact="$Y.neededbuildresources.{$B}.list"/>
             <do_if value="$Missing.count">
               <set_value name="$W" exact="$Missing.{1}"/>
@@ -1241,7 +1266,7 @@
               <set_value name="$L.$Status" exact="{1950311,145}.[$Y.idcode]"/>
               <run_actions ref="TrySlot"/>
             </do_else>
-          </do_elseif>
+          </do_else>
         </do_elseif>
         <do_elseif value="$L.$State != 'review'">
           <set_value name="$S" exact="@$L.$Hull"/>

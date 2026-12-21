@@ -194,6 +194,69 @@ class LivingCareersTests(unittest.TestCase):
         self.assertIn("$L.$Contract != Service.$Contract", receive.find("./do_if/do_if").get("value"))
         self.assertIsNone(receive.find(".//set_owner"))
 
+    def test_withdrawal_retries_after_refusal_even_when_contract_has_ended(self):
+        hangar = self.md.find(".//cue[@name='Hangar']")
+        self.assertEqual(hangar.get("checkinterval"), "10s")
+        self.assertEqual(hangar.find("conditions/check_value").get("value"), "$Lease?")
+        self.assertIsNotNone(hangar.find("actions/run_actions[@ref='HangarTick']"))
+        withdraw = self.library("Withdraw")
+        self.assertEqual(self.exact(withdraw, "$L.$Withdrawn"), "true")
+        for name in ("Withdraw", "HangarTick"):
+            queue = next(n for n in self.library(name).findall("do_elseif")
+                         if n.get("value") == "$L.$State == 'queued'")
+            self.assertIsNotNone(queue.find(".//run_actions[@ref='RetryWithdrawal']"))
+        self.assertEqual(queue.find("do_if").get("value"), "@$B.iscancelled")
+        self.assertIsNotNone(queue.find("do_if/run_actions[@ref='CloseAsset']"))
+        revoked = queue.find("do_elseif")
+        self.assertEqual(revoked.get("value"), "@$L.$Withdrawn")
+        self.assertIn("$B.isprocessing", revoked.find("do_if").get("value"))
+        self.assertEqual(self.exact(revoked, "$L.$Processing"), "true")
+        self.assertEqual([a.get("ref") for a in revoked.iter("run_actions")], ["RetryWithdrawal"])
+        self.assertIsNone(revoked.find(".//remove_value"))
+        for cue in ("Restore", "Release"):
+            actions = self.library(cue) if cue == "Release" else self.md.find(".//cue[@name='Restore']")
+            for node in actions:
+                self.assertNotIn("$Lease", node.get("name", ""))
+        self.assertIsNotNone(self.md.find(".//cue[@name='Toggle']/actions/do_if"))
+        self.assertIn("not $Lease?", self.md.find(".//cue[@name='Toggle']/actions/do_if").get("value"))
+
+    def test_only_the_original_unstarted_task_can_be_aborted(self):
+        retry = self.library("RetryWithdrawal")
+        self.assertEqual(self.exact(retry, "$L"), "Service.$Lease")
+        self.assertEqual(self.exact(retry, "$Y"), "@$L.$Yard")
+        self.assertEqual(self.exact(retry, "$B"), "@$L.$Task")
+        gate = retry.find("do_if")
+        abort = gate.find("abort_build")
+        self.assertEqual(self.md.findall(".//abort_build"), [abort])
+        self.assertEqual(abort.attrib, {"container": "$Y", "build": "$B"})
+        self.assertCountEqual(" ".join(gate.get("value").split()).split(" and "), (
+            "@$L.$Withdrawn and $L.$State == 'queued' and @$B.exists and $B.isshipbuild "
+            "and @$Y.isoperational and $Y.trueowner == $L.$Employer and $B.object == $Y "
+            "and $B.faction == $L.$Employer and $B.macro == $L.$Macro and $Y.builds.queued.indexof.{$B} gt 0 "
+            "and $B.price == 0Cr and $B.transferredamount == 0Cr and not $B.iscancelled "
+            "and not @$L.$Processing and not $B.isprocessing and $Y.canabortbuild.{$B}").split(" and "))
+        for action in ("reward_player", "transfer_money", "set_owner", "remove_value",
+                       "add_build_to_construct_ship", "run_actions", "process_build"):
+            self.assertIsNone(retry.find(".//" + action))
+
+    def test_late_completion_closes_without_issue_or_refund(self):
+        completed = self.md.find(".//cue[@name='Completed']")
+        self.assertIsNotNone(completed.find("actions/run_actions[@ref='Receive']"))
+        self.assertNotIn("$Active", completed.find("conditions/check_value").get("value"))
+        receipt = self.library("Receive").find("do_if")
+        self.assertIn("(@$L.$Processing or @$L.$Withdrawn)", receipt.get("value"))
+        retired = receipt.find("do_if")
+        for token in ("not Service.$Active", "@$L.$Withdrawn", "$L.$Contract != Service.$Contract"):
+            self.assertIn(token, retired.get("value"))
+        self.assertEqual([a.get("ref") for a in retired], ["CloseAsset"])
+        self.assertEqual(self.exact(receipt.find("do_else"), "$L.$State"), "'delivery'")
+        close = self.library("CloseAsset")
+        self.assertEqual(self.md.findall(".//remove_value[@name='Service.$Lease']"),
+                         [close.find("remove_value[@name='Service.$Lease']")])
+        for node in (retired, close, self.md.find(".//cue[@name='Withdrawn']")):
+            for tag in ("reward_player", "set_owner", "transfer_money", "add_build_to_construct_ship"):
+                self.assertIsNone(node.find(".//" + tag))
+
     def test_loan_is_scoped_to_the_sortie(self):
         launch = self.library("Launch")
         land = self.library("Land")
