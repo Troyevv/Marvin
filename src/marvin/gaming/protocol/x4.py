@@ -121,7 +121,15 @@ class Property(Model, frozen=True):
     storage: list[Hold] = Field(default_factory=list, max_length=8)
 
 
+class DockCheck(Model, frozen=True):
+    station_id: ObjectID
+    possible: bool | None = Field(default=None, description="X4 IsDockingPossible for this pair. No berth reservation or cause.")
+
+
 class Ship(Property):
+    docking: list[DockCheck] = Field(default_factory=list, max_length=2)
+    dock_selectable: bool | None = None
+    occupied: bool | None = None
     schema_id: Literal["x4.ship.v1"]
     ship_id: ObjectID
     pilot: bool
@@ -284,9 +292,14 @@ def validate_effect(step, rows):
     entity = index.get(step.subject)
     a = step.arguments
 
-    def require(ok):
+    def require(ok, code="stale_target"):
         if not ok:
-            raise ValueError("stale_target")
+            raise ValueError(code)
+
+    def docking(target):
+        checks = [v.possible for v in entity.docking if v.station_id == target]
+        require(len(checks) == 1 and checks[0] is not None, "x4_dock_unknown")
+        require(checks[0], "x4_dock_blocked")
 
     def label(data):
         return " ".join(data.name.split())[:48]
@@ -303,12 +316,17 @@ def validate_effect(step, rows):
                       and v.container_id == step.subject and v.ware_id == a.ware_id), None)
         require(stock is not None)
         prior = stock.buy_rule if a.side == "buy" else stock.sell_rule
-        require(prior is not None and prior != a.rule_id)
+        require(prior is not None and prior != a.rule_id, "x4_rule")
         return f"{label(entity)} · {prior or 'наследуется'} → {label(rule)}"
-    require(isinstance(entity, Ship) and entity.owned and entity.pilot)
+    require(isinstance(entity, Ship) and entity.owned)
+    require(entity.pilot, "x4_no_pilot")
+    require(not entity.occupied, "x4_occupied")
     if isinstance(step, Dock):
         station = index.get(a.station_id)
         require(isinstance(station, Station) and station.owned)
+        docking(a.station_id)
+        require(entity.dock_selectable is not None, "x4_dock_unknown")
+        require(entity.dock_selectable, "x4_order_locked")
         return f"{label(entity)} → {label(station)}"
     if isinstance(step, Move):
         require(any(isinstance(v, Property) and v.sector_id == a.sector_id for v in index.values()))
@@ -316,11 +334,12 @@ def validate_effect(step, rows):
         commander = index.get(a.commander_id)
         require(isinstance(commander, Station if a.assignment == "trade" else Ship) and commander.owned)
         require(a.commander_id != step.subject and entity.commander_id != a.commander_id)
+        require(getattr(commander, "commander_id", None) != step.subject, "x4_chain")
         return f"{label(entity)} → {label(commander)}"
     if isinstance(step, Cancel):
         order = index.get("o_" + a.order_id)
         require(isinstance(order, Order) and order.ship_id == step.subject and order.marvin
-                and order.index > 1 and order.state == "setup")
+                and order.index > 1 and order.state == "setup", "x4_cancel_locked")
     if isinstance(step, (Trade, Transfer)):
         if isinstance(step, Transfer):
             require((step.subject == a.from_id) != (step.subject == a.to_id))
@@ -330,14 +349,21 @@ def validate_effect(step, rows):
             offers = [v for v in index.values() if isinstance(v, Quote) and v.exchange
                       and v.ship_id == step.subject and v.station_id == target
                       and v.ware_id == a.ware_id and v.side == side]
-            require(len(offers) == 1)
+            docking(target)
+            require(len(offers) == 1, "x4_exchange")
             quote = offers[0]
+            stocks = [v for v in index.values() if isinstance(v, Stock)
+                      and v.container_id == a.from_id and v.ware_id == a.ware_id]
+            require(len(stocks) == 1 and stocks[0].reserved is not None and
+                    stocks[0].quantity - stocks[0].reserved >= a.quantity, "x4_stock")
+            require(quote.volume_m3 > 0 and any(h.transport == quote.transport and
+                    h.free_m3 >= quote.volume_m3 * a.quantity for h in index[a.to_id].storage), "x4_capacity")
         else:
             quote = index.get("q_" + a.offer_id)
             require(isinstance(quote, Quote) and not quote.exchange and quote.ship_id == step.subject
                     and quote.side == a.side and quote.ware_id == a.ware_id and quote.unit_price is not None)
             require(quote.unit_price <= a.unit_price_limit if a.side == "buy" else quote.unit_price >= a.unit_price_limit)
-        require(quote.available and quote.quantity >= a.quantity)
+        require(quote.available and quote.quantity >= a.quantity, "x4_exchange")
         detail = f"{label(entity)} · {label(quote)}"
         if isinstance(step, Trade):
             detail += f" · итого {quote.unit_price * a.quantity} ед. X4"

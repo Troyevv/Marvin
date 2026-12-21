@@ -317,7 +317,7 @@ local function offers(ship, stations, out, requested)
         local source = exchange and GetWareExchangeTradeList(trader, station) or nil
         if not exchange then source = GetTradeList(station, trader) end
         local selected = {}
-        for _, o in ipairs(source or {}) do
+        for _, o in pairs(source or {}) do
             if (not requested or requested == o.ware) and not o.ismissionoffer and not o.isshady
                and o.amount and o.amount > 0 and id(o.id) and (o.isbuyoffer or o.isselloffer) then
                 table.insert(selected,o)
@@ -361,6 +361,19 @@ local function offers(ship, stations, out, requested)
     end
 end
 
+-- Same pair and argument types as the map trade context. A negative result
+-- says nothing about access, berth size or temporary occupation individually.
+local function possible(ship, station)
+    local ok, value = pcall(IsDockingPossible, ship, ConvertStringTo64Bit(station), nil, true)
+    if ok and type(value) == "boolean" then return value end
+end
+
+local function dock_error(ship, station)
+    local allowed = possible(ship, station)
+    if allowed == nil then return "x4_dock_unknown" end
+    if not allowed then return "x4_dock_blocked" end
+end
+
 local function sample(args)
     local ships, stations = selection(args)
     local fleet, sites = Json.array({}), Json.array({})
@@ -392,7 +405,19 @@ local function sample(args)
     for _, entries in ipairs({fleet, sites, economy}) do
         for _, row in ipairs(entries) do
             if #control >= 126 then incomplete=true; break end
-            if row.module_id then
+            if row.schema_id == "x4.ship.v1" then
+                -- Cross-object details belong only to the independently permitted control slice.
+                local copy, uid = {}, ConvertStringTo64Bit(row.ship_id)
+                for k,v in pairs(row) do copy[k] = v end
+                copy.occupied = id(C.GetPlayerOccupiedShipID()) == row.ship_id
+                local ok, selectable = pcall(function() return C.IsOrderSelectableFor("DockAndWait", uid) end)
+                if ok and type(selectable) == "boolean" then copy.dock_selectable = selectable end
+                copy.docking = Json.array({})
+                for _, target in ipairs(stations) do
+                    table.insert(copy.docking, {station_id=target, possible=possible(uid,target)})
+                end
+                table.insert(control,copy)
+            elseif row.module_id then
                 local copy = {}
                 for k,v in pairs(row) do if k ~= "remaining_s" and k ~= "inputs" then copy[k] = v end end
                 copy.inputs=Json.array({})
@@ -489,7 +514,7 @@ end
 
 local function append(ship, target, name, extra)
     local uid = ConvertStringTo64Bit(ship)
-    if not C.IsOrderSelectableFor(name, uid) then return nil end
+    if not C.IsOrderSelectableFor(name, uid) then return nil, "x4_order_locked" end
     local idx = C.CreateOrder(uid, name, false)
     assert(idx > 0)
     SetOrderParam(uid, idx, 1, nil, ConvertStringToLuaID(target))
@@ -524,14 +549,16 @@ local function exchange(effect, rows, check)
                 (transfer and (row.side == "buy" and a.to_id == key and a.from_id == row.station_id or
                 row.side == "sell" and a.from_id == key and a.to_id == row.station_id))
             if match then
-                if quote then return end
+                if quote then return nil, "x4_exchange" end
                 quote = row
             end
         end
     end
-    if not quote or not quote.available or quantity > quote.quantity then return end
+    if not quote or not quote.available or quantity > quote.quantity then return nil, "x4_exchange" end
+    local problem = dock_error(ship, quote.station_id)
+    if problem then return nil, problem end
     local trade = ConvertStringToLuaID(quote.offer_id)
-    if not CanTradeWith(trade, ConvertStringToLuaID(key), quantity) then return end
+    if not CanTradeWith(trade, ConvertStringToLuaID(key), quantity) then return nil, "x4_exchange" end
     if not transfer then
         local price = quote.unit_price
         if not price or (a.side == "buy" and (price > a.unit_price_limit or GetPlayerMoney() < price * quantity))
@@ -546,8 +573,10 @@ local function exchange(effect, rows, check)
         if row.container_id == a.from_id and row.ware_id == a.ware_id and row.reserved
             and row.quantity - row.reserved >= quantity then enough=true end
     end
-    if not enough or GetFreeCargoAfterTradeOrders(ConvertStringToLuaID(a.to_id),a.ware_id) < quantity then return end
-    if reservations(quote,key,quantity) ~= 0 then return end
+    if not enough then return nil, "x4_stock" end
+    local free = GetFreeCargoAfterTradeOrders(ConvertStringToLuaID(a.to_id),a.ware_id)
+    if not free or free < quantity then return nil, "x4_capacity" end
+    if reservations(quote,key,quantity) ~= 0 then return nil, "x4_reserved" end
     local before = orders(key)
     check()
     AddTradeToShipQueue(trade, ship, quantity, false)
@@ -569,7 +598,7 @@ local function execute(effect, rows, check)
         return {module=key, paused=a.paused}
     elseif op == "x4_set_trade_rule" then
         if not subject.station_id or not rows["r_" .. tostring(a.rule_id)]
-           or (a.side ~= "sell" and a.side ~= "buy") then return end
+           or (a.side ~= "sell" and a.side ~= "buy") then return nil, "x4_rule" end
         for _,stock in pairs(rows) do
             if stock.container_id == key and stock.ware_id == a.ware_id then
                 local other = a.side == "buy" and "sell" or "buy"
@@ -579,13 +608,19 @@ local function execute(effect, rows, check)
                 return {rule=a, other=other, prior=prior}
             end
         end
-        return
+        return nil, "x4_rule"
     end
-    if not subject.ship_id or not subject.pilot or id(C.GetPlayerOccupiedShipID()) == key then return end
+    if not subject.ship_id then return nil, "stale_target" end
+    if not subject.pilot then return nil, "x4_no_pilot" end
+    if id(C.GetPlayerOccupiedShipID()) == key then return nil, "x4_occupied" end
     if op == "x4_queue_dock" then
         target, name = a.station_id, "DockAndWait"
-        if not rows[target] or not rows[target].station_id or not IsDockingPossible(uid,
-            ConvertStringTo64Bit(target), nil, true) then return end
+        if not rows[target] or not rows[target].station_id or not rows[target].owned then
+            return nil, "stale_target"
+        end
+        local problem = dock_error(uid, target)
+        if problem then return nil, problem end
+        if subject.dock_selectable == nil then return nil, "x4_dock_unknown" end
     elseif op == "x4_queue_move" then
         target, name = a.sector_id, "MoveToObject"
         local sector = ConvertStringTo64Bit(target)
@@ -599,12 +634,12 @@ local function execute(effect, rows, check)
         local node = target
         for i=1,16 do
             if not node then break end
-            if node == key or i == 16 then return end
+            if node == key or i == 16 then return nil, "x4_chain" end
             node = id(GetCommander(ConvertStringToLuaID(node)))
         end
         if not a.group or a.group < 1 or a.group > 10 or a.group % 1 ~= 0 then return end
         local group = ffi.string(C.GetSubordinateGroupAssignment(ConvertStringTo64Bit(target),a.group))
-        if group ~= "" and group ~= a.assignment then return end
+        if group ~= "" and group ~= a.assignment then return nil, "x4_group" end
         -- x4-mcp assign_subordinate_to_commander; do not promote the order.
         extra = function(ship, idx)
             SetOrderParam(ship, idx, 2, a.assignment, nil)
@@ -618,19 +653,20 @@ local function execute(effect, rows, check)
             if order.order_id == a.order_id and i > 1 and order.marvin and order.state == "setup"
                and C.RemoveOrder(uid, i, false, true) and id(C.GetOrderID(uid,i)) == a.order_id then
                 check()
-                if not C.RemoveOrder(uid,i,false,false) then return end
+                if not C.RemoveOrder(uid,i,false,false) then return nil, "x4_cancel_locked" end
                 table.remove(queue,i)
                 return {cancel=a.order_id, remaining=queue}
             end
         end
-        return
-    elseif op == "x4_queue_transfer" or op == "x4_queue_trade" then
+        return nil, "x4_cancel_locked"
+    elseif op == "x4_queue_transfer" then
         return exchange(effect,rows,check)
     else return end
     local before = orders(key)
     check()
-    local oid = append(key, target, name, extra)
+    local oid, reason = append(key, target, name, extra)
     if oid then return {order_id=oid, before=before, target=target, name=name} end
+    return nil, reason
 end
 
 local function index_rows(list)
@@ -661,7 +697,7 @@ local function dependencies(effect, list)
     local out = {object=identity(subject), pilot=subject.pilot, commander=subject.commander_id,
                  assignment=subject.assignment, orders={}}
     if op == "x4_queue_dock" then
-        out.target = identity(rows[a.station_id])
+        out.target, out.class = identity(rows[a.station_id]), subject.ship_class
     elseif op == "x4_assign_commander" then
         local commander = rows[a.commander_id]
         out.target, out.parent = identity(commander), commander.commander_id
@@ -696,20 +732,30 @@ local function dependencies(effect, list)
 end
 
 M.ops.action = function(args, session, deadline)
-    local function valid()
-        return active == session and last and world and world == last.world and args.token == last.token
-            and args.campaign == world and M.native.ticks() <= deadline and not M.state().paused
+    local function invalid()
+        if active ~= session or not last or not world or world ~= last.world or args.token ~= last.token
+            or args.campaign ~= world or not M.state().loaded then return "x4_world" end
+        if M.native.ticks() > deadline then return "x4_deadline" end
+        if M.state().paused then return "x4_paused" end
     end
-    if not valid() then return {status="rejected"} end
+    local function rejected(reason)
+        last = nil
+        return {status="rejected", evidence=reason or "x4_refused"}
+    end
+    local reason = invalid()
+    if reason then return rejected(reason) end
     local current = sample(last.args)
     local ok, match = pcall(function()
         return equal(dependencies(args.effect, last.rows), dependencies(args.effect, current.control))
     end)
-    if not valid() or current.incomplete or not ok or not match then return {status="rejected"} end
+    reason = invalid()
+    if reason then return rejected(reason) end
+    if current.incomplete then return rejected("x4_incomplete") end
+    if not ok or not match then return rejected("stale_target") end
     local rows = index_rows(current.control)
-    local result = execute(args.effect, rows, function() assert(valid()) end)
+    local result, failure = execute(args.effect, rows, function() assert(not invalid()) end)
+    if not result then return rejected(failure) end
     last = nil
-    if not result then return {status="rejected"} end
     result.ship, result.op = args.effect.subject, args.operation_id
     pending = result
     return {status="accepted"}

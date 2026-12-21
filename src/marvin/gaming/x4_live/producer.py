@@ -11,7 +11,7 @@ import itertools
 import time
 from uuid import uuid4
 
-from ..protocol.actions import Receipt
+from ..protocol.actions import Receipt, rejection
 from ..protocol.adapters import ADAPTERS
 from ..protocol.collect import Hello, REQUESTS, batch_from
 from ..protocol.domain import Event
@@ -235,19 +235,34 @@ class Producer:
             return Receipt(operation_id=req.operation_id, digest=req.digest, status="unknown", revision=None)
         self.sample()
         feed = self.feeds["control"]
-        if (req.effect.effect not in self.actions(req.stream) or req.epoch != self.epoch
-                or (req.campaign, req.branch, req.session) != feed.last.world()
-                or req.expires <= time.time() or not feed.matches(req.revision, req.effect)):
-            return self.save(req, "rejected")
+        def reject(reason):
+            return self.save(req, "rejected", evidence=rejection(reason))
+
+        if req.expires <= time.time():
+            return reject("expired_plan")
+        if req.epoch != self.epoch or (req.campaign, req.branch, req.session) != feed.last.world():
+            return reject("x4_world")
+        if self.bridge.paused:
+            return reject("x4_paused")
+        if not feed.last.complete:
+            return reject("x4_incomplete")
+        if req.effect.effect not in self.actions(req.stream):
+            return reject("x4_unavailable")
+        if not feed.matches(req.revision, req.effect):
+            try:
+                guard(req.effect, feed.versions[feed.revision].values())
+            except ValueError as exc:
+                return reject(str(exc))
+            return reject("stale_target")
         unknown = self.save(req, "unknown")
         if req.expires <= time.time():
-            return self.save(req, "rejected")
+            return reject("expired_plan")
         args = dict(operation_id=req.operation_id, campaign=self.campaign,
                     token=self.token, expires=req.expires, effect=req.effect.model_dump(exclude_none=True))
         self.observed = 0
         result = self.bridge.call("action", args, session=req.session)
         if result.get("status") == "rejected":
-            return self.save(req, "rejected")
+            return reject(result.get("evidence"))
         if result.get("status") != "accepted":
             return unknown
         proof = self.bridge.call("verify", dict(operation_id=req.operation_id), session=req.session)

@@ -40,7 +40,9 @@ def guard(step, rows):
     name = title(entity)
     if isinstance(step, Dock):
         station = by_id[a.station_id]
-        return seal(vessel, identity(station)), "Добавить стыковку", f"{name}\nК станции {title(station)}"
+        size = f" · {entity.ship_class}" if entity.ship_class else ""
+        return (seal(vessel, identity(station), entity.ship_class), "Добавить стыковку",
+                f"{name}{size}\nК станции {title(station)} · без резерва причала")
     if isinstance(step, Move):
         sector = next((getattr(v, "sector", None) for v in by_id.values()
                        if getattr(v, "sector_id", None) == a.sector_id and v.sector), None)

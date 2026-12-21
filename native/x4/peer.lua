@@ -31,7 +31,7 @@ end
 function C.GetAmountOfWareAvailable() return 3 end
 function C.GetAllFactionShips(buf) buf[0]=ship; return 1 end
 function GetFreeCargoAfterTradeOrders() return 10 end
-function GetWareExchangeTradeList() return {{ware="ore", id="77",amount=6,isselloffer=true}} end
+function GetWareExchangeTradeList() return {[77]={ware="ore", id="77",amount=6,isselloffer=true}} end
 function GetOrderParams(_,i) return {{value=queue[i].target}} end
 function SetOrderParam(_,i,n,_,target) if n==1 then queue[i].target=target end end
 function AddTradeToShipQueue() C.CreateOrder(ship,"Trade"); transfer=true end
@@ -113,6 +113,7 @@ local page=request("sample",{ships={ship},stations={station},token="t",directory
 assert(page.data.directory.items[1].key==ship)
 local ingredient=page.data.stations[3].inputs[1]
 assert(ingredient.quantity==12 and ingredient.available==3)
+local evidence
 local function run(key,action,args,delay,before)
     local actionargs={token="t",campaign="m123_456", operation_id="op",
         effect={effect="x4_"..action,subject=key,arguments=args}}
@@ -126,9 +127,35 @@ local function run(key,action,args,delay,before)
         assert(verify.ok,action)
         return verify.data.status
     end
+    evidence = response.data.evidence
     return response.data.status
 end
 local dock = {station_id=station}
+assert(page.data.control[1].docking[1].possible and not page.data.fleet[1].docking)
+assert(run(ship,"queue_dock",dock,nil,function() IsDockingPossible=function() return false end end)=="rejected")
+assert(evidence=="x4_dock_blocked" and #queue==1)
+IsDockingPossible=function() error("unknown") end
+assert(run(ship,"queue_dock",dock)=="rejected" and evidence=="x4_dock_unknown")
+IsDockingPossible=yes
+C.IsOrderSelectableFor=function() return false end
+assert(run(ship,"queue_dock",dock)=="rejected" and evidence=="x4_order_locked")
+C.IsOrderSelectableFor=yes
+C.GetPlayerOccupiedShipID=function() return ship end
+-- This test has no nearby radar data.
+GetContainedStations=function() return {} end
+C.GetContextByClass=zero
+assert(run(ship,"queue_dock",dock)=="rejected" and evidence=="x4_occupied")
+C.GetPlayerOccupiedShipID=zero
+assert(run(ship,"cancel_pending_order",{order_id="99"})=="rejected" and evidence=="x4_cancel_locked")
+assert(#queue==1 and queue[1].id=="99")
+local group=C.GetSubordinateGroupAssignment
+C.GetSubordinateGroupAssignment=function() return "defence" end
+local assign={commander_id=station,assignment="trade",group=1}
+assert(run(ship,"assign_commander",assign)=="rejected" and evidence=="x4_group")
+C.GetSubordinateGroupAssignment=group
+GetCommander=function(n) if n==station then return ship end end
+assert(run(ship,"assign_commander",assign)=="rejected" and evidence=="x4_chain")
+GetCommander=noop
 assert(run(ship,"queue_dock",dock)=="applied" and queue[1].id=="99" and queue[2].target==station)
 assert(run(ship,"cancel_pending_order",{order_id="101"})=="applied" and #queue==1)
 assert(run(ship,"queue_move",{sector_id="5"})=="applied")
@@ -147,9 +174,9 @@ assert(run(ship,"queue_transfer",{from_id=station,to_id=ship,ware_id="ore",quant
 assert(run(ship,"queue_transfer",{from_id=station,to_id=ship,ware_id="ore",quantity=2})=="rejected")
 local n=#queue
 paused=true
-assert(run(ship,"queue_dock",dock)=="rejected")
+assert(run(ship,"queue_dock",dock)=="rejected" and evidence=="x4_paused")
 paused=false
-assert(run(ship,"queue_dock",dock,1950)=="rejected")
+assert(run(ship,"queue_dock",dock,1950)=="rejected" and evidence=="x4_deadline")
 assert(run(ship,"queue_dock",dock,6000)=="closed")
 scripts.onUpdate()
 assert(#queue==n)

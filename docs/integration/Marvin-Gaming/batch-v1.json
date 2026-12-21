@@ -226,6 +226,34 @@
       "title": "Cargo",
       "type": "object"
     },
+    "DockCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "station_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "title": "Station Id",
+          "type": "string"
+        },
+        "possible": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "X4 IsDockingPossible for this pair. No berth reservation or cause.",
+          "title": "Possible"
+        }
+      },
+      "required": [
+        "station_id"
+      ],
+      "title": "DockCheck",
+      "type": "object"
+    },
     "Entity": {
       "additionalProperties": false,
       "properties": {
@@ -995,6 +1023,38 @@
           "maxItems": 8,
           "title": "Storage",
           "type": "array"
+        },
+        "docking": {
+          "items": {
+            "$ref": "#/$defs/DockCheck"
+          },
+          "maxItems": 2,
+          "title": "Docking",
+          "type": "array"
+        },
+        "dock_selectable": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dock Selectable"
+        },
+        "occupied": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Occupied"
         },
         "schema_id": {
           "const": "x4.ship.v1",

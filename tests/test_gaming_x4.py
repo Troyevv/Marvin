@@ -13,6 +13,8 @@ class Peer:
     session = "a" * 32
     writes = 0
     result = "applied"
+    possible = True
+    refusal = None
 
     def require_ready(self):
         pass
@@ -21,11 +23,15 @@ class Peer:
         assert self.session == session
         if op == "sample":
             ship = dict(schema_id="x4.ship.v1", name="Корабль", ship_id="18446744073709551614",
-                        owned=True, pilot=True)
+                        owned=True, pilot=True, code="KPK-189", ship_class="ship_l",
+                        dock_selectable=True, occupied=False, docking=[dict(station_id="2", possible=self.possible)],
+                        storage=[dict(transport="solid", capacity_m3=50, free_m3=20)])
             station = dict(schema_id="x4.station.v1", name="Штаб", station_id="2", owned=True)
             return dict(campaign="first", control=[ship, station], fleet=[ship], stations=[station], economy=[])
         if op == "action":
             self.writes += 1
+            if self.refusal:
+                return dict(status="rejected", evidence=self.refusal)
             if self.result == "lost":
                 raise TimeoutError
             return dict(status="accepted")
@@ -46,6 +52,22 @@ class X4Peer(unittest.TestCase):
             epoch=self.prod.epoch, session=self.peer.session, branch=self.peer.session, campaign="first",
             revision=1, effect=dict(effect="x4_queue_dock", subject="18446744073709551614",
                                     arguments=dict(station_id="2")))
+
+    def test_pair_changed_and_returned(self):
+        self.peer.possible = False
+        self.prod.observed = 0
+        self.assertEqual(self.prod.request("action", self.req).evidence, "x4_dock_blocked")
+        self.peer.possible = True
+        self.prod.observed = 0
+        self.req.operation_id = "d"*32
+        self.assertEqual(self.prod.request("action", self.req).evidence, "stale_target")
+        self.assertFalse(self.peer.writes)
+
+    def test_unknown_game_text_is_not_evidence(self):
+        self.peer.refusal = "unexpected_text"
+        self.assertEqual(self.prod.request("action", self.req).evidence, "x4_refused")
+        self.assertEqual(self.prod.request("action", self.req).status, "rejected")
+        self.assertEqual(self.peer.writes, 1)
 
     def test_receipt_survives_restart(self):
         self.assertEqual(self.prod.request("action", self.req).status, "applied")
@@ -304,6 +326,42 @@ class X4Gateway(WireHarness):
             while registry.health.get(sid) != "ready":
                 await asyncio.sleep(.05)
         return command, registry, selector
+
+    async def test_dock_preflight_and_signed_refusal(self):
+        import asyncio
+        game = Peer()
+        game.possible = False
+        _, registry, selector = await self.setup_peer(game, "x4_queue_dock")
+        async with self.connect() as peer:
+            async def prepare(key):
+                reply = await peer.call_tool("marvin_gaming_query_state", selector)
+                view = reply.structuredContent["data"]["origin"]["view_revision"]
+                return await peer.call_tool("marvin_gaming_prepare_action", dict(**selector, effect="x4_queue_dock",
+                    subject="18446744073709551614", arguments={"station_id":"2"}, idempotency_key=key,
+                    view_revision=view))
+            blocked = await prepare("blocked")
+            self.assertIn("x4_dock_blocked", blocked.content[0].text)
+            self.assertFalse(game.writes)
+            game.possible = True
+            game.refusal = "x4_order_locked"
+            async with asyncio.timeout(10):
+                while True:
+                    state = await peer.call_tool("marvin_gaming_query_state", selector)
+                    if '"possible":true' in state.content[0].text.replace(" ", ""):
+                        break
+                    await asyncio.sleep(.2)
+            result = await prepare("allowed")
+            plan = result.structuredContent["data"]
+            oid = plan["operation_id"]
+            self.assertIn("KPK-189", self.ops.get(oid).plan.steps[0].summary)
+            self.ops.decide(oid,plan["digest"],True)
+            self.jobs.wake.set()
+            async with asyncio.timeout(8):
+                while self.ops.get(oid).state in ("approved","running"):
+                    await asyncio.sleep(.05)
+            op = await peer.call_tool("marvin_gaming_get_action", dict(**selector, operation_id=oid))
+            self.assertEqual(op.structuredContent["data"]["error"], "x4_order_locked")
+            self.assertEqual(game.writes, 1)
 
     async def test_authorized_docking_and_scope(self):
         import asyncio
