@@ -475,7 +475,7 @@ ApplicationWindow {
                         objectName: "stopCommandSession"
                         variant: "danger"
                         glyph: "stop-circle"
-                        text: frame.width >= 900 ? "Отозвать доступ к командам" : "Отозвать"
+                        text: frame.width >= 900 ? "Отозвать доступ" : "Отозвать"
                         hint: "Остановить команды и отозвать автоматический доступ к снимкам"
                         onClicked: panel.stopCommandSession()
                     }

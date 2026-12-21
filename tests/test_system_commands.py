@@ -545,7 +545,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         from datetime import UTC, datetime
         from unittest.mock import AsyncMock, Mock
         from marvin.desktop.service import DesktopCapture
-        from test_desktop_capture import fixture
+        from marvin.desktop.contracts import Display, Inventory, Rect
 
         module = self.system.commands
         probe = self.gateway.probe
@@ -560,12 +560,16 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
 
         panel.call = Mock(side_effect=decide)
         desktop = probe.desktop = DesktopCapture(panel, probe.check)
-        desktop.inventory = AsyncMock(return_value=fixture())
+        # Portable System tests run independently of the Desktop test package.
+        box = Rect(x=0, y=0, width=640, height=480)
+        display = Display(display_id="a"*32, name="Test", primary=True, bounds=box, work_area=box,
+                          dpi=96, orientation_degrees=0, active_window_display=True, revision="b"*32)
+        desktop.inventory = AsyncMock(return_value=Inventory(displays=[display], windows=[]))
         frame = (b"synthetic pixels", [datetime.now(UTC)], {})
         desktop.acquire = AsyncMock(return_value=frame)
         self.gateway = create_server(probe, self.port, self.jobs, self.ops, self.registry)
         tool = "desktop_get_screenshot"
-        args = {"target": {"kind": "foreground_window"}}
+        args = {"target": {"kind": "primary"}}
 
         async def manual(peer):
             response = await peer.call_tool(tool, args, meta={"session_approved": True})
