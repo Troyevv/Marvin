@@ -122,10 +122,12 @@ def discard_stage(stage, hashes):
 
 
 class Deployment:
-    def __init__(self, profile):
+    def __init__(self, profile, *, testing=False):
         self.profile = profile
-        self.path = profile/"x4-install.json"
-        self.tx = profile/"x4-swap.json"
+        self.testing = testing
+        name = "x4-test" if testing else "x4"
+        self.path = profile/f"{name}-install.json"
+        self.tx = profile/f"{name}-swap.json"
 
     def read(self):
         return json.loads(self.path.read_text("utf8")) if self.path.exists() else {}
@@ -199,6 +201,8 @@ class Deployment:
             self.restore()
             return
         before = self.read()
+        if self.testing and (verb == "recover" or (self.profile/"x4-swap.json").exists()):
+            raise ValueError("x4_conflict")
         if before and Path(folder) != Path(before["root"]):
             raise ValueError("x4_conflict")
         with self.target(folder, before.get("identity")) as (root, ident), ExitStack() as cleanup:
@@ -252,6 +256,8 @@ class Deployment:
                     file.write(files[DLL])
                 after = dict(root=str(root), identity=ident, hashes=hashes, version=version,
                              wire=1, enabled=True, focus=before.get("focus", {}))
+                if self.testing and before.get("test_source"):
+                    after["test_source"] = before["test_source"]
                 if before:
                     after["previous"] = dict(folder=saved.name, hashes=before["hashes"],
                                              wire=before["wire"], version=before["version"], rekey=recovering)

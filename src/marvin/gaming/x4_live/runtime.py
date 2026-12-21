@@ -73,8 +73,16 @@ def focus(fields):
 class Manager:
     def __init__(self, service):
         self.service = service
-        self.deploy = Deployment(service.repo.directory)
-        self.testing = is_test_profile(self.deploy.profile)
+        self.testing = is_test_profile(service.repo.directory)
+        self.deploy = Deployment(service.repo.directory, testing=self.testing)
+        if self.testing:
+            # The launcher clones the database and sidecars, not the game files.
+            # Before the supervisor starts, expose only this test install's bindings.
+            # Leave copied Stable rows untouched, including their grants and history.
+            source = self.deploy.read().get("test_source")
+            for item in self.bindings():
+                if item.source != source:
+                    service.connections.items.pop(item.id)
         self.child = self.secret = self.pid = None
         self.checked = self.retry = 0
         self.status = ""
@@ -154,7 +162,8 @@ class Manager:
                 kinds = [kind for kind, stream in KINDS.items() if any(
                     i.target.stream == stream and i.permit.collect and i.permit.local for i in items)]
                 config = dict(root=str(root), pair=pair, secret=self.secret.hex(), diagnostics=True, directory=kinds,
-                              journal=str(self.deploy.profile/"x4-receipts.json"), focus=state["focus"],
+                              journal=str(self.deploy.profile/("x4-test-receipts.json" if self.testing else "x4-receipts.json")),
+                              focus=state["focus"],
                               allowed=self.allowed() if state["version"] == json.loads(
                                   (BUNDLE/"manifest.json").read_text("utf8"))["version"] else [])
                 self.child = subprocess.Popen([sys.executable, "-I", "-m", "marvin.gaming.x4_live.producer"],
@@ -269,8 +278,11 @@ class Manager:
             raise ValueError("invalid_argument")
         reg = self.service.connections
         if state and state["enabled"] and not self.bindings():
-            reg.configure(cmd.model_copy(update=dict(action="connect", game_id="x4", adapter="x4_live",
+            binding = reg.configure(cmd.model_copy(update=dict(action="connect", game_id="x4", adapter="x4_live",
                 folder=URL, producer="marvin_x4", streams=list(STREAMS))))
+            if self.testing:
+                state["test_source"] = binding["source_id"]
+                write_json(self.deploy.path, state)
         if not state and self.bindings():
             reg.configure(cmd.model_copy(update=dict(action="disconnect", source_id=self.bindings()[0].source)))
         self.checked = self.retry = 0

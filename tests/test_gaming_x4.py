@@ -272,6 +272,47 @@ class DeploymentCases(unittest.TestCase):
     def change(self, verb="install"):
         self.deployment.change(str(self.game), verb, lambda: None)
 
+    def test_cloned_profile_cannot_change_stable_install(self):
+        from unittest.mock import Mock, patch
+        from marvin.core.ipc import GamingRequest
+        from marvin.gaming.x4_live.runtime import Manager
+        self.change()
+        stable = self.deployment.read()
+        profile = self.deployment.profile
+        (profile/".pr-testing").touch()
+        host = Mock()
+        host.repo.directory = profile
+        items = host.connections.items = {"stable": Mock(adapter="x4_live", id="stable", source="stable"),
+                                          "other": Mock(adapter="other", id="other")}
+        manager = Manager(host)
+        self.assertTrue(manager.testing)
+        self.assertFalse(manager.bindings())
+        self.assertEqual(list(items), ["other"])
+        self.assertFalse(manager.deploy.read())
+        with self.assertRaisesRegex(ValueError, "x4_conflict"):
+            manager.deploy.change(self.game, "recover", lambda: None)
+        with self.assertRaisesRegex(ValueError, "x4_conflict"):
+            manager.deploy.change(self.game, "install", lambda: None)
+        second = self.game.parents[1]/"test"/"common"/"Тест X4"
+        second.mkdir(parents=True)
+        for name in ("X4.exe","lua51_64.dll"):
+            (second/name).touch()
+        (second.parents[1]/"appmanifest_392160.acf").write_bytes(
+            (self.game.parents[1]/"appmanifest_392160.acf").read_bytes())
+        cmd = GamingRequest(op="gaming", panel_token="1"*64, action="x4_install", game_id="x4", folder=str(second))
+        host.connections.configure.return_value = {"source_id":"new"}
+        with patch("marvin.gaming.x4_live.runtime.choices", return_value=[str(second)]):
+            manager.command(cmd)
+        items.update(stable=Mock(adapter="x4_live", id="stable", source="stable"),
+                     new=Mock(adapter="x4_live", id="new", source="new"))
+        manager = Manager(host)
+        self.assertEqual([i.source for i in manager.bindings()], ["new"])
+        manager.deploy.change(second, "install", lambda: None)
+        self.assertEqual(manager.deploy.read()["test_source"], "new")
+        manager.deploy.change(second, "remove", lambda: None)
+        self.assertEqual(self.deployment.read(), stable)
+        self.deployment.verify(self.game, stable)
+
     def test_explicit_recovery_rotates_pair_even_on_rollback(self):
         self.change()
         old = self.deployment.read()
