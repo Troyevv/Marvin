@@ -58,7 +58,7 @@ ColumnLayout {
         Layout.fillWidth:true
         SectionTitle { Layout.fillWidth:true;title:"Рабочий стол";glyph:"desktop-focus";ink:Theme.moduleStyle("desktop").ink }
         GrantRow { Layout.fillWidth:true;grantName:"desktop_metadata" }
-        GrantRow { Layout.fillWidth:true;grantName:"desktop_capture";description:"Каждый кадр и его получатель требуют отдельного согласия." }
+        GrantRow { Layout.fillWidth:true;grantName:"desktop_capture";description:"Снимки требуют подтверждения, кроме запросов через личный туннель с активной автономной сессией." }
     }
     GridLayout {
         Layout.fillWidth: true
@@ -100,7 +100,7 @@ ColumnLayout {
             GrantRow {
                 Layout.fillWidth: true
                 grantName: "operations"
-                description: "Для обычных команд в окне подтверждения можно выбрать срок сессии от 10 минут до 2 часов."
+                description: "Сессия от 10 минут до 2 часов охватывает обычные команды и разрешённые снимки экрана."
             }
             GrantRow {
                 Layout.fillWidth: true

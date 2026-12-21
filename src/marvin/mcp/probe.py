@@ -173,7 +173,7 @@ def create_server(
         "and report the verified result. Never ask the user to find IDs, run commands "
         "or launch a helper. Sensitive reads need their own local consent. To show requested text locally, "
         "call marvin_show_message and check its delivery receipt."
-        + (" Marvin automatically applies local command sessions on the approved Windows tunnel."
+        + (" Local sessions cover ordinary commands and permitted screenshots on the approved Windows tunnel."
            " For a progressive local response, use marvin_update_message: create revision 1, then "
            "append or replace blocks with successive revisions under the same message_id, and finish, "
            "cancel or report an error. Read marvin_get_stream_status to resume. Each update is an explicit tool call."
@@ -384,6 +384,7 @@ def create_server(
         register_dot(mcp, dot, requests, probe)
     mcp.dot = dot
     mcp.requests = requests
+    mcp.commands = operations.providers.get("windows_command") if operations is not None else None
     if registry is None and getattr(probe, "desktop", None) is not None:
         from .desktop_tools import register as register_desktop
 

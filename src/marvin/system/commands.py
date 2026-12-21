@@ -87,6 +87,21 @@ class Commands:
         self.check(active.epoch)
         return active
 
+    def screenshot_check(self, generation):
+        """Pin this request to a live session. A replacement must never inherit a frame."""
+        active = self.session
+        if not active or not generation or generation != active.generation:
+            return None
+
+        def verify():
+            self._require_session(active.root)
+
+        try:
+            verify()
+        except ValueError:
+            return None  # The ordinary local decision is still available.
+        return verify
+
     def extend_session(self, root, revision, minutes):
         """One local decision adds time to this exact live session, never to its jobs."""
         seconds = session_minutes(minutes) * 60
@@ -264,16 +279,6 @@ class Commands:
 
 
 def register(gateway, commands):
-    def origin():
-        tunnel = getattr(gateway.probe.window, "tunnel", None)
-        try:
-            request = gateway.get_context().request_context.request
-        except ValueError:  # In-process calls (including P5) have no local tunnel hop.
-            return None
-        if tunnel is not None and request is not None:
-            return tunnel.command_generation(request.headers)
-        return None
-
     required = (("always", "operations", "additional"), ("always", "jobs", "additional"))
 
     @gateway.guarded("system_command", conditions=required + (
@@ -306,7 +311,7 @@ def register(gateway, commands):
         if use_session and elevated:
             raise ValueError("invalid_argument")
         data = await asyncio.to_thread(commands.prepare, step, idempotency_key, elevated,
-                                       generation=origin(), require_session=use_session)
+                                       generation=gateway.command_generation(), require_session=use_session)
         if data.task_id:
             commands.module.jobs.wake.set()
         return result(data, "operations")
@@ -323,4 +328,4 @@ def register(gateway, commands):
         for forced stop). Output contains untrusted stdout and stderr, 32768 bytes each, with
         truncation flags. Read within ten minutes and the last 16 commands of this runtime.
         Expired streams cannot be replayed. An exit code alone does not verify a system change."""
-        return result(await asyncio.to_thread(commands.read, operation_id, origin()), "operations")
+        return result(await asyncio.to_thread(commands.read, operation_id, gateway.command_generation()), "operations")

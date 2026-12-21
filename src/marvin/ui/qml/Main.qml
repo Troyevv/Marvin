@@ -455,8 +455,8 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         strong: true
                         color: Theme.amber
-                        text: (frame.width >= 900 ? "Автономная сессия · " + (commandBar.session.code || "") :
-                               "Команды") + " · " + commandBar.remaining
+                        text: (frame.width >= 960 ? "Команды и снимки · " + (commandBar.session.code || "") :
+                               (frame.width >= 560 ? "Команды и снимки" : "Сессия")) + " · " + commandBar.remaining
                     }
                     MarvinButton {
                         objectName: "commandSessionHistory"
@@ -476,7 +476,7 @@ ApplicationWindow {
                         variant: "danger"
                         glyph: "stop-circle"
                         text: frame.width >= 900 ? "Отозвать доступ к командам" : "Отозвать"
-                        hint: "Остановить команды и отозвать допуск для этого туннеля"
+                        hint: "Остановить команды и отозвать автоматический доступ к снимкам"
                         onClicked: panel.stopCommandSession()
                     }
                 }
@@ -490,7 +490,7 @@ ApplicationWindow {
                     spacing: 8
                     Txt {
                         Layout.fillWidth: true
-                        text: "Для всех пользователей туннеля"
+                        text: frame.width >= 820 ? "Команды и снимки для всех приложений и чатов туннеля" : "Команды и снимки"
                         color: Theme.muted
                         size: 14
                     }

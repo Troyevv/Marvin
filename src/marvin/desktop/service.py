@@ -25,7 +25,7 @@ class DesktopCapture:
         )
         return state
 
-    async def acquire(self, bound, epoch, deadline):
+    async def acquire(self, bound, epoch, deadline, session_check=None):
         context = multiprocessing.get_context("spawn")
         rx, tx = context.Pipe(duplex=False)
         child = context.Process(
@@ -38,6 +38,8 @@ class DesktopCapture:
             tx.close()
             while not rx.poll():
                 self.check("desktop_capture", epoch)
+                if session_check is not None:
+                    session_check()
                 if time.monotonic() >= deadline:
                     raise ValueError("timeout")
                 await asyncio.sleep(0.025)
@@ -57,7 +59,7 @@ class DesktopCapture:
                 child.close()
             rx.close()
 
-    async def deliver(self, target, recipient: VisionRecipient, *, progress=None, local_turn=None):
+    async def deliver(self, target, recipient: VisionRecipient, *, progress=None, local_turn=None, session_check=None):
         def stage(name):
             self.phase = name
             if progress is not None:
@@ -70,6 +72,8 @@ class DesktopCapture:
             start = time.monotonic()
             deadline = local_turn.deadline if local_turn is not None else start + 38
             destination = recipient.destination
+            if session_check is not None and (local_turn is not None or destination.route != "mcp_reply"):
+                raise ValueError("permission_denied")
             entry = {
                 "requested_at": now(),
                 "route": destination.route,
@@ -79,6 +83,8 @@ class DesktopCapture:
 
             def recheck():
                 self.check("desktop_capture", epoch)
+                if session_check is not None:
+                    session_check()
                 recipient.require_available()
                 if recipient.destination != destination:
                     raise ValueError("permission_denied")
@@ -100,7 +106,9 @@ class DesktopCapture:
                     # Only the authenticated panel can mint this single-use decision.
                     allowed = local_turn.consume(bound, recipient, destination, epoch)
                 else:
-                    stage("consent")
+                    # The local panel still enforces the selected source and capture protection.
+                    if session_check is None:
+                        stage("consent")
                     recheck()
                     allowed = await asyncio.to_thread(
                         self.panel.call,
@@ -111,6 +119,7 @@ class DesktopCapture:
                             "geometry": geometry,
                             "recipient": destination.label,
                             "source_id": bound.source_id,
+                            "session_approved": session_check is not None,
                         },
                     )
                 approved_at = time.monotonic()
@@ -120,8 +129,9 @@ class DesktopCapture:
                 recheck()
                 if local_turn is None:
                     verify(bound, await self.inventory(bool(bound.window)))
+                recheck()
                 png, stamps, metrics = await self.acquire(
-                    bound, epoch, min(deadline, time.monotonic() + 8)
+                    bound, epoch, min(deadline, time.monotonic() + 8), session_check
                 )
                 recheck()
                 verify(bound, await self.inventory(bool(bound.window)))

@@ -523,6 +523,77 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                             while self.ops.get(data["operation_id"]).state in ("approved", "running"):
                                 await asyncio.sleep(.02)
 
+    async def test_session_screenshots_over_http(self):
+        import base64
+        from datetime import UTC, datetime
+        from unittest.mock import AsyncMock, Mock
+        from marvin.desktop.service import DesktopCapture
+        from test_desktop_capture import fixture
+
+        module = self.system.commands
+        probe = self.gateway.probe
+        panel = probe.window
+        self.access.set_grant("desktop_capture", True)
+        decisions = []
+
+        def decide(grant, epoch, payload):
+            self.assertEqual(grant, "desktop_capture")
+            decisions.append(payload["session_approved"])
+            return payload["session_approved"]  # Decline every manual prompt.
+
+        panel.call = Mock(side_effect=decide)
+        desktop = probe.desktop = DesktopCapture(panel, probe.check)
+        desktop.inventory = AsyncMock(return_value=fixture())
+        frame = (b"synthetic pixels", [datetime.now(UTC)], {})
+        desktop.acquire = AsyncMock(return_value=frame)
+        self.gateway = create_server(probe, self.port, self.jobs, self.ops, self.registry)
+        tool = "desktop_get_screenshot"
+        args = {"target": {"kind": "foreground_window"}}
+
+        async def manual(peer):
+            response = await peer.call_tool(tool, args, meta={"session_approved": True})
+            self.assertTrue(response.isError)
+            self.assertFalse(any(c.type == "image" for c in response.content))
+            self.assertFalse(decisions[-1])
+
+        with patch.object(command_windows, "run", return_value=CommandOutput(status="exited", exit_code=0)):
+            async with self.client() as client, self.connection({}) as other:
+                await manual(client)
+                for mode in ("expire", "stop", "during"):
+                    first = await client.call_tool("system_prepare_command", dict(self.args, idempotency_key=mode))
+                    root = first.structuredContent["data"]["operation_id"]
+                    self.ops.decide(root, self.ops.get(root).digest, True, start_session=True)
+                    old = module.session
+                    await manual(other)
+                    spoof = await other.call_tool(tool, dict(args, session_approved=True))
+                    self.assertEqual(spoof.structuredContent["code"], "invalid_argument")
+                    self.assertTrue((await client.call_tool("desktop_list_windows", {})).isError)
+                    self.access.set_grant("desktop_capture", False)
+                    self.assertTrue((await client.call_tool(tool, args)).isError)
+                    self.access.set_grant("desktop_capture", True)
+                    module.extend_session(root, 0, 30)
+                    with patch("marvin.system.commands.time", wraps=time) as clock:
+                        clock.monotonic.return_value = old.deadline
+                        response = await client.call_tool(tool, dict(args, response_format="with_metadata"))
+                        self.assertFalse(response.isError, response.structuredContent)
+                        self.assertTrue(decisions[-1])
+                        self.assertEqual(base64.b64decode(response.content[-1].data), frame[0])
+                        if mode == "expire":
+                            clock.monotonic.return_value = module.session.deadline
+                        elif mode == "stop":
+                            module.stop_session()
+                        else:
+                            async def revoke(*args):
+                                module.stop_session()
+                                return frame
+                            desktop.acquire.side_effect = revoke
+                            result = await client.call_tool(tool, args)
+                            self.assertTrue(result.isError)
+                            self.assertFalse(any(c.type == "image" for c in result.content))
+                            self.assertNotIn("metadata", desktop.recent[0])
+                        await manual(client)
+                        self.assertFalse(module.session_state())
+
     async def test_local_durations_and_expiry(self):
         module = self.system.commands
         step = CommandStep(**{k: v for k, v in self.args.items() if k != "idempotency_key"})

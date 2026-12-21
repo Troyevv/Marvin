@@ -89,7 +89,9 @@ def register(mcp, desktop):
     ) -> CallToolResult:
         """Capture one approved Windows target in physical pixels. Use a listed ID or selector.
         Render the image block to inspect it. If pixels are unavailable, report that limitation.
-        Ordinary requests require local approval. Only for a game_assistant invitation, copy
+        Requires desktop_capture and the local target policy. The same personal tunnel
+        may use an active locally approved command and screenshot session. Otherwise
+        each capture needs local approval. Only for a game_assistant invitation, copy
         request_id, device_id and reply_token into dot_request, use the exact window target
         and with_metadata. Requires desktop_capture and dot_events. Redeems one existing PNG
         and data.game_assistant (history and game metadata). When helpful, independently call
@@ -105,7 +107,11 @@ def register(mcp, desktop):
             reply = await MCPRecipient(response_format, game).deliver(game.take(), game.verify_frame)
             before_publication(game.publish, delivered=game.transferred)
             return reply
-        return await desktop.deliver(target, MCPRecipient(response_format))
+        check = mcp.commands.screenshot_check(mcp.command_generation()) if mcp.commands else None
+        if check is None:
+            return await desktop.deliver(target, MCPRecipient(response_format))
+        before_publication(check)
+        return await desktop.deliver(target, MCPRecipient(response_format), session_check=check)
 
     @mcp.guarded("desktop_metadata", annotations=READ)
     async def desktop_get_snapshot_metadata(snapshot_id: Id) -> Result[Snapshot]:

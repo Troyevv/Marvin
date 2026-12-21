@@ -1926,6 +1926,11 @@ class RuntimePanel(QObject):
                         raise ValueError("permission_denied")
                     if not protect_consent(int(self.consent.winId())):
                         raise ValueError("unsupported")
+                    # Private runtime-to-panel payload, never an MCP argument.
+                    if details.get("session_approved") is True:
+                        self.check_consent(req)
+                        self.reply_capture(req)
+                        return
                 else:
                     self.fixture.setProperty("desktopMode", False)
                     recipient = (req.payload or {}).get("recipient")
