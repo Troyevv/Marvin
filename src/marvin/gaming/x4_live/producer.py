@@ -16,7 +16,7 @@ from ..protocol.adapters import ADAPTERS
 from ..protocol.collect import Hello, REQUESTS, batch_from
 from ..protocol.domain import Event
 from ..protocol.x4 import STREAMS, Transfer
-from .guard import guard
+from ..protocol.x4_guard import guard
 from .bridge import GameBridge
 
 

@@ -432,3 +432,53 @@ class Picker(unittest.TestCase):
         (apps/"appmanifest_11.acf").write_bytes(b"\xff")
         with patch("marvin.gaming.discovery.libraries",return_value=[library]):
             self.assertEqual(choices({}), [str((apps/"common/X4 Foundations").resolve())])
+
+
+class Overview(WireHarness):
+    runtime_jobs = True
+
+    async def test_store_to_owner_and_revocation(self):
+        from unittest.mock import Mock, patch
+        from marvin.core.ipc import GamingRequest
+        from marvin.core.models import now
+        from marvin.gaming.protocol.stream import ingest
+        from marvin.gaming.protocol.x4 import STREAMS
+        from marvin.gaming.x4_live.overview import overview
+        await self.registry.change("gaming", True)
+        self.addAsyncCleanup(self.registry.change, "gaming", False)
+        self.access.configure({"gaming_read", "operations", "jobs"})
+        module = self.registry.modules["gaming"]
+        manager = module.x4
+        reg = module.connections
+        cmd = GamingRequest(op="gaming", panel_token="1"*64, action="connect", game_id="x4",
+                            adapter="x4_live", producer="marvin_x4", streams=list(STREAMS),
+                            folder="http://127.0.0.1:48766")
+        reg.configure(cmd)
+        game = Headquarters()
+        game.status = lambda: dict(connected=True, ticking=True, savegame_loaded=True)
+        producer = Producer(game, module.repo.directory/"receipts", {}, [])
+        producer.send = manager.directory.accept
+        producer.sample()
+        for item in manager.bindings():
+            ingest(reg, item, reg.authorize(item, "collect"), producer.feeds[item.target.stream].last)
+            reg.health[item.id] = "ready"
+            reg.confirmed[item.id] = now()
+        read = cmd.model_copy(update=dict(action="read", condition={"picker":"ships"}))
+        state = dict(enabled=True, version="1.1.0", root="demo")
+        with (patch.object(manager, "child", Mock(poll=lambda:None)), patch.object(manager, "pid", 123),
+              patch("marvin.gaming.x4_live.overview.build_id", return_value="27093066")):
+            data = overview(manager, state, read)
+            self.assertTrue(data["live"])
+            self.assertEqual(data["selected"]["ships"], ["18446744073709551614"])
+            self.assertIn("KBM-359", data["stations"][0]["detail"])
+            self.assertTrue(data["changes"])
+            manager.directory.updated -= 6
+            offline = overview(manager, state, read)
+            self.assertFalse(offline["live"])
+            self.assertFalse(offline["directory"])
+            self.assertTrue(offline["ships"])
+            reg.configure(cmd.model_copy(update=dict(action="x4_access", source_id=data["source"],
+                                                     right="local", enabled=False)))
+            revoked = overview(manager, state, read)
+            for key in ("ships", "stations", "history", "selected", "directory", "changes"):
+                self.assertFalse(revoked[key], key)

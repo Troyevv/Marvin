@@ -117,7 +117,7 @@ class Actions:
         point = current(registry, item)
         step = decode(plan.steps[0])
         if item.adapter == "x4_live" and plan.steps[0].precondition:
-            from ..x4_live.guard import control
+            from .x4_guard import control
             if not point or registry.freshness(item, point)[1]:
                 raise ValueError("x4_disconnected")
             if point.world() != (plan.campaign, plan.branch, plan.session) or point.stream_epoch != plan.stream_epoch:
@@ -156,7 +156,7 @@ class Actions:
                     raise ValueError("stale_target")
                 intent = step
                 if item.adapter == "x4_live":
-                    from ..x4_live.guard import control
+                    from .x4_guard import control
                     point, (proof, caption, summary) = control(reg, item, typed)
                     if point.view_revision != query.view_revision or step.effect not in origin(reg, item, point).actions:
                         raise ValueError("stale_target")

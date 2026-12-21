@@ -41,10 +41,11 @@ ColumnLayout {
         property bool granted
         signal change(bool value)
         Layout.fillWidth:true; titleSize:14; descriptionSize:12
-        Switcher { label:row.title; checked:row.granted; enabled:center.ready
+        Switcher { objectName:row.objectName ? row.objectName+"-switch" : ""; label:row.title; checked:row.granted; enabled:center.ready
             onClicked:{ row.change(checked); checked = Qt.binding(() => row.granted) } }
     }
     Box {
+        visible:!host.pickKind || !center.info.live
         GridLayout {
             Layout.fillWidth:true; columns:host.narrow ? 1 : 2
             ColumnLayout {
@@ -102,7 +103,7 @@ ColumnLayout {
             Note { visible:!!center.info.testing; text:"PR Testing   ·   Удалите мод до выхода из тестового профиля." }
         }
         ColumnLayout {
-            Layout.fillWidth:true; visible:center.installed && (center.settings || !center.info.live) && !center.setup
+            Layout.fillWidth:true; visible:center.installed && !center.info.live && !center.setup
             Heading { text:"Настройки X4" }
             Note { text:"1. Включите Marvin Gaming в расширениях. Для DLL отключите Protected UI Mode только если доверяете всем модам." }
             Note { text:"2. Перезапустите X4 и загрузите копию сохранения. Если после Alt+Tab данные устарели, вернитесь в игру и проверьте паузу." }
@@ -116,6 +117,7 @@ ColumnLayout {
             model:center.access
             AccessRow {
                 required property var modelData
+                objectName:"x4Access-"+modelData[0]
                 readonly property int count:center.info.rights?.[modelData[0]] || 0
                 title:modelData[1]
                 granted:count > 0 && count === center.info.sources?.length
@@ -163,6 +165,8 @@ ColumnLayout {
         Disclosure {
             Layout.fillWidth:true; title:"Диагностика и обслуживание"
             Note { text:center.info.status || "" }
+            Note { visible:!!center.info.live
+                text:"Для загрузки DLL нужен выключенный Protected UI Mode. Эта настройка влияет на все моды. Если после Alt+Tab данные устарели, вернитесь в X4 и проверьте паузу." }
             Note { text:"Игра · " + (center.info.link?.connected ? "есть связь" : "нет связи") +
                         "    /    Обновления · " + (center.info.link?.ticking ? "идут" : "нет") +
                         "    /    Последний сигнал · " + (center.info.link?.seconds_since_heartbeat ?? "—") + " с" }
@@ -256,7 +260,7 @@ ColumnLayout {
         }
         GridLayout {
             Layout.fillWidth:true; columns:host.narrow ? 1 : 2
-            Note { text:host.pickKind ? "Наблюдение   ·   до двух кораблей и двух станций. Первый корабль используется для торговли." :
+            Note { text:host.pickKind ? "До двух кораблей и двух станций. Первый корабль используется для торговли. При смене сеанса планы без подтверждения потеряют силу." :
                          !center.info.live ? "Последний снимок. Данные могут быть устаревшими." :
                          center.empire.incomplete ? "Выборка неполная. Приказы заблокированы." :
                          "Подробности только по выбранным объектам." }
@@ -271,13 +275,16 @@ ColumnLayout {
             text:"Вернуть автоматический выбор"; variant:"link"; onClicked:host.issue("x4_focus",{condition:{}}) }
         ColumnLayout {
             Layout.fillWidth:true; visible:!!host.pickKind; spacing:9
-            Note { text:"Корабли    ·    " + center.selection("ships") + "\nСтанции    ·    " + center.selection("stations") +
+            GridLayout {
+                Layout.fillWidth:true; columns:host.narrow ? 1 : 2
+                Note { text:"Корабли    ·    " + center.selection("ships") + "\nСтанции    ·    " + center.selection("stations") +
                         "\nМодуль    ·    " + center.selection("module") + "      Товар    ·    " + center.selection("ware") }
-            Action { objectName:"x4Apply"; text:"Применить выбор"; variant:"primary"
+                Action { objectName:"x4Apply"; text:"Применить выбор"; variant:"primary"
                 enabled:center.ready && !!center.editingSession && center.directory.session === center.editingSession
                 onClicked:host.issue("x4_focus",{snapshot_id:center.editingSession,condition:{
                     ships:center.draft.ships.join(","), stations:center.draft.stations.join(","),
                     module:center.draft.module,ware:center.draft.ware}}) }
+            }
             Note { visible:!!center.editingSession && center.directory.session !== center.editingSession
                 text:"Проверьте связь и откройте выбор заново, если сменился сеанс."; color:Theme.amber }
             Tabs {

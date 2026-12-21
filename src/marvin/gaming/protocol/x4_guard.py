@@ -1,6 +1,6 @@
 """One projection per immutable X4 intent, shared by Operations and the local producer."""
 from marvin.core.operations import canonical, sha
-from ..protocol.x4 import Assign, Cancel, Dock, Move, SetPause, SetRule, Trade, Transfer, validate_effect
+from .x4 import Assign, Cancel, Dock, Move, SetPause, SetRule, Trade, Transfer, validate_effect
 
 
 def guard(step, rows):
@@ -74,8 +74,8 @@ def guard(step, rows):
 
 
 def control(registry, item, step):
-    from ..protocol.domain import RECORD
-    from ..protocol.stream import checkpoint
+    from .domain import RECORD
+    from .stream import checkpoint
 
     def read(db):
         point = checkpoint(db, item)

@@ -7,7 +7,7 @@ import tempfile
 import time
 from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QTimer, Qt, QObject
 from PySide6.QtQml import QQmlExpression, qmlContext
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -78,6 +78,19 @@ def capture(directory, profile):
                 if found is not None:
                     return found
 
+        def click(item):
+            # Hosted Windows may constrain the desktop to 1024x768. Bring the
+            # whole target into the visible page above the fixed footer.
+            assert item.isVisible() and item.isEnabled(), item.objectName()
+            scroll = window.findChild(QObject, "pageScroll")
+            pos = item.mapToItem(scroll, item.boundingRect().center())
+            if not 24 < pos.y() < scroll.height()-24:
+                offset = scroll.property("contentY") + pos.y() - scroll.height()/2
+                scroll.setProperty("contentY", min(max(0,offset),max(0,scroll.property("contentHeight")-scroll.height())))
+                QTest.qWait(70)
+            point = item.mapToScene(item.boundingRect().center()).toPoint()
+            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, point)
+
         def frame(name, win):
             QTest.qWait(150)
             assert win.isVisible() and win.grabWindow().save(str(directory / (theme+"-"+name+".png")))
@@ -90,12 +103,11 @@ def capture(directory, profile):
         for theme in ("marvin","covas"):
             panel.preference("assistant", theme)
             window.requestActivate()
-            window.resize(1152,870)
+            window.resize(1032,780)
             evaluate("mainLoader.item.switchTab(0)")
             frame("overview",window)
             observe = visual(window.contentItem(), "x4Observe")
-            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier,
-                             observe.mapToScene(observe.boundingRect().center()).toPoint())
+            click(observe)
             QTest.qWait(100)
             search = visual(window.contentItem(), "x4Search")
             assert search.isVisible()
@@ -107,15 +119,25 @@ def capture(directory, profile):
             QTest.qWait(100)
             assert sent[-1]["search"].lower()=="r", (sent[-1],search.property("text"))
             slot = visual(window.contentItem(), "x4Slot-7-1")
-            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, slot.mapToScene(slot.boundingRect().center()).toPoint())
+            click(slot)
             frame("picker",window)
             apply = visual(window.contentItem(), "x4Apply")
             assert apply.isEnabled()
-            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, apply.mapToScene(apply.boundingRect().center()).toPoint())
+            click(apply)
             assert sent[-1]["condition"]["ships"] == "1,7", sent[-1]
             QTest.qWait(100)
             evaluate("mainLoader.item.switchTab(2)")
             frame("access",window)
+            click(visual(window.contentItem(), "x4Access-external-switch"))
+            assert sent[-1]["action"] == "x4_access" and not sent[-1]["enabled"], sent[-1]
+            QTest.qWait(100)
+            current = info.copy()
+            info.update(live=False, enabled=False, source="", root="", observed=None, paths=[current["root"]],
+                        headline="Требуется установка", hint="Закройте игру перед установкой. Используйте копию сохранения.")
+            evaluate("mainLoader.item.refresh()")
+            frame("install",window)
+            info.clear()
+            info.update(current)
             step = dict(effect="x4_set_production_paused", caption="Приостановить производство",
                         summary="Штаб-квартира · KBM-359 · Край еретиков\nЭнергоэлементы · № 2 · только этот модуль")
             plan = dict(action="gaming_action",game="x4",operation_id="a"*32,expires=int(time.time())+300,

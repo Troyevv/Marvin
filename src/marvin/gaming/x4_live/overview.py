@@ -133,8 +133,8 @@ def overview(manager, state, cmd):
                 continue
             records.extend(json.loads(row[0])["data"] for row in db.execute(
                 "SELECT body FROM live_state WHERE source=? ORDER BY subject LIMIT 128", (i.id,)))
-        return session, records, sources
-    session, rows, sources = service.store.run(read)
+        return session, records, sources, points
+    session, rows, sources, points = service.store.run(read)
     active = state.get("enabled") and manager.child and manager.child.poll() is None
     live = bool(active and session and session.session == meta.get("session") and
                 session.stream_epoch == meta.get("epoch") and link.get("ticking") and link.get("connected") and
