@@ -265,7 +265,8 @@ class FlightState:
         if incoming_scope == previous_scope and snapshot.get("data_revision", 0) < self.snapshot.get("data_revision", 0):
             return
         if (incoming_scope == previous_scope and snapshot.get("active")
-                and snapshot.get("plan_revision", 0) < self.snapshot.get("plan_revision", 0)):
+                and "plan_revision" in snapshot
+                and snapshot["plan_revision"] < self.snapshot.get("plan_revision", 0)):
             return
         if (reset or not snapshot.get("active") or snapshot.get("system") != self.snapshot.get("system")
                 or snapshot.get("context") != self.snapshot.get("context")

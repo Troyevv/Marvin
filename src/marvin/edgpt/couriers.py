@@ -84,7 +84,7 @@ class CourierReview:
         result = []
         for key, in rows:
             data = self.mission(key)
-            if courier(data) and len(key) <= 64:
+            if key in self.fresh and courier(data) and len(key) <= 64:
                 target = review_target(data)
                 result.append(dict(key=key, stop=self.stop(target),
                                    verified=self.check(Step(key, "courier", target)).status == "pending",
@@ -221,7 +221,7 @@ class CourierReview:
         order = {step.key: i for i, step in enumerate(previous)} if operation == "revise" else {}
         for key in sorted(keys, key=lambda k: (order.get(k, 24), k)):
             data = self.mission(key)
-            if not courier(data) or data.get("status") not in ("active", "complete"):
+            if key not in self.fresh or not courier(data) or data.get("status") not in ("active", "complete"):
                 raise ValueError("conflict")
             target = review_target(data)
             target["stop"] = self.stop(target)

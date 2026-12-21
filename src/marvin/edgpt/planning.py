@@ -254,7 +254,7 @@ def command(module, cmd, authorize, clock=None, provider=None):
             steps = steps_of(plan)
         rows = evaluate(steps, review.rules)
         materials = getattr(review, "materials", [])
-        focus = engineering.ledger and engineering.ledger.focus if op == "start" else None
+        focus = engineering.ledger.focus if op == "start" and engineering.ledger else None
         digest = signature([flight["context"], flight["system_address"], flight["docked_market"],
                             session["ship"], flight["vehicle"], current, op, cmd.pinned, rows,
                             materials, obstacle, focus])

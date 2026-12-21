@@ -27,6 +27,8 @@ ColumnLayout {
     property bool explain:false
     property bool reasons:false
     property bool instant:false
+    readonly property bool wide:width>=1050 && height>=490
+    readonly property bool attention:!!next?.obstacle || next?.status==="blocked" || next?.status==="check"
     property string feedback:""
     readonly property bool history:tab==="history"
     readonly property bool opportunities:tab==="options" && !preview
@@ -188,7 +190,7 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth:true
-        Txt {text:root.assistant?"Помощник":"Курьерские задания";strong:true;size:22;color:FlightTheme.paper;Layout.fillWidth:true}
+        Txt {text:root.assistant?"Помощник":"Курьерские задания";strong:true;size:root.wide?32:22;color:FlightTheme.paper;Layout.fillWidth:true}
         Txt {
             Layout.maximumWidth:root.width*.45;maximumLineCount:2;elide:Text.ElideRight
             text:[root.flight.system,root.plan.ship].filter(Boolean).join("   ·   ");color:FlightTheme.bright
@@ -227,18 +229,22 @@ ColumnLayout {
                     target:root
                     function onTabChanged(){detailsView.contentY=0}
                     function onPreviewChanged(){detailsView.contentY=0}
+                    function onReasonsChanged(){if(root.reasons)Qt.callLater(detailsView.showEnd)}
+                    function onExplainChanged(){if(root.explain)Qt.callLater(detailsView.showEnd)}
                 }
+                function showEnd(){contentY=Math.max(0,contentHeight-height)}
                 contentWidth:width;contentHeight:summary.implicitHeight
                 ScrollBar.vertical:ScrollBar {}
                 ColumnLayout {
                     id:summary;width:parent.width-10;spacing:root.width<990?7:13
+                    Item {visible:root.running && root.wide;Layout.preferredHeight:12}
                     Txt {
                         Layout.fillWidth:true;size:14;color:FlightTheme.ink;strong:true
                         text:root.history?"ИСТОРИЯ  /  ПАУЗА":root.preview?"ПРОВЕРКА  /  "+(root.verbs[root.operation]||"Проверка"):
                             root.opportunities?"ЛОКАЛЬНЫЕ ВОЗМОЖНОСТИ":root.active?"ТЕКУЩЕЕ ДЕЙСТВИЕ":root.stages[root.plan.status]||""
                     }
                     Txt {
-                        objectName:"planAction";Layout.fillWidth:true;strong:true;size:root.width<990?24:32;color:FlightTheme.paper
+                        objectName:"planAction";Layout.fillWidth:true;strong:true;size:root.width<990?24:root.wide?36:30;color:FlightTheme.paper
                         text:root.history?"Решения и подтверждения":root.preview?
                             (root.operation==="revise"?"Что меняется":root.technical && root.operation==="start"?(root.rows[0]?.target.title||"Инженерия"):(root.verbs[root.operation]||"Проверка")):
                             root.opportunities?(root.active?"План уже выполняется":"Выберите цель"):
@@ -247,9 +253,19 @@ ColumnLayout {
                     }
                     Txt {
                         visible:root.running || root.history || root.paused && !root.editing
-                        text:root.history?"Время решений указано по UTC. Зачёт игровых этапов выполняется по журналу.":
+                        text:root.history?"Решения игрока и игровые факты показаны отдельно. Время указано по UTC.":
                              "Цель  ·  "+(root.plan.title||"")
                         Layout.fillWidth:true;color:FlightTheme.bright
+                    }
+                    Repeater {
+                        model:root.history ? root.rows.filter(r=>r.status==="done") : []
+                        Txt {
+                            required property var modelData
+                            Layout.fillWidth:true;color:FlightTheme.good
+                            text:"✓  "+(modelData.kind==="courier"?
+                                root.port(modelData.target)+" · № "+modelData.key+" · "+root.stamp(modelData.evidence):
+                                modelData.target.name+" · "+modelData.reason)
+                        }
                     }
                     Txt {
                         visible:root.opportunities;Layout.fillWidth:true;color:FlightTheme.bright
@@ -316,7 +332,7 @@ ColumnLayout {
                         Rectangle {Layout.fillWidth:true;height:1;color:FlightTheme.edge}
                     }
                     Txt {
-                        visible:!root.history && !root.opportunities && !!root.next && root.next.kind!=="acquire_materials" && (!root.editing || !!root.preview) && (root.plan.status!=="cancelled" || !!root.preview)
+                        visible:!(root.running && root.wide) && !root.history && !root.opportunities && !!root.next && root.next.kind!=="acquire_materials" && (!root.editing || !!root.preview) && (root.plan.status!=="cancelled" || !!root.preview)
                         Layout.fillWidth:true;strong:true;size:21;color:FlightTheme.paper
                         text:root.next?(root.technical?root.next.target.name:root.port(root.next.target)):""
                     }
@@ -324,13 +340,36 @@ ColumnLayout {
                         visible:!root.history && !root.opportunities && !!root.next && (!root.editing || !!root.preview)
                         text:root.next?(root.next.obstacle || root.next.reason || ""):"";Layout.fillWidth:true;color:FlightTheme.bright
                     }
+                    Rectangle {
+                        visible:root.running && root.wide
+                        Layout.fillWidth:true;implicitHeight:place.implicitHeight+26
+                        color:FlightTheme.well
+                        Rectangle {width:3;height:parent.height;color:root.attention?FlightTheme.caution:FlightTheme.ink}
+                        RowLayout {
+                            id:place;anchors.verticalCenter:parent.verticalCenter
+                            x:16;width:parent.width-32;spacing:18
+                            ColumnLayout {
+                                Layout.fillWidth:true;spacing:4
+                                Txt {text:"МЕСТО ИЛИ ОБЪЕКТ";size:12;color:FlightTheme.muted}
+                                Txt {
+                                    Layout.fillWidth:true;strong:true;size:21;color:FlightTheme.paper
+                                    text:root.next?(root.technical?root.next.target.name:root.port(root.next.target)):""
+                                }
+                            }
+                            Txt {
+                                Layout.maximumWidth:place.width*.39;size:15
+                                text:root.attention?"Нужна проверка":"Локальное сопровождение"
+                                color:root.attention?FlightTheme.caution:FlightTheme.ink
+                            }
+                        }
+                    }
                     Txt {
                         readonly property int count:root.next?.group?root.rows.filter(r=>r.group===root.next.group && r.status==="pending").length:0
                         visible:count>1 && !root.history && !root.opportunities && (!root.editing || !!root.preview)
                         Layout.fillWidth:true;color:FlightTheme.good;text:"Заданий в этом порту · "+count
                     }
                     Txt {
-                        visible:root.editing && !!root.preview && !!root.pinned && root.chosen.includes(root.pinned)
+                        visible:!root.technical && root.editing && !!root.preview && !!root.pinned && root.chosen.includes(root.pinned)
                         text:"Закреплена остановка задания № "+root.pinned
                         Layout.fillWidth:true;color:FlightTheme.ink
                     }
@@ -561,19 +600,19 @@ ColumnLayout {
         Layout.fillWidth:true;visible:!!root.plan.status && !root.history && (!root.opportunities || !root.active);enabled:!root.busy && !root.error
         FlightButton {
             objectName:"planConfirm";selected:true
-            text:root.preview?(root.verbs[root.operation]||"Проверка"):root.editing?"Рассчитать порядок":root.paused?(root.assistant?"Продолжить":"Проверить и продолжить"):root.active?(root.technical?"Открыть ведомость":"Изменить план"):"Новый план"
+            text:root.preview?(root.verbs[root.operation]||"Проверка"):root.editing?"Рассчитать порядок":root.paused?"Продолжить":root.active?(root.technical?"Открыть ведомость":"Изменить план"):"Новый план"
             enabled:!!root.preview || !root.editing || !!root.chosen.length
             onClicked:{
                 if(root.preview)root.request("apply",root.operation)
                 else if(root.editing)root.request("preview",root.active?"revise":"start")
-                else if(root.paused){if(root.assistant)root.direct("resume");else root.request("preview","resume")}
+                else if(root.paused)root.direct("resume")
                 else if(!root.active)root.switchTab("options")
                 else if(root.technical)root.ledger()
                 else root.edit()
             }
         }
         FlightButton {
-            objectName:"planPause";visible:!root.preview && !root.editing && root.active;text:"Пауза";onClicked:if(root.assistant)root.direct("pause");else root.request("preview","pause")
+            objectName:"planPause";visible:!root.preview && !root.editing && root.active;text:"Пауза";onClicked:root.direct("pause")
         }
         Item {Layout.fillWidth:true}
         FlightButton {

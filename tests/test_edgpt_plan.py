@@ -371,6 +371,43 @@ class Plan(FlightFixture):
         self.assertIsNone(self.page()["flight"]["assistant"])
         self.assertEqual(self.plan()["current"]["status"], "check")
 
+    def test_risk_preempts_plan_and_returns_only_latest_action(self):
+        from marvin.ui.flight_state import FlightState
+
+        self.append(self.dock("B", 2, 8), self.dock(), self.delivery(1), self.delivery(2, "B"))
+        self.change("start", selection=["1", "2"])
+        hud = FlightState()
+        flight = self.page()["flight"]
+        now = self.clock.timestamp()
+        hud.accept(flight, now=now)
+        self.assertEqual(hud.view(now)["primary"]["title"], "Сдайте задание")
+        risk = dict(category="warnings", semantic_key="risk", level=0, live=True,
+                    scope=flight["scope"], session=flight["session"], effective_at=self.clock.isoformat())
+        hud.admit([risk, risk], duration=3, now=now)
+        self.assertEqual(hud.view(now)["primary"]["semantic_key"], "risk")
+        self.append(("MissionCompleted", dict(MissionID=1)))
+        hud.accept(self.page()["flight"], now=now+1)
+        self.assertEqual(hud.view(now+1)["primary"]["semantic_key"], "risk")
+        self.assertEqual(hud.view(now+6)["primary"]["title"], "Постройте маршрут")
+        hud.disconnect()
+        self.assertIsNone(hud.view(now+7)["primary"])
+
+    def test_preview_craft_is_not_engineering_completion(self):
+        from test_edgpt_engineering import EngineeringPlans, Create, catalog, scenario, targets, fsd_craft
+        self.append(*scenario()[len(LOGIN):])
+        service = EngineeringPlans(self.module.game)
+        cmd = Create(op="create", title="Дальность прыжка", ship_id="42", catalog_version=catalog()["version"],
+                     targets=targets(service)[1:], activate=True)
+        ref = service.change("goal", cmd, lambda: None, lambda _: None)["plan_id"]
+        self.change("start", engineering_id=ref)
+        self.append(fsd_craft(5, 1.0, effect=True, preview=True))
+        self.assertEqual(self.plan()["status"], "active")
+        self.append(fsd_craft(5, 1.0), fsd_craft(5, 1.0, effect=True))
+        self.assertEqual(self.plan()["status"], "completed")
+        self.assertIsNone(self.page()["flight"]["assistant"])
+        rebuild(self.store)
+        self.assertEqual(self.plan()["status"], "completed")
+
     def test_new_criterion_rejects_late_receipt_and_relogin_needs_current_status(self):
         self.append(self.dock(), self.delivery(1), self.delivery(2))
         self.change("start", selection=["1"])
@@ -383,6 +420,7 @@ class Plan(FlightFixture):
         self.file = self.logs / "Journal.02.log"
         self.append(LOGIN[0], ("Commander", dict(FID="F-TEST", Name="Pilot")), LOGIN[2], self.dock())
         self.assertEqual(self.plan()["current"]["status"], "check")
+        self.assertFalse(self.plan()["options"])
         self.append(("Missions", {"Active": [{"MissionID": 1}]}))
         self.assertEqual(self.plan()["current"]["instruction"], "Сдайте задание")
 
