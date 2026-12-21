@@ -183,3 +183,35 @@ function ConfirmMission()
     `GAMERULES.SubmitGameState(Pending);
     super.ConfirmMission();
 }
+
+// The mission strip and controller tooltips distinguish both directions
+// even when the rotating globe has hidden a region label.
+simulated function int FrontDirection()
+{
+    local GRWarState War;
+    local int I;
+    War=class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.FindWar();
+    if(War==none || ConflictId<=0) return 0;
+    I=War.Regions.Find('ConflictId',ConflictId);
+    if(I<0 || !War.Contact(I)) return 0;
+    return War.Regions[I].bResistanceInitiated ? 1 : -1;
+}
+
+function string GetUIButtonIcon()
+{
+    local int DirectionGR;
+    local string PathGR;
+    DirectionGR=FrontDirection();
+    if(DirectionGR==0) return super.GetUIButtonIcon();
+    PathGR=DirectionGR>0 ? class'UIUtilities_Image'.const.MissionIcon_GOPS : "img:///UILibrary_StrategyImages.X2StrategyMap.MissionIcon_Retaliation";
+    TriggerOverrideMissionSiteIconImage(PathGR);
+    return PathGR;
+}
+
+simulated function string GetUIButtonTooltipTitle()
+{
+    local int DirectionGR;
+    DirectionGR=FrontDirection();
+    if(DirectionGR==0) return super.GetUIButtonTooltipTitle();
+    return DirectionGR>0 ? class'UIMission_GRIntervention'.default.Offensive : class'UIMission_GRIntervention'.default.Defensive;
+}

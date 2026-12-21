@@ -4,7 +4,8 @@ class UIMission_GRIntervention extends UIMission_SupplyRaid dependson(GRWarState
 // The native FindMission skips its source search when MissionRef is already set.
 var localized string Offensive, Defensive, AttackGoal, DefenseGoal;
 var localized string ForecastLabel, FavoredR, FavoredA, EvenOdds, TimeLimit;
-var int BattleID;
+var int BattleID,ReadyR,ReadyA,LostR,LostA,WindowGR,DurationGR;
+var GRVisual Comparison;
 var string ObjectiveGR, BriefGR;
 var bool bLeaving;
 
@@ -43,7 +44,7 @@ static function bool AircraftReady()
 
 simulated function Describe(GRWarState War,GRWarState.GRRegion Front)
 {
-    local int Allies,Enemies,Divisor,Trend,Remaining;
+    local int Allies,Enemies,Divisor,Trend,Remaining,Index;
     local string Odds;
     BattleID=Front.ConflictId;
     m_strSupplyMission=Front.bResistanceInitiated ? Offensive : Defensive;
@@ -55,10 +56,39 @@ simulated function Describe(GRWarState War,GRWarState.GRRegion Front)
     Trend=class'GRFronts'.static.Outlook(War,Front);
     Odds=Trend>1 ? FavoredR : (Trend< -1 ? FavoredA : EvenOdds);
     Remaining=class'GRFronts'.static.WindowHours(War,Front);
+    Index=War.Regions.Find('ConflictId',BattleID);
+    ReadyR=Allies;
+    ReadyA=Enemies;
+    LostR=Max(0,War.Sectors[Index].StartR-Front.Resistance.Strength);
+    LostA=Max(0,War.Sectors[Index].StartA-Front.Advent.Strength);
+    WindowGR=Remaining;
+    DurationGR=War.Rules.Rounds*6;
     BriefGR=class'GRCommand'.default.Friend @ Allies $ "  /  ADVENT " $ Enemies;
     BriefGR $= "  (" $ (Allies/Divisor) $ ":" $ (Enemies/Divisor) $ ")";
     BriefGR $= "<br>" $ ForecastLabel @ Odds;
     BriefGR $= "<br>" $ TimeLimit @ Remaining @ class'GRCommand'.default.Hours;
+}
+
+simulated function BuildScreen()
+{
+    super.BuildScreen();
+    Comparison=Spawn(class'GRVisual',self).Setup('GRComparison');
+    Comparison.AnchorCenter();
+    Comparison.SetPosition(-297,249);
+    Comparison.Block(0,0,594,157,"051722",94);
+    Comparison.Block(0,0,594,3,"BAEEEE");
+    Comparison.Badge(15,13,44,class'GRVisual'.static.Crest(true),"6CE698");
+    Comparison.Badge(535,13,44,class'GRVisual'.static.Crest(false),"FF746B");
+    Comparison.PrintGR(65,13,210,string(ReadyR),29,"6CE698");
+    Comparison.PrintGR(203,17,188,class'GRCommand'.default.Live,23,"BAEEEE","center");
+    Comparison.PrintGR(311,13,215,string(ReadyA),29,"FF746B","right");
+    Comparison.SplitBar(20,65,554,ReadyR,ReadyA);
+    Comparison.PrintGR(22,87,142,string(LostR),22,"6CE698");
+    Comparison.PrintGR(151,87,292,class'GRCommand'.default.RoundLoss,22,"BAEEEE","center");
+    Comparison.PrintGR(427,87,147,string(LostA),22,"FF746B","right");
+    Comparison.Meter(20,129,428,WindowGR,DurationGR,"FFDA67",9);
+    Comparison.PrintGR(456,116,118,WindowGR @ class'GRCommand'.default.Hours,23,"FFDA67","right");
+    Comparison.AnimateIn(0.18);
 }
 
 simulated function string GetObjectiveString()

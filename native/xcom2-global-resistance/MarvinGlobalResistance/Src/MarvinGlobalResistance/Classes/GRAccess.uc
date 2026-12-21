@@ -51,7 +51,8 @@ function Refresh()
     if(W==none || W.SchemaVersion!=2 || W.Sectors.Length==0 || W.Sectors.Length!=W.Regions.Length) return;
     for(I=0;I<W.Regions.Length;++I)
         if(W.Regions[I].ConflictId>0 && W.Contact(I)) ++Count;
-    B.SetText(class'GRCommand'.default.TitleGR $ "  //  " $ Count);
+    if(Screen.IsA('UIStrategyMap')) class'GRMapBadge'.static.SyncMap(UIStrategyMap(Screen),W);
+    B.SetText(class'GRCommand'.default.TitleGR @ "(" $ Count $ ")");
     B.Show();
     if(Screen.IsA('UIStrategyMap') && class'X2DownloadableContentInfo_MarvinGlobalResistance'.default.bOpenOnMap &&
         !class'X2DownloadableContentInfo_MarvinGlobalResistance'.default.Opened && class'CHHelpers'.static.GeoscapeReadyForUpdate())

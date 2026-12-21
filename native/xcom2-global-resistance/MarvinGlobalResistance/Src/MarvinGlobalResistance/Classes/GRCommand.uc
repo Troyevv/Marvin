@@ -682,7 +682,7 @@ simulated function PersonPage()
 
 // Look up the actual side and region, including formations that no longer
 // exist. Never infer ownership from a serial number or expose unknown sectors.
-simulated function int LookupGR(int Id,int BattleID,out bool Ally)
+simulated function int LookupGR(int Id,int BattleID,out int Allied)
 {
     local int I,J;
     local GRWarState.GREntry E;
@@ -691,7 +691,7 @@ simulated function int LookupGR(int Id,int BattleID,out bool Ally)
         for(J=0;J<4;++J)
         {
             if(ForceAt(I,J).Id!=Id) continue;
-            Ally=J<2;
+            Allied=int(J<2);
             return I;
         }
     }
@@ -699,7 +699,7 @@ simulated function int LookupGR(int Id,int BattleID,out bool Ally)
     {
         E=W.Journal[I];
         if(E.Battle!=BattleID || (E.UnitR!=Id && E.UnitA!=Id)) continue;
-        Ally=E.UnitR==Id;
+        Allied=int(E.UnitR==Id);
         return E.RegionIndex;
     }
     return -1;
@@ -708,7 +708,7 @@ simulated function int LookupGR(int Id,int BattleID,out bool Ally)
 simulated function MemorialGR()
 {
     local int I,J,Id;
-    local bool Ally;
+    local int Allied;
     local GRWarState.GRMemorial K;
     HeadingGR=ArchiveGR;
     if(!AllFallen) Id=ForceAt(RegionIndex,ForceID%4).Id;
@@ -716,21 +716,21 @@ simulated function MemorialGR()
     {
         K=W.Fallen[I];
         if(!AllFallen && K.Formation!=Id) continue;
-        J=LookupGR(K.Formation,K.Battle,Ally);
+        J=LookupGR(K.Formation,K.Battle,Allied);
         if(J<0 || !W.Contact(J)) continue;
-        AddRow(K.Soldier,I,CallGR(K.Formation,Ally),StripesGR(K.XP),Team(Ally));
+        AddRow(K.Soldier,I,CallGR(K.Formation,Allied!=0),StripesGR(K.XP),Team(Allied!=0));
     }
     TitleLine(InMemory,AmberGR);
     HintGR=DeadHint;
     if(ItemsGR.Length==0) { PageGR.PrintGR(0,128,862,EmptyGR,26,GrayGR,"center"); return; }
     if(SelectedGR<0) SelectedGR=ItemsGR[OffsetGR].Target;
     K=W.Fallen[SelectedGR];
-    J=LookupGR(K.Formation,K.Battle,Ally);
+    J=LookupGR(K.Formation,K.Battle,Allied);
     PageGR.Badge(370,87,126,StripesGR(K.XP),AmberGR);
     PageGR.PrintGR(0,245,868,K.Soldier,38,"FFFFFF","center");
     PageGR.PrintGR(0,310,868,Grade(K.XP) @ "  /  " @ K.XP @ "XP",24,AmberGR,"center");
     PageGR.Block(120,387,628,2,GrayGR);
-    PageGR.PrintGR(0,429,868,CallGR(K.Formation,Ally) @ "  /  " @ LocationGR(J),26,Team(Ally),"center");
+    PageGR.PrintGR(0,429,868,CallGR(K.Formation,Allied!=0) @ "  /  " @ LocationGR(J),26,Team(Allied!=0),"center");
     PageGR.PrintGR(0,492,868,Fighting @ K.Battle @ "   /   " @ (W.Step-K.AtStep)*6 @ HourAgo,23,GrayGR,"center");
 }
 simulated function ShowRecord(GRWarState.GREntry E)
